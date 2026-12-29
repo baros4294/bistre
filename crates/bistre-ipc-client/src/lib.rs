@@ -14,6 +14,7 @@ pub mod framing;
 mod handshake;
 pub mod locks;
 pub mod pool;
+mod pool_conn;
 mod pool_reader;
 pub mod raw_client;
 pub mod relaunch;

@@ -1,6 +1,7 @@
 //! Unit tests for [`IpcMuxPool`].
 
 use super::*;
+use crate::client::{MAX_IPC_FRAME_BYTES, write_raw_ipc_frame};
 
 #[tokio::test]
 async fn oversized_frame_fails_locally_without_dialing() {
@@ -31,12 +32,13 @@ async fn oversized_frame_fails_locally_without_dialing() {
 #[tokio::test]
 async fn close_now_tears_down_held_conn() {
     let pool = IpcMuxPool::new("tcp://127.0.0.1:1".to_owned());
-    let (tx, _rx) = mpsc::channel(1);
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
     let alive = Arc::new(AtomicBool::new(true));
     let fake_conn = Arc::new(MuxConnection {
         outbound_tx: tx,
-        pending: Arc::new(Mutex::new(HashMap::new())),
+        pending: Arc::new(Mutex::new(std::collections::HashMap::new())),
         alive: Arc::clone(&alive),
+        shutdown: Arc::new(tokio::sync::Notify::new()),
         reader_task: Mutex::new(Some(crate::task_spawn::spawn_erased(async {}))),
         writer_task: Mutex::new(Some(crate::task_spawn::spawn_erased(async {}))),
     });
@@ -720,6 +722,208 @@ mod unix_roundtrip_tests {
         );
 
         client.shutdown().await;
+        server.abort();
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn daemon_restart_reaps_peer_tasks_and_recovers_stale_socket() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let endpoint = format!("{}/mux-restart.sock", dir.path().display());
+        prepare_unix_socket_dir(&endpoint)?;
+        let listener1 = tokio::net::UnixListener::bind(&endpoint)?;
+        let server1 = crate::task_spawn::spawn_erased(async move {
+            let Ok((mut stream, _)) = listener1.accept().await else {
+                return;
+            };
+            let Ok(open_req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                return;
+            };
+            let ack = DaemonRpcResponse::ok_json(open_req.request_id, Box::default());
+            if write_ipc_frame(&mut stream, &ack).await.is_err() {
+                return;
+            }
+            while let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await {
+                let resp = DaemonRpcResponse::ok_json(req.request_id, Box::default());
+                if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        let pool = IpcMuxPool::new(endpoint.clone());
+        let coordinator = RelaunchCoordinator::default();
+        let make_req = |request_id| DaemonRpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            method: "ping".to_owned(),
+            params: Box::default(),
+            binary_body: None,
+        };
+        let r1 = pool
+            .call(
+                make_req(1),
+                Duration::from_secs(2),
+                &coordinator,
+                None,
+                None,
+            )
+            .await
+            .map_err(|e| format!("initial call failed: {e:?}"))?;
+        assert_eq!(r1.request_id, 1);
+        let first_conn = pool
+            .active_conn
+            .lock()
+            .clone()
+            .ok_or("expected active mux conn")?;
+
+        // Simulate daemon restart: abort old server (closing its stream), replace socket.
+        server1.abort();
+        drop(server1.await);
+        drop(std::fs::remove_file(&endpoint));
+        let accepts2 = Arc::new(AtomicUsize::new(0));
+        let server2 = spawn_mux_echo_server(&endpoint, Arc::clone(&accepts2))?;
+
+        // Wait briefly for both reader and writer tasks to observe EOF and exit cleanly.
+        let mut reaped = false;
+        for _ in 0..50 {
+            if first_conn.tasks_finished() {
+                reaped = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            reaped,
+            "both reader and writer mux tasks must exit promptly after daemon restart"
+        );
+
+        let r2 = pool
+            .call(
+                make_req(2),
+                Duration::from_secs(2),
+                &coordinator,
+                None,
+                None,
+            )
+            .await
+            .map_err(|e| format!("post-restart call failed: {e:?}"))?;
+        assert_eq!(r2.request_id, 2);
+        assert!(accepts2.load(Ordering::SeqCst) >= 1);
+
+        pool.close_now();
+        server2.abort();
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cancelling_inflight_call_cleans_pending_and_preserves_conn() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let endpoint = format!("{}/mux-cancel.sock", dir.path().display());
+        prepare_unix_socket_dir(&endpoint)?;
+        let listener = tokio::net::UnixListener::bind(&endpoint)?;
+        let server = crate::task_spawn::spawn_erased(async move {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let Ok(open_req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                return;
+            };
+            let ack = DaemonRpcResponse::ok_json(open_req.request_id, Box::default());
+            if write_ipc_frame(&mut stream, &ack).await.is_err() {
+                return;
+            }
+            // Hold request 10 without replying, then answer request 11 immediately.
+            let Ok(_slow) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                return;
+            };
+            let Ok(fast) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+                return;
+            };
+            let resp = DaemonRpcResponse::ok_json(fast.request_id, Box::default());
+            if write_ipc_frame(&mut stream, &resp).await.is_err() {
+                tracing::debug!("cancel test write failed");
+            }
+        });
+
+        let pool = IpcMuxPool::new(endpoint);
+        let coordinator = RelaunchCoordinator::default();
+        let slow_req = DaemonRpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 10,
+            method: "slow".to_owned(),
+            params: Box::default(),
+            binary_body: None,
+        };
+        let cancelled = tokio::time::timeout(
+            Duration::from_millis(50),
+            pool.call(slow_req, Duration::from_secs(5), &coordinator, None, None),
+        )
+        .await;
+        assert!(
+            cancelled.is_err(),
+            "outer timeout must cancel inflight call"
+        );
+
+        let conn = pool
+            .active_conn
+            .lock()
+            .clone()
+            .ok_or("expected active mux conn")?;
+        assert!(
+            conn.pending.lock().is_empty(),
+            "PendingGuard must remove cancelled request_id immediately"
+        );
+
+        let fast_req = DaemonRpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 11,
+            method: "fast".to_owned(),
+            params: Box::default(),
+            binary_body: None,
+        };
+        let r = pool
+            .call(fast_req, Duration::from_secs(2), &coordinator, None, None)
+            .await
+            .map_err(|e| format!("subsequent call failed: {e:?}"))?;
+        assert_eq!(r.request_id, 11);
+
+        pool.close_now();
+        server.abort();
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn flapping_daemon_exhausts_bounded_connect_attempts() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let endpoint = format!("{}/mux-flap.sock", dir.path().display());
+        prepare_unix_socket_dir(&endpoint)?;
+        let listener = tokio::net::UnixListener::bind(&endpoint)?;
+        let accepts = Arc::new(AtomicUsize::new(0));
+        let accepts_bg = Arc::clone(&accepts);
+        let server = crate::task_spawn::spawn_erased(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                accepts_bg.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+
+        let pool = IpcMuxPool::new(endpoint);
+        let coordinator = RelaunchCoordinator::default();
+        let req = DaemonRpcRequest {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id: 99,
+            method: "ping".to_owned(),
+            params: Box::default(),
+            binary_body: None,
+        };
+        let res = pool
+            .call(req, Duration::from_secs(2), &coordinator, None, None)
+            .await;
+        assert!(matches!(res, Err(MuxCallError::NotSent(_))));
+        assert!(accepts.load(Ordering::SeqCst) <= MAX_MUX_CONNECT_ATTEMPTS);
+
+        pool.close_now();
         server.abort();
         Ok(())
     }

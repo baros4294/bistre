@@ -6,68 +6,64 @@
 //! - `extras`: count + `(key: str, ModelExtras)` pairs
 //! - `namespaces`: count + `str` items
 
-use std::collections::{BTreeSet, HashMap};
 use std::io;
 
-use super::registry::{
-    ModalitySet, ModelExtras, ModelRates, PRICE_CACHE_FORMAT, PriceCache, TierRates,
-};
+use super::registry::{ModalitySet, ModelExtras, ModelRates, PriceCache, TierRates};
+pub(super) use super::registry_cache_decode::decode_price_cache;
 use crate::effort_levels::EffortSet;
 
-type DecodeResult<T> = Result<T, ()>;
+pub(super) const MAGIC: [u8; 4] = *b"BPRC";
+pub(super) const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_RATE_ENTRIES: usize = 65_536;
+pub(super) const MAX_EXTRAS_ENTRIES: usize = 32_768;
+pub(super) const MAX_NAMESPACES: usize = 4_096;
+pub(super) const MAX_STRING_LEN: usize = 4_096;
+pub(super) const MAX_EXTRAS_VEC_LEN: usize = 1_024;
 
-const MAGIC: [u8; 4] = *b"BPRC";
-const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_RATE_ENTRIES: usize = 65_536;
-const MAX_EXTRAS_ENTRIES: usize = 32_768;
-const MAX_NAMESPACES: usize = 4_096;
-const MAX_STRING_LEN: usize = 4_096;
-const MAX_EXTRAS_VEC_LEN: usize = 1_024;
+pub(super) const VALID_MODALITY_BITS: u8 = 0x3F;
+pub(super) const VALID_EFFORT_BITS: u8 = 0x7F;
 
-const VALID_MODALITY_BITS: u8 = 0x3F;
-const VALID_EFFORT_BITS: u8 = 0x7F;
+pub(super) const RATE_CACHED_INPUT: u32 = 1 << 0;
+pub(super) const RATE_CACHE_WRITE: u32 = 1 << 1;
+pub(super) const RATE_CACHE_WRITE_1H: u32 = 1 << 2;
+pub(super) const RATE_REASONING_PER_MTOK: u32 = 1 << 3;
+pub(super) const RATE_CONTEXT_TOKENS: u32 = 1 << 4;
+pub(super) const RATE_REASONING_PRESENT: u32 = 1 << 5;
+pub(super) const RATE_REASONING_TRUE: u32 = 1 << 6;
+pub(super) const RATE_EFFORT_LEVELS: u32 = 1 << 7;
+pub(super) const RATE_MAX_OUTPUT_TOKENS: u32 = 1 << 8;
+pub(super) const RATE_INPUT_MODALITIES: u32 = 1 << 9;
+pub(super) const RATE_OUTPUT_MODALITIES: u32 = 1 << 10;
+pub(super) const RATE_PER_IMAGE: u32 = 1 << 11;
+pub(super) const RATE_PER_VIDEO_SEC: u32 = 1 << 12;
+pub(super) const RATE_MAX_VIDEO_SECS: u32 = 1 << 13;
+pub(super) const RATE_PER_MCHAR: u32 = 1 << 14;
+pub(super) const RATE_IMAGE_OUT: u32 = 1 << 15;
+pub(super) const RATE_AUDIO_OUT: u32 = 1 << 16;
+pub(super) const RATE_PER_SEARCH: u32 = 1 << 17;
+pub(super) const RATE_PER_CODE_SESSION: u32 = 1 << 18;
+pub(super) const RATE_TIERS: u32 = 1 << 19;
+pub(super) const RATE_TOOLS_PRESENT: u32 = 1 << 20;
+pub(super) const RATE_TOOLS_TRUE: u32 = 1 << 21;
+pub(super) const VALID_RATE_FLAGS: u32 = (1 << 22) - 1;
 
-const RATE_CACHED_INPUT: u32 = 1 << 0;
-const RATE_CACHE_WRITE: u32 = 1 << 1;
-const RATE_CACHE_WRITE_1H: u32 = 1 << 2;
-const RATE_REASONING_PER_MTOK: u32 = 1 << 3;
-const RATE_CONTEXT_TOKENS: u32 = 1 << 4;
-const RATE_REASONING_PRESENT: u32 = 1 << 5;
-const RATE_REASONING_TRUE: u32 = 1 << 6;
-const RATE_EFFORT_LEVELS: u32 = 1 << 7;
-const RATE_MAX_OUTPUT_TOKENS: u32 = 1 << 8;
-const RATE_INPUT_MODALITIES: u32 = 1 << 9;
-const RATE_OUTPUT_MODALITIES: u32 = 1 << 10;
-const RATE_PER_IMAGE: u32 = 1 << 11;
-const RATE_PER_VIDEO_SEC: u32 = 1 << 12;
-const RATE_MAX_VIDEO_SECS: u32 = 1 << 13;
-const RATE_PER_MCHAR: u32 = 1 << 14;
-const RATE_IMAGE_OUT: u32 = 1 << 15;
-const RATE_AUDIO_OUT: u32 = 1 << 16;
-const RATE_PER_SEARCH: u32 = 1 << 17;
-const RATE_PER_CODE_SESSION: u32 = 1 << 18;
-const RATE_TIERS: u32 = 1 << 19;
-const RATE_TOOLS_PRESENT: u32 = 1 << 20;
-const RATE_TOOLS_TRUE: u32 = 1 << 21;
-const VALID_RATE_FLAGS: u32 = (1 << 22) - 1;
+pub(super) const TIER_PRIORITY_IN: u16 = 1 << 0;
+pub(super) const TIER_PRIORITY_OUT: u16 = 1 << 1;
+pub(super) const TIER_FLEX_IN: u16 = 1 << 2;
+pub(super) const TIER_FLEX_OUT: u16 = 1 << 3;
+pub(super) const TIER_FAST_SPEED_BPS: u16 = 1 << 4;
+pub(super) const TIER_LONG_CTX_THRESHOLD: u16 = 1 << 5;
+pub(super) const TIER_LONG_CTX_IN: u16 = 1 << 6;
+pub(super) const TIER_LONG_CTX_OUT: u16 = 1 << 7;
+pub(super) const TIER_LONG_CTX_CACHED_IN: u16 = 1 << 8;
+pub(super) const TIER_LONG_CTX_CACHE_WRITE: u16 = 1 << 9;
+pub(super) const VALID_TIER_FLAGS: u16 = (1 << 10) - 1;
 
-const TIER_PRIORITY_IN: u16 = 1 << 0;
-const TIER_PRIORITY_OUT: u16 = 1 << 1;
-const TIER_FLEX_IN: u16 = 1 << 2;
-const TIER_FLEX_OUT: u16 = 1 << 3;
-const TIER_FAST_SPEED_BPS: u16 = 1 << 4;
-const TIER_LONG_CTX_THRESHOLD: u16 = 1 << 5;
-const TIER_LONG_CTX_IN: u16 = 1 << 6;
-const TIER_LONG_CTX_OUT: u16 = 1 << 7;
-const TIER_LONG_CTX_CACHED_IN: u16 = 1 << 8;
-const TIER_LONG_CTX_CACHE_WRITE: u16 = 1 << 9;
-const VALID_TIER_FLAGS: u16 = (1 << 10) - 1;
-
-const EXTRAS_VOICE: u8 = 1 << 0;
-const EXTRAS_ASPECT_RATIOS: u8 = 1 << 1;
-const EXTRAS_RESOLUTIONS: u8 = 1 << 2;
-const EXTRAS_DURATIONS_S: u8 = 1 << 3;
-const VALID_EXTRAS_FLAGS: u8 = (1 << 4) - 1;
+pub(super) const EXTRAS_VOICE: u8 = 1 << 0;
+pub(super) const EXTRAS_ASPECT_RATIOS: u8 = 1 << 1;
+pub(super) const EXTRAS_RESOLUTIONS: u8 = 1 << 2;
+pub(super) const EXTRAS_DURATIONS_S: u8 = 1 << 3;
+pub(super) const VALID_EXTRAS_FLAGS: u8 = (1 << 4) - 1;
 
 fn invalid_input(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg)
@@ -271,229 +267,6 @@ impl Encoder {
     }
 }
 
-struct Decoder<'a> {
-    bytes: &'a [u8],
-}
-
-impl<'a> Decoder<'a> {
-    const fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
-
-    fn read_array<const N: usize>(&mut self) -> DecodeResult<[u8; N]> {
-        let (&chunk, rest) = self.bytes.split_first_chunk::<N>().ok_or(())?;
-        self.bytes = rest;
-        Ok(chunk)
-    }
-
-    fn read_u8(&mut self) -> DecodeResult<u8> {
-        let (&byte, rest) = self.bytes.split_first().ok_or(())?;
-        self.bytes = rest;
-        Ok(byte)
-    }
-
-    fn read_u16(&mut self) -> DecodeResult<u16> {
-        Ok(u16::from_le_bytes(self.read_array::<2>()?))
-    }
-
-    fn read_u32(&mut self) -> DecodeResult<u32> {
-        Ok(u32::from_le_bytes(self.read_array::<4>()?))
-    }
-
-    fn read_u64(&mut self) -> DecodeResult<u64> {
-        Ok(u64::from_le_bytes(self.read_array::<8>()?))
-    }
-
-    fn read_i64(&mut self) -> DecodeResult<i64> {
-        Ok(i64::from_le_bytes(self.read_array::<8>()?))
-    }
-
-    fn opt_i64(&mut self, on: bool) -> DecodeResult<Option<i64>> {
-        if on {
-            Ok(Some(self.read_i64()?))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn opt_u32(&mut self, on: bool) -> DecodeResult<Option<u32>> {
-        if on {
-            Ok(Some(self.read_u32()?))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn opt_u64(&mut self, on: bool) -> DecodeResult<Option<u64>> {
-        if on {
-            Ok(Some(self.read_u64()?))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn opt_modality(&mut self, on: bool) -> DecodeResult<Option<ModalitySet>> {
-        if !on {
-            return Ok(None);
-        }
-        let bits = self.read_u8()?;
-        (bits & !VALID_MODALITY_BITS == 0)
-            .then_some(Some(ModalitySet::from_bits(bits)))
-            .ok_or(())
-    }
-
-    fn opt_effort(&mut self, on: bool) -> DecodeResult<Option<EffortSet>> {
-        if !on {
-            return Ok(None);
-        }
-        let bits = self.read_u8()?;
-        (bits & !VALID_EFFORT_BITS == 0)
-            .then_some(Some(EffortSet::from_bits(bits)))
-            .ok_or(())
-    }
-
-    fn read_var_u32(&mut self) -> DecodeResult<u32> {
-        let mut result = 0u32;
-        let mut shift = 0u32;
-        loop {
-            let byte = self.read_u8()?;
-            if (shift == 28 && byte >= 0x10) || (shift > 0 && byte == 0) {
-                return Err(());
-            }
-            result |= u32::from(byte & 0x7F) << shift;
-            if byte & 0x80 == 0 {
-                return Ok(result);
-            }
-            shift += 7;
-        }
-    }
-
-    fn read_len(&mut self, max: usize) -> DecodeResult<usize> {
-        let Ok(count) = usize::try_from(self.read_var_u32()?) else {
-            return Err(());
-        };
-        (count <= max).then_some(count).ok_or(())
-    }
-
-    fn read_str(&mut self) -> DecodeResult<String> {
-        let len = self.read_len(MAX_STRING_LEN)?;
-        let (head, rest) = self.bytes.split_at_checked(len).ok_or(())?;
-        self.bytes = rest;
-        match std::str::from_utf8(head) {
-            Ok(s) => Ok(s.to_owned()),
-            Err(_) => Err(()),
-        }
-    }
-
-    fn read_str_vec(&mut self) -> DecodeResult<Vec<String>> {
-        let count = self.read_len(MAX_EXTRAS_VEC_LEN)?;
-        let mut out = Vec::with_capacity(count.min(self.bytes.len()));
-        for _ in 0..count {
-            out.push(self.read_str()?);
-        }
-        Ok(out)
-    }
-
-    fn read_tiers(&mut self) -> DecodeResult<TierRates> {
-        let f = self.read_u16()?;
-        if f & !VALID_TIER_FLAGS != 0 {
-            return Err(());
-        }
-        Ok(TierRates {
-            priority_input_per_mtok: self.opt_i64(f & TIER_PRIORITY_IN != 0)?,
-            priority_output_per_mtok: self.opt_i64(f & TIER_PRIORITY_OUT != 0)?,
-            flex_input_per_mtok: self.opt_i64(f & TIER_FLEX_IN != 0)?,
-            flex_output_per_mtok: self.opt_i64(f & TIER_FLEX_OUT != 0)?,
-            fast_speed_bps: self.opt_u32(f & TIER_FAST_SPEED_BPS != 0)?,
-            long_context_threshold_tokens: self.opt_u64(f & TIER_LONG_CTX_THRESHOLD != 0)?,
-            long_context_input_per_mtok: self.opt_i64(f & TIER_LONG_CTX_IN != 0)?,
-            long_context_output_per_mtok: self.opt_i64(f & TIER_LONG_CTX_OUT != 0)?,
-            long_context_cached_input_per_mtok: self.opt_i64(f & TIER_LONG_CTX_CACHED_IN != 0)?,
-            long_context_cache_write_per_mtok: self.opt_i64(f & TIER_LONG_CTX_CACHE_WRITE != 0)?,
-        })
-    }
-
-    fn read_rates(&mut self) -> DecodeResult<ModelRates> {
-        let f = self.read_u32()?;
-        let has_reasoning = f & RATE_REASONING_PRESENT != 0;
-        let is_reasoning = f & RATE_REASONING_TRUE != 0;
-        let has_tools = f & RATE_TOOLS_PRESENT != 0;
-        let is_tools = f & RATE_TOOLS_TRUE != 0;
-        if (f & !VALID_RATE_FLAGS != 0)
-            || (is_reasoning && !has_reasoning)
-            || (is_tools && !has_tools)
-        {
-            return Err(());
-        }
-        Ok(ModelRates {
-            input_per_mtok: self.read_i64()?,
-            output_per_mtok: self.read_i64()?,
-            cached_input_per_mtok: self.opt_i64(f & RATE_CACHED_INPUT != 0)?,
-            cache_write_per_mtok: self.opt_i64(f & RATE_CACHE_WRITE != 0)?,
-            cache_write_1h_per_mtok: self.opt_i64(f & RATE_CACHE_WRITE_1H != 0)?,
-            reasoning_per_mtok: self.opt_i64(f & RATE_REASONING_PER_MTOK != 0)?,
-            context_tokens: self.opt_u32(f & RATE_CONTEXT_TOKENS != 0)?,
-            reasoning: has_reasoning.then_some(is_reasoning),
-            supports_tools: has_tools.then_some(is_tools),
-            effort_levels: self.opt_effort(f & RATE_EFFORT_LEVELS != 0)?,
-            max_output_tokens: self.opt_u32(f & RATE_MAX_OUTPUT_TOKENS != 0)?,
-            input_modalities: self.opt_modality(f & RATE_INPUT_MODALITIES != 0)?,
-            output_modalities: self.opt_modality(f & RATE_OUTPUT_MODALITIES != 0)?,
-            per_image_micros: self.opt_i64(f & RATE_PER_IMAGE != 0)?,
-            per_video_second_micros: self.opt_i64(f & RATE_PER_VIDEO_SEC != 0)?,
-            max_video_seconds: self.opt_u32(f & RATE_MAX_VIDEO_SECS != 0)?,
-            per_mchar_micros: self.opt_i64(f & RATE_PER_MCHAR != 0)?,
-            image_output_per_mtok: self.opt_i64(f & RATE_IMAGE_OUT != 0)?,
-            audio_output_per_mtok: self.opt_i64(f & RATE_AUDIO_OUT != 0)?,
-            per_search_micros: self.opt_i64(f & RATE_PER_SEARCH != 0)?,
-            per_code_session_micros: self.opt_i64(f & RATE_PER_CODE_SESSION != 0)?,
-            tiers: if f & RATE_TIERS != 0 {
-                Some(Box::new(self.read_tiers()?))
-            } else {
-                None
-            },
-        })
-    }
-
-    fn read_extras(&mut self) -> DecodeResult<ModelExtras> {
-        let f = self.read_u8()?;
-        if f & !VALID_EXTRAS_FLAGS != 0 {
-            return Err(());
-        }
-        let voice = if f & EXTRAS_VOICE != 0 {
-            Some(self.read_str()?)
-        } else {
-            None
-        };
-        let aspect_ratios = if f & EXTRAS_ASPECT_RATIOS != 0 {
-            self.read_str_vec()?
-        } else {
-            Vec::new()
-        };
-        let resolutions = if f & EXTRAS_RESOLUTIONS != 0 {
-            self.read_str_vec()?
-        } else {
-            Vec::new()
-        };
-        let durations_s = if f & EXTRAS_DURATIONS_S != 0 {
-            let count = self.read_len(MAX_EXTRAS_VEC_LEN)?;
-            let mut out = Vec::with_capacity(count.min(self.bytes.len() / 4));
-            for _ in 0..count {
-                out.push(self.read_u32()?);
-            }
-            out
-        } else {
-            Vec::new()
-        };
-        Ok(ModelExtras {
-            voice,
-            aspect_ratios,
-            resolutions,
-            durations_s,
-        })
-    }
-}
-
 pub(super) fn encode_price_cache(cache: &PriceCache) -> io::Result<Vec<u8>> {
     let est = 32 + cache.rates.len().saturating_mul(64) + cache.extras.len().saturating_mul(32);
     let mut enc = Encoder::with_capacity(est.min(MAX_CACHE_BYTES));
@@ -522,61 +295,6 @@ pub(super) fn encode_price_cache(cache: &PriceCache) -> io::Result<Vec<u8>> {
         return Err(invalid_input("encoded price cache exceeds size limit"));
     }
     Ok(enc.buf)
-}
-
-fn decode_inner(bytes: &[u8]) -> DecodeResult<PriceCache> {
-    if bytes.len() > MAX_CACHE_BYTES {
-        return Err(());
-    }
-    let mut dec = Decoder::new(bytes);
-    if dec.read_array::<4>()? != MAGIC {
-        return Err(());
-    }
-    let format = dec.read_u32()?;
-    if format != PRICE_CACHE_FORMAT {
-        return Err(());
-    }
-    let fetched_at_ms = dec.read_i64()?;
-
-    let rate_count = dec.read_len(MAX_RATE_ENTRIES)?;
-    let mut rates = HashMap::with_capacity(rate_count.min(dec.bytes.len() / 21));
-    for _ in 0..rate_count {
-        let key = dec.read_str()?;
-        let val = dec.read_rates()?;
-        rates.insert(key, val);
-    }
-
-    let extras_count = dec.read_len(MAX_EXTRAS_ENTRIES)?;
-    let mut extras = HashMap::with_capacity(extras_count.min(dec.bytes.len() / 2));
-    for _ in 0..extras_count {
-        let key = dec.read_str()?;
-        let val = dec.read_extras()?;
-        extras.insert(key, val);
-    }
-
-    let ns_count = dec.read_len(MAX_NAMESPACES)?;
-    let mut namespaces = BTreeSet::new();
-    for _ in 0..ns_count {
-        namespaces.insert(dec.read_str()?);
-    }
-
-    dec.bytes
-        .is_empty()
-        .then_some(PriceCache {
-            format,
-            fetched_at_ms,
-            rates,
-            extras,
-            namespaces,
-        })
-        .ok_or(())
-}
-
-pub(super) fn decode_price_cache(bytes: &[u8]) -> Option<PriceCache> {
-    match decode_inner(bytes) {
-        Ok(cache) => Some(cache),
-        Err(()) => None,
-    }
 }
 
 #[cfg(test)]
