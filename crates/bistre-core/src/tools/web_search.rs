@@ -1,18 +1,19 @@
 //! Lean single-backend web search tool (`web_search`).
 //!
-//! Replaces the 4-backend scraper cascade (~1.3k LOC) with one clean search path:
+//! Replaces the 4-backend scraper cascade with one search path:
 //! - Configured `SearXNG` / custom JSON endpoint (loopback or public HTTPS), or
 //! - Direct `DuckDuckGo` HTML fallback when set to `auto` / `duckduckgo`.
 //!
 //! Every search result payload is wrapped with `wrap_untrusted`.
 
-use std::fmt;
+mod parse;
+
+use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope, ToolRiskTier};
-use serde::Deserialize;
-use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde_json::value::RawValue;
+
+use crate::AtomicStopSignal;
 
 use crate::http_clients::loopback_client;
 use crate::http_types::HeaderMap;
@@ -20,11 +21,14 @@ use crate::net::is_loopback_url;
 use crate::ssrf::PublicWebTransport;
 use crate::tools::ToolExecutionOutput;
 use crate::tools::untrusted::wrap_untrusted;
-use crate::web_tools::strip_html_tags;
+use crate::url_parse::Url;
 
 const DDG_HTML_URL: &str = "https://html.duckduckgo.com/html/";
 const SEARCH_MAX_BYTES: usize = 512 * 1024;
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_SEARCH_QUERY_BYTES: usize = 1024;
+
+use parse::{parse_ddg_html_hits, parse_json_hits};
 
 /// Parsed search backend selected from `agent.web_search`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +49,69 @@ pub(crate) struct SearchHit {
     pub(crate) snippet: String,
 }
 
+/// Validated and sanitized search query (non-empty, control-free, bounded length).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SanitizedQuery(String);
+
+impl SanitizedQuery {
+    /// Sanitizes and validates a raw user/model search query.
+    pub(crate) fn parse(raw: &str) -> BistreResult<Self> {
+        if raw.contains('\0') {
+            return Err(crate::tool_spill::err_invalid("invalid_search_query"));
+        }
+        let mut out = String::with_capacity(raw.len().min(MAX_SEARCH_QUERY_BYTES));
+        let mut prev_space = true;
+        for ch in raw.chars() {
+            let normalized = if ch.is_whitespace() {
+                ' '
+            } else if ch.is_control() {
+                continue;
+            } else {
+                ch
+            };
+            if normalized == ' ' {
+                if prev_space {
+                    continue;
+                }
+                prev_space = true;
+            } else {
+                prev_space = false;
+            }
+            if out.len().saturating_add(normalized.len_utf8()) > MAX_SEARCH_QUERY_BYTES {
+                return Err(crate::tool_spill::err_invalid("search_query_too_long"));
+            }
+            out.push(normalized);
+        }
+        if out.ends_with(' ') {
+            out.pop();
+        }
+        if out.is_empty() {
+            return Err(crate::tool_spill::err_invalid("empty_search_query"));
+        }
+        Ok(Self(out))
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Explicit timeout and size limits for one web search request.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SearchLimits {
+    pub(crate) timeout: Duration,
+    pub(crate) max_bytes: usize,
+}
+
+impl Default for SearchLimits {
+    fn default() -> Self {
+        Self {
+            timeout: SEARCH_TIMEOUT,
+            max_bytes: SEARCH_MAX_BYTES,
+        }
+    }
+}
+
 impl WebSearchBackend {
     /// Parses `agent.web_search` into a validated backend variant.
     pub(crate) fn parse(raw: &str) -> BistreResult<Self> {
@@ -55,9 +122,10 @@ impl WebSearchBackend {
         {
             return Ok(Self::Auto);
         }
-        if let Some(rest) = clean
-            .strip_prefix("searxng:")
-            .or_else(|| clean.strip_prefix("SEARXNG:"))
+        if clean
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("searxng:"))
+            && let Some(rest) = clean.get(8..)
         {
             let url = rest.trim();
             validate_search_url(url)?;
@@ -66,16 +134,39 @@ impl WebSearchBackend {
         validate_search_url(clean)?;
         Ok(Self::Custom(clean.to_owned()))
     }
+
+    fn endpoint_url(&self) -> &str {
+        match self {
+            Self::Auto => DDG_HTML_URL,
+            Self::Searxng(base) | Self::Custom(base) => base.as_str(),
+        }
+    }
+
+    fn build_request_url(&self, encoded_query: &str) -> (String, bool) {
+        match self {
+            Self::Auto => (format!("{DDG_HTML_URL}?q={encoded_query}"), false),
+            Self::Searxng(base) => (build_searxng_url(base, encoded_query), true),
+            Self::Custom(tpl) => {
+                let built = if tpl.contains("{query}") {
+                    tpl.replace("{query}", encoded_query)
+                } else if tpl.contains('?') {
+                    format!("{tpl}&q={encoded_query}")
+                } else {
+                    format!("{tpl}?q={encoded_query}")
+                };
+                (built, true)
+            }
+        }
+    }
 }
 
-fn validate_search_url(raw: &str) -> BistreResult<()> {
+fn validate_search_url(raw: &str) -> BistreResult<Url> {
     crate::net::parse_http_url_without_credentials(
         raw,
         "invalid_search_endpoint",
         DiagnosticKey::InvalidInput,
         "invalid_search_endpoint",
-    )?;
-    Ok(())
+    )
 }
 
 /// Percent-encodes a query string for URL query parameters (`+` for spaces).
@@ -111,10 +202,7 @@ pub(crate) fn build_searxng_url(base_or_template: &str, encoded_query: &str) -> 
 /// Resolves the concrete endpoint URL for `agent.web_search` so capability verification checks
 /// every backend (including `auto` and `duckduckgo`) against [`NetworkHostScope`].
 pub(crate) fn resolve_search_endpoint_url(raw: &str) -> BistreResult<String> {
-    match WebSearchBackend::parse(raw)? {
-        WebSearchBackend::Auto => Ok(DDG_HTML_URL.to_owned()),
-        WebSearchBackend::Searxng(base) | WebSearchBackend::Custom(base) => Ok(base),
-    }
+    Ok(WebSearchBackend::parse(raw)?.endpoint_url().to_owned())
 }
 
 /// Executes a bounded web search through the configured backend and wraps results with `wrap_untrusted`.
@@ -125,45 +213,75 @@ pub(crate) async fn tool_web_search(
     max_results: usize,
     host_scope: &NetworkHostScope,
 ) -> BistreResult<ToolExecutionOutput> {
-    let clean_query = query.trim();
-    if clean_query.is_empty() {
-        return Err(crate::tool_spill::err_invalid("empty_search_query"));
-    }
+    tool_web_search_with_limits(
+        web,
+        backend_setting,
+        query,
+        max_results,
+        host_scope,
+        SearchLimits::default(),
+        None,
+    )
+    .await
+}
+
+/// Executes a bounded web search with explicit timeout/byte limits and optional cancellation.
+pub(crate) async fn tool_web_search_with_limits(
+    web: &PublicWebTransport,
+    backend_setting: &str,
+    query: &str,
+    max_results: usize,
+    host_scope: &NetworkHostScope,
+    limits: SearchLimits,
+    cancel_flag: Option<&Arc<AtomicStopSignal>>,
+) -> BistreResult<ToolExecutionOutput> {
+    check_cancelled(cancel_flag)?;
+    let clean_query = SanitizedQuery::parse(query)?;
     let limit = max_results.clamp(1, 10);
     let backend = WebSearchBackend::parse(backend_setting)?;
-    let encoded = encode_query_component(clean_query);
+    let expected_host = validate_search_url(backend.endpoint_url())?
+        .host_str()
+        .map(str::to_ascii_lowercase);
+    let encoded = encode_query_component(clean_query.as_str());
+    let (url, parse_json) = backend.build_request_url(&encoded);
 
-    let (url, parse_json) = match &backend {
-        WebSearchBackend::Auto => (format!("{DDG_HTML_URL}?q={encoded}"), false),
-        WebSearchBackend::Searxng(base) => (build_searxng_url(base, &encoded), true),
-        WebSearchBackend::Custom(tpl) => {
-            let built = if tpl.contains("{query}") {
-                tpl.replace("{query}", &encoded)
-            } else if tpl.contains('?') {
-                format!("{tpl}&q={encoded}")
-            } else {
-                format!("{tpl}?q={encoded}")
-            };
-            (built, true)
-        }
-    };
+    let body = fetch_search_body_with_limits(
+        web,
+        &url,
+        expected_host.as_deref(),
+        host_scope,
+        limits,
+        cancel_flag,
+    )
+    .await?;
+    check_cancelled(cancel_flag)?;
 
-    let body = fetch_search_body(web, &url, host_scope).await?;
     let hits = if parse_json {
         parse_json_hits(&body, limit)
     } else {
         parse_ddg_html_hits(&body, limit)
     };
 
-    let formatted = format_hits(clean_query, &hits);
+    let formatted = format_hits(clean_query.as_str(), &hits);
     Ok(ToolExecutionOutput::simple(
         "web_search",
         ToolRiskTier::Tier2ExternalSideEffect,
         true,
-        format!("{} search result(s) for '{}'", hits.len(), clean_query),
+        format!(
+            "{} search result(s) for '{}'",
+            hits.len(),
+            clean_query.as_str()
+        ),
         wrap_untrusted("web_search", &formatted),
     )
     .already_framed())
+}
+
+fn check_cancelled(cancel_flag: Option<&Arc<AtomicStopSignal>>) -> BistreResult<()> {
+    if cancel_flag.is_some_and(|flag| flag.is_stopped()) {
+        return Err(crate::tool_spill::err_stream("cancelled"));
+    }
+    Ok(())
 }
 
 fn check_search_status(status: u16) -> BistreResult<()> {
@@ -179,11 +297,11 @@ fn check_search_status(status: u16) -> BistreResult<()> {
     Ok(())
 }
 
-async fn fetch_search_body(
-    web: &PublicWebTransport,
+fn validate_outbound_url(
     url: &str,
+    expected_host: Option<&str>,
     host_scope: &NetworkHostScope,
-) -> BistreResult<String> {
+) -> BistreResult<Url> {
     let parsed = crate::net::parse_http_url_without_credentials(
         url,
         "invalid_url",
@@ -197,6 +315,16 @@ async fn fetch_search_body(
             err
         }
     })?;
+    if let Some(expected) = expected_host
+        && !parsed
+            .host_str()
+            .is_some_and(|actual| actual.eq_ignore_ascii_case(expected))
+    {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::NetworkDestinationBlocked,
+            "search_host_mismatch",
+        ));
+    }
     let host_allowed = NetworkHostScope::extract_url_host(parsed.as_str())
         .is_some_and(|host| host_scope.allows_host(&host));
     if !host_allowed {
@@ -205,11 +333,62 @@ async fn fetch_search_body(
             "capability_host_denied",
         ));
     }
+    Ok(parsed)
+}
+
+#[cfg(test)]
+async fn fetch_search_body(
+    web: &PublicWebTransport,
+    url: &str,
+    host_scope: &NetworkHostScope,
+) -> BistreResult<String> {
+    fetch_search_body_with_limits(web, url, None, host_scope, SearchLimits::default(), None).await
+}
+
+async fn fetch_search_body_with_limits(
+    web: &PublicWebTransport,
+    url: &str,
+    expected_host: Option<&str>,
+    host_scope: &NetworkHostScope,
+    limits: SearchLimits,
+    cancel_flag: Option<&Arc<AtomicStopSignal>>,
+) -> BistreResult<String> {
+    check_cancelled(cancel_flag)?;
+    let parsed = validate_outbound_url(url, expected_host, host_scope)?;
+    let max_bytes = limits.max_bytes.clamp(1, SEARCH_MAX_BYTES);
+    let fetch_fut = tokio::time::timeout(
+        limits.timeout,
+        fetch_validated_url(web, &parsed, host_scope, limits.timeout, max_bytes),
+    );
+    let outcome = match cancel_flag {
+        Some(flag) => {
+            tokio::select! {
+                biased;
+                () = crate::providers::until_cancelled(flag) => {
+                    return Err(crate::tool_spill::err_stream("cancelled"));
+                }
+                res = fetch_fut => res,
+            }
+        }
+        None => fetch_fut.await,
+    };
+    outcome.map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "web_search_timeout")
+    })?
+}
+
+async fn fetch_validated_url(
+    web: &PublicWebTransport,
+    parsed: &Url,
+    host_scope: &NetworkHostScope,
+    timeout: Duration,
+    max_bytes: usize,
+) -> BistreResult<String> {
     if is_loopback_url(parsed.as_str()) {
-        let client = loopback_client(SEARCH_TIMEOUT, SEARCH_TIMEOUT)?;
+        let client = loopback_client(timeout, timeout)?;
         let resp = client
             .get(parsed.as_str())
-            .timeout(SEARCH_TIMEOUT)
+            .timeout(timeout)
             .send()
             .await
             .map_err(|_| {
@@ -217,290 +396,15 @@ async fn fetch_search_body(
             })?;
         check_search_status(resp.status().as_u16())?;
         let fetched =
-            crate::ssrf::read_capped_mode(resp, parsed.as_str(), SEARCH_MAX_BYTES, false).await?;
+            crate::ssrf::read_capped_mode(resp, parsed.as_str(), max_bytes, false).await?;
         return Ok(String::from_utf8_lossy(&fetched.body).into_owned());
     }
     let headers = HeaderMap::new();
     let fetched = web
-        .get_with_headers(parsed.as_str(), &headers, SEARCH_MAX_BYTES, host_scope)
+        .get_with_headers(parsed.as_str(), &headers, max_bytes, host_scope)
         .await?;
     check_search_status(fetched.status)?;
     Ok(String::from_utf8_lossy(&fetched.body).into_owned())
-}
-
-#[derive(Deserialize)]
-struct RawSearchHit<'a> {
-    #[serde(borrow, default)]
-    title: Option<&'a RawValue>,
-    #[serde(borrow, default)]
-    url: Option<&'a RawValue>,
-    #[serde(borrow, default)]
-    link: Option<&'a RawValue>,
-    #[serde(borrow, default)]
-    content: Option<&'a RawValue>,
-    #[serde(borrow, default)]
-    snippet: Option<&'a RawValue>,
-    #[serde(borrow, default)]
-    description: Option<&'a RawValue>,
-}
-
-fn raw_json_str(raw: Option<&RawValue>) -> Option<String> {
-    match serde_json::from_str::<String>(raw?.get()) {
-        Ok(s) => Some(s),
-        Err(_) => None,
-    }
-}
-
-fn decode_search_hit(raw: &RawValue) -> Option<SearchHit> {
-    let Ok(item) = serde_json::from_str::<RawSearchHit<'_>>(raw.get()) else {
-        return None;
-    };
-    let url = raw_json_str(item.url)
-        .or_else(|| raw_json_str(item.link))
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    if url.is_empty() {
-        return None;
-    }
-    let title = raw_json_str(item.title)
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let snippet = raw_json_str(item.content)
-        .or_else(|| raw_json_str(item.snippet))
-        .or_else(|| raw_json_str(item.description))
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    Some(SearchHit {
-        title: if title.is_empty() { url.clone() } else { title },
-        url,
-        snippet,
-    })
-}
-
-struct SearchHitsSeed {
-    limit: usize,
-}
-
-impl<'de> DeserializeSeed<'de> for SearchHitsSeed {
-    type Value = Vec<SearchHit>;
-
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        deserializer.deserialize_any(self)
-    }
-}
-
-impl<'de> Visitor<'de> for SearchHitsSeed {
-    type Value = Vec<SearchHit>;
-
-    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a search results array or object")
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-        let mut hits = Vec::with_capacity(self.limit);
-        while let Some(raw) = seq.next_element::<&'de RawValue>()? {
-            if hits.len() < self.limit
-                && let Some(hit) = decode_search_hit(raw)
-            {
-                hits.push(hit);
-            }
-        }
-        Ok(hits)
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let mut results_raw: Option<&'de RawValue> = None;
-        let mut items_raw: Option<&'de RawValue> = None;
-        while let Some(key) = map.next_key::<String>()? {
-            match key.as_str() {
-                "results" => results_raw = Some(map.next_value()?),
-                "items" => items_raw = Some(map.next_value()?),
-                _ => {
-                    let _ignored = map.next_value::<IgnoredAny>()?;
-                }
-            }
-        }
-        let chosen = results_raw.or(items_raw);
-        let Some(arr_raw) = chosen else {
-            return Ok(Vec::new());
-        };
-        let mut de = serde_json::Deserializer::from_str(arr_raw.get());
-        let Ok(hits) = (Self { limit: self.limit }).deserialize(&mut de) else {
-            return Ok(Vec::new());
-        };
-        Ok(hits)
-    }
-}
-
-fn parse_json_hits(raw: &str, limit: usize) -> Vec<SearchHit> {
-    if limit == 0 {
-        return Vec::new();
-    }
-    let mut de = serde_json::Deserializer::from_str(raw);
-    let Ok(hits) = (SearchHitsSeed { limit }).deserialize(&mut de) else {
-        return Vec::new();
-    };
-    hits
-}
-
-fn parse_ddg_html_hits(html: &str, limit: usize) -> Vec<SearchHit> {
-    let mut hits = Vec::new();
-    let tags = find_result_a_tags(html);
-    for (idx, &(tag_start, tag_end)) in tags.iter().enumerate() {
-        let Some(open_tag) = html.get(tag_start..tag_end) else {
-            continue;
-        };
-        let is_result_link = extract_attr(open_tag, "class")
-            .is_some_and(|cls| cls.split_whitespace().any(|tok| tok == "result__a"));
-        if !is_result_link {
-            continue;
-        }
-        let Some(raw_href) = extract_attr(open_tag, "href") else {
-            continue;
-        };
-        let Some(url) = unwrap_ddg_url(&raw_href) else {
-            continue;
-        };
-        let next_start = tags.get(idx + 1).map_or(html.len(), |&(s, _)| s);
-        let after_tag = html.get(tag_end + 1..next_start).unwrap_or("");
-        let (title, rest) = after_tag
-            .split_once("</a>")
-            .or_else(|| after_tag.split_once("</A>"))
-            .map_or((String::new(), ""), |(inner, tail)| {
-                (strip_html_tags(inner), tail)
-            });
-        let snippet = extract_ddg_snippet(rest);
-        if !title.is_empty() {
-            hits.push(SearchHit {
-                title: title.trim().to_owned(),
-                url,
-                snippet: snippet.trim().to_owned(),
-            });
-            if hits.len() >= limit {
-                break;
-            }
-        }
-    }
-    hits
-}
-
-fn find_result_a_tags(html: &str) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut offset = 0;
-    while let Some(rel) = html.get(offset..).and_then(|s| s.find("result__a")) {
-        let pos = offset + rel;
-        offset = pos + "result__a".len();
-        let Some(before) = html.get(..pos) else {
-            continue;
-        };
-        let Some(tag_start) = before.rfind('<') else {
-            continue;
-        };
-        let Some(tag_head) = html.get(tag_start..pos) else {
-            continue;
-        };
-        if !(tag_head.starts_with("<a") || tag_head.starts_with("<A"))
-            || !tag_head
-                .as_bytes()
-                .get(2)
-                .is_some_and(u8::is_ascii_whitespace)
-        {
-            continue;
-        }
-        let Some(end_rel) = html.get(pos..).and_then(|s| s.find('>')) else {
-            break;
-        };
-        let tag_end = pos + end_rel;
-        if out
-            .last()
-            .is_none_or(|&(prev_start, _)| prev_start != tag_start)
-        {
-            out.push((tag_start, tag_end));
-        }
-    }
-    out
-}
-
-fn extract_ddg_snippet(fragment: &str) -> String {
-    fragment
-        .split_once("class=\"result__snippet\"")
-        .or_else(|| fragment.split_once("class='result__snippet'"))
-        .and_then(|(_, rest)| rest.split_once('>'))
-        .and_then(|(_, after)| {
-            after
-                .split_once("</div>")
-                .or_else(|| after.split_once("</a>"))
-                .or_else(|| after.split_once("</"))
-        })
-        .map_or_default(|(inner, _)| strip_html_tags(inner))
-}
-
-fn unwrap_ddg_url(raw_href: &str) -> Option<String> {
-    let decoded = crate::web_tools::decode_html_entities(raw_href);
-    let trimmed = decoded.trim();
-    let candidate = if let Some((_, query)) = trimmed.split_once("/l/?") {
-        let uddg = query
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("uddg="))?;
-        percent_decode(uddg)
-    } else {
-        trimmed.to_owned()
-    };
-    let clean = candidate.trim();
-    match crate::url_parse::Url::parse(clean) {
-        Ok(parsed)
-            if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() =>
-        {
-            Some(clean.to_owned())
-        }
-        Ok(_) | Err(_) => None,
-    }
-}
-
-fn percent_decode(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        if b == b'%'
-            && let (Some(&hi), Some(&lo)) = (bytes.get(i + 1), bytes.get(i + 2))
-            && let (Some(h), Some(l)) = (hex_nibble(hi), hex_nibble(lo))
-        {
-            out.push((h << 4) | l);
-            i += 3;
-            continue;
-        }
-        out.push(if b == b'+' { b' ' } else { b });
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn extract_attr(fragment: &str, attr: &str) -> Option<String> {
-    for quote in ['"', '\''] {
-        let needle = format!("{attr}={quote}");
-        if let Some((_, after)) = fragment.split_once(&needle)
-            && let Some((val, _)) = after.split_once(quote)
-        {
-            let trimmed = val.trim();
-            if !trimmed.is_empty() {
-                return Some(trimmed.to_owned());
-            }
-        }
-    }
-    None
 }
 
 fn format_hits(query: &str, hits: &[SearchHit]) -> String {

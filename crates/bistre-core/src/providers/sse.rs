@@ -10,15 +10,39 @@
 //!   so a split `\r` + `\n` never produces a phantom blank line.
 //! - Plain-JSON fallback: when the upstream ignores `stream: true` and returns one JSON body, the
 //!   whole body is yielded once at EOF.
-//! - Hard `64 MiB` cap on buffered, undispatched bytes.
+//! - Hard `64 MiB` cap on buffered, undispatched bytes (plus configurable line/event bounds).
 
-use std::borrow::Cow;
+mod parse;
+mod text_norm;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+
+use parse::{SseField, is_complete_json, is_complete_single_line_payload, parse_sse_field};
+
+pub(crate) use text_norm::StreamingTextBuffer;
 
 /// Maximum buffered, not-yet-dispatched bytes.
 pub(crate) const MAX_SSE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_EVENT_ID_BYTES: usize = 4096;
+const MAX_EVENT_NAME_BYTES: usize = 4096;
+
+/// Configurable byte size bounds enforced by [`SseFramer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SseLimits {
+    pub(crate) buffer: usize,
+    pub(crate) line: usize,
+    pub(crate) event: usize,
+}
+
+impl Default for SseLimits {
+    fn default() -> Self {
+        Self {
+            buffer: MAX_SSE_BUFFER_BYTES,
+            line: MAX_SSE_BUFFER_BYTES,
+            event: MAX_SSE_BUFFER_BYTES,
+        }
+    }
+}
 
 /// Typed Server-Sent Events frame preserving optional `event:` and `id:` headers alongside `data:`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,88 +113,20 @@ pub struct SseFramer {
     scanned: usize,
     /// Last valid SSE `id:` field value seen on this stream (for `Last-Event-ID` resumption).
     last_event_id: Option<String>,
-}
-
-fn is_complete_json(text: &str) -> bool {
-    let t = text.trim();
-    ((t.starts_with('{') && t.ends_with('}')) || (t.starts_with('[') && t.ends_with(']')))
-        && serde_json::from_str::<serde::de::IgnoredAny>(t).is_ok()
-}
-
-/// Single-pass byte scanner checking whether a single-line SSE `data:` payload is `[DONE]` or
-/// has balanced outer `{}` or `[]` delimiters (tracking string quotes and backslash escapes)
-/// without running a full `serde_json` parse.
-fn is_complete_single_line_payload(text: &str) -> bool {
-    if text == "[DONE]" {
-        return true;
-    }
-    let bytes = text.trim().as_bytes();
-    let (Some(&first), Some(&last)) = (bytes.first(), bytes.last()) else {
-        return false;
-    };
-    if bytes.len() < 2 || !((first == b'{' && last == b'}') || (first == b'[' && last == b']')) {
-        return false;
-    }
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut depth = 0_usize;
-    for (idx, &b) in bytes.iter().enumerate() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if b == b'\\' {
-                escaped = true;
-            } else if b == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_string = true,
-            b'{' | b'[' => depth = depth.saturating_add(1),
-            b'}' | b']' => {
-                let Some(next_depth) = depth.checked_sub(1) else {
-                    return false;
-                };
-                depth = next_depth;
-                if depth == 0 && idx + 1 < bytes.len() {
-                    return false;
-                }
-            }
-            _ => {}
-        }
-    }
-    !in_string && depth == 0
-}
-
-enum SseField<'a> {
-    Comment,
-    Data(&'a str),
-    Event(&'a str),
-    Id(&'a str),
-    Retry,
-}
-
-fn parse_sse_field(line: &str) -> Option<SseField<'_>> {
-    if line.starts_with(':') {
-        return Some(SseField::Comment);
-    }
-    let (name, rest) = match line.split_once(':') {
-        Some((name, raw)) => (name, raw.strip_prefix(' ').unwrap_or(raw)),
-        None => (line, ""),
-    };
-    match name {
-        "data" => Some(SseField::Data(rest)),
-        "event" => Some(SseField::Event(rest)),
-        "id" => Some(SseField::Id(rest)),
-        "retry" => Some(SseField::Retry),
-        _ => None,
-    }
+    limits: SseLimits,
 }
 
 impl SseFramer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_limits(limits: SseLimits) -> Self {
+        Self {
+            limits,
+            ..Self::default()
+        }
     }
 
     /// Returns the most recent SSE `id:` field value seen on this stream, if any.
@@ -188,7 +144,7 @@ impl SseFramer {
     }
 
     fn check_buffer_cap(&self) -> BistreResult<()> {
-        if self.buffered_bytes() > MAX_SSE_BUFFER_BYTES {
+        if self.buffered_bytes() > self.limits.buffer {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ProviderStreamInterrupted,
                 "sse_buffer_cap",
@@ -199,6 +155,12 @@ impl SseFramer {
 
     /// Feeds network bytes and returns every dispatchable typed SSE frame.
     pub fn push_frames(&mut self, bytes: &[u8]) -> BistreResult<Vec<SseFrame>> {
+        if bytes.len() > self.limits.buffer {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderStreamInterrupted,
+                "sse_buffer_cap",
+            ));
+        }
         if self.utf8_carry.is_empty()
             && let Ok(valid) = core::str::from_utf8(bytes)
         {
@@ -215,7 +177,7 @@ impl SseFramer {
         }
         self.check_buffer_cap()?;
         let mut out = Vec::new();
-        self.process_lines(false, &mut out);
+        self.process_lines(false, &mut out)?;
         self.check_buffer_cap()?;
         Ok(out)
     }
@@ -236,8 +198,11 @@ impl SseFramer {
             self.pending.push_str(&lossy);
             self.utf8_carry.clear();
         }
+        self.strip_initial_bom_if_needed();
         let mut out = Vec::new();
-        self.process_lines(true, &mut out);
+        if let Err(err) = self.process_lines(true, &mut out) {
+            tracing::warn!(key = err.key.as_key(), "sse EOF flush hit frame limit");
+        }
         self.active.dispatch(&mut out);
         if !self.saw_sse_field && is_complete_json(&self.plain_body) {
             out.push(SseFrame {
@@ -252,6 +217,15 @@ impl SseFramer {
     /// Flushes at EOF, returning only `data` payloads.
     pub fn finish(&mut self) -> Vec<String> {
         self.finish_frames().into_iter().map(|f| f.data).collect()
+    }
+
+    fn strip_initial_bom_if_needed(&mut self) {
+        if !self.started && !self.pending.is_empty() {
+            self.started = true;
+            if let Some(rest) = self.pending.strip_prefix('\u{FEFF}') {
+                self.pending = rest.to_owned();
+            }
+        }
     }
 
     fn drain_valid_utf8(&mut self) {
@@ -280,15 +254,10 @@ impl SseFramer {
                 }
             }
         }
-        if !self.started && !self.pending.is_empty() {
-            self.started = true;
-            if let Some(rest) = self.pending.strip_prefix('\u{FEFF}') {
-                self.pending = rest.to_owned();
-            }
-        }
+        self.strip_initial_bom_if_needed();
     }
 
-    fn process_lines(&mut self, at_eof: bool, out: &mut Vec<SseFrame>) {
+    fn process_lines(&mut self, at_eof: bool, out: &mut Vec<SseFrame>) -> BistreResult<()> {
         // Scan `pending` with a single read cursor so multi-line chunks never allocate a
         // temporary `String` per line or memmove the tail buffer via `drain` on every line.
         let mut cursor = 0_usize;
@@ -318,8 +287,12 @@ impl SseFramer {
             } else {
                 1
             };
-            if let Some(line) = pending.get(cursor..idx) {
-                self.handle_line(line, out);
+            if let Some(line) = pending.get(cursor..idx)
+                && let Err(err) = self.handle_line(line, out)
+            {
+                self.pending = recycle_pending(pending, idx + terminator_len);
+                self.scanned = 0;
+                return Err(err);
             }
             cursor = idx + terminator_len;
             search_from = cursor;
@@ -328,26 +301,41 @@ impl SseFramer {
             && cursor < bytes.len()
             && let Some(tail) = pending.get(cursor..)
         {
-            self.handle_line(tail, out);
+            self.handle_line(tail, out)?;
             cursor = bytes.len();
         }
         // What is left has no line ending, except perhaps one held-back trailing `\r`.
         let left = bytes.len() - cursor.min(bytes.len());
+        if !at_eof && left > self.limits.line {
+            self.pending.clear();
+            self.scanned = 0;
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderStreamInterrupted,
+                "sse_line_cap",
+            ));
+        }
         self.scanned = left - usize::from(bytes.last() == Some(&b'\r') && left > 0);
         self.pending = recycle_pending(pending, cursor);
+        Ok(())
     }
 
-    fn handle_line(&mut self, line: &str, out: &mut Vec<SseFrame>) {
+    fn handle_line(&mut self, line: &str, out: &mut Vec<SseFrame>) -> BistreResult<()> {
+        if line.len() > self.limits.line {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::ProviderStreamInterrupted,
+                "sse_line_cap",
+            ));
+        }
         if line.is_empty() {
             self.active.dispatch(out);
-            return;
+            return Ok(());
         }
         let Some(field) = parse_sse_field(line) else {
             if !self.saw_sse_field {
                 self.plain_body.push_str(line);
                 self.plain_body.push('\n');
             }
-            return;
+            return Ok(());
         };
         self.saw_sse_field = true;
         match field {
@@ -358,8 +346,17 @@ impl SseFramer {
                     self.active.dispatch(out);
                 }
                 self.active.push_data(value);
+                if self.active.buffered_bytes() > self.limits.event {
+                    self.active = EventBlock::default();
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::ProviderStreamInterrupted,
+                        "sse_event_cap",
+                    ));
+                }
             }
-            SseField::Event(value) => {
+            SseField::Event(value)
+                if !value.contains('\0') && value.len() <= MAX_EVENT_NAME_BYTES =>
+            {
                 let trimmed = value.trim();
                 self.active.event = (!trimmed.is_empty()).then(|| trimmed.to_owned());
             }
@@ -368,8 +365,9 @@ impl SseFramer {
                 let trimmed = value.trim();
                 self.active.id = (!trimmed.is_empty()).then(|| trimmed.to_owned());
             }
-            SseField::Id(_) | SseField::Comment | SseField::Retry => {}
+            SseField::Event(_) | SseField::Id(_) | SseField::Comment | SseField::Retry => {}
         }
+        Ok(())
     }
 }
 
@@ -389,63 +387,6 @@ fn recycle_pending(mut pending: String, cursor: usize) -> String {
         pending.shrink_to(64 * 1024);
     }
     pending
-}
-
-/// Normalizes streamed text deltas to `\n` line endings across chunk boundaries.
-///
-/// A delta ending in `\r` is held back until the next delta shows whether it was `\r\n`, so the
-/// emitted text grows monotonically and never contains a stray `\r`.
-#[derive(Debug, Default)]
-pub(crate) struct StreamingTextBuffer {
-    held_cr: bool,
-}
-
-impl StreamingTextBuffer {
-    #[cfg(test)]
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    /// Returns the normalized text that is safe to emit now.
-    pub(crate) fn push<'a>(&mut self, delta: &'a str) -> Cow<'a, str> {
-        if !self.held_cr && !delta.as_bytes().contains(&b'\r') {
-            return Cow::Borrowed(delta);
-        }
-        let mut out = String::with_capacity(delta.len() + 1);
-        let mut chars = delta.chars().peekable();
-        if self.held_cr {
-            self.held_cr = false;
-            out.push('\n');
-            if chars.peek() == Some(&'\n') {
-                chars.next();
-            }
-        }
-        while let Some(c) = chars.next() {
-            if c == '\r' {
-                match chars.peek() {
-                    Some('\n') => {
-                        chars.next();
-                        out.push('\n');
-                    }
-                    Some(_) => out.push('\n'),
-                    None => self.held_cr = true,
-                }
-            } else {
-                out.push(c);
-            }
-        }
-        Cow::Owned(out)
-    }
-
-    /// Flushes a held `\r` at end of stream.
-    pub(crate) fn finish(&mut self) -> String {
-        if self.held_cr {
-            self.held_cr = false;
-            "\n".to_owned()
-        } else {
-            String::new()
-        }
-    }
 }
 
 #[cfg(test)]

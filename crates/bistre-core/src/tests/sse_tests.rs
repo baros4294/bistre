@@ -1,5 +1,7 @@
 //! Unit tests for `providers::sse` (split out to keep `sse.rs` <= 450 SLOC).
 
+use std::borrow::Cow;
+
 use super::*;
 
 fn frames(chunks: &[&[u8]]) -> Vec<String> {
@@ -402,4 +404,64 @@ proptest::proptest! {
         proptest::prop_assert_eq!(frames(&pieces), whole.clone());
         proptest::prop_assert_eq!(whole.len(), events.len());
     }
+}
+
+#[test]
+fn split_bom_and_incomplete_utf8_at_eof_flush_cleanly_and_idempotently() -> BistreResult<()> {
+    let mut framer = SseFramer::new();
+    assert_eq!(framer.push_frames(&[0xEF, 0xBB])?, Vec::<SseFrame>::new());
+    assert_eq!(
+        framer.push_frames(b"\xBFdata: hi\xE1\xBA")?,
+        Vec::<SseFrame>::new()
+    );
+    let flushed = framer.finish_frames();
+    assert_eq!(flushed.len(), 1);
+    assert_eq!(flushed.first().map(|f| f.data.as_str()), Some("hi\u{FFFD}"));
+    assert_eq!(framer.finish_frames(), Vec::<SseFrame>::new());
+    Ok(())
+}
+
+#[test]
+fn line_and_event_caps_and_oversized_event_names_are_enforced() -> BistreResult<()> {
+    let mut line_framer = SseFramer::with_limits(SseLimits {
+        buffer: 1024,
+        line: 32,
+        event: 1024,
+    });
+    let line_err = line_framer.push_frames(b"data: 0123456789012345678901234567890123\n");
+    assert_eq!(
+        line_err.err().and_then(|e| e.detail_code),
+        Some("sse_line_cap".to_owned())
+    );
+
+    let mut event_framer = SseFramer::with_limits(SseLimits {
+        buffer: 1024,
+        line: 128,
+        event: 20,
+    });
+    let event_err = event_framer.push_frames(b"data: 123456789012\ndata: 123456789012\n");
+    assert_eq!(
+        event_err.err().and_then(|e| e.detail_code),
+        Some("sse_event_cap".to_owned())
+    );
+
+    let mut oversized_name = SseFramer::new();
+    let long_event = format!("event: {}\ndata: ok\n\n", "e".repeat(4097));
+    let out = oversized_name.push_frames(long_event.as_bytes())?;
+    assert_eq!(out.len(), 1);
+    assert_eq!(out.first().and_then(|f| f.event.as_deref()), None);
+    assert_eq!(out.first().map(|f| f.data.as_str()), Some("ok"));
+    Ok(())
+}
+
+#[test]
+fn trailing_cr_and_unterminated_coalesced_events_flush_at_eof() -> BistreResult<()> {
+    let mut framer = SseFramer::new();
+    let first = framer.push_frames(b"data: {\"a\":1}\rdata: {\"b\":2}\r")?;
+    assert_eq!(first, Vec::<SseFrame>::new());
+    let eof = framer.finish_frames();
+    let payloads: Vec<&str> = eof.iter().map(|f| f.data.as_str()).collect();
+    assert_eq!(payloads, vec!["{\"a\":1}", "{\"b\":2}"]);
+    assert_eq!(framer.finish_frames(), Vec::<SseFrame>::new());
+    Ok(())
 }
