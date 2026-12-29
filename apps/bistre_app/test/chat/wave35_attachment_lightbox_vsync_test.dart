@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/overlays/attachment_lightbox_viewer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller_models.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +62,12 @@ File _writeTempFile(Directory dir, String name, List<int> bytes) =>
     File('${dir.path}${Platform.pathSeparator}$name')..writeAsBytesSync(bytes);
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await LazyFontGate.arabic.ensureLoaded();
+    await LazyFontGate.mono.ensureLoaded();
+  });
+
   testWidgets(
     'Wave 35 lightbox VSYNC open choreography and reduced-motion instant snap',
     (tester) async {
@@ -373,6 +381,95 @@ void main() {
           });
       expect(borderedInside, hasLength(lessThanOrEqualTo(2)));
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Wave 2O lightbox bottom bar stays APCA and WCAG legible at rest before hover across presets',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('bistre_w2o_rest_');
+      addTearDown(() async {
+        PaintingBinding.instance.imageCache.clear();
+        await tester.runAsync(() async {
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        });
+      });
+      final png = _writeTempFile(
+        dir,
+        'plate.png',
+        base64Decode(kTinyPngBase64),
+      );
+      final att = ComposerAttachment(
+        id: 'img-rest',
+        name: 'plate.png',
+        mimeType: 'image/png',
+        path: png.path,
+        sizeBytes: png.lengthSync(),
+        isImage: true,
+      );
+
+      await pumpThemed(
+        tester,
+        AttachmentViewerModal(
+          attachment: att,
+          reduceMotionOverride: false,
+          onSaveCopy: () {},
+          onClose: () {},
+        ),
+        size: const Size(1280, 720),
+      );
+      await tester.pumpAndSettle();
+
+      final barFade = find.ancestor(
+        of: find.text('100%'),
+        matching: find.byType(FadeTransition),
+      );
+      expect(barFade, findsAtLeastNWidgets(1));
+      final restOpacity = tester
+          .widget<FadeTransition>(barFade.first)
+          .opacity
+          .value;
+      expect(restOpacity, greaterThanOrEqualTo(0.85));
+      expect(restOpacity, lessThan(1.0));
+
+      for (final preset in BistreThemePreset.presets) {
+        final t = preset.theme;
+        final blendedSec = Color.alphaBlend(
+          t.inkSecondary.withValues(alpha: restOpacity),
+          t.bgElevated,
+        );
+        final blendedPri = Color.alphaBlend(
+          t.inkPrimary.withValues(alpha: restOpacity),
+          t.bgElevated,
+        );
+        expect(
+          BistreAccentOption.contrastRatio(blendedSec, t.bgElevated),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.id} lightbox bar rest WCAG AA contrast',
+        );
+        expect(
+          BistreAccentOption.apcaAbsLc(blendedSec, t.bgElevated),
+          greaterThanOrEqualTo(50.0),
+          reason: '${preset.id} lightbox bar rest secondary APCA |Lc|',
+        );
+        expect(
+          BistreAccentOption.apcaAbsLc(blendedPri, t.bgElevated),
+          greaterThanOrEqualTo(70.0),
+          reason: '${preset.id} lightbox bar rest primary APCA |Lc|',
+        );
+      }
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const Key('attachment_lightbox_surface'))),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FadeTransition>(barFade.first).opacity.value,
+        closeTo(1.0, 0.01),
+      );
     },
   );
 }
