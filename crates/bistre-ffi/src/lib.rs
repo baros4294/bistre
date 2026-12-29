@@ -18,36 +18,29 @@ pub mod c_abi;
 mod state;
 
 /// Returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`,
-/// glibc Linux `malloc_trim(0)`, or Win32 `HeapCompact` + `SetProcessWorkingSetSize`.
+/// glibc Linux `malloc_trim(0)`, or Win32 `HeapCompact`.
 pub(crate) fn reclaim_allocator_memory() {
     #[cfg(windows)]
     {
         #[expect(
             unsafe_code,
-            reason = "Standard kernel32 HeapCompact and SetProcessWorkingSetSize(-1, -1) release free heap and working-set pages to Windows."
+            reason = "Standard kernel32 HeapCompact releases free heap blocks back to Windows without evicting active working-set pages."
         )]
         unsafe extern "system" {
             fn GetProcessHeap() -> *mut core::ffi::c_void;
             fn HeapCompact(hheap: *mut core::ffi::c_void, dwflags: u32) -> usize;
-            fn GetCurrentProcess() -> *mut core::ffi::c_void;
-            fn SetProcessWorkingSetSize(
-                hprocess: *mut core::ffi::c_void,
-                dwminimumworkingsetsize: usize,
-                dwmaximumworkingsetsize: usize,
-            ) -> i32;
         }
         #[expect(
             unsafe_code,
-            reason = "GetProcessHeap/GetCurrentProcess return valid process handles and HeapCompact/SetProcessWorkingSetSize(-1, -1) are thread-safe trim calls."
+            reason = "GetProcessHeap returns a valid process heap handle and HeapCompact is a thread-safe trim call."
         )]
-        // SAFETY: `GetProcessHeap` and `GetCurrentProcess` return valid process-scoped Win32 handles;
-        // `HeapCompact` and `SetProcessWorkingSetSize` with `(SIZE_T)-1` are thread-safe OS trim calls.
+        // SAFETY: `GetProcessHeap` returns a valid process-scoped Win32 handle;
+        // `HeapCompact` is a thread-safe OS heap compaction call.
         unsafe {
             let heap = GetProcessHeap();
             if !heap.is_null() {
                 let _compacted = HeapCompact(heap, 0);
             }
-            let _trimmed = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
     }
     #[cfg(target_os = "android")]
