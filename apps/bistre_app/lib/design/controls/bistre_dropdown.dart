@@ -15,24 +15,8 @@ import 'bistre_interactive.dart';
 import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
 
-export 'bistre_dropdown_menu.dart' show filterDropdownOptions;
-
-/// One choice inside a [BistreDropdown].
-class BistreDropdownOption<T> {
-  const BistreDropdownOption({
-    required this.value,
-    required this.label,
-    this.leading,
-    this.badge,
-    this.searchTerms = const <String>[],
-  });
-
-  final T value;
-  final String label;
-  final Widget? leading;
-  final String? badge;
-  final List<String> searchTerms;
-}
+export 'bistre_dropdown_menu.dart'
+    show BistreDropdownOption, filterDropdownOptions;
 
 /// Compact vertical dropdown picker composed strictly from Bistre's Ink Primitives.
 class BistreDropdown<T> extends StatefulWidget {
@@ -91,8 +75,12 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     debugLabelPrefix: 'bistre_dropdown_option',
   );
 
-  bool _open = false, _keyboardFocus = false;
+  bool _open = false, _keyboardFocus = false, _pressed = false;
   int _highlightedIndex = 0;
+
+  void _setPressed(bool v) {
+    if (_pressed != v && mounted) setState(() => _pressed = v);
+  }
 
   bool get _useSearch =>
       widget.searchable ||
@@ -276,14 +264,30 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     final radius = widget.pill
         ? BistreRadius.full
         : (isForm ? BistreRadius.card : BistreRadius.control);
+    final activeBase = BistreHsv.blendOver(
+      theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.09),
+      theme.bgElevated,
+    );
     final fill = widget.active
-        ? BistreHsv.blendOver(
-            theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.09),
-            theme.bgElevated,
+        ? oklchSurfaceState(
+            activeBase,
+            theme,
+            hovered: hovered,
+            pressed: _pressed,
           )
         : isQuiet
-        ? (_open || hovered ? theme.hoverTint : null)
-        : (isForm || _open || hovered ? theme.bgElevated : theme.bgSurface);
+        ? (_open || hovered || _pressed
+              ? hoverPressTint(theme, pressed: _pressed)
+              : null)
+        : oklchSurfaceState(
+            isForm || _open ? theme.bgElevated : theme.bgSurface,
+            theme,
+            hovered: hovered,
+            pressed: _pressed,
+          );
+    final hoverBorder = theme.inkSecondary.withValues(
+      alpha: theme.isDark ? 0.55 : 0.45,
+    );
     final restBorder = widget.active
         ? (isQuiet && !theme.reducedEffects
               ? theme.accentWax.withValues(alpha: theme.isDark ? 0.34 : 0.24)
@@ -291,9 +295,13 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         : isQuiet
         ? (theme.reducedEffects
               ? theme.borderControl
-              : theme.borderHairline.withValues(alpha: 0))
-        : (widget.pill && !theme.reducedEffects
+              : hovered || _pressed
               ? theme.borderHairline
+              : theme.borderHairline.withValues(alpha: 0))
+        : (widget.pill && !theme.reducedEffects && !hovered && !_pressed
+              ? theme.borderHairline
+              : hovered || _pressed
+              ? hoverBorder
               : theme.borderControl);
     final chevron = VSyncDisclosureChevron(
       open: _open,
@@ -304,12 +312,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     );
     final fillWidth = widget.expand || widget.minTriggerWidth != null;
     final pad = isForm
-        ? BistreSpacing.only(
-            s: BistreSpacing.s12,
-            e: BistreSpacing.s4,
-            t: 7,
-            b: 7,
-          )
+        ? BistreSpacing.steb(BistreSpacing.s12, 7, BistreSpacing.s4, 7)
         : BistreSpacing.xy(
             isQuiet ? 10 : (widget.pill ? 12 : 10),
             isQuiet ? 5 : (widget.pill ? 6 : 7),
@@ -341,6 +344,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               InkText.caption(
                 badge,
                 color: theme.inkSecondary,
+                tabularFigures: true,
                 singleLine: true,
               ),
             if (isForm)
@@ -392,8 +396,12 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
             },
             onTap: _toggleMenu,
-            builder: (context, hovered, _) =>
-                _buildTrigger(theme, current, currentLabel, hovered),
+            builder: (context, hovered, _) => Listener(
+              onPointerDown: (_) => _setPressed(true),
+              onPointerUp: (_) => _setPressed(false),
+              onPointerCancel: (_) => _setPressed(false),
+              child: _buildTrigger(theme, current, currentLabel, hovered),
+            ),
           ),
         ),
       ),

@@ -46,9 +46,6 @@ class _InkChipState extends State<InkChip> {
         (widget.semanticsLabel != null && widget.semanticsLabel != widget.label
             ? widget.semanticsLabel!
             : '');
-    final pressTint = theme.hoverTint.withValues(
-      alpha: (theme.hoverTint.a * (_pressed ? 1.45 : 1.0)).clamp(0.0, 1.0),
-    );
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return AdaptiveTapTarget(
       compact: true,
@@ -67,12 +64,18 @@ class _InkChipState extends State<InkChip> {
             child: EaseDecoration(
               decoration: bistreBox(
                 color: widget.selected
-                    ? (_pressed
-                          ? BistreHsv.blendOver(pressTint, theme.bgElevated)
-                          : theme.bgElevated)
-                    : (hovered || _pressed
-                          ? BistreHsv.blendOver(pressTint, theme.bgSurface)
-                          : theme.bgSurface),
+                    ? oklchSurfaceState(
+                        theme.bgElevated,
+                        theme,
+                        hovered: hovered,
+                        pressed: _pressed,
+                      )
+                    : oklchSurfaceState(
+                        theme.bgSurface,
+                        theme,
+                        hovered: hovered,
+                        pressed: _pressed,
+                      ),
                 borderColor: widget.selected
                     ? theme.accentBrass
                     : (hovered || _pressed || theme.reducedEffects
@@ -80,7 +83,9 @@ class _InkChipState extends State<InkChip> {
                           : theme.borderHairline),
                 borderWidth: widget.selected ? 1.5 : 1,
                 radius: BistreRadius.control,
-                boxShadow: widget.selected ? theme.cardShadow : null,
+                boxShadow: widget.selected && !_pressed
+                    ? theme.cardShadow
+                    : null,
               ),
               child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
                 Center(

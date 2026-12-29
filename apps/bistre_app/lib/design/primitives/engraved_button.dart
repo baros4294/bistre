@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_focus_ring.dart';
 import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
 import '../overlays/hover_hint.dart';
@@ -88,8 +89,8 @@ class _EngravedButtonState extends State<EngravedButton> {
       theme.bgElevated,
     );
     final disabledSecondaryBg = BistreHsv.blendOver(
-      theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-      theme.bgElevated,
+      theme.bgCanvas.withValues(alpha: theme.isDark ? 0.72 : 0.78),
+      theme.bgSurface,
     );
     final dangerHintBg = hovered || _pressed
         ? BistreHsv.blendOver(
@@ -117,8 +118,10 @@ class _EngravedButtonState extends State<EngravedButton> {
       ),
       theme.bgElevated,
     );
-    final pressTint = theme.hoverTint.withValues(
-      alpha: (theme.hoverTint.a * (_pressed ? 1.45 : 1.0)).clamp(0.0, 1.0),
+    final pressTint = hoverPressTint(theme, pressed: _pressed);
+    final tonalBase = BistreHsv.blendOver(
+      theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+      theme.bgSurface,
     );
     final bg = !enabled
         ? (widget.borderless
@@ -133,7 +136,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               ? opaqueStateFill(
                   theme.accentWax,
                   onFill: theme.onAccentWax,
-                  amount: _pressed ? 0.14 : 0.07,
+                  amount: _pressed ? 0.17 : 0.09,
                   minRatio: theme.reducedEffects ? 7.0 : 4.5,
                 )
               : theme.accentWax)
@@ -144,23 +147,24 @@ class _EngravedButtonState extends State<EngravedButton> {
         : widget.quiet
         ? (hovered || _pressed ? pressTint : const Color(0x00000000))
         : widget.tonal
-        ? (_pressed
-              ? BistreHsv.blendOver(pressTint, theme.bgElevated)
-              : hovered
-              ? theme.bgElevated
-              : BistreHsv.blendOver(
-                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-                  theme.bgSurface,
-                ))
-        : (hovered || _pressed
-              ? BistreHsv.blendOver(pressTint, theme.bgElevated)
-              : theme.bgElevated);
+        ? oklchSurfaceState(
+            tonalBase,
+            theme,
+            hovered: hovered,
+            pressed: _pressed,
+          )
+        : oklchSurfaceState(
+            theme.bgElevated,
+            theme,
+            hovered: hovered,
+            pressed: _pressed,
+          );
     final destructiveFg = BistreAccentOption.readableInk(
       theme.statusErr,
       <Color>[destructiveTint],
       theme.inkPrimary,
     );
-    final baseFg = !enabled
+    final fg = !enabled
         ? (widget.primary
               ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
               : theme.inkMuted)
@@ -175,13 +179,6 @@ class _EngravedButtonState extends State<EngravedButton> {
         : widget.quiet && !hovered && !_pressed
         ? theme.inkSecondary
         : theme.inkPrimary;
-    final fg =
-        !enabled ||
-            widget.primary ||
-            widget.destructive ||
-            (!_pressed && !hovered)
-        ? baseFg
-        : baseFg.withValues(alpha: baseFg.a * (_pressed ? 0.84 : 0.93));
     final outline = widget.borderless && !theme.reducedEffects
         ? const Color(0x00000000)
         : !enabled
@@ -301,8 +298,8 @@ class _EngravedButtonState extends State<EngravedButton> {
               enabled: enabled,
               hovered: hovered,
             );
-            final baseShadows = enabled && widget.primary
-                ? theme.cardShadow
+            final baseShadows = enabled && widget.primary && !_pressed
+                ? (hovered ? folioCardShadows(theme) : theme.cardShadow)
                 : const <BoxShadow>[];
             return Listener(
               onPointerDown: enabled ? (_) => _setPressed(true) : null,
@@ -316,7 +313,10 @@ class _EngravedButtonState extends State<EngravedButton> {
                       : BistreRadius.control,
                   borderColor: palette.outline,
                   boxShadow: enabled && focused
-                      ? dualFocusRingShadows(theme, baseShadows: baseShadows)
+                      ? calibratedFocusRingShadows(
+                          theme,
+                          baseShadows: baseShadows,
+                        )
                       : (baseShadows.isEmpty ? null : baseShadows),
                 ),
                 child: _buildContent(
