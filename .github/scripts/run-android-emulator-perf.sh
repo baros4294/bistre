@@ -233,13 +233,6 @@ coloredbox_floor_runs="${ANDROID_COLOREDBOX_FLOOR_RUNS:-$perf_runs}"
 coloredbox_delta_hard_fail_ms="${ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150}"
 idle_pss_budget_mib="${ANDROID_IDLE_PSS_BUDGET_MIB:-65}"
 idle_pss_hard_fail_mib="${ANDROID_IDLE_PSS_HARD_FAIL_MIB:-80}"
-perf_mode="${ANDROID_PERF_MODE:-strict}"
-ratchet_pct="${ANDROID_PERF_RATCHET_PCT:-5}"
-ratchet_min_threshold_ms="${ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS:-75}"
-main_best_delta_ms_env="${ANDROID_MAIN_BEST_DELTA_MS:-}"
-baseline_file="${ANDROID_PERF_BASELINE_FILE:-}"
-update_baseline_file="${ANDROID_PERF_UPDATE_BASELINE_FILE:-}"
-fallback_main_best_delta_ms="${ANDROID_PERF_FALLBACK_MAIN_BEST_DELTA_MS:-$coloredbox_delta_hard_fail_ms}"
 json_out="${ANDROID_PERF_JSON_OUT:-}"
 summary_out="${ANDROID_PERF_SUMMARY_OUT:-}"
 
@@ -249,18 +242,6 @@ if ! [[ "$perf_runs" =~ ^[0-9]+$ ]] || [ "$perf_runs" -lt 1 ]; then
 fi
 if ! [[ "$coloredbox_floor_runs" =~ ^[0-9]+$ ]] || [ "$coloredbox_floor_runs" -lt 1 ]; then
   echo "ERROR: ANDROID_COLOREDBOX_FLOOR_RUNS must be a positive integer (got '${coloredbox_floor_runs}')" >&2
-  exit 2
-fi
-if [ "$perf_mode" != "strict" ] && [ "$perf_mode" != "pr_ratchet" ]; then
-  echo "ERROR: ANDROID_PERF_MODE must be 'strict' or 'pr_ratchet' (got '${perf_mode}')" >&2
-  exit 2
-fi
-if ! [[ "$ratchet_pct" =~ ^[0-9]+$ ]]; then
-  echo "ERROR: ANDROID_PERF_RATCHET_PCT must be a non-negative integer (got '${ratchet_pct}')" >&2
-  exit 2
-fi
-if ! [[ "$ratchet_min_threshold_ms" =~ ^[0-9]+$ ]]; then
-  echo "ERROR: ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS must be a non-negative integer (got '${ratchet_min_threshold_ms}')" >&2
   exit 2
 fi
 if ! [[ "$coloredbox_delta_hard_fail_ms" =~ ^[0-9]+$ ]]; then
@@ -494,18 +475,11 @@ COLOREDBOX_PSS_KB_SAMPLES="${coloredbox_pss_kb_samples[*]}" \
 DISPLAY_GAP_SAMPLES="${display_gap_samples[*]}" \
 PSS_KB_SAMPLES="${pss_kb_samples[*]}" \
 PERF_RUNS="$perf_runs" \
-PERF_MODE="$perf_mode" \
-RATCHET_PCT="$ratchet_pct" \
-RATCHET_MIN_THRESHOLD_MS="$ratchet_min_threshold_ms" \
 COLD_START_BUDGET_MS="$cold_start_budget_ms" \
 COLOREDBOX_FLOOR_MS_ENV="$coloredbox_floor_ms_env" \
 COLOREDBOX_DELTA_HARD_FAIL_MS="$coloredbox_delta_hard_fail_ms" \
 IDLE_PSS_BUDGET_MIB="$idle_pss_budget_mib" \
 IDLE_PSS_HARD_FAIL_MIB="$idle_pss_hard_fail_mib" \
-MAIN_BEST_DELTA_MS_ENV="$main_best_delta_ms_env" \
-BASELINE_FILE="$baseline_file" \
-UPDATE_BASELINE_FILE="$update_baseline_file" \
-FALLBACK_MAIN_BEST_DELTA_MS="$fallback_main_best_delta_ms" \
 PHASE_DIR="$phase_dir" \
 SCRIPT_DIR="$script_dir" \
 JSON_OUT="$json_out" \
@@ -539,30 +513,6 @@ def parse_positive_int(raw: str) -> int | None:
     raw = (raw or "").strip()
     if raw.isdigit() and int(raw) > 0:
         return int(raw)
-    return None
-
-
-def parse_non_negative_int(raw: str) -> int | None:
-    raw = (raw or "").strip()
-    if raw.isdigit() and int(raw) >= 0:
-        return int(raw)
-    return None
-
-
-def read_baseline_field(path_str: str, key: str, *, allow_zero: bool = False) -> int | None:
-    if not path_str:
-        return None
-    p = pathlib.Path(path_str)
-    if not p.is_file():
-        return None
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, ValueError):
-        return None
-    val = data.get(key)
-    min_val = 0 if allow_zero else 1
-    if isinstance(val, int) and not isinstance(val, bool) and val >= min_val:
-        return val
     return None
 
 
@@ -636,9 +586,6 @@ coloredbox_pss_kb_samples = [
 display_gap_samples = [int(x) for x in os.environ.get("DISPLAY_GAP_SAMPLES", "").split()]
 pss_kb_samples = [int(x) for x in os.environ["PSS_KB_SAMPLES"].split()]
 perf_runs = int(os.environ["PERF_RUNS"])
-perf_mode = os.environ["PERF_MODE"]
-ratchet_pct = int(os.environ["RATCHET_PCT"])
-ratchet_min_threshold_ms = int(os.environ["RATCHET_MIN_THRESHOLD_MS"])
 cold_start_budget_ms = int(os.environ["COLD_START_BUDGET_MS"])
 coloredbox_floor_ms = parse_positive_int(os.environ.get("COLOREDBOX_FLOOR_MS_ENV", ""))
 coloredbox_floor_source = "env" if coloredbox_floor_ms is not None else "measured"
@@ -798,95 +745,8 @@ impeller_diagnostic: dict[str, object] = {
 }
 
 coloredbox_delta_ms = median_cold_start_ms - coloredbox_floor_ms
-clamped_delta_for_baseline = max(0, coloredbox_delta_ms)
-
-main_best_delta_ms: int | None = None
-main_best_ms: int | None = None
-baseline_source = "none"
-if perf_mode == "pr_ratchet":
-    env_best_delta = parse_non_negative_int(os.environ.get("MAIN_BEST_DELTA_MS_ENV", ""))
-    file_best_delta = read_baseline_field(
-        os.environ.get("BASELINE_FILE", ""), "main_best_delta_ms", allow_zero=True
-    )
-    fallback_best_delta = parse_non_negative_int(os.environ.get("FALLBACK_MAIN_BEST_DELTA_MS", ""))
-    if fallback_best_delta is None:
-        fallback_best_delta = coloredbox_delta_hard_fail_ms
-    if env_best_delta is not None:
-        main_best_delta_ms = env_best_delta
-        baseline_source = "env"
-        effective_delta_threshold_ms = max(
-            (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100,
-            ratchet_min_threshold_ms,
-        )
-    elif file_best_delta is not None:
-        main_best_delta_ms = file_best_delta
-        baseline_source = "baseline_file"
-        effective_delta_threshold_ms = max(
-            (main_best_delta_ms * (100 + ratchet_pct) + 99) // 100,
-            ratchet_min_threshold_ms,
-        )
-    else:
-        main_best_delta_ms = fallback_best_delta
-        baseline_source = "fallback"
-        effective_delta_threshold_ms = main_best_delta_ms
-    main_best_ms = read_baseline_field(os.environ.get("BASELINE_FILE", ""), "main_best_ms")
-    gate_kind = "pr_ratchet"
-else:
-    prior_best_delta = read_baseline_field(
-        os.environ.get("BASELINE_FILE", ""), "main_best_delta_ms", allow_zero=True
-    )
-    main_best_delta_ms = (
-        min(prior_best_delta, clamped_delta_for_baseline)
-        if prior_best_delta is not None
-        else clamped_delta_for_baseline
-    )
-    prior_best_ms = read_baseline_field(os.environ.get("BASELINE_FILE", ""), "main_best_ms")
-    main_best_ms = min(prior_best_ms, median_cold_start_ms) if prior_best_ms is not None else median_cold_start_ms
-    baseline_source = "main_measured"
-    effective_delta_threshold_ms = coloredbox_delta_hard_fail_ms
-    gate_kind = f"coloredbox_delta_main_{coloredbox_delta_hard_fail_ms}ms"
-
-update_path_str = os.environ.get("UPDATE_BASELINE_FILE", "").strip()
-if update_path_str:
-    update_path = pathlib.Path(update_path_str)
-    existing_best_delta = read_baseline_field(
-        update_path_str, "main_best_delta_ms", allow_zero=True
-    )
-    if existing_best_delta is None:
-        existing_best_delta = read_baseline_field(
-            os.environ.get("BASELINE_FILE", ""), "main_best_delta_ms", allow_zero=True
-        )
-    new_best_delta = (
-        min(existing_best_delta, clamped_delta_for_baseline)
-        if existing_best_delta is not None
-        else clamped_delta_for_baseline
-    )
-    existing_best_ms = read_baseline_field(update_path_str, "main_best_ms") or read_baseline_field(
-        os.environ.get("BASELINE_FILE", ""), "main_best_ms"
-    )
-    new_best_ms = (
-        min(existing_best_ms, median_cold_start_ms)
-        if existing_best_ms is not None
-        else median_cold_start_ms
-    )
-    update_path.parent.mkdir(parents=True, exist_ok=True)
-    update_path.write_text(
-        json.dumps(
-            {
-                "main_best_delta_ms": new_best_delta,
-                "last_delta_ms": coloredbox_delta_ms,
-                "last_coloredbox_floor_ms": coloredbox_floor_ms,
-                "main_best_ms": new_best_ms,
-                "last_median_ms": median_cold_start_ms,
-                "sha": os.environ.get("GITHUB_SHA", ""),
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    main_best_delta_ms = new_best_delta
-    main_best_ms = new_best_ms
+effective_delta_threshold_ms = coloredbox_delta_hard_fail_ms
+gate_kind = f"coloredbox_delta_{coloredbox_delta_hard_fail_ms}ms"
 
 coloredbox_delta_passed = coloredbox_delta_ms <= effective_delta_threshold_ms
 pss_passed = median_pss_kb <= idle_pss_hard_fail_kb
@@ -938,10 +798,7 @@ print(
     f"idle_total_pss_runs_kb=[{' '.join(str(x) for x in pss_kb_samples)}]"
 )
 print(
-    f"  mode={perf_mode} gate={gate_kind} effective_delta_threshold_ms={effective_delta_threshold_ms} "
-    f"ratchet_min_threshold_ms={ratchet_min_threshold_ms} "
-    f"main_best_delta_ms={main_best_delta_ms if main_best_delta_ms is not None else 'n/a'} "
-    f"baseline_source={baseline_source}"
+    f"  gate={gate_kind} effective_delta_threshold_ms={effective_delta_threshold_ms}"
 )
 print(
     f"  coloredbox_delta_ms={coloredbox_delta_ms}ms "
@@ -967,9 +824,7 @@ for sample_line in run2_impeller_lines[:5]:
     print(f"    impeller[run2]: {sample_line}")
 
 payload = {
-    "mode": perf_mode,
     "gate": gate_kind,
-    "release_promotion_blocker": "v3.0.0",
     "hardware_arm64_hard_target_ms": 900,
     "hardware_arm64_stretch_target_ms": 350,
     "perf_runs": perf_runs,
@@ -977,11 +832,6 @@ payload = {
     "median_cold_start_ms": median_cold_start_ms,
     "cold_start_budget_ms": cold_start_budget_ms,
     "effective_delta_threshold_ms": effective_delta_threshold_ms,
-    "main_best_delta_ms": main_best_delta_ms,
-    "main_best_ms": main_best_ms,
-    "baseline_source": baseline_source,
-    "ratchet_pct": ratchet_pct,
-    "ratchet_min_threshold_ms": ratchet_min_threshold_ms,
     "coloredbox_floor_runs_ms": coloredbox_floor_samples,
     "coloredbox_floor_source": coloredbox_floor_source,
     "coloredbox_floor_ms": coloredbox_floor_ms,
@@ -1022,13 +872,13 @@ if summary_out_str:
     with sp.open("a", encoding="utf-8") as fh:
         fh.write("### Android x86_64 Emulator Perf\n\n")
         fh.write(
-            f"- **Mode:** `{perf_mode}` (`{gate_kind}`; headless SwiftShader `ColoredBox` delta ratchet "
-            f"`<= {effective_delta_threshold_ms} ms` for `v3.0.0` CI, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
+            f"- **Gate:** `{gate_kind}` (headless SwiftShader `ColoredBox` delta ceiling "
+            f"`<= {effective_delta_threshold_ms} ms`, physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch)\n"
         )
         fh.write(
             f"- **ColoredBox baseline delta:** `{coloredbox_delta_ms} ms` "
             f"(median `{median_cold_start_ms} ms` - floor `{coloredbox_floor_ms} ms` [{coloredbox_floor_source}], "
-            f"threshold `<= {effective_delta_threshold_ms} ms`, main_best_delta `{main_best_delta_ms} ms` from `{baseline_source}`)\n"
+            f"threshold `<= {effective_delta_threshold_ms} ms`)\n"
         )
         fh.write(
             f"- **Cold start (median of {perf_runs}):** `{median_cold_start_ms} ms` "
