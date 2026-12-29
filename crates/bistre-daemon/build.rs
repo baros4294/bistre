@@ -39,18 +39,20 @@ fn main() {
     let is_release = std::env::var("PROFILE").as_deref() == Ok("release");
     if is_linux && (is_size_profile || is_release) {
         println!("cargo:rustc-link-arg-bin=bistre-daemon=-Wl,--no-eh-frame-hdr");
-        if is_size_profile
-            && let Some(script_body) = build_linker::discard_eh_frame_script(linker_kind)
-            && let Ok(out_dir) = std::env::var("OUT_DIR")
-        {
-            let script = PathBuf::from(out_dir).join("discard-eh-frame.ld");
-            if let Ok(mut file) = std::fs::File::create(&script)
-                && file.write_all(script_body.as_bytes()).is_ok()
+        if is_size_profile {
+            println!("cargo:rustc-link-arg-bin=bistre-daemon=-Wl,--icf=all");
+            if let Some(script_body) = build_linker::discard_eh_frame_script(linker_kind)
+                && let Ok(out_dir) = std::env::var("OUT_DIR")
             {
-                println!(
-                    "cargo:rustc-link-arg-bin=bistre-daemon=-Wl,-T,{}",
-                    script.display()
-                );
+                let script = PathBuf::from(out_dir).join("discard-eh-frame.ld");
+                if let Ok(mut file) = std::fs::File::create(&script)
+                    && file.write_all(script_body.as_bytes()).is_ok()
+                {
+                    println!(
+                        "cargo:rustc-link-arg-bin=bistre-daemon=-Wl,-T,{}",
+                        script.display()
+                    );
+                }
             }
         }
     }

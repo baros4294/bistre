@@ -84,6 +84,7 @@ fn main() {
         );
     if is_abort && is_size_or_release {
         println!("cargo:rustc-cdylib-link-arg=-Wl,--no-eh-frame-hdr");
+        println!("cargo:rustc-cdylib-link-arg=-Wl,--icf=all");
         if let Some(script_body) = build_linker::discard_eh_frame_script(linker_kind)
             && let Some(ref dir) = out_dir
         {
