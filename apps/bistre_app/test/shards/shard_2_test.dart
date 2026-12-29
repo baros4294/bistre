@@ -36,6 +36,7 @@ import '../settings/settings_full_width_layout_test.dart' as s34;
 import '../settings/settings_providers_test.dart' as s35;
 import '../settings/unify_theme_onboarding_selectors_test.dart' as s36;
 import '../settings/wave67_settings_providers_mcp_workspace_test.dart' as s37;
+import '../settings_studio_alignment_test.dart' as s47;
 import '../shell/catalog_controller_sloc_test.dart' as s38;
 import '../shell/pasted_attachment_privacy_test.dart' as s39;
 import '../shell/shell_resize_and_table_layout_test.dart' as s40;
@@ -98,6 +99,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'settings/wave67_settings_providers_mcp_workspace_test.dart',
     s37.main,
   ),
+  ShardSuite('settings_studio_alignment_test.dart', s47.main),
   ShardSuite('shell/catalog_controller_sloc_test.dart', s38.main),
   ShardSuite('shell/pasted_attachment_privacy_test.dart', s39.main),
   ShardSuite('shell/shell_resize_and_table_layout_test.dart', s40.main),
