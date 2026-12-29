@@ -4,6 +4,7 @@
 
 mod doc_scan;
 mod expr;
+mod release_gates;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -13,6 +14,7 @@ use crate::asset_checks::clean_yaml_scalar;
 use crate::io_util::read_string_opt;
 
 pub(crate) use expr::expr_allows_pull_request;
+pub use release_gates::{check_desktop_self_test_gate_sync, check_no_scheduled_auto_release};
 
 pub(super) const CI_DOC_REL: &str = "docs/CI_AND_RELEASE.md";
 const PUBLISH_DEMO_WORKFLOW_REL: &str = ".github/workflows/publish-demo-assets.yml";
