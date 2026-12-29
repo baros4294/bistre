@@ -27,6 +27,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
+import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -357,6 +358,20 @@ BistreThemeData _resolveDemoTheme(FolioController ctrl) =>
     ).theme;
 
 void _mockDemoDesktopHost(WidgetTester tester) {
+  debugDesktopStartMicCaptureOverride = ({
+    required onFrame,
+    required onError,
+  }) async => true;
+  debugDesktopStopMicCaptureOverride = () async {};
+  debugDesktopPlayWavOverride = (_, {required bool waitForCompletion}) async =>
+      true;
+  debugDesktopStopPlaybackOverride = () async {};
+  addTearDown(() {
+    debugDesktopStartMicCaptureOverride = null;
+    debugDesktopStopMicCaptureOverride = null;
+    debugDesktopPlayWavOverride = null;
+    debugDesktopStopPlaybackOverride = null;
+  });
   mockHostChannel(tester, (call) {
     switch (call.method) {
       case 'startMicCapture':

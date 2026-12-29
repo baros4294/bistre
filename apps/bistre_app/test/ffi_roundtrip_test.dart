@@ -4,8 +4,20 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:bistre_app/bridge/api.dart' show reclaimIdleMemoryIfAvailable;
+import 'package:bistre_app/bridge/api.dart'
+    show
+        BistreNativeBridge,
+        DesktopAudioDevice,
+        audioListDevices,
+        audioPlayWavBytes,
+        audioProbe,
+        audioSetVolume,
+        audioStartMicCapture,
+        audioStopMicCapture,
+        audioStopPlayback,
+        reclaimIdleMemoryIfAvailable;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
@@ -448,6 +460,60 @@ void main() {
     expect(boot.defaultModels.sttModelId, 'test-stt-model');
   });
 
+  test('FRB round-trip: unified desktop Rust FFI audio (devices, volume, probe, WAV playback, mic capture)', () async {
+    // Exercises compiled libbistre_ffi directly with zero mocks.
+    BistreNativeBridge.ensureInitialized(libraryPath: _locateBuiltLibrary());
+    final devices = await audioListDevices();
+    expect(devices, isA<List<DesktopAudioDevice>>());
+
+    final muted = await audioSetVolume(volume: 0.4, muted: true);
+    expect(muted.muted, isTrue);
+    expect(muted.volume, closeTo(0.4, 0.01));
+    final restored = await audioSetVolume(volume: 1.0);
+    expect(restored.muted, isFalse);
+    expect(restored.volume, closeTo(1.0, 0.01));
+
+    // Corrupt WAV must be rejected with a structured <Failure>: <Cause>. <Fix> error.
+    await expectLater(
+      () => audioPlayWavBytes(wavBytes: const <int>[1, 2, 3, 4]),
+      throwsA(
+        predicate<Object>(
+          (e) => '$e'.contains('Audio playback failed:') && '$e'.contains('. '),
+        ),
+      ),
+    );
+
+    // Valid 5 ms silent 16 kHz mono PCM16 WAV either succeeds or returns a structured no-device error on headless hosts.
+    final silentWav = _buildSilentPcm16Wav();
+    try {
+      await audioPlayWavBytes(wavBytes: silentWav);
+    } on Object catch (e) {
+      final msg = '$e';
+      expect(msg, contains('Audio playback failed:'));
+      expect(msg, contains('. '));
+    }
+    await audioStopPlayback();
+
+    // Mic capture either starts/stops cleanly or returns a structured no-input / permission error on headless hosts.
+    try {
+      await audioStartMicCapture(onFrame: (_, _) {}, onError: (_) {});
+      await audioStopMicCapture();
+    } on Object catch (e) {
+      final msg = '$e';
+      expect(
+        msg.contains('Microphone capture failed:') ||
+            msg.contains('Microphone permission denied:'),
+        isTrue,
+        reason: 'Unexpected unstructured mic error: $msg',
+      );
+    }
+
+    final report = await audioProbe();
+    expect(report.backend, isNotEmpty);
+    expect(report.playback, isNotEmpty);
+    expect(report.capture, isNotEmpty);
+  });
+
   test('FRB round-trip: daemon background run continuity across client disconnect and daemon restart', () async {
     final tmpDir = _openIsolatedTempDir(gateway);
     await gateway.init(tmpDir.path);
@@ -474,6 +540,32 @@ void main() {
     expect((restarted.statusKey, restarted.threadCount), ('diag.ok', 1));
     expect((await gateway.listNodes(thread.id)).length, 2);
   });
+}
+
+Uint8List _buildSilentPcm16Wav({int durationMs = 5}) {
+  const sampleRate = 16000;
+  const channels = 1;
+  const bitsPerSample = 16;
+  final dataBytes =
+      (sampleRate * channels * (bitsPerSample ~/ 8) * durationMs) ~/ 1000;
+  final buffer = ByteData(44 + dataBytes);
+  final bytes = buffer.buffer.asUint8List();
+  bytes
+    ..setRange(0, 4, ascii.encode('RIFF'))
+    ..setRange(8, 12, ascii.encode('WAVE'))
+    ..setRange(12, 16, ascii.encode('fmt '))
+    ..setRange(36, 40, ascii.encode('data'));
+  buffer
+    ..setUint32(4, 36 + dataBytes, Endian.little)
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, channels, Endian.little)
+    ..setUint32(24, sampleRate, Endian.little)
+    ..setUint32(28, sampleRate * channels * 2, Endian.little)
+    ..setUint16(32, channels * 2, Endian.little)
+    ..setUint16(34, bitsPerSample, Endian.little)
+    ..setUint32(40, dataBytes, Endian.little);
+  return bytes;
 }
 
 Directory _openIsolatedTempDir(FrbBistreEngineGateway gateway) {

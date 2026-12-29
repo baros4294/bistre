@@ -1,4 +1,6 @@
 pub(crate) mod archive_validate;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod audio;
 pub(crate) mod chat_archive;
 pub(crate) use bistre_protocol::civil_date;
 #[cfg(feature = "desktop-host")]

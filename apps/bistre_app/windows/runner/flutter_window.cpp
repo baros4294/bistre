@@ -16,11 +16,11 @@
 
 #include "computer_use.h"
 #include "flutter/generated_plugin_registrant.h"
-#include "host_audio_channel.h"
 #include "host_clipboard.h"
 #include "host_dialogs.h"
 #include "host_drop.h"
 #include "host_media.h"
+#include "host_speech.h"
 #include "resource.h"
 #include "utils.h"
 #include "win_vsync_fix.h"
@@ -28,6 +28,7 @@
 namespace {
 
 constexpr UINT kTrayCallbackMsg = WM_APP + 42;
+constexpr UINT kSpeechDoneMsg = WM_APP + 0x62;
 constexpr UINT kTrayMenuOpen = 1;
 constexpr UINT kTrayMenuQuit = 2;
 
@@ -262,11 +263,11 @@ void FlutterWindow::OnDestroy() {
   if (HWND hwnd = GetHandle(); hwnd != nullptr) {
     RemovePropW(hwnd, GetSingleInstanceWindowProp().c_str());
   }
-  if (audio_channel_) {
-    audio_channel_->DetachChannel(host_channel_.get());
-    audio_channel_->Shutdown();
-    audio_channel_.reset();
+  if (speech_) {
+    speech_->Shutdown();
+    speech_.reset();
   }
+  ResolvePendingSpeech(0, false, /*any_gen=*/true);
   media_.reset();
   EnsureTrayIcon(false);
   if (paste_subclass_hwnd_ != nullptr) {
@@ -404,14 +405,32 @@ HostMedia* FlutterWindow::EnsureMedia() {
   return media_.get();
 }
 
-HostAudioChannel* FlutterWindow::EnsureAudioChannel() {
+HostSpeech* FlutterWindow::EnsureSpeech() {
   if (shutting_down_) return nullptr;
-  if (!audio_channel_) {
-    audio_channel_ = std::make_unique<HostAudioChannel>([this]() {
-      if (media_ != nullptr) media_->Stop();
+  if (!speech_) {
+    speech_ = std::make_unique<HostSpeech>([this](uint32_t gen, bool ok) {
+      if (HWND hwnd = GetHandle(); hwnd != nullptr) {
+        PostMessageW(hwnd, kSpeechDoneMsg, static_cast<WPARAM>(gen),
+                     static_cast<LPARAM>(ok ? 1 : 0));
+      }
     });
   }
-  return audio_channel_.get();
+  return speech_.get();
+}
+
+void FlutterWindow::ResolvePendingSpeech(uint32_t expected_gen, bool ok,
+                                         bool any_gen) {
+  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending;
+  {
+    std::lock_guard<std::mutex> lock(speech_result_mutex_);
+    if (!pending_speech_result_) return;
+    if (!any_gen && pending_speech_gen_ != expected_gen) return;
+    pending = std::move(pending_speech_result_);
+    pending_speech_gen_ = 0;
+  }
+  if (pending) {
+    pending->Success(flutter::EncodableValue(ok));
+  }
 }
 
 void FlutterWindow::RegisterDesktopHostChannel() {
@@ -710,22 +729,43 @@ void FlutterWindow::HandleDesktopHostCall(
     return;
   }
 
-  if (HostAudioChannel::HandlesMethod(method)) {
-    if (!audio_channel_ &&
-        (method == "stopMicCapture" || method == "stopAudioPlayback")) {
-      if (method == "stopAudioPlayback" && media_ != nullptr) {
-        media_->Stop();
-      }
+  if (method == "speakTextAloud" && args != nullptr) {
+    const std::wstring text = Utf8ToWide(GetStringArg(*args, "text"));
+    if (text.empty()) {
       result->Success(flutter::EncodableValue(true));
       return;
     }
-    if (HostAudioChannel* audio = EnsureAudioChannel();
-        audio != nullptr &&
-        audio->TryHandleMethodCall(host_channel_.get(), call, result)) {
+    if (media_ != nullptr) {
+      media_->Stop();
+    }
+    HostSpeech* speech = EnsureSpeech();
+    if (speech == nullptr) {
+      result->Success(flutter::EncodableValue(false));
       return;
     }
-    result->Error("wasapi_window_shutdown",
-                  "Host window is shutting down");
+    ResolvePendingSpeech(0, false, /*any_gen=*/true);
+    const uint32_t gen = speech->Speak(text);
+    if (gen == 0) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(speech_result_mutex_);
+      pending_speech_gen_ = gen;
+      pending_speech_result_ = std::move(result);
+    }
+    return;
+  }
+
+  if (method == "stopAudioPlayback") {
+    if (media_ != nullptr) {
+      media_->Stop();
+    }
+    if (speech_ != nullptr) {
+      speech_->StopSpeaking();
+    }
+    ResolvePendingSpeech(0, false, /*any_gen=*/true);
+    result->Success(flutter::EncodableValue(true));
     return;
   }
 
@@ -788,8 +828,8 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (wparam != 0) {
       shutting_down_ = true;
       quitting_ = true;
-      if (audio_channel_) {
-        audio_channel_->StopAll();
+      if (speech_) {
+        speech_->StopSpeaking();
       }
       if (media_ != nullptr) {
         media_->Stop();
@@ -884,6 +924,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         return 0;
       }
       break;
+    case kSpeechDoneMsg:
+      ResolvePendingSpeech(static_cast<uint32_t>(wparam), lparam != 0);
+      return 0;
     case WM_DISPLAYCHANGE:
       NotifyWinVsyncDisplayChanged();
       break;

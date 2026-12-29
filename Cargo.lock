@@ -133,11 +133,14 @@ dependencies = [
  "bistre-ipc-client",
  "bistre-protocol",
  "jni-sys",
+ "libc",
  "parking_lot",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

@@ -33,29 +33,20 @@ void main() {
         }
       }
 
-      debugLinuxPlayWavOverride = (_) async {
-        if (allowPlayback) markAttempt();
-        return allowPlayback;
-      };
-      addTearDown(() => debugLinuxPlayWavOverride = null);
+      debugDesktopPlayWavOverride =
+          (_, {required bool waitForCompletion}) async {
+            markAttempt();
+            if (!allowPlayback) {
+              throw StateError(
+                'Audio playback failed: No active output device. Connect speakers or headphones and try again.',
+              );
+            }
+            return true;
+          };
+      addTearDown(() => debugDesktopPlayWavOverride = null);
+      final channelMethods = <String>[];
       mockHostChannel(tester, (call) {
-        if (call.method == 'playWavBytes') {
-          markAttempt();
-          if (allowPlayback) return true;
-          throw PlatformException(
-            code: 'wasapi_get_default_render_endpoint',
-            message: 'wasapi_get_default_render_endpoint failed (0x80070490)',
-            details: const <String, Object?>{
-              'stage': 'wasapi_get_default_render_endpoint',
-              'hresult': -2147023728,
-              'hresultHex': '0x80070490',
-            },
-          );
-        }
-        if (call.method == 'playMediaFile') {
-          markAttempt();
-          return allowPlayback;
-        }
+        channelMethods.add(call.method);
         return null;
       });
 
@@ -105,39 +96,31 @@ void main() {
       );
       await waitForPlayAttempt();
       expect(ctrl.toast.value, isNull);
+      expect(channelMethods, isNot(contains('playWavBytes')));
+      expect(channelMethods, isNot(contains('playMediaFile')));
       await tester.runAsync(BistreDesktopHost.cleanupChimeTempFiles);
     },
   );
 
   testWidgets(
-    'desktop aligns canDictate with Linux and maps structured WASAPI PlatformException to false',
+    'desktop routes playWavBytes and mic capture via Rust FFI without MethodChannel audio calls',
     (tester) async {
       final recorded = <String>[];
       mockHostChannel(tester, (call) {
         recorded.add(call.method);
-        if (call.method == 'startMicCapture') {
-          throw PlatformException(
-            code: 'wasapi_get_default_capture_endpoint',
-            message: 'wasapi_get_default_capture_endpoint failed (0x80070490)',
-            details: const <String, Object?>{
-              'stage': 'wasapi_get_default_capture_endpoint',
-              'hresult': -2147023728,
-              'hresultHex': '0x80070490',
-            },
-          );
-        }
-        if (call.method == 'playWavBytes') {
-          throw PlatformException(
-            code: 'wasapi_initialize_render',
-            message: 'wasapi_initialize_render failed (0x88890004)',
-            details: const <String, Object?>{
-              'stage': 'wasapi_initialize_render',
-              'hresult': -2004287484,
-              'hresultHex': '0x88890004',
-            },
-          );
-        }
         return null;
+      });
+      debugDesktopStartMicCaptureOverride =
+          ({required onFrame, required onError}) => Future<bool>.error(
+            'Microphone capture failed: No default input device. Connect a microphone and try again.',
+          );
+      debugDesktopPlayWavOverride = (_, {required bool waitForCompletion}) =>
+          Future<bool>.error(
+            'Audio playback failed: No active output device. Connect speakers or headphones and try again.',
+          );
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopPlayWavOverride = null;
       });
 
       expect(
@@ -151,42 +134,26 @@ void main() {
       expect(BistreDesktopHost.canDictate, isFalse);
       expect(BistreDesktopHost.canCaptureMic, isTrue);
       expect(await BistreDesktopHost.startMicCapture(), isFalse);
-      expect(recorded, contains('startMicCapture'));
-      expect(lastHostAudioError?.code, 'wasapi_get_default_capture_endpoint');
-      expect(lastHostAudioError?.hresultHex, '0x80070490');
+      expect(recorded, isNot(contains('startMicCapture')));
       expect(
         lastHostAudioError?.compactSummary,
-        'wasapi_get_default_capture_endpoint (0x80070490)',
+        contains('Microphone capture failed'),
       );
 
-      if (Platform.isWindows) {
-        expect(
-          await BistreDesktopHost.playWavBytes(CalmChime.wavBytes()),
-          isFalse,
-        );
-        expect(recorded, contains('playWavBytes'));
-        expect(lastHostAudioError?.code, 'wasapi_initialize_render');
-        expect(lastHostAudioError?.hresultHex, '0x88890004');
-      }
-      if (Platform.isLinux) {
-        debugLinuxPlayWavOverride = (_) => Future<bool>.error(
-          'linux_wav_play_failed: paplay (exit 1): Connection refused',
-        );
-        addTearDown(() => debugLinuxPlayWavOverride = null);
-        expect(
-          await BistreDesktopHost.playWavBytes(
-            CalmChime.wavBytes(),
-            waitForCompletion: true,
-          ),
-          isFalse,
-        );
-        expect(
-          lastHostAudioError?.compactSummary,
-          contains('linux_wav_play_failed'),
-        );
-      }
+      expect(
+        await BistreDesktopHost.playWavBytes(
+          CalmChime.wavBytes(),
+          waitForCompletion: true,
+        ),
+        isFalse,
+      );
+      expect(recorded, isNot(contains('playWavBytes')));
+      expect(
+        lastHostAudioError?.compactSummary,
+        contains('Audio playback failed'),
+      );
 
-      // MissingPluginException and silent false returns must still record structured audio errors.
+      // Android MethodChannel fallback error mapping still records structured errors when invoked.
       clearLastHostAudioError();
       mockHostChannel(tester, (call) {
         if (call.method == 'playWavBytes') {
@@ -222,7 +189,7 @@ void main() {
     },
   );
 
-  test('Windows runner removes WinMM/SAPI dictation and routes QuickAsk audio through HostAudioChannel', () {
+  test('Windows runner removes legacy C++ host_audio* files and audio MethodChannel handlers', () {
     final runnerDir = Directory('windows/runner');
     expect(runnerDir.existsSync(), isTrue);
     final sources = runnerDir
@@ -231,38 +198,38 @@ void main() {
         .where((f) => f.path.endsWith('.cpp') || f.path.endsWith('.h'))
         .toList();
     final banned = RegExp(
-      r'\b(waveInOpen|waveOutOpen|waveInStart|waveOutWrite|ISpInprocRecognizer|DictateOnce)\b|mmsystem\.h',
+      r'\b(waveInOpen|waveOutOpen|waveInStart|waveOutWrite|ISpInprocRecognizer|DictateOnce|HostAudioChannel)\b|mmsystem\.h',
     );
     for (final file in sources) {
+      expect(
+        file.uri.pathSegments.last.startsWith('host_audio'),
+        isFalse,
+        reason: 'Superseded C++ audio file still present: ${file.path}',
+      );
       final content = file.readAsStringSync();
       expect(
         banned.hasMatch(content),
         isFalse,
-        reason: '${file.path} still references removed WinMM/SAPI dictation',
+        reason:
+            '${file.path} still references removed WinMM/SAPI/HostAudioChannel code',
       );
     }
 
-    final audioChannel = File('windows/runner/host_audio_channel.cpp')
+    final flutterWindow = File('windows/runner/flutter_window.cpp')
         .readAsStringSync();
-    for (final method in const [
+    for (final removedMethod in const [
+      '"playWavBytes"',
       '"startMicCapture"',
       '"stopMicCapture"',
-      '"playWavBytes"',
-      '"speakTextAloud"',
-      '"stopAudioPlayback"',
     ]) {
-      expect(audioChannel, contains(method));
+      expect(flutterWindow, isNot(contains(removedMethod)));
     }
+    expect(flutterWindow, contains('"speakTextAloud"'));
+    expect(flutterWindow, contains('"stopAudioPlayback"'));
 
-    final hostAudio = File('windows/runner/host_audio.cpp').readAsStringSync();
     final winCmake = File('windows/runner/CMakeLists.txt').readAsStringSync();
-    expect(hostAudio, contains('GetMixFormat'));
-    expect(hostAudio, contains('EnumAudioEndpoints'));
-    expect(hostAudio, contains('GetDevicePeriod'));
-    expect(hostAudio, contains('CollectCandidateEndpoints'));
-    expect(hostAudio, contains('wasapi_render_get_buffer'));
-    expect(audioChannel, contains('OutputDebugStringA'));
-    expect(winCmake, contains('host_audio_pcm.cpp'));
+    expect(winCmake, isNot(contains('host_audio')));
+    expect(winCmake, isNot(contains('bistre_host_audio_test')));
   });
 
   test('Desktop runners defer media/audio/OLE overhead out of startup and cap glibc arenas', () {
@@ -379,7 +346,8 @@ void main() {
       contains('if (window_handle_ != nullptr && !on_destroy_called_)'),
     );
     expect(flutterWin, contains('shutting_down_ = false;'));
-    expect(flutterWin, contains('"wasapi_window_shutdown"'));
+    expect(flutterWin, contains('speech_->StopSpeaking()'));
+    expect(flutterWin, contains('media_->Stop()'));
   });
 }
 

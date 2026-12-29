@@ -4,6 +4,7 @@
 //! invoked from the shared bounded Tokio runtime. Heap buffers returned across FFI
 //! must be released by Dart via [`bistre_free_bytes`].
 
+mod audio;
 mod linux_host;
 mod projections;
 mod runtime;
@@ -17,9 +18,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::ptr;
 
-pub use self::linux_host::{
-    bistre_linux_clipboard_attachments, bistre_linux_host_call, bistre_linux_play_wav_bytes,
+pub use self::audio::{
+    bistre_audio_list_devices, bistre_audio_play_wav_bytes, bistre_audio_probe,
+    bistre_audio_set_volume, bistre_audio_start_mic_capture, bistre_audio_stop_mic_capture,
+    bistre_audio_stop_playback,
 };
+pub use self::linux_host::{bistre_linux_clipboard_attachments, bistre_linux_host_call};
 pub use self::projections::{
     bistre_parse_action_trigger_bin, bistre_project_branch_compare_bin,
     bistre_project_diff_frame_bin, bistre_project_display_frame_bin,

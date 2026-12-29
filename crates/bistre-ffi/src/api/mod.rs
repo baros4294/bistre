@@ -13,6 +13,7 @@ use crate::state::{
 };
 
 mod action_stream;
+pub mod audio;
 mod display_frame;
 mod event_bin;
 pub mod runtime_handler;
@@ -311,30 +312,6 @@ pub async fn linux_host_call(action: String, args_json: String) -> Result<String
     #[cfg(not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))))]
     {
         drop((action, raw_args));
-        std::future::ready(Err(format!(
-            "{}:desktop_host_disabled",
-            DiagnosticKey::InvalidInput.as_key()
-        )))
-        .await
-    }
-}
-
-/// Plays a short RIFF/WAVE clip on Linux through `pw-play`, `paplay`, or `aplay`.
-pub async fn linux_play_wav_bytes(wav_bytes: Vec<u8>) -> Result<bool, String> {
-    #[cfg(all(any(windows, target_os = "linux"), not(feature = "in-process-engine")))]
-    {
-        match current_engine()? {
-            ActiveEngine::Ipc(client) => client
-                .linux_play_wav_bytes(&wav_bytes)
-                .await
-                .map_err(ffi_err),
-            #[cfg(test)]
-            ActiveEngine::TestStub(_) => Err(DiagnosticKey::InvalidInput.as_key().to_owned()),
-        }
-    }
-    #[cfg(not(all(any(windows, target_os = "linux"), not(feature = "in-process-engine"))))]
-    {
-        drop(wav_bytes);
         std::future::ready(Err(format!(
             "{}:desktop_host_disabled",
             DiagnosticKey::InvalidInput.as_key()

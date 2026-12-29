@@ -86,9 +86,14 @@ class BistreHostBridge {
   static DesktopHostDelegate? desktop;
   static final List<Future<void> Function(MethodCall call)> _extraHandlers = [];
   static final _micPcmListeners = <void Function(String)>{};
+  static final _micErrorListeners = <void Function(String)>{};
   static final _filesDroppedListeners = <void Function(List<String>)>{};
   static final _mediaPlaybackFailedListeners = <VoidCallback>{};
+  static double _lastMicInputLevel = 0.0;
   static bool _channelHandlerAttached = false;
+
+  /// Latest normalized microphone input RMS level (`0.0..=1.0`) from capture frames.
+  static double get lastMicInputLevel => _lastMicInputLevel;
 
   static Future<bool> Function(String action, Map<String, Object?> args)?
   debugLinuxHostCallOverride;
@@ -214,6 +219,14 @@ class BistreHostBridge {
 
   static void detachMicPcmListener([void Function(String)? cb]) =>
       cb == null ? _micPcmListeners.clear() : _micPcmListeners.remove(cb);
+
+  static VoidCallback attachMicErrorListener(void Function(String error) cb) {
+    _micErrorListeners.add(cb);
+    return () => _micErrorListeners.remove(cb);
+  }
+
+  static void detachMicErrorListener([void Function(String)? cb]) =>
+      cb == null ? _micErrorListeners.clear() : _micErrorListeners.remove(cb);
 
   static Uint8List? _boundedBytes(Uint8List bytes) =>
       bytes.isEmpty || bytes.length > kMaxPastedImageBytes ? null : bytes;
@@ -426,13 +439,44 @@ class BistreHostBridge {
   }) =>
       playWavBytesImpl(channel, wavBytes, waitForCompletion: waitForCompletion);
   static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(channel);
+  static Future<core.DesktopAudioVolume?> setAudioVolume({
+    required double volume,
+    bool muted = false,
+  }) => setDesktopAudioVolumeImpl(volume: volume, muted: muted);
+  static Future<List<core.DesktopAudioDevice>> listAudioDevices() =>
+      listDesktopAudioDevicesImpl();
   static Future<bool> startMicCapture() async {
     clearLastHostAudioError();
-    return canCaptureMic && await invokeBool('startMicCapture');
+    _lastMicInputLevel = 0.0;
+    if (!canCaptureMic) return false;
+    if (kTargetIsDesktop) {
+      return startDesktopMicCaptureImpl(
+        onPcmBase64: (b64) {
+          for (final listener in List.of(_micPcmListeners)) {
+            listener(b64);
+          }
+        },
+        onLevel: (level) => _lastMicInputLevel = level,
+        onError: (err) {
+          for (final listener in List.of(_micErrorListeners)) {
+            listener(err);
+          }
+        },
+      );
+    }
+    return invokeBool('startMicCapture');
   }
 
-  static Future<void> stopMicCapture() async =>
-      canCaptureMic ? await invokeBool('stopMicCapture') : null;
+  static Future<void> stopMicCapture() async {
+    _lastMicInputLevel = 0.0;
+    if (!canCaptureMic) return;
+    if (kTargetIsDesktop) {
+      await stopDesktopMicCaptureImpl();
+      return;
+    }
+    await invokeBool('stopMicCapture');
+  }
+
   static Future<String?> dictateVoiceOnce() => canDictate
       ? invoke<String?>('dictateVoiceOnce', null)
       : Future<String?>.value();

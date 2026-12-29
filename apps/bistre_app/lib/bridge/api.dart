@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+part 'api_audio.dart';
 part 'api_entrypoints.dart';
 part 'api_ffi_types.dart';
 
@@ -141,16 +142,52 @@ class BistreNativeBridge {
           'bistre_linux_host_call',
         )
       : null;
-  late final _Async1Dart? _linuxPlayWav = Platform.isLinux
-      ? _lib.lookupFunction<_Async1Native, _Async1Dart>(
-          'bistre_linux_play_wav_bytes',
-        )
-      : null;
   late final _Async0Dart? _linuxClipboard = Platform.isLinux
       ? _lib.lookupFunction<_Async0Native, _Async0Dart>(
           'bistre_linux_clipboard_attachments',
         )
       : null;
+  late final _Async1FlagDart? _audioPlayWavBytes =
+      BistreNativeAudioBridge._isDesktopAudioSupported
+      ? _lib.lookupFunction<_Async1FlagNative, _Async1FlagDart>(
+          'bistre_audio_play_wav_bytes',
+        )
+      : null;
+  late final _Async0Dart? _audioStopPlayback =
+      BistreNativeAudioBridge._isDesktopAudioSupported
+      ? _lib.lookupFunction<_Async0Native, _Async0Dart>(
+          'bistre_audio_stop_playback',
+        )
+      : null;
+  late final _AsyncFloatFlagDart? _audioSetVolume =
+      BistreNativeAudioBridge._isDesktopAudioSupported
+      ? _lib.lookupFunction<_AsyncFloatFlagNative, _AsyncFloatFlagDart>(
+          'bistre_audio_set_volume',
+        )
+      : null;
+  late final _Async0Dart? _audioListDevices =
+      BistreNativeAudioBridge._isDesktopAudioSupported
+      ? _lib.lookupFunction<_Async0Native, _Async0Dart>(
+          'bistre_audio_list_devices',
+        )
+      : null;
+  late final _AsyncEventCbDart? _audioStartMicCapture =
+      BistreNativeAudioBridge._isDesktopAudioSupported
+      ? _lib.lookupFunction<_AsyncEventCbNative, _AsyncEventCbDart>(
+          'bistre_audio_start_mic_capture',
+        )
+      : null;
+  late final _Async0Dart? _audioStopMicCapture =
+      BistreNativeAudioBridge._isDesktopAudioSupported
+      ? _lib.lookupFunction<_Async0Native, _Async0Dart>(
+          'bistre_audio_stop_mic_capture',
+        )
+      : null;
+  late final _Async0Dart? _audioProbe =
+      BistreNativeAudioBridge._isDesktopAudioSupported
+      ? _lib.lookupFunction<_Async0Native, _Async0Dart>('bistre_audio_probe')
+      : null;
+  NativeCallable<_EventCbNative>? _micCallable;
 
   late final NativeCallable<_AsyncCbNative> _asyncCallable =
       NativeCallable<_AsyncCbNative>.listener(_onAsyncResult);
@@ -466,17 +503,6 @@ class BistreNativeBridge {
       (ap, al, jp, jl) =>
           _expectString(_invokeAsync((id, cb) => fn(id, ap, al, jp, jl, cb))),
     );
-  }
-
-  Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) async {
-    final fn = _linuxPlayWav;
-    if (fn == null) throw UnsupportedError('bistre_linux_play_wav_bytes');
-    final pending = _withBytes(
-      wavBytes,
-      (p, l) => _invokeAsync((id, cb) => fn(id, p, l, cb)),
-    );
-    final bytes = await _expectBytes(pending);
-    return bytes.isNotEmpty && bytes[0] != 0;
   }
 
   Future<ClipboardAttachments> linuxClipboardAttachments() async {
