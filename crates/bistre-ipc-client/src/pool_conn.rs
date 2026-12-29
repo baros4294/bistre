@@ -172,7 +172,7 @@ impl MuxConnection {
         fail_all_pending(&self.pending, DiagnosticKey::DaemonUnavailable);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn tasks_finished(&self) -> bool {
         let reader_done = self
             .reader_task

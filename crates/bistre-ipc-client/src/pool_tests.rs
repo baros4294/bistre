@@ -1,7 +1,7 @@
 //! Unit tests for [`IpcMuxPool`].
 
 use super::*;
-use crate::client::{MAX_IPC_FRAME_BYTES, write_raw_ipc_frame};
+use crate::client::MAX_IPC_FRAME_BYTES;
 
 #[tokio::test]
 async fn oversized_frame_fails_locally_without_dialing() {
@@ -54,6 +54,7 @@ async fn close_now_tears_down_held_conn() {
 
 #[cfg(unix)]
 async fn serve_unknown_diag_then_ok(listener: tokio::net::UnixListener) {
+    use crate::client::write_raw_ipc_frame;
     use crate::framing::read_ipc_frame;
 
     let Ok((mut stream, _)) = listener.accept().await else {
