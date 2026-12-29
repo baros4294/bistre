@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -272,4 +274,200 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'selecting a default model in provider settings auto-fills catalog metadata on cold cache',
+    (t) async {
+      final refreshGate = Completer<void>();
+      var catalogReady = false;
+      const proInfo = EngineModelCatalogInfo(
+        contextWindow: 256000,
+        maxOutputTokens: 32768,
+        inputPerMtokMicros: 2500000,
+        outputPerMtokMicros: 10000000,
+        reasoningPerMtokMicros: 15000000,
+        reasoning: true,
+        supportsTools: true,
+        readsImages: true,
+        writesImages: true,
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineModelCatalogInfo?>(
+          'lookupModelCatalogInfo',
+          (c) => catalogReady && c.arg(1) == kTestProModel ? proInfo : null,
+        )
+        ..on<void>('refreshPrices', (_) async {
+          await refreshGate.future;
+          catalogReady = true;
+        });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
+      c.openSettings();
+      c.catalog.modelsByProvider['openai'] = const <EngineProviderModel>[
+        EngineProviderModel(id: kTestChatModel, displayName: kTestChatModel),
+        EngineProviderModel(id: kTestProModel, displayName: kTestProModel),
+      ];
+      final l = await pumpFresh(
+        t,
+        ProvidersSettingsView(controller: c),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+      await tapScrolled(t, find.text('OpenAI').first);
+      await tapScrolled(t, find.text(kTestProModel).first);
+      expect(gw.callsTo('refreshPrices').length, 1);
+
+      refreshGate.complete();
+      await t.pumpAndSettle();
+
+      expect(c.session.settingsDiagnostic, isNull);
+      expect(c.toast.value?.key, isNot(L10nKey.toastCatalogNotFound));
+      final adv = ProviderAdvancedConfig.fromWireMap(
+        jsonDecode(gw.kvMeta['provider.adv:openai']!) as Map<String, Object?>,
+      );
+      final ov = adv.modelOverrides[kTestProModel];
+      expect(
+        (ov?.contextLimit, ov?.maxOutputTokens, ov?.outputKind),
+        (256000, 32768, 'text_image'),
+      );
+      expect((ov?.inputPerMillion, ov?.reasoningPerMillion), ('2.50', '15.00'));
+      expect(
+        (c.activeModelInfo?.readsImages, c.activeModelInfo?.supportsTools),
+        (true, true),
+      );
+
+      await tapScrolled(
+        t,
+        iconButtonByLabel(l.t(L10nKey.providerModelSettings)),
+      );
+      expect(
+        find.text(l.t(L10nKey.settingsModelOutputTextImage)),
+        findsOneWidget,
+      );
+      expect(find.text(l.t(L10nKey.chatModelCapVision)), findsOneWidget);
+      expect(find.text(l.t(L10nKey.chatModelCapTools)), findsOneWidget);
+      expect(find.text(l.t(L10nKey.chatModelCapReasoning)), findsOneWidget);
+    },
+  );
+
+  test(
+    'rapid default model switches ignore stale in-flight catalog lookups',
+    () async {
+      final slowMini = Completer<EngineModelCatalogInfo?>();
+      const miniInfo = EngineModelCatalogInfo(
+        contextWindow: 16000,
+        maxOutputTokens: 2048,
+        writesText: false,
+        writesAudio: true,
+      );
+      const proInfo = EngineModelCatalogInfo(
+        contextWindow: 512000,
+        maxOutputTokens: 16384,
+        writesText: false,
+        writesVideo: true,
+        supportsTools: true,
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineModelCatalogInfo?>('lookupModelCatalogInfo', (c) {
+          if (c.arg(1) == kTestMiniModel) return slowMini.future;
+          if (c.arg(1) == kTestProModel) return proInfo;
+          return null;
+        });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        if (!slowMini.isCompleted) slowMini.complete(null);
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
+
+      await c.providerCatalogController.setActiveProviderAndModel(
+        'openai',
+        kTestMiniModel,
+      );
+      await c.providerCatalogController.setActiveProviderAndModel(
+        'openai',
+        kTestProModel,
+      );
+      await Future<void>.delayed(Duration.zero);
+      slowMini.complete(miniInfo);
+      await Future<void>.delayed(Duration.zero);
+
+      final adv = ProviderAdvancedConfig.fromWireMap(
+        jsonDecode(gw.kvMeta['provider.adv:openai']!) as Map<String, Object?>,
+      );
+      expect(adv.modelOverrides.containsKey(kTestMiniModel), isFalse);
+      expect(
+        (
+          adv.modelOverrides[kTestProModel]?.contextLimit,
+          adv.modelOverrides[kTestProModel]?.outputKind,
+        ),
+        (512000, 'video'),
+      );
+      expect(
+        (c.activeContextLimit, c.activeModelInfo?.writesVideo),
+        (512000, true),
+      );
+      expect(c.activeModelInfo?.writesAudio, isFalse);
+    },
+  );
+
+  test('Default Models selection auto-fills catalog and offline auto-fill does not surface error banner', () async {
+    const ttsInfo = EngineModelCatalogInfo(
+      contextWindow: 4096,
+      maxOutputTokens: 4096,
+      writesText: false,
+      writesAudio: true,
+    );
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<EngineModelCatalogInfo?>(
+        'lookupModelCatalogInfo',
+        (c) => c.arg(1) == kTestTtsModel ? ttsInfo : null,
+      )
+      ..on<void>(
+        'refreshPrices',
+        (_) => throw StateError('diag.network.unreachable'),
+      );
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      c.dispose();
+      await gw.shutdown();
+    });
+    await c.lifecycleController.bootstrap('/tmp/bistre_test');
+    c.openSettings();
+
+    await c.modelCatalogController.saveDefaultModels(
+      const DefaultModelsConfig(
+        globalProviderId: 'openai',
+        globalModelId: kTestTtsModel,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    final adv = ProviderAdvancedConfig.fromWireMap(
+      jsonDecode(gw.kvMeta['provider.adv:openai']!) as Map<String, Object?>,
+    );
+    expect(
+      (
+        adv.modelOverrides[kTestTtsModel]?.contextLimit,
+        adv.modelOverrides[kTestTtsModel]?.outputKind,
+      ),
+      (4096, 'audio'),
+    );
+    expect(
+      c.catalog.catalogInfoFor('openai', kTestTtsModel)?.writesAudio,
+      isTrue,
+    );
+
+    await c.providerCatalogController.setActiveProviderAndModel(
+      'openai',
+      'custom-offline-model',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(c.session.settingsDiagnostic, isNull);
+    expect(c.toast.value?.key, isNot(L10nKey.toastCatalogNotFound));
+  });
 }

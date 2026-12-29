@@ -499,12 +499,19 @@ class _ProviderModelConfigSubpageState
   EngineModelCatalogInfo? _cachedCatalogInfo() {
     final models =
         widget.controller.catalog.modelsByProvider[widget.provider.id];
-    if (models == null) return null;
-    for (final m in models) {
-      if (m.id == widget.modelId) return m.catalog;
+    if (models != null) {
+      for (final m in models) {
+        if (m.id == widget.modelId && m.catalog != null) return m.catalog;
+      }
     }
-    return null;
+    return widget.controller.catalog.catalogInfoFor(
+      widget.provider.id,
+      widget.modelId,
+    );
   }
+
+  bool _hasUserEdits = false;
+  int _lookupEpoch = 0;
 
   void _syncFromConfig() {
     final c = widget.config;
@@ -523,6 +530,7 @@ class _ProviderModelConfigSubpageState
     }
     _outputKind = c.outputKind;
     _catalogInfo = _cachedCatalogInfo();
+    _hasUserEdits = false;
     _clearAllErrors();
   }
 
@@ -535,10 +543,20 @@ class _ProviderModelConfigSubpageState
   @override
   void didUpdateWidget(covariant ProviderModelConfigSubpage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.provider.id != widget.provider.id ||
-        oldWidget.modelId != widget.modelId ||
-        (!oldWidget.configLoaded && widget.configLoaded)) {
+    final switched =
+        oldWidget.provider.id != widget.provider.id ||
+        oldWidget.modelId != widget.modelId;
+    if (switched) {
+      _lookupEpoch++;
+      _fillingCatalog = false;
+    }
+    if (switched ||
+        (!oldWidget.configLoaded && widget.configLoaded) ||
+        (!_hasUserEdits && oldWidget.config != widget.config)) {
       _syncFromConfig();
+    } else if (_catalogInfo == null) {
+      final cached = _cachedCatalogInfo();
+      if (cached != null) _catalogInfo = cached;
     }
   }
 
@@ -552,11 +570,12 @@ class _ProviderModelConfigSubpageState
 
   Future<void> _fillFromCatalog() async {
     if (_fillingCatalog) return;
+    final epoch = ++_lookupEpoch;
     setState(() => _fillingCatalog = true);
     try {
       final result = await widget.controller.modelCatalogController
           .lookupModelCatalogInfo(widget.provider.id, widget.modelId);
-      if (!mounted) return;
+      if (!mounted || _lookupEpoch != epoch) return;
       switch (result) {
         case CatalogLookupFailed():
           return;
@@ -568,7 +587,9 @@ class _ProviderModelConfigSubpageState
           widget.controller.showToast(L10nKey.toastCatalogFilled);
       }
     } finally {
-      if (mounted) setState(() => _fillingCatalog = false);
+      if (mounted && _lookupEpoch == epoch) {
+        setState(() => _fillingCatalog = false);
+      }
     }
   }
 
@@ -653,8 +674,10 @@ class _ProviderModelConfigSubpageState
     focus: _focus[i],
     placeholder: l10n.t(ph),
     errorText: _errors[i] == null ? null : l10n.t(_errors[i]!),
-    onChanged: (_) =>
-        _errors[i] != null ? setState(() => _errors[i] = null) : null,
+    onChanged: (_) {
+      _hasUserEdits = true;
+      if (_errors[i] != null) setState(() => _errors[i] = null);
+    },
   );
 
   @override
@@ -699,7 +722,10 @@ class _ProviderModelConfigSubpageState
             label: l10n.t(L10nKey.settingsModelOutputKind),
             selected: _outputKind,
             searchable: true,
-            onSelected: (v) => setState(() => _outputKind = v),
+            onSelected: (v) => setState(() {
+              _hasUserEdits = true;
+              _outputKind = v;
+            }),
             options: settingsDropdownOptions(l10n, _outputKinds),
           ),
           if (capabilities.isNotEmpty)

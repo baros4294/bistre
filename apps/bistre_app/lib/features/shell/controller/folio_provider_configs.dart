@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-import '../../../bridge/bistre_engine.dart' show EngineProviderModel;
+import '../../../bridge/bistre_engine.dart'
+    show EngineModelCatalogInfo, EngineProviderModel;
 import '../../../bridge/wire_map_helpers.dart';
+import '../../../design/layout/formatters.dart';
 import '../../chat/composer/thinking_control.dart';
 
 export '../../../bridge/default_models_config.dart';
@@ -25,6 +27,69 @@ class ModelConfigOverride {
   final String inputPerMillion, outputPerMillion, cacheReadPerMillion;
   final String cacheWritePerMillion, cacheWriteLongPerMillion;
   final String reasoningPerMillion, outputKind;
+
+  static String _fmtPrice(int? micros, String fallback) => micros == null
+      ? fallback
+      : formatMicrosUsd(micros, exact: true, includeSymbol: false);
+
+  /// Returns a copy populated with available limits, output modality, and pricing from [info].
+  ModelConfigOverride applyCatalogInfo(EngineModelCatalogInfo info) {
+    final detectedKind = info.detectedOutputKind;
+    return ModelConfigOverride(
+      contextLimit: info.contextWindow != null && info.contextWindow! > 0
+          ? info.contextWindow!
+          : contextLimit,
+      maxOutputTokens: info.maxOutputTokens != null && info.maxOutputTokens! > 0
+          ? info.maxOutputTokens!
+          : maxOutputTokens,
+      inputPerMillion: _fmtPrice(info.inputPerMtokMicros, inputPerMillion),
+      outputPerMillion: _fmtPrice(info.outputPerMtokMicros, outputPerMillion),
+      cacheReadPerMillion: _fmtPrice(
+        info.cachedInputPerMtokMicros,
+        cacheReadPerMillion,
+      ),
+      cacheWritePerMillion: _fmtPrice(
+        info.cacheWritePerMtokMicros,
+        cacheWritePerMillion,
+      ),
+      cacheWriteLongPerMillion: _fmtPrice(
+        info.cacheWrite1hPerMtokMicros,
+        cacheWriteLongPerMillion,
+      ),
+      reasoningPerMillion: _fmtPrice(
+        info.reasoningPerMtokMicros,
+        reasoningPerMillion,
+      ),
+      outputKind: detectedKind.isNotEmpty ? detectedKind : outputKind,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ModelConfigOverride &&
+          contextLimit == other.contextLimit &&
+          maxOutputTokens == other.maxOutputTokens &&
+          inputPerMillion == other.inputPerMillion &&
+          outputPerMillion == other.outputPerMillion &&
+          cacheReadPerMillion == other.cacheReadPerMillion &&
+          cacheWritePerMillion == other.cacheWritePerMillion &&
+          cacheWriteLongPerMillion == other.cacheWriteLongPerMillion &&
+          reasoningPerMillion == other.reasoningPerMillion &&
+          outputKind == other.outputKind;
+
+  @override
+  int get hashCode => Object.hash(
+    contextLimit,
+    maxOutputTokens,
+    inputPerMillion,
+    outputPerMillion,
+    cacheReadPerMillion,
+    cacheWritePerMillion,
+    cacheWriteLongPerMillion,
+    reasoningPerMillion,
+    outputKind,
+  );
 
   Map<String, Object?> toWireMap() => {
     'contextLimit': contextLimit,

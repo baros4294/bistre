@@ -12,6 +12,7 @@ class ModelCatalogController {
   ModelCatalogController(this._folio);
 
   final FolioController _folio;
+  final Map<String, int> _autoFillEpoch = <String, int>{};
 
   BistreEngineGateway get _gw => _folio.gateway;
   CatalogStore get _cat => _folio.catalog;
@@ -29,19 +30,75 @@ class ModelCatalogController {
     return provider == null ? null : (provider: provider, modelId: model);
   }
 
-  Future<void> saveDefaultModels(DefaultModelsConfig next) => persistOptimistic(
-    _folio,
-    next,
-    () => _cat.defaultModels,
-    (v) => _cat.defaultModels = v,
-    () => persistControllerKv(
+  Future<void> saveDefaultModels(DefaultModelsConfig next) async {
+    final prev = _cat.defaultModels;
+    await persistOptimistic(
       _folio,
-      'settings.default_models',
-      jsonEncode(next.toWireMap()),
-    ),
-    savedToastKey: L10nKey.toastSettingsSaved,
-    notifyMask: StoreMask.provider,
-  );
+      next,
+      () => _cat.defaultModels,
+      (v) => _cat.defaultModels = v,
+      () => persistControllerKv(
+        _folio,
+        'settings.default_models',
+        jsonEncode(next.toWireMap()),
+      ),
+      savedToastKey: L10nKey.toastSettingsSaved,
+      notifyMask: StoreMask.provider,
+    );
+    _autoFillChangedDefaultSlots(prev, next);
+  }
+
+  void _autoFillChangedDefaultSlots(
+    DefaultModelsConfig prev,
+    DefaultModelsConfig next,
+  ) {
+    final fallbackPid = _folio.activeProvider?.id ?? '';
+    final slots = <(String, String, String, String)>[
+      (
+        next.globalProviderId.isNotEmpty ? next.globalProviderId : fallbackPid,
+        next.globalModelId,
+        prev.globalProviderId.isNotEmpty ? prev.globalProviderId : fallbackPid,
+        prev.globalModelId,
+      ),
+      (
+        next.titleProviderId,
+        next.titleModelId,
+        prev.titleProviderId,
+        prev.titleModelId,
+      ),
+      (
+        next.summaryProviderId,
+        next.summaryModelId,
+        prev.summaryProviderId,
+        prev.summaryModelId,
+      ),
+      (
+        next.translationProviderId,
+        next.translationModelId,
+        prev.translationProviderId,
+        prev.translationModelId,
+      ),
+      (
+        next.speechProviderId,
+        next.speechModelId,
+        prev.speechProviderId,
+        prev.speechModelId,
+      ),
+      (
+        next.sttProviderId,
+        next.sttModelId,
+        prev.sttProviderId,
+        prev.sttModelId,
+      ),
+    ];
+    for (final (pid, mid, prevPid, prevMid) in slots) {
+      if (pid.trim().isNotEmpty &&
+          mid.trim().isNotEmpty &&
+          (pid != prevPid || mid != prevMid)) {
+        unawaited(autoFillModelFromCatalog(pid, mid));
+      }
+    }
+  }
 
   Future<void> loadCachedModelsForProviders() async {
     final ids = [
@@ -226,6 +283,7 @@ class ModelCatalogController {
 
   Future<void> clearProviderModelCache(String providerId) async {
     _cat.modelsByProvider.remove(providerId);
+    _cat.catalogInfoByKey.removeWhere((k, _) => k.startsWith('$providerId\n'));
     _cat.pruneProviderModelPrefs(providerId);
     await _folio.nonFatalVoid(
       'cached_models_clear',
@@ -235,8 +293,9 @@ class ModelCatalogController {
 
   Future<CatalogLookupResult> lookupModelCatalogInfo(
     String providerId,
-    String modelId,
-  ) async {
+    String modelId, {
+    bool reportErrors = true,
+  }) async {
     try {
       var info = await _gw.lookupModelCatalogInfo(providerId, modelId);
       if (info == null) {
@@ -247,9 +306,69 @@ class ModelCatalogController {
           ? const CatalogLookupNotFound()
           : CatalogLookupFound(info);
     } catch (e) {
-      _folio.fail(e);
+      if (reportErrors) {
+        _folio.fail(e);
+      } else {
+        _folio.noteNonFatal('auto_fill_catalog', e);
+      }
       return const CatalogLookupFailed();
     }
+  }
+
+  /// Automatically populates catalog limits, output modality, pricing, and
+  /// capabilities when a default model is selected. Uses a per-provider epoch
+  /// so rapid model switches ignore stale in-flight lookups.
+  Future<void> autoFillModelFromCatalog(
+    String providerId,
+    String modelId,
+  ) async {
+    final pid = providerId.trim(), mid = modelId.trim();
+    if (_ses.disposed || pid.isEmpty || mid.isEmpty) return;
+    final epoch = (_autoFillEpoch[pid] ?? 0) + 1;
+    _autoFillEpoch[pid] = epoch;
+    final result = await lookupModelCatalogInfo(pid, mid, reportErrors: false);
+    if (_ses.disposed || _autoFillEpoch[pid] != epoch) return;
+    if (result is! CatalogLookupFound) return;
+    final info = result.info;
+    _cat.catalogInfoByKey['$pid\n$mid'] = info;
+    _updateCachedModelCatalog(pid, mid, info);
+    final cfg = await _folio.providerCatalogController.loadProviderAdvanced(
+      pid,
+    );
+    if (_ses.disposed || _autoFillEpoch[pid] != epoch) return;
+    var effectiveOverride = cfg.modelOverrides[mid];
+    if (effectiveOverride == null) {
+      effectiveOverride = const ModelConfigOverride().applyCatalogInfo(info);
+      final nextMap = Map<String, ModelConfigOverride>.from(cfg.modelOverrides)
+        ..[mid] = effectiveOverride;
+      await _folio.providerCatalogController.saveProviderAdvanced(
+        pid,
+        cfg.copyWith(modelOverrides: nextMap),
+      );
+      if (_ses.disposed || _autoFillEpoch[pid] != epoch) return;
+    }
+    if (_folio.activeProvider?.id == pid && _folio.activeModelId == mid) {
+      _cat
+        ..contextLimitModel = '$pid\n$mid'
+        ..modelInfo = info
+        ..contextLimit = effectiveOverride.contextLimit;
+    }
+    _folio.notify(StoreMask.provider | StoreMask.catalog);
+  }
+
+  void _updateCachedModelCatalog(
+    String providerId,
+    String modelId,
+    EngineModelCatalogInfo info,
+  ) {
+    final existing = _cat.modelsByProvider[providerId];
+    if (existing == null || existing.isEmpty) return;
+    final idx = existing.indexWhere((m) => m.id == modelId);
+    if (idx < 0) return;
+    final next = List<EngineProviderModel>.of(existing);
+    next[idx] = next[idx].withCatalog(info);
+    _cat.modelsByProvider[providerId] = next;
+    unawaited(saveCachedModels(providerId, next));
   }
 }
 

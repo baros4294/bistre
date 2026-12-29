@@ -21,6 +21,17 @@ class ProviderCatalogController {
   ThreadStore get _ts => _folio.threadStore;
   UiPrefsStore get _prefs => _folio.prefs;
 
+  void _autoFillCatalog(String providerId, String? modelId) {
+    if (modelId != null && modelId.trim().isNotEmpty) {
+      unawaited(
+        _folio.modelCatalogController.autoFillModelFromCatalog(
+          providerId,
+          modelId,
+        ),
+      );
+    }
+  }
+
   void _clearCatalogDiag() => _prefs.settingsOpen
       ? _ses.clearSettingsDiagnostic()
       : _ses.lastDiagnosticKey = null;
@@ -48,6 +59,7 @@ class ProviderCatalogController {
       reloadSettings: reloadSettings,
     );
     if (created.hasCredentials) unawaited(_maybeAutoFetchModels(created.id));
+    _autoFillCatalog(created.id, created.defaultModel);
     return created;
   });
 
@@ -99,16 +111,20 @@ class ProviderCatalogController {
     String dialect = 'custom_openai',
     String iconSlug = 'server',
     String? apiKey,
-  }) => verifyCustomProviderFlow(
-    _folio,
-    name: name,
-    dialect: dialect,
-    baseUrl: baseUrl,
-    defaultModel: defaultModel,
-    iconSlug: iconSlug,
-    apiKey: apiKey,
-    autoSelect: _autoSelectFetchedModelIfUnset,
-  );
+  }) async {
+    final created = await verifyCustomProviderFlow(
+      _folio,
+      name: name,
+      dialect: dialect,
+      baseUrl: baseUrl,
+      defaultModel: defaultModel,
+      iconSlug: iconSlug,
+      apiKey: apiKey,
+      autoSelect: _autoSelectFetchedModelIfUnset,
+    );
+    if (created != null) _autoFillCatalog(created.id, created.defaultModel);
+    return created;
+  }
 
   Future<bool> saveProviderApiKey(String providerId, String rawKey) async {
     if (rawKey.trim().isEmpty) return false;
@@ -229,6 +245,7 @@ class ProviderCatalogController {
       L10nKey.toastSettingsSaved,
       StoreMask.providerSettings,
     );
+    _autoFillCatalog(providerId, defaultModel);
   });
 
   Future<bool> setActiveProviderAndModel(
@@ -252,6 +269,7 @@ class ProviderCatalogController {
       unawaited(
         _folio.modelCatalogController.recordRecentModel(providerId, cleanModel),
       );
+      _autoFillCatalog(providerId, cleanModel);
       _folio.showToast(L10nKey.toastSettingsSaved);
       _folio.notify(StoreMask.thread | StoreMask.sessionComposer);
       return true;
@@ -266,6 +284,7 @@ class ProviderCatalogController {
     unawaited(
       _folio.modelCatalogController.recordRecentModel(providerId, cleanModel),
     );
+    _autoFillCatalog(providerId, cleanModel);
     final assistant = _folio.activeAssistant;
     final hasOverride =
         active != null &&
@@ -361,6 +380,7 @@ class ProviderCatalogController {
           s.activeModelId.trim().isEmpty ? picked : s.activeModelId,
         );
       }
+      _autoFillCatalog(providerId, picked);
     });
   }
 
@@ -392,6 +412,7 @@ class ProviderCatalogController {
     );
     if (ok && !_ses.disposed) {
       _cat.contextLimitModel = '';
+      _cat.providerAdvancedRevision++;
       _folio.notify(StoreMask.provider);
     }
     return ok;
