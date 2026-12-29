@@ -129,21 +129,61 @@ class AppearanceThemeCustomizer extends StatelessWidget {
     ),
   );
 
-  Widget _specimenWell(Color bg, Color primary, Color muted, {Color? rail}) =>
-      bistrePanel(
-        bg,
-        radius: BorderRadius.circular(BistreRadius.r4),
-        border: rail?.withValues(alpha: 0.45),
-        padding: BistreSpacing.xy(10, 10),
-        child: bistreColumn(
-          [
-            SizedBox(width: 34, height: 3, child: ColoredBox(color: primary)),
-            SizedBox(width: 22, height: 2, child: ColoredBox(color: muted)),
-          ],
-          spacing: 5,
-          start: true,
-        ),
-      ).exp;
+  Widget _specimenWell(
+    Color bg,
+    String title,
+    Color primary,
+    Color secondary, {
+    Color? accentFill,
+    Color? onAccent,
+  }) => ColoredBox(
+    color: bg,
+    child: BistreSpacing.xy(10, 9).pad(
+      bistreColumn(
+        [
+          InkText.caption(
+            title,
+            color: secondary,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+          ),
+          bistreRow([
+            bistreColumn(
+              [
+                SizedBox(
+                  width: 38,
+                  height: 3,
+                  child: ColoredBox(color: primary),
+                ),
+                SizedBox(
+                  width: 24,
+                  height: 2,
+                  child: ColoredBox(color: secondary),
+                ),
+              ],
+              spacing: 4,
+              start: true,
+            ).exp,
+            if (accentFill != null && onAccent != null)
+              bistrePanel(
+                accentFill,
+                radius: const BorderRadius.all(
+                  Radius.circular(BistreRadius.r4),
+                ),
+                padding: BistreSpacing.xy(7, 3),
+                child: SizedBox(
+                  width: 14,
+                  height: 2.5,
+                  child: ColoredBox(color: onAccent),
+                ),
+              ),
+          ], spacing: 6),
+        ],
+        spacing: 6,
+        start: true,
+      ),
+    ),
+  ).exp;
 
   Widget _buildSpecimenStrip(
     BistreThemeData theme,
@@ -152,7 +192,6 @@ class AppearanceThemeCustomizer extends StatelessWidget {
     final rule = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final rail = theme.reducedEffects ? theme.borderControl : theme.accentBrass;
     final vSep = SizedBox(width: 1, child: ColoredBox(color: rule));
     return KeyedSubtree(
       key: const ValueKey<String>('color_studio_live_specimen'),
@@ -160,7 +199,7 @@ class AppearanceThemeCustomizer extends StatelessWidget {
         const FolioDivider(),
         ColoredBox(
           color: theme.bgElevated,
-          child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
+          child: BistreSpacing.xy(BistreSpacing.s16, 12).pad(
             bistreColumn([
               bistreWrap(
                 [
@@ -177,8 +216,8 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                       theme.statusOk,
                       theme.statusWarn,
                       theme.statusErr,
-                    ].map((c) => bistreDot(c, 7)).toList(growable: false),
-                    spacing: 5,
+                    ].map((c) => bistreDot(c, 8)).toList(growable: false),
+                    spacing: 6,
                   ),
                   _compactContrastLedger(theme.inkPrimary, theme.bgCanvas),
                 ],
@@ -187,37 +226,45 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                 alignment: WrapAlignment.spaceBetween,
                 center: true,
               ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.symmetric(horizontal: BorderSide(color: rule)),
-                ),
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _specimenWell(
-                        theme.bgCanvas,
-                        theme.inkPrimary,
-                        theme.inkMuted,
-                      ),
-                      vSep,
-                      _specimenWell(
-                        theme.bgSurface,
-                        theme.inkPrimary,
-                        theme.inkSecondary,
-                        rail: rail,
-                      ),
-                      vSep,
-                      _specimenWell(
-                        theme.bgElevated,
-                        theme.accentWax,
-                        theme.inkMuted,
-                      ),
-                    ],
+              ClipRRect(
+                borderRadius: BistreRadius.control,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BistreRadius.control,
+                    border: Border.all(color: rule),
+                  ),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _specimenWell(
+                          theme.bgCanvas,
+                          l10n.t(L10nKey.settingsAppearanceTokenBgCanvas),
+                          theme.inkPrimary,
+                          theme.inkMuted,
+                        ),
+                        vSep,
+                        _specimenWell(
+                          theme.bgSurface,
+                          l10n.t(L10nKey.settingsAppearanceTokenBgSurface),
+                          theme.inkPrimary,
+                          theme.inkSecondary,
+                        ),
+                        vSep,
+                        _specimenWell(
+                          theme.bgElevated,
+                          l10n.t(L10nKey.settingsAppearanceTokenBgElevated),
+                          theme.inkPrimary,
+                          theme.inkMuted,
+                          accentFill: theme.accentWax,
+                          onAccent: theme.onAccentWax,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ], spacing: 8),
+            ], spacing: 10),
           ),
         ),
         const FolioDivider(),
