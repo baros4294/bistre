@@ -358,7 +358,7 @@ class HeaderTitleRow extends StatelessWidget {
     if (compact ||
         thread == null ||
         textScaleOf(context) >= kHeaderStackTextScale ||
-        MediaQuery.sizeOf(context).width < BistreBreakpoints.inspectorDock) {
+        !ViewportLayoutScope.canDockInspectorOf(context)) {
       return null;
     }
     final assistant = controller.activeAssistant;
