@@ -347,14 +347,30 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
               onSubmitted: _onHexInputSubmitted,
             ),
           ),
-          if (ratio != null)
+          if (ratio != null && against != null)
             KeyedSubtree(
               key: const ValueKey<String>('color_picker_contrast_ledger'),
               child: Semantics(
                 label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
                   'ratio': ratio.toStringAsFixed(1),
                 }),
-                child: BistreColorContrastLedger(ratio: ratio, apcaLc: apcaLc),
+                child: bistreRow([
+                  bistrePanel(
+                    against,
+                    radius: const BorderRadius.all(
+                      Radius.circular(BistreRadius.r4),
+                    ),
+                    border: theme.borderHairline,
+                    padding: BistreSpacing.xy(5, 2),
+                    child: InkText.caption(
+                      'Aa',
+                      color: currentColor,
+                      fontWeight: FontWeight.w600,
+                      singleLine: true,
+                    ),
+                  ),
+                  BistreColorContrastLedger(ratio: ratio, apcaLc: apcaLc),
+                ], spacing: 6),
               ),
             ),
         ],
@@ -365,12 +381,17 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
       const SizedBox(height: BistreSpacing.s4),
       Directionality(
         textDirection: TextDirection.ltr,
-        child: InkText.caption(
-          'L ${(oklch.l * 100).round()}% · C ${oklch.c.toStringAsFixed(2)} · H ${oklch.h.round()}°',
-          key: const ValueKey<String>('color_picker_oklch_readout'),
-          color: theme.inkMuted,
-          tabularFigures: true,
-          singleLine: true,
+        child: bistrePanel(
+          theme.recessedSurfaceOn(theme.bgElevated),
+          radius: const BorderRadius.all(Radius.circular(BistreRadius.r4)),
+          padding: BistreSpacing.xy(8, 4),
+          child: InkText.caption(
+            'OKLCH  L ${(oklch.l * 100).round()}% · C ${oklch.c.toStringAsFixed(2)} · H ${oklch.h.round()}°',
+            key: const ValueKey<String>('color_picker_oklch_readout'),
+            color: theme.inkSecondary,
+            tabularFigures: true,
+            singleLine: true,
+          ),
         ),
       ),
       if (_hexInvalid)

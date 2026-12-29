@@ -191,17 +191,21 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     required double gap,
   }) {
     final children = <Widget>[];
-    for (final block in blocks) {
-      final rendered = _buildBlock(
-        context,
-        theme,
-        l10n,
-        block,
-        baseStyle,
-        gap: gap,
-      );
+    for (var i = 0; i < blocks.length; i++) {
+      final block = blocks[i];
+      final rendered = block is HeadingDisplayBlock
+          ? _buildHeading(context, theme, l10n, block, isFirst: i == 0)
+          : _buildBlock(context, theme, l10n, block, baseStyle, gap: gap);
       if (rendered != null) {
-        if (children.isNotEmpty) children.add(SizedBox(height: gap));
+        if (children.isNotEmpty) {
+          final isPlate =
+              block is CodeDisplayBlock ||
+              block is TableDisplayBlock ||
+              block is MermaidDisplayBlock ||
+              block is LatexDisplayBlock ||
+              block is DiffDisplayBlock;
+          children.add(SizedBox(height: isPlate ? gap + 2.0 : gap));
+        }
         children.add(rendered);
       }
     }
@@ -212,8 +216,9 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController? l10n,
-    HeadingDisplayBlock block,
-  ) {
+    HeadingDisplayBlock block, {
+    bool isFirst = false,
+  }) {
     final headingDir = block.dir ?? Directionality.maybeOf(context);
     final headingText = buildMarkdownRunRichText(
       context,
@@ -226,10 +231,20 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       dir: block.dir,
     );
     final showRule = block.level == 1 && !widget.compact;
+    final topPad = isFirst
+        ? 0.0
+        : (widget.compact
+              ? (block.level <= 2 ? 6.0 : 3.0)
+              : switch (block.level) {
+                  1 => 16.0,
+                  2 => 12.0,
+                  3 => 8.0,
+                  _ => 4.0,
+                });
     return Semantics(
       header: true,
       child: Padding(
-        padding: EdgeInsetsDirectional.only(top: block.level <= 2 ? 12 : 6),
+        padding: EdgeInsetsDirectional.only(top: topPad),
         child: showRule
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -409,8 +424,13 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       config: theme.typography,
       isRtl: isRtl,
     ),
-    _ => BistreTypography.labelStrong(
+    3 => BistreTypography.bodyProse(
       theme.inkPrimary,
+      config: theme.typography,
+      isRtl: isRtl,
+    ).copyWith(fontWeight: FontWeight.w600),
+    _ => BistreTypography.labelStrong(
+      theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
       config: theme.typography,
       isRtl: isRtl,
     ),
