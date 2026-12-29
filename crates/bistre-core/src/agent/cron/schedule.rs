@@ -69,7 +69,9 @@ pub fn compute_next_run_unix_ms_in_tz(
     let lower = body_trimmed.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("every ") {
         let step_ms = parse_interval_ms(rest.trim())?;
-        return Ok(from_unix_ms.saturating_add(step_ms));
+        return from_unix_ms
+            .checked_add(step_ms)
+            .ok_or_else(|| crate::tool_spill::err_invalid("interval_overflow"));
     }
     let spec = CronSpec::parse(&lower)?;
     spec.next_after(from_unix_ms, tz)
@@ -116,7 +118,9 @@ fn parse_interval_ms(spec: &str) -> BistreResult<i64> {
             return Err(crate::tool_spill::err_invalid("invalid_interval_unit"));
         }
     };
-    Ok(count.saturating_mul(unit_ms))
+    count
+        .checked_mul(unit_ms)
+        .ok_or_else(|| crate::tool_spill::err_invalid("interval_overflow"))
 }
 
 /// Returns `true` when a cron day-of-month or day-of-week field is an unrestricted wildcard
@@ -176,21 +180,24 @@ impl CronSpec {
 
     /// Finds the first matching UTC minute strictly after `from_unix_ms` in `tz`.
     fn next_after(&self, from_unix_ms: i64, tz: CronTimezone) -> Option<i64> {
-        let first_utc_min = from_unix_ms.div_euclid(60_000).saturating_add(1);
+        let first_utc_min = from_unix_ms.div_euclid(60_000).checked_add(1)?;
         let init_off = i64::from(tz.offset_minutes_at_utc(first_utc_min));
-        let start_local_day = first_utc_min.saturating_add(init_off).div_euclid(1440);
+        let start_local_day = first_utc_min.checked_add(init_off)?.div_euclid(1440);
         // Start one day earlier so a fall-back transition near midnight never skips a match.
         for day_offset in -1..=MAX_SEARCH_DAYS {
-            let local_day = start_local_day.saturating_add(day_offset);
+            let local_day = start_local_day.checked_add(day_offset)?;
             let (_, month, day) = civil_from_days(local_day);
-            let Ok(weekday) = u32::try_from((local_day + 4).rem_euclid(7)) else {
+            let Ok(weekday) = u32::try_from(local_day.checked_add(4)?.rem_euclid(7)) else {
                 return None;
             };
             if self.months & (1 << month) == 0 || !self.day_matches(day, weekday) {
                 continue;
             }
             if let Some(best_utc_min) = self.earliest_match_on_day(local_day, first_utc_min, tz) {
-                return Some(best_utc_min.saturating_mul(60_000));
+                let next_ms = best_utc_min.checked_mul(60_000)?;
+                if next_ms > from_unix_ms {
+                    return Some(next_ms);
+                }
             }
         }
         None
@@ -202,7 +209,7 @@ impl CronSpec {
         first_utc_min: i64,
         tz: CronTimezone,
     ) -> Option<i64> {
-        let day_start_local = local_day.saturating_mul(1440);
+        let day_start_local = local_day.checked_mul(1440)?;
         let mut best: Option<i64> = None;
         for hour in 0..24_i64 {
             if self.hours & (1 << hour) == 0 {
@@ -212,7 +219,7 @@ impl CronSpec {
                 if self.minutes & (1 << minute) == 0 {
                     continue;
                 }
-                let local_min = day_start_local.saturating_add(hour * 60 + minute);
+                let local_min = day_start_local.checked_add(hour * 60 + minute)?;
                 let utc_min = match tz.resolve_local_minute(local_min) {
                     LocalResolution::Unique(u)
                     | LocalResolution::Ambiguous { first_utc_min: u }

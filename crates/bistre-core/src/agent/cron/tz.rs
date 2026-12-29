@@ -66,27 +66,48 @@ impl CronTimezone {
             DstRule::UsCanada => {
                 let start_day = nth_weekday_of_month(year, 3, 0, 2);
                 let end_day = nth_weekday_of_month(year, 11, 0, 1);
-                let start_utc = start_day * 1440 + 2 * 60 - i64::from(std_offset_min);
-                let end_utc = end_day * 1440 + 2 * 60 - i64::from(dst_offset_min);
+                let start_utc = start_day
+                    .saturating_mul(1440)
+                    .saturating_add(2 * 60)
+                    .saturating_sub(i64::from(std_offset_min));
+                let end_utc = end_day
+                    .saturating_mul(1440)
+                    .saturating_add(2 * 60)
+                    .saturating_sub(i64::from(dst_offset_min));
                 (start_utc, end_utc)
             }
             DstRule::EuropeUtc => {
                 let start_day = last_weekday_of_month(year, 3, 0);
                 let end_day = last_weekday_of_month(year, 10, 0);
-                (start_day * 1440 + 60, end_day * 1440 + 60)
+                (
+                    start_day.saturating_mul(1440).saturating_add(60),
+                    end_day.saturating_mul(1440).saturating_add(60),
+                )
             }
             DstRule::Australia => {
                 let end_day = nth_weekday_of_month(year, 4, 0, 1);
                 let start_day = nth_weekday_of_month(year, 10, 0, 1);
-                let start_utc = start_day * 1440 + 2 * 60 - i64::from(std_offset_min);
-                let end_utc = end_day * 1440 + 3 * 60 - i64::from(dst_offset_min);
+                let start_utc = start_day
+                    .saturating_mul(1440)
+                    .saturating_add(2 * 60)
+                    .saturating_sub(i64::from(std_offset_min));
+                let end_utc = end_day
+                    .saturating_mul(1440)
+                    .saturating_add(3 * 60)
+                    .saturating_sub(i64::from(dst_offset_min));
                 (start_utc, end_utc)
             }
             DstRule::NewZealand => {
                 let end_day = nth_weekday_of_month(year, 4, 0, 1);
                 let start_day = last_weekday_of_month(year, 9, 0);
-                let start_utc = start_day * 1440 + 2 * 60 - i64::from(std_offset_min);
-                let end_utc = end_day * 1440 + 3 * 60 - i64::from(dst_offset_min);
+                let start_utc = start_day
+                    .saturating_mul(1440)
+                    .saturating_add(2 * 60)
+                    .saturating_sub(i64::from(std_offset_min));
+                let end_utc = end_day
+                    .saturating_mul(1440)
+                    .saturating_add(3 * 60)
+                    .saturating_sub(i64::from(dst_offset_min));
                 (start_utc, end_utc)
             }
         }
@@ -119,14 +140,16 @@ impl CronTimezone {
 
     pub(crate) fn resolve_local_minute(self, local_min: i64) -> LocalResolution {
         match self {
-            Self::FixedOffsetMinutes(off) => LocalResolution::Unique(local_min - i64::from(off)),
+            Self::FixedOffsetMinutes(off) => {
+                LocalResolution::Unique(local_min.saturating_sub(i64::from(off)))
+            }
             Self::Dst {
                 std_offset_min,
                 dst_offset_min,
                 rule,
             } => {
-                let cand_dst = local_min - i64::from(dst_offset_min);
-                let cand_std = local_min - i64::from(std_offset_min);
+                let cand_dst = local_min.saturating_sub(i64::from(dst_offset_min));
+                let cand_std = local_min.saturating_sub(i64::from(std_offset_min));
                 let dst_valid = self.offset_minutes_at_utc(cand_dst) == dst_offset_min;
                 let std_valid = self.offset_minutes_at_utc(cand_std) == std_offset_min;
                 match (dst_valid, std_valid) {
@@ -262,19 +285,21 @@ fn lookup_iana_fixed(lower: &str) -> Option<CronTimezone> {
 
 fn nth_weekday_of_month(year: i64, month: u32, target_wd: i64, n: i64) -> i64 {
     let first = days_from_civil(year, month, 1);
-    let first_wd = (first + 4).rem_euclid(7);
+    let first_wd = first.saturating_add(4).rem_euclid(7);
     let delta = (target_wd - first_wd).rem_euclid(7);
-    first + delta + (n - 1) * 7
+    first
+        .saturating_add(delta)
+        .saturating_add(n.saturating_sub(1).saturating_mul(7))
 }
 
 fn last_weekday_of_month(year: i64, month: u32, target_wd: i64) -> i64 {
     let (next_y, next_m) = if month == 12 {
-        (year + 1, 1)
+        (year.saturating_add(1), 1)
     } else {
         (year, month + 1)
     };
-    let last = days_from_civil(next_y, next_m, 1) - 1;
-    let last_wd = (last + 4).rem_euclid(7);
+    let last = days_from_civil(next_y, next_m, 1).saturating_sub(1);
+    let last_wd = last.saturating_add(4).rem_euclid(7);
     let back = (last_wd - target_wd).rem_euclid(7);
-    last - back
+    last.saturating_sub(back)
 }
