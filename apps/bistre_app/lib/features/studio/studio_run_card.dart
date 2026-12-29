@@ -20,97 +20,14 @@ import 'studio_telemetry_widgets.dart';
 
 export '../chat/timeline/grounding_source_row.dart'
     show buildGroundingSourceRow;
-export 'studio_telemetry_widgets.dart' show formatStudioDurationMs;
-
-/// Maps an agent run's mode string to its localized label key, or null for unknown modes.
-L10nKey? runModeKey(String mode) => switch (mode) {
-  'act' || 'chat' || 'code' || 'build' => L10nKey.modeAct,
-  'plan' => L10nKey.modePlan,
-  _ => null,
-};
-
-/// Localized status label, geometric mark shape, and semantic color for an agent run status.
-(L10nKey, BistreStatusShape, Color) runStatusPresentation(
-  BistreThemeData theme,
-  EngineRunStatus status,
-) => switch (status) {
-  EngineRunStatus.running => (
-    L10nKey.studioRunStatusRunning,
-    BistreStatusShape.ring,
-    theme.accentBrass,
-  ),
-  EngineRunStatus.waitingApproval => (
-    L10nKey.studioRunStatusWaitingApproval,
-    BistreStatusShape.dot,
-    theme.statusWarn,
-  ),
-  EngineRunStatus.waitingForTasks => (
-    L10nKey.studioRunStatusWaitingForTasks,
-    BistreStatusShape.dot,
-    theme.statusWarn,
-  ),
-  EngineRunStatus.backoffWait => (
-    L10nKey.studioRunStatusBackoffWait,
-    BistreStatusShape.dot,
-    theme.statusWarn,
-  ),
-  EngineRunStatus.sleepPaused => (
-    L10nKey.studioRunStatusSleepPaused,
-    BistreStatusShape.dash,
-    theme.inkMuted,
-  ),
-  EngineRunStatus.indeterminateHalt => (
-    L10nKey.studioRunStatusIndeterminateHalt,
-    BistreStatusShape.triangle,
-    theme.statusErr,
-  ),
-  EngineRunStatus.completed => (
-    L10nKey.studioRunStatusCompleted,
-    BistreStatusShape.filledCheck,
-    theme.statusOk,
-  ),
-  EngineRunStatus.incomplete => (
-    L10nKey.subagentStatusInterrupted,
-    BistreStatusShape.dash,
-    theme.statusWarn,
-  ),
-  EngineRunStatus.cancelled => (
-    L10nKey.studioRunStatusCancelled,
-    BistreStatusShape.dash,
-    theme.inkMuted,
-  ),
-  EngineRunStatus.stopped => (
-    L10nKey.subagentStatusStopped,
-    BistreStatusShape.dash,
-    theme.inkMuted,
-  ),
-  EngineRunStatus.interrupted => (
-    L10nKey.subagentStatusInterrupted,
-    BistreStatusShape.dash,
-    theme.inkMuted,
-  ),
-  EngineRunStatus.reviewPending => (
-    L10nKey.subagentStatusReviewPending,
-    BistreStatusShape.dot,
-    theme.accentBrass,
-  ),
-  EngineRunStatus.conflictPreserved => (
-    L10nKey.subagentStatusConflictPreserved,
-    BistreStatusShape.triangle,
-    theme.statusWarn,
-  ),
-  EngineRunStatus.failed => (
-    L10nKey.studioRunStatusFailed,
-    BistreStatusShape.triangle,
-    theme.statusErr,
-  ),
-};
+export 'studio_telemetry_widgets.dart'
+    show formatStudioDurationMs, runModeKey, runStatusPresentation;
 
 /// Flat ledger row representing one agent run inside `RunsDockPanel`.
 ///
-/// Aligns every run's status mark, directional `2.5 px` semantic rubric rail,
-/// LTR tabular telemetry, uniform trailing disclosure chevron, and expandable
-/// `DisclosureReveal` run details on one vertical axis.
+/// Aligns every run's status mark, directional rubric row, LTR tabular telemetry,
+/// uniform trailing disclosure chevron, and expandable `DisclosureReveal` run details
+/// on one vertical axis.
 Widget buildStudioRunCard(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -378,23 +295,13 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
       run.status,
     );
     final statusText = l10n.t(statusKey);
-    final thread = ctrl.threads.where((t) => t.id == run.threadId).firstOrNull;
-    final runTitle = thread == null || thread.title.trim().isEmpty
-        ? l10n.t(L10nKey.shellThreadDefaultTitle)
-        : thread.title;
-    final elapsed = run.updatedAtMs > run.createdAtMs && run.createdAtMs > 0
-        ? formatStudioDurationMs(l10n, run.updatedAtMs - run.createdAtMs)
-        : '';
+    final runTitle = resolveStudioRunTitle(ctrl, l10n, run.threadId);
+    final elapsed = formatStudioDurationMs(l10n, studioRunDurationMs(run));
     final costText = formatLocalizedUsd(l10n, run.costMicros);
     final isActiveThread =
         run.threadId.isNotEmpty && ctrl.activeThread?.id == run.threadId;
     final showStaticSelection = isActiveThread && !widget.railGliding;
-    final activeFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgSurface,
-          );
+    final activeFill = studioActiveSelectionFill(theme);
     final rubricColor = theme.reducedEffects
         ? theme.borderControl
         : (showStaticSelection
@@ -420,22 +327,24 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
           hasFocusWithin: foc,
         );
 
-    final interactiveRow = run.threadId.isEmpty
-        ? Builder(builder: row)
-        : BistreActionRow(
-            selected: isActiveThread,
-            builder: (ctx, hovered, hasFocusWithin) => BistreInteractive(
-              key: ValueKey<String>('studio_run_card_${run.id}'),
-              semanticsLabel: '$runTitle, $statusText',
+    final interactiveRow = RepaintBoundary(
+      child: run.threadId.isEmpty
+          ? Builder(builder: row)
+          : BistreActionRow(
               selected: isActiveThread,
-              onTap: () => unawaited(ctrl.selectThread(run.threadId)),
-              builder: (innerCtx, innerHover, _) => row(
-                innerCtx,
-                hov: hovered || innerHover,
-                foc: hasFocusWithin,
+              builder: (ctx, hovered, hasFocusWithin) => BistreInteractive(
+                key: ValueKey<String>('studio_run_card_${run.id}'),
+                semanticsLabel: '$runTitle, $statusText',
+                selected: isActiveThread,
+                onTap: () => unawaited(ctrl.selectThread(run.threadId)),
+                builder: (innerCtx, innerHover, _) => row(
+                  innerCtx,
+                  hov: hovered || innerHover,
+                  foc: hasFocusWithin,
+                ),
               ),
             ),
-          );
+    );
 
     if (run.status != EngineRunStatus.indeterminateHalt) return interactiveRow;
     return bistreColumn([

@@ -14,32 +14,14 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/content_direction.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
-import 'studio_run_card.dart' show runModeKey, runStatusPresentation;
 import 'studio_telemetry_widgets.dart';
 
 /// Width threshold where Baseline and Candidate comparison panes sit side by side.
 const double kStudioComparisonSideBySideWidth = 480.0;
 
-typedef _RunTelemetrySnapshot = ({
-  EngineAgentRun run,
-  String title,
-  String statusLabel,
-  BistreStatusShape statusShape,
-  Color statusColor,
-  int durationMs,
-  int toolCount,
-  int avgToolLatencyMs,
-});
-
 /// Responsive Baseline vs Candidate run comparison ledger.
-///
-/// Uses compact vertical searchable dropdowns (`FuzzySearchIndex`), GPU-rotated swap
-/// control, `2.5 px` directional start-edge semantic rubric rails, and right-aligned
-/// LTR tabular telemetry with signed deltas. Expands side-by-side on desktop widths
-/// (`>= 480 px`) and stacks cleanly on narrow docked/tablet/mobile (`320 dp` safe).
 class StudioRunComparisonLedger extends StatefulWidget {
   const StudioRunComparisonLedger({
     super.key,
@@ -52,8 +34,7 @@ class StudioRunComparisonLedger extends StatefulWidget {
 
   final List<EngineAgentRun> runs;
   final FolioController controller;
-  final String? initialBaselineId;
-  final String? initialCandidateId;
+  final String? initialBaselineId, initialCandidateId;
   final bool reduceMotionOverride;
 
   @override
@@ -63,8 +44,7 @@ class StudioRunComparisonLedger extends StatefulWidget {
 
 class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     with SingleTickerProviderStateMixin {
-  late String _baselineId;
-  late String _candidateId;
+  late String _baselineId, _candidateId;
   late final AnimationController _swapCtrl = AnimationController(
     vsync: this,
     duration: BistreMotion.arriving,
@@ -95,27 +75,20 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
   void _syncIds({required bool initial}) {
     final ids = [for (final r in widget.runs) r.id];
     if (ids.isEmpty) {
-      _baselineId = '';
-      _candidateId = '';
+      _baselineId = _candidateId = '';
       return;
     }
+    String pick(String? preferred, String fallback) =>
+        preferred != null && ids.contains(preferred) ? preferred : fallback;
     if (initial || !ids.contains(_baselineId)) {
-      _baselineId =
-          widget.initialBaselineId != null &&
-              ids.contains(widget.initialBaselineId)
-          ? widget.initialBaselineId!
-          : ids.first;
+      _baselineId = pick(widget.initialBaselineId, ids.first);
     }
     if (initial || !ids.contains(_candidateId)) {
-      final fallback = ids.firstWhere(
+      final other = ids.firstWhere(
         (id) => id != _baselineId,
         orElse: () => ids.first,
       );
-      _candidateId =
-          widget.initialCandidateId != null &&
-              ids.contains(widget.initialCandidateId)
-          ? widget.initialCandidateId!
-          : fallback;
+      _candidateId = pick(widget.initialCandidateId, other);
     }
   }
 
@@ -125,9 +98,9 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     setState(() {
-      final prevBase = _baselineId;
+      final prev = _baselineId;
       _baselineId = _candidateId;
-      _candidateId = prevBase;
+      _candidateId = prev;
       _swapTurns++;
     });
     if (reduced) {
@@ -137,113 +110,49 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     }
   }
 
-  _RunTelemetrySnapshot _snapshotFor(
+  StudioComparisonSnapshot _snapshotFor(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineAgentRun run,
   ) {
     final (statusKey, shape, color) = runStatusPresentation(theme, run.status);
-    final thread = widget.controller.threads
-        .where((t) => t.id == run.threadId)
-        .firstOrNull;
-    final title = thread == null || thread.title.trim().isEmpty
-        ? l10n.t(L10nKey.shellThreadDefaultTitle)
-        : thread.title;
-    final durationMs = run.updatedAtMs > run.createdAtMs && run.createdAtMs > 0
-        ? run.updatedAtMs - run.createdAtMs
-        : 0;
     final tools =
         widget.controller.session.toolActivitiesByThread[run.threadId] ??
         const <ToolActivityEntry>[];
-    var totalToolMs = 0;
-    var measuredTools = 0;
+    var totalMs = 0, measured = 0;
     for (final t in tools) {
       if (t.durationMs > 0) {
-        totalToolMs += t.durationMs;
-        measuredTools++;
+        totalMs += t.durationMs;
+        measured++;
       }
     }
     return (
       run: run,
-      title: title,
+      title: resolveStudioRunTitle(widget.controller, l10n, run.threadId),
       statusLabel: l10n.t(statusKey),
       statusShape: shape,
       statusColor: color,
-      durationMs: durationMs,
+      durationMs: studioRunDurationMs(run),
       toolCount: tools.length,
-      avgToolLatencyMs: measuredTools > 0 ? totalToolMs ~/ measuredTools : 0,
-    );
-  }
-
-  List<BistreDropdownOption<String>> _buildRunOptions(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => <BistreDropdownOption<String>>[
-    for (final run in widget.runs)
-      _optionForRun(theme, l10n, _snapshotFor(theme, l10n, run)),
-  ];
-
-  BistreDropdownOption<String> _optionForRun(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    _RunTelemetrySnapshot snap,
-  ) {
-    final modeKey = runModeKey(snap.run.mode);
-    final elapsed = formatStudioDurationMs(l10n, snap.durationMs);
-    final label = l10n.joinMeta(<String>[
-      snap.title,
-      l10n.t(L10nKey.studioRunStep, {'step': snap.run.stepIndex + 1}),
-      if (elapsed.isNotEmpty) elapsed,
-    ]);
-    return BistreDropdownOption<String>(
-      value: snap.run.id,
-      label: label,
-      leading: BistreStatusMark(
-        shape: snap.statusShape,
-        color: snap.statusColor,
-        size: 8,
-      ),
-      searchTerms: <String>[
-        snap.title,
-        snap.run.id,
-        snap.statusLabel,
-        if (modeKey != null) l10n.t(modeKey),
-      ],
+      avgToolLatencyMs: measured > 0 ? totalMs ~/ measured : 0,
     );
   }
 
   Future<void> _copyComparisonSummary(
     BuildContext context,
     BistreLocalizationController l10n,
-    _RunTelemetrySnapshot base,
-    _RunTelemetrySnapshot cand,
+    StudioComparisonSnapshot base,
+    StudioComparisonSnapshot cand,
   ) async {
-    final baseTs = formatStudioIsoTimestamp(
-      context,
-      l10n,
-      base.run.updatedAtMs,
-    );
-    final candTs = formatStudioIsoTimestamp(
-      context,
-      l10n,
-      cand.run.updatedAtMs,
-    );
-    final deltaMs = formatStudioDeltaMs(
-      l10n,
-      cand.durationMs - base.durationMs,
-    );
-    final deltaUsd = formatStudioDeltaUsd(
-      l10n,
-      cand.run.costMicros - base.run.costMicros,
-    );
+    String line(String p, StudioComparisonSnapshot s) =>
+        '$p: ${s.title} (${s.statusLabel}, '
+        '${formatStudioDurationMs(l10n, s.durationMs)}, '
+        '${formatLocalizedUsd(l10n, s.run.costMicros)}, '
+        '${formatStudioIsoTimestamp(context, l10n, s.run.updatedAtMs)})';
     final summary =
-        'Baseline: ${base.title} (${base.statusLabel}, '
-        '${formatStudioDurationMs(l10n, base.durationMs)}, '
-        '${formatLocalizedUsd(l10n, base.run.costMicros)}, $baseTs)\n'
-        'Candidate: ${cand.title} (${cand.statusLabel}, '
-        '${formatStudioDurationMs(l10n, cand.durationMs)}, '
-        '${formatLocalizedUsd(l10n, cand.run.costMicros)}, $candTs)\n'
-        'Delta: $deltaMs | $deltaUsd';
+        '${line('Baseline', base)}\n${line('Candidate', cand)}\n'
+        'Delta: ${formatStudioDeltaMs(l10n, cand.durationMs - base.durationMs)}'
+        ' | ${formatStudioDeltaUsd(l10n, cand.run.costMicros - base.run.costMicros)}';
     final reduced = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
@@ -260,41 +169,42 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
   }
 
   Widget _buildPickerStrip(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     List<BistreDropdownOption<String>> options,
     bool sideBySide,
   ) {
-    final searchHint = l10n.t(L10nKey.studioCompareSearchRuns);
-    final basePicker = BistreDropdown<String>(
-      key: const ValueKey<String>('studio_compare_baseline_picker'),
+    Widget picker(
+      String prefix,
+      L10nKey label,
+      String sel,
+      ValueChanged<String> onSel,
+    ) => BistreDropdown<String>(
+      key: ValueKey<String>('studio_compare_${prefix}_picker'),
       options: options,
-      selected: _baselineId,
-      onSelected: (id) => setState(() => _baselineId = id),
-      semanticsLabel: l10n.t(L10nKey.studioCompareBaseline),
+      selected: sel,
+      onSelected: onSel,
+      semanticsLabel: l10n.t(label),
       searchable: true,
-      searchPlaceholder: searchHint,
-      searchFieldKey: const ValueKey<String>('studio_compare_baseline_search'),
+      searchPlaceholder: l10n.t(L10nKey.studioCompareSearchRuns),
+      searchFieldKey: ValueKey<String>('studio_compare_${prefix}_search'),
       minMenuWidth: 230,
       alignStart: true,
       expand: true,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
-    final candPicker = BistreDropdown<String>(
-      key: const ValueKey<String>('studio_compare_candidate_picker'),
-      options: options,
-      selected: _candidateId,
-      onSelected: (id) => setState(() => _candidateId = id),
-      semanticsLabel: l10n.t(L10nKey.studioCompareCandidate),
-      searchable: true,
-      searchPlaceholder: searchHint,
-      searchFieldKey: const ValueKey<String>('studio_compare_candidate_search'),
-      minMenuWidth: 230,
-      alignStart: true,
-      expand: true,
-      reduceMotionOverride: widget.reduceMotionOverride,
+    final base = picker(
+      'baseline',
+      L10nKey.studioCompareBaseline,
+      _baselineId,
+      (id) => setState(() => _baselineId = id),
     );
-    final swapButton = BistreIconButton(
+    final cand = picker(
+      'candidate',
+      L10nKey.studioCompareCandidate,
+      _candidateId,
+      (id) => setState(() => _candidateId = id),
+    );
+    final swap = BistreIconButton(
       key: const ValueKey<String>('studio_compare_swap'),
       semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwap),
       tooltip: l10n.t(L10nKey.chatBranchCompareSwap),
@@ -305,140 +215,41 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
         animation: _swapCtrl,
         builder: (_, child) {
           final t = Curves.easeOutCubic.transform(_swapCtrl.value);
-          final angle =
-              ((_swapTurns - (_swapCtrl.isAnimating ? 1 : 0)) +
-                  (_swapCtrl.isAnimating ? t : 0.0)) *
-              math.pi;
-          return Transform.rotate(angle: angle, child: child);
+          final turns =
+              (_swapTurns - (_swapCtrl.isAnimating ? 1 : 0)) +
+              (_swapCtrl.isAnimating ? t : 0.0);
+          return Transform.rotate(angle: turns * math.pi, child: child);
         },
         child: BistreUiIcon.refresh.glyph(13, color),
       ),
     );
-    if (sideBySide) {
-      return bistreRow([
-        basePicker.exp,
-        swapButton,
-        candPicker.exp,
-      ], spacing: 6);
-    }
-    return bistreColumn(
-      [
-        bistreRow([basePicker.exp, swapButton], spacing: 6, max: true),
-        candPicker,
-      ],
-      spacing: 6,
-      max: true,
-    );
-  }
-
-  Widget _buildPane(
-    BuildContext context,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    _RunTelemetrySnapshot snap, {
-    required String roleLabel,
-    required Color rubricColor,
-    required String keyPrefix,
-  }) {
-    final durationText = snap.durationMs > 0
-        ? formatStudioDurationMs(l10n, snap.durationMs)
-        : l10n.formatDuration(0, showMilliseconds: true);
-    final latencyText = snap.avgToolLatencyMs > 0
-        ? formatStudioDurationMs(l10n, snap.avgToolLatencyMs)
-        : '-';
-    final ts = formatStudioIsoTimestamp(context, l10n, snap.run.updatedAtMs);
-    return StudioRubricRow(
-      rubricKey: ValueKey<String>('studio_compare_rubric_$keyPrefix'),
-      rubricColor: rubricColor,
-      padding: const EdgeInsetsDirectional.fromSTEB(11, 6, 4, 6),
-      child: bistreColumn([
-        bistreRow(
-          [
-            InkText.caption(
-              roleLabel,
-              color: rubricColor,
-              fontWeight: FontWeight.w600,
-              singleLine: true,
-            ),
-            BistreStatusMark(
-              shape: snap.statusShape,
-              color: snap.statusColor,
-              size: 8,
-            ),
-            Semantics(
-              label:
-                  '${l10n.t(L10nKey.studioTelemetryStatus)}: ${snap.statusLabel}',
-              child: InkText.caption(
-                snap.statusLabel,
-                color: snap.statusColor,
-                singleLine: true,
-              ),
-            ).flexible,
-          ],
-          spacing: 6,
-          max: true,
-        ),
-        OwnDirection(
-          text: snap.title,
-          child: InkText(
-            snap.title,
-            role: InkTextRole.labelStrong,
-            color: theme.inkPrimary,
-            singleLine: true,
-          ),
-        ),
-        StudioTelemetryRow(
-          label: l10n.t(L10nKey.studioTelemetrySteps),
-          value: '${snap.run.stepIndex + 1}/${snap.run.maxSteps}',
-        ),
-        StudioTelemetryRow(
-          label: l10n.t(L10nKey.chatUsageDurationLabel),
-          value: durationText,
-        ),
-        StudioTelemetryRow(
-          label: l10n.t(L10nKey.chatUsageCostLabel),
-          value: formatLocalizedUsd(l10n, snap.run.costMicros),
-        ),
-        if (snap.toolCount > 0)
-          StudioTelemetryRow(
-            label: l10n.t(L10nKey.studioTelemetryLatency),
-            value: '$latencyText (${snap.toolCount})',
-          ),
-        if (ts.isNotEmpty)
-          StudioTelemetryRow(
-            label: l10n.t(L10nKey.studioTelemetryUpdated),
-            value: ts,
-            valueColor: theme.inkSecondary,
-          ),
-        if (snap.run.status == EngineRunStatus.running)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 2),
-            child: StudioLiveHairlineRule(
-              color: theme.accentBrass,
-              reduceMotionOverride: widget.reduceMotionOverride,
-            ),
-          ),
-      ], spacing: 4),
-    );
+    return sideBySide
+        ? bistreRow([base.exp, swap, cand.exp], spacing: 6)
+        : bistreColumn(
+            [
+              bistreRow([base.exp, swap], spacing: 6, max: true),
+              cand,
+            ],
+            spacing: 6,
+            max: true,
+          );
   }
 
   Widget _buildDeltaBar(
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    _RunTelemetrySnapshot base,
-    _RunTelemetrySnapshot cand,
+    StudioComparisonSnapshot base,
+    StudioComparisonSnapshot cand,
   ) {
-    final deltaMs = cand.durationMs - base.durationMs;
-    final deltaMicros = cand.run.costMicros - base.run.costMicros;
-    final deltaSteps = cand.run.stepIndex - base.run.stepIndex;
+    final dMs = cand.durationMs - base.durationMs;
+    final dUsd = cand.run.costMicros - base.run.costMicros;
+    final dSteps = cand.run.stepIndex - base.run.stepIndex;
     Color deltaColor(int v) =>
         v == 0 ? theme.inkMuted : (v < 0 ? theme.statusOk : theme.statusWarn);
     final isDesktop = isStudioDesktopWidth(context);
-
     return BistreActionRow(
       builder: (ctx, hovered, hasFocusWithin) {
-        final showActions = !isDesktop || hovered || hasFocusWithin;
         final copyBtn = EngravedButton(
           key: const ValueKey<String>('studio_compare_copy_telemetry'),
           label: l10n.t(
@@ -454,13 +265,6 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
           onPressed: () =>
               unawaited(_copyComparisonSummary(ctx, l10n, base, cand)),
         );
-        final wrappedCopy = _copiedTelemetry
-            ? Semantics(
-                liveRegion: true,
-                label: l10n.t(L10nKey.studioCompareCopied),
-                child: copyBtn,
-              )
-            : copyBtn;
         return BistreSpacing.symV(4).pad(
           bistreRow([
             bistreWrap(
@@ -472,19 +276,19 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
                   singleLine: true,
                 ),
                 StudioLtrMetricText(
-                  formatStudioDeltaMs(l10n, deltaMs),
-                  color: deltaColor(deltaMs),
+                  formatStudioDeltaMs(l10n, dMs),
+                  color: deltaColor(dMs),
                   fontWeight: FontWeight.w600,
                 ),
                 StudioLtrMetricText(
-                  formatStudioDeltaUsd(l10n, deltaMicros),
-                  color: deltaColor(deltaMicros),
+                  formatStudioDeltaUsd(l10n, dUsd),
+                  color: deltaColor(dUsd),
                   fontWeight: FontWeight.w600,
                 ),
-                if (deltaSteps != 0)
+                if (dSteps != 0)
                   StudioLtrMetricText(
-                    '${deltaSteps > 0 ? '+' : ''}$deltaSteps',
-                    color: deltaColor(deltaSteps),
+                    '${dSteps > 0 ? '+' : ''}$dSteps',
+                    color: deltaColor(dSteps),
                   ),
               ],
               spacing: 8,
@@ -492,9 +296,18 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
               center: true,
             ).exp,
             RestAccessibleActions(
-              visible: showActions || _copiedTelemetry,
+              visible:
+                  !isDesktop || hovered || hasFocusWithin || _copiedTelemetry,
               reduceMotionOverride: widget.reduceMotionOverride,
-              child: BistreSpacing.only(s: 6).pad(wrappedCopy),
+              child: BistreSpacing.only(s: 6).pad(
+                _copiedTelemetry
+                    ? Semantics(
+                        liveRegion: true,
+                        label: l10n.t(L10nKey.studioCompareCopied),
+                        child: copyBtn,
+                      )
+                    : copyBtn,
+              ),
             ),
           ], max: true).constrain(minHeight: 28),
         );
@@ -505,45 +318,61 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
   @override
   Widget build(BuildContext context) {
     if (widget.runs.length < 2) return const SizedBox.shrink();
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final baseRun = widget.runs.firstWhere(
-      (r) => r.id == _baselineId,
-      orElse: () => widget.runs.first,
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final snaps = [for (final r in widget.runs) _snapshotFor(theme, l10n, r)];
+    final baseSnap = snaps.firstWhere(
+      (s) => s.run.id == _baselineId,
+      orElse: () => snaps.first,
     );
-    final candRun = widget.runs.firstWhere(
-      (r) => r.id == _candidateId,
-      orElse: () => widget.runs.last,
+    final candSnap = snaps.firstWhere(
+      (s) => s.run.id == _candidateId,
+      orElse: () => snaps.last,
     );
-    final baseSnap = _snapshotFor(theme, l10n, baseRun);
-    final candSnap = _snapshotFor(theme, l10n, candRun);
-    final options = _buildRunOptions(theme, l10n);
+    final options = <BistreDropdownOption<String>>[
+      for (final s in snaps)
+        BistreDropdownOption<String>(
+          value: s.run.id,
+          label: l10n.joinMeta([
+            s.title,
+            l10n.t(L10nKey.studioRunStep, {'step': s.run.stepIndex + 1}),
+            if (s.durationMs > 0) formatStudioDurationMs(l10n, s.durationMs),
+          ]),
+          leading: BistreStatusMark(
+            shape: s.statusShape,
+            color: s.statusColor,
+            size: 8,
+          ),
+          searchTerms: [
+            s.title,
+            s.run.id,
+            s.statusLabel,
+            if (runModeKey(s.run.mode) case final mk?) l10n.t(mk),
+          ],
+        ),
+    ];
 
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (ctx, constraints) {
           final sideBySide =
               constraints.maxWidth >= kStudioComparisonSideBySideWidth;
-          final basePane = _buildPane(
-            ctx,
-            theme,
-            l10n,
-            baseSnap,
+          final basePane = StudioComparisonPane(
+            snap: baseSnap,
             roleLabel: l10n.t(L10nKey.studioCompareBaseline),
             rubricColor: theme.accentBrass,
             keyPrefix: 'baseline',
+            reduceMotionOverride: widget.reduceMotionOverride,
           );
-          final candPane = _buildPane(
-            ctx,
-            theme,
-            l10n,
-            candSnap,
+          final candPane = StudioComparisonPane(
+            snap: candSnap,
             roleLabel: l10n.t(L10nKey.studioCompareCandidate),
             rubricColor: theme.accentWax,
             keyPrefix: 'candidate',
+            reduceMotionOverride: widget.reduceMotionOverride,
           );
           final panesBody = FolioFadeSlide(
-            key: ValueKey<String>('cmp_${baseRun.id}_${candRun.id}'),
+            key: ValueKey<String>('cmp_${baseSnap.run.id}_${candSnap.run.id}'),
             reduceMotionOverride: widget.reduceMotionOverride,
             beginOffset: const Offset(0, 0.02),
             child: sideBySide
@@ -570,7 +399,7 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
           );
           return bistreColumn(
             [
-              _buildPickerStrip(theme, l10n, options, sideBySide),
+              _buildPickerStrip(l10n, options, sideBySide),
               const FolioDivider(),
               panesBody,
               const FolioDivider(),

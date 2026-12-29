@@ -17,6 +17,7 @@ abstract final class BistreListboxStep {
     required int itemCount,
     bool allowHomeEnd = false,
     bool allowRepeat = false,
+    int pageSize = 8,
     TextEditingValue? composingValue,
   }) {
     if (itemCount <= 0 ||
@@ -28,6 +29,11 @@ abstract final class BistreListboxStep {
     return switch (event.logicalKey) {
       LogicalKeyboardKey.arrowDown => (clamped + 1) % itemCount,
       LogicalKeyboardKey.arrowUp => (clamped - 1 + itemCount) % itemCount,
+      LogicalKeyboardKey.pageDown => (clamped + pageSize).clamp(
+        0,
+        itemCount - 1,
+      ),
+      LogicalKeyboardKey.pageUp => (clamped - pageSize).clamp(0, itemCount - 1),
       LogicalKeyboardKey.home when allowHomeEnd => 0,
       LogicalKeyboardKey.end when allowHomeEnd => itemCount - 1,
       _ => null,
@@ -159,6 +165,9 @@ class BistreRovingFocusList {
   final String _prefix;
   final List<FocusNode> _nodes = <FocusNode>[];
   final List<GlobalKey> _keys = <GlobalKey>[];
+
+  int get length => _nodes.length;
+  int get focusedIndex => _nodes.indexWhere((n) => n.hasFocus);
 
   void syncCount(int count) {
     final target = count < 0 ? 0 : count;
