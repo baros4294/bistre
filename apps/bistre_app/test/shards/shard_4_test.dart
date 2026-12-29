@@ -13,9 +13,9 @@ import '../design/alignment_primitives_vertical_rows_test.dart' as s12;
 import '../design/contrast_copy_avatar_regression_test.dart' as s13;
 import '../design/design_theme_motion_test.dart' as s14;
 import '../design/keyboard_focus_semantics_audit_test.dart' as s15;
+import '../design/motion_conformance_test.dart' as s18;
 import '../design/overlay_focus_trap_test.dart' as s16;
 import '../design/sibling_action_row_semantics_test.dart' as s17;
-import '../design/utilitarian_motion_conformance_test.dart' as s18;
 import '../design/wave26_empty_loading_craft_test.dart' as s19;
 import '../design/wave39_model_provider_selector_test.dart' as s20;
 import '../design/wave55_presets_hc_bidi_audit_test.dart' as s21;
@@ -66,7 +66,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('design/keyboard_focus_semantics_audit_test.dart', s15.main),
   ShardSuite('design/overlay_focus_trap_test.dart', s16.main),
   ShardSuite('design/sibling_action_row_semantics_test.dart', s17.main),
-  ShardSuite('design/utilitarian_motion_conformance_test.dart', s18.main),
+  ShardSuite('design/motion_conformance_test.dart', s18.main),
   ShardSuite('design/wave26_empty_loading_craft_test.dart', s19.main),
   ShardSuite('design/wave39_model_provider_selector_test.dart', s20.main),
   ShardSuite('design/wave55_presets_hc_bidi_audit_test.dart', s21.main),

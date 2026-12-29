@@ -8,7 +8,7 @@ export 'bistre_interactive.dart' show PressableArea;
 /// 300 px row by 12 px, which reads as a jump rather than a press.
 const double kRowPressScale = 0.985;
 
-/// Utilitarian press and hover feedback (`docs/UI_DESIGN.md` §6):
+/// Responsive press and hover feedback (`docs/UI_DESIGN.md` §6):
 /// pressing snaps immediately (`0 ms`, zero bounce/overshoot), while hovering eases
 /// deterministically over `BistreMotion.hover` (`80 ms`). Reduced motion disables transforms.
 class PressFeedback extends StatefulWidget {
