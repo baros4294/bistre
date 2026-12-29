@@ -176,25 +176,52 @@ Widget buildQuickSetupFooterLink(
   ),
 );
 
+/// Closed 3-stage state machine for [OnboardingProgressRail].
+/// Step counter, progress fraction, and stage marks derive from one value so
+/// the progress bar never advances past the active step.
+enum OnboardingProgressStage {
+  awaitingCredentials(stepNumber: 1, barProgress: 0.34),
+  credentialValidationError(stepNumber: 1, barProgress: 0.34),
+  credentialsReady(stepNumber: 2, barProgress: 0.68),
+  verifying(stepNumber: 3, barProgress: null),
+  verificationError(stepNumber: 3, barProgress: 1.0);
+
+  const OnboardingProgressStage({
+    required this.stepNumber,
+    required this.barProgress,
+  });
+
+  final int stepNumber;
+  final double? barProgress;
+}
+
+/// Maps onboarding form flags to a single deterministic [OnboardingProgressStage].
+OnboardingProgressStage resolveOnboardingStage({
+  required bool hasCredentials,
+  required bool verifying,
+  required bool hasFieldError,
+  required bool hasRequestError,
+}) {
+  if (verifying) return OnboardingProgressStage.verifying;
+  if (hasRequestError) return OnboardingProgressStage.verificationError;
+  if (hasFieldError) return OnboardingProgressStage.credentialValidationError;
+  return hasCredentials
+      ? OnboardingProgressStage.credentialsReady
+      : OnboardingProgressStage.awaitingCredentials;
+}
+
 /// Architectural 3-stage hairline progress ledger communicating provider selection,
 /// credential readiness, and verification state without prose clutter.
 class OnboardingProgressRail extends StatelessWidget {
   const OnboardingProgressRail({
     super.key,
-    required this.hasCredentials,
-    required this.verifying,
-    required this.hasError,
+    required this.stage,
     required this.reduceMotionOverride,
     this.compact = false,
   });
 
-  final bool hasCredentials, verifying, hasError, reduceMotionOverride, compact;
-
-  double? get _barProgress {
-    if (verifying) return null;
-    if (hasError) return 0.66;
-    return hasCredentials ? 0.68 : 0.34;
-  }
+  final OnboardingProgressStage stage;
+  final bool reduceMotionOverride, compact;
 
   @override
   Widget build(BuildContext context) {
@@ -207,45 +234,68 @@ class OnboardingProgressRail extends StatelessWidget {
       theme.inkPrimary,
       minRatio: minRatio,
     );
-    final step2Shape = hasError
-        ? BistreStatusShape.cross
-        : hasCredentials
-        ? BistreStatusShape.filledCheck
-        : BistreStatusShape.ring;
-    final step2Color = readable(
-      hasError
-          ? theme.statusErr
-          : hasCredentials
-          ? theme.statusOk
-          : theme.accentBrass,
-    );
-    final step3Shape = verifying
-        ? BistreStatusShape.dot
-        : hasCredentials
-        ? BistreStatusShape.ring
-        : BistreStatusShape.dash;
-    final step3Color = verifying
-        ? readable(theme.accentBrass)
-        : hasCredentials
-        ? readable(theme.accentWax)
-        : theme.inkMuted;
-    final barColor = theme.reducedEffects
-        ? theme.borderControl
-        : readable(
-            hasError
-                ? theme.statusErr
-                : verifying
-                ? theme.accentBrass
-                : theme.accentWax,
-          );
     final stageProvider = l10n.t(L10nKey.providerSetupStepProvider);
     final stageCredentials = l10n.t(L10nKey.providerSetupStepCredentials);
     final stageVerify = l10n.t(L10nKey.providerSetupStepVerify);
-    final (activeStep, activeStage) = verifying
-        ? (3, stageVerify)
-        : hasCredentials
-        ? (2, stageCredentials)
-        : (1, stageProvider);
+    final (
+      step2Shape,
+      step2Color,
+      step3Shape,
+      step3Color,
+      step3Active,
+      rawBarColor,
+      activeStage,
+    ) = switch (stage) {
+      OnboardingProgressStage.awaitingCredentials => (
+        BistreStatusShape.ring,
+        readable(theme.accentBrass),
+        BistreStatusShape.dash,
+        theme.inkMuted,
+        false,
+        theme.accentWax,
+        stageProvider,
+      ),
+      OnboardingProgressStage.credentialValidationError => (
+        BistreStatusShape.cross,
+        readable(theme.statusErr),
+        BistreStatusShape.dash,
+        theme.inkMuted,
+        false,
+        theme.statusErr,
+        stageProvider,
+      ),
+      OnboardingProgressStage.credentialsReady => (
+        BistreStatusShape.filledCheck,
+        readable(theme.statusOk),
+        BistreStatusShape.ring,
+        readable(theme.accentWax),
+        true,
+        theme.accentWax,
+        stageCredentials,
+      ),
+      OnboardingProgressStage.verifying => (
+        BistreStatusShape.filledCheck,
+        readable(theme.statusOk),
+        BistreStatusShape.dot,
+        readable(theme.accentBrass),
+        true,
+        theme.accentBrass,
+        stageVerify,
+      ),
+      OnboardingProgressStage.verificationError => (
+        BistreStatusShape.filledCheck,
+        readable(theme.statusOk),
+        BistreStatusShape.cross,
+        readable(theme.statusErr),
+        true,
+        theme.statusErr,
+        stageVerify,
+      ),
+    };
+    final barColor = theme.reducedEffects
+        ? theme.borderControl
+        : readable(rawBarColor);
+    final activeStep = stage.stepNumber;
     final counter = '0$activeStep / 03';
     final announcement = l10n.t(L10nKey.providerSetupStepAnnouncement, {
       'step': activeStep,
@@ -298,13 +348,13 @@ class OnboardingProgressRail extends StatelessWidget {
                   label: stageVerify,
                   shape: step3Shape,
                   color: step3Color,
-                  active: hasCredentials || verifying,
+                  active: step3Active,
                 ),
               ],
             ),
           ),
           FolioProgressBar(
-            progress: _barProgress,
+            progress: stage.barProgress,
             color: barColor,
             reduceMotionOverride: reduceMotionOverride,
           ),
