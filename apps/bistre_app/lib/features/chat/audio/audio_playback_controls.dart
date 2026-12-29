@@ -8,6 +8,8 @@ import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -19,9 +21,17 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'audio_waveform_scrubber.dart';
 
-/// Resolves APCA/WCAG-readable ink over [surface].
+/// Resolves APCA (>= 60 Lc) and WCAG-readable ink over [surface].
 Color readableAudioInk(BistreThemeData theme, Color ink, Color surface) =>
-    BistreAccentOption.readableInk(ink, <Color>[surface], theme.inkPrimary);
+    Color(
+      BistreContrast.ensureContrast(
+        ink.toARGB32(),
+        <int>[surface.toARGB32()],
+        towardArgb: theme.inkPrimary.toARGB32(),
+        minRatio: theme.reducedEffects ? 7.0 : 4.5,
+        minApcaLc: theme.reducedEffects ? 75.0 : 60.0,
+      ),
+    );
 
 /// Shared hairline-framed surface with 0 ms snap under reduced motion.
 Widget buildAudioSurfaceFrame({
@@ -185,6 +195,7 @@ Widget buildAudioPlaybackTransport(
   required List<double> bars,
   required ValueListenable<Duration> positionListenable,
   required ValueListenable<Duration?> hoverPositionListenable,
+  required Color surfaceFill,
   required Color accentInk,
   required Color mutedInk,
   required bool reduceMotionOverride,
@@ -203,9 +214,15 @@ Widget buildAudioPlaybackTransport(
       ),
       onTap: disabled ? null : onTogglePlayPause,
       builder: (_, hovered, _) {
-        final fill = hovered && !disabled
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
+        final baseFill = isPlaying && !theme.reducedEffects
+            ? BistreHsv.blendOver(
+                theme.accentBrass.withValues(alpha: theme.isDark ? 0.24 : 0.16),
+                theme.bgElevated,
+              )
             : theme.bgElevated;
+        final fill = hovered && !disabled
+            ? BistreHsv.blendOver(theme.hoverTint, baseFill)
+            : baseFill;
         return bistrePanel(
           fill,
           radius: BistreRadius.chip,
@@ -228,6 +245,10 @@ Widget buildAudioPlaybackTransport(
     ),
   );
   final durText = formatAudioTimecode(duration);
+  final baseStyle = BistreTypography.captionMeta(
+    mutedInk,
+    config: theme.typography,
+  ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
   final timecode = ListenableBuilder(
     listenable: Listenable.merge(<Listenable>[
       positionListenable,
@@ -235,15 +256,30 @@ Widget buildAudioPlaybackTransport(
     ]),
     builder: (_, _) {
       final hovered = hoverPositionListenable.value;
+      final activeColor = (hovered != null || isPlaying)
+          ? theme.inkPrimary
+          : readableAudioInk(theme, theme.inkSecondary, surfaceFill);
       return Directionality(
         textDirection: TextDirection.ltr,
-        child: InkText.caption(
-          '${formatAudioTimecode(hovered ?? positionListenable.value)} / $durText',
+        child: Text.rich(
+          TextSpan(
+            children: <InlineSpan>[
+              TextSpan(
+                text: formatAudioTimecode(hovered ?? positionListenable.value),
+                style: baseStyle.copyWith(
+                  color: activeColor,
+                  fontWeight: hovered != null
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                ),
+              ),
+              TextSpan(text: ' / $durText', style: baseStyle),
+            ],
+          ),
           key: const Key('audio_timecode_readout'),
-          color: hovered != null ? theme.inkPrimary : mutedInk,
-          fontWeight: FontWeight.w500,
-          singleLine: true,
-          tabularFigures: true,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
         ),
       );
     },
@@ -265,7 +301,11 @@ Widget buildAudioPlaybackTransport(
   );
   final unplayed = theme.reducedEffects
       ? theme.borderControl
-      : theme.borderHairline;
+      : BistreHsv.blendOver(
+          theme.inkMuted.withValues(alpha: theme.isDark ? 0.36 : 0.30),
+          surfaceFill,
+        );
+  final playhead = readableAudioInk(theme, theme.inkPrimary, surfaceFill);
   final scrubber = AudioWaveformScrubber(
     key: const Key('audio_waveform_scrubber'),
     position: positionListenable.value,
@@ -274,8 +314,8 @@ Widget buildAudioPlaybackTransport(
     bars: bars,
     playedColor: accentInk,
     unplayedColor: unplayed,
-    axisColor: unplayed,
-    playheadColor: theme.inkPrimary,
+    axisColor: theme.borderHairline,
+    playheadColor: playhead,
     semanticsLabel: l10n.t(L10nKey.audioScrubberLabel),
     onSeek: onSeek,
     onHoverPositionChanged: onHoverPositionChanged,
@@ -325,17 +365,24 @@ Widget buildAudioTranscriptSection(
           child: BistreInteractive(
             key: const Key('audio_transcript_toggle'),
             semanticsLabel: l10n.t(L10nKey.audioTranscriptToggle),
+            expanded: open,
             onTap: onToggle,
             builder: (_, hovered, _) => BistreSpacing.xy(0, 4).pad(
               bistreRow([
-                (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-                    .glyph(13, hovered ? theme.inkPrimary : mutedInk),
                 InkText.caption(
                   l10n.t(L10nKey.audioTranscriptToggle),
-                  color: hovered ? theme.inkPrimary : theme.inkSecondary,
+                  color: hovered || open
+                      ? theme.inkPrimary
+                      : theme.inkSecondary,
                   fontWeight: FontWeight.w500,
                   singleLine: true,
                 ).flexible,
+                VSyncDisclosureChevron(
+                  open: open,
+                  size: 11,
+                  color: hovered || open ? theme.inkPrimary : mutedInk,
+                  reduceMotionOverride: reduceMotionOverride,
+                ),
               ], spacing: 6),
             ),
           ),

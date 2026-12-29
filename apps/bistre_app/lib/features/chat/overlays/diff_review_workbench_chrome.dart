@@ -180,6 +180,13 @@ Widget _buildWorkbenchModeToggle(
         decoration: BoxDecoration(
           color: active ? activeBg : (hov ? t.hoverTint : null),
           borderRadius: BorderRadius.circular(4),
+          border: Border.all(
+            color: active
+                ? (t.reducedEffects
+                      ? t.borderControl
+                      : t.accentWax.withValues(alpha: t.isDark ? 0.30 : 0.22))
+                : const Color(0x00000000),
+          ),
         ),
         child: BistreSpacing.xy(10, 4).pad(
           InkText.caption(
@@ -298,8 +305,9 @@ Widget buildWorkbenchStageFileBar(
       InkText.caption(
         '${focusedHunk + 1}/$hunkCount',
         key: const ValueKey('workbench_hunk_counter'),
-        color: t.inkMuted,
+        color: hunkCount > 1 ? t.inkSecondary : t.inkMuted,
         tabularFigures: true,
+        textDirection: TextDirection.ltr,
       ),
       hunkBtn(
         'workbench_hunk_next',
@@ -337,10 +345,16 @@ Widget buildWorkbenchStageFileBar(
       wide
           ? bistreRow(
               [
+                item.hasConflict
+                    ? bistreDot(t.statusErr, 6)
+                    : BistreUiIcon.document.glyph(
+                        13,
+                        item.badgeColor ?? t.inkMuted,
+                      ),
                 InkText(
                   item.path,
                   role: InkTextRole.codeBlock,
-                  color: t.inkSecondary,
+                  color: t.inkPrimary,
                   singleLine: true,
                   textDirection: TextDirection.ltr,
                 ).exp,

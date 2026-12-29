@@ -152,29 +152,54 @@ List<Widget> buildModelCapabilityIndicators(
 }
 
 /// Right-aligned tabular-numeral context window and pricing ledger columns.
+/// When [reserveColumns] is true, reserves uniform column slots so context window
+/// and pricing align on a vertical baseline even when one metric is absent.
 Widget? buildModelLedgerColumns(
   BistreThemeData theme, {
   required EngineModelCatalogInfo? catalog,
   required bool isLocal,
   bool compact = false,
+  bool reserveColumns = false,
 }) {
   final ctx = formatModelContextWindow(catalog?.contextWindow);
   final price = formatModelTokenPricing(catalog, isLocal: isLocal);
   if (ctx == null && price == null) return null;
-  Widget col(String text, double minW, Color color) => InkText.caption(
+  final ctxW = compact ? 42.0 : 44.0;
+  final priceW = compact ? 84.0 : 88.0;
+  Widget col(
+    String text,
+    double minW,
+    Color color, {
+    FontWeight? fontWeight,
+    Key? key,
+  }) => InkText.caption(
     text,
+    key: key,
     color: color,
+    fontWeight: fontWeight,
     tabularFigures: true,
     textAlign: TextAlign.end,
     singleLine: true,
   ).constrain(minWidth: minW);
-  final items = [
-    if (ctx != null) col(ctx, compact ? 38 : 42, theme.inkMuted),
-    if (price != null) col(price, compact ? 64 : 76, theme.inkSecondary),
+  final items = <Widget>[
+    if (ctx != null)
+      col(ctx, ctxW, theme.inkMuted, key: const ValueKey('model_ledger_ctx'))
+    else if (reserveColumns)
+      SizedBox(width: ctxW),
+    if (price != null)
+      col(
+        price,
+        priceW,
+        theme.inkSecondary,
+        fontWeight: FontWeight.w500,
+        key: const ValueKey('model_ledger_price'),
+      )
+    else if (reserveColumns)
+      SizedBox(width: priceW),
   ];
   return Directionality(
     textDirection: TextDirection.ltr,
-    child: compact
+    child: compact && !reserveColumns
         ? bistreWrap(items, spacing: 8, runSpacing: 2, center: true)
         : bistreRow(items, spacing: 10),
   );
@@ -195,23 +220,38 @@ Widget buildMatchCountReadout(
 );
 
 /// Clean rounded-rectangle container decoration (`BistreRadius.control`,
-/// subtle surface fill + 1 px hairline border) for active list rows.
+/// soot-and-sepia blended surface fill + hairline border / keyboard highlight ring)
+/// for active list rows.
 BoxDecoration activeRailDecoration(
   BistreThemeData theme, {
   required bool selected,
   bool hovered = false,
   bool highlighted = false,
-}) => BoxDecoration(
-  color: selected
-      ? (theme.reducedEffects ? theme.hoverTint : theme.bgSurface)
-      : (highlighted || hovered ? theme.hoverTint : null),
-  borderRadius: BistreRadius.control,
-  border: Border.all(
+}) {
+  final selFill = theme.reducedEffects
+      ? theme.hoverTint
+      : BistreHsv.blendOver(
+          theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+          theme.bgElevated,
+        );
+  final borderColor = selected
+      ? (theme.reducedEffects
+            ? theme.borderControl
+            : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.20))
+      : highlighted
+      ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+      : const Color(0x00000000);
+  return BoxDecoration(
     color: selected
-        ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
-        : const Color(0x00000000),
-  ),
-);
+        ? selFill
+        : (highlighted || hovered ? theme.hoverTint : null),
+    borderRadius: BistreRadius.control,
+    border: Border.all(
+      color: borderColor,
+      width: highlighted && !selected ? 1.5 : 1.0,
+    ),
+  );
+}
 
 /// Compact deterministic signature of [catalog] for options-index cache invalidation.
 String modelCatalogSignature(EngineModelCatalogInfo? c) => c == null
