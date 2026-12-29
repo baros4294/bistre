@@ -35,16 +35,35 @@ impl TodoStatus {
         }
     }
 
+    /// Strict parse returning `None` for unrecognized todo statuses.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "pending" => Some(Self::Pending),
+            "in_progress" => Some(Self::InProgress),
+            "completed" => Some(Self::Completed),
+            "cancelled" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+
     /// Parses a persisted status string, defaulting unrecognized values to `Unknown`.
     #[must_use]
     pub fn parse(raw: &str) -> Self {
-        match raw {
-            "pending" => Self::Pending,
-            "in_progress" => Self::InProgress,
-            "completed" => Self::Completed,
-            "cancelled" => Self::Cancelled,
-            _ => Self::Unknown,
-        }
+        Self::try_parse(raw).unwrap_or(Self::Unknown)
+    }
+}
+
+impl TryFrom<&str> for TodoStatus {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_todo_status",
+            )
+        })
     }
 }
 

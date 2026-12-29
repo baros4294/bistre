@@ -387,3 +387,62 @@ fn compute_bundle_content_hash_matches_dom_canonicalizer_byte_for_byte() -> Test
     sealed.verify_integrity()?;
     Ok(())
 }
+
+#[test]
+fn canonical_serializer_determinism_and_invalid_map_key_rejection() -> TestResult {
+    use std::collections::BTreeMap;
+
+    struct PairMap<'a, K, V>(&'a [(K, V)]);
+    impl<K: serde::Serialize, V: serde::Serialize> serde::Serialize for PairMap<'_, K, V> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::SerializeMap;
+            let mut map = serializer.serialize_map(Some(self.0.len()))?;
+            for (k, v) in self.0 {
+                map.serialize_entry(k, v)?;
+            }
+            map.end()
+        }
+    }
+
+    // 1. Key permutation invariance across nested objects.
+    let a = json!({
+        "z": {"b": [1, 2], "a": {"y": true, "x": null}},
+        "a": [{"k2": "v2", "k1": "v1"}],
+        "m": 42
+    });
+    let b = json!({
+        "m": 42,
+        "a": [{"k1": "v1", "k2": "v2"}],
+        "z": {"a": {"x": null, "y": true}, "b": [1, 2]}
+    });
+    let bytes_a = super::canonical_ser::to_canonical_json_bytes(&a)?;
+    let bytes_b = super::canonical_ser::to_canonical_json_bytes(&b)?;
+    assert_eq!(bytes_a, bytes_b);
+    assert_eq!(digest_canonical_json(&a), digest_canonical_json(&b));
+
+    // 2. Scalar non-string map keys (integers, bools) serialize deterministically in sorted key order.
+    let mut int_map = BTreeMap::new();
+    int_map.insert(10_u32, "ten");
+    int_map.insert(2_u32, "two");
+    let int_json = String::from_utf8(super::canonical_ser::to_canonical_json_bytes(&int_map)?)?;
+    // Lexicographical order on stringified keys: "10" < "2".
+    assert_eq!(int_json, r#"{"10":"ten","2":"two"}"#);
+
+    let mut bool_map = BTreeMap::new();
+    bool_map.insert(true, 1);
+    bool_map.insert(false, 0);
+    let bool_json = String::from_utf8(super::canonical_ser::to_canonical_json_bytes(&bool_map)?)?;
+    assert_eq!(bool_json, r#"{"false":0,"true":1}"#);
+
+    // 3. Invalid map keys (Option::None, Vec/seq, float) must fail closed.
+    let none_key_map: Vec<(Option<&str>, i32)> = vec![(None, 1)];
+    assert!(super::canonical_ser::to_canonical_json_bytes(&PairMap(&none_key_map)).is_err());
+
+    let seq_key_map = vec![(vec![1_u8, 2], "bad")];
+    assert!(super::canonical_ser::to_canonical_json_bytes(&PairMap(&seq_key_map)).is_err());
+
+    let float_key_map = vec![(1.5_f64, "bad")];
+    assert!(super::canonical_ser::to_canonical_json_bytes(&PairMap(&float_key_map)).is_err());
+
+    Ok(())
+}

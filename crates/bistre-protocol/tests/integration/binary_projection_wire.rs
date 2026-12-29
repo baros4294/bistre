@@ -409,3 +409,128 @@ fn unfold_branch_binary_roundtrip_and_malformed_fail_closed()
     assert!(bistre_protocol::decode_unfold_branch_response(&trailing).is_err());
     Ok(())
 }
+
+#[test]
+fn binary_settings_and_ipc_reject_invalid_enum_wire_values()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::binary_ipc::BinaryIpcFrame;
+    use bistre_protocol::{
+        ChoicePresentation, ControlSpec, DaemonEventFrame, EngineEvent, SettingPlatform,
+        SettingRow, SettingSection, SettingTabId, SettingsProjection, ToolRiskTier, TrustPreset,
+        UnattendedPolicy,
+    };
+
+    // 1. Invalid SettingPlatform byte in SettingsProjection must fail closed.
+    let proj = SettingsProjection {
+        schema_version: 1,
+        sections: vec![SettingSection {
+            id: "sec".to_owned(),
+            tab: SettingTabId::Appearance,
+            title_key: "t".to_owned(),
+            rows: vec![SettingRow {
+                id: SettingId::Locale,
+                anchor_key: "a".to_owned(),
+                tab: SettingTabId::Appearance,
+                section_id: "sec".to_owned(),
+                label_key: "l".to_owned(),
+                description_key: None,
+                platform: SettingPlatform::Desktop,
+                control: ControlSpec::SegmentedChoice {
+                    value: "dark".to_owned(),
+                    choices: Vec::new(),
+                    presentation: ChoicePresentation::Dropdown,
+                },
+                slash_verb: None,
+            }],
+        }],
+    };
+    let encoded_proj = encode_settings_projection(&proj)?;
+    // Corrupt the SettingPlatform byte (right before ControlSpec tag `1`, value len `4`, "dark").
+    let control_needle = [1_u8, 4, 0, 0, 0, b'd', b'a', b'r', b'k'];
+    let ctrl_pos = encoded_proj
+        .windows(control_needle.len())
+        .position(|w| w == control_needle)
+        .ok_or("control needle not found")?;
+    let mut bad_platform = encoded_proj.clone();
+    *bad_platform
+        .get_mut(ctrl_pos - 1)
+        .ok_or("platform byte index out of bounds")? = 99;
+    assert!(decode_settings_projection(&bad_platform).is_err());
+
+    // 2. Invalid ChoicePresentation byte in SegmentedChoice must fail closed.
+    let mut bad_pres = encoded_proj;
+    *bad_pres
+        .get_mut(ctrl_pos + control_needle.len())
+        .ok_or("presentation byte index out of bounds")? = 99;
+    assert!(decode_settings_projection(&bad_pres).is_err());
+
+    // 3. Invalid TrustPreset and UnattendedPolicy wire strings in SettingMutationResult must fail closed.
+    let mut_res = SettingMutationResult {
+        settings: AppSettings {
+            trust_preset: TrustPreset::Strict,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            ..AppSettings::default()
+        },
+        ui_prefs_json: "{}".to_owned(),
+        projection: proj,
+    };
+    let encoded_mut = encode_setting_mutation_result(&mut_res)?;
+    let strict_needle = b"strict";
+    let strict_pos = encoded_mut
+        .windows(strict_needle.len())
+        .position(|w| w == strict_needle)
+        .ok_or("strict needle not found")?;
+    let mut bad_trust = encoded_mut.clone();
+    bad_trust
+        .get_mut(strict_pos..strict_pos + strict_needle.len())
+        .ok_or("trust slice out of bounds")?
+        .copy_from_slice(b"bogus!");
+    assert!(decode_setting_mutation_result(&bad_trust).is_err());
+
+    let policy_needle = b"pause_and_notify";
+    let policy_pos = encoded_mut
+        .windows(policy_needle.len())
+        .position(|w| w == policy_needle)
+        .ok_or("policy needle not found")?;
+    let mut bad_policy = encoded_mut;
+    bad_policy
+        .get_mut(policy_pos..policy_pos + policy_needle.len())
+        .ok_or("policy slice out of bounds")?
+        .copy_from_slice(b"invalid_policy!!");
+    assert!(decode_setting_mutation_result(&bad_policy).is_err());
+
+    // 4. Invalid ToolRiskTier byte in DaemonEventFrame ToolExecutionUpdated must fail closed.
+    let frame = DaemonEventFrame {
+        protocol_version: 1,
+        daemon_epoch: 1,
+        cursor: 7,
+        event: Some(EngineEvent::ToolExecutionUpdated {
+            thread_id: "t1".to_owned(),
+            run_id: "r1".to_owned(),
+            call_id: "c1".to_owned(),
+            tool_name: "read".to_owned(),
+            arguments_json: "{}".to_owned(),
+            risk_tier: ToolRiskTier::Tier1ReversibleEdit,
+            status: "ok".to_owned(),
+            summary: "done".to_owned(),
+            output_text: "out".to_owned(),
+            diff_text: None,
+            checkpoint_id: None,
+            duration_ms: 12,
+        }),
+    };
+    let mut ipc_bytes = Vec::new();
+    frame.encode_binary(&mut ipc_bytes)?;
+    let args_needle = [2_u8, 0, 0, 0, b'{', b'}', 1];
+    let args_pos = ipc_bytes
+        .windows(args_needle.len())
+        .position(|w| w == args_needle)
+        .ok_or("arguments_json + risk_tier needle not found")?;
+    let mut bad_risk = ipc_bytes;
+    *bad_risk
+        .get_mut(args_pos + args_needle.len() - 1)
+        .ok_or("risk byte index out of bounds")? = 99;
+    assert!(DaemonEventFrame::decode_binary(&bad_risk).is_err());
+
+    Ok(())
+}

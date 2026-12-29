@@ -184,7 +184,7 @@ fn decode_tool_execution_updated(r: &mut BinReader<'_>) -> BistreResult<EngineEv
     let call_id = r.read_string()?;
     let tool_name = r.read_string()?;
     let arguments_json = r.read_string()?;
-    let risk_tier = ToolRiskTier::from_u8(r.read_u8()?);
+    let risk_tier = ToolRiskTier::try_from(r.read_u8()?)?;
     let status = r.read_string()?;
     let summary = r.read_string()?;
     let output_text = r.read_string()?;

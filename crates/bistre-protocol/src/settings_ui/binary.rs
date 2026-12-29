@@ -66,14 +66,15 @@ const fn platform_to_u8(p: SettingPlatform) -> u8 {
     }
 }
 
-const fn platform_from_u8(v: u8) -> SettingPlatform {
+fn platform_from_u8(v: u8) -> BistreResult<SettingPlatform> {
     match v {
-        0 => SettingPlatform::Desktop,
-        1 => SettingPlatform::DesktopNonWayland,
-        2 => SettingPlatform::Windows,
-        3 => SettingPlatform::Android,
-        4 => SettingPlatform::DesktopOrAndroid,
-        _ => SettingPlatform::All,
+        0 => Ok(SettingPlatform::Desktop),
+        1 => Ok(SettingPlatform::DesktopNonWayland),
+        2 => Ok(SettingPlatform::Windows),
+        3 => Ok(SettingPlatform::Android),
+        4 => Ok(SettingPlatform::DesktopOrAndroid),
+        5 => Ok(SettingPlatform::All),
+        _ => Err(decode_err()),
     }
 }
 
@@ -86,12 +87,13 @@ const fn pres_to_u8(p: ChoicePresentation) -> u8 {
     }
 }
 
-const fn pres_from_u8(v: u8) -> ChoicePresentation {
+fn pres_from_u8(v: u8) -> BistreResult<ChoicePresentation> {
     match v {
-        0 => ChoicePresentation::Segmented,
-        1 => ChoicePresentation::OptionList,
-        3 => ChoicePresentation::SearchableDropdown,
-        _ => ChoicePresentation::Dropdown,
+        0 => Ok(ChoicePresentation::Segmented),
+        1 => Ok(ChoicePresentation::OptionList),
+        2 => Ok(ChoicePresentation::Dropdown),
+        3 => Ok(ChoicePresentation::SearchableDropdown),
+        _ => Err(decode_err()),
     }
 }
 
@@ -190,7 +192,7 @@ fn read_control(r: &mut BinReader<'_>) -> BistreResult<ControlSpec> {
         }),
         1 => {
             let value = r.read_string()?;
-            let presentation = pres_from_u8(r.read_u8()?);
+            let presentation = pres_from_u8(r.read_u8()?)?;
             let n = read_len(r)?;
             let mut choices = Vec::with_capacity(n.min(32));
             for _ in 0..n {
@@ -282,7 +284,7 @@ fn read_projection_body(r: &mut BinReader<'_>) -> BistreResult<SettingsProjectio
                 section_id: r.read_string()?,
                 label_key: r.read_string()?,
                 description_key: r.read_opt_string()?,
-                platform: platform_from_u8(r.read_u8()?),
+                platform: platform_from_u8(r.read_u8()?)?,
                 control: read_control(r)?,
                 slash_verb: r.read_opt_string()?,
             });
