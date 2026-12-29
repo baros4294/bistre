@@ -1,116 +1,274 @@
-import '../bridge/engine_event_bin_test.dart' as s01;
-import '../chat/branch_compare_canvas_test.dart' as s02;
-import '../chat/chat_composer_options_test.dart' as s03;
-import '../chat/chat_streaming_perf_test.dart' as s04;
-import '../chat/context_breakdown_skills_suite.dart' as s05;
-import '../chat/passage_overflow_popover_test.dart' as s06;
-import '../chat/wave10_banners_popover_composer_test.dart' as s07;
-import '../chat/wave22_diff_review_workbench_test.dart' as s08;
-import '../chat/wave41_code_diff_syntax_redesign_test.dart' as s09;
-import '../chat/wave4b_rich_content_cards_test.dart' as s10;
-import '../chat/wave64_attachments_lightbox_context_ring_test.dart' as s11;
-import '../chat/wave81_branch_tree_diff_compare_craft_test.dart' as s12;
-import '../design/color_studio_selectors_alignment_test.dart' as s13;
-import '../design/design_invariants_test.dart' as s14;
-import '../design/ink_primitives_sloc_test.dart' as s15;
-import '../design/onboarding_empty_error_toast_layout_test.dart' as s16;
-import '../design/rtl_primitives_telemetry_formatters_test.dart' as s17;
-import '../design/typography_text_scale_rtl_l10n_test.dart' as s18;
-import '../design/wave25_shortcuts_focus_test.dart' as s19;
-import '../design/wave37_toasts_dialogs_feedback_test.dart' as s20;
-import '../design/wave52_focus_shortcuts_reduced_motion_audit_test.dart' as s21;
-import '../design/wave65_command_palette_slash_nav_test.dart' as s22;
-import '../design/wave77_color_studio_model_selector_export_test.dart' as s23;
-import '../design/wave83_mcp_permissions_sandbox_ledger_test.dart' as s24;
-import '../design/workspace_control_alignment_test.dart' as s25;
-import '../gateway/engine_records_test.dart' as s26;
-import '../markdown/diagram_svg_scaling_test.dart' as s27;
-import '../markdown/markdown_parser_scaling_test.dart' as s28;
-import '../markdown/wave24_editorial_markdown_test.dart' as s29;
-import '../perf/single_pass_streaming_test.dart' as s30;
-import '../platform/host_action_l10n_suite.dart' as s31;
-import '../search/wave29_editorial_search_test.dart' as s32;
-import '../settings/settings_agent_ota_test.dart' as s33;
-import '../settings/settings_mcp_dirty_test.dart' as s34;
-import '../settings/settings_search_focus_test.dart' as s35;
-import '../settings/wave17_settings_studio_vsync_test.dart' as s36;
-import '../settings/wave72_settings_appearance_safety_data_test.dart' as s37;
-import '../shell/engine_event_controller_test.dart' as s38;
-import '../shell/sheets_drawers_responsive_alignment_test.dart' as s39;
-import '../shell/shell_settings_chat_nav_test.dart' as s40;
-import '../shell/shell_threads_titles_test.dart' as s41;
-import '../shell/wave21_onboarding_redesign_test.dart' as s42;
-import '../shell/wave45_onboarding_welcome_redesign_test.dart' as s43;
-import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s44;
-import '../studio/wave58_studio_comparison_telemetry_test.dart' as s45;
+import '../bridge/engine_event_bin_test.dart' as bridge_engine_event_bin_test;
+import '../chat/branch_compare_canvas_test.dart'
+    as chat_branch_compare_canvas_test;
+import '../chat/chat_composer_options_test.dart'
+    as chat_chat_composer_options_test;
+import '../chat/chat_streaming_perf_test.dart' as chat_chat_streaming_perf_test;
+import '../chat/context_breakdown_skills_suite.dart'
+    as chat_context_breakdown_skills_suite;
+import '../chat/passage_overflow_popover_test.dart'
+    as chat_passage_overflow_popover_test;
+import '../chat/wave10_banners_popover_composer_test.dart'
+    as chat_wave10_banners_popover_composer_test;
+import '../chat/wave22_diff_review_workbench_test.dart'
+    as chat_wave22_diff_review_workbench_test;
+import '../chat/wave41_code_diff_syntax_redesign_test.dart'
+    as chat_wave41_code_diff_syntax_redesign_test;
+import '../chat/wave4b_rich_content_cards_test.dart'
+    as chat_wave4b_rich_content_cards_test;
+import '../chat/wave64_attachments_lightbox_context_ring_test.dart'
+    as chat_wave64_attachments_lightbox_context_ring_test;
+import '../chat/wave81_branch_tree_diff_compare_craft_test.dart'
+    as chat_wave81_branch_tree_diff_compare_craft_test;
+import '../design/color_studio_selectors_alignment_test.dart'
+    as design_color_studio_selectors_alignment_test;
+import '../design/design_invariants_test.dart' as design_design_invariants_test;
+import '../design/ink_primitives_sloc_test.dart'
+    as design_ink_primitives_sloc_test;
+import '../design/onboarding_empty_error_toast_layout_test.dart'
+    as design_onboarding_empty_error_toast_layout_test;
+import '../design/rtl_primitives_telemetry_formatters_test.dart'
+    as design_rtl_primitives_telemetry_formatters_test;
+import '../design/typography_text_scale_rtl_l10n_test.dart'
+    as design_typography_text_scale_rtl_l10n_test;
+import '../design/wave25_shortcuts_focus_test.dart'
+    as design_wave25_shortcuts_focus_test;
+import '../design/wave37_toasts_dialogs_feedback_test.dart'
+    as design_wave37_toasts_dialogs_feedback_test;
+import '../design/wave52_focus_shortcuts_reduced_motion_audit_test.dart'
+    as design_wave52_focus_shortcuts_reduced_motion_audit_test;
+import '../design/wave65_command_palette_slash_nav_test.dart'
+    as design_wave65_command_palette_slash_nav_test;
+import '../design/wave77_color_studio_model_selector_export_test.dart'
+    as design_wave77_color_studio_model_selector_export_test;
+import '../design/wave83_mcp_permissions_sandbox_ledger_test.dart'
+    as design_wave83_mcp_permissions_sandbox_ledger_test;
+import '../design/workspace_control_alignment_test.dart'
+    as design_workspace_control_alignment_test;
+import '../gateway/engine_records_test.dart' as gateway_engine_records_test;
+import '../markdown/diagram_svg_scaling_test.dart'
+    as markdown_diagram_svg_scaling_test;
+import '../markdown/markdown_parser_scaling_test.dart'
+    as markdown_markdown_parser_scaling_test;
+import '../markdown/wave24_editorial_markdown_test.dart'
+    as markdown_wave24_editorial_markdown_test;
+import '../perf/single_pass_streaming_test.dart'
+    as perf_single_pass_streaming_test;
+import '../platform/host_action_l10n_suite.dart'
+    as platform_host_action_l10n_suite;
+import '../search/wave29_editorial_search_test.dart'
+    as search_wave29_editorial_search_test;
+import '../settings/settings_agent_ota_test.dart'
+    as settings_settings_agent_ota_test;
+import '../settings/settings_mcp_dirty_test.dart'
+    as settings_settings_mcp_dirty_test;
+import '../settings/settings_search_focus_test.dart'
+    as settings_settings_search_focus_test;
+import '../settings/wave17_settings_studio_vsync_test.dart'
+    as settings_wave17_settings_studio_vsync_test;
+import '../settings/wave72_settings_appearance_safety_data_test.dart'
+    as settings_wave72_settings_appearance_safety_data_test;
+import '../shell/engine_event_controller_test.dart'
+    as shell_engine_event_controller_test;
+import '../shell/sheets_drawers_responsive_alignment_test.dart'
+    as shell_sheets_drawers_responsive_alignment_test;
+import '../shell/shell_settings_chat_nav_test.dart'
+    as shell_shell_settings_chat_nav_test;
+import '../shell/shell_threads_titles_test.dart'
+    as shell_shell_threads_titles_test;
+import '../shell/wave21_onboarding_redesign_test.dart'
+    as shell_wave21_onboarding_redesign_test;
+import '../shell/wave45_onboarding_welcome_redesign_test.dart'
+    as shell_wave45_onboarding_welcome_redesign_test;
+import '../shell/wave60_window_chrome_split_pane_resize_test.dart'
+    as shell_wave60_window_chrome_split_pane_resize_test;
+import '../studio/wave58_studio_comparison_telemetry_test.dart'
+    as studio_wave58_studio_comparison_telemetry_test;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 3 (45 suites).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   // Run before suites calling loadBundledFonts() so Ahem font metrics stay deterministic.
-  ShardSuite('settings/settings_agent_ota_test.dart', s33.main),
-  ShardSuite('bridge/engine_event_bin_test.dart', s01.main),
-  ShardSuite('chat/branch_compare_canvas_test.dart', s02.main),
-  ShardSuite('chat/chat_composer_options_test.dart', s03.main),
-  ShardSuite('chat/chat_streaming_perf_test.dart', s04.main),
-  ShardSuite('chat/context_breakdown_skills_suite.dart', s05.main),
-  ShardSuite('chat/passage_overflow_popover_test.dart', s06.main),
-  ShardSuite('chat/wave10_banners_popover_composer_test.dart', s07.main),
-  ShardSuite('chat/wave22_diff_review_workbench_test.dart', s08.main),
-  ShardSuite('chat/wave41_code_diff_syntax_redesign_test.dart', s09.main),
-  ShardSuite('chat/wave4b_rich_content_cards_test.dart', s10.main),
+  ShardSuite(
+    'settings/settings_agent_ota_test.dart',
+    settings_settings_agent_ota_test.main,
+  ),
+  ShardSuite(
+    'bridge/engine_event_bin_test.dart',
+    bridge_engine_event_bin_test.main,
+  ),
+  ShardSuite(
+    'chat/branch_compare_canvas_test.dart',
+    chat_branch_compare_canvas_test.main,
+  ),
+  ShardSuite(
+    'chat/chat_composer_options_test.dart',
+    chat_chat_composer_options_test.main,
+  ),
+  ShardSuite(
+    'chat/chat_streaming_perf_test.dart',
+    chat_chat_streaming_perf_test.main,
+  ),
+  ShardSuite(
+    'chat/context_breakdown_skills_suite.dart',
+    chat_context_breakdown_skills_suite.main,
+  ),
+  ShardSuite(
+    'chat/passage_overflow_popover_test.dart',
+    chat_passage_overflow_popover_test.main,
+  ),
+  ShardSuite(
+    'chat/wave10_banners_popover_composer_test.dart',
+    chat_wave10_banners_popover_composer_test.main,
+  ),
+  ShardSuite(
+    'chat/wave22_diff_review_workbench_test.dart',
+    chat_wave22_diff_review_workbench_test.main,
+  ),
+  ShardSuite(
+    'chat/wave41_code_diff_syntax_redesign_test.dart',
+    chat_wave41_code_diff_syntax_redesign_test.main,
+  ),
+  ShardSuite(
+    'chat/wave4b_rich_content_cards_test.dart',
+    chat_wave4b_rich_content_cards_test.main,
+  ),
   ShardSuite(
     'chat/wave64_attachments_lightbox_context_ring_test.dart',
-    s11.main,
+    chat_wave64_attachments_lightbox_context_ring_test.main,
   ),
-  ShardSuite('chat/wave81_branch_tree_diff_compare_craft_test.dart', s12.main),
-  ShardSuite('design/color_studio_selectors_alignment_test.dart', s13.main),
-  ShardSuite('design/design_invariants_test.dart', s14.main),
-  ShardSuite('design/ink_primitives_sloc_test.dart', s15.main),
-  ShardSuite('design/onboarding_empty_error_toast_layout_test.dart', s16.main),
-  ShardSuite('design/rtl_primitives_telemetry_formatters_test.dart', s17.main),
-  ShardSuite('design/typography_text_scale_rtl_l10n_test.dart', s18.main),
-  ShardSuite('design/wave25_shortcuts_focus_test.dart', s19.main),
-  ShardSuite('design/wave37_toasts_dialogs_feedback_test.dart', s20.main),
+  ShardSuite(
+    'chat/wave81_branch_tree_diff_compare_craft_test.dart',
+    chat_wave81_branch_tree_diff_compare_craft_test.main,
+  ),
+  ShardSuite(
+    'design/color_studio_selectors_alignment_test.dart',
+    design_color_studio_selectors_alignment_test.main,
+  ),
+  ShardSuite(
+    'design/design_invariants_test.dart',
+    design_design_invariants_test.main,
+  ),
+  ShardSuite(
+    'design/ink_primitives_sloc_test.dart',
+    design_ink_primitives_sloc_test.main,
+  ),
+  ShardSuite(
+    'design/onboarding_empty_error_toast_layout_test.dart',
+    design_onboarding_empty_error_toast_layout_test.main,
+  ),
+  ShardSuite(
+    'design/rtl_primitives_telemetry_formatters_test.dart',
+    design_rtl_primitives_telemetry_formatters_test.main,
+  ),
+  ShardSuite(
+    'design/typography_text_scale_rtl_l10n_test.dart',
+    design_typography_text_scale_rtl_l10n_test.main,
+  ),
+  ShardSuite(
+    'design/wave25_shortcuts_focus_test.dart',
+    design_wave25_shortcuts_focus_test.main,
+  ),
+  ShardSuite(
+    'design/wave37_toasts_dialogs_feedback_test.dart',
+    design_wave37_toasts_dialogs_feedback_test.main,
+  ),
   ShardSuite(
     'design/wave52_focus_shortcuts_reduced_motion_audit_test.dart',
-    s21.main,
+    design_wave52_focus_shortcuts_reduced_motion_audit_test.main,
   ),
-  ShardSuite('design/wave65_command_palette_slash_nav_test.dart', s22.main),
+  ShardSuite(
+    'design/wave65_command_palette_slash_nav_test.dart',
+    design_wave65_command_palette_slash_nav_test.main,
+  ),
   ShardSuite(
     'design/wave77_color_studio_model_selector_export_test.dart',
-    s23.main,
+    design_wave77_color_studio_model_selector_export_test.main,
   ),
   ShardSuite(
     'design/wave83_mcp_permissions_sandbox_ledger_test.dart',
-    s24.main,
+    design_wave83_mcp_permissions_sandbox_ledger_test.main,
   ),
-  ShardSuite('design/workspace_control_alignment_test.dart', s25.main),
-  ShardSuite('gateway/engine_records_test.dart', s26.main),
-  ShardSuite('markdown/diagram_svg_scaling_test.dart', s27.main),
-  ShardSuite('markdown/markdown_parser_scaling_test.dart', s28.main),
-  ShardSuite('markdown/wave24_editorial_markdown_test.dart', s29.main),
-  ShardSuite('perf/single_pass_streaming_test.dart', s30.main),
-  ShardSuite('platform/host_action_l10n_suite.dart', s31.main),
-  ShardSuite('search/wave29_editorial_search_test.dart', s32.main),
-  ShardSuite('settings/settings_mcp_dirty_test.dart', s34.main),
-  ShardSuite('settings/settings_search_focus_test.dart', s35.main),
-  ShardSuite('settings/wave17_settings_studio_vsync_test.dart', s36.main),
+  ShardSuite(
+    'design/workspace_control_alignment_test.dart',
+    design_workspace_control_alignment_test.main,
+  ),
+  ShardSuite(
+    'gateway/engine_records_test.dart',
+    gateway_engine_records_test.main,
+  ),
+  ShardSuite(
+    'markdown/diagram_svg_scaling_test.dart',
+    markdown_diagram_svg_scaling_test.main,
+  ),
+  ShardSuite(
+    'markdown/markdown_parser_scaling_test.dart',
+    markdown_markdown_parser_scaling_test.main,
+  ),
+  ShardSuite(
+    'markdown/wave24_editorial_markdown_test.dart',
+    markdown_wave24_editorial_markdown_test.main,
+  ),
+  ShardSuite(
+    'perf/single_pass_streaming_test.dart',
+    perf_single_pass_streaming_test.main,
+  ),
+  ShardSuite(
+    'platform/host_action_l10n_suite.dart',
+    platform_host_action_l10n_suite.main,
+  ),
+  ShardSuite(
+    'search/wave29_editorial_search_test.dart',
+    search_wave29_editorial_search_test.main,
+  ),
+  ShardSuite(
+    'settings/settings_mcp_dirty_test.dart',
+    settings_settings_mcp_dirty_test.main,
+  ),
+  ShardSuite(
+    'settings/settings_search_focus_test.dart',
+    settings_settings_search_focus_test.main,
+  ),
+  ShardSuite(
+    'settings/wave17_settings_studio_vsync_test.dart',
+    settings_wave17_settings_studio_vsync_test.main,
+  ),
   ShardSuite(
     'settings/wave72_settings_appearance_safety_data_test.dart',
-    s37.main,
+    settings_wave72_settings_appearance_safety_data_test.main,
   ),
-  ShardSuite('shell/engine_event_controller_test.dart', s38.main),
-  ShardSuite('shell/sheets_drawers_responsive_alignment_test.dart', s39.main),
-  ShardSuite('shell/shell_settings_chat_nav_test.dart', s40.main),
-  ShardSuite('shell/shell_threads_titles_test.dart', s41.main),
-  ShardSuite('shell/wave21_onboarding_redesign_test.dart', s42.main),
-  ShardSuite('shell/wave45_onboarding_welcome_redesign_test.dart', s43.main),
+  ShardSuite(
+    'shell/engine_event_controller_test.dart',
+    shell_engine_event_controller_test.main,
+  ),
+  ShardSuite(
+    'shell/sheets_drawers_responsive_alignment_test.dart',
+    shell_sheets_drawers_responsive_alignment_test.main,
+  ),
+  ShardSuite(
+    'shell/shell_settings_chat_nav_test.dart',
+    shell_shell_settings_chat_nav_test.main,
+  ),
+  ShardSuite(
+    'shell/shell_threads_titles_test.dart',
+    shell_shell_threads_titles_test.main,
+  ),
+  ShardSuite(
+    'shell/wave21_onboarding_redesign_test.dart',
+    shell_wave21_onboarding_redesign_test.main,
+  ),
+  ShardSuite(
+    'shell/wave45_onboarding_welcome_redesign_test.dart',
+    shell_wave45_onboarding_welcome_redesign_test.main,
+  ),
   ShardSuite(
     'shell/wave60_window_chrome_split_pane_resize_test.dart',
-    s44.main,
+    shell_wave60_window_chrome_split_pane_resize_test.main,
   ),
-  ShardSuite('studio/wave58_studio_comparison_telemetry_test.dart', s45.main),
+  ShardSuite(
+    'studio/wave58_studio_comparison_telemetry_test.dart',
+    studio_wave58_studio_comparison_telemetry_test.main,
+  ),
 ];
 
 void main() => runShard(shard3Suites);

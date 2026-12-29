@@ -1,4 +1,4 @@
-//! Flutter test shard registration and duplicate import alias guards.
+//! Flutter test shard registration and import alias guards.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -8,8 +8,9 @@ use crate::{Finding, normalize_posix_rel};
 
 /// Verifies every Flutter `*_test.dart` file under `apps/bistre_app/test/` (outside `shards/`,
 /// `gallery_test.dart`, and `ffi_roundtrip_test.dart`) is registered in at least one
-/// `apps/bistre_app/test/shards/shard_*_test.dart` file, and rejects duplicate
-/// `import ... as <alias>;` prefixes within any shard file.
+/// `apps/bistre_app/test/shards/shard_*_test.dart` file, rejects duplicate
+/// `import ... as <alias>;` prefixes within any shard file, and enforces deterministic
+/// filename-derived import aliases (rejecting sequential `s01..sNN` prefixes).
 pub fn check_flutter_test_shards(repo_root: &Path, findings: &mut Vec<Finding>) {
     let test_root = repo_root.join("apps/bistre_app/test");
     if !io_util::path_is_dir(&test_root) {
@@ -22,7 +23,7 @@ pub fn check_flutter_test_shards(repo_root: &Path, findings: &mut Vec<Finding>) 
 
     let shard_files = read_flutter_shard_files(&test_root.join("shards"));
     for (shard_name, src) in &shard_files {
-        check_flutter_shard_duplicate_aliases(shard_name, src, findings);
+        check_flutter_shard_aliases(shard_name, src, findings);
     }
     let shard_sources: Vec<String> = shard_files.into_iter().map(|(_, src)| src).collect();
 
@@ -88,10 +89,11 @@ fn read_flutter_shard_files(shards_dir: &Path) -> Vec<(String, String)> {
     sources
 }
 
-fn check_flutter_shard_duplicate_aliases(shard_name: &str, src: &str, findings: &mut Vec<Finding>) {
+fn check_flutter_shard_aliases(shard_name: &str, src: &str, findings: &mut Vec<Finding>) {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut stmt = String::new();
     let mut stmt_start_line = 0usize;
+    let repo_rel = format!("apps/bistre_app/test/shards/{shard_name}");
 
     for (idx, raw_line) in src.lines().enumerate() {
         let code = strip_dart_line_comment(raw_line).trim();
@@ -113,11 +115,10 @@ fn check_flutter_shard_duplicate_aliases(shard_name: &str, src: &str, findings: 
         };
         let directive = directive.to_owned();
         stmt.clear();
-        let Some(alias) = extract_dart_import_alias(&directive) else {
+        let Some((uri, alias)) = extract_dart_import(&directive) else {
             continue;
         };
         if let Some(&first_line) = seen.get(alias) {
-            let repo_rel = format!("apps/bistre_app/test/shards/{shard_name}");
             findings.push(Finding::error(
                 &repo_rel,
                 stmt_start_line,
@@ -126,11 +127,27 @@ fn check_flutter_shard_duplicate_aliases(shard_name: &str, src: &str, findings: 
                     "Duplicate Flutter test shard import alias `{alias}` (first defined on line {first_line})."
                 ),
                 format!(
-                    "Rename the duplicate `as {alias}` import alias and its ShardSuite reference in `{repo_rel}` to a unique alias."
+                    "Rename the duplicate `as {alias}` import alias and its ShardSuite reference in `{repo_rel}` to its deterministic path-derived alias."
                 ),
             ));
         } else {
             seen.insert(alias.to_owned(), stmt_start_line);
+        }
+
+        if let Some(expected) = derive_shard_import_alias(uri)
+            && alias != expected
+        {
+            findings.push(Finding::error(
+                &repo_rel,
+                stmt_start_line,
+                "flutter-test-shard-import-alias",
+                format!(
+                    "Flutter test shard import alias `{alias}` for `{uri}` must be deterministic alias `{expected}`."
+                ),
+                format!(
+                    "Rename `as {alias}` and its ShardSuite reference in `{repo_rel}` to `{expected}`."
+                ),
+            ));
         }
     }
 }
@@ -164,7 +181,7 @@ fn starts_with_dart_import(code: &str) -> bool {
     })
 }
 
-fn extract_dart_import_alias(stmt: &str) -> Option<&str> {
+fn extract_dart_import(stmt: &str) -> Option<(&str, &str)> {
     let rest = stmt.trim_start().strip_prefix("import")?.trim_start();
     let (quote, after_open) = if let Some(after) = rest.strip_prefix('\'') {
         (b'\'', after)
@@ -188,15 +205,97 @@ fn extract_dart_import_alias(stmt: &str) -> Option<&str> {
             break;
         }
     }
-    let after_uri = after_open.get(close_idx? + 1..)?;
+    let close = close_idx?;
+    let uri = after_open.get(..close)?;
+    let after_uri = after_open.get(close + 1..)?;
     let mut tokens = after_uri.split_whitespace();
     while let Some(tok) = tokens.next() {
         if tok == "as" {
             let alias = tokens.next()?.trim_end_matches(';');
-            return is_dart_identifier(alias).then_some(alias);
+            return is_dart_identifier(alias).then_some((uri, alias));
         }
     }
     None
+}
+
+/// Derives the deterministic `snake_case` Dart import alias for a relative `.dart` suite URI
+/// inside `apps/bistre_app/test/shards/shard_*_test.dart`.
+pub(crate) fn derive_shard_import_alias(uri: &str) -> Option<String> {
+    if uri.contains(':') {
+        return None;
+    }
+    let normalized = uri.replace('\\', "/");
+    let mut rel = normalized.as_str();
+    loop {
+        if let Some(rest) = rel.strip_prefix("../") {
+            rel = rest;
+        } else if let Some(rest) = rel.strip_prefix("./") {
+            rel = rest;
+        } else {
+            break;
+        }
+    }
+    let stem = rel.strip_suffix(".dart")?;
+    let mut ident = String::with_capacity(stem.len());
+    let mut prev_underscore = true;
+    for ch in stem.chars() {
+        if ch.is_ascii_alphanumeric() {
+            ident.push(ch.to_ascii_lowercase());
+            prev_underscore = false;
+        } else if !prev_underscore {
+            ident.push('_');
+            prev_underscore = true;
+        }
+    }
+    while ident.ends_with('_') {
+        ident.pop();
+    }
+    if ident.is_empty() {
+        return None;
+    }
+    if ident.as_bytes().first().is_some_and(u8::is_ascii_digit) || is_dart_reserved_word(&ident) {
+        ident.insert_str(0, "suite_");
+    }
+    Some(ident)
+}
+
+fn is_dart_reserved_word(ident: &str) -> bool {
+    matches!(
+        ident,
+        "assert"
+            | "break"
+            | "case"
+            | "catch"
+            | "class"
+            | "const"
+            | "continue"
+            | "default"
+            | "do"
+            | "else"
+            | "enum"
+            | "extends"
+            | "false"
+            | "final"
+            | "finally"
+            | "for"
+            | "if"
+            | "in"
+            | "is"
+            | "new"
+            | "null"
+            | "rethrow"
+            | "return"
+            | "super"
+            | "switch"
+            | "this"
+            | "throw"
+            | "true"
+            | "try"
+            | "var"
+            | "void"
+            | "while"
+            | "with"
+    )
 }
 
 fn is_dart_identifier(s: &str) -> bool {

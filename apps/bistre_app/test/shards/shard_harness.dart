@@ -16,6 +16,10 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/shell_harness.dart';
 
 /// One logical Flutter test suite registered inside a parallel shard isolate.
+///
+/// Shard files must alias each suite import deterministically from its path
+/// relative to `test/` (without `.dart`, path separators and punctuation
+/// normalized to `_`, e.g. `../chat/foo_test.dart` as `chat_foo_test`).
 class ShardSuite {
   const ShardSuite(this.name, this.run, {this.tags = const <String>[]});
 
