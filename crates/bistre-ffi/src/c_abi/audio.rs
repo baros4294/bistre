@@ -3,11 +3,22 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use super::{
-    BistreAsyncCallback, BistreEventCallback, into_raw_buf, read_bytes, report_panic,
-    result_string, result_unit, spawn_async,
-};
+use super::{BistreAsyncCallback, BistreEventCallback, report_panic};
+#[cfg(not(any(windows, target_os = "linux")))]
+use super::{STATUS_ERR, finish_async};
+#[cfg(any(windows, target_os = "linux"))]
+use super::{into_raw_buf, read_bytes, result_string, result_unit, spawn_async};
 use crate::api::audio;
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn finish_unsupported_audio(req_id: u64, cb: BistreAsyncCallback) {
+    finish_async(
+        req_id,
+        cb,
+        STATUS_ERR,
+        audio::unsupported_platform_error().into_bytes(),
+    );
+}
 
 /// Plays a RIFF/WAVE clip on the unified Rust desktop audio engine.
 ///
@@ -23,12 +34,20 @@ pub unsafe extern "C" fn bistre_audio_play_wav_bytes(
     cb: BistreAsyncCallback,
 ) {
     if catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let wav = unsafe { read_bytes(wav_ptr, wav_len) };
-        let wait = wait_for_completion != 0;
-        spawn_async(req_id, cb, async move {
-            result_unit(audio::audio_play_wav_bytes(wav, wait).await)
-        });
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            // SAFETY: Caller upholds valid slice bounds for the call duration.
+            let wav = unsafe { read_bytes(wav_ptr, wav_len) };
+            let wait = wait_for_completion != 0;
+            spawn_async(req_id, cb, async move {
+                result_unit(audio::audio_play_wav_bytes(wav, wait).await)
+            });
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let (_, _, _) = (wav_ptr, wav_len, wait_for_completion);
+            finish_unsupported_audio(req_id, cb);
+        }
     }))
     .is_err()
     {
@@ -41,9 +60,12 @@ pub unsafe extern "C" fn bistre_audio_play_wav_bytes(
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_audio_stop_playback(req_id: u64, cb: BistreAsyncCallback) {
     if catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(any(windows, target_os = "linux"))]
         spawn_async(req_id, cb, async move {
             result_unit(audio::audio_stop_playback().await)
         });
+        #[cfg(not(any(windows, target_os = "linux")))]
+        finish_unsupported_audio(req_id, cb);
     }))
     .is_err()
     {
@@ -61,10 +83,18 @@ pub extern "C" fn bistre_audio_set_volume(
     cb: BistreAsyncCallback,
 ) {
     if catch_unwind(AssertUnwindSafe(|| {
-        let is_muted = muted != 0;
-        spawn_async(req_id, cb, async move {
-            result_string(audio::audio_set_volume(volume, is_muted).await)
-        });
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            let is_muted = muted != 0;
+            spawn_async(req_id, cb, async move {
+                result_string(audio::audio_set_volume(volume, is_muted).await)
+            });
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let (_, _) = (volume, muted);
+            finish_unsupported_audio(req_id, cb);
+        }
     }))
     .is_err()
     {
@@ -77,9 +107,12 @@ pub extern "C" fn bistre_audio_set_volume(
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_audio_list_devices(req_id: u64, cb: BistreAsyncCallback) {
     if catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(any(windows, target_os = "linux"))]
         spawn_async(req_id, cb, async move {
             result_string(audio::audio_list_devices().await)
         });
+        #[cfg(not(any(windows, target_os = "linux")))]
+        finish_unsupported_audio(req_id, cb);
     }))
     .is_err()
     {
@@ -96,6 +129,7 @@ pub extern "C" fn bistre_audio_start_mic_capture(
     cb: BistreAsyncCallback,
 ) {
     if catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(any(windows, target_os = "linux"))]
         spawn_async(req_id, cb, async move {
             let res = audio::audio_start_mic_capture(move |frame| {
                 let buf = into_raw_buf(frame.payload);
@@ -104,6 +138,11 @@ pub extern "C" fn bistre_audio_start_mic_capture(
             .await;
             result_unit(res)
         });
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            let (_,) = (event_cb,);
+            finish_unsupported_audio(req_id, cb);
+        }
     }))
     .is_err()
     {
@@ -116,9 +155,12 @@ pub extern "C" fn bistre_audio_start_mic_capture(
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_audio_stop_mic_capture(req_id: u64, cb: BistreAsyncCallback) {
     if catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(any(windows, target_os = "linux"))]
         spawn_async(req_id, cb, async move {
             result_unit(audio::audio_stop_mic_capture().await)
         });
+        #[cfg(not(any(windows, target_os = "linux")))]
+        finish_unsupported_audio(req_id, cb);
     }))
     .is_err()
     {
@@ -131,9 +173,12 @@ pub extern "C" fn bistre_audio_stop_mic_capture(req_id: u64, cb: BistreAsyncCall
 #[unsafe(no_mangle)]
 pub extern "C" fn bistre_audio_probe(req_id: u64, cb: BistreAsyncCallback) {
     if catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(any(windows, target_os = "linux"))]
         spawn_async(req_id, cb, async move {
             result_string(audio::audio_probe().await)
         });
+        #[cfg(not(any(windows, target_os = "linux")))]
+        finish_unsupported_audio(req_id, cb);
     }))
     .is_err()
     {

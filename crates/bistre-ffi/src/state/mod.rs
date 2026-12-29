@@ -128,10 +128,14 @@ impl ActiveEngine {
     pub(crate) async fn reclaim_idle_memory(&self) -> BistreResult<()> {
         match self {
             #[cfg(any(windows, target_os = "linux"))]
-            Self::Ipc(client) => client
-                .call_raw_json("reclaim_idle_memory", "null")
-                .await
-                .map(|_| ()),
+            Self::Ipc(client) => {
+                let res = client
+                    .call_raw_json("reclaim_idle_memory", "null")
+                    .await
+                    .map(|_| ());
+                client.shrink_idle_buffers();
+                res
+            }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => client.reclaim_idle_memory().await,
             #[cfg(test)]

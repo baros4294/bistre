@@ -1,9 +1,6 @@
 //! Event stream coalescing and generation-cancelled pump for `bistre-ffi`.
 
-use bistre_protocol::{
-    AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS, EngineEvent,
-    MAX_COALESCED_CHUNK_BYTES, SequencedEngineEvent, StreamChunk, truncate_chars_in_place,
-};
+use bistre_protocol::{EngineEvent, MAX_COALESCED_CHUNK_BYTES, SequencedEngineEvent, StreamChunk};
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use super::EventFrame;
@@ -237,29 +234,11 @@ pub(crate) fn buffer_thinking_with(
     )
 }
 
-fn append_envelope_fields(json: &mut String, event_seq: Option<u64>, daemon_epoch: Option<u64>) {
-    if event_seq.is_none() && daemon_epoch.is_none() {
-        return;
-    }
-    if json.ends_with('}') {
-        json.pop();
-        if let Some(seq) = event_seq {
-            json.push_str(",\"event_seq\":");
-            json.push_str(&seq.to_string());
-        }
-        if let Some(epoch) = daemon_epoch {
-            json.push_str(",\"daemon_epoch\":");
-            json.push_str(&epoch.to_string());
-        }
-        json.push('}');
-    }
-}
-
 pub(crate) fn encode_event_frame(sequenced: SequencedEngineEvent) -> Option<EventFrame> {
     let SequencedEngineEvent {
         daemon_epoch,
         event_seq,
-        mut event,
+        event,
     } = sequenced;
     match event {
         EngineEvent::ThinkingDelta {
@@ -267,38 +246,13 @@ pub(crate) fn encode_event_frame(sequenced: SequencedEngineEvent) -> Option<Even
             node_id,
             delta,
         } => Some(EventFrame::thinking(thread_id, node_id, delta)),
-        other => {
-            event = other;
-            if let EngineEvent::RunStateChanged { ref mut run } = event {
-                truncate_chars_in_place(
-                    &mut run.partial_text_buffer,
-                    AGENT_RUN_PARTIAL_TEXT_MAX_CHARS,
-                );
-                truncate_chars_in_place(
-                    &mut run.partial_thinking_buffer,
-                    AGENT_RUN_PARTIAL_THINKING_MAX_CHARS,
-                );
+        other => match try_encode_hot_event_bin(&other, event_seq, daemon_epoch)? {
+            Ok(bytes) => Some(EventFrame::binary(bytes)),
+            Err(err) => {
+                tracing::warn!(%err, "binary engine event encoding failed");
+                None
             }
-            if let Some(encoded) = try_encode_hot_event_bin(&event, event_seq, daemon_epoch) {
-                return match encoded {
-                    Ok(bytes) => Some(EventFrame::binary(bytes)),
-                    Err(err) => {
-                        tracing::warn!(%err, "binary engine event encoding failed");
-                        None
-                    }
-                };
-            }
-            match serde_json::to_string(&event) {
-                Ok(mut raw) => {
-                    append_envelope_fields(&mut raw, event_seq, daemon_epoch);
-                    Some(EventFrame::json(raw))
-                }
-                Err(err) => {
-                    tracing::warn!(%err, "engine event serialization failed");
-                    None
-                }
-            }
-        }
+        },
     }
 }
 

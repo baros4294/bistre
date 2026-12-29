@@ -4,145 +4,202 @@
 use bistre_core::EngineClient;
 use bistre_protocol::{BinaryRpcPayload, BistreError, BistreResult, DiagnosticKey};
 
-pub(super) fn is_rpc_bin_method(method: &str) -> bool {
-    matches!(
-        method,
-        "get_thread_render_projection"
-            | "unfold_branch"
-            | "get_settings_projection"
-            | "apply_setting_mutation"
-            | "boot_snapshot"
-            | "load_thread_snapshot"
-            | "list_threads"
-            | "list_threads_page"
-            | "list_tree_outline"
-            | "list_nodes"
-            | "list_nodes_window"
-            | "list_nodes_window_around"
-            | "list_pinned_nodes"
-            | "health"
-            | "load_settings"
-            | "save_settings"
-            | "import_settings_json"
-            | "reset_user_settings"
-            | "get_default_models"
-            | "list_providers"
-            | "create_provider"
-            | "update_provider"
-            | "set_provider_api_key"
-            | "clear_provider_api_key"
-            | "list_assistants"
-            | "create_assistant"
-            | "update_assistant"
-            | "create_thread"
-            | "update_thread"
-            | "fork_thread"
-            | "generate_thread_title"
-            | "list_thread_summary"
-            | "append_node"
-            | "send_and_stream_reply"
-            | "send_and_stream_reply_with_attachments"
-            | "send_and_stream_reply_with_context"
-            | "edit_user_node_and_stream"
-            | "edit_reply"
-            | "translate_node"
-            | "enqueue_steering"
-            | "list_pending_steering"
-            | "promote_steering"
-            | "take_steering_message"
-            | "list_checkpoints"
-            | "list_todos_for_branch"
-            | "list_background_tasks"
-            | "get_background_task_output"
-            | "get_thread_goal"
-            | "set_thread_goal"
-            | "list_agent_runs"
-            | "resolve_indeterminate_run"
-            | "storage_stats"
-            | "restore_database"
-            | "list_storage_files"
-            | "check_for_updates"
-            | "lookup_model_catalog_info"
-            | "resolve_provider_model_catalog"
-            | "fetch_provider_models"
-            | "preview_rewind"
-            | "execute_rewind"
-            | "raw_exchange"
-            | "list_chat_files"
-            | "context_breakdown"
-            | "prune_thread_context"
-            | "inspect_next_request"
-            | "list_unread_done_summary"
-            | "resolve_context_mentions"
-            | "search_nodes_filtered"
-            | "list_subagent_transcript"
-            | "control_subagent"
-            | "list_skills_state"
-            | "set_skill_enabled"
-            | "power_guard_status"
-            | "set_android_power_state"
-            | "workspace_hooks_status"
-            | "pending_tool_approvals"
-            | "discover_mcp_server"
-            | "search_mcp_registry"
-            | "list_memory_entries"
-            | "upsert_memory_entry"
-            | "list_app_skills"
-            | "save_reply_as_skill"
-            | "discover_skills"
-            | "list_cron_jobs"
-            | "upsert_cron_job"
-            | "search_nodes"
-            | "load_draft"
-            | "list_thread_grounding"
-            | "install_staged_update"
-    )
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExpectedPayload {
+    RenderProjection,
+    UnfoldBranch,
+    SettingsProjection,
+    SettingMutationResult,
+    BootSnapshot,
+    ThreadSnapshot,
+    Threads,
+    TreeOutline,
+    AgentRuns,
+    ProjectedNodes,
+    Health,
+    Settings,
+    DefaultModels,
+    Providers,
+    Provider,
+    Assistants,
+    Assistant,
+    Thread,
+    ThreadNodeSummary,
+    ProjectedNode,
+    SteeringMessage,
+    SteeringMessages,
+    OptSteeringMessage,
+    Checkpoints,
+    Todos,
+    BackgroundTasks,
+    OptBackgroundTask,
+    OptGoal,
+    AgentRun,
+    RpcBytes,
 }
 
-fn extract_record_payload(method: &str, payload: BinaryRpcPayload) -> Option<Vec<u8>> {
+/// Sorted `(method, expected_payload)` table for binary RPC validation and extraction.
+/// Must remain strictly sorted by method name for `binary_search_by_key`.
+const RPC_BIN_METHODS: &[(&str, ExpectedPayload)] = &[
+    ("append_node", ExpectedPayload::ProjectedNode),
+    (
+        "apply_setting_mutation",
+        ExpectedPayload::SettingMutationResult,
+    ),
+    ("boot_snapshot", ExpectedPayload::BootSnapshot),
+    ("check_for_updates", ExpectedPayload::RpcBytes),
+    ("clear_provider_api_key", ExpectedPayload::Provider),
+    ("context_breakdown", ExpectedPayload::RpcBytes),
+    ("control_subagent", ExpectedPayload::RpcBytes),
+    ("create_assistant", ExpectedPayload::Assistant),
+    ("create_provider", ExpectedPayload::Provider),
+    ("create_thread", ExpectedPayload::Thread),
+    ("discover_mcp_server", ExpectedPayload::RpcBytes),
+    ("discover_skills", ExpectedPayload::RpcBytes),
+    ("edit_reply", ExpectedPayload::ProjectedNode),
+    ("edit_user_node_and_stream", ExpectedPayload::ProjectedNode),
+    ("enqueue_steering", ExpectedPayload::SteeringMessage),
+    ("execute_rewind", ExpectedPayload::RpcBytes),
+    ("fetch_provider_models", ExpectedPayload::RpcBytes),
+    ("fork_thread", ExpectedPayload::Thread),
+    ("generate_thread_title", ExpectedPayload::Thread),
+    (
+        "get_background_task_output",
+        ExpectedPayload::OptBackgroundTask,
+    ),
+    ("get_default_models", ExpectedPayload::DefaultModels),
+    (
+        "get_settings_projection",
+        ExpectedPayload::SettingsProjection,
+    ),
+    ("get_thread_goal", ExpectedPayload::OptGoal),
+    (
+        "get_thread_render_projection",
+        ExpectedPayload::RenderProjection,
+    ),
+    ("health", ExpectedPayload::Health),
+    ("import_settings_json", ExpectedPayload::Settings),
+    ("inspect_next_request", ExpectedPayload::RpcBytes),
+    ("install_staged_update", ExpectedPayload::RpcBytes),
+    ("list_agent_runs", ExpectedPayload::AgentRuns),
+    ("list_app_skills", ExpectedPayload::RpcBytes),
+    ("list_assistants", ExpectedPayload::Assistants),
+    ("list_background_tasks", ExpectedPayload::BackgroundTasks),
+    ("list_chat_files", ExpectedPayload::RpcBytes),
+    ("list_checkpoints", ExpectedPayload::Checkpoints),
+    ("list_cron_jobs", ExpectedPayload::RpcBytes),
+    ("list_memory_entries", ExpectedPayload::RpcBytes),
+    ("list_nodes", ExpectedPayload::ProjectedNodes),
+    ("list_nodes_window", ExpectedPayload::ProjectedNodes),
+    ("list_nodes_window_around", ExpectedPayload::ProjectedNodes),
+    ("list_pending_steering", ExpectedPayload::SteeringMessages),
+    ("list_pinned_nodes", ExpectedPayload::ProjectedNodes),
+    ("list_providers", ExpectedPayload::Providers),
+    ("list_skills_state", ExpectedPayload::RpcBytes),
+    ("list_storage_files", ExpectedPayload::RpcBytes),
+    ("list_subagent_transcript", ExpectedPayload::RpcBytes),
+    ("list_thread_grounding", ExpectedPayload::RpcBytes),
+    ("list_thread_summary", ExpectedPayload::ThreadNodeSummary),
+    ("list_threads", ExpectedPayload::Threads),
+    ("list_threads_page", ExpectedPayload::Threads),
+    ("list_todos_for_branch", ExpectedPayload::Todos),
+    ("list_tree_outline", ExpectedPayload::TreeOutline),
+    ("list_unread_done_summary", ExpectedPayload::RpcBytes),
+    ("load_draft", ExpectedPayload::RpcBytes),
+    ("load_settings", ExpectedPayload::Settings),
+    ("load_thread_snapshot", ExpectedPayload::ThreadSnapshot),
+    ("lookup_model_catalog_info", ExpectedPayload::RpcBytes),
+    ("pending_tool_approvals", ExpectedPayload::RpcBytes),
+    ("power_guard_status", ExpectedPayload::RpcBytes),
+    ("preview_rewind", ExpectedPayload::RpcBytes),
+    ("promote_steering", ExpectedPayload::OptSteeringMessage),
+    ("prune_thread_context", ExpectedPayload::RpcBytes),
+    ("raw_exchange", ExpectedPayload::RpcBytes),
+    ("reset_user_settings", ExpectedPayload::Settings),
+    ("resolve_context_mentions", ExpectedPayload::RpcBytes),
+    ("resolve_indeterminate_run", ExpectedPayload::AgentRun),
+    ("resolve_provider_model_catalog", ExpectedPayload::RpcBytes),
+    ("restore_database", ExpectedPayload::RpcBytes),
+    ("save_reply_as_skill", ExpectedPayload::RpcBytes),
+    ("save_settings", ExpectedPayload::Settings),
+    ("search_mcp_registry", ExpectedPayload::RpcBytes),
+    ("search_nodes", ExpectedPayload::RpcBytes),
+    ("search_nodes_filtered", ExpectedPayload::RpcBytes),
+    ("send_and_stream_reply", ExpectedPayload::ProjectedNode),
+    (
+        "send_and_stream_reply_with_attachments",
+        ExpectedPayload::ProjectedNode,
+    ),
+    (
+        "send_and_stream_reply_with_context",
+        ExpectedPayload::ProjectedNode,
+    ),
+    ("set_android_power_state", ExpectedPayload::RpcBytes),
+    ("set_provider_api_key", ExpectedPayload::Provider),
+    ("set_skill_enabled", ExpectedPayload::RpcBytes),
+    ("set_thread_goal", ExpectedPayload::OptGoal),
+    ("storage_stats", ExpectedPayload::RpcBytes),
+    ("take_steering_message", ExpectedPayload::OptSteeringMessage),
+    ("translate_node", ExpectedPayload::ProjectedNode),
+    ("unfold_branch", ExpectedPayload::UnfoldBranch),
+    ("update_assistant", ExpectedPayload::Assistant),
+    ("update_provider", ExpectedPayload::Provider),
+    ("update_thread", ExpectedPayload::Thread),
+    ("upsert_cron_job", ExpectedPayload::RpcBytes),
+    ("upsert_memory_entry", ExpectedPayload::RpcBytes),
+    ("workspace_hooks_status", ExpectedPayload::RpcBytes),
+];
+
+#[cfg(test)]
+pub(super) fn rpc_bin_method_names() -> impl Iterator<Item = &'static str> {
+    RPC_BIN_METHODS.iter().map(|&(m, _)| m)
+}
+
+fn lookup_expected_payload(method: &str) -> Option<ExpectedPayload> {
+    let Ok(idx) = RPC_BIN_METHODS.binary_search_by_key(&method, |&(name, _)| name) else {
+        return None;
+    };
+    RPC_BIN_METHODS.get(idx).map(|&(_, expected)| expected)
+}
+
+pub(super) fn is_rpc_bin_method(method: &str) -> bool {
+    lookup_expected_payload(method).is_some()
+}
+
+fn take_matching_payload(expected: ExpectedPayload, payload: BinaryRpcPayload) -> Option<Vec<u8>> {
     use BinaryRpcPayload as P;
-    match (method, payload) {
-        ("health", P::HealthBytes(b))
-        | (
-            "load_settings" | "save_settings" | "import_settings_json" | "reset_user_settings",
-            P::SettingsBytes(b),
-        )
-        | ("get_default_models", P::DefaultModelsBytes(b))
-        | ("list_providers", P::ProvidersBytes(b))
-        | (
-            "create_provider"
-            | "update_provider"
-            | "set_provider_api_key"
-            | "clear_provider_api_key",
-            P::ProviderBytes(b),
-        )
-        | ("list_assistants", P::AssistantsBytes(b))
-        | ("create_assistant" | "update_assistant", P::AssistantBytes(b))
-        | (
-            "create_thread" | "update_thread" | "fork_thread" | "generate_thread_title",
-            P::ThreadBytes(b),
-        )
-        | ("list_thread_summary", P::ThreadNodeSummaryBytes(b))
-        | (
-            "append_node"
-            | "send_and_stream_reply"
-            | "send_and_stream_reply_with_attachments"
-            | "send_and_stream_reply_with_context"
-            | "edit_user_node_and_stream"
-            | "edit_reply"
-            | "translate_node",
-            P::ProjectedNodeBytes(b),
-        )
-        | ("enqueue_steering", P::SteeringMessageBytes(b))
-        | ("list_pending_steering", P::SteeringMessagesBytes(b))
-        | ("promote_steering" | "take_steering_message", P::OptSteeringMessageBytes(b))
-        | ("list_checkpoints", P::CheckpointsBytes(b))
-        | ("list_todos_for_branch", P::TodosBytes(b))
-        | ("list_background_tasks", P::BackgroundTasksBytes(b))
-        | ("get_background_task_output", P::OptBackgroundTaskBytes(b))
-        | ("get_thread_goal" | "set_thread_goal", P::OptGoalBytes(b))
-        | ("resolve_indeterminate_run", P::AgentRunBytes(b)) => Some(b),
-        (m, P::RpcBytes(b)) if is_rpc_bin_method(m) => Some(b),
+    use ExpectedPayload as E;
+    match (expected, payload) {
+        (E::RenderProjection, P::RenderProjectionBytes(b))
+        | (E::UnfoldBranch, P::UnfoldBranchBytes(b))
+        | (E::SettingsProjection, P::SettingsProjectionBytes(b))
+        | (E::SettingMutationResult, P::SettingMutationResultBytes(b))
+        | (E::BootSnapshot, P::BootSnapshotBytes(b))
+        | (E::ThreadSnapshot, P::ThreadSnapshotBytes(b))
+        | (E::Threads, P::ThreadsBytes(b))
+        | (E::TreeOutline, P::TreeOutlineBytes(b))
+        | (E::AgentRuns, P::AgentRunsBytes(b))
+        | (E::ProjectedNodes, P::ProjectedNodesBytes(b))
+        | (E::Health, P::HealthBytes(b))
+        | (E::Settings, P::SettingsBytes(b))
+        | (E::DefaultModels, P::DefaultModelsBytes(b))
+        | (E::Providers, P::ProvidersBytes(b))
+        | (E::Provider, P::ProviderBytes(b))
+        | (E::Assistants, P::AssistantsBytes(b))
+        | (E::Assistant, P::AssistantBytes(b))
+        | (E::Thread, P::ThreadBytes(b))
+        | (E::ThreadNodeSummary, P::ThreadNodeSummaryBytes(b))
+        | (E::ProjectedNode, P::ProjectedNodeBytes(b))
+        | (E::SteeringMessage, P::SteeringMessageBytes(b))
+        | (E::SteeringMessages, P::SteeringMessagesBytes(b))
+        | (E::OptSteeringMessage, P::OptSteeringMessageBytes(b))
+        | (E::Checkpoints, P::CheckpointsBytes(b))
+        | (E::Todos, P::TodosBytes(b))
+        | (E::BackgroundTasks, P::BackgroundTasksBytes(b))
+        | (E::OptBackgroundTask, P::OptBackgroundTaskBytes(b))
+        | (E::OptGoal, P::OptGoalBytes(b))
+        | (E::AgentRun, P::AgentRunBytes(b))
+        | (_, P::RpcBytes(b)) => Some(b),
         _ => None,
     }
 }
@@ -151,36 +208,17 @@ pub(super) fn extract_rpc_bin_payload(
     method: &str,
     payload: Option<BinaryRpcPayload>,
 ) -> BistreResult<Vec<u8>> {
-    match (method, payload) {
-        ("get_thread_render_projection", Some(BinaryRpcPayload::RenderProjectionBytes(bytes)))
-        | ("unfold_branch", Some(BinaryRpcPayload::UnfoldBranchBytes(bytes)))
-        | ("get_settings_projection", Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)))
-        | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)))
-        | ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes)))
-        | ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes)))
-        | ("list_threads" | "list_threads_page", Some(BinaryRpcPayload::ThreadsBytes(bytes)))
-        | ("list_tree_outline", Some(BinaryRpcPayload::TreeOutlineBytes(bytes)))
-        | ("list_agent_runs", Some(BinaryRpcPayload::AgentRunsBytes(bytes)))
-        | (
-            "list_nodes" | "list_nodes_window" | "list_nodes_window_around" | "list_pinned_nodes",
-            Some(BinaryRpcPayload::ProjectedNodesBytes(bytes)),
-        ) => Ok(bytes),
-        (m, Some(other)) => extract_record_payload(m, other).ok_or_else(|| {
-            if is_rpc_bin_method(m) {
-                BistreError::with_detail(DiagnosticKey::InternalError, "rpc_bin_payload_mismatch")
-            } else {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_bin_method")
-            }
-        }),
-        (m, None) if is_rpc_bin_method(m) => Err(BistreError::with_detail(
-            DiagnosticKey::InternalError,
-            "rpc_bin_payload_mismatch",
-        )),
-        _ => Err(BistreError::with_detail(
+    let Some(expected) = lookup_expected_payload(method) else {
+        return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "rpc_bin_method",
-        )),
-    }
+        ));
+    };
+    payload
+        .and_then(|p| take_matching_payload(expected, p))
+        .ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InternalError, "rpc_bin_payload_mismatch")
+        })
 }
 
 #[cfg(feature = "in-process-engine")]

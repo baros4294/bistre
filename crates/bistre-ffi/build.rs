@@ -58,16 +58,22 @@ fn main() {
         }
     }
     let profile = optional_env("PROFILE");
-    let in_release_daemon_dir = out_dir.as_deref().is_some_and(|dir| {
-        PathBuf::from(dir)
-            .components()
-            .any(|c| c.as_os_str() == "release-daemon")
-    });
+    let in_profile_dir = |name: &str| {
+        out_dir.as_deref().is_some_and(|dir| {
+            PathBuf::from(dir)
+                .components()
+                .any(|c| c.as_os_str() == name)
+        })
+    };
     let is_release_daemon_abort = (profile.as_deref() == Some("release-daemon")
-        || in_release_daemon_dir)
+        || in_profile_dir("release-daemon"))
         && std::env::var("CARGO_PROFILE_RELEASE_DAEMON_PANIC").as_deref() != Ok("unwind");
+    let is_release_ffi_abort = (profile.as_deref() == Some("release-ffi")
+        || in_profile_dir("release-ffi"))
+        && std::env::var("CARGO_PROFILE_RELEASE_FFI_PANIC").as_deref() != Ok("unwind");
     let is_abort = is_android
         || is_release_daemon_abort
+        || is_release_ffi_abort
         || std::env::var("CARGO_CFG_PANIC").as_deref() == Ok("abort")
         || std::env::var("CARGO_PROFILE_RELEASE_PANIC").as_deref() == Ok("abort")
         || std::env::var("CARGO_PROFILE_RELEASE_FFI_PANIC").as_deref() == Ok("abort");

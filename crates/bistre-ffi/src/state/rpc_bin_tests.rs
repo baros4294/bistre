@@ -6,7 +6,24 @@ use bistre_protocol::{
     encode_projected_nodes, encode_thread_summaries, encode_tree_outline,
 };
 
-use super::rpc_bin::{extract_rpc_bin_payload, is_rpc_bin_method};
+use super::rpc_bin::{extract_rpc_bin_payload, is_rpc_bin_method, rpc_bin_method_names};
+
+#[test]
+fn rpc_bin_method_table_is_strictly_sorted_for_binary_search() {
+    let names: Vec<&str> = rpc_bin_method_names().collect();
+    assert_ne!(names.len(), 0);
+    for pair in names.windows(2) {
+        if let [prev, next] = pair {
+            assert!(
+                prev < next,
+                "RPC_BIN_METHODS must be strictly sorted: {prev:?} >= {next:?}"
+            );
+        }
+    }
+    for name in &names {
+        assert!(is_rpc_bin_method(name), "lookup failed for {name}");
+    }
+}
 
 #[test]
 fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {

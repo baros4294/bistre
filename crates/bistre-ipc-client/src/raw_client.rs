@@ -28,7 +28,7 @@ use crate::relaunch::{
     FollowConfig, RelaunchCoordinator, SupervisorTimings, follow_events_deferred,
 };
 
-const EVENT_BUFFER: usize = 1024;
+const EVENT_BUFFER: usize = 256;
 const INITIAL_HEALTH_CACHE_TTL: Duration = Duration::from_secs(2);
 
 /// Desktop IPC client that forwards raw JSON/binary RPCs to `bistre-daemon` over a persistent
@@ -81,7 +81,7 @@ impl IpcRawClient {
             boot_snapshot_event_cursor(&boot_snapshot_bytes).map(|c| EventStreamCursor::new(0, c));
 
         // Plain `events_tx` starts with 0 receivers so desktop FFI (which only consumes
-        // `sequenced_tx`) never retains an unread 1024-slot ring buffer or clones every event.
+        // `sequenced_tx`) never retains an unread ring buffer or clones every event.
         let events_tx = broadcast::Sender::new(16);
         let (sequenced_tx, initial_sequenced_rx) = broadcast::channel(EVENT_BUFFER);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -294,6 +294,19 @@ impl IpcRawClient {
                 DiagnosticKey::InternalError,
                 "rpc_decode",
             )),
+        }
+    }
+
+    /// Releases excess capacity retained by idle IPC pool structures and drops any expired
+    /// startup health snapshot.
+    pub fn shrink_idle_buffers(&self) {
+        self.pool.shrink_idle();
+        let mut health = self.initial_health.lock();
+        if health
+            .as_ref()
+            .is_some_and(|(_, captured_at)| captured_at.elapsed() > INITIAL_HEALTH_CACHE_TTL)
+        {
+            *health = None;
         }
     }
 

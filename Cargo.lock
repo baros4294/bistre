@@ -135,7 +135,6 @@ dependencies = [
  "jni-sys",
  "libc",
  "parking_lot",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",

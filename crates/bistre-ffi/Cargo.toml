@@ -21,7 +21,6 @@ in-process-engine = ["dep:bistre-core"]
 bistre-core = { workspace = true, optional = true, default-features = false }
 bistre-protocol = { workspace = true, features = ["markdown"] }
 parking_lot.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 tracing.workspace = true

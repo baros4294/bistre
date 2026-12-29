@@ -29,15 +29,13 @@ pub struct MicEventFrame {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn unsupported_platform_error() -> String {
+pub(crate) fn unsupported_platform_error() -> String {
     "Desktop audio unavailable: Native desktop audio is only supported on Windows and Linux. Use the platform mobile audio bridge on Android.".to_owned()
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-#[derive(serde::Serialize)]
-struct AudioVolumePayload {
-    volume: f32,
-    muted: bool,
+fn join_err(prefix: &str, err: impl std::fmt::Display) -> String {
+    format!("{prefix}: Worker join error ({err}). Retry the call.")
 }
 
 /// Parses and plays a RIFF/WAVE clip on the unified desktop audio engine.
@@ -53,9 +51,7 @@ pub async fn audio_play_wav_bytes(
             .map_err(|err| err.to_string())
     })
     .await
-    .map_err(|err| {
-        format!("Audio playback failed: Playback worker join error ({err}). Retry playback.")
-    })?
+    .map_err(|err| join_err("Audio playback failed", err))?
 }
 
 /// Parses and plays a RIFF/WAVE clip on the unified desktop audio engine.
@@ -75,9 +71,7 @@ pub async fn audio_stop_playback() -> Result<(), String> {
             desktop_audio::desktop_audio().stop_playback();
         })
         .await
-        .map_err(|err| {
-            format!("Audio stop failed: Playback stop task failed ({err}). Retry stopping audio.")
-        })
+        .map_err(|err| join_err("Audio stop failed", err))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -90,20 +84,13 @@ pub async fn audio_stop_playback() -> Result<(), String> {
 pub async fn audio_set_volume(volume: f32, muted: bool) -> Result<String, String> {
     spawn_blocking_erased(move || {
         let state = desktop_audio::desktop_audio().set_volume(volume, muted);
-        serde_json::to_string(&AudioVolumePayload {
-            volume: state.volume,
-            muted: state.muted,
-        })
-        .map_err(|err| {
-            format!(
-                "Audio volume failed: Failed to serialize volume state ({err}). Retry the call."
-            )
-        })
+        Ok(format!(
+            "{{\"volume\":{},\"muted\":{}}}",
+            state.volume, state.muted
+        ))
     })
     .await
-    .map_err(|err| {
-        format!("Audio volume failed: Volume update task failed ({err}). Retry the call.")
-    })?
+    .map_err(|err| join_err("Audio volume failed", err))?
 }
 
 /// Updates output volume (clamped to `0.0..=1.0`) and mute state, returning JSON.
@@ -123,11 +110,7 @@ pub async fn audio_list_devices() -> Result<String, String> {
             Ok(desktop_audio::AudioDeviceInfo::list_to_json(&devices))
         })
         .await
-        .map_err(|err| {
-            format!(
-                "Audio device enumeration failed: Enumeration task failed ({err}). Retry listing devices."
-            )
-        })?
+        .map_err(|err| join_err("Audio device enumeration failed", err))?
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -173,11 +156,7 @@ where
             .map_err(|err| err.to_string())
     })
     .await
-    .map_err(|err| {
-        format!(
-            "Microphone capture failed: Capture startup task failed ({err}). Retry starting the microphone."
-        )
-    })?
+    .map_err(|err| join_err("Microphone capture failed", err))?
 }
 
 /// Starts 16 kHz mono PCM16 microphone capture and forwards frames/errors to `on_event`.
@@ -197,11 +176,7 @@ pub async fn audio_stop_mic_capture() -> Result<(), String> {
             desktop_audio::desktop_audio().stop_mic_capture();
         })
         .await
-        .map_err(|err| {
-            format!(
-                "Microphone stop failed: Capture stop task failed ({err}). Retry stopping the microphone."
-            )
-        })
+        .map_err(|err| join_err("Microphone stop failed", err))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -218,9 +193,7 @@ pub async fn audio_probe() -> Result<String, String> {
             Ok(report.to_json())
         })
         .await
-        .map_err(|err| {
-            format!("Audio probe failed: Self-test task failed ({err}). Retry the self-test.")
-        })?
+        .map_err(|err| join_err("Audio probe failed", err))?
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
