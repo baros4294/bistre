@@ -202,25 +202,11 @@ pub(in super::super) fn deterministic_fold_summary_from_slots_with_json(
         if w.is_full() {
             break;
         }
-        if use_preformatted_32
-            && summary_lines
-                .get(slot as usize)
-                .and_then(super::super::graph::SummaryLine32::raw_parts)
-                .is_some()
-        {
+        if use_preformatted_32 {
             let rest = slots.get(idx..).unwrap_or_default();
             let consumed = w.push_preformatted_batch(rest, summary_lines);
             if consumed > 0 {
                 idx = idx.saturating_add(consumed);
-                continue;
-            }
-            if let Some((len, raw)) = summary_lines
-                .get(slot as usize)
-                .and_then(super::super::graph::SummaryLine32::raw_parts)
-                && let Some(json_line) = raw.get(..len)
-            {
-                w.push_preformatted_json_line(json_line);
-                idx = idx.saturating_add(1);
                 continue;
             }
         }

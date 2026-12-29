@@ -5,12 +5,11 @@ use std::sync::Arc;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
-use super::super::encoding::{
-    compute_single_parent_node_id_with_kind_prefix, with_encode_scratch,
-    write_single_parent_kind_prefix,
+use super::super::encoding::with_encode_scratch;
+use super::super::replay::{
+    ActiveSlots, ProjectedSlots, project_folded_active_slots_into, with_active_slots_scratch,
 };
-use super::super::replay::{ActiveSlots, ProjectedSlots, project_folded_active_slots_into};
-use super::super::{DagNode, InMemoryDag, NodeId, NodeKind, NodeParents};
+use super::super::{DagNode, InMemoryDag, NodeId, NodeKind};
 use super::plan::{
     FoldPlanDecision, FoldSplit, default_dag_node_tokens, plan_branch_fold_split, sum_tokens,
 };
@@ -46,6 +45,7 @@ fn is_default_summarizer<S: 'static>() -> bool {
     TypeId::of::<S>() == type_id_of_val(deterministic_fold_summary)
 }
 
+#[inline]
 fn reanchor_tail_in_dag_with_scratch(
     dag: &mut InMemoryDag,
     ctx: &mut ReanchorContext<'_>,
@@ -57,54 +57,17 @@ fn reanchor_tail_in_dag_with_scratch(
     let mut reanchored_ids = Vec::with_capacity(kept_slots.len());
     let mut cached_kind: Option<(NodeKind, usize)> = None;
     for &kept_slot in kept_slots {
-        let old = dag
-            .get_node_by_index(kept_slot)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let old_meta = *dag
-            .get_meta_ref_by_index(kept_slot)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let old_summary_line = dag
-            .get_summary_line_by_index(kept_slot)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let payload_digest = *dag
-            .get_payload_digest_by_index(kept_slot)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let old_id = old.id;
-        let kind = old.kind;
-        let ts = old.created_at_ms;
-        let payload = Arc::clone(&old.payload);
-        let parent_id = cursor;
-        let kind_prefix_len = match cached_kind {
-            Some((prev_kind, len)) if prev_kind == kind => len,
-            _ => {
-                let len = write_single_parent_kind_prefix(ctx.buf, ctx.prefix_len, kind);
-                cached_kind = Some((kind, len));
-                len
-            }
-        };
-        let new_id = compute_single_parent_node_id_with_kind_prefix(
-            ctx.buf,
-            kind_prefix_len,
-            &parent_id,
-            &payload_digest,
-        );
-        let node = DagNode {
-            id: new_id,
-            thread_id: Arc::clone(ctx.thread_id),
-            parents: NodeParents::one(parent_id),
-            kind,
-            payload,
-            created_at_ms: ts,
-        };
-        cursor_slot = dag.insert_reanchored_tail_at_slot(
-            node,
+        let (new_slot, old_id, new_id) = dag.reanchor_kept_slot(
+            kept_slot,
             cursor_slot,
-            parent_id,
-            old_meta,
-            old_summary_line,
-            payload_digest,
+            cursor,
+            ctx.thread_id,
+            ctx.buf,
+            ctx.prefix_len,
+            &mut cached_kind,
         )?;
-        projected_slots.push(cursor_slot);
+        projected_slots.push(new_slot);
+        cursor_slot = new_slot;
         cursor = new_id;
         reanchored_ids.push((old_id, new_id));
     }
@@ -196,6 +159,7 @@ struct FoldNodeBuild {
     default_tokens: u64,
 }
 
+#[inline]
 fn build_fold_node_for_split(
     dag: &InMemoryDag,
     buf: &mut Vec<u8>,
@@ -258,6 +222,7 @@ struct FoldCommitSpec<'a> {
     use_default_tokens: bool,
 }
 
+#[inline]
 fn commit_fold_and_reanchor<T: Fn(&DagNode) -> u64>(
     dag: &mut InMemoryDag,
     spec: &FoldCommitSpec<'_>,
@@ -333,70 +298,72 @@ where
 {
     let use_default_tokens = is_default_token_fn::<T>();
     let use_default_summary = is_default_summarizer::<S>();
-    let mut active_slots = ActiveSlots::new();
-    project_folded_active_slots_into(dag, req.head_id, &mut active_slots)?;
-    let split = match resolve_fold_split(dag, &active_slots, req, use_default_tokens, &token_fn) {
-        Ok(split) => split,
-        Err(projected_tokens) => {
-            return Ok(unchanged_projection(
-                *req.head_id,
-                projected_tokens,
-                active_slots.as_slots(),
-            ));
-        }
-    };
-    let slots = active_slots.as_slots();
-    let char_cap = summary_char_cap(&req.budget, split.retained_tokens);
-    let custom_summary = if use_default_summary {
-        None
-    } else {
-        let active_nodes = active_slots.resolve_nodes(dag);
-        let to_fold = active_nodes
-            .get(split.prefix_end..split.kept_start)
-            .unwrap_or_default();
-        Some(truncate_summary_owned(
-            summarize(to_fold, char_cap),
+    with_active_slots_scratch(|active_slots| {
+        project_folded_active_slots_into(dag, req.head_id, active_slots)?;
+        let split = match resolve_fold_split(dag, active_slots, req, use_default_tokens, &token_fn)
+        {
+            Ok(split) => split,
+            Err(projected_tokens) => {
+                return Ok(unchanged_projection(
+                    *req.head_id,
+                    projected_tokens,
+                    active_slots.as_slots(),
+                ));
+            }
+        };
+        let slots = active_slots.as_slots();
+        let char_cap = summary_char_cap(&req.budget, split.retained_tokens);
+        let custom_summary = if use_default_summary {
+            None
+        } else {
+            let active_nodes = active_slots.resolve_nodes(dag);
+            let to_fold = active_nodes
+                .get(split.prefix_end..split.kept_start)
+                .unwrap_or_default();
+            Some(truncate_summary_owned(
+                summarize(to_fold, char_cap),
+                char_cap,
+            ))
+        };
+        let fold_ancestor_slot = split
+            .prefix_end
+            .checked_sub(1)
+            .and_then(|idx| slots.get(idx).copied());
+        let folded_branch_head_slot = split
+            .kept_start
+            .checked_sub(1)
+            .and_then(|idx| slots.get(idx).copied())
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let projected_slots = if split.prefix_end == 0 {
+            ProjectedSlots::new()
+        } else {
+            ProjectedSlots::from_slice(slots.get(..split.prefix_end).unwrap_or_default())
+        };
+        let shared_thread_id = dag
+            .get_node_by_index(folded_branch_head_slot)
+            .filter(|n| n.thread_id.as_ref() == req.thread_id)
+            .map_or_else(|| Arc::from(req.thread_id), |n| Arc::clone(&n.thread_id));
+        let spec = FoldCommitSpec {
+            req,
+            split: &split,
+            fold_ancestor_slot,
+            folded_branch_head_slot,
+            to_fold_slots: slots
+                .get(split.prefix_end..split.kept_start)
+                .unwrap_or_default(),
+            kept_slots: slots.get(split.kept_start..).unwrap_or_default(),
             char_cap,
-        ))
-    };
-    let fold_ancestor_slot = split
-        .prefix_end
-        .checked_sub(1)
-        .and_then(|idx| slots.get(idx).copied());
-    let folded_branch_head_slot = split
-        .kept_start
-        .checked_sub(1)
-        .and_then(|idx| slots.get(idx).copied())
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let projected_slots = if split.prefix_end == 0 {
-        ProjectedSlots::new()
-    } else {
-        ProjectedSlots::from_slice(slots.get(..split.prefix_end).unwrap_or_default())
-    };
-    let shared_thread_id = dag
-        .get_node_by_index(folded_branch_head_slot)
-        .filter(|n| n.thread_id.as_ref() == req.thread_id)
-        .map_or_else(|| Arc::from(req.thread_id), |n| Arc::clone(&n.thread_id));
-    let spec = FoldCommitSpec {
-        req,
-        split: &split,
-        fold_ancestor_slot,
-        folded_branch_head_slot,
-        to_fold_slots: slots
-            .get(split.prefix_end..split.kept_start)
-            .unwrap_or_default(),
-        kept_slots: slots.get(split.kept_start..).unwrap_or_default(),
-        char_cap,
-        use_default_tokens,
-    };
-    commit_fold_and_reanchor(
-        dag,
-        &spec,
-        &shared_thread_id,
-        custom_summary,
-        projected_slots,
-        &token_fn,
-    )
+            use_default_tokens,
+        };
+        commit_fold_and_reanchor(
+            dag,
+            &spec,
+            &shared_thread_id,
+            custom_summary,
+            projected_slots,
+            &token_fn,
+        )
+    })
 }
 
 /// Executes a deterministic branch fold inside `dag`, persisting the content-addressed

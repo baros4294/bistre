@@ -1,6 +1,8 @@
 //! Pure active context projection, lossless branch unfolding, and legacy record projection
 //! over the Content-Addressed Node DAG.
 
+use std::cell::RefCell;
+
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
 
 use super::graph::{MAX_DAG_TRAVERSAL_NODES, NO_PARENT_IDX};
@@ -149,6 +151,27 @@ impl ProjectedSlots {
             }
         }
     }
+}
+
+const MAX_RETAINED_ACTIVE_OVERFLOW_CAP: usize = 1_024;
+
+thread_local! {
+    static ACTIVE_SLOTS_SCRATCH: RefCell<ActiveSlots> = RefCell::new(ActiveSlots::new());
+}
+
+pub(super) fn with_active_slots_scratch<R>(f: impl FnOnce(&mut ActiveSlots) -> R) -> R {
+    ACTIVE_SLOTS_SCRATCH.with(|cell| {
+        if let Ok(mut slots) = cell.try_borrow_mut() {
+            let res = f(&mut slots);
+            if slots.overflow_slots.capacity() > MAX_RETAINED_ACTIVE_OVERFLOW_CAP {
+                slots.overflow_slots = Vec::new();
+            }
+            res
+        } else {
+            let mut slots = ActiveSlots::new();
+            f(&mut slots)
+        }
+    })
 }
 
 pub(super) struct ActiveSlots {

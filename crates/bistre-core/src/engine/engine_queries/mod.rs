@@ -170,11 +170,35 @@ impl InProcessEngine {
         CORE_VERSION.clone_into(&mut snap.health.core_version);
         snap.health.active_runs = self.active_runs.load(Ordering::Relaxed);
         (snap.health.vault_state, snap.health.vault_detail) = self.vault_state_detail();
-        snap.providers = snap
-            .providers
-            .into_iter()
-            .map(|p| self.hydrate_provider(p))
-            .collect();
+        if snap.providers.len() == 1 {
+            if let Some(provider) = snap.providers.pop() {
+                snap.providers.push(self.hydrate_provider(provider));
+            }
+        } else if !snap.providers.is_empty() {
+            if self.vault.get().is_none() && !self.vault_file_exists_on_disk() {
+                for provider in &mut snap.providers {
+                    provider.has_api_key = false;
+                    provider.key_hint.clear();
+                }
+            } else {
+                let vault = self.vault();
+                let mut key_buf = String::with_capacity(48);
+                for provider in &mut snap.providers {
+                    key_buf.clear();
+                    key_buf.push_str("provider_api_key:");
+                    key_buf.push_str(&provider.id);
+                    let has_key = crate::events::ok_or_warn(
+                        vault.contains(&key_buf),
+                        "vault contains lookup failed",
+                    )
+                    .unwrap_or(false);
+                    provider.has_api_key = has_key;
+                    if !has_key {
+                        provider.key_hint.clear();
+                    }
+                }
+            }
+        }
         Ok(snap)
     }
 

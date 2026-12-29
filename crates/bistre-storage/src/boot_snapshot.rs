@@ -73,22 +73,22 @@ fn preproject_boot_display_frames(proj: &mut RenderProjection) -> BistreResult<(
 fn hydrate_boot_active_thread(
     conn: SnapshotConn<'_>,
     snap: &mut BootSnapshot,
-    tid: &str,
+    tid: String,
     node_window_limit: usize,
     raw: BatchedBootRaw,
 ) -> BistreResult<()> {
     let mut nodes = raw.active_nodes;
     let mut has_earlier = raw.active_has_earlier;
     if has_earlier {
-        align_turn_boundary_on(&conn, tid, &mut nodes, &mut has_earlier)?;
+        align_turn_boundary_on(&conn, &tid, &mut nodes, &mut has_earlier)?;
     }
     let branch_folds = if raw.active_has_branch_folds {
-        load_active_branch_folds_on(conn, tid, None, &nodes)?
+        load_active_branch_folds_on(conn, &tid, None, &nodes)?
     } else {
         Vec::new()
     };
     if has_earlier {
-        snap.active_thread_spend_micros = Some(thread_spend_micros_on(&conn, tid)?.as_micros());
+        snap.active_thread_spend_micros = Some(thread_spend_micros_on(&conn, &tid)?.as_micros());
     }
     snap.active_history_rev = raw.active_history_rev;
     snap.active_draft = raw.active_draft;
@@ -101,7 +101,7 @@ fn hydrate_boot_active_thread(
     )]
     let proj_limit = node_window_limit.min(u32::MAX as usize) as u32;
     let req = RenderProjectionRequest {
-        thread_id: tid.to_owned(),
+        thread_id: tid,
         selected_children: BTreeMap::new(),
         show_thinking_cards,
         show_tool_cards,
@@ -202,7 +202,7 @@ pub(crate) fn load_boot_snapshot_in_tx(
         event_cursor: i64::try_from(raw.latest_cursor).unwrap_or(i64::MAX),
     };
     if let Some(tid) = snap.active_thread_id.clone() {
-        hydrate_boot_active_thread(conn, &mut snap, &tid, node_window_limit, raw)?;
+        hydrate_boot_active_thread(conn, &mut snap, tid, node_window_limit, raw)?;
     }
     Ok(snap)
 }
