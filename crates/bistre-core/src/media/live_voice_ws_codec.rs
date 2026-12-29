@@ -6,9 +6,9 @@ use std::io;
 
 #[cfg(any(not(windows), feature = "desktop-host", test))]
 use base64::Engine as _;
-use bistre_protocol::BistreError;
 #[cfg(any(not(windows), feature = "desktop-host", test))]
-use bistre_protocol::{BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreError, DiagnosticKey};
 
 #[cfg(any(not(windows), feature = "desktop-host", test))]
 use super::live_voice_ws::LiveByteReader;
@@ -22,6 +22,7 @@ const WS_ACCEPT_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 #[cfg(any(not(windows), feature = "desktop-host", test))]
 const MAX_WS_CONTROL_PAYLOAD_BYTES: usize = 125;
 /// RFC 6455 Section 7.4.1 normal closure status code (`1000`, big-endian).
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) const WS_CLOSE_NORMAL_PAYLOAD: [u8; 2] = 1000_u16.to_be_bytes();
 
 #[cfg(any(not(windows), feature = "desktop-host", test))]
