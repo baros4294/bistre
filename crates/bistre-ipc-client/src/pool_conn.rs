@@ -20,6 +20,8 @@ use crate::pool_reader::PersistentFrameReader;
 
 const MUX_WRITE_QUEUE_CAP: usize = 64;
 const MUX_RETRY_BACKOFFS_MS: [u64; 2] = [10, 25];
+/// Baseline capacity retained by the multiplexed `pending` map after a concurrent burst drains.
+const PENDING_MAP_BASELINE_CAP: usize = 16;
 
 pub(crate) struct EncodedRequest {
     pub(crate) request_id: u64,
@@ -59,7 +61,9 @@ impl PendingGuard {
 impl Drop for PendingGuard {
     fn drop(&mut self) {
         if self.active {
-            self.pending.lock().remove(&self.request_id);
+            let mut map = self.pending.lock();
+            map.remove(&self.request_id);
+            shrink_pending_if_idle(&mut map);
         }
     }
 }
@@ -94,9 +98,14 @@ impl MuxConnection {
                 let Some(frame) = maybe_frame else {
                     break;
                 };
-                let res = write_raw_ipc_frame(&mut writer, &frame.payload).await;
+                let OutboundFrame {
+                    payload,
+                    written_tx,
+                } = frame;
+                let res = write_raw_ipc_frame(&mut writer, &payload).await;
+                drop(payload);
                 let failed = res.is_err();
-                if frame.written_tx.send(res).is_err() {
+                if written_tx.send(res).is_err() {
                     tracing::debug!("IPC caller dropped before write completion");
                 }
                 if failed {
@@ -132,7 +141,12 @@ impl MuxConnection {
                 }
                 let (waiter, idle) = {
                     let mut map = reader_pending.lock();
-                    (map.remove(&resp.request_id), map.is_empty())
+                    let waiter = map.remove(&resp.request_id);
+                    let idle = map.is_empty();
+                    if idle {
+                        shrink_pending_if_idle(&mut map);
+                    }
+                    (waiter, idle)
                 };
                 if idle {
                     frame_reader.shrink_idle();
@@ -158,6 +172,11 @@ impl MuxConnection {
 
     pub(crate) fn is_alive(&self) -> bool {
         self.alive.load(Ordering::Acquire) && !self.outbound_tx.is_closed()
+    }
+
+    pub(crate) fn shrink_idle(&self) {
+        let mut map = self.pending.lock();
+        shrink_pending_if_idle(&mut map);
     }
 
     pub(crate) fn close(&self) {
@@ -200,10 +219,20 @@ fn close_mux_half(alive: &AtomicBool, shutdown: &Notify, pending: &PendingMap) {
     fail_all_pending(pending, DiagnosticKey::DaemonUnavailable);
 }
 
+fn shrink_pending_if_idle(
+    map: &mut HashMap<u64, oneshot::Sender<BistreResult<DaemonRpcResponse>>>,
+) {
+    if map.is_empty() && map.capacity() > PENDING_MAP_BASELINE_CAP {
+        map.shrink_to(PENDING_MAP_BASELINE_CAP);
+    }
+}
+
 fn fail_all_pending(pending: &PendingMap, key: DiagnosticKey) {
     let waiters: Vec<_> = {
         let mut map = pending.lock();
-        map.drain().map(|(_, tx)| tx).collect()
+        let drained: Vec<_> = map.drain().map(|(_, tx)| tx).collect();
+        map.shrink_to_fit();
+        drained
     };
     for tx in waiters {
         if tx.send(Err(BistreError::new(key))).is_err() {
@@ -235,13 +264,14 @@ pub(crate) fn encode_raw_json_checked(
             "rpc_params",
         ))
     })?;
-    let mut payload = Vec::new();
+    let params_str = params.get();
+    let mut payload = Vec::with_capacity(24 + method.len() + params_str.len());
     encode_rpc_request_parts(
         &mut payload,
         IPC_PROTOCOL_VERSION,
         request_id,
         method,
-        params.get(),
+        params_str,
     )
     .map_err(MuxCallError::NotSent)?;
     encode_checked(request_id, payload)
@@ -259,13 +289,14 @@ pub(crate) fn encode_raw_bin_checked(
             "rpc_params",
         ))
     })?;
-    let mut payload = Vec::new();
+    let params_str = params.get();
+    let mut payload = Vec::with_capacity(32 + method.len() + params_str.len() + binary_body.len());
     encode_rpc_request_bin_parts(
         &mut payload,
         IPC_PROTOCOL_VERSION,
         request_id,
         method,
-        params.get(),
+        params_str,
         binary_body,
     )
     .map_err(MuxCallError::NotSent)?;
@@ -356,5 +387,31 @@ pub(crate) async fn sleep_retry_backoff(attempt: usize, deadline: tokio::time::I
     let sleep_for = Duration::from_millis(delay_ms).min(remaining);
     if !sleep_for.is_zero() {
         tokio::time::sleep(sleep_for).await;
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn pending_map_shrinks_to_baseline_after_burst_drains() {
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let mut guards = Vec::with_capacity(128);
+        for id in 0..128_u64 {
+            let (tx, _rx) = oneshot::channel();
+            pending.lock().insert(id, tx);
+            guards.push(PendingGuard::new(Arc::clone(&pending), id));
+        }
+        assert!(pending.lock().capacity() >= 128);
+        drop(guards);
+        let guard = pending.lock();
+        assert!(guard.is_empty());
+        assert!(
+            guard.capacity() <= PENDING_MAP_BASELINE_CAP * 2,
+            "pending map capacity {} must shrink near baseline {}",
+            guard.capacity(),
+            PENDING_MAP_BASELINE_CAP
+        );
     }
 }

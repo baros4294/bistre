@@ -420,6 +420,13 @@ impl IpcMuxPool {
         }
     }
 
+    /// Releases excess capacity retained by idle pool structures without dropping the connection.
+    pub fn shrink_idle(&self) {
+        if let Some(conn) = self.active_conn.lock().as_ref() {
+            conn.shrink_idle();
+        }
+    }
+
     /// Closes any open persistent connection cleanly on engine shutdown or drop,
     /// even if `self.conn` is contended by an in-flight connect.
     pub fn close_now(&self) {

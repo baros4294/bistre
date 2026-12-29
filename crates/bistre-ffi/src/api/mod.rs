@@ -65,16 +65,6 @@ impl EventFrame {
         }
     }
 
-    pub(crate) const fn json(payload: String) -> Self {
-        Self {
-            kind: 2,
-            thread_id: String::new(),
-            node_id: String::new(),
-            text: payload,
-            payload: Vec::new(),
-        }
-    }
-
     pub(crate) const fn lagged() -> Self {
         Self {
             kind: 3,
@@ -159,6 +149,7 @@ pub async fn reclaim_idle_memory() -> Result<(), String> {
     if let Ok(engine) = current_engine() {
         engine.reclaim_idle_memory().await.map_err(ffi_err)?;
     }
+    display_frame::shrink_idle_buffers();
     crate::reclaim_allocator_memory();
     Ok(())
 }

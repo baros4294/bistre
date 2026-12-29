@@ -1,7 +1,6 @@
 //! Thin FFI wrappers for Rust-projected Display Frames, unified/split diffs,
 //! and stateful incremental `StreamFrameProjector` handles using compact binary encoding.
 
-use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use bistre_protocol::{
@@ -21,35 +20,68 @@ impl Default for StreamEntry {
     fn default() -> Self {
         Self {
             projector: StreamFrameProjector::new(),
-            last_out: Vec::with_capacity(4096),
+            last_out: Vec::new(),
         }
     }
 }
 
 struct StreamRegistry {
     next_id: u64,
-    handles: BTreeMap<u64, StreamEntry>,
+    handles: Vec<(u64, StreamEntry)>,
 }
 
 impl StreamRegistry {
     const fn new() -> Self {
         Self {
             next_id: 1,
-            handles: BTreeMap::new(),
+            handles: Vec::new(),
         }
     }
 
     fn create(&mut self) -> u64 {
         while self.handles.len() >= MAX_STREAM_PROJECTORS {
-            let Some(&oldest) = self.handles.keys().next() else {
-                break;
-            };
-            self.handles.remove(&oldest);
+            self.handles.remove(0);
         }
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
-        self.handles.insert(id, StreamEntry::default());
+        self.handles.push((id, StreamEntry::default()));
         id
+    }
+
+    fn get_mut(&mut self, handle: u64) -> Option<&mut StreamEntry> {
+        self.handles
+            .iter_mut()
+            .find_map(|(id, entry)| (*id == handle).then_some(entry))
+    }
+
+    fn get_or_insert_mut(&mut self, handle: u64) -> &mut StreamEntry {
+        if let Some(idx) = self.handles.iter().position(|(id, _)| *id == handle) {
+            // SAFETY-FREE: `idx` comes directly from `position` on `self.handles`.
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "idx was just returned by Iterator::position on self.handles"
+            )]
+            return &mut self.handles[idx].1;
+        }
+        while self.handles.len() >= MAX_STREAM_PROJECTORS {
+            self.handles.remove(0);
+        }
+        self.handles.push((handle, StreamEntry::default()));
+        let last_idx = self.handles.len() - 1;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "self.handles was just pushed to so last_idx is in bounds"
+        )]
+        &mut self.handles[last_idx].1
+    }
+
+    fn remove(&mut self, handle: u64) {
+        if let Some(idx) = self.handles.iter().position(|(id, _)| *id == handle) {
+            self.handles.remove(idx);
+        }
+        if self.handles.is_empty() && self.handles.capacity() > 4 {
+            self.handles.shrink_to(4);
+        }
     }
 }
 
@@ -91,7 +123,7 @@ pub fn stream_projector_create() -> u64 {
 #[must_use]
 pub fn stream_projector_push_bin(handle: u64, delta: &str) -> Vec<u8> {
     let mut reg = STREAM_REGISTRY.lock();
-    let entry = reg.handles.entry(handle).or_default();
+    let entry = reg.get_or_insert_mut(handle);
     let frame_delta = entry.projector.push_delta(delta);
     encode_display_frame_delta(&frame_delta).unwrap_or_else(|_| {
         encode_display_frame_delta(&DisplayFrameDelta::default()).unwrap_or_else(|_| Vec::new())
@@ -109,26 +141,27 @@ pub fn stream_projector_push_into(
     out: &mut [u8],
 ) -> Result<usize, usize> {
     let mut reg = STREAM_REGISTRY.lock();
-    let entry = reg.handles.entry(handle).or_default();
+    let entry = reg.get_or_insert_mut(handle);
     let frame_delta = entry.projector.push_delta(delta);
-    entry.last_out.clear();
     let encoded = encode_display_frame_delta(&frame_delta).unwrap_or_else(|_| {
         encode_display_frame_delta(&DisplayFrameDelta::default()).unwrap_or_else(|_| Vec::new())
     });
-    entry.last_out.extend_from_slice(&encoded);
-    let len = entry.last_out.len();
+    let len = encoded.len();
     if let Some(dst) = out.get_mut(..len) {
-        dst.copy_from_slice(&entry.last_out);
+        dst.copy_from_slice(&encoded);
+        entry.last_out = Vec::new();
         Ok(len)
     } else {
+        entry.last_out = encoded;
         Err(len)
     }
 }
 
-/// Copies the cached output payload from the last [`stream_projector_push_into`] call into `out`.
+/// Copies the cached output payload from the last [`stream_projector_push_into`] call into `out`,
+/// then releases the cached buffer so burst allocations are not pinned across idle periods.
 pub fn stream_projector_read_last_out(handle: u64, out: &mut [u8]) -> usize {
-    let reg = STREAM_REGISTRY.lock();
-    let Some(entry) = reg.handles.get(&handle) else {
+    let mut reg = STREAM_REGISTRY.lock();
+    let Some(entry) = reg.get_mut(handle) else {
         return 0;
     };
     let len = entry.last_out.len();
@@ -139,20 +172,32 @@ pub fn stream_projector_read_last_out(handle: u64, out: &mut [u8]) -> usize {
         return 0;
     };
     dst.copy_from_slice(&entry.last_out);
+    entry.last_out = Vec::new();
     len
 }
 
 /// Resets an existing streaming projector handle for a new message.
 pub fn stream_projector_reset(handle: u64) {
-    if let Some(entry) = STREAM_REGISTRY.lock().handles.get_mut(&handle) {
+    if let Some(entry) = STREAM_REGISTRY.lock().get_mut(handle) {
         entry.projector.reset();
-        entry.last_out.clear();
+        entry.last_out = Vec::new();
     }
 }
 
 /// Destroys a streaming projector handle and releases its buffer.
 pub fn stream_projector_destroy(handle: u64) {
-    STREAM_REGISTRY.lock().handles.remove(&handle);
+    STREAM_REGISTRY.lock().remove(handle);
+}
+
+/// Releases any cached overflow output buffers retained across active streaming projector handles.
+pub(crate) fn shrink_idle_buffers() {
+    let mut reg = STREAM_REGISTRY.lock();
+    for (_, entry) in &mut reg.handles {
+        entry.last_out = Vec::new();
+    }
+    if reg.handles.is_empty() && reg.handles.capacity() > 4 {
+        reg.handles.shrink_to(4);
+    }
 }
 
 #[cfg(test)]
@@ -205,6 +250,46 @@ mod tests {
         let d2 = decode_display_frame_delta(&stream_projector_push_bin(handle, "Fresh"))?;
         assert_eq!(d2.frame_seq, 1);
 
+        stream_projector_destroy(handle);
+        Ok(())
+    }
+
+    #[test]
+    fn stream_projector_releases_overflow_buffer_after_read_and_reset()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let handle = stream_projector_create();
+        let burst = format!("# Burst\n\n{}\n\n", "word ".repeat(2000));
+        let mut tiny = [0_u8; 8];
+        let required = match stream_projector_push_into(handle, &burst, &mut tiny) {
+            Err(len) => len,
+            Ok(len) => return Err(format!("expected overflow for {len}-byte payload").into()),
+        };
+        assert!(required > tiny.len());
+        let mut grown = vec![0_u8; required];
+        assert_eq!(stream_projector_read_last_out(handle, &mut grown), required);
+        assert_eq!(
+            STREAM_REGISTRY
+                .lock()
+                .get_mut(handle)
+                .map(|e| e.last_out.capacity()),
+            Some(0),
+            "last_out must release capacity after read"
+        );
+        assert_eq!(
+            stream_projector_push_into(handle, "small\n\n", &mut grown),
+            Ok(stream_projector_push_into(handle, "small\n\n", &mut grown)
+                .map_err(|req| format!("unexpected overflow {req}"))?)
+        );
+        assert_eq!(
+            STREAM_REGISTRY
+                .lock()
+                .get_mut(handle)
+                .map(|e| e.last_out.capacity()),
+            Some(0),
+            "in-place push must not retain last_out capacity"
+        );
+        stream_projector_reset(handle);
+        shrink_idle_buffers();
         stream_projector_destroy(handle);
         Ok(())
     }
