@@ -3,20 +3,18 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/press_feedback.dart';
 import '../../design/primitives/bistre_icons.dart';
-import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/timeline/tool_approval_controls.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'subagent_conflict_sheet.dart';
 import 'subagent_live_drawer.dart';
 import 'subagent_models.dart';
 
+export 'subagent_live_drawer_parts.dart' show buildSubagentApprovalCard;
 export 'subagent_models.dart';
 
 /// Direct drawer/conflict actions attached to a helper tool row or wakeup note.
@@ -201,94 +199,6 @@ Widget? buildSubagentWakeupNote(
   );
 }
 
-/// Shared approval band with directional rubric rail and sibling [BistreLiveStatus.announcer].
-Widget buildSubagentApprovalCard(
-  BuildContext context,
-  FolioController ctrl,
-  String profile,
-  ToolActivityEntry ap, {
-  VoidCallback? onInspect,
-}) {
-  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-  final inspectLbl = l10n.t(L10nKey.subagentActionInspect);
-  final banner = l10n.t(L10nKey.subagentApprovalBanner, {
-    'name': profile,
-    'tool': bidiIsolateLtr(ap.toolName),
-  });
-  final rawAccent = resolveToolApprovalRiskAccent(
-    theme,
-    ap,
-    standardColor: theme.statusWarn,
-  );
-  final accent = BistreAccentOption.readableInk(
-    rawAccent,
-    <Color>[theme.bgElevated],
-    theme.inkPrimary,
-    minRatio: theme.reducedEffects ? 7.0 : 4.5,
-  );
-  final inspectInk = BistreAccentOption.readableInk(
-    theme.accentWax,
-    <Color>[theme.bgElevated],
-    theme.inkPrimary,
-    minRatio: theme.reducedEffects ? 7.0 : 4.5,
-  );
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  return BistreSpacing.only(t: 8).pad(
-    BistreLiveStatus.beside(
-      announcement: banner,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: hairline),
-        ),
-        child: BistreSpacing.steb(14, 10, 14, 10).pad(
-          bistreColumn([
-            bistreRow(
-              [
-                BistreUiIcon.shield.glyph(14, accent),
-                InkText.label(banner, color: theme.inkPrimary).exp,
-                if (onInspect != null)
-                  AdaptiveTapTarget(
-                    compact: true,
-                    child: PressableArea(
-                      label: inspectLbl,
-                      onPressed: onInspect,
-                      child: bistreRow([
-                        InkText.caption(inspectLbl, color: inspectInk),
-                        BistreUiIcon.chevronEnd.glyph(11, inspectInk),
-                      ], spacing: 4),
-                    ),
-                  ),
-              ],
-              spacing: 8,
-              max: true,
-            ),
-            ToolApprovalPreview(entry: ap, compact: true, frameless: true),
-            ToolApprovalControls(
-              entry: ap,
-              isActiveApproval: false,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
-                  ctrl.toolApprovalController.respondToolApproval(
-                    id,
-                    d,
-                    threadId: ap.threadId,
-                    runId: ap.runId,
-                    scoped: true,
-                    feedback: feedback,
-                    saveAllowlist: saveAllowlist,
-                  ),
-            ),
-          ], spacing: 10),
-        ),
-      ),
-    ),
-  );
-}
-
 /// `FolioOverlay`-backed host for [SubagentConflictSheet] and standalone [SubagentLiveDrawer] fallback.
 class SubagentOverlayHost extends StatefulWidget {
   const SubagentOverlayHost({
@@ -336,11 +246,12 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
         context.findAncestorWidgetOfExactType<SubagentOverlayHost>() == null;
     if (owns == _ownsDrawerOverlay) return;
     _ownsDrawerOverlay = owns;
+    final panes = widget.controller.stores.panes;
     if (owns) {
-      widget.controller.stores.panes.addListener(_onPanesChanged);
+      panes.addListener(_onPanesChanged);
       _syncDrawerPortal();
     } else {
-      widget.controller.stores.panes.removeListener(_onPanesChanged);
+      panes.removeListener(_onPanesChanged);
       if (_drawerCtrl.isShowing) _drawerCtrl.hide();
     }
   }
@@ -353,10 +264,8 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
   void _syncDrawerPortal() {
     final open = widget.controller.inspectedSubagentRun != null;
-    if (open && !_drawerCtrl.isShowing) {
-      _drawerCtrl.show();
-    } else if (!open && _drawerCtrl.isShowing) {
-      _drawerCtrl.hide();
+    if (open != _drawerCtrl.isShowing) {
+      open ? _drawerCtrl.show() : _drawerCtrl.hide();
     }
   }
 
@@ -368,22 +277,18 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     super.dispose();
   }
 
-  void _close(OverlayPortalController c, VoidCallback clear) {
-    if (c.isShowing) c.hide();
-    if (mounted) setState(clear);
-  }
-
   void _closeConflict() {
     _conflictSeq++;
-    _close(_conflictCtrl, () => _conflictState = null);
+    if (_conflictCtrl.isShowing) _conflictCtrl.hide();
+    if (mounted) setState(() => _conflictState = null);
   }
 
   void openDrawer(EngineAgentRun run) =>
       widget.controller.openSubagentDrawer(run);
 
   Future<void> openConflictSheet(EngineAgentRun run) async {
-    final seq = ++_conflictSeq;
-    final ctrl = widget.controller, id = effectiveSubRunId(run);
+    final seq = ++_conflictSeq, ctrl = widget.controller;
+    final id = effectiveSubRunId(run);
     var (diff, files, wt) = ('', const <String>[], run.worktreePath);
     L10nKey? previewErrorKey;
     try {
@@ -407,8 +312,8 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     final rawStatus = (run.stopReason?.trim().isNotEmpty ?? false)
         ? run.stopReason!
         : run.status.wireValue;
-    setState(
-      () => _conflictState = (
+    setState(() {
+      _conflictState = (
         run: run,
         details: SubagentConflictDetails(
           subRunId: id,
@@ -422,8 +327,8 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
           previewErrorKey: previewErrorKey,
         ),
         resolvePrompt: l10n.t(L10nKey.subagentConflictResolvePrompt),
-      ),
-    );
+      );
+    });
     if (!_conflictCtrl.isShowing) _conflictCtrl.show();
   }
 
@@ -482,12 +387,13 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
       overlayBuilder: _buildConflictOverlay,
       child: widget.child,
     );
-    if (!_ownsDrawerOverlay) return conflictOverlay;
-    return FolioOverlay(
-      controller: _drawerCtrl,
-      overlayBuilder: _buildDrawerOverlay,
-      child: conflictOverlay,
-    );
+    return !_ownsDrawerOverlay
+        ? conflictOverlay
+        : FolioOverlay(
+            controller: _drawerCtrl,
+            overlayBuilder: _buildDrawerOverlay,
+            child: conflictOverlay,
+          );
   }
 }
 

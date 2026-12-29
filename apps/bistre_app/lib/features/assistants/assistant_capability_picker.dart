@@ -16,45 +16,8 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../settings/shared/settings_ledger_widgets.dart'
-    show resolveAgentPermissionBaseColor, resolvePermissionPolicyRailColor;
 import '../shell/controller/folio_controller.dart';
-import '../shell/controller/mcp_permission_helpers.dart';
-
-/// Descriptor for one assignable built-in tool, MCP server, or cached MCP tool.
-@immutable
-class _CapabilityItem {
-  const _CapabilityItem({
-    required this.key,
-    required this.label,
-    required this.kindLabel,
-    required this.icon,
-    required this.searchFields,
-  });
-
-  final String key;
-  final String label;
-  final String kindLabel;
-  final BistreUiIcon icon;
-  final List<String> searchFields;
-}
-
-const List<(String, L10nKey, BistreUiIcon)> _kBuiltInCapabilities =
-    <(String, L10nKey, BistreUiIcon)>[
-      ('read_file', L10nKey.settingsAgentToolReadFile, BistreUiIcon.document),
-      ('edit_file', L10nKey.settingsAgentToolEditFile, BistreUiIcon.edit),
-      ('grep', L10nKey.settingsAgentToolGrep, BistreUiIcon.search),
-      ('glob', L10nKey.settingsAgentToolGlob, BistreUiIcon.folder),
-      ('shell', L10nKey.settingsAgentToolShell, BistreUiIcon.terminal),
-      ('web_fetch', L10nKey.settingsAgentToolWebFetch, BistreUiIcon.globe),
-      ('web_search', L10nKey.settingsAgentWebSearch, BistreUiIcon.search),
-      ('mcp', L10nKey.settingsAgentToolMcp, BistreUiIcon.mcpPlug),
-      (
-        'agent_delegate',
-        L10nKey.settingsAgentToolAgentDelegate,
-        BistreUiIcon.assistant,
-      ),
-    ];
+import 'assistant_editor_helpers.dart';
 
 const List<String?> _kPermissionCycle = <String?>[null, 'allow', 'ask', 'off'];
 
@@ -79,21 +42,22 @@ class AssistantCapabilityPicker extends StatefulWidget {
 }
 
 class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
-  final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
-  final ScrollController _scrollCtrl = ScrollController();
-  bool _searchFocused = false;
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _scrollCtrl = ScrollController();
+  bool _searchFocused = false, _keyboardNavigated = false;
   int _highlightedIndex = 0;
-  bool _keyboardNavigated = false;
   String _query = '';
-  List<_CapabilityItem> _items = const <_CapabilityItem>[];
-  FuzzySearchIndex<_CapabilityItem> _index = FuzzySearchIndex<_CapabilityItem>(
-    const <_CapabilityItem>[],
-    fieldsOf: _fieldsOf,
-  );
+  List<AssistantCapabilityItem> _items = const <AssistantCapabilityItem>[];
+  FuzzySearchIndex<AssistantCapabilityItem> _index =
+      FuzzySearchIndex<AssistantCapabilityItem>(
+        const <AssistantCapabilityItem>[],
+        fieldsOf: _fieldsOf,
+      );
   Object? _indexSignature;
 
-  static List<String> _fieldsOf(_CapabilityItem item) => item.searchFields;
+  static List<String> _fieldsOf(AssistantCapabilityItem item) =>
+      item.searchFields;
 
   @override
   void initState() {
@@ -122,51 +86,19 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
 
   void _syncItems(BistreLocalizationController l10n) {
     final ctrl = widget.controller;
-    final builtInLabel = l10n.t(L10nKey.settingsAssistantsKindBuiltin);
     final sig = Object.hash(
-      builtInLabel,
+      l10n.t(L10nKey.settingsAssistantsKindBuiltin),
       ctrl.mcpServers.length,
       ctrl.catalog.mcpCachedTools.length,
       Object.hashAll(ctrl.mcpServers.map((s) => s.id)),
     );
     if (_indexSignature == sig) return;
     _indexSignature = sig;
-    final serverLabel = l10n.t(L10nKey.settingsAssistantsKindMcpServer);
-    final toolLabel = l10n.t(L10nKey.settingsAssistantsKindMcpTool);
-    final next = <_CapabilityItem>[
-      for (final (id, key, icon) in _kBuiltInCapabilities)
-        _CapabilityItem(
-          key: id,
-          label: l10n.t(key),
-          kindLabel: builtInLabel,
-          icon: icon,
-          searchFields: <String>[l10n.t(key), id, builtInLabel],
-        ),
-      for (final server in ctrl.mcpServers) ...[
-        _CapabilityItem(
-          key: mcpServerPermissionKey(server.id),
-          label: server.name,
-          kindLabel: serverLabel,
-          icon: BistreUiIcon.server,
-          searchFields: <String>[
-            server.name,
-            server.id,
-            server.transport,
-            serverLabel,
-          ],
-        ),
-        for (final tool in cachedMcpToolsFor(ctrl, server.id))
-          _CapabilityItem(
-            key: mcpToolPermissionKey(server.id, tool),
-            label: tool,
-            kindLabel: '$toolLabel · ${server.name}',
-            icon: BistreUiIcon.mcpPlug,
-            searchFields: <String>[tool, server.name, server.id, toolLabel],
-          ),
-      ],
-    ];
-    _items = next;
-    _index = FuzzySearchIndex<_CapabilityItem>(next, fieldsOf: _fieldsOf);
+    _items = buildAssistantCapabilityItems(ctrl, l10n);
+    _index = FuzzySearchIndex<AssistantCapabilityItem>(
+      _items,
+      fieldsOf: _fieldsOf,
+    );
   }
 
   void _cyclePermission(String toolKey) {
@@ -204,28 +136,25 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
   }
 
   KeyEventResult _handleSearchKey(
-    List<_CapabilityItem> filtered,
+    List<AssistantCapabilityItem> filtered,
     int safeIdx,
     KeyEvent event,
   ) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowDown && filtered.isNotEmpty) {
-      _moveHighlight((safeIdx + 1) % filtered.length, filtered.length);
+    final key = event.logicalKey, len = filtered.length;
+    if (len > 0 && key == LogicalKeyboardKey.arrowDown) {
+      _moveHighlight((safeIdx + 1) % len, len);
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.arrowUp && filtered.isNotEmpty) {
-      _moveHighlight(
-        (safeIdx - 1 + filtered.length) % filtered.length,
-        filtered.length,
-      );
+    if (len > 0 && key == LogicalKeyboardKey.arrowUp) {
+      _moveHighlight((safeIdx - 1 + len) % len, len);
       return KeyEventResult.handled;
     }
-    if ((key == LogicalKeyboardKey.enter ||
-            key == LogicalKeyboardKey.numpadEnter) &&
-        filtered.isNotEmpty) {
+    if (len > 0 &&
+        (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter)) {
       _cyclePermission(filtered[safeIdx].key);
       return KeyEventResult.handled;
     }
@@ -240,35 +169,10 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
       widget.config.toolPermissions.length +
       (widget.config.trustPreset != null ? 1 : 0);
 
-  (String label, Color ink, Color? rail) _permPresentation(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String? perm,
-  ) {
-    final key = switch (perm) {
-      'allow' => L10nKey.settingsAgentPermAllow,
-      'ask' => L10nKey.settingsAgentPermAsk,
-      'off' => L10nKey.settingsAgentPermOff,
-      _ => null,
-    };
-    if (key == null || perm == null) {
-      return (
-        l10n.t(L10nKey.settingsAssistantsPermDefault),
-        theme.inkMuted,
-        null,
-      );
-    }
-    return (
-      l10n.t(key),
-      resolveAgentPermissionBaseColor(theme, perm),
-      resolvePermissionPolicyRailColor(theme, perm),
-    );
-  }
-
   Widget _buildSearchRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    List<_CapabilityItem> filtered,
+    List<AssistantCapabilityItem> filtered,
     int safeIdx,
   ) {
     final fill = _searchFocused || theme.reducedEffects
@@ -280,6 +184,7 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
     final countText = _query.trim().isEmpty
         ? '${_items.length}'
         : '${filtered.length} / ${_items.length}';
+    final placeholder = l10n.t(L10nKey.settingsAssistantsCapabilitiesSearch);
 
     return Focus(
       onKeyEvent: (_, event) => _handleSearchKey(filtered, safeIdx, event),
@@ -291,51 +196,49 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
           borderWidth: 1,
         ),
         child: BistreSpacing.xy(10, 6).pad(
-          bistreRow([
-            BistreUiIcon.search.glyph(
-              13,
-              _searchFocused ? theme.accentBrass : theme.inkSecondary,
-            ),
-            const SizedBox(width: 8),
-            QuillInput(
-              key: const Key('assistant_capabilities_search_input'),
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              placeholder: l10n.t(L10nKey.settingsAssistantsCapabilitiesSearch),
-              semanticsLabel: l10n.t(
-                L10nKey.settingsAssistantsCapabilitiesSearch,
+          bistreRow(
+            [
+              BistreUiIcon.search.glyph(
+                13,
+                _searchFocused ? theme.accentBrass : theme.inkSecondary,
               ),
-              maxLines: 1,
-              submitOnEnter: false,
-              frameless: true,
-              showFocusBorder: false,
-              onSubmitted: () {},
-              onChanged: (v) => setState(() {
-                _query = v;
-                _highlightedIndex = 0;
-              }),
-            ).exp,
-            const SizedBox(width: 6),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                countText,
-                key: const Key('assistant_capabilities_match_count'),
-                color: theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
+              QuillInput(
+                key: const Key('assistant_capabilities_search_input'),
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                placeholder: placeholder,
+                semanticsLabel: placeholder,
+                maxLines: 1,
+                submitOnEnter: false,
+                frameless: true,
+                showFocusBorder: false,
+                onSubmitted: () {},
+                onChanged: (v) => setState(() {
+                  _query = v;
+                  _highlightedIndex = 0;
+                }),
+              ).exp,
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: InkText.caption(
+                  countText,
+                  key: const Key('assistant_capabilities_match_count'),
+                  color: theme.inkMuted,
+                  tabularFigures: true,
+                  singleLine: true,
+                ),
               ),
-            ),
-            if (_query.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              bistreCloseButton(
-                l10n.t(L10nKey.settingsClearSearch),
-                _clearSearch,
-                size: 12,
-                dimension: 24,
-              ),
+              if (_query.isNotEmpty)
+                bistreCloseButton(
+                  l10n.t(L10nKey.settingsClearSearch),
+                  _clearSearch,
+                  size: 12,
+                  dimension: 24,
+                ),
             ],
-          ], max: true),
+            spacing: 6,
+            max: true,
+          ),
         ),
       ),
     );
@@ -344,11 +247,11 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
   Widget _buildCapabilityRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    _CapabilityItem item,
+    AssistantCapabilityItem item,
     bool highlighted,
   ) {
     final perm = widget.config.toolPermissions[item.key];
-    final (permLabel, permInk, railColor) = _permPresentation(
+    final (permLabel, permInk, railColor) = resolveAssistantPermPresentation(
       theme,
       l10n,
       perm,
@@ -429,8 +332,8 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     _syncItems(l10n);
     final filtered = _query.trim().isEmpty ? _items : _index.search(_query);
     final safeIdx = filtered.isEmpty
@@ -444,81 +347,53 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
       ),
       ...trustPresetOptions(l10n),
     ];
+    final header = bistreWrap(
+      [
+        bistreRow([
+          BistreUiIcon.mcpPlug.glyph(13, theme.accentBrass),
+          InkText.label(
+            l10n.t(L10nKey.settingsAssistantsCapabilitiesSection),
+            color: theme.inkSecondary,
+            singleLine: true,
+          ),
+        ], spacing: 6),
+        if (overrides > 0)
+          bistreRow([
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                l10n.t(L10nKey.settingsAssistantsCapabilitiesOverridesCount, {
+                  'count': overrides,
+                }),
+                key: const Key('assistant_capabilities_override_count'),
+                color: theme.accentBrass,
+                fontWeight: FontWeight.w600,
+                tabularFigures: true,
+                singleLine: true,
+              ),
+            ),
+            buildAssistantQuietAction(
+              theme,
+              key: const Key('assistant_capabilities_reset_btn'),
+              label: l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
+              onTap: () => widget.onChanged(AssistantToolConfig.empty),
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+            ),
+          ], spacing: 6),
+      ],
+      spacing: BistreSpacing.s8,
+      runSpacing: BistreSpacing.s4,
+      alignment: WrapAlignment.spaceBetween,
+      center: true,
+    );
 
     return RepaintBoundary(
       key: const Key('assistant_capabilities_section'),
       child: bistreColumn([
-        SizedBox(
-          width: double.infinity,
-          child: bistreWrap(
-            [
-              bistreRow([
-                BistreUiIcon.mcpPlug.glyph(13, theme.accentBrass),
-                InkText.label(
-                  l10n.t(L10nKey.settingsAssistantsCapabilitiesSection),
-                  color: theme.inkSecondary,
-                  singleLine: true,
-                ),
-              ], spacing: 6),
-              if (overrides > 0)
-                bistreRow([
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText.caption(
-                      l10n.t(
-                        L10nKey.settingsAssistantsCapabilitiesOverridesCount,
-                        {'count': overrides},
-                      ),
-                      key: const Key('assistant_capabilities_override_count'),
-                      color: theme.accentBrass,
-                      fontWeight: FontWeight.w600,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ),
-                  ),
-                  AdaptiveTapTarget(
-                    compact: true,
-                    child: BistreInteractive(
-                      key: const Key('assistant_capabilities_reset_btn'),
-                      onTap: () => widget.onChanged(AssistantToolConfig.empty),
-                      semanticsLabel: l10n.t(
-                        L10nKey.settingsAssistantsCapabilitiesReset,
-                      ),
-                      builder: (_, hovered, focused) => EaseDecoration(
-                        decoration: bistreBox(
-                          color: hovered ? theme.hoverTint : null,
-                          radius: BistreRadius.chip,
-                          borderColor: focused
-                              ? theme.accentBrass
-                              : (theme.reducedEffects
-                                    ? theme.borderControl
-                                    : null),
-                          borderWidth: 1,
-                        ),
-                        child: BistreSpacing.xy(6, 3).pad(
-                          InkText.caption(
-                            l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
-                            color: theme.inkSecondary,
-                            fontWeight: FontWeight.w500,
-                            singleLine: true,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ], spacing: 6),
-            ],
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s4,
-            alignment: WrapAlignment.spaceBetween,
-            center: true,
-          ),
-        ),
-        bistreColumn([
-          InkText.label(
-            l10n.t(L10nKey.settingsAssistantsTrustPresetLabel),
-            color: theme.inkSecondary,
-          ),
+        SizedBox(width: double.infinity, child: header),
+        buildAssistantLabeledField(
+          theme,
+          l10n.t(L10nKey.settingsAssistantsTrustPresetLabel),
           BistreDropdown<String>(
             key: const Key('assistant_editor_trust_dropdown'),
             expand: true,
@@ -533,7 +408,7 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
               widget.config.copyWith(trustPreset: v.isEmpty ? null : v),
             ),
           ),
-        ], spacing: BistreSpacing.s4),
+        ),
         _buildSearchRow(theme, l10n, filtered, safeIdx),
         if (filtered.isEmpty)
           BistreLiveStatus.text(
