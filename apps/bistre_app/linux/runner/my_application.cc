@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <dlfcn.h>
+#include <unistd.h>
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -40,19 +41,28 @@ static gboolean is_env_falsy(const gchar* value) {
                               g_ascii_strcasecmp(value, "no") == 0);
 }
 
-// Returns TRUE when a Linux hardware GPU render node (`/dev/dri/renderD*`) is present.
+// Returns TRUE when an accessible Linux hardware GPU render node (`/dev/dri/renderD*`)
+// is present. Cached after the first probe so startup scans `/dev/dri` once.
 static gboolean has_hardware_drm_render_node() {
+  static gboolean probed = FALSE;
+  static gboolean cached = FALSE;
+  if (probed) return cached;
+  probed = TRUE;
   GDir* dir = g_dir_open("/dev/dri", 0, nullptr);
   if (dir == nullptr) return FALSE;
   gboolean found = FALSE;
   while (const gchar* entry = g_dir_read_name(dir)) {
     if (g_str_has_prefix(entry, "renderD")) {
-      found = TRUE;
-      break;
+      g_autofree gchar* node_path = g_build_filename("/dev/dri", entry, nullptr);
+      if (node_path != nullptr && access(node_path, R_OK | W_OK) == 0) {
+        found = TRUE;
+        break;
+      }
     }
   }
   g_dir_close(dir);
-  return found;
+  cached = found;
+  return cached;
 }
 
 // Returns TRUE when running without a hardware GPU render node (headless Xvfb, VMs,
@@ -169,6 +179,9 @@ static gboolean handle_app_host_method(const gchar* method,
     self->trim_call = FL_METHOD_CALL(g_object_ref(call));
     self->trim_idle_id = g_idle_add_full(
         G_PRIORITY_LOW, complete_trim_host_memory_cb, self, nullptr);
+    if (self->trim_idle_id == 0) {
+      complete_trim_host_memory_cb(self);
+    }
     return TRUE;
   }
   return FALSE;

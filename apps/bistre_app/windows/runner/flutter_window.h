@@ -7,6 +7,7 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -88,6 +89,8 @@ class FlutterWindow : public Win32Window {
   UINT activate_instance_msg_ = 0;
   bool shutting_down_ = false;
   bool quitting_ = false;
+  std::shared_ptr<std::atomic<bool>> trim_pending_;
+  std::shared_ptr<std::atomic<bool>> host_alive_;
 
   // The Flutter view accepts dropped files while this is set (`RegisterFileDrop`).
   HWND file_drop_hwnd_ = nullptr;

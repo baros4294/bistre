@@ -114,6 +114,8 @@ bool FlutterWindow::OnCreate() {
   }
   shutting_down_ = false;
   quitting_ = false;
+  trim_pending_ = std::make_shared<std::atomic<bool>>(false);
+  host_alive_ = std::make_shared<std::atomic<bool>>(true);
 
   RECT frame = GetClientArea();
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
@@ -166,6 +168,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   shutting_down_ = true;
+  if (host_alive_) host_alive_->store(false, std::memory_order_release);
   if (HWND hwnd = GetHandle(); hwnd != nullptr) {
     RemovePropW(hwnd, GetSingleInstanceWindowProp().c_str());
   }
@@ -304,6 +307,8 @@ void FlutterWindow::HandleDesktopHostCall(
   ctx.has_shown = has_shown_;
   ctx.pending_maximized = &pending_maximized_;
   ctx.tray = &tray_;
+  ctx.trim_pending = trim_pending_;
+  ctx.host_alive = host_alive_;
   ctx.apply_theme = [this](bool is_dark, COLORREF caption, COLORREF text,
                            COLORREF border) {
     ApplyBistreTheme(is_dark, caption, text, border);
