@@ -1,4 +1,5 @@
 import '../audio/wave59_audio_accessibility_scrubbing_test.dart' as s01;
+import '../audio_voice_ui_alignment_test.dart' as s47;
 import '../bridge/snapshot_bin_test.dart' as s02;
 import '../chat/chat_composer_inputs_test.dart' as s03;
 import '../chat/chat_runs_approvals_test.dart' as s04;
@@ -47,9 +48,10 @@ import '../shell/wave57_sidebar_bulk_search_test.dart' as s44;
 import '../studio/wave33_studio_workbench_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 2 (46 suites).
+/// Balanced Flutter test shard 2 (47 suites).
 const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s01.main),
+  ShardSuite('audio_voice_ui_alignment_test.dart', s47.main),
   ShardSuite('bridge/snapshot_bin_test.dart', s02.main),
   ShardSuite('chat/chat_composer_inputs_test.dart', s03.main),
   ShardSuite('chat/chat_runs_approvals_test.dart', s04.main),
