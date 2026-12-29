@@ -2,13 +2,13 @@
 //! `load_thread_snapshot`, projecting providers and nodes directly from Rust structs
 //! with zero `serde_json::Value` DOM allocation.
 
+use crate::render_row::{decode_render_projection_wire, write_render_projection_wire};
 use crate::settings_ui::binary::{read_ui_prefs, write_ui_prefs};
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, BistreResult,
     BootSnapshot, ChatFile, CheckpointMetadata, DefaultModelsPrefs, NodeGrounding,
     RenderProjection, SearchHit, SteeringMessage, ThreadGoal, ThreadNodeSummary, ThreadSnapshot,
-    ThreadSummary, TodoItemRecord, TreeOutlineNode, UiPrefsRecord, decode_render_projection,
-    encode_render_projection,
+    ThreadSummary, TodoItemRecord, TreeOutlineNode, UiPrefsRecord,
 };
 
 use super::history::{
@@ -17,15 +17,14 @@ use super::history::{
 };
 use super::snapshot_fields::{
     ProjectedProviderProfile, read_assistants, read_background_tasks, read_chat_files,
-    read_checkpoints, read_default_models, read_grounding, read_health, read_opt_bool,
-    read_opt_goal, read_opt_i64, read_opt_search_hits, read_opt_thread_summary,
-    read_projected_providers, read_settings, read_steering_messages, read_strings, read_todos,
-    write_assistants, write_background_tasks, write_chat_files, write_checkpoints,
-    write_default_models, write_grounding, write_health, write_opt_bool, write_opt_goal,
-    write_opt_i64, write_opt_search_hits, write_opt_thread_summary, write_projected_providers,
-    write_settings, write_steering_messages, write_strings, write_todos,
+    read_checkpoints, read_default_models, read_grounding, read_health, read_opt_goal,
+    read_opt_search_hits, read_opt_thread_summary, read_projected_providers, read_settings,
+    read_steering_messages, read_todos, write_assistants, write_background_tasks, write_chat_files,
+    write_checkpoints, write_default_models, write_grounding, write_health, write_opt_goal,
+    write_opt_search_hits, write_opt_thread_summary, write_projected_providers, write_settings,
+    write_steering_messages, write_todos,
 };
-use super::{BinReader, BinWriter, decode_err};
+use super::{BinReader, BinWriter, WireErr, WireResult, decode_err, frame_len_err};
 
 /// Binary wire format version for `encode_boot_snapshot_ui` and `encode_thread_snapshot_ui`.
 pub const SNAPSHOT_BIN_VERSION: u8 = 4;
@@ -180,51 +179,55 @@ impl ProjectedThreadSnapshot {
     }
 }
 
-/// Projects and encodes a [`BootSnapshot`] into a versioned little-endian binary payload
-/// with zero `serde_json::Value` DOM allocation.
-pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
-    let mut out = Vec::with_capacity(4096);
-    let mut w = BinWriter::new(&mut out);
+fn write_boot_snapshot_wire(w: &mut BinWriter<'_>, snap: &BootSnapshot) -> WireResult<()> {
     w.write_u8(SNAPSHOT_BIN_VERSION);
-    write_health(&mut w, &snap.health)?;
-    write_settings(&mut w, &snap.settings)?;
-    write_projected_providers(&mut w, &snap.providers)?;
-    write_assistants(&mut w, &snap.assistants)?;
-    write_thread_summaries(&mut w, &snap.threads)?;
-    write_ui_prefs(&mut w, &snap.ui_prefs)?;
+    write_health(w, &snap.health)?;
+    write_settings(w, &snap.settings)?;
+    write_projected_providers(w, &snap.providers)?;
+    write_assistants(w, &snap.assistants)?;
+    write_thread_summaries(w, &snap.threads)?;
+    write_ui_prefs(w, &snap.ui_prefs)?;
     let sidebar_tab = snap
         .ui_prefs
         .sidebar_tab
         .as_deref()
         .filter(|s| !s.is_empty());
-    w.write_opt_str(sidebar_tab)?;
-    write_default_models(&mut w, &snap.default_models)?;
-    w.write_opt_str(snap.active_thread_id.as_deref())?;
+    w.opt_str(sidebar_tab)?;
+    write_default_models(w, &snap.default_models)?;
+    w.opt_str(snap.active_thread_id.as_deref())?;
     w.write_bool(snap.active_has_earlier_nodes);
-    write_opt_i64(&mut w, snap.active_thread_spend_micros);
-    write_steering_messages(&mut w, &snap.active_pending_steering)?;
-    w.write_opt_str(snap.active_context_start_pin.as_deref())?;
-    write_checkpoints(&mut w, &snap.active_checkpoints)?;
-    w.write_opt_str(snap.active_draft.as_deref())?;
+    w.write_opt_i64(snap.active_thread_spend_micros);
+    write_steering_messages(w, &snap.active_pending_steering)?;
+    w.opt_str(snap.active_context_start_pin.as_deref())?;
+    write_checkpoints(w, &snap.active_checkpoints)?;
+    w.opt_str(snap.active_draft.as_deref())?;
     if let Some(proj) = &snap.active_render_projection {
         w.write_u8(1);
-        let proj_bytes = encode_render_projection(proj)?;
-        w.write_bytes(&proj_bytes)?;
+        w.write_len_prefixed(|w| write_render_projection_wire(w, proj))?;
     } else {
         w.write_u8(0);
-        write_projected_nodes(&mut w, &snap.active_nodes)?;
+        write_projected_nodes(w, &snap.active_nodes)?;
     }
     w.write_i64(snap.active_history_rev);
-    write_strings(&mut w, &snap.active_pinned_node_ids)?;
-    write_projected_nodes(&mut w, &snap.active_pinned_nodes)?;
-    w.write_opt_str(snap.active_reply_prefill.as_deref())?;
-    write_opt_i64(&mut w, snap.active_spend_limit_micros);
-    write_strings(&mut w, &snap.active_excluded_node_ids)?;
-    write_opt_bool(&mut w, snap.active_persistent_override);
-    write_todos(&mut w, &snap.active_todos)?;
-    write_background_tasks(&mut w, &snap.active_background_tasks)?;
-    write_opt_goal(&mut w, snap.active_goal.as_ref())?;
+    w.strings(&snap.active_pinned_node_ids)?;
+    write_projected_nodes(w, &snap.active_pinned_nodes)?;
+    w.opt_str(snap.active_reply_prefill.as_deref())?;
+    w.write_opt_i64(snap.active_spend_limit_micros);
+    w.strings(&snap.active_excluded_node_ids)?;
+    w.write_opt_bool(snap.active_persistent_override);
+    write_todos(w, &snap.active_todos)?;
+    write_background_tasks(w, &snap.active_background_tasks)?;
+    write_opt_goal(w, snap.active_goal.as_ref())?;
     w.write_i64(snap.event_cursor);
+    Ok(())
+}
+
+/// Projects and encodes a [`BootSnapshot`] into a versioned little-endian binary payload
+/// with zero `serde_json::Value` DOM allocation.
+pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::with_capacity(4096);
+    let mut w = BinWriter::new(&mut out);
+    write_boot_snapshot_wire(&mut w, snap).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
@@ -246,12 +249,10 @@ pub fn boot_snapshot_event_cursor(bytes: &[u8]) -> Option<u64> {
     }
 }
 
-/// Decodes a UI-projected boot snapshot produced by [`encode_boot_snapshot_ui`], validating
-/// version, tags, bounds, and trailing bytes.
-pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapshot> {
+fn decode_boot_snapshot_wire(bytes: &[u8]) -> WireResult<ProjectedBootSnapshot> {
     let mut r = BinReader::new(bytes);
-    if r.read_u8()? != SNAPSHOT_BIN_VERSION {
-        return Err(decode_err());
+    if r.u8()? != SNAPSHOT_BIN_VERSION {
+        return Err(WireErr);
     }
     let health = read_health(&mut r)?;
     let settings = read_settings(&mut r)?;
@@ -259,32 +260,32 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
     let assistants = read_assistants(&mut r)?;
     let threads = read_thread_summaries(&mut r)?;
     let mut ui_prefs = read_ui_prefs(&mut r)?;
-    ui_prefs.sidebar_tab = r.read_opt_string()?.filter(|s| !s.is_empty());
+    ui_prefs.sidebar_tab = r.opt_string()?.filter(|s| !s.is_empty());
     let default_models = read_default_models(&mut r)?;
-    let active_thread_id = r.read_opt_string()?;
-    let active_has_earlier_nodes = r.read_bool()?;
-    let active_thread_spend_micros = read_opt_i64(&mut r)?;
+    let active_thread_id = r.opt_string()?;
+    let active_has_earlier_nodes = r.bool()?;
+    let active_thread_spend_micros = r.opt_i64()?;
     let active_pending_steering = read_steering_messages(&mut r)?;
-    let active_context_start_pin = r.read_opt_string()?;
+    let active_context_start_pin = r.opt_string()?;
     let active_checkpoints = read_checkpoints(&mut r)?;
-    let active_draft = r.read_opt_string()?;
-    let (active_render_projection, active_nodes) = match r.read_u8()? {
+    let active_draft = r.opt_string()?;
+    let (active_render_projection, active_nodes) = match r.u8()? {
         0 => (None, read_projected_nodes(&mut r)?),
-        1 => (Some(decode_render_projection(r.read_bytes()?)?), Vec::new()),
-        _ => return Err(decode_err()),
+        1 => (Some(decode_render_projection_wire(r.bytes()?)?), Vec::new()),
+        _ => return Err(WireErr),
     };
-    let active_history_rev = r.read_i64()?;
-    let active_pinned_node_ids = read_strings(&mut r)?;
+    let active_history_rev = r.i64()?;
+    let active_pinned_node_ids = r.strings()?;
     let active_pinned_nodes = read_projected_nodes(&mut r)?;
-    let active_reply_prefill = r.read_opt_string()?;
-    let active_spend_limit_micros = read_opt_i64(&mut r)?;
-    let active_excluded_node_ids = read_strings(&mut r)?;
-    let active_persistent_override = read_opt_bool(&mut r)?;
+    let active_reply_prefill = r.opt_string()?;
+    let active_spend_limit_micros = r.opt_i64()?;
+    let active_excluded_node_ids = r.strings()?;
+    let active_persistent_override = r.opt_bool()?;
     let active_todos = read_todos(&mut r)?;
     let active_background_tasks = read_background_tasks(&mut r)?;
     let active_goal = read_opt_goal(&mut r)?;
-    let event_cursor = r.read_i64()?;
-    r.finish()?;
+    let event_cursor = r.i64()?;
+    r.finish_ok()?;
     Ok(ProjectedBootSnapshot {
         health,
         settings,
@@ -316,79 +317,86 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
     })
 }
 
+/// Decodes a UI-projected boot snapshot produced by [`encode_boot_snapshot_ui`], validating
+/// version, tags, bounds, and trailing bytes.
+pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapshot> {
+    decode_boot_snapshot_wire(bytes).map_err(|_| decode_err())
+}
+
+fn write_thread_snapshot_wire(w: &mut BinWriter<'_>, snap: &ThreadSnapshot) -> WireResult<()> {
+    w.write_u8(SNAPSHOT_BIN_VERSION);
+    w.str(&snap.thread_id)?;
+    w.write_bool(snap.has_earlier_nodes);
+    w.write_opt_i64(snap.thread_spend_micros);
+    w.write_i64(snap.history_rev);
+    write_steering_messages(w, &snap.pending_steering)?;
+    w.opt_str(snap.context_start_pin.as_deref())?;
+    write_checkpoints(w, &snap.checkpoints)?;
+    w.opt_str(snap.draft.as_deref())?;
+    w.strings(&snap.pinned_node_ids)?;
+    write_projected_nodes(w, &snap.pinned_nodes)?;
+    w.str(&snap.reply_prefill)?;
+    w.write_opt_i64(snap.spend_limit_micros);
+    w.strings(&snap.excluded_node_ids)?;
+    write_opt_goal(w, snap.goal.as_ref())?;
+    w.write_opt_bool(snap.persistent_override);
+    write_grounding(w, &snap.grounding)?;
+    write_todos(w, &snap.todos)?;
+    write_chat_files(w, &snap.chat_files)?;
+    write_background_tasks(w, &snap.background_tasks)?;
+    w.write_len_prefixed(|w| write_render_projection_wire(w, &snap.render_projection))?;
+    write_opt_thread_summary(w, snap.thread_summary.as_ref())?;
+    if let Some(outline) = &snap.tree_outline {
+        w.write_u8(1);
+        write_tree_outline(w, outline)?;
+    } else {
+        w.write_u8(0);
+    }
+    write_opt_search_hits(w, snap.search_hits.as_deref())
+}
+
 /// Projects and encodes a [`ThreadSnapshot`] into a versioned little-endian binary payload
 /// with zero `serde_json::Value` DOM allocation.
 pub fn encode_thread_snapshot_ui(snap: &ThreadSnapshot) -> BistreResult<Vec<u8>> {
     let mut out = Vec::with_capacity(4096);
     let mut w = BinWriter::new(&mut out);
-    w.write_u8(SNAPSHOT_BIN_VERSION);
-    w.write_str(&snap.thread_id)?;
-    w.write_bool(snap.has_earlier_nodes);
-    write_opt_i64(&mut w, snap.thread_spend_micros);
-    w.write_i64(snap.history_rev);
-    write_steering_messages(&mut w, &snap.pending_steering)?;
-    w.write_opt_str(snap.context_start_pin.as_deref())?;
-    write_checkpoints(&mut w, &snap.checkpoints)?;
-    w.write_opt_str(snap.draft.as_deref())?;
-    write_strings(&mut w, &snap.pinned_node_ids)?;
-    write_projected_nodes(&mut w, &snap.pinned_nodes)?;
-    w.write_str(&snap.reply_prefill)?;
-    write_opt_i64(&mut w, snap.spend_limit_micros);
-    write_strings(&mut w, &snap.excluded_node_ids)?;
-    write_opt_goal(&mut w, snap.goal.as_ref())?;
-    write_opt_bool(&mut w, snap.persistent_override);
-    write_grounding(&mut w, &snap.grounding)?;
-    write_todos(&mut w, &snap.todos)?;
-    write_chat_files(&mut w, &snap.chat_files)?;
-    write_background_tasks(&mut w, &snap.background_tasks)?;
-    let proj_bytes = encode_render_projection(&snap.render_projection)?;
-    w.write_bytes(&proj_bytes)?;
-    write_opt_thread_summary(&mut w, snap.thread_summary.as_ref())?;
-    if let Some(outline) = &snap.tree_outline {
-        w.write_u8(1);
-        write_tree_outline(&mut w, outline)?;
-    } else {
-        w.write_u8(0);
-    }
-    write_opt_search_hits(&mut w, snap.search_hits.as_deref())?;
+    write_thread_snapshot_wire(&mut w, snap).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
-/// Decodes a UI-projected thread snapshot produced by [`encode_thread_snapshot_ui`], validating
-/// version, tags, bounds, and trailing bytes.
-pub fn decode_thread_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedThreadSnapshot> {
+fn decode_thread_snapshot_wire(bytes: &[u8]) -> WireResult<ProjectedThreadSnapshot> {
     let mut r = BinReader::new(bytes);
-    if r.read_u8()? != SNAPSHOT_BIN_VERSION {
-        return Err(decode_err());
+    if r.u8()? != SNAPSHOT_BIN_VERSION {
+        return Err(WireErr);
     }
-    let thread_id = r.read_string()?;
-    let has_earlier_nodes = r.read_bool()?;
-    let thread_spend_micros = read_opt_i64(&mut r)?;
-    let history_rev = r.read_i64()?;
+    let thread_id = r.string()?;
+    let has_earlier_nodes = r.bool()?;
+    let thread_spend_micros = r.opt_i64()?;
+    let history_rev = r.i64()?;
     let pending_steering = read_steering_messages(&mut r)?;
-    let context_start_pin = r.read_opt_string()?;
+    let context_start_pin = r.opt_string()?;
     let checkpoints = read_checkpoints(&mut r)?;
-    let draft = r.read_opt_string()?;
-    let pinned_node_ids = read_strings(&mut r)?;
+    let draft = r.opt_string()?;
+    let pinned_node_ids = r.strings()?;
     let pinned_nodes = read_projected_nodes(&mut r)?;
-    let reply_prefill = r.read_string()?;
-    let spend_limit_micros = read_opt_i64(&mut r)?;
-    let excluded_node_ids = read_strings(&mut r)?;
+    let reply_prefill = r.string()?;
+    let spend_limit_micros = r.opt_i64()?;
+    let excluded_node_ids = r.strings()?;
     let goal = read_opt_goal(&mut r)?;
-    let persistent_override = read_opt_bool(&mut r)?;
+    let persistent_override = r.opt_bool()?;
     let grounding = read_grounding(&mut r)?;
     let todos = read_todos(&mut r)?;
     let chat_files = read_chat_files(&mut r)?;
     let background_tasks = read_background_tasks(&mut r)?;
-    let render_projection = decode_render_projection(r.read_bytes()?)?;
+    let render_projection = decode_render_projection_wire(r.bytes()?)?;
     let thread_summary = read_opt_thread_summary(&mut r)?;
-    let tree_outline = match r.read_u8()? {
+    let tree_outline = match r.u8()? {
         0 => None,
         1 => Some(read_tree_outline(&mut r)?),
-        _ => return Err(decode_err()),
+        _ => return Err(WireErr),
     };
     let search_hits = read_opt_search_hits(&mut r)?;
-    r.finish()?;
+    r.finish_ok()?;
     Ok(ProjectedThreadSnapshot {
         thread_id,
         nodes: Vec::new(),
@@ -415,4 +423,10 @@ pub fn decode_thread_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedThreadSn
         tree_outline,
         search_hits,
     })
+}
+
+/// Decodes a UI-projected thread snapshot produced by [`encode_thread_snapshot_ui`], validating
+/// version, tags, bounds, and trailing bytes.
+pub fn decode_thread_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedThreadSnapshot> {
+    decode_thread_snapshot_wire(bytes).map_err(|_| decode_err())
 }

@@ -12,11 +12,16 @@ use crate::{
 };
 
 use super::history::{read_node_record, write_node_record};
-use super::{BinReader, BinWriter, BinaryIpcFrame, FrameKind, decode_err, parse_diagnostic_key};
+use super::{
+    BinReader, BinWriter, BinaryIpcFrame, FrameKind, WireErr, WireResult, decode_err,
+    frame_len_err, parse_diagnostic_key,
+};
 
 /// Forward-compatible unknown event opcode range (`0x10..=0x7F`).
 const UNKNOWN_EVENT_OPCODE_MIN: u8 = 0x10;
 const UNKNOWN_EVENT_OPCODE_MAX: u8 = 0x7F;
+/// Fixed header size: 1-byte opcode + `u32` `protocol_version` + `u64` `daemon_epoch` + `u64` `cursor`.
+const EVENT_HEADER_BYTES: usize = 21;
 
 fn write_event_header_fields(
     w: &mut BinWriter<'_>,
@@ -46,38 +51,63 @@ fn encode_hot_event(
     frame: &DaemonEventFrame,
     event: &EngineEvent,
 ) -> BistreResult<()> {
-    match event {
+    let res: WireResult<()> = match event {
         EngineEvent::DeltaBatch { thread_id, chunks } => {
+            let payload_bytes: usize = chunks
+                .iter()
+                .map(|c| {
+                    8_usize
+                        .saturating_add(c.node_id.len())
+                        .saturating_add(c.text_delta.len())
+                })
+                .sum();
+            w.reserve(
+                EVENT_HEADER_BYTES
+                    .saturating_add(8)
+                    .saturating_add(thread_id.len())
+                    .saturating_add(payload_bytes),
+            );
             write_event_header(w, FrameKind::EventDeltaBatch, frame);
-            w.write_str(thread_id)?;
-            let count = u32::try_from(chunks.len()).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InvalidInput, "ipc_frame_len")
-            })?;
-            w.write_u32(count);
-            for chunk in chunks {
-                w.write_str(&chunk.node_id)?;
-                w.write_str(&chunk.text_delta)?;
-            }
-            Ok(())
+            w.str(thread_id)
+                .and_then(|()| w.len(chunks.len()))
+                .and_then(|()| {
+                    for chunk in chunks {
+                        w.str(&chunk.node_id)?;
+                        w.str(&chunk.text_delta)?;
+                    }
+                    Ok(())
+                })
         }
         EngineEvent::ThinkingDelta {
             thread_id,
             node_id,
             delta,
         } => {
+            w.reserve(
+                EVENT_HEADER_BYTES
+                    .saturating_add(12)
+                    .saturating_add(thread_id.len())
+                    .saturating_add(node_id.len())
+                    .saturating_add(delta.len()),
+            );
             write_event_header(w, FrameKind::EventThinkingDelta, frame);
-            w.write_str(thread_id)?;
-            w.write_str(node_id)?;
-            w.write_str(delta)
+            w.str(thread_id)
+                .and_then(|()| w.str(node_id))
+                .and_then(|()| w.str(delta))
         }
         EngineEvent::NodeCommitted { node } => {
             write_event_header(w, FrameKind::EventNodeCommitted, frame);
             write_node_record(w, node)
         }
         EngineEvent::RunStarted { thread_id, node_id } => {
+            w.reserve(
+                EVENT_HEADER_BYTES
+                    .saturating_add(8)
+                    .saturating_add(thread_id.len())
+                    .saturating_add(node_id.len()),
+            );
             write_event_header(w, FrameKind::EventRunStarted, frame);
-            w.write_str(thread_id)?;
-            w.write_str(node_id)
+            w.str(thread_id).and_then(|()| w.str(node_id))
         }
         EngineEvent::RunFinished {
             thread_id,
@@ -85,12 +115,17 @@ fn encode_hot_event(
             cancelled,
             failed,
         } => {
+            w.reserve(
+                EVENT_HEADER_BYTES
+                    .saturating_add(9)
+                    .saturating_add(thread_id.len())
+                    .saturating_add(node_id.len()),
+            );
             write_event_header(w, FrameKind::EventRunFinished, frame);
-            w.write_str(thread_id)?;
-            w.write_str(node_id)?;
-            let flags = u8::from(*cancelled) | (u8::from(*failed) << 1);
-            w.write_u8(flags);
-            Ok(())
+            w.str(thread_id).and_then(|()| w.str(node_id)).map(|()| {
+                let flags = u8::from(*cancelled) | (u8::from(*failed) << 1);
+                w.write_u8(flags);
+            })
         }
         EngineEvent::EventStreamRestored => {
             write_event_header(w, FrameKind::EventStreamRestored, frame);
@@ -110,66 +145,88 @@ fn encode_hot_event(
             checkpoint_id,
             duration_ms,
         } => {
+            w.reserve(
+                EVENT_HEADER_BYTES
+                    .saturating_add(50)
+                    .saturating_add(thread_id.len())
+                    .saturating_add(run_id.len())
+                    .saturating_add(call_id.len())
+                    .saturating_add(tool_name.len())
+                    .saturating_add(arguments_json.len())
+                    .saturating_add(status.len())
+                    .saturating_add(summary.len())
+                    .saturating_add(output_text.len())
+                    .saturating_add(diff_text.as_deref().map_or(0, str::len))
+                    .saturating_add(checkpoint_id.as_deref().map_or(0, str::len)),
+            );
             write_event_header(w, FrameKind::EventToolExecutionUpdated, frame);
-            w.write_str(thread_id)?;
-            w.write_str(run_id)?;
-            w.write_str(call_id)?;
-            w.write_str(tool_name)?;
-            w.write_str(arguments_json)?;
-            w.write_u8(risk_tier.as_u8());
-            w.write_str(status)?;
-            w.write_str(summary)?;
-            w.write_str(output_text)?;
-            w.write_opt_str(diff_text.as_deref())?;
-            w.write_opt_str(checkpoint_id.as_deref())?;
-            w.write_i64(*duration_ms);
-            Ok(())
+            (|| -> WireResult<()> {
+                w.str(thread_id)?;
+                w.str(run_id)?;
+                w.str(call_id)?;
+                w.str(tool_name)?;
+                w.str(arguments_json)?;
+                w.write_u8(risk_tier.as_u8());
+                w.str(status)?;
+                w.str(summary)?;
+                w.str(output_text)?;
+                w.opt_str(diff_text.as_deref())?;
+                w.opt_str(checkpoint_id.as_deref())?;
+                w.write_i64(*duration_ms);
+                Ok(())
+            })()
         }
         EngineEvent::DiagnosticRaised { key, detail_code } => {
             write_event_header(w, FrameKind::EventDiagnosticRaised, frame);
-            w.write_str(key.as_key())?;
-            w.write_opt_str(detail_code.as_deref())
+            w.str(key.as_key())
+                .and_then(|()| w.opt_str(detail_code.as_deref()))
         }
         EngineEvent::DraftSaved {
             thread_id,
             updated_at_ms,
         } => {
             write_event_header(w, FrameKind::EventDraftSaved, frame);
-            w.write_str(thread_id)?;
-            w.write_i64(*updated_at_ms);
-            Ok(())
+            w.str(thread_id).map(|()| w.write_i64(*updated_at_ms))
         }
         EngineEvent::SteeringQueueChanged {
             thread_id,
             pending_count,
         } => {
             write_event_header(w, FrameKind::EventSteeringQueueChanged, frame);
-            w.write_str(thread_id)?;
-            w.write_u32(*pending_count);
-            Ok(())
+            w.str(thread_id).map(|()| w.write_u32(*pending_count))
         }
         EngineEvent::ContextStateInvalidated { thread_id, domain } => {
             write_event_header(w, FrameKind::EventContextStateInvalidated, frame);
-            w.write_opt_str(thread_id.as_deref())?;
-            w.write_str(domain)
+            w.opt_str(thread_id.as_deref()).and_then(|()| w.str(domain))
         }
         other => {
             write_event_header(w, FrameKind::EventJsonFallback, frame);
-            let json = serde_json::to_vec(other).map_err(|_| {
-                BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode")
-            })?;
-            w.write_bytes(&json)
+            let mut encode_failed = false;
+            let res = w.write_len_prefixed(|w| {
+                serde_json::to_writer(w.as_mut_vec(), other).map_err(|_| {
+                    encode_failed = true;
+                    WireErr
+                })
+            });
+            return res.map_err(|_| {
+                if encode_failed {
+                    BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode")
+                } else {
+                    frame_len_err()
+                }
+            });
         }
-    }
+    };
+    res.map_err(|_| frame_len_err())
 }
 
-fn decode_delta_batch(r: &mut BinReader<'_>) -> BistreResult<EngineEvent> {
-    let thread_id = r.read_string()?;
-    let count = r.read_count()?;
+fn decode_delta_batch(r: &mut BinReader<'_>) -> WireResult<EngineEvent> {
+    let thread_id = r.string()?;
+    let count = r.count()?;
     let mut chunks = Vec::with_capacity(count.min(256));
     for _ in 0..count {
-        let node_id = r.read_string()?;
-        let text_delta = r.read_string()?;
+        let node_id = r.string()?;
+        let text_delta = r.string()?;
         chunks.push(StreamChunk {
             node_id,
             text_delta,
@@ -178,19 +235,19 @@ fn decode_delta_batch(r: &mut BinReader<'_>) -> BistreResult<EngineEvent> {
     Ok(EngineEvent::DeltaBatch { thread_id, chunks })
 }
 
-fn decode_tool_execution_updated(r: &mut BinReader<'_>) -> BistreResult<EngineEvent> {
-    let thread_id = r.read_string()?;
-    let run_id = r.read_string()?;
-    let call_id = r.read_string()?;
-    let tool_name = r.read_string()?;
-    let arguments_json = r.read_string()?;
-    let risk_tier = ToolRiskTier::try_from(r.read_u8()?)?;
-    let status = r.read_string()?;
-    let summary = r.read_string()?;
-    let output_text = r.read_string()?;
-    let diff_text = r.read_opt_string()?;
-    let checkpoint_id = r.read_opt_string()?;
-    let duration_ms = r.read_i64()?;
+fn decode_tool_execution_updated(r: &mut BinReader<'_>) -> WireResult<EngineEvent> {
+    let thread_id = r.string()?;
+    let run_id = r.string()?;
+    let call_id = r.string()?;
+    let tool_name = r.string()?;
+    let arguments_json = r.string()?;
+    let risk_tier = ToolRiskTier::try_from(r.u8()?).map_err(|_| WireErr)?;
+    let status = r.string()?;
+    let summary = r.string()?;
+    let output_text = r.string()?;
+    let diff_text = r.opt_string()?;
+    let checkpoint_id = r.opt_string()?;
+    let duration_ms = r.i64()?;
     Ok(EngineEvent::ToolExecutionUpdated {
         thread_id,
         run_id,
@@ -207,28 +264,28 @@ fn decode_tool_execution_updated(r: &mut BinReader<'_>) -> BistreResult<EngineEv
     })
 }
 
-fn decode_event_body(kind: FrameKind, r: &mut BinReader<'_>) -> BistreResult<Option<EngineEvent>> {
+fn decode_event_body(kind: FrameKind, r: &mut BinReader<'_>) -> WireResult<Option<EngineEvent>> {
     let event = match kind {
         FrameKind::EventHeartbeat => return Ok(None),
         FrameKind::EventDeltaBatch => decode_delta_batch(r)?,
         FrameKind::EventThinkingDelta => EngineEvent::ThinkingDelta {
-            thread_id: r.read_string()?,
-            node_id: r.read_string()?,
-            delta: r.read_string()?,
+            thread_id: r.string()?,
+            node_id: r.string()?,
+            delta: r.string()?,
         },
         FrameKind::EventNodeCommitted => EngineEvent::NodeCommitted {
             node: read_node_record(r)?,
         },
         FrameKind::EventRunStarted => EngineEvent::RunStarted {
-            thread_id: r.read_string()?,
-            node_id: r.read_string()?,
+            thread_id: r.string()?,
+            node_id: r.string()?,
         },
         FrameKind::EventRunFinished => {
-            let thread_id = r.read_string()?;
-            let node_id = r.read_string()?;
-            let flags = r.read_u8()?;
+            let thread_id = r.string()?;
+            let node_id = r.string()?;
+            let flags = r.u8()?;
             if (flags & !0b11) != 0 {
-                return Err(decode_err());
+                return Err(WireErr);
             }
             EngineEvent::RunFinished {
                 thread_id,
@@ -240,30 +297,57 @@ fn decode_event_body(kind: FrameKind, r: &mut BinReader<'_>) -> BistreResult<Opt
         FrameKind::EventStreamRestored => EngineEvent::EventStreamRestored,
         FrameKind::EventToolExecutionUpdated => decode_tool_execution_updated(r)?,
         FrameKind::EventDiagnosticRaised => EngineEvent::DiagnosticRaised {
-            key: parse_diagnostic_key(r.read_str()?),
-            detail_code: r.read_opt_string()?,
+            key: parse_diagnostic_key(r.str()?),
+            detail_code: r.opt_string()?,
         },
         FrameKind::EventDraftSaved => EngineEvent::DraftSaved {
-            thread_id: r.read_string()?,
-            updated_at_ms: r.read_i64()?,
+            thread_id: r.string()?,
+            updated_at_ms: r.i64()?,
         },
         FrameKind::EventSteeringQueueChanged => EngineEvent::SteeringQueueChanged {
-            thread_id: r.read_string()?,
-            pending_count: r.read_u32()?,
+            thread_id: r.string()?,
+            pending_count: r.u32()?,
         },
         FrameKind::EventContextStateInvalidated => EngineEvent::ContextStateInvalidated {
-            thread_id: r.read_opt_string()?,
-            domain: r.read_string()?,
+            thread_id: r.opt_string()?,
+            domain: r.string()?,
         },
         FrameKind::EventJsonFallback => {
-            let text = r.read_str()?;
-            serde_json::from_str::<EngineEvent>(text).map_err(|_| decode_err())?
+            let text = r.str()?;
+            serde_json::from_str::<EngineEvent>(text).map_err(|_| WireErr)?
         }
         FrameKind::RpcRequest | FrameKind::RpcRequestBin | FrameKind::RpcResponse => {
-            return Err(decode_err());
+            return Err(WireErr);
         }
     };
     Ok(Some(event))
+}
+
+fn decode_daemon_event_frame_wire(bytes: &[u8]) -> WireResult<DaemonEventFrame> {
+    let mut r = BinReader::new(bytes);
+    let raw_kind = r.u8()?;
+    let protocol_version = r.u32()?;
+    let daemon_epoch = r.u64()?;
+    let cursor = r.u64()?;
+    let Some(kind) = FrameKind::from_byte(raw_kind) else {
+        if (UNKNOWN_EVENT_OPCODE_MIN..=UNKNOWN_EVENT_OPCODE_MAX).contains(&raw_kind) {
+            return Ok(DaemonEventFrame {
+                protocol_version,
+                daemon_epoch,
+                cursor,
+                event: Some(EngineEvent::Unknown),
+            });
+        }
+        return Err(WireErr);
+    };
+    let event = decode_event_body(kind, &mut r)?;
+    r.finish_ok()?;
+    Ok(DaemonEventFrame {
+        protocol_version,
+        daemon_epoch,
+        cursor,
+        event,
+    })
 }
 
 impl BinaryIpcFrame for DaemonEventFrame {
@@ -271,6 +355,7 @@ impl BinaryIpcFrame for DaemonEventFrame {
         let mut w = BinWriter::new(out);
         match &self.event {
             None => {
+                w.reserve(EVENT_HEADER_BYTES);
                 write_event_header(&mut w, FrameKind::EventHeartbeat, self);
                 Ok(())
             }
@@ -279,30 +364,7 @@ impl BinaryIpcFrame for DaemonEventFrame {
     }
 
     fn decode_binary(bytes: &[u8]) -> BistreResult<Self> {
-        let mut r = BinReader::new(bytes);
-        let raw_kind = r.read_u8()?;
-        let protocol_version = r.read_u32()?;
-        let daemon_epoch = r.read_u64()?;
-        let cursor = r.read_u64()?;
-        let Some(kind) = FrameKind::from_byte(raw_kind) else {
-            if (UNKNOWN_EVENT_OPCODE_MIN..=UNKNOWN_EVENT_OPCODE_MAX).contains(&raw_kind) {
-                return Ok(Self {
-                    protocol_version,
-                    daemon_epoch,
-                    cursor,
-                    event: Some(EngineEvent::Unknown),
-                });
-            }
-            return Err(decode_err());
-        };
-        let event = decode_event_body(kind, &mut r)?;
-        r.finish()?;
-        Ok(Self {
-            protocol_version,
-            daemon_epoch,
-            cursor,
-            event,
-        })
+        decode_daemon_event_frame_wire(bytes).map_err(|_| decode_err())
     }
 }
 
@@ -324,6 +386,7 @@ impl BinaryIpcFrame for RawDaemonEventFrame<'_> {
         let mut w = BinWriter::new(out);
         match self.event {
             None => {
+                w.reserve(EVENT_HEADER_BYTES);
                 write_event_header_fields(
                     &mut w,
                     FrameKind::EventHeartbeat,
@@ -334,6 +397,12 @@ impl BinaryIpcFrame for RawDaemonEventFrame<'_> {
                 Ok(())
             }
             Some(raw) => {
+                let bytes = raw.get().as_bytes();
+                w.reserve(
+                    EVENT_HEADER_BYTES
+                        .saturating_add(4)
+                        .saturating_add(bytes.len()),
+                );
                 write_event_header_fields(
                     &mut w,
                     FrameKind::EventJsonFallback,
@@ -341,7 +410,7 @@ impl BinaryIpcFrame for RawDaemonEventFrame<'_> {
                     self.daemon_epoch,
                     self.cursor,
                 );
-                w.write_bytes(raw.get().as_bytes())
+                w.bytes(bytes).map_err(|_| frame_len_err())
             }
         }
     }

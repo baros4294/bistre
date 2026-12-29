@@ -1,12 +1,10 @@
 //! Binary wire codec and buffer-clipping helpers for UI-projected [`AgentRunRecord`] payloads.
 
-use crate::{AgentRunRecord, BistreResult, MoneyMicros, RunStatus};
+use crate::{AgentRunRecord, MoneyMicros, RunStatus};
 
 use super::super::history::{decode_thread_mode, encode_thread_mode};
-use super::super::{BinReader, BinWriter, decode_err};
-use super::{
-    decode_unattended_policy, encode_unattended_policy, read_opt_i64, write_len, write_opt_i64,
-};
+use super::super::{BinReader, BinWriter, WireErr, WireResult};
+use super::{decode_unattended_policy, encode_unattended_policy};
 
 /// Maximum Unicode scalar values preserved in `AgentRunRecord::partial_text_buffer` for UI projection.
 pub const AGENT_RUN_PARTIAL_TEXT_MAX_CHARS: usize = 240;
@@ -49,7 +47,7 @@ const fn encode_run_status(status: RunStatus) -> u8 {
     }
 }
 
-fn decode_run_status(raw: u8) -> BistreResult<RunStatus> {
+const fn decode_run_status(raw: u8) -> WireResult<RunStatus> {
     match raw {
         0 => Ok(RunStatus::Running),
         1 => Ok(RunStatus::WaitingApproval),
@@ -65,97 +63,86 @@ fn decode_run_status(raw: u8) -> BistreResult<RunStatus> {
         11 => Ok(RunStatus::ReviewPending),
         12 => Ok(RunStatus::ConflictPreserved),
         13 => Ok(RunStatus::Failed),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
 pub(crate) fn write_projected_agent_run(
     w: &mut BinWriter<'_>,
     run: &AgentRunRecord,
-) -> BistreResult<()> {
-    w.write_str(&run.id)?;
-    w.write_str(&run.thread_id)?;
-    w.write_opt_str(run.parent_run_id.as_deref())?;
-    w.write_opt_str(run.root_node_id.as_deref())?;
+) -> WireResult<()> {
+    w.str(&run.id)?;
+    w.str(&run.thread_id)?;
+    w.opt_str(run.parent_run_id.as_deref())?;
+    w.opt_str(run.root_node_id.as_deref())?;
     w.write_u8(encode_thread_mode(run.mode));
     w.write_u8(encode_run_status(run.status));
     w.write_u32(run.step_index);
     w.write_u32(run.max_steps);
     w.write_u8(encode_unattended_policy(run.unattended_policy));
-    w.write_opt_str(run.worktree_path.as_deref())?;
-    write_opt_i64(w, run.retry_after_ms);
+    w.opt_str(run.worktree_path.as_deref())?;
+    w.write_opt_i64(run.retry_after_ms);
     w.write_i64(run.last_heartbeat_ms);
-    w.write_str(clip_chars(
+    w.str(clip_chars(
         &run.partial_text_buffer,
         AGENT_RUN_PARTIAL_TEXT_MAX_CHARS,
     ))?;
-    w.write_str(clip_chars(
+    w.str(clip_chars(
         &run.partial_thinking_buffer,
         AGENT_RUN_PARTIAL_THINKING_MAX_CHARS,
     ))?;
     w.write_i64(run.cost_micros.as_micros());
-    w.write_opt_str(run.error_key.as_deref())?;
+    w.opt_str(run.error_key.as_deref())?;
     w.write_i64(run.created_at_ms);
     w.write_i64(run.updated_at_ms);
     w.write_u32(run.spawn_depth);
-    w.write_opt_str(run.sub_run_id.as_deref())?;
-    w.write_opt_str(run.worktree_owner.as_deref())?;
-    w.write_opt_str(run.held_by.as_deref())?;
-    w.write_opt_str(run.stop_reason.as_deref())?;
-    w.write_opt_str(run.base_commit_sha.as_deref())?;
-    w.write_opt_str(run.conflict_diff.as_deref())?;
-    w.write_opt_str(run.profile_name.as_deref())
+    w.opt_str(run.sub_run_id.as_deref())?;
+    w.opt_str(run.worktree_owner.as_deref())?;
+    w.opt_str(run.held_by.as_deref())?;
+    w.opt_str(run.stop_reason.as_deref())?;
+    w.opt_str(run.base_commit_sha.as_deref())?;
+    w.opt_str(run.conflict_diff.as_deref())?;
+    w.opt_str(run.profile_name.as_deref())
 }
 
-pub(crate) fn read_projected_agent_run(r: &mut BinReader<'_>) -> BistreResult<AgentRunRecord> {
+pub(crate) fn read_projected_agent_run(r: &mut BinReader<'_>) -> WireResult<AgentRunRecord> {
     Ok(AgentRunRecord {
-        id: r.read_string()?,
-        thread_id: r.read_string()?,
-        parent_run_id: r.read_opt_string()?,
-        root_node_id: r.read_opt_string()?,
-        mode: decode_thread_mode(r.read_u8()?),
-        status: decode_run_status(r.read_u8()?)?,
-        step_index: r.read_u32()?,
-        max_steps: r.read_u32()?,
-        unattended_policy: decode_unattended_policy(r.read_u8()?)?,
-        worktree_path: r.read_opt_string()?,
-        retry_after_ms: read_opt_i64(r)?,
-        last_heartbeat_ms: r.read_i64()?,
-        partial_text_buffer: r.read_string()?,
-        partial_thinking_buffer: r.read_string()?,
-        cost_micros: MoneyMicros::from_micros(r.read_i64()?),
-        error_key: r.read_opt_string()?,
-        created_at_ms: r.read_i64()?,
-        updated_at_ms: r.read_i64()?,
-        spawn_depth: r.read_u32()?,
-        sub_run_id: r.read_opt_string()?,
-        worktree_owner: r.read_opt_string()?,
-        held_by: r.read_opt_string()?,
-        stop_reason: r.read_opt_string()?,
-        base_commit_sha: r.read_opt_string()?,
-        conflict_diff: r.read_opt_string()?,
-        profile_name: r.read_opt_string()?,
+        id: r.string()?,
+        thread_id: r.string()?,
+        parent_run_id: r.opt_string()?,
+        root_node_id: r.opt_string()?,
+        mode: decode_thread_mode(r.u8()?),
+        status: decode_run_status(r.u8()?)?,
+        step_index: r.u32()?,
+        max_steps: r.u32()?,
+        unattended_policy: decode_unattended_policy(r.u8()?)?,
+        worktree_path: r.opt_string()?,
+        retry_after_ms: r.opt_i64()?,
+        last_heartbeat_ms: r.i64()?,
+        partial_text_buffer: r.string()?,
+        partial_thinking_buffer: r.string()?,
+        cost_micros: MoneyMicros::from_micros(r.i64()?),
+        error_key: r.opt_string()?,
+        created_at_ms: r.i64()?,
+        updated_at_ms: r.i64()?,
+        spawn_depth: r.u32()?,
+        sub_run_id: r.opt_string()?,
+        worktree_owner: r.opt_string()?,
+        held_by: r.opt_string()?,
+        stop_reason: r.opt_string()?,
+        base_commit_sha: r.opt_string()?,
+        conflict_diff: r.opt_string()?,
+        profile_name: r.opt_string()?,
     })
 }
 
 pub(crate) fn write_projected_agent_runs(
     w: &mut BinWriter<'_>,
     items: &[AgentRunRecord],
-) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for run in items {
-        write_projected_agent_run(w, run)?;
-    }
-    Ok(())
+) -> WireResult<()> {
+    w.slice(items, write_projected_agent_run)
 }
 
-pub(crate) fn read_projected_agent_runs(
-    r: &mut BinReader<'_>,
-) -> BistreResult<Vec<AgentRunRecord>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(256));
-    for _ in 0..count {
-        out.push(read_projected_agent_run(r)?);
-    }
-    Ok(out)
+pub(crate) fn read_projected_agent_runs(r: &mut BinReader<'_>) -> WireResult<Vec<AgentRunRecord>> {
+    r.vec_capped(256, read_projected_agent_run)
 }

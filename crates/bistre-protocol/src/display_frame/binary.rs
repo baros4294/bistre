@@ -2,7 +2,7 @@
 //! and [`DiffDisplayFrame`]. Eliminates JSON serialization and `Map<String, Object?>`
 //! allocations across the hot FFI boundary.
 
-use crate::binary_ipc::{BinReader, BinWriter};
+use crate::binary_ipc::{BinReader, BinWriter, WireErr, WireResult, frame_len_err};
 use crate::{BistreError, BistreResult, DiagnosticKey, MarkdownTableAlignment};
 
 use super::binary_blocks::{read_block, read_blocks, write_block, write_blocks};
@@ -13,7 +13,9 @@ use super::{
 
 const BIN_WIRE_VERSION: u8 = 1;
 
-pub(super) fn decode_err() -> BistreError {
+#[cold]
+#[inline(never)]
+fn decode_err() -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, "display_frame_bin")
 }
 
@@ -127,18 +129,18 @@ pub(super) const fn align_from_u8(v: u8) -> MarkdownTableAlignment {
     }
 }
 
-pub(super) fn write_diff_body(w: &mut BinWriter<'_>, frame: &DiffDisplayFrame) -> BistreResult<()> {
+pub(super) fn write_diff_body(w: &mut BinWriter<'_>, frame: &DiffDisplayFrame) -> WireResult<()> {
     w.write_u32(frame.schema_version);
     w.write_u32(frame.added);
     w.write_u32(frame.removed);
-    w.write_opt_str(frame.line_range.as_deref())?;
-    w.write_slice(&frame.lines, |w, line| {
+    w.opt_str(frame.line_range.as_deref())?;
+    w.slice(&frame.lines, |w, line| {
         w.write_u8(diff_kind_to_u8(line.kind));
-        w.write_str(&line.text)
+        w.str(&line.text)
     })?;
-    w.write_slice(&frame.split_rows, |w, row| {
-        w.write_opt_str(row.left.as_deref())?;
-        w.write_opt_str(row.right.as_deref())?;
+    w.slice(&frame.split_rows, |w, row| {
+        w.opt_str(row.left.as_deref())?;
+        w.opt_str(row.right.as_deref())?;
         w.write_u8(diff_kind_to_u8(row.left_kind));
         w.write_u8(diff_kind_to_u8(row.right_kind));
         w.write_bool(row.is_header);
@@ -146,24 +148,24 @@ pub(super) fn write_diff_body(w: &mut BinWriter<'_>, frame: &DiffDisplayFrame) -
     })
 }
 
-pub(super) fn read_diff_body(r: &mut BinReader<'_>) -> BistreResult<DiffDisplayFrame> {
-    let schema_version = r.read_u32()?;
-    let added = r.read_u32()?;
-    let removed = r.read_u32()?;
-    let line_range = r.read_opt_string()?;
-    let lines = r.read_vec_capped(128, |r| {
+pub(super) fn read_diff_body(r: &mut BinReader<'_>) -> WireResult<DiffDisplayFrame> {
+    let schema_version = r.u32()?;
+    let added = r.u32()?;
+    let removed = r.u32()?;
+    let line_range = r.opt_string()?;
+    let lines = r.vec_capped(128, |r| {
         Ok(DiffLine {
-            kind: diff_kind_from_u8(r.read_u8()?),
-            text: r.read_string()?,
+            kind: diff_kind_from_u8(r.u8()?),
+            text: r.string()?,
         })
     })?;
-    let split_rows = r.read_vec_capped(128, |r| {
+    let split_rows = r.vec_capped(128, |r| {
         Ok(SplitDiffRow {
-            left: r.read_opt_string()?,
-            right: r.read_opt_string()?,
-            left_kind: diff_kind_from_u8(r.read_u8()?),
-            right_kind: diff_kind_from_u8(r.read_u8()?),
-            is_header: r.read_bool()?,
+            left: r.opt_string()?,
+            right: r.opt_string()?,
+            left_kind: diff_kind_from_u8(r.u8()?),
+            right_kind: diff_kind_from_u8(r.u8()?),
+            is_header: r.bool()?,
         })
     })?;
     Ok(DiffDisplayFrame {
@@ -184,21 +186,20 @@ pub fn encode_display_frame(frame: &DisplayFrame) -> BistreResult<Vec<u8>> {
     w.write_u32(frame.schema_version);
     w.write_u64(frame.frame_seq);
     w.write_u8(text_dir_to_u8(frame.content_dir));
-    write_blocks(&mut w, &frame.blocks)?;
+    write_blocks(&mut w, &frame.blocks).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
-/// Decodes a [`DisplayFrame`] from compact little-endian binary bytes.
-pub fn decode_display_frame(bytes: &[u8]) -> BistreResult<DisplayFrame> {
+fn decode_display_frame_wire(bytes: &[u8]) -> WireResult<DisplayFrame> {
     let mut r = BinReader::new(bytes);
-    if r.read_u8()? != BIN_WIRE_VERSION {
-        return Err(decode_err());
+    if r.u8()? != BIN_WIRE_VERSION {
+        return Err(WireErr);
     }
-    let schema_version = r.read_u32()?;
-    let frame_seq = r.read_u64()?;
-    let content_dir = text_dir_from_u8(r.read_u8()?);
+    let schema_version = r.u32()?;
+    let frame_seq = r.u64()?;
+    let content_dir = text_dir_from_u8(r.u8()?);
     let blocks = read_blocks(&mut r)?;
-    r.finish()?;
+    r.finish_ok()?;
     Ok(DisplayFrame {
         schema_version,
         frame_seq,
@@ -207,27 +208,36 @@ pub fn decode_display_frame(bytes: &[u8]) -> BistreResult<DisplayFrame> {
     })
 }
 
+/// Decodes a [`DisplayFrame`] from compact little-endian binary bytes.
+pub fn decode_display_frame(bytes: &[u8]) -> BistreResult<DisplayFrame> {
+    decode_display_frame_wire(bytes).map_err(|_| decode_err())
+}
+
 /// Encodes a [`DiffDisplayFrame`] into compact little-endian binary bytes.
 pub fn encode_diff_display_frame(frame: &DiffDisplayFrame) -> BistreResult<Vec<u8>> {
     let mut out = Vec::with_capacity(64);
     let mut w = BinWriter::new(&mut out);
     w.write_u8(BIN_WIRE_VERSION);
-    write_diff_body(&mut w, frame)?;
+    write_diff_body(&mut w, frame).map_err(|_| frame_len_err())?;
     Ok(out)
+}
+
+fn decode_diff_display_frame_wire(bytes: &[u8]) -> WireResult<DiffDisplayFrame> {
+    let mut r = BinReader::new(bytes);
+    if r.u8()? != BIN_WIRE_VERSION {
+        return Err(WireErr);
+    }
+    let frame = read_diff_body(&mut r)?;
+    r.finish_ok()?;
+    Ok(frame)
 }
 
 /// Decodes a [`DiffDisplayFrame`] from compact little-endian binary bytes.
 pub fn decode_diff_display_frame(bytes: &[u8]) -> BistreResult<DiffDisplayFrame> {
-    let mut r = BinReader::new(bytes);
-    if r.read_u8()? != BIN_WIRE_VERSION {
-        return Err(decode_err());
-    }
-    let frame = read_diff_body(&mut r)?;
-    r.finish()?;
-    Ok(frame)
+    decode_diff_display_frame_wire(bytes).map_err(|_| decode_err())
 }
 
-fn write_delta_op(w: &mut BinWriter<'_>, op: &DisplayFrameOp) -> BistreResult<()> {
+fn write_delta_op(w: &mut BinWriter<'_>, op: &DisplayFrameOp) -> WireResult<()> {
     match op {
         DisplayFrameOp::Append { block } => {
             w.write_u8(0);
@@ -235,7 +245,7 @@ fn write_delta_op(w: &mut BinWriter<'_>, op: &DisplayFrameOp) -> BistreResult<()
         }
         DisplayFrameOp::Patch { id, block } => {
             w.write_u8(1);
-            w.write_str(id)?;
+            w.str(id)?;
             write_block(w, block)
         }
         DisplayFrameOp::Replace { blocks } => {
@@ -254,23 +264,23 @@ fn write_delta_op(w: &mut BinWriter<'_>, op: &DisplayFrameOp) -> BistreResult<()
     }
 }
 
-fn read_delta_op(r: &mut BinReader<'_>) -> BistreResult<DisplayFrameOp> {
-    match r.read_u8()? {
+fn read_delta_op(r: &mut BinReader<'_>) -> WireResult<DisplayFrameOp> {
+    match r.u8()? {
         0 => Ok(DisplayFrameOp::Append {
             block: read_block(r)?,
         }),
         1 => Ok(DisplayFrameOp::Patch {
-            id: r.read_string()?,
+            id: r.string()?,
             block: read_block(r)?,
         }),
         2 => Ok(DisplayFrameOp::Replace {
             blocks: read_blocks(r)?,
         }),
         3 => Ok(DisplayFrameOp::Truncate {
-            keep_count: r.read_usize_u32()?,
+            keep_count: r.usize_u32()?,
         }),
         4 => Ok(DisplayFrameOp::Unknown),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -285,24 +295,24 @@ pub fn encode_display_frame_delta(delta: &DisplayFrameDelta) -> BistreResult<Vec
     w.write_u32(u32::try_from(delta.committed_count).unwrap_or(u32::MAX));
     w.write_u32(u32::try_from(delta.committed_utf16_offset).unwrap_or(u32::MAX));
     w.write_u32(u32::try_from(delta.tail_slice_len).unwrap_or(u32::MAX));
-    w.write_slice(&delta.ops, write_delta_op)?;
+    w.slice(&delta.ops, write_delta_op)
+        .map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
-/// Decodes a [`DisplayFrameDelta`] from compact little-endian binary bytes.
-pub fn decode_display_frame_delta(bytes: &[u8]) -> BistreResult<DisplayFrameDelta> {
+fn decode_display_frame_delta_wire(bytes: &[u8]) -> WireResult<DisplayFrameDelta> {
     let mut r = BinReader::new(bytes);
-    if r.read_u8()? != BIN_WIRE_VERSION {
-        return Err(decode_err());
+    if r.u8()? != BIN_WIRE_VERSION {
+        return Err(WireErr);
     }
-    let schema_version = r.read_u32()?;
-    let frame_seq = r.read_u64()?;
-    let content_dir = text_dir_from_u8(r.read_u8()?);
-    let committed_count = r.read_usize_u32()?;
-    let committed_utf16_offset = r.read_usize_u32()?;
-    let tail_slice_len = r.read_usize_u32()?;
-    let ops = r.read_vec_capped(32, read_delta_op)?;
-    r.finish()?;
+    let schema_version = r.u32()?;
+    let frame_seq = r.u64()?;
+    let content_dir = text_dir_from_u8(r.u8()?);
+    let committed_count = r.usize_u32()?;
+    let committed_utf16_offset = r.usize_u32()?;
+    let tail_slice_len = r.usize_u32()?;
+    let ops = r.vec_capped(32, read_delta_op)?;
+    r.finish_ok()?;
     Ok(DisplayFrameDelta {
         schema_version,
         frame_seq,
@@ -312,4 +322,9 @@ pub fn decode_display_frame_delta(bytes: &[u8]) -> BistreResult<DisplayFrameDelt
         committed_utf16_offset,
         tail_slice_len,
     })
+}
+
+/// Decodes a [`DisplayFrameDelta`] from compact little-endian binary bytes.
+pub fn decode_display_frame_delta(bytes: &[u8]) -> BistreResult<DisplayFrameDelta> {
+    decode_display_frame_delta_wire(bytes).map_err(|_| decode_err())
 }
