@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart';
 
+import '../../../design/theme/bistre_theme.dart' show BistreThemeData;
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'code_block_controller.dart';
 import 'code_syntax_highlighter.dart';
@@ -21,21 +22,26 @@ final class CodeLineBand {
     required this.startLine,
     required this.baseStyle,
   }) : _spans = <InlineSpan>[initialSpan],
-       _text = initialText,
+       _textBuf = StringBuffer(initialText),
+       _cachedText = initialText,
+       _textLength = initialText.length,
        _lineCount = initialLineCount,
        _sealed = initialLineCount >= kCodeBandMaxLines;
 
   final int startLine;
   final TextStyle baseStyle;
   final List<InlineSpan> _spans;
-  String _text;
+  final StringBuffer _textBuf;
+  String? _cachedText;
+  int _textLength;
   int _lineCount;
   bool _sealed;
   bool dirty = true;
   TextPainter? painter;
   double laidOutMaxWidth = double.nan, width = 0.0, height = 0.0, y = 0.0;
 
-  String get text => _text;
+  String get text => _cachedText ??= _textBuf.toString();
+  int get textLength => _textLength;
   int get lineCount => _lineCount;
   bool get sealed => _sealed;
 
@@ -44,7 +50,11 @@ final class CodeLineBand {
     _spans
       ..add(const TextSpan(text: '\n'))
       ..add(span);
-    _text = '$_text\n$chunk';
+    _textBuf
+      ..write('\n')
+      ..write(chunk);
+    _textLength += 1 + chunk.length;
+    _cachedText = null;
     _lineCount += addedLines;
     if (_lineCount >= kCodeBandMaxLines) _sealed = true;
     dirty = true;
@@ -97,6 +107,9 @@ final class CodeBandStore {
   bool gutterDirty = true;
   bool _trailingNoNewline = false;
   int painterDisposeCount = 0;
+  TextStyle? _cachedActiveParentStyle;
+  BistreThemeData? _cachedActiveTheme;
+  TextStyle? _cachedActiveMergedStyle;
 
   bool get hasContent => bands.isNotEmpty || activeLineText.isNotEmpty;
 
@@ -109,7 +122,7 @@ final class CodeBandStore {
     var total = 0;
     for (var i = 0; i < bands.length; i++) {
       if (i > 0) total++;
-      total += bands[i].text.length;
+      total += bands[i].textLength;
     }
     if (activeLineText.isNotEmpty) {
       if (bands.isNotEmpty) total++;
@@ -166,6 +179,15 @@ final class CodeBandStore {
     lastLanguage = controller.language;
     final closingNow = lastIsOpen && !controller.isOpen;
     lastIsOpen = controller.isOpen;
+    if (!initial &&
+        continuous &&
+        !closingNow &&
+        !_trailingNoNewline &&
+        codeStart + _completeLineOffset >= codeEnd &&
+        activeLineText.isEmpty &&
+        !activeDirty) {
+      return CodeSyncEffect.none;
+    }
 
     var fresh = _sliceFresh(controller, rope, buf, codeStart, codeEnd);
     var needLayout = initial || !continuous;
@@ -397,6 +419,23 @@ final class CodeBandStore {
     }
   }
 
+  TextStyle _resolveActiveMergedStyle(
+    TextStyle parentStyle,
+    BistreThemeData theme,
+  ) {
+    final cached = _cachedActiveMergedStyle;
+    if (cached != null &&
+        identical(_cachedActiveTheme, theme) &&
+        _cachedActiveParentStyle == parentStyle) {
+      return cached;
+    }
+    _cachedActiveParentStyle = parentStyle;
+    _cachedActiveTheme = theme;
+    return _cachedActiveMergedStyle = parentStyle.merge(
+      resolveCodeBaseStyle(theme),
+    );
+  }
+
   void layoutActivePainter(
     CodeBlockController controller,
     CodeSurfaceEnv env,
@@ -411,16 +450,21 @@ final class CodeBandStore {
       return;
     }
     final p = activePainter ??= TextPainter(textDirection: TextDirection.ltr);
-    final span = (controller.isOpen || !highlight)
-        ? TextSpan(text: activeLineText, style: resolveCodeBaseStyle(env.theme))
-        : highlightCodeSpans(
-            activeLineText,
-            env.theme,
-            language: controller.language,
-            cacheResult: false,
-          );
+    if (controller.isOpen || !highlight) {
+      p.text = TextSpan(
+        text: activeLineText,
+        style: _resolveActiveMergedStyle(parentStyle, env.theme),
+      );
+    } else {
+      final span = highlightCodeSpans(
+        activeLineText,
+        env.theme,
+        language: controller.language,
+        cacheResult: false,
+      );
+      p.text = TextSpan(style: parentStyle, children: <InlineSpan>[span]);
+    }
     p
-      ..text = TextSpan(style: parentStyle, children: <InlineSpan>[span])
       ..textScaler = env.textScaler
       ..layout(maxWidth: wrap ? contentMaxWidth : double.infinity);
     activeHeight = p.height;
