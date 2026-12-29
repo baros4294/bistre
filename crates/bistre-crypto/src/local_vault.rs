@@ -7,12 +7,12 @@ use std::sync::Mutex;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, VaultState, lock_or_recover};
 use zeroize::Zeroizing;
 
+#[cfg(windows)]
+use crate::{DPAPI_VAULT_FILE, dpapi, dpapi_protect_bytes, dpapi_unprotect_bytes};
 use crate::{
     KEY_CHECK_ENTRY, KEY_CHECK_PLAIN, LOCAL_VAULT_FILE, RESERVED_PREFIX, VaultKey, pipe_identity,
     sealed, write_atomic_restricted,
 };
-#[cfg(windows)]
-use crate::{dpapi, dpapi_protect_bytes, dpapi_unprotect_bytes};
 
 /// Maximum local vault JSON size (4 MiB) before failing closed as corrupt.
 const MAX_VAULT_FILE_BYTES: usize = 4 * 1024 * 1024;
@@ -131,7 +131,7 @@ impl LocalSecretVault {
             .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
         let filename = match initial {
             #[cfg(windows)]
-            VaultProtection::Dpapi => "bistre_vault.dpapi.json",
+            VaultProtection::Dpapi => DPAPI_VAULT_FILE,
             VaultProtection::Unlocked(_)
             | VaultProtection::Locked { .. }
             | VaultProtection::KeyMismatch { .. }

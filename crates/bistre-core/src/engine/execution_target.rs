@@ -250,8 +250,9 @@ impl InProcessEngine {
     }
 
     pub(crate) fn hydrate_provider(&self, mut profile: ProviderProfile) -> ProviderProfile {
-        if self.vault.get().is_none() && !bistre_crypto::local_vault_exists(&self.data_dir) {
+        if self.vault.get().is_none() && !self.vault_file_exists_on_disk() {
             profile.has_api_key = false;
+            profile.key_hint.clear();
             return profile;
         }
         hydrate_provider_with_vault(&self.vault(), profile)

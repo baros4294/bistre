@@ -312,3 +312,57 @@ async fn corrupt_local_key_recovers_after_confirmed_reset() -> TestResult {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn cold_boot_snapshot_hydrates_configured_provider_and_preserves_fresh_onboarding()
+-> TestResult {
+    let dir = TempDir::new()?;
+    let make_key = || -> Result<Option<VaultKey>, Box<dyn std::error::Error>> {
+        if cfg!(windows) {
+            Ok(None)
+        } else {
+            Ok(Some(key_bytes(0x55)?))
+        }
+    };
+
+    // Fresh install: boot_snapshot reports unconfigured providers without creating a vault file.
+    {
+        let key = make_key()?;
+        let has_key = key.is_some();
+        let engine = InProcessEngine::open(dir.path(), key)?;
+        let snap = engine.boot_snapshot(20).await?;
+        assert_eq!(snap.health.vault_state, VaultState::Unlocked);
+        assert!(
+            snap.providers
+                .iter()
+                .all(|p| !p.has_api_key && p.key_hint.is_empty()),
+            "fresh install must report unconfigured providers for onboarding"
+        );
+        assert!(
+            !bistre_crypto::vault_file_exists_for_key(dir.path(), has_key),
+            "fresh boot_snapshot must not eagerly create a vault file"
+        );
+
+        let saved = engine
+            .set_provider_api_key("openai".to_owned(), "sk-cold-boot-configured".to_owned())
+            .await?;
+        assert!(saved.has_api_key);
+        assert_ne!(saved.key_hint, "");
+    }
+
+    // Reopen fresh engine (lazy vault uninitialized) and call boot_snapshot directly.
+    let reopened = InProcessEngine::open(dir.path(), make_key()?)?;
+    let snap = reopened.boot_snapshot(20).await?;
+    assert_eq!(snap.health.vault_state, VaultState::Unlocked);
+    let openai = snap
+        .providers
+        .iter()
+        .find(|p| p.id == "openai")
+        .ok_or("openai provider present in boot_snapshot")?;
+    assert!(
+        openai.has_api_key,
+        "cold boot_snapshot must hydrate configured provider API key from active vault"
+    );
+    assert_ne!(openai.key_hint, "");
+    Ok(())
+}

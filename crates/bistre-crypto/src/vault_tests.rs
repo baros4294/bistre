@@ -384,3 +384,27 @@ fn locked_vault_delete_fails_closed_preserves_entries() -> TestResult {
     assert_eq!(locked.get("provider:openai")?, None);
     Ok(())
 }
+
+#[test]
+fn vault_file_exists_for_key_tracks_active_platform_vault() -> TestResult {
+    let dir = tempdir()?;
+    assert_eq!(vault_file_for_key(true), LOCAL_VAULT_FILE);
+    #[cfg(windows)]
+    assert_eq!(vault_file_for_key(false), DPAPI_VAULT_FILE);
+    #[cfg(not(windows))]
+    assert_eq!(vault_file_for_key(false), LOCAL_VAULT_FILE);
+
+    assert!(!vault_file_exists_for_key(dir.path(), true));
+    assert!(!vault_file_exists_for_key(dir.path(), false));
+
+    let active_no_key = dir.path().join(vault_file_for_key(false));
+    bistre_protocol::atomic_io::atomic_write_bytes(&active_no_key, b"{}")?;
+    assert!(vault_file_exists_for_key(dir.path(), false));
+
+    #[cfg(windows)]
+    assert!(!vault_file_exists_for_key(dir.path(), true));
+
+    bistre_protocol::atomic_io::atomic_write_bytes(&dir.path().join(LOCAL_VAULT_FILE), b"{}")?;
+    assert!(vault_file_exists_for_key(dir.path(), true));
+    Ok(())
+}

@@ -39,13 +39,38 @@ pub use sealed::VaultKey;
 /// Filename of the local sealed secret vault inside `<data_dir>`.
 pub const LOCAL_VAULT_FILE: &str = "bistre_vault.local.json";
 
-/// Returns `true` when `bistre_vault.local.json` already exists in `data_dir` (or cannot be
-/// proven absent due to an I/O error, failing closed).
-pub fn local_vault_exists(data_dir: &Path) -> bool {
-    match std::fs::symlink_metadata(data_dir.join(LOCAL_VAULT_FILE)) {
+/// Filename of the Windows DPAPI secret vault inside `<data_dir>`.
+pub const DPAPI_VAULT_FILE: &str = "bistre_vault.dpapi.json";
+
+fn file_exists_fail_closed(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
         Ok(_) | Err(_) => true,
     }
+}
+
+/// Returns the vault filename that [`LocalSecretVault::open`] uses for `has_explicit_key` on the
+/// current platform (`bistre_vault.dpapi.json` on Windows without an explicit key, otherwise
+/// `bistre_vault.local.json`).
+#[must_use]
+pub const fn vault_file_for_key(has_explicit_key: bool) -> &'static str {
+    if cfg!(windows) && !has_explicit_key {
+        DPAPI_VAULT_FILE
+    } else {
+        LOCAL_VAULT_FILE
+    }
+}
+
+/// Returns `true` when the active vault file for `has_explicit_key` already exists in `data_dir`
+/// (or cannot be proven absent due to an I/O error, failing closed).
+pub fn vault_file_exists_for_key(data_dir: &Path, has_explicit_key: bool) -> bool {
+    file_exists_fail_closed(&data_dir.join(vault_file_for_key(has_explicit_key)))
+}
+
+/// Returns `true` when `bistre_vault.local.json` already exists in `data_dir` (or cannot be
+/// proven absent due to an I/O error, failing closed).
+pub fn local_vault_exists(data_dir: &Path) -> bool {
+    file_exists_fail_closed(&data_dir.join(LOCAL_VAULT_FILE))
 }
 
 /// Computes lowercase hex-encoded SHA-256 digest of `payload`.
