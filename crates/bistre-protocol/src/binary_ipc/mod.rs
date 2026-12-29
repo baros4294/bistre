@@ -43,13 +43,14 @@ pub use snapshot_fields::{
     AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS,
     ProjectedProviderProfile, clip_chars, truncate_chars_in_place, write_background_task,
 };
+pub(crate) use snapshot_fields::{read_settings_wire, write_settings_wire};
 pub use snapshots::{
     ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION,
     boot_snapshot_event_cursor, decode_boot_snapshot_ui, decode_thread_snapshot_ui,
     encode_boot_snapshot_ui, encode_thread_snapshot_ui,
 };
 pub use wire::{BinReader, BinWriter};
-pub(crate) use wire::{MAX_BINARY_ARRAY_ITEMS, decode_err};
+pub(crate) use wire::{WireErr, WireResult, decode_err, frame_len_err};
 
 /// Maximum retained scratch buffer capacity after encoding one frame (`256 KiB`).
 pub const MAX_RETAINED_SCRATCH_BYTES: usize = 256 * 1024;
@@ -174,6 +175,36 @@ pub fn encode_rpc_request_bin_parts(
     w.write_bytes(binary_body)
 }
 
+fn decode_rpc_request_wire(bytes: &[u8]) -> WireResult<DaemonRpcRequest> {
+    let mut r = BinReader::new(bytes);
+    let kind = r.u8()?;
+    let has_binary_body = if kind == FrameKind::RpcRequest as u8 {
+        false
+    } else if kind == FrameKind::RpcRequestBin as u8 {
+        true
+    } else {
+        return Err(WireErr);
+    };
+    let protocol_version = r.u32()?;
+    let request_id = r.u64()?;
+    let method = r.string()?;
+    let params_str = r.string()?;
+    let binary_body = if has_binary_body {
+        Some(r.bytes()?.to_vec())
+    } else {
+        None
+    };
+    r.finish_ok()?;
+    let params = serde_json::value::RawValue::from_string(params_str).map_err(|_| WireErr)?;
+    Ok(DaemonRpcRequest {
+        protocol_version,
+        request_id,
+        method,
+        params,
+        binary_body,
+    })
+}
+
 impl BinaryIpcFrame for DaemonRpcRequest {
     fn encode_binary(&self, out: &mut Vec<u8>) -> BistreResult<()> {
         if let Some(body) = self.binary_body.as_deref() {
@@ -197,107 +228,100 @@ impl BinaryIpcFrame for DaemonRpcRequest {
     }
 
     fn decode_binary(bytes: &[u8]) -> BistreResult<Self> {
-        let mut r = BinReader::new(bytes);
-        let kind = r.read_u8()?;
-        let has_binary_body = if kind == FrameKind::RpcRequest as u8 {
-            false
-        } else if kind == FrameKind::RpcRequestBin as u8 {
-            true
-        } else {
-            return Err(decode_err());
-        };
-        let protocol_version = r.read_u32()?;
-        let request_id = r.read_u64()?;
-        let method = r.read_string()?;
-        let params_str = r.read_string()?;
-        let binary_body = if has_binary_body {
-            Some(r.read_bytes()?.to_vec())
-        } else {
-            None
-        };
-        r.finish()?;
-        let params =
-            serde_json::value::RawValue::from_string(params_str).map_err(|_| decode_err())?;
-        Ok(Self {
+        decode_rpc_request_wire(bytes).map_err(|_| decode_err())
+    }
+}
+
+fn decode_rpc_response_wire(bytes: &[u8]) -> WireResult<DaemonRpcResponse> {
+    let mut r = BinReader::new(bytes);
+    if r.u8()? != FrameKind::RpcResponse as u8 {
+        return Err(WireErr);
+    }
+    let protocol_version = r.u32()?;
+    let request_id = r.u64()?;
+    let status = r.u8()?;
+    let resp = match status {
+        RESP_STATUS_OK_JSON => {
+            let raw = r.string()?;
+            let payload = serde_json::value::RawValue::from_string(raw).map_err(|_| WireErr)?;
+            DaemonRpcResponse {
+                protocol_version,
+                request_id,
+                payload,
+                error: None,
+                binary_payload: None,
+            }
+        }
+        RESP_STATUS_ERR => {
+            let key = parse_diagnostic_key(r.str()?);
+            let detail_code = r.opt_string()?;
+            DaemonRpcResponse {
+                protocol_version,
+                request_id,
+                payload: Box::default(),
+                error: Some(BistreError {
+                    key,
+                    detail_code,
+                    retry_meta: None,
+                }),
+                binary_payload: None,
+            }
+        }
+        tag => DaemonRpcResponse {
             protocol_version,
             request_id,
-            method,
-            params,
-            binary_body,
-        })
-    }
+            payload: Box::default(),
+            error: None,
+            binary_payload: Some(
+                BinaryRpcPayload::from_wire_tag(tag, r.bytes()?.to_vec()).map_err(|_| WireErr)?,
+            ),
+        },
+    };
+    r.finish_ok()?;
+    Ok(resp)
 }
 
 impl BinaryIpcFrame for DaemonRpcResponse {
     fn encode_binary(&self, out: &mut Vec<u8>) -> BistreResult<()> {
         let mut w = BinWriter::new(out);
-        w.write_u8(FrameKind::RpcResponse as u8);
-        w.write_u32(self.protocol_version);
-        w.write_u64(self.request_id);
         if let Some(err) = &self.error {
+            let key = err.key.as_key();
+            let detail = err.detail_code.as_deref();
+            w.reserve(
+                19_usize
+                    .saturating_add(key.len())
+                    .saturating_add(detail.map_or(0, |d| 4_usize.saturating_add(d.len()))),
+            );
+            w.write_u8(FrameKind::RpcResponse as u8);
+            w.write_u32(self.protocol_version);
+            w.write_u64(self.request_id);
             w.write_u8(RESP_STATUS_ERR);
-            w.write_str(err.key.as_key())?;
-            return w.write_opt_str(err.detail_code.as_deref());
+            return w
+                .str(key)
+                .and_then(|()| w.opt_str(detail))
+                .map_err(|_| frame_len_err());
         }
         if let Some(payload) = &self.binary_payload {
             let (tag, bytes) = payload.wire_tag_and_bytes();
+            w.reserve(18_usize.saturating_add(bytes.len()));
+            w.write_u8(FrameKind::RpcResponse as u8);
+            w.write_u32(self.protocol_version);
+            w.write_u64(self.request_id);
             w.write_u8(tag);
-            w.write_bytes(bytes)
+            w.bytes(bytes).map_err(|_| frame_len_err())
         } else {
+            let raw = self.payload.get();
+            w.reserve(18_usize.saturating_add(raw.len()));
+            w.write_u8(FrameKind::RpcResponse as u8);
+            w.write_u32(self.protocol_version);
+            w.write_u64(self.request_id);
             w.write_u8(RESP_STATUS_OK_JSON);
-            w.write_str(self.payload.get())
+            w.str(raw).map_err(|_| frame_len_err())
         }
     }
 
     fn decode_binary(bytes: &[u8]) -> BistreResult<Self> {
-        let mut r = BinReader::new(bytes);
-        if r.read_u8()? != FrameKind::RpcResponse as u8 {
-            return Err(decode_err());
-        }
-        let protocol_version = r.read_u32()?;
-        let request_id = r.read_u64()?;
-        let status = r.read_u8()?;
-        let resp = match status {
-            RESP_STATUS_OK_JSON => {
-                let raw = r.read_string()?;
-                let payload =
-                    serde_json::value::RawValue::from_string(raw).map_err(|_| decode_err())?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload,
-                    error: None,
-                    binary_payload: None,
-                }
-            }
-            RESP_STATUS_ERR => {
-                let key = parse_diagnostic_key(r.read_str()?);
-                let detail_code = r.read_opt_string()?;
-                Self {
-                    protocol_version,
-                    request_id,
-                    payload: Box::default(),
-                    error: Some(BistreError {
-                        key,
-                        detail_code,
-                        retry_meta: None,
-                    }),
-                    binary_payload: None,
-                }
-            }
-            tag => Self {
-                protocol_version,
-                request_id,
-                payload: Box::default(),
-                error: None,
-                binary_payload: Some(BinaryRpcPayload::from_wire_tag(
-                    tag,
-                    r.read_bytes()?.to_vec(),
-                )?),
-            },
-        };
-        r.finish()?;
-        Ok(resp)
+        decode_rpc_response_wire(bytes).map_err(|_| decode_err())
     }
 }
 

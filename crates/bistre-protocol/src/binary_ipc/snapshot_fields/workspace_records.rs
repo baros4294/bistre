@@ -4,16 +4,17 @@
 use serde::Serialize;
 
 use crate::{
-    AppHealthSnapshot, AppSettings, AssistantRecord, BistreResult, DefaultModelsPrefs, MoneyMicros,
-    ProviderDialect, ProviderProfile, is_loopback_url, requires_api_key_for_endpoint,
+    AppHealthSnapshot, AppSettings, AssistantRecord, DefaultModelsPrefs, MoneyMicros,
+    ProviderDialect, ProviderProfile, TrustPreset, UnattendedPolicy, is_loopback_url,
+    requires_api_key_for_endpoint,
 };
 
 use super::super::history::{decode_thread_mode, encode_thread_mode};
-use super::super::{BinReader, BinWriter, parse_diagnostic_key};
+use super::super::{BinReader, BinWriter, WireErr, WireResult, parse_diagnostic_key};
 use super::{
     canonical_dialect, decode_dialect, decode_trust_preset, decode_unattended_policy,
     decode_vault_state, encode_dialect, encode_trust_preset, encode_unattended_policy,
-    encode_vault_state, read_opt_i64, read_strings, write_len, write_opt_i64, write_strings,
+    encode_vault_state,
 };
 
 fn serialize_canonical_dialect<D: std::borrow::Borrow<ProviderDialect>, S: serde::Serializer>(
@@ -72,140 +73,199 @@ impl ProjectedProviderProfile {
     }
 }
 
-pub(crate) fn write_health(w: &mut BinWriter<'_>, h: &AppHealthSnapshot) -> BistreResult<()> {
-    w.write_str(&h.core_version)?;
+pub(crate) fn write_health(w: &mut BinWriter<'_>, h: &AppHealthSnapshot) -> WireResult<()> {
+    w.str(&h.core_version)?;
     w.write_u32(h.schema_version);
     w.write_bool(h.wal_mode_active);
     w.write_u64(h.thread_count);
     w.write_u64(h.node_count);
     w.write_u32(h.active_runs);
-    w.write_str(h.status_key.as_key())?;
+    w.str(h.status_key.as_key())?;
     w.write_u8(encode_vault_state(h.vault_state));
-    w.write_opt_str(h.vault_detail.as_deref())
+    w.opt_str(h.vault_detail.as_deref())
 }
 
-pub(crate) fn read_health(r: &mut BinReader<'_>) -> BistreResult<AppHealthSnapshot> {
+pub(crate) fn read_health(r: &mut BinReader<'_>) -> WireResult<AppHealthSnapshot> {
     Ok(AppHealthSnapshot {
-        core_version: r.read_string()?,
-        schema_version: r.read_u32()?,
-        wal_mode_active: r.read_bool()?,
-        thread_count: r.read_u64()?,
-        node_count: r.read_u64()?,
-        active_runs: r.read_u32()?,
-        status_key: parse_diagnostic_key(r.read_str()?),
-        vault_state: decode_vault_state(r.read_u8()?)?,
-        vault_detail: r.read_opt_string()?,
+        core_version: r.string()?,
+        schema_version: r.u32()?,
+        wal_mode_active: r.bool()?,
+        thread_count: r.u64()?,
+        node_count: r.u64()?,
+        active_runs: r.u32()?,
+        status_key: parse_diagnostic_key(r.str()?),
+        vault_state: decode_vault_state(r.u8()?)?,
+        vault_detail: r.opt_string()?,
     })
 }
 
-pub(crate) fn write_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> BistreResult<()> {
-    w.write_str(&s.theme)?;
-    w.write_str(&s.locale)?;
-    w.write_u8(encode_trust_preset(s.trust_preset));
-    write_opt_i64(w, s.wallet_daily_ceiling_micros.map(MoneyMicros::as_micros));
+pub(crate) fn write_settings_wire(
+    w: &mut BinWriter<'_>,
+    s: &AppSettings,
+    enums_as_str: bool,
+) -> WireResult<()> {
+    w.str(&s.theme)?;
+    w.str(&s.locale)?;
+    if enums_as_str {
+        w.str(s.trust_preset.as_str())?;
+    } else {
+        w.write_u8(encode_trust_preset(s.trust_preset));
+    }
+    w.write_opt_i64(s.wallet_daily_ceiling_micros.map(MoneyMicros::as_micros));
     w.write_bool(s.provider_stateless_default);
     w.write_u32(s.font_size_px);
     w.write_u32(s.line_height_bps);
     w.write_u32(s.reading_width_px);
-    w.write_str(&s.prose_font_family)?;
-    w.write_str(&s.prose_font_path)?;
-    w.write_str(&s.mono_font_family)?;
-    w.write_str(&s.mono_font_path)?;
-    w.write_str(&s.accent_preset)?;
-    w.write_str(&s.custom_accent_hex)?;
+    w.str(&s.prose_font_family)?;
+    w.str(&s.prose_font_path)?;
+    w.str(&s.mono_font_family)?;
+    w.str(&s.mono_font_path)?;
+    w.str(&s.accent_preset)?;
+    w.str(&s.custom_accent_hex)?;
     w.write_bool(s.sidebar_open);
     w.write_bool(s.send_on_enter);
     w.write_bool(s.reduce_motion_override);
     w.write_bool(s.show_token_metrics);
-    w.write_str(&s.active_provider_id)?;
-    w.write_str(&s.active_model_id)?;
-    w.write_str(&s.ota_feed_url)?;
-    w.write_str(&s.ota_channel)?;
+    w.str(&s.active_provider_id)?;
+    w.str(&s.active_model_id)?;
+    w.str(&s.ota_feed_url)?;
+    w.str(&s.ota_channel)?;
     w.write_bool(s.ota_auto_check);
-    w.write_str(&s.window_bounds_json)?;
-    w.write_str(&s.custom_shortcuts_json)?;
+    w.str(&s.window_bounds_json)?;
+    w.str(&s.custom_shortcuts_json)?;
     w.write_bool(s.keep_awake_while_running);
     w.write_bool(s.windows_keep_awake_on_battery);
     w.write_bool(s.daemon_keep_alive_when_active);
-    w.write_u8(encode_unattended_policy(s.unattended_policy));
-    w.write_str(&s.reasoning_effort)?;
+    if enums_as_str {
+        w.str(s.unattended_policy.as_str())?;
+    } else {
+        w.write_u8(encode_unattended_policy(s.unattended_policy));
+    }
+    w.str(&s.reasoning_effort)?;
     w.write_bool(s.termux_bridge_enabled);
-    w.write_str(&s.code_wrap_mode)?;
+    w.str(&s.code_wrap_mode)?;
     w.write_bool(s.pricing_auto_refresh);
-    w.write_str(&s.user_display_name)?;
+    w.str(&s.user_display_name)?;
     w.write_u8(s.auto_compact_at_percent);
     w.write_bool(s.persistent_mode);
-    w.write_str(&s.user_avatar_path)?;
+    w.str(&s.user_avatar_path)?;
     w.write_bool(s.android_keep_ready);
-    write_strings(w, &s.disabled_thinking_levels)?;
+    w.strings(&s.disabled_thinking_levels)?;
     w.write_bool(s.mask_window_title_and_notifications);
-    w.write_str(&s.clock_format)?;
-    Ok(())
+    w.str(&s.clock_format)
 }
 
-pub(crate) fn read_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettings> {
+pub(crate) fn read_settings_wire(
+    r: &mut BinReader<'_>,
+    enums_as_str: bool,
+) -> WireResult<AppSettings> {
+    let theme = r.string()?;
+    let locale = r.string()?;
+    let trust_preset = if enums_as_str {
+        TrustPreset::try_from(r.str()?).map_err(|_| WireErr)?
+    } else {
+        decode_trust_preset(r.u8()?)?
+    };
+    let wallet_daily_ceiling_micros = r.opt_i64()?.map(MoneyMicros::from_micros);
+    let provider_stateless_default = r.bool()?;
+    let font_size_px = r.u32()?;
+    let line_height_bps = r.u32()?;
+    let reading_width_px = r.u32()?;
+    let prose_font_family = r.string()?;
+    let prose_font_path = r.string()?;
+    let mono_font_family = r.string()?;
+    let mono_font_path = r.string()?;
+    let accent_preset = r.string()?;
+    let custom_accent_hex = r.string()?;
+    let sidebar_open = r.bool()?;
+    let send_on_enter = r.bool()?;
+    let reduce_motion_override = r.bool()?;
+    let show_token_metrics = r.bool()?;
+    let active_provider_id = r.string()?;
+    let active_model_id = r.string()?;
+    let ota_feed_url = r.string()?;
+    let ota_channel = r.string()?;
+    let ota_auto_check = r.bool()?;
+    let window_bounds_json = r.string()?;
+    let custom_shortcuts_json = r.string()?;
+    let keep_awake_while_running = r.bool()?;
+    let windows_keep_awake_on_battery = r.bool()?;
+    let daemon_keep_alive_when_active = r.bool()?;
+    let unattended_policy = if enums_as_str {
+        UnattendedPolicy::try_from(r.str()?).map_err(|_| WireErr)?
+    } else {
+        decode_unattended_policy(r.u8()?)?
+    };
     Ok(AppSettings {
-        theme: r.read_string()?,
-        locale: r.read_string()?,
-        trust_preset: decode_trust_preset(r.read_u8()?)?,
-        wallet_daily_ceiling_micros: read_opt_i64(r)?.map(MoneyMicros::from_micros),
-        provider_stateless_default: r.read_bool()?,
-        font_size_px: r.read_u32()?,
-        line_height_bps: r.read_u32()?,
-        reading_width_px: r.read_u32()?,
-        prose_font_family: r.read_string()?,
-        prose_font_path: r.read_string()?,
-        mono_font_family: r.read_string()?,
-        mono_font_path: r.read_string()?,
-        accent_preset: r.read_string()?,
-        custom_accent_hex: r.read_string()?,
-        sidebar_open: r.read_bool()?,
-        send_on_enter: r.read_bool()?,
-        reduce_motion_override: r.read_bool()?,
-        show_token_metrics: r.read_bool()?,
-        active_provider_id: r.read_string()?,
-        active_model_id: r.read_string()?,
-        ota_feed_url: r.read_string()?,
-        ota_channel: r.read_string()?,
-        ota_auto_check: r.read_bool()?,
-        window_bounds_json: r.read_string()?,
-        custom_shortcuts_json: r.read_string()?,
-        keep_awake_while_running: r.read_bool()?,
-        windows_keep_awake_on_battery: r.read_bool()?,
-        daemon_keep_alive_when_active: r.read_bool()?,
-        unattended_policy: decode_unattended_policy(r.read_u8()?)?,
-        reasoning_effort: r.read_string()?,
-        termux_bridge_enabled: r.read_bool()?,
-        code_wrap_mode: r.read_string()?,
-        pricing_auto_refresh: r.read_bool()?,
-        user_display_name: r.read_string()?,
-        auto_compact_at_percent: r.read_u8()?,
-        persistent_mode: r.read_bool()?,
-        user_avatar_path: r.read_string()?,
-        android_keep_ready: r.read_bool()?,
-        disabled_thinking_levels: read_strings(r)?,
-        mask_window_title_and_notifications: r.read_bool()?,
-        clock_format: r.read_string()?,
+        theme,
+        locale,
+        trust_preset,
+        wallet_daily_ceiling_micros,
+        provider_stateless_default,
+        font_size_px,
+        line_height_bps,
+        reading_width_px,
+        prose_font_family,
+        prose_font_path,
+        mono_font_family,
+        mono_font_path,
+        accent_preset,
+        custom_accent_hex,
+        sidebar_open,
+        send_on_enter,
+        reduce_motion_override,
+        show_token_metrics,
+        active_provider_id,
+        active_model_id,
+        ota_feed_url,
+        ota_channel,
+        ota_auto_check,
+        window_bounds_json,
+        custom_shortcuts_json,
+        keep_awake_while_running,
+        windows_keep_awake_on_battery,
+        daemon_keep_alive_when_active,
+        unattended_policy,
+        reasoning_effort: r.string()?,
+        termux_bridge_enabled: r.bool()?,
+        code_wrap_mode: r.string()?,
+        pricing_auto_refresh: r.bool()?,
+        user_display_name: r.string()?,
+        auto_compact_at_percent: r.u8()?,
+        persistent_mode: r.bool()?,
+        user_avatar_path: r.string()?,
+        android_keep_ready: r.bool()?,
+        disabled_thinking_levels: r.strings()?,
+        mask_window_title_and_notifications: r.bool()?,
+        clock_format: r.string()?,
     })
+}
+
+pub(crate) fn write_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> WireResult<()> {
+    write_settings_wire(w, s, false)
+}
+
+pub(crate) fn read_settings(r: &mut BinReader<'_>) -> WireResult<AppSettings> {
+    read_settings_wire(r, false)
 }
 
 pub(crate) fn write_projected_provider(
     w: &mut BinWriter<'_>,
     p: &ProviderProfile,
-) -> BistreResult<()> {
+) -> WireResult<()> {
     let dialect = canonical_dialect(p.dialect);
-    w.write_str(&p.id)?;
-    w.write_str(&p.name)?;
+    w.str(&p.id)?;
+    w.str(&p.name)?;
     w.write_u8(encode_dialect(dialect));
-    w.write_str(&p.base_url)?;
-    w.write_str(&p.default_model)?;
-    w.write_str(&p.key_hint)?;
+    w.str(&p.base_url)?;
+    w.str(&p.default_model)?;
+    w.str(&p.key_hint)?;
     w.write_bool(p.has_api_key);
     w.write_bool(p.is_enabled);
     w.write_bool(p.is_builtin);
     w.write_bool(p.use_server_state_cache);
-    w.write_str(&p.icon_slug)?;
-    w.write_str(&p.custom_icon_path)?;
+    w.str(&p.icon_slug)?;
+    w.str(&p.custom_icon_path)?;
     w.write_i64(p.created_at_ms);
     w.write_i64(p.updated_at_ms);
     w.write_bool(is_loopback_url(&p.base_url));
@@ -215,59 +275,50 @@ pub(crate) fn write_projected_provider(
 
 pub(crate) fn read_projected_provider(
     r: &mut BinReader<'_>,
-) -> BistreResult<ProjectedProviderProfile> {
+) -> WireResult<ProjectedProviderProfile> {
     Ok(ProjectedProviderProfile {
-        id: r.read_string()?,
-        name: r.read_string()?,
-        dialect: decode_dialect(r.read_u8()?)?,
-        base_url: r.read_string()?,
-        default_model: r.read_string()?,
-        key_hint: r.read_string()?,
-        has_api_key: r.read_bool()?,
-        is_enabled: r.read_bool()?,
-        is_builtin: r.read_bool()?,
-        use_server_state_cache: r.read_bool()?,
-        icon_slug: r.read_string()?,
-        custom_icon_path: r.read_string()?,
-        created_at_ms: r.read_i64()?,
-        updated_at_ms: r.read_i64()?,
-        is_local: r.read_bool()?,
-        requires_api_key: r.read_bool()?,
+        id: r.string()?,
+        name: r.string()?,
+        dialect: decode_dialect(r.u8()?)?,
+        base_url: r.string()?,
+        default_model: r.string()?,
+        key_hint: r.string()?,
+        has_api_key: r.bool()?,
+        is_enabled: r.bool()?,
+        is_builtin: r.bool()?,
+        use_server_state_cache: r.bool()?,
+        icon_slug: r.string()?,
+        custom_icon_path: r.string()?,
+        created_at_ms: r.i64()?,
+        updated_at_ms: r.i64()?,
+        is_local: r.bool()?,
+        requires_api_key: r.bool()?,
     })
 }
 
 pub(crate) fn write_projected_providers(
     w: &mut BinWriter<'_>,
     providers: &[ProviderProfile],
-) -> BistreResult<()> {
-    write_len(w, providers.len())?;
-    for p in providers {
-        write_projected_provider(w, p)?;
-    }
-    Ok(())
+) -> WireResult<()> {
+    w.slice(providers, write_projected_provider)
 }
 
 pub(crate) fn read_projected_providers(
     r: &mut BinReader<'_>,
-) -> BistreResult<Vec<ProjectedProviderProfile>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(256));
-    for _ in 0..count {
-        out.push(read_projected_provider(r)?);
-    }
-    Ok(out)
+) -> WireResult<Vec<ProjectedProviderProfile>> {
+    r.vec_capped(256, read_projected_provider)
 }
 
-pub(crate) fn write_assistant(w: &mut BinWriter<'_>, a: &AssistantRecord) -> BistreResult<()> {
-    w.write_str(&a.id)?;
-    w.write_str(&a.name)?;
-    w.write_str(&a.role_subtitle)?;
-    w.write_str(&a.system_prompt)?;
+pub(crate) fn write_assistant(w: &mut BinWriter<'_>, a: &AssistantRecord) -> WireResult<()> {
+    w.str(&a.id)?;
+    w.str(&a.name)?;
+    w.str(&a.role_subtitle)?;
+    w.str(&a.system_prompt)?;
     w.write_u8(encode_thread_mode(a.default_mode));
-    w.write_str(&a.badge_code)?;
-    w.write_str(&a.icon_slug)?;
-    w.write_str(&a.default_provider_id)?;
-    w.write_str(&a.default_model_id)?;
+    w.str(&a.badge_code)?;
+    w.str(&a.icon_slug)?;
+    w.str(&a.default_provider_id)?;
+    w.str(&a.default_model_id)?;
     w.write_opt_u32(a.temperature_milli);
     w.write_opt_u32(a.max_output_tokens);
     w.write_opt_u32(a.top_p_milli);
@@ -276,87 +327,74 @@ pub(crate) fn write_assistant(w: &mut BinWriter<'_>, a: &AssistantRecord) -> Bis
     Ok(())
 }
 
-pub(crate) fn read_assistant(r: &mut BinReader<'_>) -> BistreResult<AssistantRecord> {
+pub(crate) fn read_assistant(r: &mut BinReader<'_>) -> WireResult<AssistantRecord> {
     Ok(AssistantRecord {
-        id: r.read_string()?,
-        name: r.read_string()?,
-        role_subtitle: r.read_string()?,
-        system_prompt: r.read_string()?,
-        default_mode: decode_thread_mode(r.read_u8()?),
-        badge_code: r.read_string()?,
-        icon_slug: r.read_string()?,
-        default_provider_id: r.read_string()?,
-        default_model_id: r.read_string()?,
-        temperature_milli: r.read_opt_u32()?,
-        max_output_tokens: r.read_opt_u32()?,
-        top_p_milli: r.read_opt_u32()?,
-        is_builtin: r.read_bool()?,
-        created_at_ms: r.read_i64()?,
+        id: r.string()?,
+        name: r.string()?,
+        role_subtitle: r.string()?,
+        system_prompt: r.string()?,
+        default_mode: decode_thread_mode(r.u8()?),
+        badge_code: r.string()?,
+        icon_slug: r.string()?,
+        default_provider_id: r.string()?,
+        default_model_id: r.string()?,
+        temperature_milli: r.opt_u32()?,
+        max_output_tokens: r.opt_u32()?,
+        top_p_milli: r.opt_u32()?,
+        is_builtin: r.bool()?,
+        created_at_ms: r.i64()?,
     })
 }
 
-pub(crate) fn write_assistants(
-    w: &mut BinWriter<'_>,
-    items: &[AssistantRecord],
-) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for a in items {
-        write_assistant(w, a)?;
-    }
-    Ok(())
+pub(crate) fn write_assistants(w: &mut BinWriter<'_>, items: &[AssistantRecord]) -> WireResult<()> {
+    w.slice(items, write_assistant)
 }
 
-pub(crate) fn read_assistants(r: &mut BinReader<'_>) -> BistreResult<Vec<AssistantRecord>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(256));
-    for _ in 0..count {
-        out.push(read_assistant(r)?);
-    }
-    Ok(out)
+pub(crate) fn read_assistants(r: &mut BinReader<'_>) -> WireResult<Vec<AssistantRecord>> {
+    r.vec_capped(256, read_assistant)
 }
 
 pub(crate) fn write_default_models(
     w: &mut BinWriter<'_>,
     m: &DefaultModelsPrefs,
-) -> BistreResult<()> {
-    w.write_str(&m.global_provider_id)?;
-    w.write_str(&m.global_model_id)?;
+) -> WireResult<()> {
+    w.str(&m.global_provider_id)?;
+    w.str(&m.global_model_id)?;
     w.write_bool(m.title_follow_global);
-    w.write_str(&m.title_provider_id)?;
-    w.write_str(&m.title_model_id)?;
-    w.write_str(&m.title_prompt_template)?;
+    w.str(&m.title_provider_id)?;
+    w.str(&m.title_model_id)?;
+    w.str(&m.title_prompt_template)?;
     w.write_bool(m.summary_follow_global);
-    w.write_str(&m.summary_provider_id)?;
-    w.write_str(&m.summary_model_id)?;
+    w.str(&m.summary_provider_id)?;
+    w.str(&m.summary_model_id)?;
     w.write_bool(m.translation_follow_global);
-    w.write_str(&m.translation_provider_id)?;
-    w.write_str(&m.translation_model_id)?;
-    w.write_str(&m.translation_target_language)?;
-    w.write_str(&m.speech_provider_id)?;
-    w.write_str(&m.speech_model_id)?;
-    w.write_str(&m.stt_provider_id)?;
-    w.write_str(&m.stt_model_id)?;
-    Ok(())
+    w.str(&m.translation_provider_id)?;
+    w.str(&m.translation_model_id)?;
+    w.str(&m.translation_target_language)?;
+    w.str(&m.speech_provider_id)?;
+    w.str(&m.speech_model_id)?;
+    w.str(&m.stt_provider_id)?;
+    w.str(&m.stt_model_id)
 }
 
-pub(crate) fn read_default_models(r: &mut BinReader<'_>) -> BistreResult<DefaultModelsPrefs> {
+pub(crate) fn read_default_models(r: &mut BinReader<'_>) -> WireResult<DefaultModelsPrefs> {
     Ok(DefaultModelsPrefs {
-        global_provider_id: r.read_string()?,
-        global_model_id: r.read_string()?,
-        title_follow_global: r.read_bool()?,
-        title_provider_id: r.read_string()?,
-        title_model_id: r.read_string()?,
-        title_prompt_template: r.read_string()?,
-        summary_follow_global: r.read_bool()?,
-        summary_provider_id: r.read_string()?,
-        summary_model_id: r.read_string()?,
-        translation_follow_global: r.read_bool()?,
-        translation_provider_id: r.read_string()?,
-        translation_model_id: r.read_string()?,
-        translation_target_language: r.read_string()?,
-        speech_provider_id: r.read_string()?,
-        speech_model_id: r.read_string()?,
-        stt_provider_id: r.read_string()?,
-        stt_model_id: r.read_string()?,
+        global_provider_id: r.string()?,
+        global_model_id: r.string()?,
+        title_follow_global: r.bool()?,
+        title_provider_id: r.string()?,
+        title_model_id: r.string()?,
+        title_prompt_template: r.string()?,
+        summary_follow_global: r.bool()?,
+        summary_provider_id: r.string()?,
+        summary_model_id: r.string()?,
+        translation_follow_global: r.bool()?,
+        translation_provider_id: r.string()?,
+        translation_model_id: r.string()?,
+        translation_target_language: r.string()?,
+        speech_provider_id: r.string()?,
+        speech_model_id: r.string()?,
+        stt_provider_id: r.string()?,
+        stt_model_id: r.string()?,
     })
 }

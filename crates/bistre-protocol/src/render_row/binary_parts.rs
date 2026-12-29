@@ -1,8 +1,8 @@
 //! Enum tag converters, style bit-packing, and nested attachment/chip/step/turn
 //! binary wire codecs for [`super::RenderProjection`].
 
-use crate::binary_ipc::{BinReader, BinWriter};
-use crate::{BistreResult, ContextAttachmentChip, ContextMentionKind, StoredAttachment};
+use crate::binary_ipc::{BinReader, BinWriter, WireResult};
+use crate::{ContextAttachmentChip, ContextMentionKind, StoredAttachment};
 
 use super::{
     RenderRowAction, RenderRowKind, RenderRowRole, RenderRowStyle, RenderStepKind,
@@ -180,26 +180,26 @@ pub(super) const fn style_from_bits(bits: u8) -> RenderRowStyle {
 pub(super) fn write_attachments(
     w: &mut BinWriter<'_>,
     items: &[StoredAttachment],
-) -> BistreResult<()> {
-    w.write_slice(items, |w, a| {
-        w.write_str(&a.id)?;
-        w.write_str(&a.name)?;
-        w.write_str(&a.mime_type)?;
-        w.write_str(&a.blob_rel_path)?;
+) -> WireResult<()> {
+    w.slice(items, |w, a| {
+        w.str(&a.id)?;
+        w.str(&a.name)?;
+        w.str(&a.mime_type)?;
+        w.str(&a.blob_rel_path)?;
         w.write_u64(a.size_bytes);
-        w.write_str(&a.blake3_hex)
+        w.str(&a.blake3_hex)
     })
 }
 
-pub(super) fn read_attachments(r: &mut BinReader<'_>) -> BistreResult<Vec<StoredAttachment>> {
-    r.read_vec_capped(32, |r| {
+pub(super) fn read_attachments(r: &mut BinReader<'_>) -> WireResult<Vec<StoredAttachment>> {
+    r.vec_capped(32, |r| {
         Ok(StoredAttachment {
-            id: r.read_string()?,
-            name: r.read_string()?,
-            mime_type: r.read_string()?,
-            blob_rel_path: r.read_string()?,
-            size_bytes: r.read_u64()?,
-            blake3_hex: r.read_string()?,
+            id: r.string()?,
+            name: r.string()?,
+            mime_type: r.string()?,
+            blob_rel_path: r.string()?,
+            size_bytes: r.u64()?,
+            blake3_hex: r.string()?,
         })
     })
 }
@@ -207,73 +207,73 @@ pub(super) fn read_attachments(r: &mut BinReader<'_>) -> BistreResult<Vec<Stored
 pub(super) fn write_chips(
     w: &mut BinWriter<'_>,
     items: &[ContextAttachmentChip],
-) -> BistreResult<()> {
-    w.write_slice(items, |w, c| {
+) -> WireResult<()> {
+    w.slice(items, |w, c| {
         w.write_u8(mention_kind_to_u8(c.kind));
-        w.write_str(&c.target)?;
-        w.write_str(&c.label)?;
+        w.str(&c.target)?;
+        w.str(&c.label)?;
         w.write_bool(c.truncated);
         Ok(())
     })
 }
 
-pub(super) fn read_chips(r: &mut BinReader<'_>) -> BistreResult<Vec<ContextAttachmentChip>> {
-    r.read_vec_capped(32, |r| {
+pub(super) fn read_chips(r: &mut BinReader<'_>) -> WireResult<Vec<ContextAttachmentChip>> {
+    r.vec_capped(32, |r| {
         Ok(ContextAttachmentChip {
-            kind: mention_kind_from_u8(r.read_u8()?),
-            target: r.read_string()?,
-            label: r.read_string()?,
-            truncated: r.read_bool()?,
+            kind: mention_kind_from_u8(r.u8()?),
+            target: r.string()?,
+            label: r.string()?,
+            truncated: r.bool()?,
         })
     })
 }
 
-pub(super) fn write_steps(w: &mut BinWriter<'_>, steps: &[RenderTimelineStep]) -> BistreResult<()> {
-    w.write_slice(steps, |w, s| {
-        w.write_str(&s.id)?;
+pub(super) fn write_steps(w: &mut BinWriter<'_>, steps: &[RenderTimelineStep]) -> WireResult<()> {
+    w.slice(steps, |w, s| {
+        w.str(&s.id)?;
         w.write_u8(step_kind_to_u8(s.kind));
         w.write_u32(s.index);
-        w.write_str(&s.tool_name)?;
-        w.write_str(&s.summary)?;
-        w.write_str(&s.status)?;
-        w.write_str(&s.text)?;
-        w.write_str(&s.arguments_json)?;
-        w.write_str(&s.risk_tier)?;
-        w.write_opt_str(s.diff_text.as_deref())?;
-        w.write_opt_str(s.checkpoint_id.as_deref())?;
+        w.str(&s.tool_name)?;
+        w.str(&s.summary)?;
+        w.str(&s.status)?;
+        w.str(&s.text)?;
+        w.str(&s.arguments_json)?;
+        w.str(&s.risk_tier)?;
+        w.opt_str(s.diff_text.as_deref())?;
+        w.opt_str(s.checkpoint_id.as_deref())?;
         w.write_u64(s.duration_ms);
         w.write_bool(s.has_signature);
         write_attachments(w, &s.attachments)
     })
 }
 
-pub(super) fn read_steps(r: &mut BinReader<'_>) -> BistreResult<Vec<RenderTimelineStep>> {
-    r.read_vec_capped(32, |r| {
+pub(super) fn read_steps(r: &mut BinReader<'_>) -> WireResult<Vec<RenderTimelineStep>> {
+    r.vec_capped(32, |r| {
         Ok(RenderTimelineStep {
-            id: r.read_string()?,
-            kind: step_kind_from_u8(r.read_u8()?),
-            index: r.read_u32()?,
-            tool_name: r.read_string()?,
-            summary: r.read_string()?,
-            status: r.read_string()?,
-            text: r.read_string()?,
-            arguments_json: r.read_string()?,
-            risk_tier: r.read_string()?,
-            diff_text: r.read_opt_string()?,
-            checkpoint_id: r.read_opt_string()?,
-            duration_ms: r.read_u64()?,
-            has_signature: r.read_bool()?,
+            id: r.string()?,
+            kind: step_kind_from_u8(r.u8()?),
+            index: r.u32()?,
+            tool_name: r.string()?,
+            summary: r.string()?,
+            status: r.string()?,
+            text: r.string()?,
+            arguments_json: r.string()?,
+            risk_tier: r.string()?,
+            diff_text: r.opt_string()?,
+            checkpoint_id: r.opt_string()?,
+            duration_ms: r.u64()?,
+            has_signature: r.bool()?,
             attachments: read_attachments(r)?,
         })
     })
 }
 
-pub(super) fn write_turn(w: &mut BinWriter<'_>, t: &RenderTurnPayload) -> BistreResult<()> {
+pub(super) fn write_turn(w: &mut BinWriter<'_>, t: &RenderTurnPayload) -> WireResult<()> {
     write_steps(w, &t.steps)?;
     w.write_u64(t.total_duration_ms);
     w.write_u32(t.tool_count);
     w.write_bool(t.has_signature);
-    w.write_opt(t.usage.as_ref(), |w, u| {
+    w.opt(t.usage.as_ref(), |w, u| {
         w.write_u32(u.request_count);
         w.write_u64(u.input_tokens);
         w.write_u64(u.output_tokens);
@@ -287,22 +287,22 @@ pub(super) fn write_turn(w: &mut BinWriter<'_>, t: &RenderTurnPayload) -> Bistre
     })
 }
 
-pub(super) fn read_turn(r: &mut BinReader<'_>) -> BistreResult<RenderTurnPayload> {
+pub(super) fn read_turn(r: &mut BinReader<'_>) -> WireResult<RenderTurnPayload> {
     let steps = read_steps(r)?;
-    let total_duration_ms = r.read_u64()?;
-    let tool_count = r.read_u32()?;
-    let has_signature = r.read_bool()?;
-    let usage = r.read_opt(|r| {
+    let total_duration_ms = r.u64()?;
+    let tool_count = r.u32()?;
+    let has_signature = r.bool()?;
+    let usage = r.opt(|r| {
         Ok(RenderTurnUsage {
-            request_count: r.read_u32()?,
-            input_tokens: r.read_u64()?,
-            output_tokens: r.read_u64()?,
-            cached_input_tokens: r.read_u64()?,
-            cache_creation_input_tokens: r.read_u64()?,
-            reasoning_tokens: r.read_u64()?,
-            cost_micros: r.read_i64()?,
-            cost_known: r.read_bool()?,
-            usage_estimated: r.read_bool()?,
+            request_count: r.u32()?,
+            input_tokens: r.u64()?,
+            output_tokens: r.u64()?,
+            cached_input_tokens: r.u64()?,
+            cache_creation_input_tokens: r.u64()?,
+            reasoning_tokens: r.u64()?,
+            cost_micros: r.i64()?,
+            cost_known: r.bool()?,
+            usage_estimated: r.bool()?,
         })
     })?;
     Ok(RenderTurnPayload {

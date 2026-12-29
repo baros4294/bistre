@@ -7,11 +7,11 @@ mod thread_records;
 mod workspace_records;
 
 use crate::{
-    BackgroundTaskStatus, BistreResult, GoalStatus, ProviderDialect, SteeringLane, TodoProofKind,
-    TodoStatus, TrustPreset, UnattendedPolicy, VaultState,
+    BackgroundTaskStatus, GoalStatus, ProviderDialect, SteeringLane, TodoProofKind, TodoStatus,
+    TrustPreset, UnattendedPolicy, VaultState,
 };
 
-use super::{BinReader, BinWriter, decode_err};
+use super::{WireErr, WireResult};
 
 pub use agent_run::{
     AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS, clip_chars,
@@ -25,9 +25,9 @@ pub use thread_records::write_background_task;
 pub use workspace_records::ProjectedProviderProfile;
 pub(crate) use workspace_records::{
     read_assistant, read_assistants, read_default_models, read_health, read_projected_provider,
-    read_projected_providers, read_settings, write_assistant, write_assistants,
+    read_projected_providers, read_settings, read_settings_wire, write_assistant, write_assistants,
     write_default_models, write_health, write_projected_provider, write_projected_providers,
-    write_settings,
+    write_settings, write_settings_wire,
 };
 
 pub(crate) use thread_records::{
@@ -49,42 +49,6 @@ pub(super) const fn canonical_dialect(dialect: ProviderDialect) -> ProviderDiale
     }
 }
 
-pub(crate) fn write_len(w: &mut BinWriter<'_>, len: usize) -> BistreResult<()> {
-    w.write_len(len)
-}
-
-pub(crate) fn write_opt_i32(w: &mut BinWriter<'_>, opt: Option<i32>) {
-    w.write_opt_i32(opt);
-}
-
-pub(crate) fn read_opt_i32(r: &mut BinReader<'_>) -> BistreResult<Option<i32>> {
-    r.read_opt_i32()
-}
-
-pub(crate) fn write_opt_i64(w: &mut BinWriter<'_>, opt: Option<i64>) {
-    w.write_opt_i64(opt);
-}
-
-pub(crate) fn read_opt_i64(r: &mut BinReader<'_>) -> BistreResult<Option<i64>> {
-    r.read_opt_i64()
-}
-
-pub(crate) fn write_opt_bool(w: &mut BinWriter<'_>, opt: Option<bool>) {
-    w.write_opt_bool(opt);
-}
-
-pub(crate) fn read_opt_bool(r: &mut BinReader<'_>) -> BistreResult<Option<bool>> {
-    r.read_opt_bool()
-}
-
-pub(crate) fn write_strings(w: &mut BinWriter<'_>, items: &[String]) -> BistreResult<()> {
-    w.write_strings(items)
-}
-
-pub(crate) fn read_strings(r: &mut BinReader<'_>) -> BistreResult<Vec<String>> {
-    r.read_strings()
-}
-
 pub(super) const fn encode_vault_state(state: VaultState) -> u8 {
     match state {
         VaultState::Unlocked => 0,
@@ -94,13 +58,13 @@ pub(super) const fn encode_vault_state(state: VaultState) -> u8 {
     }
 }
 
-pub(super) fn decode_vault_state(raw: u8) -> BistreResult<VaultState> {
+pub(super) const fn decode_vault_state(raw: u8) -> WireResult<VaultState> {
     match raw {
         0 => Ok(VaultState::Unlocked),
         1 => Ok(VaultState::KeyMismatch),
         2 => Ok(VaultState::Corrupt),
         3 => Ok(VaultState::Locked),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -113,13 +77,13 @@ pub(super) const fn encode_trust_preset(preset: TrustPreset) -> u8 {
     }
 }
 
-pub(super) fn decode_trust_preset(raw: u8) -> BistreResult<TrustPreset> {
+pub(super) const fn decode_trust_preset(raw: u8) -> WireResult<TrustPreset> {
     match raw {
         0 => Ok(TrustPreset::Off),
         1 => Ok(TrustPreset::Strict),
         2 => Ok(TrustPreset::GuidedCraft),
         3 => Ok(TrustPreset::UnchainedSandbox),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -131,12 +95,12 @@ pub(super) const fn encode_unattended_policy(policy: UnattendedPolicy) -> u8 {
     }
 }
 
-pub(super) fn decode_unattended_policy(raw: u8) -> BistreResult<UnattendedPolicy> {
+pub(super) const fn decode_unattended_policy(raw: u8) -> WireResult<UnattendedPolicy> {
     match raw {
         0 => Ok(UnattendedPolicy::PauseAndNotify),
         1 => Ok(UnattendedPolicy::DenyTier2AndContinue),
         2 => Ok(UnattendedPolicy::SandboxWorktreeAuto),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -149,13 +113,13 @@ pub(super) const fn encode_dialect(dialect: ProviderDialect) -> u8 {
     }
 }
 
-pub(super) fn decode_dialect(raw: u8) -> BistreResult<ProviderDialect> {
+pub(super) const fn decode_dialect(raw: u8) -> WireResult<ProviderDialect> {
     match raw {
         0 => Ok(ProviderDialect::OpenAi),
         1 => Ok(ProviderDialect::GoogleGemini),
         2 => Ok(ProviderDialect::Anthropic),
         3 => Ok(ProviderDialect::CustomOpenAi),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -166,11 +130,11 @@ pub(super) const fn encode_steering_lane(lane: SteeringLane) -> u8 {
     }
 }
 
-pub(super) fn decode_steering_lane(raw: u8) -> BistreResult<SteeringLane> {
+pub(super) const fn decode_steering_lane(raw: u8) -> WireResult<SteeringLane> {
     match raw {
         0 => Ok(SteeringLane::FollowUp),
         1 => Ok(SteeringLane::Steer),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -184,14 +148,14 @@ pub(super) const fn encode_todo_status(status: TodoStatus) -> u8 {
     }
 }
 
-pub(super) fn decode_todo_status(raw: u8) -> BistreResult<TodoStatus> {
+pub(super) const fn decode_todo_status(raw: u8) -> WireResult<TodoStatus> {
     match raw {
         0 => Ok(TodoStatus::Pending),
         1 => Ok(TodoStatus::InProgress),
         2 => Ok(TodoStatus::Completed),
         3 => Ok(TodoStatus::Cancelled),
         4 => Ok(TodoStatus::Unknown),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -206,7 +170,7 @@ pub(super) const fn encode_todo_proof_kind(kind: TodoProofKind) -> u8 {
     }
 }
 
-pub(super) fn decode_todo_proof_kind(raw: u8) -> BistreResult<TodoProofKind> {
+pub(super) const fn decode_todo_proof_kind(raw: u8) -> WireResult<TodoProofKind> {
     match raw {
         0 => Ok(TodoProofKind::Node),
         1 => Ok(TodoProofKind::File),
@@ -214,7 +178,7 @@ pub(super) fn decode_todo_proof_kind(raw: u8) -> BistreResult<TodoProofKind> {
         3 => Ok(TodoProofKind::Url),
         4 => Ok(TodoProofKind::Note),
         5 => Ok(TodoProofKind::Unknown),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -228,14 +192,14 @@ pub(super) const fn encode_background_task_status(status: BackgroundTaskStatus) 
     }
 }
 
-pub(super) fn decode_background_task_status(raw: u8) -> BistreResult<BackgroundTaskStatus> {
+pub(super) const fn decode_background_task_status(raw: u8) -> WireResult<BackgroundTaskStatus> {
     match raw {
         0 => Ok(BackgroundTaskStatus::Running),
         1 => Ok(BackgroundTaskStatus::Completed),
         2 => Ok(BackgroundTaskStatus::Failed),
         3 => Ok(BackgroundTaskStatus::Killed),
         4 => Ok(BackgroundTaskStatus::Interrupted),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
@@ -249,13 +213,13 @@ pub(super) const fn encode_goal_status(status: GoalStatus) -> u8 {
     }
 }
 
-pub(super) fn decode_goal_status(raw: u8) -> BistreResult<GoalStatus> {
+pub(super) const fn decode_goal_status(raw: u8) -> WireResult<GoalStatus> {
     match raw {
         0 => Ok(GoalStatus::Active),
         1 => Ok(GoalStatus::WaitingTasks),
         2 => Ok(GoalStatus::Checking),
         3 => Ok(GoalStatus::Completed),
         4 => Ok(GoalStatus::Stopped),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }

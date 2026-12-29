@@ -22,6 +22,7 @@ pub use binary::{
     decode_render_projection, decode_unfold_branch_response, encode_render_projection,
     encode_unfold_branch_response,
 };
+pub(crate) use binary::{decode_render_projection_wire, write_render_projection_wire};
 pub use project::project_thread_render_rows;
 
 /// Schema version for [`RenderProjection`] payloads returned over FFI and daemon IPC.

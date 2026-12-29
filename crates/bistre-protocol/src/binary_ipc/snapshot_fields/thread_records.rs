@@ -8,46 +8,42 @@ use crate::{
 };
 
 use super::super::history::{decode_node_role, encode_node_role};
-use super::super::{BinReader, BinWriter, decode_err};
+use super::super::{BinReader, BinWriter, WireErr, WireResult, frame_len_err};
 use super::{
     decode_background_task_status, decode_goal_status, decode_steering_lane,
     decode_todo_proof_kind, decode_todo_status, encode_background_task_status, encode_goal_status,
-    encode_steering_lane, encode_todo_proof_kind, encode_todo_status, read_opt_i32, read_opt_i64,
-    write_len, write_opt_i32, write_opt_i64,
+    encode_steering_lane, encode_todo_proof_kind, encode_todo_status,
 };
 
-pub(crate) fn write_steering_message(
-    w: &mut BinWriter<'_>,
-    s: &SteeringMessage,
-) -> BistreResult<()> {
-    w.write_str(&s.id)?;
-    w.write_str(&s.thread_id)?;
-    w.write_opt_str(s.run_id.as_deref())?;
-    w.write_str(&s.content)?;
-    w.write_str(&s.attachments_json)?;
-    w.write_str(&s.status)?;
+pub(crate) fn write_steering_message(w: &mut BinWriter<'_>, s: &SteeringMessage) -> WireResult<()> {
+    w.str(&s.id)?;
+    w.str(&s.thread_id)?;
+    w.opt_str(s.run_id.as_deref())?;
+    w.str(&s.content)?;
+    w.str(&s.attachments_json)?;
+    w.str(&s.status)?;
     w.write_u8(encode_steering_lane(s.lane));
     w.write_i64(s.created_at_ms);
     Ok(())
 }
 
-pub(crate) fn read_steering_message(r: &mut BinReader<'_>) -> BistreResult<SteeringMessage> {
+pub(crate) fn read_steering_message(r: &mut BinReader<'_>) -> WireResult<SteeringMessage> {
     Ok(SteeringMessage {
-        id: r.read_string()?,
-        thread_id: r.read_string()?,
-        run_id: r.read_opt_string()?,
-        content: r.read_string()?,
-        attachments_json: r.read_string()?,
-        status: r.read_string()?,
-        lane: decode_steering_lane(r.read_u8()?)?,
-        created_at_ms: r.read_i64()?,
+        id: r.string()?,
+        thread_id: r.string()?,
+        run_id: r.opt_string()?,
+        content: r.string()?,
+        attachments_json: r.string()?,
+        status: r.string()?,
+        lane: decode_steering_lane(r.u8()?)?,
+        created_at_ms: r.i64()?,
     })
 }
 
 pub(crate) fn write_opt_steering_message(
     w: &mut BinWriter<'_>,
     opt: Option<&SteeringMessage>,
-) -> BistreResult<()> {
+) -> WireResult<()> {
     let Some(s) = opt else {
         w.write_u8(0);
         return Ok(());
@@ -58,119 +54,100 @@ pub(crate) fn write_opt_steering_message(
 
 pub(crate) fn read_opt_steering_message(
     r: &mut BinReader<'_>,
-) -> BistreResult<Option<SteeringMessage>> {
-    match r.read_u8()? {
+) -> WireResult<Option<SteeringMessage>> {
+    match r.u8()? {
         0 => Ok(None),
-        1 => Ok(Some(read_steering_message(r)?)),
-        _ => Err(decode_err()),
+        1 => read_steering_message(r).map(Some),
+        _ => Err(WireErr),
     }
 }
 
 pub(crate) fn write_steering_messages(
     w: &mut BinWriter<'_>,
     items: &[SteeringMessage],
-) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for s in items {
-        write_steering_message(w, s)?;
-    }
-    Ok(())
+) -> WireResult<()> {
+    w.slice(items, write_steering_message)
 }
 
-pub(crate) fn read_steering_messages(r: &mut BinReader<'_>) -> BistreResult<Vec<SteeringMessage>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(256));
-    for _ in 0..count {
-        out.push(read_steering_message(r)?);
-    }
-    Ok(out)
+pub(crate) fn read_steering_messages(r: &mut BinReader<'_>) -> WireResult<Vec<SteeringMessage>> {
+    r.vec_capped(256, read_steering_message)
 }
 
 pub(crate) fn write_checkpoints(
     w: &mut BinWriter<'_>,
     items: &[CheckpointMetadata],
-) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for c in items {
-        w.write_str(&c.id)?;
-        w.write_str(&c.thread_id)?;
-        w.write_opt_str(c.run_id.as_deref())?;
-        w.write_opt_str(c.node_id.as_deref())?;
-        w.write_str(&c.file_path)?;
-        w.write_str(&c.before_blake3)?;
-        w.write_str(&c.after_blake3)?;
+) -> WireResult<()> {
+    w.slice(items, |w, c| {
+        w.str(&c.id)?;
+        w.str(&c.thread_id)?;
+        w.opt_str(c.run_id.as_deref())?;
+        w.opt_str(c.node_id.as_deref())?;
+        w.str(&c.file_path)?;
+        w.str(&c.before_blake3)?;
+        w.str(&c.after_blake3)?;
         w.write_u64(c.pre_image_bytes);
         w.write_i64(c.created_at_ms);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
-pub(crate) fn read_checkpoints(r: &mut BinReader<'_>) -> BistreResult<Vec<CheckpointMetadata>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(512));
-    for _ in 0..count {
-        out.push(CheckpointMetadata {
-            id: r.read_string()?,
-            thread_id: r.read_string()?,
-            run_id: r.read_opt_string()?,
-            node_id: r.read_opt_string()?,
-            file_path: r.read_string()?,
-            before_blake3: r.read_string()?,
-            after_blake3: r.read_string()?,
-            pre_image_bytes: r.read_u64()?,
-            created_at_ms: r.read_i64()?,
-        });
-    }
-    Ok(out)
+pub(crate) fn read_checkpoints(r: &mut BinReader<'_>) -> WireResult<Vec<CheckpointMetadata>> {
+    r.vec_capped(512, |r| {
+        Ok(CheckpointMetadata {
+            id: r.string()?,
+            thread_id: r.string()?,
+            run_id: r.opt_string()?,
+            node_id: r.opt_string()?,
+            file_path: r.string()?,
+            before_blake3: r.string()?,
+            after_blake3: r.string()?,
+            pre_image_bytes: r.u64()?,
+            created_at_ms: r.i64()?,
+        })
+    })
 }
 
-pub(crate) fn write_todos(w: &mut BinWriter<'_>, items: &[TodoItemRecord]) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for t in items {
-        w.write_str(&t.id)?;
-        w.write_str(&t.thread_id)?;
-        w.write_str(&t.title)?;
-        w.write_str(&t.details)?;
+pub(crate) fn write_todos(w: &mut BinWriter<'_>, items: &[TodoItemRecord]) -> WireResult<()> {
+    w.slice(items, |w, t| {
+        w.str(&t.id)?;
+        w.str(&t.thread_id)?;
+        w.str(&t.title)?;
+        w.str(&t.details)?;
         w.write_u8(encode_todo_status(t.status));
         w.write_u8(t.priority);
         w.write_i64(t.position);
-        w.write_opt_str(t.created_at_node_id.as_deref())?;
-        w.write_opt_str(t.completed_at_node_id.as_deref())?;
-        write_len(w, t.proof_links.len())?;
-        for p in &t.proof_links {
+        w.opt_str(t.created_at_node_id.as_deref())?;
+        w.opt_str(t.completed_at_node_id.as_deref())?;
+        w.slice(&t.proof_links, |w, p| {
             w.write_u8(encode_todo_proof_kind(p.kind));
-            w.write_str(&p.target)?;
-            w.write_opt_str(p.label.as_deref())?;
-        }
+            w.str(&p.target)?;
+            w.opt_str(p.label.as_deref())
+        })?;
         w.write_i64(t.created_at_ms);
         w.write_i64(t.updated_at_ms);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
-pub(crate) fn read_todos(r: &mut BinReader<'_>) -> BistreResult<Vec<TodoItemRecord>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(512));
-    for _ in 0..count {
-        let id = r.read_string()?;
-        let thread_id = r.read_string()?;
-        let title = r.read_string()?;
-        let details = r.read_string()?;
-        let status = decode_todo_status(r.read_u8()?)?;
-        let priority = r.read_u8()?;
-        let position = r.read_i64()?;
-        let created_at_node_id = r.read_opt_string()?;
-        let completed_at_node_id = r.read_opt_string()?;
-        let proof_count = r.read_count()?;
-        let mut proof_links = Vec::with_capacity(proof_count.min(32));
-        for _ in 0..proof_count {
-            proof_links.push(TodoProofLink {
-                kind: decode_todo_proof_kind(r.read_u8()?)?,
-                target: r.read_string()?,
-                label: r.read_opt_string()?,
-            });
-        }
-        out.push(TodoItemRecord {
+pub(crate) fn read_todos(r: &mut BinReader<'_>) -> WireResult<Vec<TodoItemRecord>> {
+    r.vec_capped(512, |r| {
+        let id = r.string()?;
+        let thread_id = r.string()?;
+        let title = r.string()?;
+        let details = r.string()?;
+        let status = decode_todo_status(r.u8()?)?;
+        let priority = r.u8()?;
+        let position = r.i64()?;
+        let created_at_node_id = r.opt_string()?;
+        let completed_at_node_id = r.opt_string()?;
+        let proof_links = r.vec_capped(32, |r| {
+            Ok(TodoProofLink {
+                kind: decode_todo_proof_kind(r.u8()?)?,
+                target: r.string()?,
+                label: r.opt_string()?,
+            })
+        })?;
+        Ok(TodoItemRecord {
             id,
             thread_id,
             title,
@@ -181,101 +158,95 @@ pub(crate) fn read_todos(r: &mut BinReader<'_>) -> BistreResult<Vec<TodoItemReco
             created_at_node_id,
             completed_at_node_id,
             proof_links,
-            created_at_ms: r.read_i64()?,
-            updated_at_ms: r.read_i64()?,
-        });
-    }
-    Ok(out)
+            created_at_ms: r.i64()?,
+            updated_at_ms: r.i64()?,
+        })
+    })
+}
+
+fn write_background_task_wire(w: &mut BinWriter<'_>, b: &BackgroundTaskRecord) -> WireResult<()> {
+    w.str(&b.id)?;
+    w.str(&b.thread_id)?;
+    w.opt_str(b.run_id.as_deref())?;
+    w.str(&b.label)?;
+    w.str(&b.command)?;
+    w.write_u8(encode_background_task_status(b.status));
+    w.write_bool(b.is_daemon);
+    w.write_opt_i32(b.exit_code);
+    w.str(&b.output_tail)?;
+    w.opt_str(b.output_overflow_path.as_deref())?;
+    w.write_i64(b.started_at_ms);
+    w.write_opt_i64(b.finished_at_ms);
+    Ok(())
 }
 
 /// Encodes a single [`BackgroundTaskRecord`] into `w` using the canonical binary wire layout.
 pub fn write_background_task(w: &mut BinWriter<'_>, b: &BackgroundTaskRecord) -> BistreResult<()> {
-    w.write_str(&b.id)?;
-    w.write_str(&b.thread_id)?;
-    w.write_opt_str(b.run_id.as_deref())?;
-    w.write_str(&b.label)?;
-    w.write_str(&b.command)?;
-    w.write_u8(encode_background_task_status(b.status));
-    w.write_bool(b.is_daemon);
-    write_opt_i32(w, b.exit_code);
-    w.write_str(&b.output_tail)?;
-    w.write_opt_str(b.output_overflow_path.as_deref())?;
-    w.write_i64(b.started_at_ms);
-    write_opt_i64(w, b.finished_at_ms);
-    Ok(())
+    write_background_task_wire(w, b).map_err(|_| frame_len_err())
 }
 
-pub(crate) fn read_background_task(r: &mut BinReader<'_>) -> BistreResult<BackgroundTaskRecord> {
+pub(crate) fn read_background_task(r: &mut BinReader<'_>) -> WireResult<BackgroundTaskRecord> {
     Ok(BackgroundTaskRecord {
-        id: r.read_string()?,
-        thread_id: r.read_string()?,
-        run_id: r.read_opt_string()?,
-        label: r.read_string()?,
-        command: r.read_string()?,
-        status: decode_background_task_status(r.read_u8()?)?,
-        is_daemon: r.read_bool()?,
-        exit_code: read_opt_i32(r)?,
-        output_tail: r.read_string()?,
-        output_overflow_path: r.read_opt_string()?,
-        started_at_ms: r.read_i64()?,
-        finished_at_ms: read_opt_i64(r)?,
+        id: r.string()?,
+        thread_id: r.string()?,
+        run_id: r.opt_string()?,
+        label: r.string()?,
+        command: r.string()?,
+        status: decode_background_task_status(r.u8()?)?,
+        is_daemon: r.bool()?,
+        exit_code: r.opt_i32()?,
+        output_tail: r.string()?,
+        output_overflow_path: r.opt_string()?,
+        started_at_ms: r.i64()?,
+        finished_at_ms: r.opt_i64()?,
     })
 }
 
 pub(crate) fn write_opt_background_task(
     w: &mut BinWriter<'_>,
     opt: Option<&BackgroundTaskRecord>,
-) -> BistreResult<()> {
+) -> WireResult<()> {
     let Some(b) = opt else {
         w.write_u8(0);
         return Ok(());
     };
     w.write_u8(1);
-    write_background_task(w, b)
+    write_background_task_wire(w, b)
 }
 
 pub(crate) fn read_opt_background_task(
     r: &mut BinReader<'_>,
-) -> BistreResult<Option<BackgroundTaskRecord>> {
-    match r.read_u8()? {
+) -> WireResult<Option<BackgroundTaskRecord>> {
+    match r.u8()? {
         0 => Ok(None),
-        1 => Ok(Some(read_background_task(r)?)),
-        _ => Err(decode_err()),
+        1 => read_background_task(r).map(Some),
+        _ => Err(WireErr),
     }
 }
 
 pub(crate) fn write_background_tasks(
     w: &mut BinWriter<'_>,
     items: &[BackgroundTaskRecord],
-) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for b in items {
-        write_background_task(w, b)?;
-    }
-    Ok(())
+) -> WireResult<()> {
+    w.slice(items, write_background_task_wire)
 }
 
 pub(crate) fn read_background_tasks(
     r: &mut BinReader<'_>,
-) -> BistreResult<Vec<BackgroundTaskRecord>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(256));
-    for _ in 0..count {
-        out.push(read_background_task(r)?);
-    }
-    Ok(out)
+) -> WireResult<Vec<BackgroundTaskRecord>> {
+    r.vec_capped(256, read_background_task)
 }
 
-pub(crate) fn write_opt_goal(w: &mut BinWriter<'_>, opt: Option<&ThreadGoal>) -> BistreResult<()> {
+pub(crate) fn write_opt_goal(w: &mut BinWriter<'_>, opt: Option<&ThreadGoal>) -> WireResult<()> {
     let Some(g) = opt else {
         w.write_u8(0);
         return Ok(());
     };
     w.write_u8(1);
-    w.write_str(&g.objective)?;
+    w.str(&g.objective)?;
     w.write_bool(g.completed);
-    w.write_str(&g.summary)?;
-    w.write_str(&g.verification)?;
+    w.str(&g.summary)?;
+    w.str(&g.verification)?;
     w.write_u8(encode_goal_status(g.status));
     w.write_u32(g.check_count);
     w.write_u32(g.max_checks);
@@ -283,92 +254,80 @@ pub(crate) fn write_opt_goal(w: &mut BinWriter<'_>, opt: Option<&ThreadGoal>) ->
     Ok(())
 }
 
-pub(crate) fn read_opt_goal(r: &mut BinReader<'_>) -> BistreResult<Option<ThreadGoal>> {
-    match r.read_u8()? {
+pub(crate) fn read_opt_goal(r: &mut BinReader<'_>) -> WireResult<Option<ThreadGoal>> {
+    match r.u8()? {
         0 => Ok(None),
         1 => Ok(Some(ThreadGoal {
-            objective: r.read_string()?,
-            completed: r.read_bool()?,
-            summary: r.read_string()?,
-            verification: r.read_string()?,
-            status: decode_goal_status(r.read_u8()?)?,
-            check_count: r.read_u32()?,
-            max_checks: r.read_u32()?,
-            updated_at_ms: r.read_i64()?,
+            objective: r.string()?,
+            completed: r.bool()?,
+            summary: r.string()?,
+            verification: r.string()?,
+            status: decode_goal_status(r.u8()?)?,
+            check_count: r.u32()?,
+            max_checks: r.u32()?,
+            updated_at_ms: r.i64()?,
         })),
-        _ => Err(decode_err()),
+        _ => Err(WireErr),
     }
 }
 
-pub(crate) fn write_grounding(w: &mut BinWriter<'_>, items: &[NodeGrounding]) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for g in items {
-        w.write_str(&g.node_id)?;
-        write_len(w, g.sources.len())?;
-        for s in &g.sources {
-            w.write_str(&s.url)?;
-            w.write_str(&s.title)?;
-            w.write_opt_str(s.cited_text.as_deref())?;
-        }
-    }
-    Ok(())
+pub(crate) fn write_grounding(w: &mut BinWriter<'_>, items: &[NodeGrounding]) -> WireResult<()> {
+    w.slice(items, |w, g| {
+        w.str(&g.node_id)?;
+        w.slice(&g.sources, |w, s| {
+            w.str(&s.url)?;
+            w.str(&s.title)?;
+            w.opt_str(s.cited_text.as_deref())
+        })
+    })
 }
 
-pub(crate) fn read_grounding(r: &mut BinReader<'_>) -> BistreResult<Vec<NodeGrounding>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(256));
-    for _ in 0..count {
-        let node_id = r.read_string()?;
-        let src_count = r.read_count()?;
-        let mut sources = Vec::with_capacity(src_count.min(64));
-        for _ in 0..src_count {
-            sources.push(GroundingSource {
-                url: r.read_string()?,
-                title: r.read_string()?,
-                cited_text: r.read_opt_string()?,
-            });
-        }
-        out.push(NodeGrounding { node_id, sources });
-    }
-    Ok(out)
+pub(crate) fn read_grounding(r: &mut BinReader<'_>) -> WireResult<Vec<NodeGrounding>> {
+    r.vec_capped(256, |r| {
+        let node_id = r.string()?;
+        let sources = r.vec_capped(64, |r| {
+            Ok(GroundingSource {
+                url: r.string()?,
+                title: r.string()?,
+                cited_text: r.opt_string()?,
+            })
+        })?;
+        Ok(NodeGrounding { node_id, sources })
+    })
 }
 
-pub(crate) fn write_chat_files(w: &mut BinWriter<'_>, items: &[ChatFile]) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for f in items {
-        w.write_str(&f.node_id)?;
+pub(crate) fn write_chat_files(w: &mut BinWriter<'_>, items: &[ChatFile]) -> WireResult<()> {
+    w.slice(items, |w, f| {
+        w.str(&f.node_id)?;
         w.write_bool(f.from_user);
-        w.write_str(&f.name)?;
-        w.write_str(&f.mime_type)?;
+        w.str(&f.name)?;
+        w.str(&f.mime_type)?;
         w.write_u64(f.size_bytes);
-        w.write_str(&f.blob_rel_path)?;
+        w.str(&f.blob_rel_path)?;
         w.write_i64(f.created_at_ms);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
-pub(crate) fn read_chat_files(r: &mut BinReader<'_>) -> BistreResult<Vec<ChatFile>> {
-    let count = r.read_count()?;
-    let mut out = Vec::with_capacity(count.min(512));
-    for _ in 0..count {
-        out.push(ChatFile {
-            node_id: r.read_string()?,
-            from_user: r.read_bool()?,
-            name: r.read_string()?,
-            mime_type: r.read_string()?,
-            size_bytes: r.read_u64()?,
-            blob_rel_path: r.read_string()?,
-            created_at_ms: r.read_i64()?,
-        });
-    }
-    Ok(out)
+pub(crate) fn read_chat_files(r: &mut BinReader<'_>) -> WireResult<Vec<ChatFile>> {
+    r.vec_capped(512, |r| {
+        Ok(ChatFile {
+            node_id: r.string()?,
+            from_user: r.bool()?,
+            name: r.string()?,
+            mime_type: r.string()?,
+            size_bytes: r.u64()?,
+            blob_rel_path: r.string()?,
+            created_at_ms: r.i64()?,
+        })
+    })
 }
 
 pub(crate) fn write_thread_node_summary(
     w: &mut BinWriter<'_>,
     s: &ThreadNodeSummary,
-) -> BistreResult<()> {
-    w.write_str(&s.thread_id)?;
+) -> WireResult<()> {
+    w.str(&s.thread_id)?;
     w.write_u64(s.total_nodes);
     w.write_u64(s.user_turns);
     w.write_u64(s.assistant_turns);
@@ -380,24 +339,24 @@ pub(crate) fn write_thread_node_summary(
     Ok(())
 }
 
-pub(crate) fn read_thread_node_summary(r: &mut BinReader<'_>) -> BistreResult<ThreadNodeSummary> {
+pub(crate) fn read_thread_node_summary(r: &mut BinReader<'_>) -> WireResult<ThreadNodeSummary> {
     Ok(ThreadNodeSummary {
-        thread_id: r.read_string()?,
-        total_nodes: r.read_u64()?,
-        user_turns: r.read_u64()?,
-        assistant_turns: r.read_u64()?,
-        pinned_count: r.read_u64()?,
-        total_input_tokens: r.read_u64()?,
-        total_output_tokens: r.read_u64()?,
-        settled_cost_micros: MoneyMicros::from_micros(r.read_i64()?),
-        history_rev: r.read_i64()?,
+        thread_id: r.string()?,
+        total_nodes: r.u64()?,
+        user_turns: r.u64()?,
+        assistant_turns: r.u64()?,
+        pinned_count: r.u64()?,
+        total_input_tokens: r.u64()?,
+        total_output_tokens: r.u64()?,
+        settled_cost_micros: MoneyMicros::from_micros(r.i64()?),
+        history_rev: r.i64()?,
     })
 }
 
 pub(crate) fn write_opt_thread_summary(
     w: &mut BinWriter<'_>,
     opt: Option<&ThreadNodeSummary>,
-) -> BistreResult<()> {
+) -> WireResult<()> {
     let Some(s) = opt else {
         w.write_u8(0);
         return Ok(());
@@ -408,63 +367,58 @@ pub(crate) fn write_opt_thread_summary(
 
 pub(crate) fn read_opt_thread_summary(
     r: &mut BinReader<'_>,
-) -> BistreResult<Option<ThreadNodeSummary>> {
-    match r.read_u8()? {
+) -> WireResult<Option<ThreadNodeSummary>> {
+    match r.u8()? {
         0 => Ok(None),
-        1 => Ok(Some(read_thread_node_summary(r)?)),
-        _ => Err(decode_err()),
+        1 => read_thread_node_summary(r).map(Some),
+        _ => Err(WireErr),
     }
 }
 
 pub(crate) fn write_opt_search_hits(
     w: &mut BinWriter<'_>,
     opt: Option<&[SearchHit]>,
-) -> BistreResult<()> {
+) -> WireResult<()> {
     let Some(hits) = opt else {
         w.write_u8(0);
         return Ok(());
     };
     w.write_u8(1);
-    write_len(w, hits.len())?;
-    for h in hits {
-        w.write_str(&h.node_id)?;
-        w.write_str(&h.thread_id)?;
-        w.write_str(&h.thread_title)?;
-        w.write_str(&h.workspace_id)?;
+    w.slice(hits, |w, h| {
+        w.str(&h.node_id)?;
+        w.str(&h.thread_id)?;
+        w.str(&h.thread_title)?;
+        w.str(&h.workspace_id)?;
         w.write_u8(encode_node_role(h.role));
-        w.write_str(&h.snippet)?;
-        write_len(w, h.highlight_ranges.len())?;
-        for r in &h.highlight_ranges {
+        w.str(&h.snippet)?;
+        w.slice(&h.highlight_ranges, |w, r| {
             w.write_u32(r.start);
             w.write_u32(r.end);
-        }
+            Ok(())
+        })?;
         w.write_i64(h.created_at_ms);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
-pub(crate) fn read_opt_search_hits(r: &mut BinReader<'_>) -> BistreResult<Option<Vec<SearchHit>>> {
-    match r.read_u8()? {
+pub(crate) fn read_opt_search_hits(r: &mut BinReader<'_>) -> WireResult<Option<Vec<SearchHit>>> {
+    match r.u8()? {
         0 => Ok(None),
-        1 => {
-            let count = r.read_count()?;
-            let mut out = Vec::with_capacity(count.min(256));
-            for _ in 0..count {
-                let node_id = r.read_string()?;
-                let thread_id = r.read_string()?;
-                let thread_title = r.read_string()?;
-                let workspace_id = r.read_string()?;
-                let role = decode_node_role(r.read_u8()?);
-                let snippet = r.read_string()?;
-                let range_count = r.read_count()?;
-                let mut highlight_ranges = Vec::with_capacity(range_count.min(64));
-                for _ in 0..range_count {
-                    highlight_ranges.push(crate::SearchHighlightRange {
-                        start: r.read_u32()?,
-                        end: r.read_u32()?,
-                    });
-                }
-                out.push(SearchHit {
+        1 => r
+            .vec_capped(256, |r| {
+                let node_id = r.string()?;
+                let thread_id = r.string()?;
+                let thread_title = r.string()?;
+                let workspace_id = r.string()?;
+                let role = decode_node_role(r.u8()?);
+                let snippet = r.string()?;
+                let highlight_ranges = r.vec_capped(64, |r| {
+                    Ok(crate::SearchHighlightRange {
+                        start: r.u32()?,
+                        end: r.u32()?,
+                    })
+                })?;
+                Ok(SearchHit {
                     node_id,
                     thread_id,
                     thread_title,
@@ -472,11 +426,10 @@ pub(crate) fn read_opt_search_hits(r: &mut BinReader<'_>) -> BistreResult<Option
                     role,
                     snippet,
                     highlight_ranges,
-                    created_at_ms: r.read_i64()?,
-                });
-            }
-            Ok(Some(out))
-        }
-        _ => Err(decode_err()),
+                    created_at_ms: r.i64()?,
+                })
+            })
+            .map(Some),
+        _ => Err(WireErr),
     }
 }

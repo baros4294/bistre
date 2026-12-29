@@ -19,26 +19,22 @@ use super::snapshot_fields::{
     write_projected_providers, write_settings, write_steering_message, write_steering_messages,
     write_thread_node_summary, write_todos,
 };
-use super::{BinReader, BinWriter, decode_err};
+use super::{BinReader, BinWriter, WireResult, decode_err, frame_len_err};
 
 fn encode_with<T: ?Sized>(
     value: &T,
-    write: fn(&mut BinWriter<'_>, &T) -> BistreResult<()>,
+    write: fn(&mut BinWriter<'_>, &T) -> WireResult<()>,
 ) -> BistreResult<Vec<u8>> {
     let mut out = Vec::new();
     let mut w = BinWriter::new(&mut out);
-    write(&mut w, value)?;
+    write(&mut w, value).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
-fn decode_with<T>(
-    bytes: &[u8],
-    read: fn(&mut BinReader<'_>) -> BistreResult<T>,
-) -> BistreResult<T> {
+fn decode_with<T>(bytes: &[u8], read: fn(&mut BinReader<'_>) -> WireResult<T>) -> BistreResult<T> {
     let mut r = BinReader::new(bytes);
-    let val = read(&mut r)?;
-    r.finish()?;
-    Ok(val)
+    let val = read(&mut r).and_then(|v| r.finish_ok().map(|()| v));
+    val.map_err(|_| decode_err())
 }
 
 pub fn encode_health(h: &AppHealthSnapshot) -> BistreResult<Vec<u8>> {
@@ -93,7 +89,7 @@ pub fn decode_steering_message(bytes: &[u8]) -> BistreResult<SteeringMessage> {
 pub fn encode_opt_steering_message(opt: Option<&SteeringMessage>) -> BistreResult<Vec<u8>> {
     let mut out = Vec::new();
     let mut w = BinWriter::new(&mut out);
-    write_opt_steering_message(&mut w, opt)?;
+    write_opt_steering_message(&mut w, opt).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 pub fn decode_opt_steering_message(bytes: &[u8]) -> BistreResult<Option<SteeringMessage>> {
@@ -131,7 +127,7 @@ pub fn decode_background_tasks(bytes: &[u8]) -> BistreResult<Vec<BackgroundTaskR
 pub fn encode_opt_background_task(opt: Option<&BackgroundTaskRecord>) -> BistreResult<Vec<u8>> {
     let mut out = Vec::new();
     let mut w = BinWriter::new(&mut out);
-    write_opt_background_task(&mut w, opt)?;
+    write_opt_background_task(&mut w, opt).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 pub fn decode_opt_background_task(bytes: &[u8]) -> BistreResult<Option<BackgroundTaskRecord>> {
@@ -141,7 +137,7 @@ pub fn decode_opt_background_task(bytes: &[u8]) -> BistreResult<Option<Backgroun
 pub fn encode_opt_goal(opt: Option<&ThreadGoal>) -> BistreResult<Vec<u8>> {
     let mut out = Vec::new();
     let mut w = BinWriter::new(&mut out);
-    write_opt_goal(&mut w, opt)?;
+    write_opt_goal(&mut w, opt).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 pub fn decode_opt_goal(bytes: &[u8]) -> BistreResult<Option<ThreadGoal>> {
@@ -180,34 +176,32 @@ pub fn decode_projected_agent_runs(bytes: &[u8]) -> BistreResult<Vec<AgentRunRec
 pub fn encode_opt_raw_bytes(opt: Option<&[u8]>) -> BistreResult<Vec<u8>> {
     let mut out = Vec::with_capacity(opt.map_or(1, |b| b.len().saturating_add(5)));
     let mut w = BinWriter::new(&mut out);
-    w.write_opt(opt, BinWriter::write_bytes)?;
+    w.opt(opt, BinWriter::bytes).map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
 /// Decodes an optional raw byte blob produced by [`encode_opt_raw_bytes`].
 pub fn decode_opt_raw_bytes(bytes: &[u8]) -> BistreResult<Option<Vec<u8>>> {
-    let mut r = BinReader::new(bytes);
-    let val = r.read_opt(|r| Ok(r.read_bytes()?.to_vec()))?;
-    r.finish()?;
-    Ok(val)
+    decode_with(bytes, |r| r.opt(|r| Ok(r.bytes()?.to_vec())))
 }
 
 /// Encodes Linux clipboard attachments (`files` paths plus optional raw PNG bytes).
 pub fn encode_linux_clipboard(files: &[String], png: Option<&[u8]>) -> BistreResult<Vec<u8>> {
     let mut out = Vec::with_capacity(png.map_or(16, |b| b.len().saturating_add(32)));
     let mut w = BinWriter::new(&mut out);
-    w.write_strings(files)?;
-    w.write_opt(png, BinWriter::write_bytes)?;
+    w.strings(files)
+        .and_then(|()| w.opt(png, BinWriter::bytes))
+        .map_err(|_| frame_len_err())?;
     Ok(out)
 }
 
 /// Decodes Linux clipboard attachments produced by [`encode_linux_clipboard`].
 pub fn decode_linux_clipboard(bytes: &[u8]) -> BistreResult<(Vec<String>, Option<Vec<u8>>)> {
-    let mut r = BinReader::new(bytes);
-    let files = r.read_strings()?;
-    let png = r.read_opt(|r| Ok(r.read_bytes()?.to_vec()))?;
-    r.finish()?;
-    Ok((files, png))
+    decode_with(bytes, |r| {
+        let files = r.strings()?;
+        let png = r.opt(|r| Ok(r.bytes()?.to_vec()))?;
+        Ok((files, png))
+    })
 }
 
 /// Typed compact binary payload carried directly inside [`crate::DaemonRpcResponse`] for

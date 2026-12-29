@@ -6,9 +6,72 @@
 //! 2. [`reorder_tagged_json`] supports out-of-order tag keys in hand-written internally-tagged
 //!    enum deserializers without pulling in `serde::private::de::ContentDeserializer`.
 
+use std::borrow::Cow;
+
 use serde::Serialize;
 use serde::de::{DeserializeOwned, MapAccess};
 use serde_json::Value;
+
+/// Zero-allocation string wrapper for JSON map keys and enum tags on borrowed `&str` inputs.
+#[derive(Debug)]
+pub struct CowStr<'de>(pub Cow<'de, str>);
+
+impl CowStr<'_> {
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.0.as_ref()
+    }
+
+    #[must_use]
+    pub fn into_owned(self) -> String {
+        self.0.into_owned()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for CowStr<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct CowStrVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for CowStrVisitor {
+            type Value = CowStr<'de>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a string")
+            }
+
+            fn visit_borrowed_str<E: serde::de::Error>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(CowStr(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(CowStr(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(CowStr(Cow::Owned(v)))
+            }
+        }
+
+        deserializer.deserialize_str(CowStrVisitor)
+    }
+}
+
+/// Cold error constructor for missing required fields in `impl_tagged_deserialize!`.
+#[cold]
+#[inline(never)]
+pub fn missing_field<E: serde::de::Error>(field: &'static str) -> E {
+    E::missing_field(field)
+}
+
+/// Cold error constructor for unrecognized variant tags in `impl_tagged_deserialize!`.
+#[cold]
+#[inline(never)]
+pub fn unknown_variant<E: serde::de::Error>(other: &str, enum_name: &'static str) -> E {
+    E::custom(format!("unknown variant `{other}` for {enum_name}"))
+}
 
 /// Deserializes `T` from a [`serde_json::Value`] via `StrRead` to avoid duplicating
 /// `Deserialize` monomorphizations for `serde_json::Value`.
@@ -130,18 +193,20 @@ macro_rules! impl_tagged_deserialize {
                         self,
                         mut map: A,
                     ) -> Result<Self::Value, A::Error> {
-                        let Some(first_key) = map.next_key::<String>()? else {
-                            return Err(serde::de::Error::missing_field($tag_key));
+                        let Some(first_key) = map.next_key::<$crate::thin_serde::CowStr<'de>>()? else {
+                            return Err($crate::thin_serde::missing_field($tag_key));
                         };
-                        if first_key != $tag_key {
+                        if first_key.as_str() != $tag_key {
                             let first_val: serde_json::Value = map.next_value()?;
                             let entries = $crate::thin_serde::collect_map_entries(
-                                first_key, first_val, &mut map,
+                                first_key.into_owned(),
+                                first_val,
+                                &mut map,
                             )?;
                             return $crate::thin_serde::reorder_tagged_json($tag_key, &entries)
                                 .map_err(serde::de::Error::custom);
                         }
-                        let tag: String = map.next_value()?;
+                        let tag = map.next_value::<$crate::thin_serde::CowStr<'de>>()?;
                         match tag.as_str() {
                             $(
                                 $tag_val => $crate::impl_tagged_deserialize!(
@@ -167,7 +232,7 @@ macro_rules! impl_tagged_deserialize {
 
     (@variant $enum_name:ident, $variant:ident, $map:ident, { $($(#[$fattr:ident])? $field:ident : $fty:ty),* }) => {{
         $(let mut $field: Option<$fty> = None;)*
-        while let Some(key) = $map.next_key::<String>()? {
+        while let Some(key) = $map.next_key::<$crate::thin_serde::CowStr<'de>>()? {
             match key.as_str() {
                 $(
                     stringify!($field) => {
@@ -191,7 +256,7 @@ macro_rules! impl_tagged_deserialize {
     };
 
     (@finish $field:ident) => {
-        $field.ok_or_else(|| serde::de::Error::missing_field(stringify!($field)))?
+        $field.ok_or_else(|| $crate::thin_serde::missing_field(stringify!($field)))?
     };
 
     (@unknown $enum_name:ident, $map:ident, $_other:ident, $unknown_variant:ident) => {{
@@ -200,11 +265,7 @@ macro_rules! impl_tagged_deserialize {
     }};
 
     (@unknown $enum_name:ident, $_map:ident, $other:ident) => {
-        Err(serde::de::Error::custom(format!(
-            "unknown variant `{}` for {}",
-            $other,
-            stringify!($enum_name)
-        )))
+        Err($crate::thin_serde::unknown_variant($other, stringify!($enum_name)))
     };
 }
 
@@ -217,6 +278,18 @@ mod tests {
     struct Sample {
         kind: String,
         value: u32,
+    }
+
+    #[test]
+    fn cow_str_borrows_unescaped_and_owns_escaped() -> Result<(), serde_json::Error> {
+        let borrowed: CowStr<'_> = serde_json::from_str("\"thread_id\"")?;
+        assert!(matches!(borrowed.0, Cow::Borrowed("thread_id")));
+        assert_eq!(borrowed.as_str(), "thread_id");
+
+        let escaped: CowStr<'_> = serde_json::from_str("\"line1\\nline2\"")?;
+        assert!(matches!(escaped.0, Cow::Owned(_)));
+        assert_eq!(escaped.as_str(), "line1\nline2");
+        Ok(())
     }
 
     #[test]
