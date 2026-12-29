@@ -25,6 +25,6 @@ void my_application_configure_renderer();
  *
  * Returns: a new #MyApplication.
  */
-MyApplication* my_application_new();
+MyApplication* my_application_new(gboolean headless_self_test);
 
 #endif  // FLUTTER_MY_APPLICATION_H_

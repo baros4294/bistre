@@ -908,15 +908,7 @@ jobs:
           data_dir="$(mktemp -d)"
           sudo apt-get install -y ./dist/bistre-*-linux-x64.deb
           /opt/bistre/bistre-daemon --health-check --data-dir "$data_dir" | grep -q '"status_key":"diag.ok"'
-          # Still running after 8 s means it started; timeout's 124 is the pass.
-          set +e
-          xvfb-run -a timeout 8 /usr/bin/bistre
-          status=$?
-          set -e
-          if [ "$status" -ne 124 ]; then
-            echo "ERROR: the installed app exited early (status ${status})"
-            exit 1
-          fi
+          xvfb-run -a timeout 60 /usr/bin/bistre --self-test
           sudo apt-get remove -y bistre
           if [ -e /opt/bistre ] || [ -e /usr/bin/bistre ]; then
             echo "ERROR: removing the .deb left files behind"
@@ -924,14 +916,7 @@ jobs:
           fi
           appimage="$(ls dist/bistre-*-linux-x64.AppImage)"
           chmod 0755 "$appimage"
-          set +e
-          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 8 "$appimage"
-          status=$?
-          set -e
-          if [ "$status" -ne 124 ]; then
-            echo "ERROR: the AppImage exited early (status ${status})"
-            exit 1
-          fi
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 60 "$appimage" --self-test
           rpm -qp --queryformat '%{NAME} %{VERSION}\n' dist/bistre-*-linux-x64.rpm | grep -q '^bistre '
           rpm -qpl dist/bistre-*-linux-x64.rpm | grep -qx /opt/bistre/bistre_app
 
@@ -981,10 +966,22 @@ jobs:
             if (-not $app) { Start-Sleep -Seconds 1 }
           }
           if (-not $app) { throw 'setup.exe /RELAUNCH did not open Bistre within 30 s' }
-          Start-Sleep -Seconds 8
-          if ($app.HasExited) { throw "the installed app exited early ($($app.ExitCode))" }
           Stop-Process -Id $app.Id -Force
           & $daemonExe --stop | Out-Null
+          # 3. Verify installed bistre_app.exe end-to-end via headless --self-test (daemon, DPAPI vault, audio channel).
+          $selfOut = Join-Path $env:RUNNER_TEMP 'bistre-installed-selftest-out.log'
+          $selfErr = Join-Path $env:RUNNER_TEMP 'bistre-installed-selftest-err.log'
+          $st = Start-Process $exe -ArgumentList '--self-test' -NoNewWindow -PassThru -RedirectStandardOutput $selfOut -RedirectStandardError $selfErr
+          $null = $st.Handle
+          if (-not $st.WaitForExit(60000)) {
+            Stop-Process -Id $st.Id -Force -ErrorAction Ignore
+            if (Test-Path $selfOut) { Get-Content $selfOut }
+            if (Test-Path $selfErr) { Get-Content $selfErr }
+            throw 'installed bistre_app.exe --self-test timed out after 60 s'
+          }
+          if (Test-Path $selfOut) { Get-Content $selfOut }
+          if (Test-Path $selfErr) { Get-Content $selfErr }
+          if ($st.ExitCode -ne 0) { throw "installed bistre_app.exe --self-test failed with exit code $($st.ExitCode)" }
           $u = Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "the uninstaller exited with $($u.ExitCode)" }
           # The uninstaller finishes from a temporary copy; wait for it, bounded.
@@ -1012,6 +1009,20 @@ jobs:
           if ($portableHealth -notmatch '"status_key":"diag.ok"') {
             throw "portable daemon health check failed: $portableHealth"
           }
+          $portableApp = Join-Path $portableDir 'bistre_app.exe'
+          $portableOut = Join-Path $env:RUNNER_TEMP 'bistre-portable-selftest-out.log'
+          $portableErr = Join-Path $env:RUNNER_TEMP 'bistre-portable-selftest-err.log'
+          $pst = Start-Process $portableApp -ArgumentList '--self-test' -NoNewWindow -PassThru -RedirectStandardOutput $portableOut -RedirectStandardError $portableErr
+          $null = $pst.Handle
+          if (-not $pst.WaitForExit(60000)) {
+            Stop-Process -Id $pst.Id -Force -ErrorAction Ignore
+            if (Test-Path $portableOut) { Get-Content $portableOut }
+            if (Test-Path $portableErr) { Get-Content $portableErr }
+            throw 'portable bistre_app.exe --self-test timed out after 60 s'
+          }
+          if (Test-Path $portableOut) { Get-Content $portableOut }
+          if (Test-Path $portableErr) { Get-Content $portableErr }
+          if ($pst.ExitCode -ne 0) { throw "portable bistre_app.exe --self-test failed with exit code $($pst.ExitCode)" }
 
   sbom-cyclonedx:
     name: Generate CycloneDX SBOMs

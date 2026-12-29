@@ -26,6 +26,7 @@ struct _MyApplication {
   FlMethodCall* active_dialog_call;
   GQueue* pending_handoffs;
   guint64 next_handoff_seq;
+  gboolean self_test_mode;
 };
 
 // Most files one drop sends, as on Windows.
@@ -477,7 +478,9 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  (void)self;
+  if (self != nullptr && self->self_test_mode) {
+    return;
+  }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
@@ -727,18 +730,24 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {}
 
-MyApplication* my_application_new() {
+MyApplication* my_application_new(gboolean headless_self_test) {
   // Set the program name to the application ID, which helps various systems
   // like GTK and desktop environments map this running application to its
   // corresponding .desktop file. This ensures better integration by allowing
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+  const gboolean self_test_mode =
+      headless_self_test || is_env_truthy(g_getenv("BISTRE_SELF_TEST"));
+
 #if GLIB_CHECK_VERSION(2, 74, 0)
-  const GApplicationFlags flags = G_APPLICATION_DEFAULT_FLAGS;
+  GApplicationFlags flags = G_APPLICATION_DEFAULT_FLAGS;
 #else
-  const GApplicationFlags flags = G_APPLICATION_FLAGS_NONE;
+  GApplicationFlags flags = G_APPLICATION_FLAGS_NONE;
 #endif
+  if (self_test_mode) {
+    flags = static_cast<GApplicationFlags>(flags | G_APPLICATION_NON_UNIQUE);
+  }
   // Scope single-instance D-Bus ID per BISTRE_DATA_DIR when overridden.
   g_autofree gchar* scoped_app_id = nullptr;
   const gchar* data_dir = g_getenv("BISTRE_DATA_DIR");
@@ -761,7 +770,9 @@ MyApplication* my_application_new() {
     }
   }
   const gchar* app_id = scoped_app_id != nullptr ? scoped_app_id : APPLICATION_ID;
-  return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", app_id, "flags",
-                                     flags, nullptr));
+  MyApplication* app = MY_APPLICATION(g_object_new(
+      my_application_get_type(), "application-id", app_id, "flags", flags,
+      nullptr));
+  app->self_test_mode = self_test_mode;
+  return app;
 }

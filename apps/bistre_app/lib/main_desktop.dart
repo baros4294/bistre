@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
 import 'app/bistre_app_bootstrap.dart';
+import 'app/desktop_self_test.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
@@ -16,6 +18,10 @@ import 'platform/target_platform.dart';
 /// Excludes Android-only host bridges (`android_host_contract.dart`,
 /// `vault_key_host.dart`, and Android prewarm paths) from the desktop AOT graph.
 Future<void> main(List<String> args) async {
+  if (isSelfTestRequested(args)) {
+    final code = await runDesktopSelfTestEntrypoint(args);
+    exit(code);
+  }
   registerDesktopHostHooks();
   final handles = createBistreBootstrapControllers();
   logFirstFrameAfterPaint(handles.bootClock);

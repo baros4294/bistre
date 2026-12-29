@@ -34,7 +34,10 @@ NO_FLAGS = {
 class CiPlannerTests(unittest.TestCase):
     def test_plan_single_pr_rust_crate_routing(self) -> None:
         pr_plan = ci_planner.plan_single_pr(["crates/bistre-protocol/src/lib.rs"], NO_FLAGS)
-        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertEqual(
+            pr_plan["selected_jobs"],
+            ["guard-and-lint", "rust-linux", "flutter-desktop-linux", "flutter-desktop-windows"],
+        )
         self.assertIn("bistre-core", pr_plan["impacted_crates"])
         self.assertIn("bistre-ffi", pr_plan["impacted_crates"])
         self.assertFalse(pr_plan["dart_guard"])
@@ -45,6 +48,8 @@ class CiPlannerTests(unittest.TestCase):
         )
         self.assertIn("rust-linux", main_plan["selected_jobs"])
         self.assertIn("rust-windows", main_plan["selected_jobs"])
+        self.assertIn("flutter-desktop-linux", main_plan["selected_jobs"])
+        self.assertIn("flutter-desktop-windows", main_plan["selected_jobs"])
 
     def test_plan_single_pr_windows_rust_files_run_rust_windows(self) -> None:
         win_paths = (
@@ -86,7 +91,15 @@ class CiPlannerTests(unittest.TestCase):
 
     def test_plan_single_pr_dart_and_android_kotlin(self) -> None:
         dart_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main.dart"], NO_FLAGS)
-        self.assertEqual(dart_plan["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
+        self.assertEqual(
+            dart_plan["selected_jobs"],
+            [
+                "guard-and-lint",
+                "flutter-test-linux",
+                "flutter-desktop-linux",
+                "flutter-desktop-windows",
+            ],
+        )
         self.assertTrue(dart_plan["dart_guard"])
 
         kt_file = next(iter(ci_planner.ANDROID_KOTLIN_SERVICE_FILES))
@@ -672,12 +685,17 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
         self.assertEqual(
             ci_planner.plan_single_pr([pkg_file], NO_FLAGS)["selected_jobs"],
-            ["guard-and-lint"],
+            ["guard-and-lint", "flutter-desktop-linux"],
         )
         main_pkg = ci_planner.plan_single_pr([pkg_file], NO_FLAGS, is_main_commit=True)
         self.assertEqual(
             main_pkg["selected_jobs"],
-            ["guard-and-lint", "packaging-validate", "flutter-desktop-linux"],
+            [
+                "guard-and-lint",
+                "packaging-validate",
+                "flutter-desktop-linux",
+                "flutter-desktop-windows",
+            ],
         )
 
         lock_flags = {**NO_FLAGS, "touches_lockfile": True}
@@ -768,16 +786,31 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             self.assertFalse(plan["rust_full_workspace"])
 
         gradle_script = ".github/scripts/gradle-maven-mirror.init.gradle.kts"
-        for is_main in (False, True):
-            gradle_plan = ci_planner.plan_single_pr(
-                [gradle_script], NO_FLAGS, is_main_commit=is_main
-            )
-            self.assertEqual(
-                gradle_plan["selected_jobs"],
-                ["guard-and-lint", "workflow-security", "android-arm64-16kb"],
-            )
-            self.assertFalse(gradle_plan["dart_guard"])
-            self.assertFalse(gradle_plan["rust_full_workspace"])
+        gradle_pr_plan = ci_planner.plan_single_pr(
+            [gradle_script], NO_FLAGS, is_main_commit=False
+        )
+        self.assertEqual(
+            gradle_pr_plan["selected_jobs"],
+            ["guard-and-lint", "workflow-security", "android-arm64-16kb"],
+        )
+        self.assertFalse(gradle_pr_plan["dart_guard"])
+        self.assertFalse(gradle_pr_plan["rust_full_workspace"])
+
+        gradle_main_plan = ci_planner.plan_single_pr(
+            [gradle_script], NO_FLAGS, is_main_commit=True
+        )
+        self.assertEqual(
+            gradle_main_plan["selected_jobs"],
+            [
+                "guard-and-lint",
+                "workflow-security",
+                "flutter-desktop-linux",
+                "flutter-desktop-windows",
+                "android-arm64-16kb",
+            ],
+        )
+        self.assertFalse(gradle_main_plan["dart_guard"])
+        self.assertFalse(gradle_main_plan["rust_full_workspace"])
 
     def test_inspect_git_diff_flags_lockfile_and_ffi_abi(self) -> None:
         lock_flags = ci_planner.inspect_git_diff_flags("", "", ["pubspec.lock"])
@@ -897,7 +930,10 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         pr_plan, pr_out = run_case(desktop_edit, is_main_commit=False)
         self.assertEqual(pr_out["android"], "false")
         self.assertEqual(pr_out["android_perf"], "false")
-        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+        self.assertEqual(
+            pr_plan["selected_jobs"],
+            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+        )
 
         main_plan, main_out = run_case(desktop_edit, is_main_commit=True)
         self.assertEqual(main_out["android"], "false")
@@ -4167,6 +4203,43 @@ class SqliteFlagsConfigTests(unittest.TestCase):
             desktop_job,
             "flutter-desktop must verify FTS5 via the compiled SQLite fts5_source_id runtime marker",
         )
+
+    def test_flutter_desktop_runs_on_prs_and_main_with_self_test_smoke_gate(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        desktop_if = next(
+            line.split("if:", 1)[1].strip()
+            for line in desktop_job.splitlines()
+            if line.strip().startswith("if:")
+        )
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        plan_desktop_expr = next(
+            line.split("PLAN_DESKTOP:", 1)[1].strip()
+            for line in gate_job.splitlines()
+            if "PLAN_DESKTOP:" in line
+        )
+        self.assertEqual(plan_desktop_expr, f"${{{{ {desktop_if} }}}}")
+        self.assertIn("github.event_name == 'pull_request'", desktop_if)
+        self.assertIn("(github.event_name == 'push' && github.ref == 'refs/heads/main')", desktop_if)
+        self.assertIn(
+            "xvfb-run -a timeout 60 ./apps/bistre_app/build/linux/x64/release/bundle/bistre_app --self-test",
+            desktop_job,
+        )
+        self.assertIn('bistre_app.exe --self-test', desktop_job)
+
+    def test_release_packaging_smoke_uses_self_test_without_blind_sleep(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        smoke_linux = release_text.split("  packaging-smoke-linux:\n", 1)[1].split(
+            "  packaging-smoke-windows:\n", 1
+        )[0]
+        smoke_windows = release_text.split("  packaging-smoke-windows:\n", 1)[1].split(
+            "  sbom-cyclonedx:\n", 1
+        )[0]
+        self.assertIn("xvfb-run -a timeout 60 /usr/bin/bistre --self-test", smoke_linux)
+        self.assertIn('APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout 60 "$appimage" --self-test', smoke_linux)
+        self.assertNotIn("timeout 8", smoke_linux)
+        self.assertIn("ArgumentList '--self-test'", smoke_windows)
+        self.assertNotIn("Start-Sleep -Seconds 8", smoke_windows)
 
 
 def _parse_dart_test_yaml(text: str) -> tuple[set[str], set[str]]:
