@@ -4603,6 +4603,7 @@ class InstallRustScriptTests(unittest.TestCase):
         *,
         rust_version: str | None = None,
         extra_args: tuple[str, ...] = (),
+        github_env: pathlib.Path | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
         bin_dir = root / "bin"
         bin_dir.mkdir(exist_ok=True)
@@ -4621,8 +4622,13 @@ class InstallRustScriptTests(unittest.TestCase):
         env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
         env.pop("RUST_VERSION", None)
         env.pop("RUST_TOOLCHAIN_FILE", None)
+        env.pop("RUSTUP_TOOLCHAIN", None)
+        env.pop("GITHUB_ENV", None)
+        env.pop("GITHUB_PATH", None)
         if rust_version is not None:
             env["RUST_VERSION"] = rust_version
+        if github_env is not None:
+            env["GITHUB_ENV"] = str(github_env)
 
         proc = subprocess.run(
             ["bash", str(SCRIPTS_DIR / "install-rust.sh"), *extra_args],
@@ -4640,6 +4646,180 @@ class InstallRustScriptTests(unittest.TestCase):
                 if line.strip()
             ]
         return proc, calls
+
+    def test_install_rust_exports_rustup_toolchain_to_github_env(self) -> None:
+        for label, env_val, content, expected_version in (
+            ("toolchain file", None, '[toolchain]\nchannel = "1.99.3"\n', "1.99.3"),
+            ("explicit override", "1.98.7", '[toolchain]\nchannel = "1.99.3"\n', "1.98.7"),
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                (root / "rust-toolchain.toml").write_text(content, encoding="utf-8")
+                github_env = root / "github_env"
+                github_env.write_text("", encoding="utf-8")
+                proc, _calls = self._run_install_rust(
+                    root,
+                    rust_version=env_val,
+                    github_env=github_env,
+                )
+                self.assertEqual(proc.returncode, 0, f"{label} stderr: {proc.stderr}")
+                env_lines = github_env.read_text(encoding="utf-8").splitlines()
+                self.assertIn(
+                    f"RUSTUP_TOOLCHAIN={expected_version}",
+                    env_lines,
+                    f"install-rust.sh must export RUSTUP_TOOLCHAIN to GITHUB_ENV ({label})",
+                )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            github_env = root / "github_env"
+            github_env.write_text("", encoding="utf-8")
+            proc, calls = self._run_install_rust(root, rust_version=None, github_env=github_env)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual(calls, [])
+            self.assertEqual(github_env.read_text(encoding="utf-8"), "")
+
+    def test_workflows_prevent_lazy_rustup_downloads_and_declare_needed_components(self) -> None:
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        workflow_files = sorted(
+            p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+
+        parallel_cargo_jobs: set[tuple[str, str]] = set()
+        violations: list[str] = []
+        target_re = re.compile(
+            r"cargo\s+(?:build|check|clippy|test|nextest)\b[^\n]*?--target(?:=|\s+)([A-Za-z0-9_.-]+)"
+        )
+        host_targets = {"x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"}
+
+        for wf in workflow_files:
+            lines = wf.read_text(encoding="utf-8").splitlines()
+            jobs: dict[str, list[str]] = {}
+            section = ""
+            current_job: str | None = None
+            for raw in lines:
+                stripped = raw.strip()
+                if not stripped:
+                    if current_job is not None:
+                        jobs[current_job].append(raw)
+                    continue
+                indent = len(raw) - len(raw.lstrip(" "))
+                if indent == 0 and not stripped.startswith("#"):
+                    section = stripped.split(":", 1)[0]
+                    current_job = None
+                    continue
+                if section == "jobs" and indent == 2 and not stripped.startswith("#") and stripped.endswith(":"):
+                    current_job = stripped[:-1]
+                    jobs[current_job] = []
+                    continue
+                if current_job is not None:
+                    jobs[current_job].append(raw)
+
+            for job_name, job_lines in jobs.items():
+                steps: list[list[str]] = []
+                in_steps = False
+                for raw in job_lines:
+                    stripped = raw.strip()
+                    indent = len(raw) - len(raw.lstrip(" "))
+                    if indent == 4 and not stripped.startswith("#"):
+                        in_steps = stripped == "steps:" or stripped.startswith("steps: #")
+                        continue
+                    if not in_steps:
+                        continue
+                    if indent == 6 and stripped.startswith("- "):
+                        steps.append([raw])
+                    elif steps:
+                        steps[-1].append(raw)
+
+                setup_step_idx: int | None = None
+                declared_components: set[str] = set()
+                declared_targets: set[str] = set()
+                for idx, step_lines in enumerate(steps):
+                    step_text = "\n".join(step_lines)
+                    is_setup = (
+                        "install-rust.sh" in step_text
+                        or "./.github/actions/setup-rust" in step_text
+                    )
+                    if is_setup:
+                        if setup_step_idx is None:
+                            setup_step_idx = idx
+                        for m in re.finditer(r"--component(?:=|\s+)([A-Za-z0-9_,.-]+)", step_text):
+                            declared_components.update(
+                                c.strip() for c in m.group(1).split(",") if c.strip()
+                            )
+                        for m in re.finditer(r"^\s+components:\s*([A-Za-z0-9_,.-]+)", step_text, re.M):
+                            declared_components.update(
+                                c.strip() for c in m.group(1).split(",") if c.strip()
+                            )
+                        for m in re.finditer(r"--target(?:=|\s+)([A-Za-z0-9_.-]+)", step_text):
+                            declared_targets.add(m.group(1))
+                        for m in re.finditer(r"^\s+target:\s*([A-Za-z0-9_.-]+)", step_text, re.M):
+                            declared_targets.add(m.group(1))
+
+                    code_lines = [
+                        ln for ln in step_lines if not ln.lstrip().startswith("#")
+                    ]
+                    code_text = "\n".join(code_lines)
+                    has_cargo = bool(re.search(r"(^|[^\w-])cargo\s+", code_text))
+                    has_bg_wait = bool(re.search(r"&\s*$", code_text, re.M)) and "wait " in code_text
+
+                    if "install-rust.sh" in code_text and has_cargo:
+                        if "RUSTUP_TOOLCHAIN" not in code_text:
+                            violations.append(
+                                f"{wf.name}:{job_name}: step runs install-rust.sh and cargo together without setting RUSTUP_TOOLCHAIN"
+                            )
+
+                    if has_cargo and has_bg_wait:
+                        parallel_cargo_jobs.add((wf.name, job_name))
+                        has_prior_setup = setup_step_idx is not None and setup_step_idx < idx
+                        if not (has_prior_setup or "RUSTUP_TOOLCHAIN" in code_text):
+                            violations.append(
+                                f"{wf.name}:{job_name}: parallel cargo step lacks prior Rust setup or explicit RUSTUP_TOOLCHAIN"
+                            )
+
+                    if setup_step_idx is not None:
+                        if re.search(r"\bcargo\s+fmt\b", code_text) and "rustfmt" not in declared_components:
+                            violations.append(
+                                f"{wf.name}:{job_name}: invokes `cargo fmt` without installing component `rustfmt`"
+                            )
+                        if re.search(r"\bcargo\s+clippy\b", code_text) and "clippy" not in declared_components:
+                            violations.append(
+                                f"{wf.name}:{job_name}: invokes `cargo clippy` without installing component `clippy`"
+                            )
+                        if (
+                            "-Z build-std" in code_text or "build-android-ffi.sh" in code_text
+                        ) and "rust-src" not in declared_components:
+                            violations.append(
+                                f"{wf.name}:{job_name}: uses `-Z build-std` or build-android-ffi.sh without installing component `rust-src`"
+                            )
+                        for m in target_re.finditer(code_text):
+                            triple = m.group(1)
+                            if triple not in host_targets and triple not in declared_targets:
+                                violations.append(
+                                    f"{wf.name}:{job_name}: compiles for target `{triple}` without installing it in Rust setup"
+                                )
+                        if "build-android-ffi.sh arm64-v8a" in code_text and "aarch64-linux-android" not in declared_targets:
+                            violations.append(
+                                f"{wf.name}:{job_name}: runs build-android-ffi.sh arm64-v8a without installing target `aarch64-linux-android`"
+                            )
+                        if "build-android-ffi.sh x86_64" in code_text and "x86_64-linux-android" not in declared_targets:
+                            violations.append(
+                                f"{wf.name}:{job_name}: runs build-android-ffi.sh x86_64 without installing target `x86_64-linux-android`"
+                            )
+
+        for expected_job in (
+            ("release.yml", "build-release-tools"),
+            ("release.yml", "build-desktop-linux"),
+            ("release.yml", "build-desktop-windows"),
+            ("ci.yml", "rust-lint-linux"),
+            ("ci.yml", "flutter-desktop"),
+        ):
+            self.assertIn(
+                expected_job,
+                parallel_cargo_jobs,
+                f"Expected parallel cargo job {expected_job} to be audited",
+            )
+        self.assertEqual(violations, [], "\n".join(violations))
 
     def test_install_rust_resolves_channel_from_toolchain_toml_when_unset(self) -> None:
         for env_val, content in (

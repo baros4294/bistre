@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install the pinned Rust toolchain ($RUST_VERSION, or channel from rust-toolchain.toml)
-# and make it the default.
+# Install the pinned Rust toolchain ($RUST_VERSION, or channel from rust-toolchain.toml),
+# set it as default, and export RUSTUP_TOOLCHAIN to GITHUB_ENV so later steps skip
+# lazy rust-toolchain.toml component downloads during parallel cargo builds.
 #
 # Extra rustup arguments pass through, e.g. `--component rustfmt,clippy` or
 # `--target aarch64-linux-android`.
@@ -53,3 +54,6 @@ fi
 
 rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update "$@"
 rustup default "$RUST_VERSION"
+if [ -n "${GITHUB_ENV:-}" ]; then
+  printf 'RUSTUP_TOOLCHAIN=%s\n' "$RUST_VERSION" >> "$GITHUB_ENV"
+fi
