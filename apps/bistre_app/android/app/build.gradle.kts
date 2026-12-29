@@ -104,16 +104,30 @@ android {
                 "META-INF/*.version",
                 "META-INF/*.kotlin_module",
                 "META-INF/com.android.tools/**",
+                "META-INF/DEPENDENCIES",
+                "META-INF/CHANGES",
+                "META-INF/README*",
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
                 "DebugProbesKt.bin",
                 "kotlin-tooling-metadata.json",
+                "**/*.kotlin_builtins",
+                "**/*.kotlin_metadata",
             )
         }
     }
 
+    dependenciesInfo {
+        // Omit encrypted Google Play dependency metadata block from direct-distribution APKs.
+        includeInApk = false
+        includeInBundle = false
+    }
+
     buildFeatures {
         resValues = true
+        buildConfig = false
+        aidl = false
+        shaders = false
     }
 
     testOptions {

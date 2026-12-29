@@ -26,8 +26,8 @@ class TlsVerifierInitException(
 
 class MainActivity : FlutterActivity() {
     internal val lifecycleCoordinator = AndroidLifecycleCoordinator()
-    private val filePickerHost = AndroidFilePickerHost(this, lifecycleCoordinator, ::launchForResult)
-    private val powerBridge = AndroidPowerBridge(this, lifecycleCoordinator)
+    private var filePickerHost: AndroidFilePickerHost? = null
+    private var powerBridge: AndroidPowerBridge? = null
     private val startupCoordinator = AndroidStartupCoordinator(
         lifecycleCoordinator = lifecycleCoordinator,
         notifyLowMemoryWarning = { flutterEngine?.dartExecutor?.notifyLowMemoryWarning() },
@@ -50,6 +50,21 @@ class MainActivity : FlutterActivity() {
         get() = startupCoordinator.postTrimDrainHookForTest
         set(value) { startupCoordinator.postTrimDrainHookForTest = value }
     internal val isAudioPlayerInitializedForTest: Boolean get() = audioPlayer != null
+    internal val isFilePickerHostInitializedForTest: Boolean get() = filePickerHost != null
+    internal val isPowerBridgeInitializedForTest: Boolean get() = powerBridge != null
+
+    private fun obtainFilePickerHost(): AndroidFilePickerHost =
+        filePickerHost ?: AndroidFilePickerHost(
+            activity = this,
+            lifecycleCoordinator = lifecycleCoordinator,
+            launchForResult = ::launchForResult,
+        ).also { filePickerHost = it }
+
+    private fun obtainPowerBridge(): AndroidPowerBridge =
+        powerBridge ?: AndroidPowerBridge(
+            activity = this,
+            lifecycleCoordinator = lifecycleCoordinator,
+        ).also { powerBridge = it }
 
     private fun obtainAudioFocusController(): AndroidAudioFocusController =
         audioFocusController ?: AndroidAudioFocusController(
@@ -111,15 +126,15 @@ class MainActivity : FlutterActivity() {
                 return
             }
             REQ_PICK_FOLDER -> {
-                filePickerHost.handlePickFolderResult(resultCode, data)
+                obtainFilePickerHost().handlePickFolderResult(resultCode, data)
                 return
             }
             REQ_PICK_FILE -> {
-                filePickerHost.handlePickFileResult(resultCode, data)
+                obtainFilePickerHost().handlePickFileResult(resultCode, data)
                 return
             }
             REQ_SAVE_FILE -> {
-                filePickerHost.handleSaveFileResult(resultCode, data)
+                obtainFilePickerHost().handleSaveFileResult(resultCode, data)
                 return
             }
         }
@@ -143,11 +158,11 @@ class MainActivity : FlutterActivity() {
                 return
             }
             REQ_PERM_TERMUX -> {
-                powerBridge.handleTermuxPermissionResult(granted)
+                powerBridge?.handleTermuxPermissionResult(granted)
                 return
             }
             REQ_PERM_NOTIFICATION -> {
-                powerBridge.handleNotificationPermissionResult(granted)
+                powerBridge?.handleNotificationPermissionResult(granted)
                 return
             }
         }
@@ -157,15 +172,19 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        filePickerHost.restorePendingState(savedInstanceState)
-        filePickerHost.handleIncomingShareIntent(intent)
+        if (savedInstanceState != null) {
+            obtainFilePickerHost().restorePendingState(savedInstanceState)
+        }
+        if (intent?.action == Intent.ACTION_SEND) {
+            obtainFilePickerHost().handleIncomingShareIntent(intent)
+        }
     }
 
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
         if (lifecycleCoordinator.isDestroyed || isDestroyed || isFinishing) return
         startupCoordinator.onFlutterUiDisplayed(applicationContext) {
-            filePickerHost.listenForDrops()
+            obtainFilePickerHost().listenForDrops()
         }
     }
 
@@ -174,12 +193,14 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        filePickerHost.handleIncomingShareIntent(intent)
+        if (intent.action == Intent.ACTION_SEND) {
+            obtainFilePickerHost().handleIncomingShareIntent(intent)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        filePickerHost.saveInstanceState(outState)
+        filePickerHost?.saveInstanceState(outState)
     }
 
     override fun onStop() {
@@ -198,8 +219,10 @@ class MainActivity : FlutterActivity() {
         val router = AndroidHostChannelRouter(
             activity = this,
             lifecycleCoordinator = lifecycleCoordinator,
-            powerBridge = powerBridge,
-            filePickerHost = filePickerHost,
+            obtainPowerBridge = ::obtainPowerBridge,
+            obtainFilePickerHost = ::obtainFilePickerHost,
+            consumePendingSharedText = ::consumePendingSharedText,
+            consumePendingHandoffs = ::consumePendingHandoffs,
             startupCoordinator = startupCoordinator,
             obtainTtsController = ::obtainTtsController,
             obtainAudioPlayer = ::obtainAudioPlayer,
@@ -218,12 +241,14 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        filePickerHost.destroy()
+        filePickerHost?.destroy()
+        filePickerHost = null
         speechDictation?.destroy()
         speechDictation = null
         micCapture?.destroy()
         micCapture = null
-        powerBridge.destroy()
+        powerBridge?.destroy()
+        powerBridge = null
         startupCoordinator.destroy()
         ttsController?.destroy()
         ttsController = null
@@ -240,19 +265,23 @@ class MainActivity : FlutterActivity() {
     }
 
     internal fun handleIncomingShareIntent(incoming: Intent?): Boolean =
-        filePickerHost.handleIncomingShareIntent(incoming)
+        if (incoming?.action == Intent.ACTION_SEND) {
+            obtainFilePickerHost().handleIncomingShareIntent(incoming)
+        } else {
+            false
+        }
 
     internal fun consumePendingHandoffs(): List<Map<String, Any>> =
-        filePickerHost.consumePendingHandoffs()
+        filePickerHost?.consumePendingHandoffs() ?: emptyList()
 
     internal fun consumePendingSharedText(): String? =
-        filePickerHost.consumePendingSharedText()
+        filePickerHost?.consumePendingSharedText()
 
     internal fun deliverPickerResult(cb: MethodChannel.Result?, kind: String, path: String?) =
-        filePickerHost.deliverPickerResult(cb, kind, path)
+        obtainFilePickerHost().deliverPickerResult(cb, kind, path)
 
     internal fun showCompletionNotification(title: String, body: String, playSound: Boolean): Boolean =
-        powerBridge.showCompletionNotification(title, body, playSound)
+        obtainPowerBridge().showCompletionNotification(title, body, playSound)
 
     internal fun setHostChannelForTest(channel: MethodChannel?) {
         if (channel == null) {

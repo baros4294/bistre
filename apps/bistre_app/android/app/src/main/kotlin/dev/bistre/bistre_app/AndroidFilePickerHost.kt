@@ -26,9 +26,11 @@ internal class AndroidFilePickerHost(
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingSaveFileResult: MethodChannel.Result? = null
     private var pendingSaveDefaultName: String = DEFAULT_EXPORT_NAME
-    private val pendingExportUris = ConcurrentHashMap<String, Uri>()
+    private val pendingExportUrisLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ConcurrentHashMap<String, Uri>()
+    }
     private val handoffLock = Any()
-    private val pendingHandoffs = ArrayDeque<HostHandoff>()
+    private var pendingHandoffs: ArrayDeque<HostHandoff>? = null
 
     fun launchPickFolder(result: MethodChannel.Result) {
         pendingFolderResult?.success(null)
@@ -78,7 +80,11 @@ internal class AndroidFilePickerHost(
     }
 
     fun commitSavedFile(path: String, result: MethodChannel.Result) {
-        val targetUri = pendingExportUris.remove(path)
+        val targetUri = if (pendingExportUrisLazy.isInitialized()) {
+            pendingExportUrisLazy.value.remove(path)
+        } else {
+            null
+        }
         if (path.isEmpty() || targetUri == null) {
             result.success(false)
             return
@@ -91,7 +97,11 @@ internal class AndroidFilePickerHost(
     }
 
     fun discardSavedFile(path: String, result: MethodChannel.Result) {
-        val targetUri = pendingExportUris.remove(path)
+        val targetUri = if (pendingExportUrisLazy.isInitialized()) {
+            pendingExportUrisLazy.value.remove(path)
+        } else {
+            null
+        }
         lifecycleCoordinator.executeIo {
             if (path.isNotEmpty()) SharedFiles.cleanupExportFile(File(path))
             if (targetUri != null) {
@@ -165,7 +175,7 @@ internal class AndroidFilePickerHost(
             runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
             deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_SAVE, null)
         } else {
-            pendingExportUris[staged.absolutePath] = uri
+            pendingExportUrisLazy.value[staged.absolutePath] = uri
             deliverPickerResult(cb, AndroidHostContract.PICKER_KIND_SAVE, staged.absolutePath)
         }
     }
@@ -211,11 +221,12 @@ internal class AndroidFilePickerHost(
 
     fun consumePendingHandoffs(): List<Map<String, Any>> {
         val drained = synchronized(handoffLock) {
-            if (pendingHandoffs.isEmpty()) {
+            val queue = pendingHandoffs
+            if (queue == null || queue.isEmpty()) {
                 emptyList()
             } else {
-                val copy = pendingHandoffs.toList()
-                pendingHandoffs.clear()
+                val copy = queue.toList()
+                queue.clear()
                 copy
             }
         }
@@ -224,11 +235,12 @@ internal class AndroidFilePickerHost(
 
     fun consumePendingSharedText(): String? {
         synchronized(handoffLock) {
-            val idx = pendingHandoffs.indexOfFirst {
+            val queue = pendingHandoffs ?: return null
+            val idx = queue.indexOfFirst {
                 it.kind == AndroidHostContract.HANDOFF_KIND_SHARED_TEXT
             }
             if (idx < 0) return null
-            val removed = pendingHandoffs.removeAt(idx)
+            val removed = queue.removeAt(idx)
             return removed.payload[AndroidHostContract.HANDOFF_PAYLOAD_KEY_TEXT]
         }
     }
@@ -236,18 +248,24 @@ internal class AndroidFilePickerHost(
     fun saveInstanceState(outState: Bundle) {
         outState.putString(STATE_SAVE_DEFAULT_NAME, pendingSaveDefaultName)
         val serializedHandoffs = synchronized(handoffLock) {
-            ArrayList<String>(pendingHandoffs.size).apply {
-                for (handoff in pendingHandoffs) {
-                    add(handoff.toJsonString())
+            val queue = pendingHandoffs
+            ArrayList<String>(queue?.size ?: 0).apply {
+                if (queue != null) {
+                    for (handoff in queue) {
+                        add(handoff.toJsonString())
+                    }
                 }
             }
         }
         outState.putStringArrayList(STATE_PENDING_HANDOFFS, serializedHandoffs)
-        val keys = ArrayList<String>(pendingExportUris.size)
-        val uris = ArrayList<String>(pendingExportUris.size)
-        for ((k, v) in pendingExportUris) {
-            keys.add(k)
-            uris.add(v.toString())
+        val exportMap = if (pendingExportUrisLazy.isInitialized()) pendingExportUrisLazy.value else null
+        val keys = ArrayList<String>(exportMap?.size ?: 0)
+        val uris = ArrayList<String>(exportMap?.size ?: 0)
+        if (exportMap != null) {
+            for ((k, v) in exportMap) {
+                keys.add(k)
+                uris.add(v.toString())
+            }
         }
         outState.putStringArrayList(STATE_EXPORT_KEYS, keys)
         outState.putStringArrayList(STATE_EXPORT_URIS, uris)
@@ -260,7 +278,7 @@ internal class AndroidFilePickerHost(
         val savedHandoffs = savedInstanceState.getStringArrayList(STATE_PENDING_HANDOFFS)
         if (savedHandoffs != null) {
             synchronized(handoffLock) {
-                pendingHandoffs.clear()
+                pendingHandoffs?.clear()
                 for (raw in savedHandoffs) {
                     val parsed = HostHandoff.fromJsonString(raw) ?: continue
                     enqueuePendingHandoffLocked(parsed)
@@ -284,7 +302,7 @@ internal class AndroidFilePickerHost(
             val n = minOf(keys.size, uris.size)
             for (i in 0 until n) {
                 runCatching { Uri.parse(uris[i]) }.getOrNull()?.let { uri ->
-                    pendingExportUris[keys[i]] = uri
+                    pendingExportUrisLazy.value[keys[i]] = uri
                 }
             }
         }
@@ -327,14 +345,21 @@ internal class AndroidFilePickerHost(
         pendingPickFileResult = null
         lifecycleCoordinator.deliverError(pendingSaveFileResult, "ACTIVITY_DESTROYED", "Activity destroyed")
         pendingSaveFileResult = null
-        pendingExportUris.clear()
+        if (pendingExportUrisLazy.isInitialized()) {
+            pendingExportUrisLazy.value.clear()
+        }
+        synchronized(handoffLock) {
+            pendingHandoffs?.clear()
+            pendingHandoffs = null
+        }
     }
 
     private fun enqueuePendingHandoffLocked(handoff: HostHandoff) {
-        while (pendingHandoffs.size >= AndroidHostContract.MAX_PENDING_HANDOFFS) {
-            pendingHandoffs.removeFirst()
+        val queue = pendingHandoffs ?: ArrayDeque<HostHandoff>().also { pendingHandoffs = it }
+        while (queue.size >= AndroidHostContract.MAX_PENDING_HANDOFFS) {
+            queue.removeFirst()
         }
-        pendingHandoffs.addLast(handoff)
+        queue.addLast(handoff)
     }
 
     private fun enqueuePendingHandoff(handoff: HostHandoff) {
@@ -345,7 +370,7 @@ internal class AndroidFilePickerHost(
 
     private fun removePendingHandoff(handoffId: String) {
         synchronized(handoffLock) {
-            pendingHandoffs.removeAll { it.id == handoffId }
+            pendingHandoffs?.removeAll { it.id == handoffId }
         }
     }
 

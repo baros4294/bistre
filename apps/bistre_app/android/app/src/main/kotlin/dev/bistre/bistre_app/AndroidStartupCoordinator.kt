@@ -144,11 +144,26 @@ internal class AndroidStartupCoordinator(
 
     private fun dispatchBootstrapReady(appContext: Context) {
         lifecycleCoordinator.executeIo {
+            val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
+            val vaultKeyFuture = if (VaultKeyStore.hasVaultMaterialOnDisk(appContext)) {
+                lifecycleCoordinator.supplyIoAsync {
+                    val res = runCatching { VaultKeyStore.obtainExistingDataKey(appContext) }
+                    if (lifecycleCoordinator.isDestroyed) {
+                        res.getOrNull()?.fill(0)
+                    }
+                    res
+                }
+            } else {
+                null
+            }
             runCatching { loadNativeLibrary() }.onFailure { err ->
                 Log.w("Bistre", "native library post-display load skipped: ${err.javaClass.simpleName}")
             }
-            val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
-            val vaultKey = runCatching { VaultKeyStore.obtainExistingDataKey(appContext) }
+            val vaultKey = if (vaultKeyFuture != null) {
+                runCatching { vaultKeyFuture.get() }.getOrElse { Result.failure(it) }
+            } else {
+                Result.success(null)
+            }
             val bundle = BootstrapBundle(dataDir = dataDir, vaultKey = vaultKey)
             if (lifecycleCoordinator.isDestroyed) {
                 bundle.vaultKey.getOrNull()?.fill(0)

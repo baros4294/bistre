@@ -16,7 +16,9 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Opt-in Android AccessibilityService powering Bistre Phone use.
@@ -31,7 +33,21 @@ class BistrePhoneUseService : AccessibilityService() {
         val scaledH: Int,
     )
 
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executorLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ThreadPoolExecutor(
+            1,
+            1,
+            IDLE_EXECUTOR_KEEP_ALIVE_SECONDS,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+        ) { r ->
+            Thread(r, "bistre-phone-use").apply { isDaemon = true }
+        }.apply {
+            allowCoreThreadTimeOut(true)
+        }
+    }
+    private val executor: ThreadPoolExecutor
+        get() = executorLazy.value
     @Volatile
     private var lastScale: ScaleInfo? = null
 
@@ -94,7 +110,9 @@ class BistrePhoneUseService : AccessibilityService() {
         if (instance === this) {
             instance = null
         }
-        executor.shutdownNow()
+        if (executorLazy.isInitialized()) {
+            executorLazy.value.shutdownNow()
+        }
         super.onDestroy()
     }
 
@@ -261,6 +279,7 @@ class BistrePhoneUseService : AccessibilityService() {
     }
 
     companion object {
+        private const val IDLE_EXECUTOR_KEEP_ALIVE_SECONDS = 5L
         private const val MAX_SCREENSHOT_EDGE = 1280
         private const val EXTRA_FRAGMENT_ARG_KEY = ":settings:fragment_args_key"
         private const val EXTRA_SHOW_FRAGMENT_ARGS = ":settings:show_fragment_args"
