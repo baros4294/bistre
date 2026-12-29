@@ -75,45 +75,81 @@ Widget buildMarkdownBlockQuote(
       ? theme.borderControl
       : theme.borderHairline;
 
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: surfaceFill,
-      borderRadius: BistreRadius.card,
-      border: Border.all(color: hairline),
-    ),
-    child: Padding(
-      padding: isCallout
-          ? const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10)
-          : const EdgeInsetsDirectional.fromSTEB(14, 9, 14, 9),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        spacing: isCallout ? 7 : 8,
-        children: [
-          if (calloutKey != null)
-            bistreRow([
-              if (calloutIcon != null) calloutIcon.glyph(13, calloutInk),
-              Text(
-                l10n?.t(calloutKey) ?? '#${calloutKey.index}',
-                style:
-                    BistreTypography.labelStrong(
-                      calloutInk,
-                      config: theme.typography,
-                      isRtl:
-                          Directionality.maybeOf(context) == TextDirection.rtl,
-                    ).copyWith(
-                      letterSpacing:
-                          Directionality.maybeOf(context) == TextDirection.rtl
-                          ? 0.0
-                          : 0.35,
-                    ),
-              ).flexible,
-            ], spacing: 6),
-          for (final child in blocks)
-            if (blockBuilder(context, theme, l10n, child, quoteStyle, gap: gap)
-                case final w?)
-              w,
-        ],
+  final railColor = theme.reducedEffects
+      ? theme.borderControl
+      : accent.withValues(
+          alpha: isCallout ? 0.85 : (theme.isDark ? 0.62 : 0.54),
+        );
+
+  return ClipRRect(
+    borderRadius: BistreRadius.card,
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: hairline),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: surfaceFill,
+          borderRadius: BistreRadius.card,
+        ),
+        child: Stack(
+          children: [
+            Padding(
+              padding: isCallout
+                  ? const EdgeInsetsDirectional.fromSTEB(16, 10, 14, 10)
+                  : const EdgeInsetsDirectional.fromSTEB(16, 9, 14, 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                spacing: isCallout ? 7 : 8,
+                children: [
+                  if (calloutKey != null)
+                    bistreRow([
+                      if (calloutIcon != null)
+                        calloutIcon.glyph(13, calloutInk),
+                      Text(
+                        l10n?.t(calloutKey) ?? '#${calloutKey.index}',
+                        style:
+                            BistreTypography.labelStrong(
+                              calloutInk,
+                              config: theme.typography,
+                              isRtl:
+                                  Directionality.maybeOf(context) ==
+                                  TextDirection.rtl,
+                            ).copyWith(
+                              letterSpacing:
+                                  Directionality.maybeOf(context) ==
+                                      TextDirection.rtl
+                                  ? 0.0
+                                  : 0.35,
+                            ),
+                      ).flexible,
+                    ], spacing: 6),
+                  for (final child in blocks)
+                    if (blockBuilder(
+                          context,
+                          theme,
+                          l10n,
+                          child,
+                          quoteStyle,
+                          gap: gap,
+                        )
+                        case final w?)
+                      w,
+                ],
+              ),
+            ),
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 3.0,
+              child: ColoredBox(color: railColor),
+            ),
+          ],
+        ),
       ),
     ),
   );
