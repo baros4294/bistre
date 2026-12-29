@@ -52,6 +52,18 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_retained.any((slot) => slot.exiting) &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+        )) {
+      _retained.removeWhere((slot) => slot.exiting);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _FolioToastOverlayHost oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller.toast, widget.controller.toast)) {
@@ -128,7 +140,9 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
   String _formatMessage(ToastMessage msg, BistreLocalizationController l10n) {
     final base = l10n.t(msg.key, resolveToastArgs(msg.args, l10n));
     final detail = msg.detail?.trim();
-    return detail != null && detail.isNotEmpty ? '$base ($detail)' : base;
+    return detail != null && detail.isNotEmpty
+        ? l10n.joinMeta([base, detail])
+        : base;
   }
 
   (bool, double) _resolveToastLayout(FolioController ctrl) {
@@ -203,7 +217,10 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
       selector: () => _resolveToastLayout(ctrl),
       builder: (context, layout, _) {
         final (clearComposer, extraBottomInset) = layout;
-        final topId = _retained.last.message.id;
+        final topId = _retained
+            .lastWhere((s) => !s.exiting, orElse: () => _retained.last)
+            .message
+            .id;
         return FolioToastStack(
           clearHeader: clearComposer,
           extraBottomInset: extraBottomInset,
