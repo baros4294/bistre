@@ -147,7 +147,7 @@ void main() {
       expect((normalDeco.border as Border).top.width, equals(1.0));
       expect(
         (normalDeco.border as Border).top.color,
-        equals(BistreThemeData.warmSepia.borderHairline),
+        equals(BistreThemeData.warmSepia.accentWax.withValues(alpha: 0.20)),
       );
       expect(
         (hcDeco.border as Border).top.color,

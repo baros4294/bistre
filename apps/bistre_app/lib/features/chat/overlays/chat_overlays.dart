@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
@@ -213,24 +212,18 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
               semanticsLabel: _l.t(L10nKey.chatActionCopy),
               onPressed: () => onCopy(text),
             ),
-      trailing: Builder(
-        builder: (context) => BistreInteractive(
-          expanded: open,
-          semanticsLabel: _l.t(title),
-          onTap: onToggle,
-          builder: (_, hovered, _) => SizedBox.square(
-            dimension: 28,
-            child: VSyncDisclosureChevron(
-              open: open,
-              vertical: true,
-              size: 14,
-              color: hovered
-                  ? BistreTheme.of(context).inkPrimary
-                  : BistreTheme.of(context).inkMuted,
-              reduceMotionOverride: widget.controller.reduceMotionOverride,
-            ).centered,
-          ),
+      trailing: BistreIconButton(
+        iconBuilder: (color) => VSyncDisclosureChevron(
+          open: open,
+          vertical: true,
+          size: 14,
+          color: color,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
         ),
+        dimension: 28,
+        expanded: open,
+        semanticsLabel: _l.t(title),
+        onPressed: onToggle,
       ),
     ),
     DisclosureReveal(
