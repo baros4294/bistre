@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bin_reader.dart' show BinWriter;
@@ -14,6 +15,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_catalogs.g.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/host_memory.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -589,4 +591,59 @@ void main() {
     expect(resolved.blocks, hasLength(1));
     expect(MarkdownFrameCache.debugFfiProjectionCount, 0);
   });
+
+  testWidgets(
+    'deferPostBoot defers subscribeEvents, crash cleanup, and HostHandoffController past ready paint',
+    (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync(
+        'bistre_defer_critical_path_',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      CrashRecorder.recordStartupCrashSync(tempDir.path);
+      final marker = File('${tempDir.path}/.startup_crashes');
+      expect(marker.existsSync(), isTrue);
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.seedThread(title: 'Boot Fast');
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      var readyPainted = false;
+      await ctrl.lifecycleController.bootstrap(
+        tempDir.path,
+        deferPostBoot: true,
+        onReadyPainted: () => readyPainted = true,
+      );
+
+      expect(ctrl.bootState, BootState.ready);
+      expect(ctrl.safeMode, isFalse);
+      expect(readyPainted, isFalse);
+      expect(gw.callsTo('subscribeEvents'), isEmpty);
+      expect(
+        ctrl.instantiatedControllers.contains('engineEventController'),
+        isFalse,
+      );
+      expect(
+        ctrl.instantiatedControllers.contains('hostHandoffController'),
+        isFalse,
+      );
+      expect(marker.existsSync(), isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(readyPainted, isTrue);
+      expect(gw.callsTo('subscribeEvents'), hasLength(1));
+      expect(
+        ctrl.instantiatedControllers.contains('hostHandoffController'),
+        isFalse,
+      );
+      expect(marker.existsSync(), isFalse);
+    },
+  );
 }

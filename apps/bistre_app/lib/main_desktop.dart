@@ -10,7 +10,6 @@ import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
 import 'l10n/l10n_keys.g.dart';
 import 'platform/desktop_host.dart';
-import 'platform/target_platform.dart';
 
 /// Explicit compile-time entrypoint for desktop builds (Linux, Windows, macOS).
 ///
@@ -50,9 +49,6 @@ Future<void> main(List<String> args) async {
         bootClock: handles.bootClock,
         l10nController: handles.l10nController,
         folioController: handles.folioController,
-        onAfterBootstrap: () {
-          if (kTargetIsLinux) _syncTrayLabels(handles.l10nController);
-        },
       ),
     );
   });

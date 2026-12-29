@@ -3,21 +3,25 @@ part of 'session_lifecycle_controller.dart';
 mixin _SessionPostBootHydration on _SessionLifecycleBase {
   Future<void> _probeLowMemoryHost() async {
     final low = await detectLowMemoryHost();
-    if (!low || _ses.disposed) return;
-    _folio.setLowMemoryMode(true);
-    IdleMemoryManager.instance.setLowMemoryHost(true);
-    configureImageCacheCap(lowMemory: true);
+    if (_ses.disposed) return;
+    if (low) {
+      _folio.setLowMemoryMode(true);
+      IdleMemoryManager.instance.setLowMemoryHost(true);
+      configureImageCacheCap(lowMemory: true);
+    }
     if (!IdleMemoryManager.instance.isGpuIdleTrimmed) {
-      unawaited(configureGpuResourceCacheCap(lowMemory: true));
+      unawaited(configureGpuResourceCacheCap(lowMemory: low));
     }
   }
 
   void _markWorkspaceHydrated() {
     if (_ses.workspaceConfigHydrated) return;
     _ses.workspaceConfigHydrated = true;
-    _folio.hostHandoffController.drainHostHandoffs(
-      includeWorkspaceFolders: true,
-    );
+    if (_ses.pendingHostHandoffs.isNotEmpty) {
+      _folio.hostHandoffController.drainHostHandoffs(
+        includeWorkspaceFolders: true,
+      );
+    }
   }
 
   void evictIdleCaches({

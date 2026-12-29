@@ -22,9 +22,6 @@ import 'platform/vault_key_host.dart';
 Future<void> main(List<String> args) async {
   final bootClock = initBistreFlutterBinding();
   registerAndroidVaultKeyHooks();
-  IdleMemoryManager.instance.registerAndroidMaintenanceWaiter(
-    BistreAndroidHostCallbacks.waitForDeferredMaintenance,
-  );
 
   assertNativeBridgeNotInitialized(
     'BistreNativeBridge must not initialize before runApp',
@@ -65,11 +62,13 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
     with WidgetsBindingObserver {
   BistreBootstrapHandles? _handles;
   VoidCallback? _cancelSchedule;
+  bool _observingBinding = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _observingBinding = true;
     _cancelSchedule = scheduleAndroidBootstrapAfterFirstFrame(
       bootClock: widget.bootClock,
       ensureChannelHandler: widget.ensureChannelHandler,
@@ -77,8 +76,33 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
     );
   }
 
+  Future<void> _consumePendingHandoffsAfterReady(FolioController ctrl) async {
+    final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
+    if (!mounted || xs.isEmpty) return;
+    var hasFolder = false;
+    for (final h in xs) {
+      if (h.kind == HostHandoffKind.pickerResult &&
+          h.pickerKind == AndroidPickerKind.folder) {
+        hasFolder = true;
+      }
+      ctrl.hostHandoffController.enqueueHostHandoff(h);
+    }
+    if (hasFolder && !ctrl.session.workspaceConfigHydrated) {
+      unawaited(
+        ctrl.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
+      );
+    }
+  }
+
   void _onFlutterUiDisplayed() {
     if (!mounted || _handles != null) return;
+    if (_observingBinding) {
+      _observingBinding = false;
+      WidgetsBinding.instance.removeObserver(this);
+    }
+    IdleMemoryManager.instance.registerAndroidMaintenanceWaiter(
+      BistreAndroidHostCallbacks.waitForDeferredMaintenance,
+    );
     final handles =
         widget.createControllers?.call(widget.bootClock) ??
         createBistreBootstrapControllers(bootClock: widget.bootClock);
@@ -96,6 +120,12 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
           l10nController: handles.l10nController,
           folioController: handles.folioController,
           prewarmedAndroidDir: prewarm?.dataDir,
+          onAfterBootstrap: () {
+            if (!mounted) return;
+            unawaited(
+              _consumePendingHandoffsAfterReady(handles.folioController),
+            );
+          },
         ),
       );
     }
@@ -111,7 +141,10 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
   void dispose() {
     _cancelSchedule?.call();
     _cancelSchedule = null;
-    WidgetsBinding.instance.removeObserver(this);
+    if (_observingBinding) {
+      _observingBinding = false;
+      WidgetsBinding.instance.removeObserver(this);
+    }
     _handles?.folioController.dispose();
     _handles?.l10nController.dispose();
     super.dispose();
@@ -176,16 +209,6 @@ class BistreAndroidApp extends StatelessWidget {
   final BistreLocalizationController l10nController;
   final FolioController folioController;
 
-  Future<void> _consumePendingHandoffsAfterDisplay(
-    FolioController ctrl,
-    bool Function() isMounted,
-  ) async {
-    await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
-    if (!isMounted()) return;
-    final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
-    if (isMounted()) xs.forEach(ctrl.hostHandoffController.enqueueHostHandoff);
-  }
-
   @override
   Widget build(BuildContext context) => BistreAppShellHost(
     l10nController: l10nController,
@@ -199,8 +222,6 @@ class BistreAndroidApp extends StatelessWidget {
           ctrl.hostHandoffController.handlePendingPickerResult(r),
       ensureHandler: BistreHostBridge.ensureChannelHandler,
     ),
-    onPostFirstFrame: (ctrl, isMounted) =>
-        unawaited(_consumePendingHandoffsAfterDisplay(ctrl, isMounted)),
     home: FolioMobileShellScreen(controller: folioController),
   );
 }
