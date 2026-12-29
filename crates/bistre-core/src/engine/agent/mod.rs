@@ -4,6 +4,7 @@
 mod power;
 mod resume_hydration;
 mod run_guard;
+mod run_rollback;
 mod runs;
 #[cfg(test)]
 mod tests;

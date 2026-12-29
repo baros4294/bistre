@@ -77,6 +77,15 @@ pub(crate) trait RunEffectAdapter {
     ) -> BistreResult<Option<RunEvent>>;
 }
 
+fn is_cancellable_work_effect(effect: &RunEffect) -> bool {
+    matches!(
+        effect,
+        RunEffect::InvokeLlm { .. }
+            | RunEffect::ExecuteToolBatch { .. }
+            | RunEffect::WaitBackoff { .. }
+    )
+}
+
 /// Executes [`AgentRunMachine`] from `state` to [`RunPhase::is_terminal`].
 pub(crate) async fn run_effect_loop<A: RunEffectAdapter>(
     mut state: RunMachineState,
@@ -102,6 +111,25 @@ pub(crate) async fn run_effect_loop<A: RunEffectAdapter>(
         let mut queue = VecDeque::from(effects);
         state = next;
         while let Some(effect) = queue.pop_front() {
+            if state.phase.is_terminal()
+                && (is_cancellable_work_effect(&effect)
+                    || matches!(effect, RunEffect::ResolveSteering))
+            {
+                continue;
+            }
+            if !state.phase.is_terminal()
+                && adapter.is_cancelled()
+                && is_cancellable_work_effect(&effect)
+            {
+                queue.retain(|queued| {
+                    !is_cancellable_work_effect(queued)
+                        && !matches!(queued, RunEffect::ResolveSteering)
+                });
+                let (next_state, follow) = AgentRunMachine::step(state, RunEvent::CancelRequested);
+                state = next_state;
+                queue.extend(follow);
+                continue;
+            }
             if let Some(ev) = adapter.handle_effect(&mut state, effect).await? {
                 let (next_state, follow) = AgentRunMachine::step(state, ev);
                 state = next_state;

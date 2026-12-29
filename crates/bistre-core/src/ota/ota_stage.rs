@@ -172,8 +172,9 @@ async fn stream_chunks_to_partial<F>(
     resp: &mut crate::http_clients::HttpResponse,
     mut file: File,
     total_bytes: u64,
+    expected_size: u64,
     on_progress: &mut F,
-) -> BistreResult<(File, Sha256Stream, u64, u64)>
+) -> Result<(File, Sha256Stream, u64, u64), (u64, BistreError)>
 where
     F: FnMut(UpdateProgress),
 {
@@ -182,10 +183,17 @@ where
     let mut last_emitted_bytes: u64 = 0;
     let mut last_emitted_pct: u64 = 0;
     let mut last_emit = Instant::now();
-    while let Some(chunk) = resp.chunk().await.map_err(|_| ota_check("download_read"))? {
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|_| (written, ota_check("download_read")))?
+    {
         written = written.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
         if written > MAX_OTA_PAYLOAD_BYTES {
-            return Err(ota_integrity("ota_payload_too_large"));
+            return Err((written, ota_integrity("ota_payload_too_large")));
+        }
+        if expected_size > 0 && written > expected_size {
+            return Err((written, ota_integrity("ota_size_mismatch")));
         }
         hasher.update(&chunk);
         file = crate::task_spawn::spawn_blocking_erased(move || {
@@ -194,7 +202,8 @@ where
             Ok::<File, BistreError>(file)
         })
         .await
-        .map_err(|_| err_internal("ota_staging_write"))??;
+        .map_err(|_| (written, err_internal("ota_staging_write")))?
+        .map_err(|err| (written, err))?;
         let pct = written
             .saturating_mul(100)
             .checked_div(total_bytes)
@@ -241,7 +250,7 @@ fn verify_stream_digest(
         total_bytes: resolved_total,
         phase: "verifying",
     });
-    if info.expected_size > 0 && info.written != info.expected_size {
+    if info.written == 0 || (info.expected_size > 0 && info.written != info.expected_size) {
         return Err(ota_integrity("ota_size_mismatch"));
     }
     if hasher.finalize_hex() == info.expected_sha {
@@ -282,10 +291,7 @@ where
     F: FnMut(UpdateProgress),
 {
     let (open_file, hasher, written, last_emitted_bytes) =
-        match stream_chunks_to_partial(resp, file, total_bytes, on_progress).await {
-            Ok(parts) => parts,
-            Err(err) => return Err((0, err)),
-        };
+        stream_chunks_to_partial(resp, file, total_bytes, expected_size, on_progress).await?;
     let synced = crate::task_spawn::spawn_blocking_erased(move || {
         open_file
             .sync_all()
@@ -370,8 +376,10 @@ where
         manifest_sig: check.manifest_sig.clone(),
     };
     let commit_res = crate::task_spawn::spawn_blocking_erased(move || {
-        rename_with_sharing_retry_sync(&partial_path, &artifact_path)
-            .map_err(|_| err_internal("ota_staging_write"))?;
+        if rename_with_sharing_retry_sync(&partial_path, &artifact_path).is_err() {
+            cleanup_partial_file(&partial_path);
+            return Err(err_internal("ota_staging_write"));
+        }
         write_staged_receipt_record(&commit_dir, &receipt)
     })
     .await

@@ -658,3 +658,147 @@ async fn live_wake_and_network_restore_preserve_waiting_for_tasks() -> TestRes {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn run_effect_loop_intercepts_cancel_before_queued_work_effect() -> TestRes {
+    use super::{RunEffectAdapter, run_effect_loop};
+    use crate::engine::run_machine::{RunEffect, RunMachineState};
+    use bistre_protocol::BistreResult;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct CancelBeforeToolAdapter {
+        cancelled: AtomicBool,
+        tool_batches_executed: AtomicUsize,
+        finalized_status: Option<RunStatus>,
+    }
+
+    impl RunEffectAdapter for CancelBeforeToolAdapter {
+        fn is_cancelled(&self) -> bool {
+            self.cancelled.load(Ordering::SeqCst)
+        }
+
+        fn handle_effect(
+            &mut self,
+            _state: &mut RunMachineState,
+            effect: RunEffect,
+        ) -> impl Future<Output = BistreResult<Option<RunEvent>>> {
+            std::future::ready(match effect {
+                RunEffect::InvokeLlm { .. } => {
+                    self.cancelled.store(true, Ordering::SeqCst);
+                    Ok(Some(RunEvent::StreamCompleted(
+                        crate::engine::run_machine::StreamHopResult {
+                            assistant_node_id: Some("asst-1".to_owned()),
+                            pending_tool_calls: vec![crate::replay_policy::StoredToolCall {
+                                call_id: "call-1".to_owned(),
+                                name: "read".to_owned(),
+                                arguments_json: "{}".to_owned(),
+                                thought_signature: None,
+                            }],
+                            ..crate::engine::run_machine::StreamHopResult::default()
+                        },
+                    )))
+                }
+                RunEffect::ExecuteToolBatch { .. } => {
+                    self.tool_batches_executed.fetch_add(1, Ordering::SeqCst);
+                    Ok(Some(RunEvent::ToolBatchCompleted(
+                        crate::engine::run_machine::ToolBatchResult {
+                            any_succeeded: true,
+                            all_failed: false,
+                            cancelled: false,
+                            waiting_for_user: false,
+                            steered: false,
+                        },
+                    )))
+                }
+                RunEffect::FinalizeRun { final_status, .. } => {
+                    self.finalized_status = Some(final_status);
+                    Ok(None)
+                }
+                _ => Ok(None),
+            })
+        }
+    }
+
+    let state = RunMachineState::new(crate::engine::run_machine::RunMachineConfig {
+        run_id: "run-cancel-mid-queue".to_owned(),
+        thread_id: "thread-cancel-mid-queue".to_owned(),
+        kind: crate::engine::run_machine::RunKind::Primary,
+        max_steps: 4,
+        max_transport_retries: 2,
+        max_consecutive_tool_failures: 3,
+    });
+    let mut adapter = CancelBeforeToolAdapter {
+        cancelled: AtomicBool::new(false),
+        tool_batches_executed: AtomicUsize::new(0),
+        finalized_status: None,
+    };
+    let terminal = run_effect_loop(state, &mut adapter).await?;
+    assert_eq!(adapter.tool_batches_executed.load(Ordering::SeqCst), 0);
+    assert!(terminal.cancelled);
+    assert!(terminal.phase.is_terminal());
+    assert_eq!(adapter.finalized_status, Some(RunStatus::Cancelled));
+    Ok(())
+}
+
+#[tokio::test]
+async fn resolve_latest_branch_node_returns_none_when_root_was_rewound() -> TestRes {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let st = engine.storage();
+    let thread = st.create_thread(None, "rewind-root", ThreadMode::Act, None, None)?;
+    let root = st.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "first".to_owned(),
+        None,
+    )?;
+    let child = st.append_node(
+        thread.id.clone(),
+        Some(root.id.clone()),
+        NodeRole::Assistant,
+        "reply".to_owned(),
+        None,
+    )?;
+    let nodes = st.list_nodes(&thread.id)?;
+    assert_eq!(
+        crate::engine::agent::resolve_latest_branch_node(&nodes, Some(&root.id)),
+        Some(child.id)
+    );
+    assert_eq!(
+        crate::engine::agent::resolve_latest_branch_node(&nodes, Some("deleted-rewound-root")),
+        None
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_parked_run_clears_retry_after_ms_and_is_idempotent() -> TestRes {
+    let dir = tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let st = engine.storage();
+    let thread = st.create_thread(None, "cancel-parked", ThreadMode::Act, None, None)?;
+    let run = st.create_agent_run(primary_run_params(&thread.id, None, 4))?;
+    st.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::BackoffWait),
+            retry_after_ms: Some(Some(1_900_000_000_000)),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let first = engine.cancel_active_run_inner(&thread.id).await?;
+    assert!(first);
+    let updated = st
+        .get_agent_run(&run.id)?
+        .ok_or("cancelled run must exist")?;
+    assert_eq!(updated.status, RunStatus::Cancelled);
+    assert_eq!(updated.retry_after_ms, None);
+
+    let second = engine.cancel_active_run_inner(&thread.id).await?;
+    assert!(!second);
+    Ok(())
+}

@@ -654,3 +654,100 @@ async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult
     server.await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn staging_aborts_when_stream_exceeds_declared_size_and_cleans_partial() -> TestResult {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir()?;
+    let http = crate::providers::build_http_client()?;
+    let oversized = vec![0xCD_u8; 8192];
+    let declared_size = 2048_u64;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let server = crate::task_spawn::spawn_erased(async move {
+        if let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = [0_u8; 2048];
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                oversized.len()
+            );
+            if sock.read(&mut buf).await.is_ok()
+                && sock.write_all(head.as_bytes()).await.is_ok()
+                && sock.write_all(&oversized).await.is_err()
+            {
+                tracing::debug!("oversized payload stream aborted early");
+            }
+        }
+    });
+
+    let check = sample_verified(
+        "1.4.0",
+        "track_b",
+        "self_managed",
+        format!("http://{addr}/oversized.bin"),
+        "a".repeat(64),
+        declared_size,
+    );
+    let mut events = Vec::new();
+    let err =
+        stage_update_artifact_with_progress(&http, dir.path(), &check, "1.2.0", 0, false, |p| {
+            events.push(p);
+        })
+        .await
+        .err()
+        .ok_or("oversized stream must fail closed")?;
+    assert_eq!(err.key, DiagnosticKey::OtaIntegrityFailed);
+    assert_eq!(err.detail_code.as_deref(), Some("ota_size_mismatch"));
+    assert_eq!(events.last().map(|e| e.phase), Some("failed"));
+    assert!(
+        events
+            .last()
+            .is_some_and(|e| e.downloaded_bytes > declared_size)
+    );
+    let partial = dir.path().join("ota_staging/1.4.0/payload.bin.partial");
+    assert!(std::fs::symlink_metadata(&partial).is_err());
+    server.await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn staging_rejects_empty_payload_and_cleans_partial() -> TestResult {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir()?;
+    let http = crate::providers::build_http_client()?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let server = crate::task_spawn::spawn_erased(async move {
+        if let Ok((mut sock, _)) = listener.accept().await {
+            let mut buf = [0_u8; 2048];
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            if sock.read(&mut buf).await.is_ok() && sock.write_all(head.as_bytes()).await.is_err() {
+                tracing::debug!("empty payload response ended");
+            }
+        }
+    });
+
+    let mut empty_hasher = Sha256Stream::new();
+    empty_hasher.update(&[]);
+    let check = sample_verified(
+        "1.5.0",
+        "track_b",
+        "self_managed",
+        format!("http://{addr}/empty.bin"),
+        empty_hasher.finalize_hex(),
+        0,
+    );
+    let err = stage_update_artifact(&http, dir.path(), &check, "1.2.0", 0)
+        .await
+        .err()
+        .ok_or("empty payload must fail closed")?;
+    assert_eq!(err.key, DiagnosticKey::OtaIntegrityFailed);
+    assert_eq!(err.detail_code.as_deref(), Some("ota_size_mismatch"));
+    let partial = dir.path().join("ota_staging/1.5.0/payload.bin.partial");
+    assert!(std::fs::symlink_metadata(&partial).is_err());
+    server.await?;
+    Ok(())
+}

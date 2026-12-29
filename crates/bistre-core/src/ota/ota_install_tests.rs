@@ -408,6 +408,30 @@ fn handover_scripts_pass_paths_strictly_as_positional_args() {
     );
 }
 
+#[cfg(not(any(windows, target_os = "android")))]
+#[test]
+fn copy_verified_fd_to_new_removes_dst_on_digest_mismatch() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let src_path = dir.path().join("src.bin");
+    let dst_path = dir.path().join("dst.new");
+    bistre_protocol::atomic_write_bytes(&src_path, INSTALL_PAYLOAD)?;
+    let mut src = std::fs::File::open(&src_path)?;
+
+    let err = copy_verified_fd_to_new(
+        &mut src,
+        &dst_path,
+        0o600,
+        &"0".repeat(64),
+        INSTALL_PAYLOAD.len() as u64,
+    )
+    .err()
+    .ok_or("digest mismatch must fail closed")?;
+    assert_eq!(err.key, DiagnosticKey::OtaIntegrityFailed);
+    assert_eq!(err.detail_code.as_deref(), Some("ota_copy_digest"));
+    assert!(std::fs::symlink_metadata(&dst_path).is_err());
+    Ok(())
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_ota_setup_args_opt_into_silent_relaunch() {

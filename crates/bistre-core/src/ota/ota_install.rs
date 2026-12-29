@@ -250,29 +250,41 @@ fn copy_verified_fd_to_new(
         .mode(mode)
         .open(dst_path)
         .map_err(|_| io_error("ota_copy_create"))?;
-    src.rewind().map_err(|_| io_error("ota_copy_read"))?;
-    let mut buf = vec![0_u8; 64 * 1024];
-    loop {
-        let n = src.read(&mut buf).map_err(|_| io_error("ota_copy_read"))?;
-        if n == 0 {
-            break;
+    let res = (|| -> BistreResult<()> {
+        src.rewind().map_err(|_| io_error("ota_copy_read"))?;
+        let mut buf = vec![0_u8; 64 * 1024];
+        loop {
+            let n = src.read(&mut buf).map_err(|_| io_error("ota_copy_read"))?;
+            if n == 0 {
+                break;
+            }
+            if let Some(chunk) = buf.get(..n) {
+                dst.write_all(chunk)
+                    .map_err(|_| io_error("ota_copy_write"))?;
+            }
         }
-        if let Some(chunk) = buf.get(..n) {
-            dst.write_all(chunk)
-                .map_err(|_| io_error("ota_copy_write"))?;
+        dst.sync_all().map_err(|_| io_error("ota_copy_sync"))?;
+        drop(dst);
+        std::fs::set_permissions(dst_path, std::fs::Permissions::from_mode(mode))
+            .map_err(|_| io_error("ota_copy_mode"))?;
+        let mut check_fd = bistre_crypto::fs_confinement::open_file_nofollow(dst_path, false)
+            .map_err(|_| integrity("ota_copy_reopen"))?;
+        match bistre_crypto::fs_confinement::file_link_count(&check_fd) {
+            Ok(1) => {}
+            _ => return Err(integrity("ota_copy_hardlink")),
         }
+        let (sha, size) = sha256_open_file(&mut check_fd)?;
+        if sha != expected_sha || size != expected_size {
+            return Err(integrity("ota_copy_digest"));
+        }
+        Ok(())
+    })();
+    if res.is_err()
+        && let Err(rm_err) = remove_file_with_sharing_retry_sync(dst_path)
+    {
+        tracing::debug!(error = %rm_err, "could not remove failed OTA copy target");
     }
-    dst.sync_all().map_err(|_| io_error("ota_copy_sync"))?;
-    drop(dst);
-    std::fs::set_permissions(dst_path, std::fs::Permissions::from_mode(mode))
-        .map_err(|_| io_error("ota_copy_mode"))?;
-    let mut check_fd = bistre_crypto::fs_confinement::open_file_nofollow(dst_path, false)
-        .map_err(|_| integrity("ota_copy_reopen"))?;
-    let (sha, size) = sha256_open_file(&mut check_fd)?;
-    if sha != expected_sha || size != expected_size {
-        return Err(integrity("ota_copy_digest"));
-    }
-    Ok(())
+    res
 }
 
 #[cfg(not(any(windows, target_os = "android")))]
