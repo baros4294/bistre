@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/rendering.dart';
 
+import '../../../design/primitives/bistre_icons.dart' show BistreUiIcon;
 import 'code_block_bands.dart';
 import 'code_block_controller.dart';
 import 'code_block_header_layout.dart';
@@ -33,10 +34,19 @@ class RenderCodeBlockSurface extends RenderBox
   final CodeIconPictureCache _icons = CodeIconPictureCache();
   final CodeHorizontalScrollDelegate _hScroll = CodeHorizontalScrollDelegate();
   final Paint _fillPaint = Paint();
+  final Paint _strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0;
 
   bool _lastOverflow = false, _hasBoundedWidth = true, _disposed = false;
   double _codeLeftX = 16.0, _lastLabelMaxW = double.nan;
   bool _lastLabelIsOpen = true;
+  bool _hasBodyLayout = false, _lastLayoutBounded = true;
+  double _lastLayoutMaxW = double.nan, _lastFullBodyH = 0.0, _lastTotalW = 0.0;
+  TextStyle? _cachedParentDefaultStyle, _cachedParentCodeStyle;
+  bool _cachedParentBold = false;
+  String? _cachedIconLang;
+  BistreUiIcon _cachedLangIcon = BistreUiIcon.code;
 
   @visibleForTesting
   int debugPerformLayoutCount = 0;
@@ -119,11 +129,30 @@ class RenderCodeBlockSurface extends RenderBox
 
   CodeSurfaceEnv get _effectiveEnv => _controller.env ?? _config.env;
 
-  TextStyle get _parentCodeStyle => _effectiveEnv.boldText
-      ? _effectiveEnv.defaultStyle.merge(
-          const TextStyle(fontWeight: FontWeight.bold),
-        )
-      : _effectiveEnv.defaultStyle;
+  TextStyle get _parentCodeStyle {
+    final env = _effectiveEnv;
+    final base = env.defaultStyle;
+    final bold = env.boldText;
+    if (!bold) return base;
+    if (_cachedParentCodeStyle != null &&
+        _cachedParentBold == bold &&
+        _cachedParentDefaultStyle == base) {
+      return _cachedParentCodeStyle!;
+    }
+    _cachedParentDefaultStyle = base;
+    _cachedParentBold = bold;
+    return _cachedParentCodeStyle = base.merge(
+      const TextStyle(fontWeight: FontWeight.bold),
+    );
+  }
+
+  BistreUiIcon _resolveLangIcon(String language) {
+    if (_cachedIconLang == language) return _cachedLangIcon;
+    _cachedIconLang = language;
+    return _cachedLangIcon = codeLanguageIcon(language);
+  }
+
+  bool _isAlive() => !_disposed && attached;
 
   void updateConfig({
     required CodeBlockController controller,
@@ -134,28 +163,63 @@ class RenderCodeBlockSurface extends RenderBox
       _controller = controller;
       if (attached) _controller.addListener(_onControllerChanged);
     }
-    final d = _config.diff(
+    final prev = _config;
+    final oldEnv = _effectiveEnv;
+    final nextEnv = _controller.env ?? config.env;
+    final d = prev.diff(
       config,
-      oldEnv: _effectiveEnv,
-      nextEnv: _controller.env ?? config.env,
+      oldEnv: oldEnv,
+      nextEnv: nextEnv,
       languageChanged: _bandStore.lastLanguage != _controller.language,
     );
     _config = config;
-    if (d.layoutChanged) {
-      _chrome.labelDirty = true;
+    final textLayoutChanged =
+        d.styleReset ||
+        prev.wrap != config.wrap ||
+        oldEnv.textScaler != nextEnv.textScaler;
+    final headerChanged =
+        textLayoutChanged ||
+        prev.folded != config.folded ||
+        prev.isSvg != config.isSvg ||
+        prev.previewSvg != config.previewSvg ||
+        prev.hasSaveAction != config.hasSaveAction ||
+        oldEnv.iconScale != nextEnv.iconScale ||
+        oldEnv.l10n?.currentCatalog != nextEnv.l10n?.currentCatalog ||
+        oldEnv.textDirection != nextEnv.textDirection;
+    final iconsChanged =
+        d.styleReset ||
+        d.copiedChanged ||
+        prev.isSvg != config.isSvg ||
+        prev.previewSvg != config.previewSvg ||
+        prev.hasSaveAction != config.hasSaveAction ||
+        oldEnv.wrapOverrides != nextEnv.wrapOverrides;
+    if (headerChanged) _chrome.labelDirty = true;
+    if (textLayoutChanged ||
+        prev.folded != config.folded ||
+        prev.hasExternalBody != config.hasExternalBody) {
       _bandStore.gutterDirty = true;
     }
-    _syncIconPictures();
+    if (iconsChanged) _syncIconPictures();
     if (d.styleReset) {
       _bandStore.reset();
       _selection.clearSelection();
-    } else if (d.layoutChanged) {
+      _hasBodyLayout = false;
+    } else if (textLayoutChanged) {
       _bandStore.bandsNeedRelayout = true;
+      _hasBodyLayout = false;
+    } else if (headerChanged ||
+        prev.hasExternalBody != config.hasExternalBody) {
+      _hasBodyLayout = false;
     }
     final effect = _syncContent(initial: false);
+    if (effect == CodeSyncEffect.layout) _hasBodyLayout = false;
     _syncRegistrar();
     _applySyncEffect(effect, d.layoutChanged, d.paintOnlyChanged);
-    if (d.layoutChanged || d.copiedChanged) markNeedsSemanticsUpdate();
+    if (headerChanged ||
+        d.copiedChanged ||
+        prev.hasExternalBody != config.hasExternalBody) {
+      markNeedsSemanticsUpdate();
+    }
   }
 
   void _applySyncEffect(CodeSyncEffect effect, bool layout, bool paint) {
@@ -177,6 +241,9 @@ class RenderCodeBlockSurface extends RenderBox
     final wasOpen = _bandStore.lastIsOpen;
     final effect = _syncContent(initial: false);
     final openChanged = wasOpen != _controller.isOpen;
+    if (effect == CodeSyncEffect.layout || styleReset || openChanged) {
+      _hasBodyLayout = false;
+    }
     if (openChanged || styleReset) {
       _chrome.labelDirty = true;
       _syncIconPictures();
@@ -187,6 +254,7 @@ class RenderCodeBlockSurface extends RenderBox
       _config = _config.withEnv(nextEnv);
       _bandStore.reset();
       _selection.clearSelection();
+      _hasBodyLayout = false;
       markNeedsLayout();
       return;
     }
@@ -222,7 +290,7 @@ class RenderCodeBlockSurface extends RenderBox
     isOpen: _controller.isOpen,
     env: _effectiveEnv,
     config: _config,
-    isAlive: () => !_disposed && attached,
+    isAlive: _isAlive,
     onLoaded: markNeedsPaint,
   );
 
@@ -282,10 +350,29 @@ class RenderCodeBlockSurface extends RenderBox
     final env = _effectiveEnv;
     _hasBoundedWidth = constraints.hasBoundedWidth;
     final outerMaxW = _hasBoundedWidth ? constraints.maxWidth : double.infinity;
+    final collapsed =
+        _config.hasExternalBody ||
+        (_config.folded && _config.foldProgress <= 0.001);
+    if (!collapsed &&
+        _hasBodyLayout &&
+        !_chrome.labelDirty &&
+        !_bandStore.bandsNeedRelayout &&
+        !_bandStore.gutterDirty &&
+        !_bandStore.activeDirty &&
+        _lastLayoutBounded == _hasBoundedWidth &&
+        _lastLayoutMaxW == outerMaxW) {
+      size = constraints.constrain(
+        Size(
+          _lastTotalW,
+          _chrome.headerHeight + _lastFullBodyH * _config.foldProgress,
+        ),
+      );
+      return;
+    }
     final actionsW = _layoutHeader(env, outerMaxW);
 
-    if (_config.hasExternalBody ||
-        (_config.folded && _config.foldProgress <= 0.001)) {
+    if (collapsed) {
+      _hasBodyLayout = false;
       final w = _hasBoundedWidth
           ? outerMaxW
           : StreamingCodeMetrics.padStart +
@@ -345,6 +432,11 @@ class RenderCodeBlockSurface extends RenderBox
     final totalW = _hasBoundedWidth
         ? outerMaxW
         : _chrome.gutterWidth + padL + contentMaxW + padR;
+    _lastFullBodyH = fullBodyH;
+    _lastTotalW = totalW;
+    _lastLayoutMaxW = outerMaxW;
+    _lastLayoutBounded = _hasBoundedWidth;
+    _hasBodyLayout = true;
     size = constraints.constrain(
       Size(totalW, _chrome.headerHeight + fullBodyH * _config.foldProgress),
     );
@@ -371,11 +463,12 @@ class RenderCodeBlockSurface extends RenderBox
       offset,
       size,
       fillPaint: _fillPaint,
+      strokePaint: _strokePaint,
       env: _effectiveEnv,
       config: _config,
       chrome: _chrome,
       bandStore: _bandStore,
-      icon: codeLanguageIcon(_controller.language),
+      icon: _resolveLangIcon(_controller.language),
       pictures: _icons.pictures,
       hoveredAction: _hScroll.hoveredAction,
       codeLeftX: _codeLeftX,

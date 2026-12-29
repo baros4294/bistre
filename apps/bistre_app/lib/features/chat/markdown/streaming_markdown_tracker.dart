@@ -28,6 +28,8 @@ final class StreamingMarkdownTracker {
   int _committedCount = 0;
   int? _handle;
   TextDirection? _contentDir;
+  bool _lastSyncChanged = false;
+  int _firstMutatedIndex = 0;
 
   final List<DisplayBlock> _blocks = <DisplayBlock>[];
 
@@ -52,6 +54,8 @@ final class StreamingMarkdownTracker {
   TextDirection? get contentDir => _contentDir;
   int get committedOffset => _committedOffset;
   bool get isEmpty => _blocks.isEmpty;
+  bool get lastSyncChanged => _lastSyncChanged;
+  int get firstMutatedIndex => _firstMutatedIndex;
 
   void reset() {
     _streamId = null;
@@ -62,6 +66,8 @@ final class StreamingMarkdownTracker {
     _committedOffset = 0;
     _committedCount = 0;
     _contentDir = null;
+    _lastSyncChanged = false;
+    _firstMutatedIndex = 0;
     _blocks.clear();
     final handle = _handle;
     if (handle != null) {
@@ -93,9 +99,18 @@ final class StreamingMarkdownTracker {
       totalLen,
     );
     if (totalLen == 0) {
+      final hadBlocks = _blocks.isNotEmpty;
       _blocks.clear();
       _committedCount = 0;
+      _lastSyncChanged = didReset || hadBlocks;
+      _firstMutatedIndex = 0;
       return didReset;
+    }
+
+    if (!didReset && _sentOffset >= totalLen) {
+      _lastSyncChanged = false;
+      _firstMutatedIndex = _blocks.length;
+      return false;
     }
 
     final delta = _sliceFrom(rope, markdown, _sentOffset);
@@ -110,7 +125,11 @@ final class StreamingMarkdownTracker {
         'Rust StreamFrameProjector is unavailable (libbistre_ffi not loaded)',
       );
     }
-    if (delta.isEmpty && !didReset) return false;
+    if (delta.isEmpty && !didReset) {
+      _lastSyncChanged = false;
+      _firstMutatedIndex = _blocks.length;
+      return false;
+    }
     final rawBytes = streamProjectorPushBinOrNull(handle, delta);
     if (rawBytes == null || rawBytes.isEmpty) {
       throw StateError(
@@ -118,6 +137,10 @@ final class StreamingMarkdownTracker {
       );
     }
     _applyRustDeltaBin(rawBytes);
+    if (didReset) {
+      _lastSyncChanged = true;
+      _firstMutatedIndex = 0;
+    }
     return didReset;
   }
 
@@ -126,34 +149,57 @@ final class StreamingMarkdownTracker {
     try {
       frameDelta = decodeDisplayFrameDeltaBin(rawBytes);
     } on FormatException {
+      _lastSyncChanged = false;
+      _firstMutatedIndex = _blocks.length;
       return;
     }
+    final prevCommitted = _committedCount;
+    final prevDir = _contentDir;
+    var firstMut = _blocks.length;
+    var changed = false;
     if (frameDelta.contentDir != null) {
       _contentDir = frameDelta.contentDir;
+      if (_contentDir != prevDir) changed = true;
     }
-    for (final op in frameDelta.ops) {
+    for (var i = 0; i < frameDelta.ops.length; i++) {
+      final op = frameDelta.ops[i];
       switch (op) {
         case AppendDisplayOp(:final block):
+          if (_blocks.length < firstMut) firstMut = _blocks.length;
           _blocks.add(block);
+          changed = true;
         case PatchDisplayOp(:final id, :final block):
-          final idx = _blocks.lastIndexWhere((b) => b.id == id);
+          var idx = _blocks.length - 1;
+          while (idx >= 0 && _blocks[idx].id != id) {
+            idx--;
+          }
           if (idx >= 0) {
+            if (idx < firstMut) firstMut = idx;
             _blocks[idx] = block;
           } else {
+            if (_blocks.length < firstMut) firstMut = _blocks.length;
             _blocks.add(block);
           }
+          changed = true;
         case ReplaceDisplayOp(:final blocks):
+          firstMut = 0;
           _blocks
             ..clear()
             ..addAll(blocks);
+          changed = true;
         case TruncateDisplayOp(:final keepCount):
           if (keepCount < _blocks.length) {
+            if (keepCount < firstMut) firstMut = keepCount;
             _blocks.removeRange(keepCount, _blocks.length);
+            changed = true;
           }
       }
     }
     _committedCount = frameDelta.committedCount.clamp(0, _blocks.length);
+    if (_committedCount != prevCommitted) changed = true;
     _committedOffset = frameDelta.committedUtf16Offset;
+    _lastSyncChanged = changed;
+    _firstMutatedIndex = firstMut;
     debugLastTailSliceLength = frameDelta.tailSliceLen;
     if (frameDelta.tailSliceLen > debugMaxTailSliceLength) {
       debugMaxTailSliceLength = frameDelta.tailSliceLen;

@@ -1090,6 +1090,144 @@ fn main() {
       }
     },
   );
+
+  testWidgets(
+    'paint culls off-viewport cards and bottom clips while fold animation skips band relayouts',
+    (tester) async {
+      final acc = ChunkedTextAccumulator();
+      for (var i = 0; i < 260; i++) {
+        acc.append('let line_$i = compute_value($i);\n');
+      }
+      final snap = acc.snapshot();
+      final ctrl = CodeBlockController(
+        language: 'rust',
+        sourceRope: snap,
+        codeEnd: snap.length,
+      );
+      addTearDown(ctrl.dispose);
+
+      final sem = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(
+          BistreLocalizations(
+            controller: l10n,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: BistreTheme(
+                data: BistreThemeData.warmSepia,
+                child: CodeWrapScope(
+                  wrapByDefault: false,
+                  overrides: overrides,
+                  child: SizedBox(
+                    width: 640,
+                    height: 260,
+                    child: SingleChildScrollView(
+                      child: CodeBlockSurface(
+                        controller: ctrl,
+                        language: 'rust',
+                        onCopyCode: (_) {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final ro = surfaceOf(tester);
+        expect(ro.debugBandCount(), greaterThan(8));
+
+        // Completely off-viewport clip paints zero code and gutter bands.
+        final offLayer = ContainerLayer();
+        final offCtx = _ClippedTestPaintingContext(
+          offLayer,
+          const Rect.fromLTWH(0, -500, 640, 200),
+        );
+        offCtx.canvas.clipRect(const Rect.fromLTWH(0, -500, 640, 200));
+        ro.paint(offCtx, Offset.zero);
+        offCtx.finish();
+        offLayer.dispose();
+        expect(ro.debugLastPaintedCodeBands, 0);
+        expect(ro.debugLastPaintedGutterBands, 0);
+
+        // Bottom-only clip (header scrolled off top) culls top bands cleanly.
+        final bottomTop = ro.size.height - 220;
+        final botLayer = ContainerLayer();
+        final botCtx = _ClippedTestPaintingContext(
+          botLayer,
+          Rect.fromLTWH(0, bottomTop, 640, 220),
+        );
+        botCtx.canvas.clipRect(Rect.fromLTWH(0, bottomTop, 640, 220));
+        ro.paint(botCtx, Offset.zero);
+        botCtx.finish();
+        botLayer.dispose();
+        expect(ro.debugLastPaintedCodeBands, greaterThan(0));
+        expect(ro.debugLastPaintedCodeBands, lessThan(ro.debugBandCount()));
+        expect(ro.debugLastPaintedGutterBands, greaterThan(0));
+        expect(
+          ro.debugLastPaintedGutterBands,
+          lessThan(ro.debugGutterBandCount()),
+        );
+
+        // Fold animation steps change height without relayouting header or gutter bands.
+        await tester.tap(btn(L10nKey.chatCodeFold));
+        await tester.pump();
+        final headerAfterToggle = ro.debugHeaderLabelLayoutCount;
+        final gutterAfterToggle = ro.debugGutterBandLayoutCount;
+        for (var frame = 0; frame < 6; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(ro.debugHeaderLabelLayoutCount, headerAfterToggle);
+        expect(ro.debugGutterBandLayoutCount, gutterAfterToggle);
+        expect(ro.debugPainterDisposeCount, 0);
+        await tester.pumpAndSettle();
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  test('CodeLineBand lazy text and StreamingMarkdownTracker dirty tracking stay exact', () {
+    const theme = BistreThemeData.warmSepia;
+    final env = testEnv(theme);
+    final store = CodeBandStore();
+    final ctrl = CodeBlockController(
+      language: 'rust',
+      code: 'let a = 1;\nlet b = 2;\nlet c = 3;',
+      isOpen: true,
+    );
+    addTearDown(ctrl.dispose);
+    store.syncFromController(
+      ctrl,
+      env,
+      env.defaultStyle,
+      initial: true,
+      wrap: false,
+      folded: false,
+      hasBoundedWidth: true,
+    );
+    expect(store.bands.single.textLength, 'let a = 1;\nlet b = 2;'.length);
+    expect(store.bands.single.text, 'let a = 1;\nlet b = 2;');
+    expect(store.totalSelectableChars, ctrl.code.length);
+
+    final acc = ChunkedTextAccumulator()..append('First.\n\nSecond');
+    final tracker = StreamingMarkdownTracker();
+    addTearDown(tracker.dispose);
+    tracker.sync(streamId: 'dirty-track', rope: acc.snapshot(), markdown: '');
+    expect(tracker.lastSyncChanged, isTrue);
+
+    // Identical snapshot short-circuits with lastSyncChanged == false.
+    tracker.sync(streamId: 'dirty-track', rope: acc.snapshot(), markdown: '');
+    expect(tracker.lastSyncChanged, isFalse);
+    expect(tracker.firstMutatedIndex, tracker.blocks.length);
+
+    // Tail delta reports only the tail block index as mutated.
+    acc.append(' words');
+    tracker.sync(streamId: 'dirty-track', rope: acc.snapshot(), markdown: '');
+    expect(tracker.lastSyncChanged, isTrue);
+    expect(tracker.firstMutatedIndex, tracker.blocks.length - 1);
+  });
 }
 
 final class _ClippedTestPaintingContext extends PaintingContext {
