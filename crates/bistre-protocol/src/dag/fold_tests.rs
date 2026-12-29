@@ -8,9 +8,9 @@ use serde_json::json;
 use crate::NodeRole;
 
 use super::fold::{
-    FoldBranchRequest, FoldBudget, FoldOutcome, default_dag_node_tokens,
-    deterministic_fold_summary, fold_and_project_branch_in_dag, fold_branch_in_dag,
-    plan_branch_fold,
+    FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, build_branch_fold_node,
+    default_dag_node_tokens, deterministic_fold_summary, fold_and_project_branch_in_dag,
+    fold_branch_in_dag, partition_dag_turn_groups, plan_branch_fold,
 };
 use super::replay::{project_folded_context, unfold_branch, unfold_branch_until};
 use super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
@@ -759,5 +759,96 @@ fn preformatted_summary_batch_matches_reference_deterministically() -> TestResul
     } else {
         return Err("expected folded outcome".into());
     }
+    Ok(())
+}
+
+#[test]
+fn absent_pinned_start_and_pinned_tool_tail_handle_boundaries() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(4, 12)?;
+    let head = *ids.last().ok_or("missing head")?;
+    let missing_pin = NodeId::from_hash(blake3::hash(b"missing-pin"));
+    let budget = FoldBudget::with_recent(1, 20, 1);
+
+    let out_missing = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head,
+            budget,
+            pinned_start: Some(&missing_pin),
+            ref_name: None,
+            created_at_ms: 500,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    assert!(matches!(out_missing, FoldOutcome::Folded { .. }));
+
+    // Pinned assistant turn whose trailing tool results reach the branch head leaves nothing foldable.
+    let mut tool_dag = InMemoryDag::new();
+    let u0 = append_msg(&mut tool_dag, "t2", None, NodeRole::User, "go", (None, 1))?;
+    let a1 = append_msg(
+        &mut tool_dag,
+        "t2",
+        Some(u0),
+        NodeRole::Assistant,
+        "calling tool",
+        (Some(json!({"tool_calls":[{"id":"c1"}]}).to_string()), 2),
+    )?;
+    let t2 = append_msg(
+        &mut tool_dag,
+        "t2",
+        Some(a1),
+        NodeRole::Tool,
+        "tool output",
+        (None, 3),
+    )?;
+    let out_tail = fold_branch_in_dag(
+        &mut tool_dag,
+        &FoldBranchRequest {
+            thread_id: "t2",
+            head_id: &t2,
+            budget: FoldBudget::with_recent(1, 1, 1),
+            pinned_start: Some(&a1),
+            ref_name: None,
+            created_at_ms: 10,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    assert!(matches!(
+        out_tail,
+        FoldOutcome::Unchanged { head_id, .. } if head_id == t2
+    ));
+    Ok(())
+}
+
+#[test]
+fn build_fold_node_deduplicates_identical_ancestor_and_head_and_groups_orphan_tools() -> TestResult
+{
+    let head = NodeId::from_hash(blake3::hash(b"dedup-head"));
+    let plan = FoldPlan {
+        fold_ancestor: Some(head),
+        folded_branch_head: head,
+        folded_node_ids: vec![head],
+        kept_node_ids: Vec::new(),
+        folded_count: 1,
+    };
+    let node = build_branch_fold_node("t1".to_owned(), &plan, "summary".to_owned(), 42)?;
+    assert_eq!(node.parents.as_slice(), &[head]);
+
+    let mut dag = InMemoryDag::new();
+    let t0 = append_msg(&mut dag, "t1", None, NodeRole::Tool, "orphan-0", (None, 1))?;
+    let t1 = append_msg(
+        &mut dag,
+        "t1",
+        Some(t0),
+        NodeRole::Tool,
+        "orphan-1",
+        (None, 2),
+    )?;
+    let u2 = append_msg(&mut dag, "t1", Some(t1), NodeRole::User, "hello", (None, 3))?;
+    let active = project_folded_context(&dag, &u2)?;
+    assert_eq!(partition_dag_turn_groups(&active), vec![(0, 2), (2, 3)]);
     Ok(())
 }

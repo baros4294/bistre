@@ -733,3 +733,59 @@ fn clock_format_projection_mutations_and_slash_verb() -> Result<(), Box<dyn std:
     }
     Ok(())
 }
+
+#[test]
+fn projection_clamps_sliders_and_reflects_enter_hint_motion_and_platform_tags()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings = AppSettings {
+        send_on_enter: false,
+        reduce_motion_override: true,
+        font_size_px: 99,
+        line_height_bps: 1_000,
+        reading_width_px: 5_000,
+        auto_compact_at_percent: 10,
+        ..AppSettings::default()
+    };
+    let proj = project_settings(&settings, &UiPrefsRecord::default());
+    let find_row = |id: SettingId| {
+        proj.sections
+            .iter()
+            .flat_map(|sec| sec.rows.iter())
+            .find(|r| r.id == id)
+            .ok_or_else(|| format!("missing row {id:?}"))
+    };
+
+    assert_eq!(
+        find_row(SettingId::SendOnEnter)?.description_key.as_deref(),
+        Some("settings.appearance.enter_sends_off")
+    );
+    assert!(matches!(
+        &find_row(SettingId::ReduceMotionOverride)?.control,
+        ControlSpec::SegmentedChoice { value, .. } if value == "reduced"
+    ));
+    assert!(matches!(
+        &find_row(SettingId::FontSizePx)?.control,
+        ControlSpec::Slider { value: 28, .. }
+    ));
+    assert!(matches!(
+        &find_row(SettingId::LineHeightBps)?.control,
+        ControlSpec::Slider { value: 13_000, .. }
+    ));
+    assert!(matches!(
+        &find_row(SettingId::ReadingWidthPx)?.control,
+        ControlSpec::Slider { value: 1120, .. }
+    ));
+    assert!(matches!(
+        &find_row(SettingId::AutoCompactAtPercent)?.control,
+        ControlSpec::Slider { value: 50, .. }
+    ));
+    assert_eq!(
+        find_row(SettingId::RunOnStartup)?.platform,
+        crate::SettingPlatform::Desktop
+    );
+    assert_eq!(
+        find_row(SettingId::DesktopNotifyOnComplete)?.platform,
+        crate::SettingPlatform::DesktopOrAndroid
+    );
+    Ok(())
+}
