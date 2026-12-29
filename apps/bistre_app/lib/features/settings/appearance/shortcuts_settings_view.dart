@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -60,9 +61,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   void _onCaptureFocusChanged() {
     if (_captureFocus.hasFocus) {
       _captureHadFocus = true;
-      return;
+    } else if (_captureHadFocus && _recordingActionId != null) {
+      _cancelRecording();
     }
-    if (_captureHadFocus && _recordingActionId != null) _cancelRecording();
   }
 
   @override
@@ -81,10 +82,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
       _captureHadFocus = _captureFocus.hasFocus;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _captureFocus.requestFocus();
-        if (_captureFocus.hasFocus) _captureHadFocus = true;
-      }
+      if (!mounted) return;
+      _captureFocus.requestFocus();
+      if (_captureFocus.hasFocus) _captureHadFocus = true;
     });
   }
 
@@ -96,9 +96,20 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     });
   }
 
+  void _resetRow(String id) {
+    _cancelRecording();
+    final def = ShortcutActionSpec.defaults
+        .firstWhere((s) => s.id == id)
+        .defaultCombo;
+    unawaited(widget.controller.setShortcutBinding(id, def));
+  }
+
   void _clearQuery() {
     _searchController.clear();
-    setState(() => _query = '');
+    setState(() {
+      if (_query.isEmpty) _section = ShortcutSection.all;
+      _query = '';
+    });
     _searchFocus.requestFocus();
   }
 
@@ -107,12 +118,13 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final sig = '${l10n.activeLocale}|${ctrl.settings.customShortcutsJson}';
     if (_searchIndex != null && _indexSignature == sig) return _allItems;
     final ordered = <ShortcutLedgerItem>[
-      for (final spec in ShortcutActionSpec.defaults)
+      for (final s in ShortcutActionSpec.defaults)
         (
-          id: spec.id,
-          section: shortcutSectionForAction(spec.id),
-          label: l10n.t(spec.labelKey),
-          combo: ctrl.shortcutFor(spec.id),
+          id: s.id,
+          section: shortcutSectionForAction(s.id),
+          label: l10n.t(s.labelKey),
+          combo: ctrl.shortcutFor(s.id),
+          isCustom: !ShortcutCombo.same(ctrl.shortcutFor(s.id), s.defaultCombo),
           fixed: false,
         ),
       (
@@ -120,6 +132,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         section: ShortcutSection.window,
         label: l10n.t(L10nKey.shortcutEscape),
         combo: _kEscCombo,
+        isCustom: false,
         fixed: true,
       ),
     ]..sort((a, b) => a.section.index.compareTo(b.section.index));
@@ -127,7 +140,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     _indexSignature = sig;
     _searchIndex = FuzzySearchIndex<ShortcutLedgerItem>(
       ordered,
-      fieldsOf: (e) => <String>[
+      fieldsOf: (e) => [
         e.label,
         shortcutSectionLabel(l10n, e.section),
         e.combo,
@@ -153,15 +166,13 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     }
     final hw = HardwareKeyboard.instance;
     final bare = !hw.isControlPressed && !hw.isAltPressed && !hw.isMetaPressed;
-    const arrows = <LogicalKeyboardKey>[
-      LogicalKeyboardKey.arrowUp,
-      LogicalKeyboardKey.arrowDown,
-      LogicalKeyboardKey.arrowLeft,
-      LogicalKeyboardKey.arrowRight,
-    ];
-    if (bare &&
-        (key == LogicalKeyboardKey.tab ||
-            (!hw.isShiftPressed && arrows.contains(key)))) {
+    final isNavArrow =
+        !hw.isShiftPressed &&
+        (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown ||
+            key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight);
+    if (bare && (key == LogicalKeyboardKey.tab || isNavArrow)) {
       _cancelRecording();
       return KeyEventResult.ignored;
     }
@@ -177,16 +188,16 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     if (pressed == null) return KeyEventResult.handled;
     final l10n = BistreLocalizations.of(context);
     final combo = pressed.combo;
-    final takenBy = combo == null
-        ? null
-        : ShortcutActionSpec.defaults
-              .where(
-                (s) =>
-                    s.id != targetId &&
-                    ShortcutCombo.same(ctrl.shortcutFor(s.id), combo),
-              )
-              .firstOrNull
-              ?.labelKey;
+    L10nKey? takenBy;
+    if (combo != null) {
+      for (final s in ShortcutActionSpec.defaults) {
+        if (s.id != targetId &&
+            ShortcutCombo.same(ctrl.shortcutFor(s.id), combo)) {
+          takenBy = s.labelKey;
+          break;
+        }
+      }
+    }
     final refusal = switch (pressed.refusal) {
       ShortcutRefusal.needsModifier => l10n.t(L10nKey.shortcutsNeedsModifier),
       ShortcutRefusal.editing => l10n.t(L10nKey.shortcutsKeptForEditing),
@@ -227,26 +238,32 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final rows = <Widget>[];
     ShortcutSection? prev;
     for (final item in filtered) {
+      final isRecording = !item.fixed && _recordingActionId == item.id;
       final row = ShortcutLedgerRow(
         key: ValueKey<String>('shortcut_row_${item.id}'),
         item: item,
+        l10n: l10n,
         query: _query,
-        recording: !item.fixed && _recordingActionId == item.id,
-        recordHint: _refusal ?? l10n.t(L10nKey.shortcutsRecordHint),
-        fixedSubtitle: item.fixed ? l10n.t(L10nKey.shortcutsEscapeFixed) : null,
+        recording: isRecording,
+        refusal: isRecording ? _refusal : null,
         stacked: stackAll,
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onTap: item.fixed ? null : () => _startRecording(item.id),
+        onCancel: isRecording ? _cancelRecording : null,
+        onReset: item.isCustom ? () => _resetRow(item.id) : null,
       );
       rows.add(
         item.section == prev
             ? row
             : bistreColumn([
-                buildEditorialSectionHeader(
-                  theme: theme,
-                  label: shortcutSectionLabel(l10n, item.section),
-                  count: sectionCounts[item.section] ?? 0,
-                  showTopDivider: false,
+                ColoredBox(
+                  color: theme.bgSurface,
+                  child: buildEditorialSectionHeader(
+                    theme: theme,
+                    label: shortcutSectionLabel(l10n, item.section),
+                    count: sectionCounts[item.section] ?? 0,
+                    showTopDivider: false,
+                  ),
                 ),
                 const FolioDivider(),
                 row,
@@ -277,33 +294,22 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         final dir = Directionality.of(context);
         final scaler = MediaQuery.textScalerOf(context);
         final textScale = textScaleOf(context);
-        final measureKey = Object.hash(
-          dir,
-          textScale,
-          theme.typography,
-          Object.hashAll(<String>[for (final item in all) item.combo]),
-        );
+        final measureKey = Object.hash(dir, textScale, theme.typography, all);
         if (_keycapMeasureKey != measureKey) {
           final style = BistreTypography.kbdKey(
             theme.inkPrimary,
             config: theme.typography,
           );
-          var widest = 0.0;
-          for (final i in all) {
-            final w = measureShortcutKeycapStripWidth(
-              i.combo,
-              style,
-              dir,
-              scaler,
-            );
-            if (w > widest) widest = w;
-          }
-          _cachedWidestKeycap = widest;
+          _cachedWidestKeycap = all.fold(0.0, (best, i) {
+            final w =
+                measureShortcutKeycapStripWidth(i.combo, style, dir, scaler) +
+                (i.isCustom ? 32.0 : 0.0);
+            return w > best ? w : best;
+          });
           _keycapMeasureKey = measureKey;
         }
-        final rowInnerW = constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
         final stackAll =
-            rowInnerW - _cachedWidestKeycap - 12 < 110.0 * textScale ||
+            constraints.maxWidth - 46 - _cachedWidestKeycap < 110 * textScale ||
             textScale >= 1.35;
         final stackControls = constraints.maxWidth < 520 || textScale >= 1.3;
         final searchBar = PaletteSearchInput(
@@ -330,16 +336,18 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           fullWidth: stackControls,
           onSelected: (sec) => setState(() => _section = sec),
         );
-
+        final controls = stackControls
+            ? bistreColumn([
+                searchBar,
+                sectionFilter,
+              ], spacing: BistreSpacing.s8)
+            : bistreRow(
+                [searchBar.exp, sectionFilter],
+                spacing: BistreSpacing.s12,
+                max: true,
+              );
         return bistreColumn([
-          if (stackControls)
-            bistreColumn([searchBar, sectionFilter], spacing: BistreSpacing.s8)
-          else
-            bistreRow(
-              [searchBar.exp, sectionFilter],
-              spacing: BistreSpacing.s12,
-              max: true,
-            ),
+          controls,
           BistreSettingsSection(
             anchorKey: 'appearance.shortcuts',
             title: l10n.t(L10nKey.settingsTabShortcuts),
