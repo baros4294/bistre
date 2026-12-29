@@ -24,6 +24,7 @@ on:
       - "crates/bistre-core/src/engine/render_projection.rs"
       - "crates/bistre-core/src/catalog/settings_projection.rs"
       - "tools/assemble_demo_mp4.py"
+      - "tools/_demo_mp4_*.py"
       - ".github/workflows/publish-demo-assets.yml"
   workflow_dispatch:
 

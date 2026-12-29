@@ -101,6 +101,10 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
             "`apps/bistre_app/lib/**` UI path filter",
         ),
         (
+            "tools/_demo_mp4_*.py",
+            "`tools/_demo_mp4_*.py` demo assembly helper path filter",
+        ),
+        (
             "test/demo_capture.dart",
             "`test/demo_capture.dart` frame capture step",
         ),

@@ -578,12 +578,22 @@ def plan_single_pr(
                     )
                 )
             )
-            or (f.startswith("tools/") and not f.startswith("tools/bistre-tool/"))
             or f in ("pubspec.yaml", "pubspec.lock", "analysis_options.yaml")
         ):
             has_guard_lint = True
             has_flutter_ui = True
             has_dart_guard = True
+        if f.startswith("tools/") and not f.startswith("tools/bistre-tool/"):
+            has_guard_lint = True
+            if f.startswith("tools/bistre_lints/"):
+                has_flutter_ui = True
+                has_dart_guard = True
+            elif f.endswith(".py"):
+                has_workflow_security = True
+            else:
+                has_workflow_security = True
+                has_flutter_ui = True
+                has_dart_guard = True
         if f.endswith(".dart"):
             has_dart_guard = True
         if f.startswith("l10n/") or f == "docs/UI_DESIGN.md" or "/features/" in f:

@@ -749,6 +749,48 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         )
         self.assertEqual(unknown_main["selected_jobs"], ci_planner.ALL_JOBS)
 
+    def test_plan_single_pr_tools_routing_splits_python_and_bistre_lints(self) -> None:
+        for py_path in (
+            "tools/assemble_demo_mp4.py",
+            "tools/_demo_mp4_captions.py",
+            "tools/_demo_mp4_audit.py",
+            "tools/test_assemble_demo_mp4.py",
+            "tools/subset_fonts.py",
+        ):
+            plan = ci_planner.plan_single_pr([py_path], NO_FLAGS)
+            outputs = ci_planner.format_outputs(plan)
+            self.assertEqual(
+                plan["selected_jobs"],
+                ["guard-and-lint", "workflow-security"],
+                f"Expected guard-and-lint + workflow-security for {py_path}",
+            )
+            self.assertFalse(plan["dart_guard"], f"Expected dart_guard=False for {py_path}")
+            self.assertNotIn("flutter-test-linux", plan["selected_jobs"])
+            self.assertEqual(outputs["security"], "true")
+            self.assertEqual(outputs["dart_guard"], "false")
+            self.assertEqual(outputs["flutter"], "false")
+
+        lints_plan = ci_planner.plan_single_pr(["tools/bistre_lints/lib/main.dart"], NO_FLAGS)
+        lints_outputs = ci_planner.format_outputs(lints_plan)
+        self.assertEqual(
+            lints_plan["selected_jobs"],
+            ["guard-and-lint", "flutter-test-linux"],
+        )
+        self.assertTrue(lints_plan["dart_guard"])
+        self.assertEqual(lints_outputs["dart_guard"], "true")
+        self.assertEqual(lints_outputs["flutter"], "true")
+
+        tool_crate_plan = ci_planner.plan_single_pr(["tools/bistre-tool/src/main.rs"], NO_FLAGS)
+        self.assertEqual(tool_crate_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertFalse(tool_crate_plan["dart_guard"])
+
+        fallback_plan = ci_planner.plan_single_pr(["tools/custom_helper.sh"], NO_FLAGS)
+        self.assertEqual(
+            fallback_plan["selected_jobs"],
+            ["guard-and-lint", "workflow-security", "flutter-test-linux"],
+        )
+        self.assertTrue(fallback_plan["dart_guard"])
+
     def test_all_github_scripts_are_mapped_in_github_script_jobs(self) -> None:
         unmapped = []
         for path in sorted(SCRIPTS_DIR.rglob("*")):
