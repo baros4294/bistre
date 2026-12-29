@@ -8,7 +8,10 @@ import '../controls/bistre_focus_ring.dart';
 import '../motion/bistre_motion_widgets.dart' show CriticallyDampedMotionDriver;
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+import 'hover_hint_coordinator.dart';
 import 'hover_hint_surface.dart';
+
+export 'hover_hint_coordinator.dart' show EscapeKeyGuard;
 
 /// Quiet hint bubble naming a control after desktop hover (500 ms), keyboard focus
 /// (500 ms), or touch long-press on mobile. Uses critically damped VSYNC motion
@@ -25,103 +28,33 @@ class HoverHint extends StatefulWidget {
   final String? shortcut;
   final Widget child;
 
-  static int _activeOverlayCount = 0;
-  static bool _suppressedUntilMove = false;
-  static Offset? _suppressedAtPosition;
-  static final Set<_HoverHintState> _mountedHints = {};
-
   /// Scopes descendant [HoverHint]s to overlay [depth].
   static Widget overlayScope({required int depth, required Widget child}) =>
-      _HoverHintOverlayScope(depth: depth, child: child);
-
-  static int _overlayDepthOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_HoverHintOverlayScope>()?.depth ??
-      0;
-
-  static void _resetSuppression({required bool untilMove, bool leave = true}) {
-    _suppressedUntilMove = untilMove;
-    _suppressedAtPosition = null;
-    if (!leave) return;
-    for (final h in _mountedHints.toList(growable: false)) {
-      h._leave();
-    }
-  }
+      HoverHintOverlayScope(depth: depth, child: child);
 
   /// Suppresses hover hints beneath the newly opened overlay and returns its depth.
-  static int beginOverlay() {
-    _activeOverlayCount++;
-    _resetSuppression(untilMove: false);
-    return _activeOverlayCount;
-  }
+  static int beginOverlay() => HoverHintOverlayRegistry.beginOverlay();
 
   /// Ends overlay suppression; hints stay quiet until the pointer moves >= 4 px.
-  static void endOverlay() {
-    if (_activeOverlayCount > 0) _activeOverlayCount--;
-    _resetSuppression(untilMove: true);
-  }
+  static void endOverlay() => HoverHintOverlayRegistry.endOverlay();
 
   /// Dismisses any currently visible hover hint and returns `true` if one was open.
-  static bool dismissActive() {
-    final active = [
-      for (final h in _mountedHints)
-        if (h._isShowing) h,
-    ];
-    for (final h in active) {
-      h._hide();
-    }
-    return active.isNotEmpty;
-  }
+  static bool dismissActive() => HoverHintOverlayRegistry.dismissActive();
 
   /// Resets global overlay suppression state (used between widget tests).
-  static void resetOverlaySuppression() {
-    _activeOverlayCount = 0;
-    _resetSuppression(untilMove: false, leave: false);
-  }
+  static void resetOverlaySuppression() =>
+      HoverHintOverlayRegistry.resetOverlaySuppression();
 
   @override
   State<HoverHint> createState() => _HoverHintState();
 }
 
-class _HoverHintOverlayScope extends InheritedWidget {
-  const _HoverHintOverlayScope({required this.depth, required super.child});
-
-  final int depth;
-
-  @override
-  bool updateShouldNotify(_HoverHintOverlayScope oldWidget) =>
-      depth != oldWidget.depth;
-}
-
-/// Shared `HardwareKeyboard` Escape-key listener guard used by `HoverHint` and
-/// non-focus-stealing `BistreAnchoredPopover` previews.
-class EscapeKeyGuard {
-  EscapeKeyGuard(this._onEscape);
-
-  final bool Function(KeyEvent event) _onEscape;
-  bool _registered = false;
-
-  /// Returns `true` when [event] is an Escape key-down outside an active IME composition.
-  static bool isEscapeDown(KeyEvent event) =>
-      event is KeyDownEvent &&
-      event.logicalKey == LogicalKeyboardKey.escape &&
-      !isPrimaryFocusImeComposing();
-
-  /// Attaches or detaches the global Escape listener idempotently.
-  void setActive(bool active) {
-    if (active == _registered) return;
-    _registered = active;
-    final kb = HardwareKeyboard.instance;
-    active ? kb.addHandler(_handle) : kb.removeHandler(_handle);
-  }
-
-  bool _handle(KeyEvent event) => isEscapeDown(event) && _onEscape(event);
-}
-
 class _HoverHintState extends State<HoverHint>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin
+    implements HoverHintEntryHandle {
   static const _delay = Duration(milliseconds: 500),
       _exitGrace = Duration(milliseconds: 80);
-  static const _moveUnsuppressPx = 4.0, _edgeMargin = 8.0;
+  static const _edgeMargin = 8.0;
   static const _touchDevices = {
     PointerDeviceKind.touch,
     PointerDeviceKind.stylus,
@@ -140,7 +73,14 @@ class _HoverHintState extends State<HoverHint>
   bool _pointerRouteRegistered = false, _hasOverlay = false;
   KeyEvent? _consumedEscapeEvent;
 
-  bool get _isShowing => _entry != null && !_exiting;
+  @override
+  bool get isShowing => _entry != null && !_exiting;
+
+  @override
+  void hideHint() => _hide();
+
+  @override
+  void leaveHint() => _leave();
 
   CriticallyDampedMotionDriver _ensureMotion() =>
       _motion ??= CriticallyDampedMotionDriver(
@@ -154,7 +94,7 @@ class _HoverHintState extends State<HoverHint>
   @override
   void initState() {
     super.initState();
-    HoverHint._mountedHints.add(this);
+    HoverHintOverlayRegistry.register(this);
   }
 
   @override
@@ -187,7 +127,7 @@ class _HoverHintState extends State<HoverHint>
 
   @override
   void dispose() {
-    HoverHint._mountedHints.remove(this);
+    HoverHintOverlayRegistry.unregister(this);
     _stop();
     _setGlobalListeners(key: false, pointer: false);
     _removeEntry();
@@ -219,7 +159,7 @@ class _HoverHintState extends State<HoverHint>
   }
 
   bool _onEscape(KeyEvent event) {
-    if (!_isShowing) return false;
+    if (!isShowing) return false;
     _consumedEscapeEvent = event;
     _hide();
     return true;
@@ -241,7 +181,7 @@ class _HoverHintState extends State<HoverHint>
   }
 
   void _handleGlobalPointer(PointerEvent event) {
-    if (!_touchOpened || !_isShowing || event is! PointerDownEvent) return;
+    if (!_touchOpened || !isShowing || event is! PointerDownEvent) return;
     final b = _sizedBox(_surfaceKey?.currentContext);
     if (b != null &&
         b.attached &&
@@ -252,8 +192,7 @@ class _HoverHintState extends State<HoverHint>
   }
 
   bool get _isSuppressedByOverlay =>
-      mounted &&
-      HoverHint._overlayDepthOf(context) < HoverHint._activeOverlayCount;
+      mounted && HoverHintOverlayRegistry.isSuppressedByOverlay(context);
 
   void _stop({bool show = true, bool exit = true}) {
     if (show) {
@@ -284,21 +223,16 @@ class _HoverHintState extends State<HoverHint>
       );
       return;
     }
-    if (_isShowing || _isSuppressedByOverlay) return;
-    if (HoverHint._suppressedUntilMove) {
-      HoverHint._suppressedAtPosition ??= position;
-      return;
-    }
+    if (isShowing || _isSuppressedByOverlay) return;
+    if (HoverHintOverlayRegistry.shouldHoldUntilPointerMove(position)) return;
     _armShow();
   }
 
   void _onHoverMove(PointerHoverEvent event) {
-    if (_isSuppressedByOverlay || !HoverHint._suppressedUntilMove) return;
-    final anchor = HoverHint._suppressedAtPosition ??= event.position;
-    if ((event.position - anchor).distance < _moveUnsuppressPx) return;
-    HoverHint._suppressedUntilMove = false;
-    HoverHint._suppressedAtPosition = null;
-    _enter(event.position);
+    if (_isSuppressedByOverlay) return;
+    if (HoverHintOverlayRegistry.tryUnsuppressOnMove(event.position)) {
+      _enter(event.position);
+    }
   }
 
   void _setSurfaceHover(bool inside) {
@@ -312,7 +246,7 @@ class _HoverHintState extends State<HoverHint>
           reduced: BistreMotion.shouldReduceMotion(context),
         );
       }
-    } else if (_isShowing && !_triggerHovered && !_touchOpened && !_focused) {
+    } else if (isShowing && !_triggerHovered && !_touchOpened && !_focused) {
       _hide(immediate: false);
     }
   }
@@ -320,7 +254,7 @@ class _HoverHintState extends State<HoverHint>
   void _onTriggerExit([PointerExitEvent? _]) {
     _triggerHovered = false;
     _stop(exit: false);
-    if (!_isShowing || _touchOpened || _focused) return;
+    if (!isShowing || _touchOpened || _focused) return;
     _stop(show: false);
     _exitTimer = Timer(_exitGrace, () {
       _exitTimer = null;
@@ -344,7 +278,7 @@ class _HoverHintState extends State<HoverHint>
         return;
       }
       _stop(show: false);
-      if (!_isShowing && !_isSuppressedByOverlay) _armShow();
+      if (!isShowing && !_isSuppressedByOverlay) _armShow();
       return;
     }
     _suppressFocusFromPointer = false;
@@ -465,27 +399,12 @@ class _HoverHintState extends State<HoverHint>
   }
 
   Widget _buildHint(BuildContext _) {
-    final theme = BistreTheme.of(context);
-    final explicitShortcut = widget.shortcut?.trim() ?? '';
-    final resolved = explicitShortcut.isNotEmpty
-        ? (label: widget.message, shortcut: explicitShortcut)
-        : splitShortcutHint(widget.message);
-    final showShortcut =
-        resolved.shortcut.isNotEmpty && !_touchOpened && !isPhoneWidth(context);
-    final labelWidget = InkText.caption(
-      resolved.label,
-      color: theme.inkPrimary,
+    final content = buildHoverHintContent(
+      context,
+      message: widget.message,
+      explicitShortcut: widget.shortcut,
+      touchOpened: _touchOpened,
     );
-    final content = showShortcut
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              Flexible(child: labelWidget),
-              BistreKeycapGroup(combo: resolved.shortcut),
-            ],
-          )
-        : labelWidget;
     return CustomSingleChildLayout(
       delegate: HoverHintPositionDelegate(
         targetRect: _targetRect,
