@@ -301,7 +301,8 @@ Future<bool> detectLowMemoryHost() async {
       final kb = int.tryParse(match?.group(1) ?? '');
       return kb != null && kb * 1024 < kLowMemoryThresholdBytes;
     }
-  } on Exception {
+  } on Exception catch (e) {
+    debugPrint('[bistre] detectLowMemoryHost probe failed: $e');
     return false;
   }
   return false;

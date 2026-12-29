@@ -8,7 +8,9 @@ use super::process::{
     parse_linux_proc_status, parse_windows_cim_memory_json, parse_windows_daemon_cim_json,
 };
 use super::report::{
-    MetricStatus, PerfReport, evaluate_metric, format_perf_report, median_u64, parse_perf_markers,
+    DESKTOP_CHAT_READY_BUDGET_MS, DESKTOP_CHAT_READY_HARD_FAIL_MS, DESKTOP_FIRST_FRAME_BUDGET_MS,
+    DESKTOP_FIRST_FRAME_HARD_FAIL_MS, MetricStatus, PerfReport, evaluate_metric,
+    format_perf_report, median_u64, parse_perf_markers,
 };
 use super::vm_service::{
     IsolateMemory, encode_masked_ws_frame, parse_http_host_port_path, parse_vm_memory_usage,
@@ -112,6 +114,44 @@ fn metric_evaluation_handles_boundary_thresholds_and_markers() {
     assert_eq!(markers.first_frame_ms, None);
     assert_eq!(markers.chat_ready_ms, Some(140));
     assert_eq!(markers.threads, None);
+}
+
+#[test]
+fn desktop_cold_start_thresholds_keep_30ms_budget_with_60ms_hard_fail() {
+    assert_eq!(DESKTOP_FIRST_FRAME_BUDGET_MS, 30);
+    assert_eq!(DESKTOP_FIRST_FRAME_HARD_FAIL_MS, 60);
+    assert_eq!(DESKTOP_CHAT_READY_BUDGET_MS, 30);
+    assert_eq!(DESKTOP_CHAT_READY_HARD_FAIL_MS, 60);
+
+    for (name, budget, hard_fail) in [
+        (
+            "desktop_first_frame_ms",
+            DESKTOP_FIRST_FRAME_BUDGET_MS,
+            DESKTOP_FIRST_FRAME_HARD_FAIL_MS,
+        ),
+        (
+            "desktop_chat_ready_ms",
+            DESKTOP_CHAT_READY_BUDGET_MS,
+            DESKTOP_CHAT_READY_HARD_FAIL_MS,
+        ),
+    ] {
+        assert_eq!(
+            evaluate_metric(name, "release", 30, "ms", Some(budget), Some(hard_fail)).status,
+            MetricStatus::Ok
+        );
+        assert_eq!(
+            evaluate_metric(name, "release", 31, "ms", Some(budget), Some(hard_fail)).status,
+            MetricStatus::Over
+        );
+        assert_eq!(
+            evaluate_metric(name, "release", 60, "ms", Some(budget), Some(hard_fail)).status,
+            MetricStatus::Over
+        );
+        assert_eq!(
+            evaluate_metric(name, "release", 61, "ms", Some(budget), Some(hard_fail)).status,
+            MetricStatus::Fail
+        );
+    }
 }
 
 #[test]

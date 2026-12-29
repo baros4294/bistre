@@ -1278,3 +1278,39 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false
+
+  prune-caches:
+    name: Cache Hygiene
+    needs: [build-desktop-linux, build-desktop-windows, build-android]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # prune non-main tag-ref GitHub Actions caches created during release builds
+      contents: read # sparse checkout .github/scripts and .github/workflows for cache allowlist
+    steps:
+      - name: Checkout CI scripts and workflows
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+      - name: Prune non-main and superseded release caches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          caches_json="$(bash .github/scripts/with-download-retry.sh gh api "repos/${REPO}/actions/caches?per_page=100" --paginate --jq '.actions_caches')"
+          plan_json="$(printf '%s' "$caches_json" | python3 .github/scripts/prune_caches.py)"
+          deleted=0
+          while IFS= read -r cid; do
+            [ -n "$cid" ] || continue
+            if gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+            fi
+          done < <(jq -r '.delete_ids[]' <<<"$plan_json")
+          echo "Pruned ${deleted} cache entries: ${plan_json}"

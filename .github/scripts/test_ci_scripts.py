@@ -441,7 +441,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         for spec in android_compatible:
             self.assertTrue(ci_planner._cfg_matches_android(spec), f"Expected True for {spec}")
 
-    def test_ci_workflow_splits_strict_main_and_pr_ratchet_android_perf(self) -> None:
+    def test_ci_workflow_uses_unified_stable_android_perf_ceiling(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
         self.assertIn("android_perf: ${{ steps.plan.outputs.android_perf }}", plan_job)
@@ -450,12 +450,12 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn("needs.plan.outputs.android_perf == 'true'", emu_job)
         self.assertIn("github.event_name == 'pull_request'", emu_job)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", emu_job)
-        self.assertIn('perf_mode="pr_ratchet"', emu_job)
-        self.assertIn('perf_mode="strict"', emu_job)
+        self.assertNotIn("pr_ratchet", emu_job)
+        self.assertNotIn("ANDROID_PERF_MODE", emu_job)
+        self.assertNotIn("android-perf-baseline-v2-", emu_job)
         self.assertIn('ANDROID_PERF_RUNS="5"', emu_job)
         self.assertNotIn("ANDROID_COLD_START_HARD_FAIL_MS", emu_job)
         self.assertIn('ANDROID_COLOREDBOX_FLOOR_APK="${ci_dir}/coloredbox-floor-x86_64-release.apk"', emu_job)
-        self.assertIn("android-perf-baseline-v2-", emu_job)
         self.assertIn("android-perf.json", emu_job)
 
         gate_job = ci_text.split("  ci-gate:\n", 1)[1]
@@ -468,7 +468,8 @@ strong-leaf = { path = "../strong-leaf", optional = true }
 
         docs_text = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
         self.assertIn("coloredbox_delta_hard_fail_ms = 150", docs_text)
-        self.assertIn("main_best_delta_ms", docs_text)
+        self.assertNotIn("main_best_delta_ms", docs_text)
+        self.assertNotIn("android-perf-baseline-v2-", docs_text)
         self.assertIn("350 ms", docs_text)
         self.assertIn("arm64-v8a", docs_text)
         self.assertIn("900 ms", docs_text)
@@ -2487,7 +2488,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertNotEqual(high_pss.returncode, 0)
             self.assertIn("idle_total_pss 88064KB (86MiB) exceeds hard-fail threshold 80MiB", high_pss.stderr)
 
-    def test_emulator_perf_speed_profile_phase_telemetry_strict_and_pr_ratchet(self) -> None:
+    def test_emulator_perf_speed_profile_phase_telemetry_and_stable_ceiling(self) -> None:
         import zipfile
 
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
@@ -2614,44 +2615,41 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             # 0) Fail fast when ColoredBox floor calibration is missing.
             proc_missing_floor, adb_missing, _ = run_stub(
                 total_times=[1100, 1100, 1100, 1100, 1100],
-                extra_env={"ANDROID_PERF_MODE": "strict"},
+                extra_env={},
             )
             self.assertNotEqual(proc_missing_floor.returncode, 0)
             self.assertIn("ColoredBox floor calibration required", proc_missing_floor.stderr)
             self.assertEqual(adb_missing, [])
 
-            # 1) Strict main ColoredBox delta gate: 5-run default, same-runner floor APK calibration,
-            #    speed-profile before am start, pm clear before Run 1 only, Impeller Run 1 vs Run 2,
-            #    fails when delta == 151ms (1651 - 1500), writes phase telemetry JSON and updates
-            #    main_best_delta_ms in baseline JSON even when gate fails.
-            json_path = out_dir / "strict.json"
+            # 1) Unified stable 150ms ColoredBox delta ceiling: 5-run default, same-runner floor APK
+            #    calibration, speed-profile before am start, pm clear before Run 1 only, Impeller
+            #    Run 1 vs Run 2, fails when delta == 151ms (1651 - 1500), and emits full telemetry
+            #    JSON and step summary without stale v3.0.0 blocker or PR ratchet fields.
+            json_path = out_dir / "ceiling_fail.json"
             summary_path = out_dir / "summary.md"
-            baseline_path = out_dir / "baseline.json"
-            proc_strict_fail, adb_calls, _ = run_stub(
+            proc_ceiling_fail, adb_calls, _ = run_stub(
                 total_times=[1720, 1645, 1651, 1655, 1649],
                 floor_times=[1520, 1495, 1500, 1510, 1498],
                 provide_floor_apk=True,
                 extra_env={
-                    "ANDROID_PERF_MODE": "strict",
                     "ANDROID_PERF_JSON_OUT": str(json_path),
                     "ANDROID_PERF_SUMMARY_OUT": str(summary_path),
-                    "ANDROID_PERF_UPDATE_BASELINE_FILE": str(baseline_path),
                 },
             )
-            self.assertNotEqual(proc_strict_fail.returncode, 0)
-            self.assertIn("ColoredBox baseline delta 151ms", proc_strict_fail.stderr)
-            self.assertIn("coloredbox_delta_main_150ms threshold 150ms", proc_strict_fail.stderr)
+            self.assertNotEqual(proc_ceiling_fail.returncode, 0)
+            self.assertIn("ColoredBox baseline delta 151ms", proc_ceiling_fail.stderr)
+            self.assertIn("coloredbox_delta_150ms threshold 150ms", proc_ceiling_fail.stderr)
             self.assertIn(
                 "process_start=0ms -> ffi_dlopen=180ms -> dart_isolate_ready=290ms -> first_frame=510ms (ffi_dlopen_dur=45ms)",
-                proc_strict_fail.stdout,
+                proc_ceiling_fail.stdout,
             )
             self.assertIn(
                 "process_start->ffi_dlopen=180ms | ffi_dlopen->dart_isolate_ready=110ms | dart_isolate_ready->first_frame=220ms | first_frame->displayed=45ms (bottleneck=dart_isolate_ready->first_frame:220ms)",
-                proc_strict_fail.stdout,
+                proc_ceiling_fail.stdout,
             )
             self.assertIn(
                 "impeller_run1_vs_run2: run1(pm_clear)=1720ms (impeller_lines=2) vs run2(code_cache)=1645ms (impeller_lines=1) delta=-75ms impeller_lines_delta=-1",
-                proc_strict_fail.stdout,
+                proc_ceiling_fail.stdout,
             )
 
             compile_cmd = ["shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", "dev.bistre.app"]
@@ -2676,7 +2674,12 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertLess(adb_calls.index(pm_clear_cmd), bistre_start_indices[0])
 
             data = json.loads(json_path.read_text(encoding="utf-8"))
-            self.assertEqual(data["release_promotion_blocker"], "v3.0.0")
+            self.assertEqual(data["gate"], "coloredbox_delta_150ms")
+            self.assertNotIn("release_promotion_blocker", data)
+            self.assertNotIn("mode", data)
+            self.assertNotIn("main_best_delta_ms", data)
+            self.assertNotIn("ratchet_pct", data)
+            self.assertNotIn("ratchet_min_threshold_ms", data)
             self.assertEqual(data["hardware_arm64_hard_target_ms"], 900)
             self.assertEqual(data["hardware_arm64_stretch_target_ms"], 350)
             self.assertEqual(data["median_cold_start_ms"], 1651)
@@ -2711,13 +2714,10 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertEqual(impeller_diag["cold_start_delta_ms"], -75)
             self.assertEqual(impeller_diag["impeller_log_count_delta"], -1)
             self.assertFalse(data["passed"])
-            baseline_saved = json.loads(baseline_path.read_text(encoding="utf-8"))
-            self.assertEqual(baseline_saved["main_best_delta_ms"], 151)
-            self.assertEqual(baseline_saved["last_delta_ms"], 151)
-            self.assertEqual(baseline_saved["last_coloredbox_floor_ms"], 1500)
             summary_text = summary_path.read_text(encoding="utf-8")
             self.assertIn("process_start=0ms -> ffi_dlopen=180ms", summary_text)
-            self.assertIn("headless SwiftShader `ColoredBox` delta ratchet `<= 150 ms`", summary_text)
+            self.assertIn("headless SwiftShader `ColoredBox` delta ceiling `<= 150 ms`", summary_text)
+            self.assertNotIn("v3.0.0", summary_text)
             self.assertIn("physical `arm64-v8a` hardware targets `<= 900 ms` hard / `350 ms` stretch", summary_text)
             self.assertIn("Impeller Run 1 (`pm clear`) vs Run 2 (retained `code_cache`)", summary_text)
             self.assertIn("| `process_start -> ffi_dlopen` | `180ms` |", summary_text)
@@ -2731,211 +2731,70 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
 
             ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
             self.assertIn("coloredbox_delta_hard_fail_ms = 150", ci_doc)
-            self.assertIn("max(ceil(main_best_delta_ms * 1.05), 75 ms)", ci_doc)
+            self.assertNotIn("max(ceil(main_best_delta_ms * 1.05), 75 ms)", ci_doc)
             self.assertIn("<= 900 ms", ci_doc)
             self.assertIn("350 ms", ci_doc)
             self.assertNotIn("\u2014", ci_doc)
 
-            # 2) Strict main ColoredBox delta passes even at 1743ms absolute SwiftShader median
-            #    when floor is 1650ms (delta 93ms <= 150ms), and updates main_best_delta_ms to 93.
-            proc_strict_pass, _, _ = run_stub(
-                total_times=[1780, 1740, 1743, 1750, 1738],
-                extra_env={
-                    "ANDROID_PERF_MODE": "strict",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1650",
-                    "ANDROID_PERF_UPDATE_BASELINE_FILE": str(baseline_path),
-                },
-            )
-            self.assertEqual(proc_strict_pass.returncode, 0, proc_strict_pass.stderr)
-            self.assertEqual(
-                json.loads(baseline_path.read_text(encoding="utf-8"))["main_best_delta_ms"],
-                93,
-            )
-
-            # 3) PR delta ratchet mode: ceil(100 * 1.05) == 105; passes at delta 105 (1705 - 1600),
-            #    fails at delta 106 (1706 - 1600) regardless of absolute SwiftShader median > 1250ms.
-            baseline_path.write_text(json.dumps({"main_best_delta_ms": 100}), encoding="utf-8")
-            ratchet_ok_json = out_dir / "ratchet_ok.json"
-            proc_ratchet_ok, _, _ = run_stub(
-                total_times=[1705, 1705, 1705, 1705, 1705],
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                    "ANDROID_PERF_JSON_OUT": str(ratchet_ok_json),
-                },
-            )
-            self.assertEqual(proc_ratchet_ok.returncode, 0, proc_ratchet_ok.stderr)
-            ok_data = json.loads(ratchet_ok_json.read_text(encoding="utf-8"))
-            self.assertEqual(ok_data["effective_delta_threshold_ms"], 105)
-            self.assertEqual(ok_data["main_best_delta_ms"], 100)
-            self.assertEqual(ok_data["coloredbox_delta_ms"], 105)
-            self.assertEqual(ok_data["baseline_source"], "baseline_file")
-            self.assertTrue(ok_data["passed"])
-
-            proc_ratchet_fail, _, _ = run_stub(
-                total_times=[1706, 1706, 1706, 1706, 1706],
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                },
-            )
-            self.assertNotEqual(proc_ratchet_fail.returncode, 0)
-            self.assertIn("ColoredBox baseline delta 106ms", proc_ratchet_fail.stderr)
-            self.assertIn("pr_ratchet threshold 105ms", proc_ratchet_fail.stderr)
-
-            # 4) Unclamped PR delta ratchet: ceil(200 * 1.05) == 210 (not clamped to 150 or 1250).
-            baseline_path.write_text(json.dumps({"main_best_delta_ms": 200}), encoding="utf-8")
-            unclamped_json = out_dir / "ratchet_unclamped.json"
-            proc_unclamped_ok, _, _ = run_stub(
-                total_times=[1810, 1810, 1810, 1810, 1810],
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                    "ANDROID_PERF_JSON_OUT": str(unclamped_json),
-                },
-            )
-            self.assertEqual(proc_unclamped_ok.returncode, 0, proc_unclamped_ok.stderr)
-            unclamped_data = json.loads(unclamped_json.read_text(encoding="utf-8"))
-            self.assertEqual(unclamped_data["effective_delta_threshold_ms"], 210)
-            self.assertEqual(unclamped_data["coloredbox_delta_ms"], 210)
-
-            proc_unclamped_fail, _, _ = run_stub(
-                total_times=[1811, 1811, 1811, 1811, 1811],
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                },
-            )
-            self.assertNotEqual(proc_unclamped_fail.returncode, 0)
-            self.assertIn("pr_ratchet threshold 210ms", proc_unclamped_fail.stderr)
-
-            # 5) PR delta ratchet fallback when no baseline file exists yet (defaults to 150ms delta).
-            fallback_json = out_dir / "ratchet_fallback.json"
-            proc_fallback, _, _ = run_stub(
+            # 2) Stable 150ms ceiling passes at exact boundary (150ms) and at 93ms even when
+            #    absolute SwiftShader median is high (1743ms - 1650ms = 93ms).
+            pass_exact_json = out_dir / "ceiling_exact_150.json"
+            proc_exact_150, _, _ = run_stub(
                 total_times=[1750, 1750, 1750, 1750, 1750],
                 extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
                     "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(out_dir / "missing.json"),
-                    "ANDROID_PERF_JSON_OUT": str(fallback_json),
+                    "ANDROID_PERF_JSON_OUT": str(pass_exact_json),
                 },
             )
-            self.assertEqual(proc_fallback.returncode, 0, proc_fallback.stderr)
-            fb_data = json.loads(fallback_json.read_text(encoding="utf-8"))
-            self.assertEqual(fb_data["baseline_source"], "fallback")
-            self.assertEqual(fb_data["effective_delta_threshold_ms"], 150)
-            self.assertEqual(fb_data["coloredbox_delta_ms"], 150)
-            self.assertEqual(fb_data["ratchet_min_threshold_ms"], 75)
+            self.assertEqual(proc_exact_150.returncode, 0, proc_exact_150.stderr)
+            exact_data = json.loads(pass_exact_json.read_text(encoding="utf-8"))
+            self.assertEqual(exact_data["effective_delta_threshold_ms"], 150)
+            self.assertEqual(exact_data["coloredbox_delta_ms"], 150)
+            self.assertTrue(exact_data["passed"])
 
-            # 6) PR delta ratchet noise floor when main_best_delta_ms == 0:
-            #    default 75ms floor passes +32ms and +75ms, fails +76ms, applies to env
-            #    baselines too, respects explicit ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS
-            #    overrides, and rejects invalid non-integer values.
-            baseline_path.write_text(json.dumps({"main_best_delta_ms": 0}), encoding="utf-8")
-            zero_32_json = out_dir / "ratchet_zero_32.json"
-            proc_zero_32, _, _ = run_stub(
-                total_times=[1632, 1632, 1632, 1632, 1632],
+            proc_93_pass, _, _ = run_stub(
+                total_times=[1780, 1740, 1743, 1750, 1738],
                 extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                    "ANDROID_PERF_JSON_OUT": str(zero_32_json),
+                    "ANDROID_COLOREDBOX_FLOOR_MS": "1650",
                 },
             )
-            self.assertEqual(proc_zero_32.returncode, 0, proc_zero_32.stderr)
-            self.assertIn("effective_delta_threshold_ms=75", proc_zero_32.stdout)
-            self.assertIn("ratchet_min_threshold_ms=75", proc_zero_32.stdout)
-            zero_32_data = json.loads(zero_32_json.read_text(encoding="utf-8"))
-            self.assertEqual(zero_32_data["main_best_delta_ms"], 0)
-            self.assertEqual(zero_32_data["baseline_source"], "baseline_file")
-            self.assertEqual(zero_32_data["effective_delta_threshold_ms"], 75)
-            self.assertEqual(zero_32_data["ratchet_min_threshold_ms"], 75)
-            self.assertEqual(zero_32_data["coloredbox_delta_ms"], 32)
-            self.assertTrue(zero_32_data["passed"])
+            self.assertEqual(proc_93_pass.returncode, 0, proc_93_pass.stderr)
 
-            proc_zero_75, _, _ = run_stub(
-                total_times=[1675, 1675, 1675, 1675, 1675],
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                },
-            )
-            self.assertEqual(proc_zero_75.returncode, 0, proc_zero_75.stderr)
-
-            proc_zero_76, _, _ = run_stub(
-                total_times=[1676, 1676, 1676, 1676, 1676],
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                },
-            )
-            self.assertNotEqual(proc_zero_76.returncode, 0)
-            self.assertIn("ColoredBox baseline delta 76ms", proc_zero_76.stderr)
-            self.assertIn("pr_ratchet threshold 75ms", proc_zero_76.stderr)
-
-            zero_env_json = out_dir / "ratchet_zero_env.json"
-            proc_zero_env, _, _ = run_stub(
-                total_times=[1632, 1632, 1632, 1632, 1632],
-                extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
-                    "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_MAIN_BEST_DELTA_MS": "0",
-                    "ANDROID_PERF_JSON_OUT": str(zero_env_json),
-                },
-            )
-            self.assertEqual(proc_zero_env.returncode, 0, proc_zero_env.stderr)
-            zero_env_data = json.loads(zero_env_json.read_text(encoding="utf-8"))
-            self.assertEqual(zero_env_data["baseline_source"], "env")
-            self.assertEqual(zero_env_data["effective_delta_threshold_ms"], 75)
-            self.assertEqual(zero_env_data["ratchet_min_threshold_ms"], 75)
-
-            override_ok_json = out_dir / "ratchet_override_ok.json"
+            # 3) Explicit ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS override and invalid input check.
+            override_json = out_dir / "override_ok.json"
             proc_override_ok, _, _ = run_stub(
-                total_times=[1640, 1640, 1640, 1640, 1640],
+                total_times=[1680, 1680, 1680, 1680, 1680],
                 extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
                     "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                    "ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS": "40",
-                    "ANDROID_PERF_JSON_OUT": str(override_ok_json),
+                    "ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS": "80",
+                    "ANDROID_PERF_JSON_OUT": str(override_json),
                 },
             )
             self.assertEqual(proc_override_ok.returncode, 0, proc_override_ok.stderr)
-            self.assertIn("ratchet_min_threshold_ms=40", proc_override_ok.stdout)
-            override_data = json.loads(override_ok_json.read_text(encoding="utf-8"))
-            self.assertEqual(override_data["effective_delta_threshold_ms"], 40)
-            self.assertEqual(override_data["ratchet_min_threshold_ms"], 40)
+            override_data = json.loads(override_json.read_text(encoding="utf-8"))
+            self.assertEqual(override_data["gate"], "coloredbox_delta_80ms")
+            self.assertEqual(override_data["effective_delta_threshold_ms"], 80)
 
             proc_override_fail, _, _ = run_stub(
-                total_times=[1641, 1641, 1641, 1641, 1641],
+                total_times=[1681, 1681, 1681, 1681, 1681],
                 extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
                     "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_BASELINE_FILE": str(baseline_path),
-                    "ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS": "40",
+                    "ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS": "80",
                 },
             )
             self.assertNotEqual(proc_override_fail.returncode, 0)
-            self.assertIn("ColoredBox baseline delta 41ms", proc_override_fail.stderr)
-            self.assertIn("pr_ratchet threshold 40ms", proc_override_fail.stderr)
+            self.assertIn("coloredbox_delta_80ms threshold 80ms", proc_override_fail.stderr)
 
-            proc_invalid_floor, adb_invalid_floor, _ = run_stub(
+            proc_invalid_cap, adb_invalid_cap, _ = run_stub(
                 total_times=[1600, 1600, 1600, 1600, 1600],
                 extra_env={
-                    "ANDROID_PERF_MODE": "pr_ratchet",
                     "ANDROID_COLOREDBOX_FLOOR_MS": "1600",
-                    "ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS": "-5",
+                    "ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS": "-5",
                 },
             )
-            self.assertEqual(proc_invalid_floor.returncode, 2)
-            self.assertIn("ANDROID_PERF_RATCHET_MIN_THRESHOLD_MS must be a non-negative integer", proc_invalid_floor.stderr)
-            self.assertEqual(adb_invalid_floor, [])
+            self.assertEqual(proc_invalid_cap.returncode, 2)
+            self.assertIn("ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS must be a non-negative integer", proc_invalid_cap.stderr)
+            self.assertEqual(adb_invalid_cap, [])
 
     def test_emulator_perf_parses_meminfo_categories_and_coloredbox_idle_pss_delta(self) -> None:
         import zipfile
@@ -3652,6 +3511,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
 
     def test_prune_caches_and_release_workflow_cache_hygiene(self) -> None:
+        import prune_caches
+
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         pruner_text = (SCRIPTS_DIR / "prune_caches.py").read_text(encoding="utf-8")
@@ -3662,6 +3523,35 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("flutter-desktop-v5-windows-2025", release_text)
         self.assertIn("rust-desktop-release-v3-windows-2025", release_text)
         self.assertIn("release-linux-glibc231-v3", release_text)
+        self.assertIn("  prune-caches:\n", release_text)
+        release_prune = release_text.split("  prune-caches:\n", 1)[1]
+        self.assertIn("needs: [build-desktop-linux, build-desktop-windows, build-android]", release_prune)
+        self.assertIn("if: always() && !cancelled()", release_prune)
+        self.assertIn("actions: write", release_prune)
+        self.assertIn("python3 .github/scripts/prune_caches.py", release_prune)
+        prune_plan = prune_caches.plan_prune(
+            [
+                {
+                    "id": 1,
+                    "key": "flutter-linux-3.50.1-stable-x64-aaaa1111bbbb2222",
+                    "ref": "refs/heads/main",
+                    "size_in_bytes": 1_500_000_000,
+                },
+                {
+                    "id": 2,
+                    "key": "flutter-linux-3.50.1-stable-x64-aaaa1111bbbb2222",
+                    "ref": "refs/heads/refs/tags/v2.8.0",
+                    "size_in_bytes": 1_500_000_000,
+                },
+                {
+                    "id": 3,
+                    "key": "flutter-pub-linux-3.50.1-stable-x64-cccc3333dddd4444",
+                    "ref": "refs/tags/v2.8.0",
+                    "size_in_bytes": 90_000_000,
+                },
+            ]
+        )
+        self.assertEqual(prune_plan["delete_ids"], [2, 3])
         for text in (ci_text, release_text, pruner_text):
             self.assertNotIn("\u2014", text)
 
@@ -3705,7 +3595,9 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("install-rust.sh", prepare_ota_job)
         self.assertNotIn("cargo build", prepare_ota_job)
 
-        sign_publish_job = release_text.split("  sign-and-publish:\n", 1)[1]
+        sign_publish_job = release_text.split("  sign-and-publish:\n", 1)[1].split(
+            "  prune-caches:\n", 1
+        )[0]
         self.assertIn("build-release-tools", sign_publish_job)
         self.assertIn("release-tools-linux-x64", sign_publish_job)
         self.assertIn("./release-tools/ota_manifest verify-pre-sign", sign_publish_job)
@@ -3741,7 +3633,9 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         ]
         self.assertEqual(raw_ci_gh, [], f"Unretried gh call in release.yml ci job: {raw_ci_gh}")
 
-        publish_job = release_text.split("  sign-and-publish:\n", 1)[1]
+        publish_job = release_text.split("  sign-and-publish:\n", 1)[1].split(
+            "  prune-caches:\n", 1
+        )[0]
         gh_lines = [
             line.strip()
             for line in publish_job.splitlines()

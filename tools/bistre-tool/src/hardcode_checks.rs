@@ -23,11 +23,6 @@ const PRESETS_BASELINE_ALLOWLIST: &[&str] = &[
     "crates/bistre-protocol/src/dialect.rs",
 ];
 
-/// Narrow pre-migration baseline allowlist for legacy starter prompt templates.
-/// Removed once legacy starter prompt templates are deleted from the workbench.
-const TEMPLATES_BASELINE_ALLOWLIST: &[&str] =
-    &["apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart"];
-
 const FORBIDDEN_EXTRA_PRESET_HOSTS: &[&str] = &[
     "api.deepseek.com",
     "api.groq.com",
@@ -114,7 +109,6 @@ pub fn scan_hardcode_and_motion_guards(rel: &str, text: &str, findings: &mut Vec
     };
 
     let check_presets = !PRESETS_BASELINE_ALLOWLIST.contains(&rel);
-    let check_templates = !TEMPLATES_BASELINE_ALLOWLIST.contains(&rel);
     let check_motion = prod_dart;
 
     for (idx, line) in body.lines().enumerate() {
@@ -141,19 +135,17 @@ pub fn scan_hardcode_and_motion_guards(rel: &str, text: &str, findings: &mut Vec
             }
         }
 
-        if check_templates {
-            for ident in FORBIDDEN_TEMPLATE_IDENTIFIERS {
-                if contains_identifier(line, ident) {
-                    findings.push(Finding::error(
-                        rel,
-                        line_no,
-                        "no-canned-prompt-templates",
-                        format!(
-                            "Forbidden canned prompt template catalog identifier `{ident}` in production source."
-                        ),
-                        "Remove hardcoded starter or canned prompt templates; keep user-authored prompts and templates user-managed (KISS).",
-                    ));
-                }
+        for ident in FORBIDDEN_TEMPLATE_IDENTIFIERS {
+            if contains_identifier(line, ident) {
+                findings.push(Finding::error(
+                    rel,
+                    line_no,
+                    "no-canned-prompt-templates",
+                    format!(
+                        "Forbidden canned prompt template catalog identifier `{ident}` in production source."
+                    ),
+                    "Remove hardcoded starter or canned prompt templates; keep user-authored prompts and templates user-managed (KISS).",
+                ));
             }
         }
 

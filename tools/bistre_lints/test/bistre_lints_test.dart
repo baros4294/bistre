@@ -398,6 +398,31 @@ Future<Object?> bad(Future<Object?> f, void Function(Object) log) async {
     expect(collector.emptyCatches, hasLength(8));
   });
 
+  test('catches silent return false, empty list, and empty string in broad catches and catchError', () {
+    final collector = _analyze('''
+Future<Object?> silentReturns(Future<Object?> f, void Function(Object) log) async {
+  try { await f; } catch (_) { return false; }
+  try { await f; } on Exception { return []; }
+  try { await f; } on Object { return const []; }
+  try { await f; } on Error { return ''; }
+  try { await f; } catch (_) { return ""; }
+  f.catchError((_) => false);
+  f.catchError((_) => []);
+  f.catchError((_) => const []);
+  f.catchError((_) => '');
+  f.catchError((_) { return false; });
+  try { await f; } on Exception catch (e) { log(e); return false; }
+  try { await f; } catch (_) { return true; }
+  try { await f; } catch (_) { return ['ok']; }
+  try { await f; } catch (_) { return 'ok'; }
+  try { await f; } on FormatException { return false; }
+  f.catchError((_) => true);
+  return null;
+}
+''');
+    expect(collector.emptyCatches, hasLength(10));
+  });
+
   test('forbids EdgeInsets.all, EdgeInsets.symmetric, EdgeInsets.only, and EdgeInsets.fromLTRB while allowing EdgeInsetsDirectional', () {
     final collector = _analyze('''
 void f() {
