@@ -347,6 +347,8 @@ class _ResizeDividerPainter extends CustomPainter {
     required this.activeEmphasis,
   });
 
+  static final Paint _paint = Paint();
+
   final double progress;
   final Color restColor, activeColor;
   final Color? focusHaloColor;
@@ -362,26 +364,23 @@ class _ResizeDividerPainter extends CustomPainter {
       final haloWidth = lineWidth + 2.0;
       canvas.drawRect(
         Rect.fromLTWH(cx - haloWidth / 2.0, 0.0, haloWidth, size.height),
-        Paint()..color = focusHaloColor!.withValues(alpha: progress),
+        _paint..color = focusHaloColor!.withValues(alpha: progress),
       );
     }
-    final linePaint = Paint()..color = lineColor;
     canvas.drawRect(
       Rect.fromLTWH(cx - lineWidth / 2.0, 0.0, lineWidth, size.height),
-      linePaint,
+      _paint..color = lineColor,
     );
     if (progress > 0.01 && size.height >= 48.0) {
       final gripHeight = activeEmphasis ? 32.0 : 24.0;
       final gripWidth = activeEmphasis ? 3.0 : 2.5;
       final top = (size.height - gripHeight) / 2.0;
-      final gripPaint = Paint()
-        ..color = activeColor.withValues(alpha: activeColor.a * progress);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(cx - gripWidth / 2.0, top, gripWidth, gripHeight),
           const Radius.circular(1.5),
         ),
-        gripPaint,
+        _paint..color = activeColor.withValues(alpha: activeColor.a * progress),
       );
     }
   }

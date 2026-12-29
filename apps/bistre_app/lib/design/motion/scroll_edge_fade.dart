@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_decorations.dart';
@@ -226,6 +228,8 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
   }
 }
 
+final Paint _horizontalEdgeFadePaint = Paint();
+
 /// Paints the horizontal [ScrollEdgeFade] gradients directly onto [canvas]
 /// for custom `RenderBox` scroll surfaces without widget tree overhead.
 void paintHorizontalScrollEdgeFade(
@@ -242,18 +246,24 @@ void paintHorizontalScrollEdgeFade(
   final extent = (22.0 * textScale).clamp(22.0, 48.0);
   final solid = fadeColor.withValues(alpha: 1.0);
   final clear = solid.withValues(alpha: 0.0);
+  final w = extent < viewportWidth ? extent : viewportWidth;
   if (scrollOffsetX > 0.5) {
-    final w = extent < viewportWidth ? extent : viewportWidth;
     final rect = Rect.fromLTWH(left, top, w, height);
-    final shader = LinearGradient(colors: <Color>[solid, clear])
-        .createShader(rect);
-    canvas.drawRect(rect, Paint()..shader = shader);
+    _horizontalEdgeFadePaint.shader = ui.Gradient.linear(
+      Offset(left, top),
+      Offset(left + w, top),
+      <Color>[solid, clear],
+    );
+    canvas.drawRect(rect, _horizontalEdgeFadePaint);
   }
   if (scrollOffsetX < maxScrollExtentX - 0.5) {
-    final w = extent < viewportWidth ? extent : viewportWidth;
-    final rect = Rect.fromLTWH(left + viewportWidth - w, top, w, height);
-    final shader = LinearGradient(colors: <Color>[clear, solid])
-        .createShader(rect);
-    canvas.drawRect(rect, Paint()..shader = shader);
+    final edgeLeft = left + viewportWidth - w;
+    final rect = Rect.fromLTWH(edgeLeft, top, w, height);
+    _horizontalEdgeFadePaint.shader = ui.Gradient.linear(
+      Offset(edgeLeft, top),
+      Offset(edgeLeft + w, top),
+      <Color>[clear, solid],
+    );
+    canvas.drawRect(rect, _horizontalEdgeFadePaint);
   }
 }

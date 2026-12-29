@@ -1,0 +1,113 @@
+import 'package:bistre_app/design/controls/bistre_focus_ring.dart';
+import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/primitives/ink_text_style.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('theme, palette, and typography caches reuse identical instances', () {
+    final t1 = BistreThemeData.resolve(isDark: false, themeId: 'sepia');
+    final t2 = BistreThemeData.resolve(isDark: false, themeId: 'sepia');
+    final t3 = BistreThemeData.resolve(isDark: true, themeId: 'pure_black');
+    expect(identical(t1, t2), isTrue);
+    expect(t1 == t3, isFalse);
+
+    final s1 = BistreTypography.bodyProse(t1.inkPrimary, config: t1.typography);
+    final s2 = BistreTypography.bodyProse(t1.inkPrimary, config: t1.typography);
+    expect(identical(s1, s2), isTrue);
+
+    final i1 = resolveInkTextStyle(
+      InkTextRole.sectionEyebrow,
+      t1,
+      color: null,
+      boldText: false,
+      tabularFigures: true,
+    );
+    final i2 = resolveInkTextStyle(
+      InkTextRole.sectionEyebrow,
+      t1,
+      color: null,
+      boldText: false,
+      tabularFigures: true,
+    );
+    expect(identical(i1, i2), isTrue);
+
+    final p1 = BistreSyntaxPalette.sepiaWarm.resolvedOn(t1.codeCardSurface);
+    final p2 = BistreSyntaxPalette.sepiaWarm.resolvedOn(t1.codeCardSurface);
+    expect(identical(p1, p2), isTrue);
+  });
+
+  test(
+    'decoration, focus ring, and OKLCH surface caches return stable values',
+    () {
+      const day = BistreThemeData.warmSepia;
+      const dark = BistreThemeData.warmDark;
+      expect(
+        identical(dualFocusRingShadows(day), dualFocusRingShadows(day)),
+        isTrue,
+      );
+      expect(
+        identical(
+          calibratedFocusRingShadows(day),
+          calibratedFocusRingShadows(day),
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          folioFloatingShadows(day, focused: true),
+          folioFloatingShadows(day, focused: true),
+        ),
+        isTrue,
+      );
+      expect(
+        identical(paletteElevatedShadows(dark), paletteElevatedShadows(dark)),
+        isTrue,
+      );
+      expect(identical(folioCardShadows(day), folioCardShadows(day)), isTrue);
+      expect(
+        identical(
+          keycapBevelShadows(day, highlighted: true),
+          keycapBevelShadows(day, highlighted: true),
+        ),
+        isTrue,
+      );
+      expect(
+        identical(
+          menuFocusBorder(day, focused: true),
+          menuFocusBorder(day, focused: true),
+        ),
+        isTrue,
+      );
+      final hover1 = oklchSurfaceState(day.bgElevated, day, hovered: true);
+      final hover2 = oklchSurfaceState(day.bgElevated, day, hovered: true);
+      expect(identical(hover1, hover2), isTrue);
+      expect(hover1, isNot(equals(day.bgElevated)));
+    },
+  );
+
+  test('const presets and direct equality match canonical tokens', () {
+    expect(
+      BistreAccentOption.byId('brass').dayPrimary,
+      const Color(0xFF764A0E),
+    );
+    expect(BistreAccentOption.byId('plum').nightBrass, const Color(0xFFD7AFDD));
+    expect(
+      BistreThemePreset.tryById('sepia')!.theme.bgCanvas,
+      const Color(0xFFF3E8DA),
+    );
+    expect(
+      BistreThemePreset.tryById('pure_black')!.theme.codeBg,
+      const Color(0xFF0E0E0D),
+    );
+    expect(BistreSyntaxPalette.slateDark.keyword, const Color(0xFFFF7B72));
+    const a = BistreCustomThemeOverrides(bgCanvas: '#112233');
+    const b = BistreCustomThemeOverrides(bgCanvas: '#112233');
+    expect(a, equals(b));
+    expect(a.hashCode, equals(b.hashCode));
+    expect(BistreCustomThemeOverrides.empty.isEmpty, isTrue);
+    expect(a.isEmpty, isFalse);
+  });
+}

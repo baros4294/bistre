@@ -387,6 +387,9 @@ class BistreSliderPainter extends CustomPainter {
 
   /// Horizontal track inset reserving space so the thumb's dual focus ring never clips at endpoints.
   static const double trackInset = _thumbInset - _thumbSize / 2.0;
+  static final Paint _fillPaint = Paint();
+  static final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+  static final Paint _shadowPaint = Paint();
 
   final Animation<double> animation;
   final double? dragFraction;
@@ -415,18 +418,17 @@ class BistreSliderPainter extends CustomPainter {
       Rect.fromLTWH(x, top, w, _trackHeight),
       trackRadius,
     );
-    Paint stroke(Color c, double w) => Paint()
+    Paint stroke(Color c, double w) => _strokePaint
       ..color = c
-      ..style = PaintingStyle.stroke
       ..strokeWidth = w;
     final trackRRect = bar(trackInset, trackW);
     canvas
-      ..drawRRect(trackRRect, Paint()..color = trackColor)
+      ..drawRRect(trackRRect, _fillPaint..color = trackColor)
       ..drawRRect(trackRRect, stroke(trackBorder, 1.0));
     if (!unset && fraction > 0) {
       final fillW = trackW * fraction;
       final fillLeft = isRtl ? trackInset + trackW - fillW : trackInset;
-      canvas.drawRRect(bar(fillLeft, fillW), Paint()..color = fillColor);
+      canvas.drawRRect(bar(fillLeft, fillW), _fillPaint..color = fillColor);
     }
 
     final center = Offset(thumbCenterXForWidth(size.width), cy);
@@ -435,7 +437,7 @@ class BistreSliderPainter extends CustomPainter {
       canvas.drawCircle(
         center + s.offset,
         radius,
-        Paint()
+        _shadowPaint
           ..color = s.color
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma),
       );
@@ -445,16 +447,16 @@ class BistreSliderPainter extends CustomPainter {
         ..drawCircle(
           center,
           radius + kDualFocusInnerWidth + kDualFocusOuterWidth,
-          Paint()..color = focusRingColor ?? fillColor,
+          _fillPaint..color = focusRingColor ?? fillColor,
         )
         ..drawCircle(
           center,
           radius + kDualFocusInnerWidth,
-          Paint()..color = halo,
+          _fillPaint..color = halo,
         );
     }
     canvas
-      ..drawCircle(center, radius, Paint()..color = thumbFill)
+      ..drawCircle(center, radius, _fillPaint..color = thumbFill)
       ..drawCircle(
         center,
         radius - thumbBorderWidth / 2.0,
@@ -464,13 +466,14 @@ class BistreSliderPainter extends CustomPainter {
       canvas.drawCircle(
         center,
         (radius * 0.24).clamp(1.6, 2.4),
-        Paint()..color = thumbBorder,
+        _fillPaint..color = thumbBorder,
       );
     }
   }
 
   @override
   bool shouldRepaint(BistreSliderPainter old) =>
+      old.animation != animation ||
       old.dragFraction != dragFraction ||
       old.isRtl != isRtl ||
       old.unset != unset ||

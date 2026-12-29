@@ -110,6 +110,39 @@ class BistreTypography {
 
   static const _tabular = <FontFeature>[FontFeature.tabularFigures()];
   static const _d = BistreTypographyConfig.defaults;
+  static final Map<
+    (
+      int,
+      BistreTypographyConfig,
+      double,
+      double,
+      FontWeight,
+      bool,
+      double?,
+      bool,
+      bool,
+      bool,
+      bool,
+    ),
+    TextStyle
+  >
+  _styleCache =
+      <
+        (
+          int,
+          BistreTypographyConfig,
+          double,
+          double,
+          FontWeight,
+          bool,
+          double?,
+          bool,
+          bool,
+          bool,
+          bool,
+        ),
+        TextStyle
+      >{};
 
   static TextStyle _style(
     Color color,
@@ -122,14 +155,31 @@ class BistreTypography {
     bool tabularFigures = false,
     bool isRtl = false,
   }) {
+    final monoReady = LazyFontGate.mono.isLoaded;
+    final arabicReady = LazyFontGate.arabic.isLoaded;
+    final key = (
+      color.toARGB32(),
+      c,
+      size,
+      height,
+      weight,
+      mono,
+      letterSpacing,
+      tabularFigures,
+      isRtl,
+      monoReady,
+      arabicReady,
+    );
+    if (_styleCache[key] case final cached?) return cached;
+    if (_styleCache.length >= 64) _styleCache.clear();
     final configured = (mono ? c.monoFontFamily : c.proseFontFamily).trim();
     final requested = configured.isEmpty
         ? (mono ? fontMono : fontProse)
         : configured;
-    final family = mono && requested == fontMono && !LazyFontGate.mono.isLoaded
+    final family = mono && requested == fontMono && !monoReady
         ? null
         : requested;
-    return TextStyle(
+    return _styleCache[key] = TextStyle(
       fontFamily: family,
       fontFamilyFallback: _resolveFallback(mono: mono),
       fontSize: size,

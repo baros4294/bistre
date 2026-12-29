@@ -84,7 +84,7 @@ void main() {
           final b = s.toARGB32() & 0xFF;
           expect((r - b).abs(), lessThanOrEqualTo(8));
         }
-        final syn = BistreSyntaxPalette.espressoAmber;
+        const syn = BistreSyntaxPalette.espressoAmber;
         final codeBg = t.codeBg!;
         for (final tok in <Color>[
           syn.base,
@@ -146,7 +146,7 @@ void main() {
       greaterThan(BistreContrast.relativeLuminance(day.bgCanvas.toARGB32())),
       reason: 'day bgElevated must lift cleanly above bgCanvas',
     );
-    final lightSyn = BistreSyntaxPalette.sepiaWarm;
+    const lightSyn = BistreSyntaxPalette.sepiaWarm;
     for (final tok in <Color>[
       lightSyn.base,
       lightSyn.comment,

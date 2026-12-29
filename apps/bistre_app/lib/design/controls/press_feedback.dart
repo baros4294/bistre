@@ -8,6 +8,9 @@ export 'bistre_interactive.dart' show PressableArea;
 /// 300 px row by 12 px, which reads as a jump rather than a press.
 const double kRowPressScale = 0.985;
 
+final Map<(int, bool, bool, int, bool), Color> _oklchSurfaceStateCache =
+    <(int, bool, bool, int, bool), Color>{};
+
 /// Computes an OKLCH-calibrated soot-and-sepia surface fill for hover and press
 /// states while preserving perceptual hue and gamut-safe chroma.
 Color oklchSurfaceState(
@@ -17,18 +20,30 @@ Color oklchSurfaceState(
   bool pressed = false,
 }) {
   if (!hovered && !pressed) return base;
+  final baseArgb = base.toARGB32();
+  final key = (
+    baseArgb,
+    theme.isDark,
+    theme.reducedEffects,
+    theme.reducedEffects ? theme.hoverTint.toARGB32() : 0,
+    pressed,
+  );
+  if (_oklchSurfaceStateCache[key] case final cached?) return cached;
+  if (_oklchSurfaceStateCache.length >= 32) _oklchSurfaceStateCache.clear();
   if (theme.reducedEffects) {
     final tint = theme.hoverTint.withValues(
       alpha: (theme.hoverTint.a * (pressed ? 1.65 : 1.0)).clamp(0.0, 1.0),
     );
-    return BistreHsv.blendOver(tint, base);
+    return _oklchSurfaceStateCache[key] = BistreHsv.blendOver(tint, base);
   }
-  final ok = BistreOklch.fromArgb(base.toARGB32());
+  final ok = BistreOklch.fromArgb(baseArgb);
   final deltaL = theme.isDark
       ? (pressed ? -0.028 : 0.038)
       : (pressed ? -0.056 : -0.024);
   final nextL = (ok.l + deltaL).clamp(0.04, 0.96);
-  return Color(BistreOklch(nextL, ok.c, ok.h).toArgb());
+  return _oklchSurfaceStateCache[key] = Color(
+    BistreOklch(nextL, ok.c, ok.h).toArgb(),
+  );
 }
 
 /// Translucent hover/press overlay tint for borderless, quiet, or recessed tracks.

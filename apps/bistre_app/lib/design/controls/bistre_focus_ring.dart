@@ -6,8 +6,10 @@ import 'package:flutter/widgets.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
-final Map<(int, int, int, int, int), Color> _focusRingCache =
-    <(int, int, int, int, int), Color>{};
+final Map<(int, int, int, int, int, bool), Color> _focusRingCache =
+    <(int, int, int, int, int, bool), Color>{};
+final Map<(int, int), List<BoxShadow>> _calibratedFocusShadowCache =
+    <(int, int), List<BoxShadow>>{};
 
 /// Resolves an OKLCH-calibrated keyboard focus ring color guaranteed to meet
 /// `WCAG >= 3.0:1` and `APCA |Lc| >= 60` against all primary theme surfaces.
@@ -19,6 +21,7 @@ Color calibratedFocusRingColor(BistreThemeData theme) {
     theme.bgSurface.toARGB32(),
     theme.bgElevated.toARGB32(),
     theme.inkPrimary.toARGB32(),
+    theme.reducedEffects,
   );
   if (_focusRingCache[key] case final cached?) return cached;
   if (_focusRingCache.length >= 24) _focusRingCache.clear();
@@ -39,17 +42,34 @@ Color calibratedFocusRingColor(BistreThemeData theme) {
 List<BoxShadow> calibratedFocusRingShadows(
   BistreThemeData theme, {
   List<BoxShadow> baseShadows = const <BoxShadow>[],
-}) => <BoxShadow>[
-  ...baseShadows,
-  BoxShadow(
-    color: calibratedFocusRingColor(theme),
-    spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
-  ),
-  BoxShadow(
-    color: dualFocusHaloColor(theme),
-    spreadRadius: kDualFocusInnerWidth,
-  ),
-];
+}) {
+  final ring = calibratedFocusRingColor(theme);
+  final halo = dualFocusHaloColor(theme);
+  if (baseShadows.isEmpty) {
+    final key = (ring.toARGB32(), halo.toARGB32());
+    if (_calibratedFocusShadowCache[key] case final cached?) return cached;
+    if (_calibratedFocusShadowCache.length >= 16) {
+      _calibratedFocusShadowCache.clear();
+    }
+    return _calibratedFocusShadowCache[key] = List<BoxShadow>.unmodifiable(
+      <BoxShadow>[
+        BoxShadow(
+          color: ring,
+          spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
+        ),
+        BoxShadow(color: halo, spreadRadius: kDualFocusInnerWidth),
+      ],
+    );
+  }
+  return <BoxShadow>[
+    ...baseShadows,
+    BoxShadow(
+      color: ring,
+      spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
+    ),
+    BoxShadow(color: halo, spreadRadius: kDualFocusInnerWidth),
+  ];
+}
 
 /// Tracks pointer vs keyboard interaction modality so mouse clicks do not leave
 /// stale focus rings while keyboard navigation (`Tab`, `Shift+Tab`, arrows, `Esc`)

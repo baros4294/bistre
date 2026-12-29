@@ -79,13 +79,15 @@ class EngravedIcon extends StatefulWidget {
     } else {
       canvas.translate(rect.left, rect.top);
     }
-    _VectorPicturePainter(
+    _paintVectorPicture(
+      canvas,
+      rect.size,
       assetPath: assetPath,
       pictureInfo: pictureInfo,
       pictureGeneration: _EngravedIconState._pictureGeneration,
       devicePixelRatio: devicePixelRatio,
       color: color,
-    ).paint(canvas, rect.size);
+    );
     canvas.restore();
   }
 
@@ -245,6 +247,64 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 }
 
+final Paint _vectorTintPaint = Paint();
+
+void _paintVectorPicture(
+  Canvas canvas,
+  Size size, {
+  required String assetPath,
+  required PictureInfo pictureInfo,
+  required int pictureGeneration,
+  required double devicePixelRatio,
+  Color? color,
+}) {
+  if (pictureGeneration != _EngravedIconState._pictureGeneration ||
+      !identical(
+        _EngravedIconState._pictureCache.peek(assetPath),
+        pictureInfo,
+      )) {
+    return;
+  }
+  final srcSize = pictureInfo.size;
+  if (!size.isFinite ||
+      size.isEmpty ||
+      srcSize.width <= 0 ||
+      srcSize.height <= 0) {
+    return;
+  }
+
+  final fitted = applyBoxFit(BoxFit.contain, srcSize, size);
+  final dst = fitted.destination;
+  final dx = (size.width - dst.width) / 2.0;
+  final dy = (size.height - dst.height) / 2.0;
+  final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+  final snappedDx = (dx * dpr).roundToDouble() / dpr;
+  final snappedDy = (dy * dpr).roundToDouble() / dpr;
+  final sx = dst.width / srcSize.width;
+  final sy = dst.height / srcSize.height;
+
+  if (color != null) {
+    _vectorTintPaint.colorFilter = ColorFilter.mode(color, BlendMode.srcIn);
+    canvas
+      ..saveLayer(
+        Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height),
+        _vectorTintPaint,
+      )
+      ..translate(snappedDx, snappedDy)
+      ..scale(sx, sy)
+      ..drawPicture(pictureInfo.picture)
+      ..restore();
+    return;
+  }
+
+  canvas
+    ..save()
+    ..translate(snappedDx, snappedDy)
+    ..scale(sx, sy)
+    ..drawPicture(pictureInfo.picture)
+    ..restore();
+}
+
 class _VectorPicturePainter extends CustomPainter {
   const _VectorPicturePainter({
     required this.assetPath,
@@ -262,50 +322,16 @@ class _VectorPicturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (pictureGeneration != _EngravedIconState._pictureGeneration ||
-        !identical(
-          _EngravedIconState._pictureCache.peek(assetPath),
-          pictureInfo,
-        )) {
-      return;
-    }
-    final srcSize = pictureInfo.size;
-    if (!size.isFinite ||
-        size.isEmpty ||
-        srcSize.width <= 0 ||
-        srcSize.height <= 0) {
-      return;
-    }
-
-    final fitted = applyBoxFit(BoxFit.contain, srcSize, size);
-    final dst = fitted.destination;
-    final dx = (size.width - dst.width) / 2.0;
-    final dy = (size.height - dst.height) / 2.0;
-    final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-    final snappedDx = (dx * dpr).roundToDouble() / dpr;
-    final snappedDy = (dy * dpr).roundToDouble() / dpr;
-    final sx = dst.width / srcSize.width;
-    final sy = dst.height / srcSize.height;
-
-    if (color != null) {
-      canvas
-        ..saveLayer(
-          Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height),
-          Paint()..colorFilter = ColorFilter.mode(color!, BlendMode.srcIn),
-        )
-        ..translate(snappedDx, snappedDy)
-        ..scale(sx, sy)
-        ..drawPicture(pictureInfo.picture)
-        ..restore();
-      return;
-    }
-
-    canvas
-      ..save()
-      ..translate(snappedDx, snappedDy)
-      ..scale(sx, sy)
-      ..drawPicture(pictureInfo.picture)
-      ..restore();
+    if (!size.isFinite || size.isEmpty) return;
+    _paintVectorPicture(
+      canvas,
+      size,
+      assetPath: assetPath,
+      pictureInfo: pictureInfo,
+      pictureGeneration: pictureGeneration,
+      devicePixelRatio: devicePixelRatio,
+      color: color,
+    );
   }
 
   @override

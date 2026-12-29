@@ -62,6 +62,13 @@ class WaxSealBadge extends StatelessWidget {
 class _SealGlyphPainter extends CustomPainter {
   const _SealGlyphPainter({required this.color, required this.status});
 
+  static final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+  static final Paint _strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  static final Path _path = Path();
+
   final Color color;
   final WaxSealStatus status;
 
@@ -69,28 +76,24 @@ class _SealGlyphPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
     final s = size.shortestSide;
-    final fill = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    final roundStroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = (s * 0.14).clamp(1.0, 1.8)
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
+    final fill = _fillPaint..color = color;
     final center = Offset(size.width / 2, size.height / 2);
     switch (status) {
       case WaxSealStatus.ok:
         canvas.drawCircle(center, s * 0.40, fill);
       case WaxSealStatus.warn:
-        final tri = Path()
+        final roundStroke = _strokePaint
+          ..color = color
+          ..strokeWidth = (s * 0.14).clamp(1.0, 1.8);
+        _path
+          ..reset()
           ..moveTo(center.dx, s * 0.14)
           ..lineTo(s * 0.88, s * 0.85)
           ..lineTo(s * 0.12, s * 0.85)
           ..close();
         canvas
-          ..drawPath(tri, fill)
-          ..drawPath(tri, roundStroke);
+          ..drawPath(_path, fill)
+          ..drawPath(_path, roundStroke);
       case WaxSealStatus.error:
         canvas.drawRRect(
           RRect.fromRectAndRadius(
@@ -100,16 +103,20 @@ class _SealGlyphPainter extends CustomPainter {
           fill,
         );
       case WaxSealStatus.neutral:
+        final roundStroke = _strokePaint
+          ..color = color
+          ..strokeWidth = (s * 0.14).clamp(1.0, 1.8);
         final r = s * 0.36;
-        final diamond = Path()
+        _path
+          ..reset()
           ..moveTo(center.dx, center.dy - r)
           ..lineTo(center.dx + r, center.dy)
           ..lineTo(center.dx, center.dy + r)
           ..lineTo(center.dx - r, center.dy)
           ..close();
         canvas
-          ..drawPath(diamond, fill)
-          ..drawPath(diamond, roundStroke);
+          ..drawPath(_path, fill)
+          ..drawPath(_path, roundStroke);
     }
   }
 

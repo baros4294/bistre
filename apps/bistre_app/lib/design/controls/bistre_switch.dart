@@ -195,6 +195,12 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     required this.isRtl,
   });
 
+  static final Paint _fillPaint = Paint();
+  static final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+  static final Paint _gripPaint = Paint()
+    ..strokeWidth = 1.0
+    ..strokeCap = StrokeCap.round;
+
   final double progress;
   final double press;
   final BistreThemeData theme;
@@ -278,7 +284,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     final trackFill = BistreHsv.lerpColor(offTrack, onTrack, t);
 
     // 1. Track fill + subtle engraved inner recess when OFF.
-    canvas.drawRRect(trackRRect, Paint()..color = trackFill);
+    canvas.drawRRect(trackRRect, _fillPaint..color = trackFill);
     if (!theme.reducedEffects && t < 0.99) {
       final recessTint = theme.isDark ? theme.scrim : theme.inkPrimary;
       final recessAlpha = (theme.isDark ? 0.36 : 0.07) * (1.0 - t);
@@ -287,8 +293,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
           trackRect.deflate(1.25),
           const Radius.circular(BistreSwitchMetrics.trackRadius - 1.0),
         ),
-        Paint()
-          ..style = PaintingStyle.stroke
+        _strokePaint
           ..strokeWidth = 1.0
           ..color = recessTint.withValues(alpha: recessAlpha),
       );
@@ -310,8 +315,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
         trackRect.deflate(0.5),
         const Radius.circular(BistreSwitchMetrics.trackRadius - 0.5),
       ),
-      Paint()
-        ..style = PaintingStyle.stroke
+      _strokePaint
         ..strokeWidth = 1.0
         ..color = BistreHsv.lerpColor(offBorder, onBorder, t),
     );
@@ -336,7 +340,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
           Rect.fromCenter(center: Offset(onX, cy), width: 1.5, height: 8.0),
           const Radius.circular(0.75),
         ),
-        Paint()..color = theme.onAccentWax.withValues(alpha: alpha),
+        _fillPaint..color = theme.onAccentWax.withValues(alpha: alpha),
       );
     }
     if (t < 0.95) {
@@ -347,8 +351,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
           Rect.fromCenter(center: Offset(offX, cy), width: 4.5, height: 4.5),
           const Radius.circular(1.2),
         ),
-        Paint()
-          ..style = PaintingStyle.stroke
+        _strokePaint
           ..strokeWidth = 1.2
           ..color = theme.inkMuted.withValues(alpha: alpha),
       );
@@ -366,13 +369,13 @@ class ArchitecturalSwitchPainter extends CustomPainter {
           .withValues(alpha: theme.isDark ? 0.44 : 0.14);
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect.shift(const Offset(0, 1.0)), radius),
-        Paint()..color = lipColor,
+        _fillPaint..color = lipColor,
       );
     }
 
     final (offThumb, onThumb) = resolveThumbFills();
     final thumbFill = BistreHsv.lerpColor(offThumb, onThumb, t);
-    canvas.drawRRect(thumbRRect, Paint()..color = thumbFill);
+    canvas.drawRRect(thumbRRect, _fillPaint..color = thumbFill);
 
     // Crisp 1 px thumb hairline perimeter.
     final offStroke = !enabled
@@ -392,8 +395,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
         rect.deflate(0.5),
         const Radius.circular(BistreSwitchMetrics.thumbRadius - 0.5),
       ),
-      Paint()
-        ..style = PaintingStyle.stroke
+      _strokePaint
         ..strokeWidth = 1.0
         ..color = BistreHsv.lerpColor(offStroke, onStroke, t),
     );
@@ -407,10 +409,8 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     final onGrip = theme.accentWax.withValues(
       alpha: !enabled ? 0.36 : (theme.reducedEffects ? 0.85 : 0.52),
     );
-    final gripPaint = Paint()
-      ..color = BistreHsv.lerpColor(offGrip, onGrip, t)
-      ..strokeWidth = 1.0
-      ..strokeCap = StrokeCap.round;
+    final gripPaint = _gripPaint
+      ..color = BistreHsv.lerpColor(offGrip, onGrip, t);
     canvas
       ..drawLine(
         Offset(cx - 1.5, cy - 3.0),

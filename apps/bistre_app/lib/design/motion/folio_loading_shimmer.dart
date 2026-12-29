@@ -202,6 +202,11 @@ class _FolioSkeletonPainter extends CustomPainter {
     0.42,
   ];
 
+  static final Paint _basePaint = Paint();
+  static final Paint _subPaint = Paint();
+  static final Paint _linePaint = Paint();
+  static final Paint _sweepPaintObj = Paint();
+
   final Animation<double> animation;
   final FolioSkeletonVariant variant;
   final int count;
@@ -214,7 +219,7 @@ class _FolioSkeletonPainter extends CustomPainter {
     final travel = width + band * 2;
     final center = isRtl ? width + band - travel * t : -band + travel * t;
     final clear = sweepColor.withValues(alpha: 0);
-    return Paint()
+    return _sweepPaintObj
       ..shader = ui.Gradient.linear(
         Offset(center - band, 0),
         Offset(center + band, 0),
@@ -256,9 +261,9 @@ class _FolioSkeletonPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
-    final basePaint = Paint()..color = baseColor;
-    final subPaint = Paint()..color = secondaryColor;
-    final linePaint = Paint()..color = hairlineColor;
+    final basePaint = _basePaint..color = baseColor;
+    final subPaint = _subPaint..color = secondaryColor;
+    final linePaint = _linePaint..color = hairlineColor;
     final sweep = reduced ? null : _sweepPaint(size.width);
 
     switch (variant) {

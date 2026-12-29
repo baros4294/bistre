@@ -73,6 +73,11 @@ mixin _RepeatingMotionMixin<T extends StatefulWidget>
 
 class _StreamingPulseDotState extends State<StreamingPulseDot>
     with SingleTickerProviderStateMixin, _RepeatingMotionMixin {
+  static final Paint _pulseFillPaint = Paint();
+  static final Paint _pulseStrokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.0;
+
   late final Animation<double> _curved = CurvedAnimation(
     parent: _controller,
     curve: Curves.easeInOutSine,
@@ -103,24 +108,20 @@ class _StreamingPulseDotState extends State<StreamingPulseDot>
             final center = size.center(Offset.zero);
             final maxR = size.shortestSide * 0.5;
             if (!reduced) {
+              _pulseStrokePaint.color = c.withValues(
+                alpha: c.a * (0.34 * (1.0 - t)),
+              );
               canvas.drawCircle(
                 center,
                 maxR * (0.92 + 0.34 * t),
-                Paint()
-                  ..style = PaintingStyle.stroke
-                  ..strokeWidth = 1.0
-                  ..color = c.withValues(alpha: c.a * (0.34 * (1.0 - t))),
+                _pulseStrokePaint,
               );
             }
             final radius = maxR * (reduced ? 0.92 : 0.80 + 0.20 * t);
-            canvas.drawCircle(
-              center,
-              radius,
-              Paint()
-                ..color = c.withValues(
-                  alpha: c.a * (reduced ? 1.0 : 0.48 + 0.52 * t),
-                ),
+            _pulseFillPaint.color = c.withValues(
+              alpha: c.a * (reduced ? 1.0 : 0.48 + 0.52 * t),
             );
+            canvas.drawCircle(center, radius, _pulseFillPaint);
           },
         ),
       ),
@@ -171,6 +172,8 @@ class FolioStreamingCursor extends StatefulWidget {
 
 class _FolioStreamingCursorState extends State<FolioStreamingCursor>
     with SingleTickerProviderStateMixin, _RepeatingMotionMixin {
+  static final Paint _cursorPaint = Paint();
+
   late final Animation<double> _curved = CurvedAnimation(
     parent: _controller,
     curve: Curves.easeInOutSine,
@@ -201,12 +204,12 @@ class _FolioStreamingCursorState extends State<FolioStreamingCursor>
             final h = size.height * (reduced ? 1.0 : 0.90 + 0.10 * breath);
             final top = (size.height - h) * 0.5;
             final nibRect = Rect.fromLTWH(0, top, size.width, h);
+            _cursorPaint.color = c.withValues(
+              alpha: c.a * (reduced ? 1.0 : 0.38 + 0.62 * breath),
+            );
             canvas.drawRRect(
               RRect.fromRectAndRadius(nibRect, const Radius.circular(1.0)),
-              Paint()
-                ..color = c.withValues(
-                  alpha: c.a * (reduced ? 1.0 : 0.38 + 0.62 * breath),
-                ),
+              _cursorPaint,
             );
           },
         ),
@@ -245,6 +248,8 @@ class FolioProgressBar extends StatefulWidget {
 
 class _FolioProgressBarState extends State<FolioProgressBar>
     with SingleTickerProviderStateMixin {
+  static final Paint _barPaint = Paint();
+
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: BistreMotion.progressIndeterminate,
@@ -366,6 +371,7 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       left = isRtl ? size.width - barW : 0.0;
     }
     final radius = Radius.circular(size.height * 0.5);
+    _barPaint.color = c;
     canvas
       ..save()
       ..clipRRect(RRect.fromRectAndRadius(Offset.zero & size, radius))
@@ -374,7 +380,7 @@ class _FolioProgressBarState extends State<FolioProgressBar>
           Rect.fromLTWH(left, 0, barW, size.height),
           radius,
         ),
-        Paint()..color = c,
+        _barPaint,
       )
       ..restore();
   }
