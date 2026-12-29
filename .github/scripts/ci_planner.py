@@ -319,6 +319,14 @@ def is_windows_rust_file(path: str) -> bool:
     if "/windows/" in path:
         return True
     name = pathlib.PurePosixPath(path).name.lower()
+    if path.startswith("crates/bistre-core/src/platform/audio/"):
+        is_linux_only = (
+            "/linux/" in path.lower()
+            or "_linux" in name
+            or name.startswith("linux_")
+            or name == "linux.rs"
+        )
+        return not is_linux_only
     return (
         "_windows" in name
         or name.startswith("windows_")

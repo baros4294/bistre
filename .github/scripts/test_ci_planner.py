@@ -74,6 +74,51 @@ class CiPlannerTests(unittest.TestCase):
             )
             self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_windows"], "false")
 
+    def test_plan_single_pr_platform_audio_routes_non_linux_to_rust_windows(self) -> None:
+        audio_win_paths = (
+            "crates/bistre-core/src/platform/audio/mod.rs",
+            "crates/bistre-core/src/platform/audio/pcm.rs",
+            "crates/bistre-core/src/platform/audio/state.rs",
+            "crates/bistre-core/src/platform/audio/tests.rs",
+            "crates/bistre-core/src/platform/audio/backend_windows.rs",
+            "crates/bistre-core/src/platform/audio/wasapi.rs",
+            "crates/bistre-core/src/platform/audio/win_capture.rs",
+        )
+        for path in audio_win_paths:
+            self.assertTrue(
+                ci_planner.is_windows_rust_file(path),
+                f"Expected is_windows_rust_file=True for {path}",
+            )
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertIn(
+                "rust-windows",
+                pr_plan["selected_jobs"],
+                f"Expected rust-windows on PR for {path}",
+            )
+            self.assertIn("rust-linux", pr_plan["selected_jobs"])
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_windows"], "true")
+
+        audio_linux_only_paths = (
+            "crates/bistre-core/src/platform/audio/backend_linux.rs",
+            "crates/bistre-core/src/platform/audio/backend_linux_alsa.rs",
+            "crates/bistre-core/src/platform/audio/backend_linux_pulse.rs",
+            "crates/bistre-core/src/platform/audio/linux.rs",
+            "crates/bistre-core/src/platform/audio/linux_alsa.rs",
+            "crates/bistre-core/src/platform/audio/linux/alsa.rs",
+        )
+        for path in audio_linux_only_paths:
+            self.assertFalse(
+                ci_planner.is_windows_rust_file(path),
+                f"Expected is_windows_rust_file=False for {path}",
+            )
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertNotIn(
+                "rust-windows",
+                pr_plan["selected_jobs"],
+                f"Did not expect PR rust-windows for Linux-only audio file {path}",
+            )
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_windows"], "false")
+
     def test_plan_single_pr_dart_and_android_kotlin(self) -> None:
         dart_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main.dart"], NO_FLAGS)
         self.assertEqual(
