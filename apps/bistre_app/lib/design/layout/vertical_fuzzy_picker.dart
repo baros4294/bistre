@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
@@ -60,6 +61,8 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   final FocusNode _searchFocus = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
   late FuzzySearchIndex<T> _index;
+  String? _cachedQuery;
+  List<T>? _cachedFiltered;
   int _highlightedIndex = 0;
   bool _searchHasFocus = false, _keyboardNavigated = false;
 
@@ -67,6 +70,14 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     widget.items,
     fieldsOf: (item) => widget.searchFieldsOf(item).toList(growable: false),
   );
+
+  List<T> _filteredFor(String query) {
+    if (_cachedFiltered != null && _cachedQuery == query) {
+      return _cachedFiltered!;
+    }
+    _cachedQuery = query;
+    return _cachedFiltered = _index.search(query);
+  }
 
   void _onSearchFocusChanged() {
     final hasFocus = _searchFocus.hasFocus;
@@ -95,6 +106,8 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.items, widget.items)) {
       _index = _buildIndex();
+      _cachedFiltered = null;
+      _cachedQuery = null;
     }
   }
 
@@ -125,7 +138,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final query = _searchCtrl.text.trim();
-    final filtered = _index.search(query);
+    final filtered = _filteredFor(query);
     final safeIdx = filtered.isEmpty
         ? 0
         : _highlightedIndex.clamp(0, filtered.length - 1);
@@ -146,23 +159,23 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
           _buildItemRow(theme, filtered[index], index == safeIdx),
     );
 
-    final listContent = filtered.isEmpty
-        ? BistreLiveStatus.text(
-            l10n.t(L10nKey.commonNoMatches),
-            padding: BistreSpacing.xy(8, 10),
-            debounce: BistreLiveStatus.defaultDebounce,
-          )
-        : widget.fillHeight
-        ? ScrollEdgeFade(
-            key: widget.listKey,
-            fadeColor: fade,
-            child: listView,
-          ).exp
-        : ScrollEdgeFade(
-            key: widget.listKey,
-            fadeColor: fade,
-            child: listView,
-          ).constrain(maxHeight: widget.maxHeight);
+    final Widget listContent;
+    if (filtered.isEmpty) {
+      listContent = BistreLiveStatus.text(
+        l10n.t(L10nKey.commonNoMatches),
+        padding: BistreSpacing.xy(8, 10),
+        debounce: BistreLiveStatus.defaultDebounce,
+      );
+    } else {
+      final fadedList = ScrollEdgeFade(
+        key: widget.listKey,
+        fadeColor: fade,
+        child: listView,
+      );
+      listContent = widget.fillHeight
+          ? fadedList.exp
+          : fadedList.constrain(maxHeight: widget.maxHeight);
+    }
 
     final searchRow = widget.showSearch
         ? bistreRow(
@@ -234,10 +247,19 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: (_, event) {
+        if (!widget.showSearch &&
+            event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
+            filtered.isNotEmpty) {
+          widget.onSelected(filtered[safeIdx]);
+          return KeyEventResult.handled;
+        }
         final next = BistreListboxStep.nextIndex(
           event,
           currentIndex: _highlightedIndex,
           itemCount: filtered.length,
+          allowHomeEnd: !widget.showSearch || _searchCtrl.text.isEmpty,
           allowRepeat: true,
           composingValue: _searchCtrl.value,
         );
@@ -274,53 +296,55 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
     final selectedFill = theme.reducedEffects
         ? theme.hoverTint
         : theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.09);
-    return PressableArea(
-      label: subtitle.isNotEmpty ? '$label, $subtitle' : label,
-      selected: selected,
-      onPressed: () => widget.onSelected(item),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? selectedFill
-              : (highlighted ? theme.hoverTint : null),
-          borderRadius: BistreRadius.chip,
-          border: highlighted
-              ? Border.all(color: theme.accentBrass, width: 2)
-              : (selected
-                    ? Border.all(
-                        color: theme.reducedEffects
+    return AdaptiveTapTarget(
+      compact: true,
+      child: PressableArea(
+        label: subtitle.isNotEmpty ? '$label, $subtitle' : label,
+        selected: selected,
+        onPressed: () => widget.onSelected(item),
+        child: DecoratedBox(
+          decoration: bistreBox(
+            color: selected
+                ? selectedFill
+                : (highlighted ? theme.hoverTint : null),
+            radius: BistreRadius.chip,
+            borderColor: highlighted
+                ? theme.accentBrass
+                : (selected
+                      ? (theme.reducedEffects
                             ? theme.borderControl
-                            : theme.borderHairline,
-                      )
-                    : null),
-        ),
-        child: Padding(
-          padding: BistreSpacing.xy(10, 7),
-          child: bistreRow([
-            if (leading != null) ...[leading, const SizedBox(width: 8)],
-            bistreColumn([
-              InkText(
-                label,
-                role: selected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.accentWax : theme.inkPrimary,
-                singleLine: true,
-                textDirection: widget.labelDirection,
-              ),
-              if (subtitle.isNotEmpty)
-                InkText.caption(
-                  subtitle,
+                            : theme.borderHairline)
+                      : null),
+            borderWidth: highlighted ? 2 : 1,
+          ),
+          child: Padding(
+            padding: BistreSpacing.xy(10, 7),
+            child: bistreRow([
+              if (leading != null) ...[leading, const SizedBox(width: 8)],
+              bistreColumn([
+                InkText(
+                  label,
+                  role: selected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: selected ? theme.accentWax : theme.inkPrimary,
                   singleLine: true,
                   textDirection: widget.labelDirection,
                 ),
-            ], start: true).exp,
-            if (trailing != null) ...[const SizedBox(width: 6), trailing],
-            if (selected && trailing == null) ...[
-              const SizedBox(width: 6),
-              BistreUiIcon.check.glyph(13, theme.accentWax),
-            ],
-          ], max: true),
+                if (subtitle.isNotEmpty)
+                  InkText.caption(
+                    subtitle,
+                    singleLine: true,
+                    textDirection: widget.labelDirection,
+                  ),
+              ], start: true).exp,
+              if (trailing != null) ...[const SizedBox(width: 6), trailing],
+              if (selected && trailing == null) ...[
+                const SizedBox(width: 6),
+                BistreUiIcon.check.glyph(13, theme.accentWax),
+              ],
+            ], max: true),
+          ),
         ),
       ),
     );
@@ -334,25 +358,20 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   BistreThemeData theme, {
   Color? surfaceBg,
 }) {
-  final baseBg = surfaceBg ?? theme.bgElevated;
   final minRatio = theme.reducedEffects ? 7.0 : 4.5;
   final wash = theme.selectionFill;
-  final effectiveBg = BistreHsv.blendOver(wash, baseBg);
-  final brassContrast = BistreAccentOption.contrastRatio(
-    theme.accentBrass,
-    effectiveBg,
-  );
-  if (brassContrast >= minRatio) {
+  final effectiveBg = BistreHsv.blendOver(wash, surfaceBg ?? theme.bgElevated);
+  if (BistreAccentOption.contrastRatio(theme.accentBrass, effectiveBg) >=
+      minRatio) {
     return (ink: theme.accentBrass, wash: wash);
   }
-  final primaryContrast = BistreAccentOption.contrastRatio(
-    theme.inkPrimary,
-    effectiveBg,
+  final okPrimary =
+      BistreAccentOption.contrastRatio(theme.inkPrimary, effectiveBg) >=
+      minRatio;
+  return (
+    ink: theme.inkPrimary,
+    wash: okPrimary ? wash : theme.bgSurface.withValues(alpha: 0.35),
   );
-  if (primaryContrast >= minRatio) {
-    return (ink: theme.inkPrimary, wash: wash);
-  }
-  return (ink: theme.inkPrimary, wash: theme.bgSurface.withValues(alpha: 0.35));
 }
 
 /// Renders a row label with diacritic-tolerant fuzzy match highlight spans

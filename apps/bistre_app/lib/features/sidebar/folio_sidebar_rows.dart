@@ -109,12 +109,7 @@ Widget _sidebarRowFrame(
   required String semanticsLabel,
   required VoidCallback onTap,
   required Widget leading,
-  Key? railKey,
-  List<Widget>? actions,
-  Widget Function(bool visible)? actionsBuilder,
-  FocusNode? focusNode,
-  Widget? restBadge,
-  Widget? statusMark,
+  List<Widget> actions = const <Widget>[],
   bool hideActions = false,
   bool suppressActiveChrome = false,
 }) => BistreActionRow(
@@ -136,42 +131,33 @@ Widget _sidebarRowFrame(
     return BistreFocusWithinRing(
       hasFocusWithin: hasFocusWithin,
       borderRadius: BistreRadius.chip,
-      child: Stack(
-        children: [
-          EaseDecoration(
-            decoration: bistreBox(
-              color: showSelectedChrome
-                  ? selectedFill
-                  : (!isSelected && hovered ? theme.hoverTint : null),
-              radius: BistreRadius.chip,
-              borderColor: showSelectedChrome && theme.reducedEffects
-                  ? theme.borderControl
-                  : null,
-            ),
-            child: padding.pad(
-              bistreRow([
-                BistreInteractive(
-                  focusNode: focusNode,
-                  selected: isSelected,
-                  showDefaultFocusRing: false,
-                  semanticsLabel: semanticsLabel,
-                  shortcuts: _kEnterOnlyShortcut,
-                  onTap: onTap,
-                  builder: (_, _, _) => leading,
-                ).exp,
-                ?statusMark,
-                if (!hideActions)
-                  RestAccessibleActions(
-                    visible: showActions,
-                    child: actionsBuilder != null
-                        ? actionsBuilder(showActions)
-                        : bistreRow(actions ?? const <Widget>[]),
-                  ),
-                if (!showActions && restBadge != null) restBadge,
-              ], max: true),
-            ),
-          ),
-        ],
+      child: EaseDecoration(
+        decoration: bistreBox(
+          color: showSelectedChrome
+              ? selectedFill
+              : (!isSelected && hovered ? theme.hoverTint : null),
+          radius: BistreRadius.chip,
+          borderColor: showSelectedChrome && theme.reducedEffects
+              ? theme.borderControl
+              : null,
+        ),
+        child: padding.pad(
+          bistreRow([
+            BistreInteractive(
+              selected: isSelected,
+              showDefaultFocusRing: false,
+              semanticsLabel: semanticsLabel,
+              shortcuts: _kEnterOnlyShortcut,
+              onTap: onTap,
+              builder: (_, _, _) => leading,
+            ).exp,
+            if (!hideActions)
+              RestAccessibleActions(
+                visible: showActions,
+                child: bistreRow(actions),
+              ),
+          ], max: true),
+        ),
       ),
     );
   },
@@ -291,9 +277,6 @@ class _AssistantListTileState extends State<AssistantListTile> {
               forceShowActions: (isTouchPlatform && hasActions) || menuOpen,
               hideActions: !hasActions,
               padding: BistreSpacing.steb(10, 7, 6, 7),
-              railKey: ValueKey<String>(
-                'assistant_rail_${widget.assistant.id}',
-              ),
               semanticsLabel: widget.assistant.name,
               onTap: widget.onTap,
               leading: _buildLeading(theme),

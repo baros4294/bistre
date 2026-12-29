@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -43,22 +44,18 @@ final class ModelPickerOptionItem extends ModelPickerListItem {
 String? formatModelContextWindow(int? tokens) {
   if (tokens == null || tokens <= 0) return null;
   if (tokens >= 1000000) {
-    final tenths = (tokens + 50000) ~/ 100000;
-    return tenths % 10 == 0
-        ? '${tenths ~/ 10}M'
-        : '${tenths ~/ 10}.${tenths % 10}M';
+    final t = (tokens + 50000) ~/ 100000;
+    return t % 10 == 0 ? '${t ~/ 10}M' : '${t ~/ 10}.${t % 10}M';
   }
   return tokens >= 1000 ? '${(tokens + 500) ~/ 1000}k' : '$tokens';
 }
 
 String _formatMicrosUsd(int micros) {
-  final dollars = micros ~/ 1000000, rem = micros % 1000000;
-  if (rem == 0) return '\$$dollars';
-  if (rem % 10000 == 0) {
-    return '\$$dollars.${(rem ~/ 10000).toString().padLeft(2, '0')}';
-  }
-  final padded = ((rem + 500) ~/ 1000).toString().padLeft(3, '0');
-  return '\$$dollars.${padded.endsWith('0') ? padded.substring(0, 2) : padded}';
+  final d = micros ~/ 1000000, r = micros % 1000000;
+  if (r == 0) return '\$$d';
+  if (r % 10000 == 0) return '\$$d.${(r ~/ 10000).toString().padLeft(2, '0')}';
+  final p = ((r + 500) ~/ 1000).toString().padLeft(3, '0');
+  return '\$$d.${p.endsWith('0') ? p.substring(0, 2) : p}';
 }
 
 /// Formats compact input/output pricing per million tokens (`$2.50 / $10`),
@@ -68,17 +65,17 @@ String? formatModelTokenPricing(
   required bool isLocal,
 }) {
   if (catalog == null || !catalog.writesText) return null;
-  final inVal = catalog.inputPerMtokMicros ?? 0,
-      outVal = catalog.outputPerMtokMicros ?? 0;
-  return inVal <= 0 && outVal <= 0
+  final inV = catalog.inputPerMtokMicros ?? 0;
+  final outV = catalog.outputPerMtokMicros ?? 0;
+  return inV <= 0 && outV <= 0
       ? null
-      : '${_formatMicrosUsd(inVal)} / ${_formatMicrosUsd(outVal)}';
+      : '${_formatMicrosUsd(inV)} / ${_formatMicrosUsd(outV)}';
 }
 
 /// Searchable capability keywords indexed by [FuzzySearchIndex] for a model.
 List<String> capabilitySearchTokens(EngineModelCatalogInfo? c) => c == null
     ? const []
-    : <String>[
+    : [
         if (c.readsImages == true) ...const ['vision', 'image'],
         if (c.reasoning == true) ...const ['reasoning', 'thinking'],
         if (c.supportsTools == true) ...const ['tools', 'function-calling'],
@@ -109,62 +106,50 @@ List<Widget> buildModelCapabilityIndicators(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   EngineModelCatalogInfo? c,
-) => c == null
-    ? const []
-    : <Widget>[
-        for (final (on, icon, key, color)
-            in <(bool, BistreUiIcon, L10nKey, Color)>[
-              (
-                c.readsImages == true,
-                BistreUiIcon.eye,
-                L10nKey.chatModelCapVision,
-                theme.accentBrass,
-              ),
-              (
-                c.reasoning == true,
-                BistreUiIcon.think,
-                L10nKey.chatModelCapReasoning,
-                theme.accentBrass,
-              ),
-              (
-                c.supportsTools == true,
-                BistreUiIcon.mcpPlug,
-                L10nKey.chatModelCapTools,
-                theme.inkMuted,
-              ),
-              (
-                c.readsPdf == true,
-                BistreUiIcon.document,
-                L10nKey.chatModelCapPdf,
-                theme.inkMuted,
-              ),
-              (
-                c.writesImages,
-                BistreUiIcon.palette,
-                L10nKey.chatModelCapImage,
-                theme.statusOk,
-              ),
-              (
-                c.writesAudio || c.readsAudio == true,
-                BistreUiIcon.audioLines,
-                L10nKey.chatModelCapAudio,
-                theme.inkMuted,
-              ),
-              (
-                c.writesVideo || c.readsVideo == true,
-                BistreUiIcon.diagram,
-                L10nKey.chatModelCapVideo,
-                theme.inkMuted,
-              ),
-              (
-                c.writesEmbeddings,
-                BistreUiIcon.memory,
-                L10nKey.chatModelCapEmbeddings,
-                theme.inkMuted,
-              ),
-            ])
-          if (on) buildModelMicroIndicator(icon, l10n.t(key), color),
-      ];
+) {
+  if (c == null) return const [];
+  final out = <Widget>[];
+  void add(bool on, BistreUiIcon icon, L10nKey key, [Color? color]) {
+    if (on) {
+      out.add(
+        buildModelMicroIndicator(icon, l10n.t(key), color ?? theme.inkMuted),
+      );
+    }
+  }
+
+  add(
+    c.readsImages == true,
+    BistreUiIcon.eye,
+    L10nKey.chatModelCapVision,
+    theme.accentBrass,
+  );
+  add(
+    c.reasoning == true,
+    BistreUiIcon.think,
+    L10nKey.chatModelCapReasoning,
+    theme.accentBrass,
+  );
+  add(c.supportsTools == true, BistreUiIcon.mcpPlug, L10nKey.chatModelCapTools);
+  add(c.readsPdf == true, BistreUiIcon.document, L10nKey.chatModelCapPdf);
+  add(
+    c.writesImages,
+    BistreUiIcon.palette,
+    L10nKey.chatModelCapImage,
+    theme.statusOk,
+  );
+  add(
+    c.writesAudio || c.readsAudio == true,
+    BistreUiIcon.audioLines,
+    L10nKey.chatModelCapAudio,
+  );
+  add(
+    c.writesVideo || c.readsVideo == true,
+    BistreUiIcon.diagram,
+    L10nKey.chatModelCapVideo,
+  );
+  add(c.writesEmbeddings, BistreUiIcon.memory, L10nKey.chatModelCapEmbeddings);
+  return out;
+}
 
 /// Right-aligned tabular-numeral context window and pricing ledger columns.
 Widget? buildModelLedgerColumns(
@@ -176,40 +161,22 @@ Widget? buildModelLedgerColumns(
   final ctx = formatModelContextWindow(catalog?.contextWindow);
   final price = formatModelTokenPricing(catalog, isLocal: isLocal);
   if (ctx == null && price == null) return null;
-  final items = <Widget>[
-    if (ctx != null)
-      ConstrainedBox(
-        constraints: BoxConstraints(minWidth: compact ? 38 : 42),
-        child: InkText.caption(
-          ctx,
-          color: theme.inkMuted,
-          tabularFigures: true,
-          textAlign: TextAlign.end,
-          singleLine: true,
-        ),
-      ),
-    if (price != null)
-      ConstrainedBox(
-        constraints: BoxConstraints(minWidth: compact ? 64 : 76),
-        child: InkText.caption(
-          price,
-          color: theme.inkSecondary,
-          tabularFigures: true,
-          textAlign: TextAlign.end,
-          singleLine: true,
-        ),
-      ),
+  Widget col(String text, double minW, Color color) => InkText.caption(
+    text,
+    color: color,
+    tabularFigures: true,
+    textAlign: TextAlign.end,
+    singleLine: true,
+  ).constrain(minWidth: minW);
+  final items = [
+    if (ctx != null) col(ctx, compact ? 38 : 42, theme.inkMuted),
+    if (price != null) col(price, compact ? 64 : 76, theme.inkSecondary),
   ];
   return Directionality(
     textDirection: TextDirection.ltr,
     child: compact
-        ? Wrap(
-            spacing: 8,
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: items,
-          )
-        : Row(mainAxisSize: MainAxisSize.min, spacing: 10, children: items),
+        ? bistreWrap(items, spacing: 8, runSpacing: 2, center: true)
+        : bistreRow(items, spacing: 10),
   );
 }
 
@@ -219,14 +186,12 @@ Widget buildMatchCountReadout(
   required int matched,
   required int total,
   bool filtered = false,
-}) => Directionality(
+}) => InkText.caption(
+  filtered ? '$matched / $total' : '$total',
+  color: theme.inkMuted,
+  tabularFigures: true,
+  singleLine: true,
   textDirection: TextDirection.ltr,
-  child: InkText.caption(
-    filtered ? '$matched / $total' : '$total',
-    color: theme.inkMuted,
-    tabularFigures: true,
-    singleLine: true,
-  ),
 );
 
 /// Clean rounded-rectangle container decoration (`BistreRadius.control`,
@@ -236,21 +201,17 @@ BoxDecoration activeRailDecoration(
   required bool selected,
   bool hovered = false,
   bool highlighted = false,
-  bool useWaxAccent = false,
-}) {
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final selectedFill = theme.reducedEffects ? theme.hoverTint : theme.bgSurface;
-  final fill = selected
-      ? selectedFill
-      : (highlighted || hovered ? theme.hoverTint : null);
-  return BoxDecoration(
-    color: fill,
-    borderRadius: BistreRadius.control,
-    border: Border.all(color: selected ? hairline : const Color(0x00000000)),
-  );
-}
+}) => BoxDecoration(
+  color: selected
+      ? (theme.reducedEffects ? theme.hoverTint : theme.bgSurface)
+      : (highlighted || hovered ? theme.hoverTint : null),
+  borderRadius: BistreRadius.control,
+  border: Border.all(
+    color: selected
+        ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
+        : const Color(0x00000000),
+  ),
+);
 
 /// Compact deterministic signature of [catalog] for options-index cache invalidation.
 String modelCatalogSignature(EngineModelCatalogInfo? c) => c == null
@@ -262,8 +223,7 @@ String modelCatalogSignature(EngineModelCatalogInfo? c) => c == null
           '${c.writesImages}:${c.writesAudio}:${c.writesVideo}:'
           '${c.writesEmbeddings}';
 
-/// Groups [matched] options into `Favorites`, `Recent` (up to [kMaxRecentModels]
-/// non-favorite models in MRU order), and `All models` when [query] is empty.
+/// Groups [matched] options into `Favorites`, `Recent`, and `All models` when [query] is empty.
 List<ModelPickerListItem> buildGroupedModelPickerItems({
   required List<ModelPickerOption> matched,
   required String query,
@@ -274,38 +234,123 @@ List<ModelPickerListItem> buildGroupedModelPickerItems({
 }) {
   if (query.isNotEmpty)
     return [for (final o in matched) ModelPickerOptionItem(o)];
-  String refKey(String pid, String mid) => '$pid\u0000$mid';
-  final byKey = {for (final o in matched) refKey(o.provider.id, o.modelId): o};
+  String rk(String p, String m) => '$p\u0000$m';
+  final byKey = {for (final o in matched) rk(o.provider.id, o.modelId): o};
   final claimed = <String>{};
-  List<ModelPickerOption> takeRefs(List<CatalogModelRef> refs, [int? limit]) =>
-      [
-        for (final r in refs)
-          if (byKey[refKey(r.providerId, r.modelId)] case final opt?
-              when claimed.add(refKey(r.providerId, r.modelId)))
-            opt,
-      ].take(limit ?? refs.length).toList(growable: false);
+  List<ModelPickerOption> take(List<CatalogModelRef> refs, [int? limit]) => [
+    for (final r in refs)
+      if (byKey[rk(r.providerId, r.modelId)] case final o?
+          when claimed.add(rk(r.providerId, r.modelId)))
+        o,
+  ].take(limit ?? refs.length).toList(growable: false);
 
-  final favItems = takeRefs(favorites);
-  final recItems = takeRefs(recents, kMaxRecentModels);
-  final orderedRest = [
-    for (final wantActive in const [true, false])
+  final favs = take(favorites), recs = take(recents, kMaxRecentModels);
+  final rest = [
+    for (final active in const [true, false])
       for (final o in matched)
-        if (!claimed.contains(refKey(o.provider.id, o.modelId)) &&
-            isActive(o) == wantActive)
+        if (!claimed.contains(rk(o.provider.id, o.modelId)) &&
+            isActive(o) == active)
           o,
   ];
-  if (favItems.isEmpty && recItems.isEmpty) {
-    return [for (final o in orderedRest) ModelPickerOptionItem(o)];
+  if (favs.isEmpty && recs.isEmpty) {
+    return [for (final o in rest) ModelPickerOptionItem(o)];
   }
   return [
     for (final (key, id, items) in [
-      (L10nKey.chatModelSectionFavorites, 'favorites', favItems),
-      (L10nKey.chatModelSectionRecent, 'recent', recItems),
-      (L10nKey.chatModelSectionAll, 'all', orderedRest),
+      (L10nKey.chatModelSectionFavorites, 'favorites', favs),
+      (L10nKey.chatModelSectionRecent, 'recent', recs),
+      (L10nKey.chatModelSectionAll, 'all', rest),
     ])
       if (items.isNotEmpty) ...[
         ModelPickerSectionItem(l10n.t(key), id, count: items.length),
         for (final o in items) ModelPickerOptionItem(o),
       ],
   ];
+}
+
+/// Whether a provider may keep replies on its servers (the picker's storage badge).
+/// Dialect ids are core's (`google_gemini`, never `gemini`).
+bool providerMayStoreReplies(EngineProvider p) =>
+    !p.isLocal &&
+    (p.dialect == 'openai' ||
+        p.dialect == 'google_gemini' ||
+        p.useServerStateCache);
+
+/// Pure cached fuzzy-search index and filter projection for ready-provider models.
+final class ModelPickerCatalogIndex {
+  String _cachedKey = '';
+  List<ModelPickerOption> _options = const <ModelPickerOption>[];
+  FuzzySearchIndex<ModelPickerOption>? _index;
+
+  List<ModelPickerOption> sync({
+    required List<EngineProvider> readyProviders,
+    required List<EngineProviderModel> Function(String providerId)
+    modelsForProvider,
+    required EngineModelCatalogInfo? Function(String providerId, String modelId)
+    catalogInfoFor,
+  }) {
+    final keyBuf = StringBuffer();
+    final next = <ModelPickerOption>[];
+    void push(EngineProvider p, String id, EngineModelCatalogInfo? c) {
+      next.add((
+        provider: p,
+        modelId: id,
+        vendorGroup: id.contains('/') ? id.split('/').first.trim() : '',
+        catalog: c,
+      ));
+      keyBuf.write('$id=${modelCatalogSignature(c)},');
+    }
+
+    for (final p in readyProviders) {
+      final loaded = modelsForProvider(p.id);
+      keyBuf.write('${p.id}:${loaded.length}:');
+      if (loaded.isNotEmpty) {
+        for (final m in loaded) {
+          push(p, m.id, m.catalog ?? catalogInfoFor(p.id, m.id));
+        }
+      } else if (p.defaultModel.trim() case final def when def.isNotEmpty) {
+        push(p, def, catalogInfoFor(p.id, def));
+      }
+      keyBuf.write('|');
+    }
+    final sig = keyBuf.toString();
+    if (_index != null && _cachedKey == sig) return _options;
+    _cachedKey = sig;
+    _options = next;
+    _index = FuzzySearchIndex<ModelPickerOption>(
+      next,
+      fieldsOf: (o) => [
+        o.modelId,
+        o.provider.name,
+        o.vendorGroup,
+        ...capabilitySearchTokens(o.catalog),
+      ],
+    );
+    return _options;
+  }
+
+  List<MapEntry<String, int>> vendorCountsFor(String providerFilter) {
+    final counts = <String, int>{};
+    for (final o in _options) {
+      if ((providerFilter.isEmpty || o.provider.id == providerFilter) &&
+          o.vendorGroup.isNotEmpty) {
+        counts[o.vendorGroup] = (counts[o.vendorGroup] ?? 0) + 1;
+      }
+    }
+    return counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+  }
+
+  List<ModelPickerOption> search({
+    required String query,
+    required String providerFilter,
+    required String vendorFilter,
+  }) => _index == null
+      ? const []
+      : _index!.search(
+          query,
+          where: (o) =>
+              (providerFilter.isEmpty || o.provider.id == providerFilter) &&
+              (vendorFilter.isEmpty ||
+                  o.vendorGroup.toLowerCase() == vendorFilter.toLowerCase()),
+        );
 }

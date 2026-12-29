@@ -191,22 +191,20 @@ class _QuillInputState extends State<QuillInput>
     required bool hasTrailing,
   }) {
     final softInset = widget.inset && !theme.reducedEffects;
-    final fill = !_focused && softInset
-        ? (widget.tonal
-              ? BistreHsv.blendOver(
-                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.58 : 0.72),
-                  theme.bgSurface,
-                )
-              : BistreHsv.blendOver(
-                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-                  theme.bgElevated,
-                ))
-        : (widget.tonal && !_focused && !theme.reducedEffects
-              ? BistreHsv.blendOver(
-                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.68 : 0.78),
-                  theme.bgSurface,
-                )
-              : theme.bgElevated);
+    final Color fill;
+    if (!_focused && (softInset || (widget.tonal && !theme.reducedEffects))) {
+      final alpha = softInset
+          ? (widget.tonal
+                ? (theme.isDark ? 0.58 : 0.72)
+                : (theme.isDark ? 0.55 : 0.65))
+          : (theme.isDark ? 0.68 : 0.78);
+      fill = BistreHsv.blendOver(
+        theme.bgCanvas.withValues(alpha: alpha),
+        widget.tonal ? theme.bgSurface : theme.bgElevated,
+      );
+    } else {
+      fill = theme.bgElevated;
+    }
     final ringColor = hasError ? theme.statusErr : theme.accentBrass;
     final focusShadow = _focused && !theme.reducedEffects
         ? <BoxShadow>[

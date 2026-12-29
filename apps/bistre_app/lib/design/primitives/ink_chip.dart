@@ -50,8 +50,8 @@ class _InkChipState extends State<InkChip> {
       alpha: (theme.hoverTint.a * (_pressed ? 1.45 : 1.0)).clamp(0.0, 1.0),
     );
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
-    return TapTargetExpander(
-      minSize: minTapTarget,
+    return AdaptiveTapTarget(
+      compact: true,
       child: HoverHint(
         message: hintMessage,
         child: BistreInteractive(
