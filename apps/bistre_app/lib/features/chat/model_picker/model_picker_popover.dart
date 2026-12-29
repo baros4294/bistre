@@ -232,12 +232,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final highScale = MediaQuery.textScalerOf(context).scale(1) >= 1.75;
     final usableHeight =
         (MediaQuery.sizeOf(context).height -
                 MediaQuery.viewInsetsOf(context).bottom -
                 MediaQuery.paddingOf(context).top -
                 96)
-            .clamp(180.0, 520.0);
+            .clamp(180.0, highScale ? 580.0 : 520.0);
     return BistreAnchoredPopover(
       anchorContext: widget.anchorKey?.currentContext ?? context,
       verticalAnchorContext: widget.verticalAnchorContext,
@@ -354,13 +355,16 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             isActive: isActive,
           );
           if (unified) {
-            return SingleChildScrollView(
-              controller: _listScroll,
-              child: bistreColumn([
-                top,
-                if (_openFilterMenu.isEmpty) items.isEmpty ? empty : list,
-                footer,
-              ]),
+            return ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: SingleChildScrollView(
+                controller: _listScroll,
+                child: bistreColumn([
+                  top,
+                  if (_openFilterMenu.isEmpty) items.isEmpty ? empty : list,
+                  footer,
+                ]),
+              ),
             );
           }
           return bistreColumn([

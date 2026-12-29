@@ -141,7 +141,7 @@ const List<DemoCaptionCue> kDesktopDemoCaptions = <DemoCaptionCue>[
 ];
 
 const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
-  DemoCaptionCue('welcome', 'Start local-first chats from starter prompts'),
+  DemoCaptionCue('welcome', 'Start local-first chats in a clean workspace'),
   DemoCaptionCue('model_picker', 'Pick a model from the searchable menu'),
   DemoCaptionCue('compose_send', 'Write a prompt and send it to start a reply'),
   DemoCaptionCue(
@@ -716,7 +716,8 @@ Future<void> _recordDesktopShowcase(
     kTestChatModel,
     forOpenChat: true,
   );
-  await rec.animate(4);
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pumpAndSettle();
   await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'live_voice');
   await _recordLiveVoiceBeat(tester, ctrl, gw, l10n, rec, ptr, isMobile: false);
 

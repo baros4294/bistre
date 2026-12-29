@@ -1,7 +1,13 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/primitives/quill_input_helpers.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/scroll_to_latest_pill.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_inline_spans.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -9,6 +15,8 @@ import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/gallery_gateway.dart'
+    show GalleryGateway, seedExtraGalleryProviders;
 import '../support/ota_fixtures.dart' show openSettingsTab;
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
@@ -373,6 +381,171 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         expect(tester.takeException(), isNull);
       });
+    },
+  );
+
+  test('Inline code spans use non-breaking U+202F padding and never orphan a leading sliver across line wrap', () {
+    const theme = BistreThemeData.warmSepia;
+    final baseStyle = BistreTypography.bodyProse(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    const lead = 'Short-lived read-only connections dropped immediately so ';
+    const token = 'wal_checkpoint(TRUNCATE)';
+    final spans = buildMarkdownRunSpans(
+      theme,
+      null,
+      const <DisplayRun>[
+        DisplayRun(kind: DisplayRunKind.text, text: lead),
+        DisplayRun(kind: DisplayRunKind.code, text: token),
+        DisplayRun(kind: DisplayRunKind.text, text: ' never stalls.'),
+      ],
+      baseStyle,
+      null,
+      renderMath: false,
+      onOpenLink: (_) {},
+    );
+    final codeSpan = spans[1] as TextSpan;
+    final codeText = codeSpan.text!;
+    expect(codeText.startsWith('\u202F'), isTrue);
+    expect(codeText.endsWith('\u202F'), isTrue);
+    expect(codeText.contains('\u2009'), isFalse);
+
+    final painter = TextPainter(
+      text: TextSpan(style: baseStyle, children: spans),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: 260);
+    final boxes = painter.getBoxesForSelection(
+      TextSelection(
+        baseOffset: lead.length,
+        extentOffset: lead.length + codeText.length,
+      ),
+    );
+    expect(boxes, isNotEmpty);
+    for (final box in boxes) {
+      expect(
+        box.top,
+        closeTo(boxes.first.top, 0.5),
+        reason: 'Leading inline code space orphaned onto the preceding line',
+      );
+    }
+    painter.dispose();
+  });
+
+  testWidgets(
+    'Model picker Adaptive button stays inside popover bounds at 200% text scale on phone',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final gw = GalleryGateway(connected: true);
+      gw.settings = gw.settings.copyWith(otaAutoCheck: false);
+      seedExtraGalleryProviders(gw);
+      await withShell(tester, gw: gw, (s) async {
+        configureTestView(tester, const Size(390, 844));
+        await tester.pumpAndSettle();
+
+        final switcher = find.byKey(const Key('composer_model_switcher'));
+        if (switcher.evaluate().isEmpty) {
+          await tester.tap(find.byKey(const Key('composer_tray_toggle')));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(switcher);
+        await tester.pumpAndSettle();
+
+        final popoverSurface = find
+            .descendant(
+              of: find.byType(BistreAnchoredPopover),
+              matching: find.byType(FolioSurface),
+            )
+            .first;
+        final adaptiveChip = find.ancestor(
+          of: find.text(s.t(L10nKey.chatEffortAdaptive)),
+          matching: find.byType(InkChip),
+        );
+        expect(popoverSurface, findsOneWidget);
+        expect(adaptiveChip, findsOneWidget);
+
+        final popoverRect = tester.getRect(popoverSurface);
+        final adaptiveRect = tester.getRect(adaptiveChip);
+        expect(adaptiveRect.top, greaterThanOrEqualTo(popoverRect.top));
+        expect(
+          adaptiveRect.bottom,
+          lessThanOrEqualTo(popoverRect.bottom - 1.0),
+          reason: 'Adaptive button bottom border clipped by popover edge',
+        );
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Focused empty QuillInput insets placeholder from start caret in Arabic RTL and LTR',
+    (tester) async {
+      for (final (dir, hint) in const <(TextDirection, String)>[
+        (TextDirection.rtl, 'تصفية النماذج'),
+        (TextDirection.ltr, 'Filter models'),
+      ]) {
+        final ctrl = TextEditingController();
+        final focus = FocusNode();
+        addTearDown(() {
+          ctrl.dispose();
+          focus.dispose();
+        });
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: dir,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: Overlay(
+                key: ValueKey<TextDirection>(dir),
+                initialEntries: [
+                  OverlayEntry(
+                    builder: (_) => Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: 280,
+                        child: QuillInput(
+                          controller: ctrl,
+                          focusNode: focus,
+                          placeholder: hint,
+                          semanticsLabel: hint,
+                          maxLines: 1,
+                          compact: true,
+                          onSubmitted: () {},
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final editableFinder = find.byType(EditableText);
+        final placeholderFinder = find.byType(QuillPlaceholder);
+        final unfocusedEditable = tester.getRect(editableFinder);
+        final unfocusedPlaceholder = tester.getRect(placeholderFinder);
+        final unfocusedInset = dir == TextDirection.rtl
+            ? unfocusedEditable.right - unfocusedPlaceholder.right
+            : unfocusedPlaceholder.left - unfocusedEditable.left;
+        expect(unfocusedInset, closeTo(0.0, 0.5));
+
+        focus.requestFocus();
+        await tester.pumpAndSettle();
+
+        final focusedEditable = tester.getRect(editableFinder);
+        final focusedPlaceholder = tester.getRect(placeholderFinder);
+        final focusedInset = dir == TextDirection.rtl
+            ? focusedEditable.right - focusedPlaceholder.right
+            : focusedPlaceholder.left - focusedEditable.left;
+        expect(
+          focusedInset,
+          greaterThanOrEqualTo(5.0),
+          reason: 'Focused empty caret collides with placeholder in $dir',
+        );
+      }
     },
   );
 }
