@@ -289,13 +289,16 @@ void main() {
         );
         expect(exp.minSize, greaterThanOrEqualTo(48.0));
       }
-      final techInputRect = tester.getRect(
-        find.byKey(const Key('rtl_tech_input')),
+      final techEditable = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('rtl_tech_input')),
+          matching: find.byType(EditableText),
+        ),
       );
-      final placeholderRect = tester.getRect(find.text('https://api.io'));
+      expect(techEditable.textDirection, TextDirection.ltr);
       expect(
-        placeholderRect.left - techInputRect.left,
-        lessThan(techInputRect.right - placeholderRect.right),
+        Directionality.of(tester.element(find.text('https://api.io'))),
+        TextDirection.rtl,
       );
       expect(isWindowsUncPath(r'\\server\share\icon.png'), isTrue);
       expect(isWindowsUncPath('/tmp/local_icon.png'), isFalse);

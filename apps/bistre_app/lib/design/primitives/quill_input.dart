@@ -301,9 +301,7 @@ class _QuillInputState extends State<QuillInput>
         contentInsertionConfiguration: widget.contentInsertionConfiguration,
       ),
     );
-    final overrideDir =
-        widget.textDirection ?? (widget.technical ? TextDirection.ltr : null);
-    final stack = Stack(
+    return Stack(
       alignment: !widget.obscureText && widget.minLines > 1
           ? AlignmentDirectional.topStart
           : AlignmentDirectional.centerStart,
@@ -314,7 +312,6 @@ class _QuillInputState extends State<QuillInput>
             maxLines: widget.obscureText
                 ? 1
                 : (widget.placeholderMaxLines ?? widget.maxLines),
-            textDirection: overrideDir,
           ),
         if (_scrollController != null)
           ScrollEdgeFade(
@@ -326,9 +323,6 @@ class _QuillInputState extends State<QuillInput>
           editable,
       ],
     );
-    return overrideDir != null
-        ? Directionality(textDirection: overrideDir, child: stack)
-        : stack;
   }
 
   Widget _wrapEditor(Widget child) => Listener(

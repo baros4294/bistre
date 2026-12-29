@@ -167,12 +167,10 @@ class QuillPlaceholder extends StatelessWidget {
     super.key,
     required this.text,
     required this.maxLines,
-    this.textDirection,
   });
 
   final String text;
   final int maxLines;
-  final TextDirection? textDirection;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
@@ -183,7 +181,6 @@ class QuillPlaceholder extends StatelessWidget {
         color: BistreTheme.of(context).inkMuted,
         maxLines: maxLines,
         overflow: TextOverflow.ellipsis,
-        textDirection: textDirection,
       ),
     ),
   );
