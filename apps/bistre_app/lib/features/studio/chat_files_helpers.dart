@@ -11,8 +11,96 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/folio_message_feed.dart'
     show attachmentIconFor, middleEllipsis;
-import '../chat/timeline/tool_timeline_view.dart' show ToolActivityEntry;
+import '../chat/timeline/tool_timeline_view.dart'
+    show ToolActivityEntry, memoizedDiffLineCounts;
 import 'studio_telemetry_widgets.dart';
+
+/// Pre-image digest sentinel written by core `fs_write` for newly created workspace files.
+const String kAbsentFileDigest = 'absent';
+
+/// Which files the Files tab shows.
+enum ChatFileFilter { all, sent, made, edited }
+
+/// Grouped checkpoint changeset for one file path in `ChatFilesTab`.
+typedef FileChangesetGroup = ({
+  String filePath,
+  List<EngineCheckpoint> checkpoints,
+  EngineCheckpoint latest,
+  bool allCreated,
+  int added,
+  int removed,
+  String combinedDiff,
+});
+
+/// Filters chat file attachments by [filter].
+List<EngineChatFile> filterStudioChatFiles(
+  List<EngineChatFile> files,
+  ChatFileFilter filter,
+) => switch (filter) {
+  ChatFileFilter.all => files,
+  ChatFileFilter.sent => files.where((f) => f.fromUser).toList(),
+  ChatFileFilter.made => files.where((f) => !f.fromUser).toList(),
+  ChatFileFilter.edited => const <EngineChatFile>[],
+};
+
+/// Filters workspace checkpoints by [filter].
+List<EngineCheckpoint> filterStudioCheckpoints(
+  List<EngineCheckpoint> checkpoints,
+  ChatFileFilter filter,
+) => switch (filter) {
+  ChatFileFilter.all => checkpoints,
+  ChatFileFilter.sent => const <EngineCheckpoint>[],
+  ChatFileFilter.made => [
+    for (final cp in checkpoints)
+      if (cp.preHashBlake3 == kAbsentFileDigest) cp,
+  ],
+  ChatFileFilter.edited => [
+    for (final cp in checkpoints)
+      if (cp.preHashBlake3 != kAbsentFileDigest) cp,
+  ],
+};
+
+/// Groups checkpoints by trimmed file path and computes memoized diff counts.
+List<FileChangesetGroup> groupStudioCheckpoints(
+  List<EngineCheckpoint> list,
+  String? Function(EngineCheckpoint cp) diffFor,
+) {
+  final byPath = <String, List<EngineCheckpoint>>{};
+  for (final cp in list) {
+    (byPath[cp.filePath.trim()] ??= <EngineCheckpoint>[]).add(cp);
+  }
+  return [
+    for (final entry in byPath.entries)
+      _buildChangesetGroup(entry.key, entry.value, diffFor),
+  ];
+}
+
+FileChangesetGroup _buildChangesetGroup(
+  String filePath,
+  List<EngineCheckpoint> checkpoints,
+  String? Function(EngineCheckpoint cp) diffFor,
+) {
+  var added = 0, removed = 0;
+  final diffs = <String>[];
+  for (final cp in checkpoints.reversed) {
+    final diff = diffFor(cp);
+    if (diff != null && diff.trim().isNotEmpty) {
+      final counts = memoizedDiffLineCounts(cp.id, diff);
+      added += counts.added;
+      removed += counts.removed;
+      diffs.add(diff.trimRight());
+    }
+  }
+  return (
+    filePath: filePath,
+    checkpoints: checkpoints,
+    latest: checkpoints.first,
+    allCreated: checkpoints.every((c) => c.preHashBlake3 == kAbsentFileDigest),
+    added: added,
+    removed: removed,
+    combinedDiff: diffs.join('\n'),
+  );
+}
 
 /// Hairline row for a sent or generated chat file: icon, name, meta, Open, and Show in chat.
 Widget buildChatFileRow(

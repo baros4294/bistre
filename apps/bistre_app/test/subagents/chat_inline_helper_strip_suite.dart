@@ -145,6 +145,8 @@ void main() {
 
       await t.tap(find.text(l10n.t(L10nKey.subagentStripHeader, {'count': 2})));
       await pumpFrames(t, 2);
+      await t.pump(const Duration(milliseconds: 500));
+      await pumpFrames(t, 2);
       expect(find.text(l10n.t(L10nKey.subagentConflictOpen)), findsNothing);
     },
   );

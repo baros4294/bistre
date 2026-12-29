@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
@@ -21,6 +22,7 @@ import 'studio_prompt_inspector.dart';
 import 'studio_run_card.dart';
 import 'studio_run_comparison.dart';
 import 'studio_section_header.dart';
+import 'studio_telemetry_widgets.dart';
 import 'studio_tool_inspector.dart';
 
 export 'studio_run_card.dart' show buildGroundingSourceRow;
@@ -90,51 +92,139 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     }
   }
 
-  bool _isOpen(String id, {required bool defaultOpen}) =>
-      _sectionOverrides[id] ?? defaultOpen;
-
-  void _toggle(String id, {required bool current}) {
-    setState(() => _sectionOverrides[id] = !current);
-  }
-
   void _toggleNextRequest() {
     final opening = !_nextRequestOpen;
     setState(() => _nextRequestOpen = opening);
-    if (opening) {
-      final threadId = widget.controller.activeThread?.id;
-      if (threadId != null &&
-          (_loadedRequestThreadId != threadId ||
-              widget.controller.threadWorkspaceController.inspectedRequest ==
-                  null)) {
-        _loadedRequestThreadId = threadId;
-        unawaited(
-          widget.controller.threadWorkspaceController.refreshPromptInspector(),
-        );
-      }
+    if (!opening) return;
+    final threadId = widget.controller.activeThread?.id;
+    if (threadId != null &&
+        (_loadedRequestThreadId != threadId ||
+            widget.controller.threadWorkspaceController.inspectedRequest ==
+                null)) {
+      _loadedRequestThreadId = threadId;
+      unawaited(
+        widget.controller.threadWorkspaceController.refreshPromptInspector(),
+      );
     }
   }
 
   Map<String, int> _turnNumbersByNode(FolioController ctrl, int sourceCount) {
     final turnByNode = <String, int>{};
     if (sourceCount == 0) return turnByNode;
-    final visibleAssistants = ctrl.visibleBranchNodes
+    final visible = ctrl.visibleBranchNodes
         .where((n) => n.role == 'assistant')
         .length;
     final summary = ctrl.activeThreadSummary;
-    final totalAssistants =
-        summary != null && summary.threadId == ctrl.activeThread?.id
+    final total = summary != null && summary.threadId == ctrl.activeThread?.id
         ? summary.assistantTurns
-        : visibleAssistants;
-    var turnNum = totalAssistants > visibleAssistants
-        ? totalAssistants - visibleAssistants
-        : 0;
+        : visible;
+    var turnNum = total > visible ? total - visible : 0;
     for (final n in ctrl.visibleBranchNodes) {
-      if (n.role == 'assistant') {
-        turnNum++;
-        turnByNode[n.id] = turnNum;
-      }
+      if (n.role == 'assistant') turnByNode[n.id] = ++turnNum;
     }
     return turnByNode;
+  }
+
+  Widget _buildRunsBody(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    List<EngineAgentRun> runs,
+    String? activeRunId,
+    bool canCompare,
+  ) {
+    if (runs.isEmpty) {
+      return FolioEmptyState.compact(
+        icon: BistreUiIcon.terminal,
+        title: l10n.t(L10nKey.studioRunsEmpty),
+        padding: BistreSpacing.symV(4),
+      );
+    }
+    void openCompareFor(String runId) => setState(() {
+      _compareOpen = true;
+      _compareBaselineId = activeRunId ?? runs.first.id;
+      _compareCandidateId = runId == _compareBaselineId
+          ? runs
+                .firstWhere(
+                  (r) => r.id != _compareBaselineId,
+                  orElse: () => runs.last,
+                )
+                .id
+          : runId;
+    });
+    final runsList = SlidingRubricSelectionRail<String>(
+      selected: activeRunId,
+      itemIds: [for (final r in runs) r.id],
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      borderRadius: BistreRadius.control,
+      fillColor: studioActiveSelectionFill(theme),
+      borderColor: theme.reducedEffects ? theme.borderControl : null,
+      barHeight: 16,
+      barStartInset: 8,
+      builder: (_, keyFor, gliding) => bistreColumn([
+        for (var i = 0; i < runs.length; i++) ...[
+          if (i > 0) const FolioDivider(),
+          buildStudioRunCard(
+            theme,
+            l10n,
+            runs[i],
+            ctrl,
+            itemKey: keyFor(runs[i].id),
+            railGliding: gliding,
+            onCompare: canCompare ? () => openCompareFor(runs[i].id) : null,
+          ),
+        ],
+      ], max: true),
+    );
+    return bistreColumn(
+      [
+        if (canCompare && _compareOpen) ...[
+          StudioRunComparisonLedger(
+            runs: runs,
+            controller: ctrl,
+            initialBaselineId: _compareBaselineId ?? activeRunId,
+            initialCandidateId: _compareCandidateId,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+          ),
+          const FolioDivider(),
+        ],
+        runsList,
+      ],
+      spacing: 8,
+      max: true,
+    );
+  }
+
+  Widget _buildSourcesBody(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+  ) {
+    final sources = ctrl.threadBranchController.threadGrounding;
+    if (sources.isEmpty) {
+      return FolioEmptyState.compact(
+        icon: BistreUiIcon.globe,
+        title: l10n.t(L10nKey.studioSourcesEmpty),
+        padding: BistreSpacing.symV(4),
+      );
+    }
+    final turnByNode = _turnNumbersByNode(ctrl, sources.length);
+    return bistreColumn([
+      for (var i = 0; i < sources.length; i++) ...[
+        if (i > 0) const FolioDivider(),
+        buildGroundingSourceRow(
+          theme,
+          l10n,
+          source: sources[i],
+          citationIndex: i + 1,
+          turnNumber: turnByNode[sources[i].nodeId],
+          quietDesktopActions: true,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onOpenLink: () => ctrl.openLink(sources[i].url),
+          onCopyLink: () => unawaited(ctrl.copyText(sources[i].url)),
+        ),
+      ],
+    ], max: true);
   }
 
   Widget _buildWorkTab(
@@ -149,17 +239,11 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final bgTasks = ctrl.backgroundTasks;
     final toolCalls = ctrl.toolApprovalController.toolActivities;
     final sources = ctrl.threadBranchController.threadGrounding;
-    final turnByNode = _turnNumbersByNode(ctrl, sources.length);
     final activeThreadId = ctrl.activeThread?.id;
     final activeRunId = activeThreadId == null
         ? null
         : runs.where((r) => r.threadId == activeThreadId).firstOrNull?.id;
-    final railFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgSurface,
-          );
+    final canCompare = runs.length >= 2;
 
     Widget section(
       String id,
@@ -169,7 +253,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       Widget? trailingAction,
       bool defaultOpen = false,
     }) {
-      final open = _isOpen(id, defaultOpen: defaultOpen);
+      final open = _sectionOverrides[id] ?? defaultOpen;
       return buildCollapsibleStudioSection(
         theme,
         title: title,
@@ -177,18 +261,11 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         trailingAction: trailingAction,
         open: open,
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        onToggle: () => _toggle(id, current: open),
+        onToggle: () => setState(() => _sectionOverrides[id] = !open),
         child: child,
       );
     }
 
-    Widget emptyRow(BistreUiIcon icon, L10nKey key) => FolioEmptyState.compact(
-      icon: icon,
-      title: l10n.t(key),
-      padding: BistreSpacing.symV(4),
-    );
-
-    final canCompare = runs.length >= 2;
     final compareAction = canCompare
         ? EngravedButton(
             key: const ValueKey<String>('studio_compare_toggle'),
@@ -207,83 +284,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           )
         : null;
 
-    final runsList = SlidingRubricSelectionRail<String>(
-      selected: activeRunId,
-      itemIds: [for (final r in runs) r.id],
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      borderRadius: BistreRadius.control,
-      fillColor: railFill,
-      borderColor: theme.reducedEffects ? theme.borderControl : null,
-      barHeight: 16,
-      barStartInset: 8,
-      builder: (_, keyFor, gliding) => bistreColumn([
-        for (var i = 0; i < runs.length; i++) ...[
-          if (i > 0) const FolioDivider(),
-          buildStudioRunCard(
-            theme,
-            l10n,
-            runs[i],
-            ctrl,
-            itemKey: keyFor(runs[i].id),
-            railGliding: gliding,
-            onCompare: canCompare
-                ? () => setState(() {
-                    _compareOpen = true;
-                    _compareBaselineId = activeRunId ?? runs.first.id;
-                    _compareCandidateId = runs[i].id == _compareBaselineId
-                        ? runs
-                              .firstWhere(
-                                (r) => r.id != _compareBaselineId,
-                                orElse: () => runs.last,
-                              )
-                              .id
-                        : runs[i].id;
-                  })
-                : null,
-          ),
-        ],
-      ], max: true),
-    );
-
-    final runsBody = runs.isEmpty
-        ? emptyRow(BistreUiIcon.terminal, L10nKey.studioRunsEmpty)
-        : bistreColumn(
-            [
-              if (canCompare && _compareOpen) ...[
-                StudioRunComparisonLedger(
-                  runs: runs,
-                  controller: ctrl,
-                  initialBaselineId: _compareBaselineId ?? activeRunId,
-                  initialCandidateId: _compareCandidateId,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                ),
-                const FolioDivider(),
-              ],
-              runsList,
-            ],
-            spacing: 8,
-            max: true,
-          );
-
-    final sourcesBody = sources.isEmpty
-        ? emptyRow(BistreUiIcon.globe, L10nKey.studioSourcesEmpty)
-        : bistreColumn([
-            for (var i = 0; i < sources.length; i++) ...[
-              if (i > 0) const FolioDivider(),
-              buildGroundingSourceRow(
-                theme,
-                l10n,
-                source: sources[i],
-                citationIndex: i + 1,
-                turnNumber: turnByNode[sources[i].nodeId],
-                quietDesktopActions: true,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onOpenLink: () => ctrl.openLink(sources[i].url),
-                onCopyLink: () => unawaited(ctrl.copyText(sources[i].url)),
-              ),
-            ],
-          ], max: true);
-
     final sections = <Widget>[
       if (bgTasks.isNotEmpty)
         BistreSpacing.xy(14, 12).pad(
@@ -296,7 +296,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       section(
         'runs',
         l10n.t(L10nKey.studioTabRuns),
-        runsBody,
+        _buildRunsBody(theme, l10n, ctrl, runs, activeRunId, canCompare),
         count: runs.length,
         trailingAction: compareAction,
         defaultOpen: runs.isNotEmpty,
@@ -316,7 +316,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       section(
         'sources',
         l10n.t(L10nKey.studioTabSources),
-        sourcesBody,
+        _buildSourcesBody(theme, l10n, ctrl),
         count: sources.length,
         defaultOpen: sources.isNotEmpty,
       ),
@@ -374,47 +374,55 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       },
     );
 
-    final panel = ColoredBox(
-      color: theme.bgSurface,
-      child: bistreColumn([
-        BistreSpacing.steb(14, 11, 8, 9).pad(
-          BistrePanelHeader(
-            title: l10n.t(L10nKey.studioTitle),
-            titleColor: theme.inkPrimary,
-            trailing: bistreCloseButton(
-              l10n.t(L10nKey.shellClose),
-              ctrl.closeWorkbench,
-              size: 14,
-              dimension: 30,
+    final panel = RepaintBoundary(
+      child: ColoredBox(
+        color: theme.bgSurface,
+        child: bistreColumn([
+          BistreSpacing.steb(14, 11, 8, 9).pad(
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.studioTitle),
+              titleColor: theme.inkPrimary,
+              trailing: bistreCloseButton(
+                l10n.t(L10nKey.shellClose),
+                ctrl.closeWorkbench,
+                size: 14,
+                dimension: 30,
+              ),
             ),
           ),
-        ),
-        BistreSpacing.steb(14, 2, 14, 10).pad(
-          BistreSegmentedControl<WorkbenchTab>(
-            key: const ValueKey<String>('workbench_tab_switcher'),
-            expand: true,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            selected: ctrl.workbenchTab,
-            onSelected: ctrl.setWorkbenchTab,
-            options: <BistreSegmentedOption<WorkbenchTab>>[
-              BistreSegmentedOption<WorkbenchTab>(
-                value: WorkbenchTab.work,
-                label: l10n.t(L10nKey.studioTabWork),
-              ),
-              BistreSegmentedOption<WorkbenchTab>(
-                value: WorkbenchTab.files,
-                label: l10n.t(L10nKey.studioTabFiles),
-              ),
-            ],
+          BistreSpacing.steb(14, 2, 14, 10).pad(
+            BistreSegmentedControl<WorkbenchTab>(
+              key: const ValueKey<String>('workbench_tab_switcher'),
+              expand: true,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              selected: ctrl.workbenchTab,
+              onSelected: ctrl.setWorkbenchTab,
+              options: <BistreSegmentedOption<WorkbenchTab>>[
+                BistreSegmentedOption<WorkbenchTab>(
+                  value: WorkbenchTab.work,
+                  label: l10n.t(L10nKey.studioTabWork),
+                ),
+                BistreSegmentedOption<WorkbenchTab>(
+                  value: WorkbenchTab.files,
+                  label: l10n.t(L10nKey.studioTabFiles),
+                ),
+              ],
+            ),
           ),
-        ),
-        const FolioDivider(),
-        body.exp,
-        if (showFooter) ...[
           const FolioDivider(),
-          _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
-        ],
-      ], max: true),
+          body.exp,
+          if (showFooter) ...[
+            const FolioDivider(),
+            buildStudioKeepAwakeFooter(
+              theme,
+              l10n,
+              isAwake,
+              needsBatteryAction,
+              ctrl,
+            ),
+          ],
+        ], max: true),
+      ),
     );
     if (widget.width case final explicitWidth?) {
       return SizedBox(width: explicitWidth, child: panel);
@@ -433,38 +441,3 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     return panel.constrain(maxWidth: maxPanelWidth);
   }
 }
-
-Widget _keepAwakeFooter(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  bool isAwake,
-  bool needsBatteryAction,
-  FolioController controller,
-) => BistreSpacing.steb(14, 9, 12, 9).pad(
-  bistreRow(
-    [
-      BistreUiIcon.awake.glyph(
-        13,
-        isAwake ? theme.accentBrass : theme.inkMuted,
-      ),
-      InkText.caption(
-        isAwake
-            ? l10n.t(L10nKey.studioPowerActive)
-            : l10n.t(L10nKey.studioPowerGuardTitle),
-        color: theme.inkSecondary,
-        singleLine: true,
-      ).exp,
-      if (needsBatteryAction)
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
-          compact: true,
-          onPressed: () => unawaited(
-            controller.hostHandoffController
-                .requestAndroidBatteryUnrestricted(),
-          ),
-        ),
-    ],
-    spacing: 8,
-    max: true,
-  ),
-);

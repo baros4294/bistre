@@ -15,9 +15,9 @@ import '../settings/providers/provider_verify_helper.dart';
 import '../shell/controller/folio_controller.dart';
 import 'onboarding_setup_parts.dart';
 
-/// Architectural first-run onboarding and provider setup surface.
-/// Uses a clean single-column rounded-rectangle card across all viewports with
-/// zero split double-pane navigation or dead whitespace.
+/// First-run onboarding and provider setup surface. Renders a single-column
+/// rounded-rectangle card with searchable vertical provider selection and
+/// critically damped step transitions (`0 ms` under reduced motion).
 class ProviderQuickSetupCard extends StatefulWidget {
   const ProviderQuickSetupCard({
     super.key,
@@ -68,15 +68,12 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final all = widget.controller.providers;
     final byId = {for (final p in all) p.id: p};
     final seen = <String>{};
-    final ordered = <EngineProvider>[];
-    for (final id in _kStarterOrder) {
-      final p = byId[id];
-      if (p != null && seen.add(p.id)) ordered.add(p);
-    }
-    for (final p in all) {
-      if (p.requiresApiKey && seen.add(p.id)) ordered.add(p);
-    }
-    return ordered;
+    return [
+      for (final id in _kStarterOrder)
+        if (byId[id] case final p? when seen.add(p.id)) p,
+      for (final p in all)
+        if (p.requiresApiKey && seen.add(p.id)) p,
+    ];
   }
 
   EngineProvider? _resolveSelected(List<EngineProvider> starters) =>
@@ -111,9 +108,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   }
 
   void _onFieldChanged(int index) {
-    final clearField = _fieldError?.$1 == index;
     setState(() {
-      if (clearField) _fieldError = null;
+      if (_fieldError?.$1 == index) _fieldError = null;
       _errorMessage = null;
       _verificationFailed = false;
     });
@@ -166,12 +162,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       localName: name,
       localHost: displayServerHost(url),
       action: () async {
+        final catalog = widget.controller.providerCatalogController;
         final create = verify
-            ? widget
-                  .controller
-                  .providerCatalogController
-                  .verifyAndCreateCustomProvider
-            : widget.controller.providerCatalogController.createProvider;
+            ? catalog.verifyAndCreateCustomProvider
+            : catalog.createProvider;
         return (await create(
               name: name,
               baseUrl: url,
@@ -258,7 +252,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   }
 
   List<Widget> _buildFields(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineProvider? selected,
   ) {
@@ -372,7 +365,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
       isHeader: true,
     ),
-    const SizedBox(height: 8),
+    const SizedBox(height: BistreSpacing.s8),
     bistreRow([
       BistreUiIcon.shield.glyph(
         13,
@@ -389,61 +382,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       ).flexible,
     ], spacing: 6),
   ], start: true);
-
-  Widget _buildCredentialPane(
-    BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required List<EngineProvider> starters,
-    required EngineProvider? selected,
-    required bool compact,
-    required bool reduce,
-  }) {
-    final fieldsBody = bistreColumn([
-      buildQuickSetupProviderSelector(
-        theme,
-        l10n,
-        starters: starters,
-        selected: selected,
-        customId: _kCustomId,
-        reduceMotionOverride: reduce,
-        onSelected: _selectOption,
-      ),
-      const SizedBox(height: 16),
-      RepaintBoundary(
-        child: FolioSwitchTransition(
-          transitionKey: selected?.id ?? _kCustomId,
-          beginOffset: const Offset(0, 0.02),
-          beginOpacity: 0.15,
-          duration: BistreMotion.arriving,
-          reduceMotionOverride: reduce,
-          child: bistreColumn(
-            _buildFields(theme, l10n, selected),
-            spacing: BistreSpacing.s12,
-          ),
-        ),
-      ),
-      FolioBannerMotion(
-        visible: _errorMessage != null,
-        beginOffset: const Offset(0, 0.06),
-        reduceMotionOverride: reduce,
-        child: _errorMessage == null
-            ? null
-            : Padding(
-                padding: BistreSpacing.only(t: 10),
-                child: buildQuickSetupErrorBanner(theme, _errorMessage),
-              ),
-      ),
-    ]);
-
-    final hPad = compact ? 16.0 : 24.0;
-    return BistreSpacing.steb(hPad, 18, hPad, 20).pad(
-      bistreColumn([
-        fieldsBody,
-        const SizedBox(height: 20),
-        _buildFooter(theme, l10n, compact: compact),
-      ]),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -479,7 +417,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               child: FolioFadeSlide(
                 beginOffset: const Offset(0, 0.03),
                 fade: true,
-                duration: BistreMotion.arriving,
                 reduceMotionOverride: reduce,
                 child: bistrePanel(
                   theme.bgElevated,
@@ -492,9 +429,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                       DecoratedBox(
                         decoration: BoxDecoration(
                           color: theme.bgSurface,
-                          border: Border(
-                            bottom: BorderSide(color: border, width: 1),
-                          ),
+                          border: Border(bottom: BorderSide(color: border)),
                         ),
                         child: bistreColumn([
                           BistreSpacing.steb(hPad, 20, hPad, 16).pad(
@@ -521,28 +456,61 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                             ),
                         ]),
                       ),
-                      _buildCredentialPane(
-                        theme,
-                        l10n,
-                        starters: starters,
-                        selected: selected,
-                        compact: compact,
-                        reduce: reduce,
+                      BistreSpacing.steb(hPad, 18, hPad, 20).pad(
+                        bistreColumn([
+                          buildQuickSetupProviderSelector(
+                            theme,
+                            l10n,
+                            starters: starters,
+                            selected: selected,
+                            customId: _kCustomId,
+                            reduceMotionOverride: reduce,
+                            onSelected: _selectOption,
+                          ),
+                          const SizedBox(height: BistreSpacing.s16),
+                          RepaintBoundary(
+                            child: FolioSwitchTransition(
+                              transitionKey: selected?.id ?? _kCustomId,
+                              beginOffset: const Offset(0, 0.02),
+                              beginOpacity: 0.15,
+                              reduceMotionOverride: reduce,
+                              child: bistreColumn(
+                                _buildFields(l10n, selected),
+                                spacing: BistreSpacing.s12,
+                              ),
+                            ),
+                          ),
+                          FolioBannerMotion(
+                            visible: _errorMessage != null,
+                            beginOffset: const Offset(0, 0.06),
+                            reduceMotionOverride: reduce,
+                            child: _errorMessage == null
+                                ? null
+                                : Padding(
+                                    padding: BistreSpacing.only(t: 10),
+                                    child: buildQuickSetupErrorBanner(
+                                      theme,
+                                      _errorMessage,
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(height: 20),
+                          _buildFooter(theme, l10n, compact: compact),
+                        ]),
                       ),
                     ]),
                   ),
                 ),
               ),
             );
-            if (constraints.maxWidth > 540) {
-              return Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 540),
-                  child: card,
-                ),
-              );
-            }
-            return card;
+            return constraints.maxWidth > 540
+                ? Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 540),
+                      child: card,
+                    ),
+                  )
+                : card;
           },
         ),
       ),

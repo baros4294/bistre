@@ -150,27 +150,6 @@ Widget buildSettingsOptionTile(
   );
 }
 
-/// Renders a list of master-pane entities as a card section on phones or spaced tiles on desktop.
-List<Widget> buildSettingsEntityList<T>(
-  Iterable<T> items, {
-  required bool phone,
-  required Widget Function(T item, bool cardRow) itemBuilder,
-}) {
-  if (phone) {
-    return [
-      BistreSettingsSection(
-        children: [for (final item in items) itemBuilder(item, true)],
-      ),
-    ];
-  }
-  return [
-    for (final item in items) ...[
-      itemBuilder(item, false),
-      const SizedBox(height: 4),
-    ],
-  ];
-}
-
 /// Shared master-list tile for Settings master-detail views (such as Providers).
 class SettingsEntityTile extends StatelessWidget {
   const SettingsEntityTile({

@@ -16,6 +16,30 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
+part 'message_nav_map_popover.dart';
+
+/// Pure projection of navigable turns from [nodes] and optional [renderRows].
+List<NavTurnEntry> navigableMessageTurns(
+  List<EngineNode> nodes,
+  List<EngineRenderRow>? renderRows,
+) {
+  Set<String>? navigableIds;
+  if (renderRows != null && renderRows.isNotEmpty) {
+    navigableIds = {
+      for (final r in renderRows)
+        if (r.isNavigableTurn && r.nodeId != null) r.nodeId!,
+    };
+  }
+  var n = 0;
+  return [
+    for (var i = 0; i < nodes.length; i++)
+      if (navigableIds != null
+          ? navigableIds.contains(nodes[i].id)
+          : nodes[i].role != 'tool')
+        (i, ++n, nodes[i]),
+  ];
+}
+
 /// Floating vertical message navigation rail and filterable `Message Map (N/N)` popover.
 class MessageNavRail extends StatefulWidget {
   const MessageNavRail({
@@ -47,18 +71,14 @@ class MessageNavRail extends StatefulWidget {
 
 class _MessageNavRailState extends State<MessageNavRail>
     with SingleTickerProviderStateMixin {
-  final FolioOverlayController _mapOverlay = FolioOverlayController();
-  final LayerLink _mapLink = LayerLink();
-  final GlobalKey _railKey = GlobalKey();
-  final TextEditingController _filterCtrl = TextEditingController();
-  final FocusNode _filterFocus = FocusNode();
-  final ScrollController _mapScroll = ScrollController();
+  final _mapOverlay = FolioOverlayController();
+  final _mapLink = LayerLink();
+  final _railKey = GlobalKey();
   late final AnimationController _controller;
   late final CurvedAnimation _curve;
   late final Animation<Offset> _slide;
-  bool _promptsOnly = false, _hasFocus = false;
-  bool _wasDismissed = true, _syncing = false;
-  int _selectedRow = 0;
+  bool _hasFocus = false, _wasDismissed = true, _syncing = false;
+  List<NavTurnEntry> _turns = const [];
 
   bool get _showRail =>
       widget.visible ||
@@ -68,6 +88,7 @@ class _MessageNavRailState extends State<MessageNavRail>
   @override
   void initState() {
     super.initState();
+    _turns = navigableMessageTurns(widget.nodes, widget.renderRows);
     _controller = AnimationController(vsync: this, value: _showRail ? 1.0 : 0.0)
       ..addStatusListener(_handleAnimationStatus);
     _curve = CurvedAnimation(parent: _controller, curve: BistreMotion.easeOut);
@@ -88,6 +109,10 @@ class _MessageNavRailState extends State<MessageNavRail>
   @override
   void didUpdateWidget(covariant MessageNavRail oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.nodes, widget.nodes) ||
+        !identical(oldWidget.renderRows, widget.renderRows)) {
+      _turns = navigableMessageTurns(widget.nodes, widget.renderRows);
+    }
     _syncVisibility(inLifecycle: true);
   }
 
@@ -115,27 +140,21 @@ class _MessageNavRailState extends State<MessageNavRail>
     try {
       _controller.duration = dur;
       if (dur == Duration.zero) {
-        if (_controller.isAnimating) _controller.stop();
-        final target = show ? 1.0 : 0.0;
-        if (_controller.value != target) _controller.value = target;
+        _controller
+          ..stop()
+          ..value = show ? 1.0 : 0.0;
         _wasDismissed = _controller.isDismissed;
-        return;
-      }
-      if (show) {
-        if (_controller.status != AnimationStatus.forward &&
-            _controller.status != AnimationStatus.completed) {
-          _controller.forward().ignore();
-        }
-      } else if (_controller.status != AnimationStatus.reverse &&
-          _controller.status != AnimationStatus.dismissed) {
+      } else if (show && !_controller.isForwardOrCompleted) {
+        _controller.forward().ignore();
+      } else if (!show &&
+          _controller.status != AnimationStatus.reverse &&
+          !_controller.isDismissed) {
         _controller.reverse().ignore();
       }
     } finally {
       _syncing = false;
     }
   }
-
-  void _hideMap() => _mapOverlay.hide();
 
   void _handleFocusChange(bool focused) {
     if (_hasFocus == focused) return;
@@ -147,61 +166,15 @@ class _MessageNavRailState extends State<MessageNavRail>
   @override
   void dispose() {
     _mapOverlay.openListenable.removeListener(_onMapOverlayChanged);
-    _controller.removeStatusListener(_handleAnimationStatus);
+    _controller
+      ..removeStatusListener(_handleAnimationStatus)
+      ..dispose();
     _curve.dispose();
-    _controller.dispose();
-    _filterCtrl.dispose();
-    _filterFocus.dispose();
-    _mapScroll.dispose();
     super.dispose();
   }
 
-  bool _isNavigable(EngineNode node) {
-    if (widget.renderRows case final rows? when rows.isNotEmpty) {
-      return rows.any((r) => r.isNavigableTurn && r.nodeId == node.id);
-    }
-    return node.role != 'tool';
-  }
-
-  bool _hasAtLeastTwoTurns() =>
-      widget.nodes.where(_isNavigable).take(2).length == 2;
-
-  List<(int, int, EngineNode)> _visibleTurns() {
-    var n = 0;
-    return [
-      for (var i = 0; i < widget.nodes.length; i++)
-        if (_isNavigable(widget.nodes[i])) (i, ++n, widget.nodes[i]),
-    ];
-  }
-
-  List<(int, int, EngineNode)> _filtered(List<(int, int, EngineNode)> turns) {
-    final scoped = _promptsOnly
-        ? [
-            for (final e in turns)
-              if (e.$3.role == 'user') e,
-          ]
-        : turns;
-    final q = _filterCtrl.text.trim();
-    if (q.isEmpty) return scoped;
-    final index = FuzzySearchIndex<(int, int, EngineNode)>(
-      scoped,
-      fieldsOf: (e) => <String>['#${e.$2}', e.$3.role, e.$3.content],
-    );
-    return index.search(q);
-  }
-
-  ({double width, double maxHeight, Offset offset}) _popoverGeometry(
-    BuildContext context,
-    TextDirection dir,
-  ) => PopoverPlacement.sidePlacementFor(
-    context,
-    anchorContext: _railKey.currentContext,
-    dir: dir,
-    preferredWidth: 340,
-    minBesideWidth: 200,
-    preferredMaxHeight: 420,
-    gap: 10,
-  );
+  void _toggleMap() =>
+      _mapOverlay.isShowing ? _mapOverlay.hide() : _mapOverlay.show();
 
   List<Widget> _railButtons(BistreLocalizationController l10n) {
     final w = widget;
@@ -240,7 +213,7 @@ class _MessageNavRailState extends State<MessageNavRail>
 
   @override
   Widget build(BuildContext context) {
-    if (!_hasAtLeastTwoTurns()) return const SizedBox.shrink();
+    if (_turns.length < 2) return const SizedBox.shrink();
     final showRail = _showRail;
     final dismissed = _controller.isDismissed;
     final dir = Directionality.of(context);
@@ -255,7 +228,14 @@ class _MessageNavRailState extends State<MessageNavRail>
             textDirection: dir,
             child: FolioOverlay(
               controller: _mapOverlay,
-              overlayBuilder: _buildMapPopover,
+              overlayBuilder: (_) => MessageNavMapPopover(
+                turns: _turns,
+                mapLink: _mapLink,
+                anchorContext: _railKey.currentContext,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                onDismiss: _mapOverlay.hide,
+                onJumpToIndex: widget.onJumpToIndex,
+              ),
               child: Focus(
                 canRequestFocus: false,
                 skipTraversal: true,
@@ -286,299 +266,6 @@ class _MessageNavRailState extends State<MessageNavRail>
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  void _toggleMap() {
-    _selectedRow = 0;
-    if (_mapOverlay.isShowing) return _hideMap();
-    _mapOverlay.show();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _filterFocus.requestFocus();
-    });
-  }
-
-  void _jumpAndHide(int nodeIdx) {
-    _hideMap();
-    widget.onJumpToIndex(nodeIdx);
-  }
-
-  KeyEventResult _handleMapKey(
-    List<(int, int, EngineNode)> entries,
-    KeyEvent event,
-    double rowExtent,
-  ) {
-    if (entries.isEmpty || isImeComposing(_filterCtrl.value))
-      return KeyEventResult.ignored;
-    final next = BistreListboxStep.nextIndex(
-      event,
-      currentIndex: _selectedRow,
-      itemCount: entries.length,
-    );
-    if (next != null) {
-      setState(() => _selectedRow = next);
-      BistreListboxScroll.revealScrollIndex(
-        context,
-        _mapScroll,
-        index: next,
-        itemCount: entries.length,
-        itemExtent: rowExtent,
-        reduceMotionOverride: widget.reduceMotionOverride,
-      );
-      return KeyEventResult.handled;
-    }
-    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.enter) {
-      _jumpAndHide(entries[_selectedRow].$1);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  }
-
-  String _turnPreview(BistreLocalizationController l10n, EngineNode node) {
-    final raw = node.content.replaceAll('\n', ' ').trim();
-    return raw.isEmpty ? l10n.t(L10nKey.chatEmptyIntro) : raw;
-  }
-
-  Widget _buildMapPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final dir = Directionality.of(context);
-    final visible = _visibleTurns();
-    final entries = _filtered(visible);
-    _selectedRow = entries.isEmpty
-        ? 0
-        : _selectedRow.clamp(0, entries.length - 1);
-    final geom = _popoverGeometry(context, dir);
-
-    final s = BistreTypography.labelStrong(
-      theme.inkPrimary,
-      config: theme.typography,
-    );
-    final rowExtent =
-        (MediaQuery.textScalerOf(context).scale(s.fontSize!) * s.height!)
-            .ceilToDouble() +
-        14;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final showRole = geom.width >= 260 && textScale < 1.5;
-    final showTime = geom.width >= 280 && textScale < 1.5;
-    final count = '(${entries.length}/${visible.length})';
-    final mapTitle =
-        '${l10n.t(L10nKey.chatNavMap)} ${dir == TextDirection.rtl ? l10n.isolateLtr(count) : count}';
-    final t = l10n.t, filterHint = t(L10nKey.chatNavFilterPlaceholder);
-    return modalRouteSemantics(
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: overlayDismissBackdrop(context, onDismiss: _hideMap),
-          ),
-          CompositedTransformFollower(
-            link: _mapLink,
-            showWhenUnlinked: false,
-            targetAnchor: AlignmentDirectional.centerStart.resolve(dir),
-            followerAnchor: AlignmentDirectional.centerEnd.resolve(dir),
-            offset: geom.offset,
-            child: BistreOverlayFocusTrap(
-              debugLabel: 'message_nav_map',
-              onDismiss: _hideMap,
-              registerInPopoverRegistry: true,
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onKeyEvent: (_, e) => _handleMapKey(entries, e, rowExtent),
-                child: FolioFadeSlide(
-                  beginOffset: const Offset(0.04, 0),
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                  child:
-                      FolioSurface(
-                        tone: FolioTone.elevated,
-                        boxShadow: theme.floatingShadow,
-                        child: bistreColumn([
-                          BistrePanelHeader(
-                            title: mapTitle,
-                            singleLine: true,
-                            badge: InkChip(
-                              label: t(L10nKey.chatNavPromptsOnly),
-                              tooltip: t(L10nKey.chatNavPromptsOnlyHint),
-                              selected: _promptsOnly,
-                              onSelected: () => setState(() {
-                                _promptsOnly = !_promptsOnly;
-                                _selectedRow = 0;
-                              }),
-                            ),
-                            trailing: bistreCloseButton(
-                              t(L10nKey.shellClose),
-                              _hideMap,
-                              size: 12,
-                              dimension: 24,
-                            ),
-                            trailingGap: 4,
-                          ),
-                          const SizedBox(height: 8),
-                          QuillInput(
-                            controller: _filterCtrl,
-                            focusNode: _filterFocus,
-                            placeholder: filterHint,
-                            semanticsLabel: filterHint,
-                            maxLines: 1,
-                            compact: true,
-                            submitOnEnter: false,
-                            onChanged: (_) => setState(() => _selectedRow = 0),
-                            onSubmitted: () {
-                              if (entries.isNotEmpty) {
-                                _jumpAndHide(entries[_selectedRow].$1);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 8),
-                          const FolioDivider(),
-                          const SizedBox(height: 4),
-                          BistreListboxLiveAnnouncement(
-                            announcement: entries.isEmpty
-                                ? ''
-                                : '#${entries[_selectedRow].$2} ${_turnPreview(l10n, entries[_selectedRow].$3)}',
-                          ),
-                          (entries.isEmpty
-                                  ? BistreLiveStatus.text(
-                                      t(L10nKey.sidebarEmptyFiltered),
-                                      color: theme.inkMuted,
-                                      padding: const EdgeInsetsDirectional.all(
-                                        14,
-                                      ),
-                                      debounce:
-                                          BistreLiveStatus.defaultDebounce,
-                                    )
-                                  : ScrollEdgeFade(
-                                      fadeColor: theme.bgElevated,
-                                      child: ListView.builder(
-                                        controller: _mapScroll,
-                                        itemExtent: rowExtent,
-                                        itemCount: entries.length,
-                                        itemBuilder: (_, i) => _buildMapRow(
-                                          theme,
-                                          l10n,
-                                          entries[i],
-                                          i,
-                                          showRole: showRole,
-                                          showTime: showTime,
-                                        ),
-                                      ),
-                                    ).constrain(
-                                      maxHeight: entries.length * rowExtent,
-                                    ))
-                              .flexible,
-                        ]),
-                      ).constrain(
-                        minWidth: geom.width,
-                        maxWidth: geom.width,
-                        maxHeight: geom.maxHeight,
-                      ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMapRow(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    (int, int, EngineNode) entry,
-    int rowIdx, {
-    bool showRole = true,
-    bool showTime = true,
-  }) {
-    final (nodeIdx, visibleNum, node) = entry;
-    final isUser = node.role == 'user';
-    final turnNum = '#$visibleNum', preview = _turnPreview(l10n, node);
-    final roleLabel = l10n.t(
-      isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
-    );
-    final selected = rowIdx == _selectedRow;
-    final hc = theme.reducedEffects;
-    final railColor = hc ? theme.borderControl : theme.accentBrass;
-    final timeLabel = showTime && node.createdAtMs > 0
-        ? l10n.formatClockTime(
-            DateTime.fromMillisecondsSinceEpoch(node.createdAtMs),
-          )
-        : '';
-    return BistreInteractive(
-      semanticsLabel: '$turnNum $roleLabel: $preview',
-      selected: selected,
-      onHoverChanged: (inside) {
-        if (inside && _selectedRow != rowIdx)
-          setState(() => _selectedRow = rowIdx);
-      },
-      onTap: () => _jumpAndHide(nodeIdx),
-      builder: (_, hovered, focused) => Stack(
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered || focused || selected ? theme.hoverTint : null,
-              border: Border(
-                top: rowIdx > 0
-                    ? BorderSide(
-                        color: hc ? theme.borderControl : theme.borderHairline,
-                      )
-                    : BorderSide.none,
-              ),
-            ),
-            child: BistreSpacing.steb(10, 0, 8, 0).pad(
-              bistreRow([
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: InkText(
-                    turnNum,
-                    role: InkTextRole.sectionEyebrow,
-                    color: isUser ? railColor : theme.inkMuted,
-                    tabularFigures: true,
-                    singleLine: true,
-                    textDirection: TextDirection.ltr,
-                  ),
-                ),
-                if (showRole) ...[
-                  const SizedBox(width: 6),
-                  InkText(
-                    roleLabel,
-                    role: InkTextRole.sectionEyebrow,
-                    color: isUser ? railColor : theme.inkSecondary,
-                    singleLine: true,
-                  ),
-                ],
-                const SizedBox(width: 8),
-                InkText.caption(
-                  preview,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ).exp,
-                if (timeLabel.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText(
-                      timeLabel,
-                      role: InkTextRole.sectionEyebrow,
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
-                      textDirection: TextDirection.ltr,
-                    ),
-                  ),
-                ],
-              ], max: true),
-            ),
-          ),
-          if (selected)
-            PositionedDirectional(
-              start: 0,
-              top: 0,
-              bottom: 0,
-              width: 2,
-              child: ColoredBox(color: railColor),
-            ),
-        ],
       ),
     );
   }

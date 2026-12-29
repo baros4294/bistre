@@ -10,6 +10,7 @@ import '../chat/wave41_code_diff_syntax_redesign_test.dart' as s09;
 import '../chat/wave4b_rich_content_cards_test.dart' as s10;
 import '../chat/wave64_attachments_lightbox_context_ring_test.dart' as s11;
 import '../chat/wave81_branch_tree_diff_compare_craft_test.dart' as s12;
+import '../conversation_surface_alignment_test.dart' as s46;
 import '../design/color_studio_selectors_alignment_test.dart' as s13;
 import '../design/design_invariants_test.dart' as s14;
 import '../design/ink_primitives_sloc_test.dart' as s15;
@@ -29,7 +30,7 @@ import '../markdown/markdown_parser_scaling_test.dart' as s28;
 import '../markdown/wave24_editorial_markdown_test.dart' as s29;
 import '../perf/single_pass_streaming_test.dart' as s30;
 import '../platform/host_action_l10n_suite.dart' as s31;
-import '../primitives_layout_alignment_test.dart' as s46;
+import '../primitives_layout_alignment_test.dart' as s48;
 import '../search/wave29_editorial_search_test.dart' as s32;
 import '../settings/settings_agent_ota_test.dart' as s33;
 import '../settings/settings_mcp_dirty_test.dart' as s34;
@@ -43,10 +44,11 @@ import '../shell/shell_threads_titles_test.dart' as s41;
 import '../shell/wave21_onboarding_redesign_test.dart' as s42;
 import '../shell/wave45_onboarding_welcome_redesign_test.dart' as s43;
 import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s44;
+import '../sidebar_helpers_alignment_test.dart' as s47;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (46 suites).
+/// Balanced Flutter test shard 3 (48 suites).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   // Run before suites calling loadBundledFonts() so Ahem font metrics stay deterministic.
   ShardSuite('settings/settings_agent_ota_test.dart', s33.main),
@@ -93,7 +95,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/wave24_editorial_markdown_test.dart', s29.main),
   ShardSuite('perf/single_pass_streaming_test.dart', s30.main),
   ShardSuite('platform/host_action_l10n_suite.dart', s31.main),
-  ShardSuite('primitives_layout_alignment_test.dart', s46.main),
+  ShardSuite('primitives_layout_alignment_test.dart', s48.main),
   ShardSuite('search/wave29_editorial_search_test.dart', s32.main),
   ShardSuite('settings/settings_mcp_dirty_test.dart', s34.main),
   ShardSuite('settings/settings_search_focus_test.dart', s35.main),
@@ -112,7 +114,9 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     'shell/wave60_window_chrome_split_pane_resize_test.dart',
     s44.main,
   ),
+  ShardSuite('sidebar_helpers_alignment_test.dart', s47.main),
   ShardSuite('studio/wave58_studio_comparison_telemetry_test.dart', s45.main),
+  ShardSuite('conversation_surface_alignment_test.dart', s46.main),
 ];
 
 void main() => runShard(shard3Suites);
