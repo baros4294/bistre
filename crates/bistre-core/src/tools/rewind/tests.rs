@@ -1006,3 +1006,145 @@ fn case_folded_multi_root_keys_preserve_display_paths_and_match_overrides() -> T
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn preflight_blocks_symlinked_target_without_mutating_sibling_files() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"b0\n")?;
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Edit two files")?;
+    edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/a.txt", "v0", "v1"),
+    )?;
+    edit_file(
+        &storage,
+        &ws,
+        (&tid, Some("r1"), Some(&a1_id)),
+        ("src/b.txt", "b0", "b1"),
+    )?;
+    let outside = ws.parent().ok_or("ws parent")?.join("outside.txt");
+    bistre_protocol::atomic_write_bytes(&outside, b"secret-outside\n")?;
+    std::fs::remove_file(ws.join("src/a.txt"))?;
+    std::os::unix::fs::symlink(&outside, ws.join("src/a.txt"))?;
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let empty = HashSet::new();
+    let err = execute_workspace_rewind(
+        &storage,
+        std::slice::from_ref(&ws),
+        &tid,
+        &target,
+        &empty,
+        &empty,
+    );
+    assert_eq!(
+        err.err().map(|e| e.key),
+        Some(DiagnosticKey::ToolTierBlocked)
+    );
+    assert_eq!(std::fs::read_to_string(ws.join("src/b.txt"))?, "b1\n");
+    assert_eq!(std::fs::read_to_string(&outside)?, "secret-outside\n");
+    Ok(())
+}
+
+#[test]
+fn preflight_rejects_corrupted_checkpoint_blob_without_mutating_workspace() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Corrupt blob")?;
+    let fake_before = crate::tools::bytes_blake3(b"expected-before\n");
+    let current_after = crate::tools::bytes_blake3(b"v0\nkeep\n");
+    storage.save_workspace_checkpoint(
+        tid.clone(),
+        Some("r1".to_owned()),
+        Some(a1_id),
+        "src/a.txt".to_owned(),
+        fake_before,
+        current_after,
+        b"tampered-blob\n".to_vec(),
+    )?;
+
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let empty = HashSet::new();
+    let err = execute_workspace_rewind(
+        &storage,
+        std::slice::from_ref(&ws),
+        &tid,
+        &target,
+        &empty,
+        &empty,
+    );
+    assert_eq!(
+        err.err().map(|e| (e.key, e.detail_code)),
+        Some((
+            DiagnosticKey::InternalError,
+            Some("rewind_blob_corrupted".to_owned())
+        ))
+    );
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v0\nkeep\n");
+    Ok(())
+}
+
+#[test]
+fn partial_rollback_failure_still_recovers_remaining_files_and_reports_count() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let empty = HashSet::new();
+    let err = {
+        let mut fp = FailpointScope::new();
+        fp.arm_once_current_thread("rewind_apply_file", FailAction::Error, 2);
+        fp.arm_once_current_thread("rewind_rollback_file:src/moved.txt", FailAction::Error, 0);
+        execute_workspace_rewind(
+            &storage,
+            std::slice::from_ref(&ws),
+            &tid,
+            &target,
+            &empty,
+            &empty,
+        )
+    };
+    let detail = err
+        .err()
+        .and_then(|e| e.detail_code)
+        .ok_or("missing rollback error detail")?;
+    assert!(
+        detail.contains("rollback_failed=1"),
+        "expected rollback_failed=1 in {detail}"
+    );
+    assert!(
+        std::fs::symlink_metadata(ws.join("src/del.txt")).is_err(),
+        "earlier applied file must still roll back even when a sibling rollback fails"
+    );
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
+    Ok(())
+}
+
+#[test]
+fn safety_checkpoint_persistence_failure_rolls_back_all_applied_files() -> TestResult {
+    let (_tmp, storage, ws, tid) = setup_workspace()?;
+    let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
+    let target = RewindTarget::Turn { node_id: u1_id };
+    let empty = HashSet::new();
+    let err = {
+        let mut fp = FailpointScope::new();
+        fp.arm_once_current_thread("rewind_save_safety_checkpoint", FailAction::Error, 0);
+        execute_workspace_rewind(
+            &storage,
+            std::slice::from_ref(&ws),
+            &tid,
+            &target,
+            &empty,
+            &empty,
+        )
+    };
+    assert_eq!(err.err().map(|e| e.key), Some(DiagnosticKey::InternalError));
+    assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "v2\nkeep\n");
+    assert_eq!(
+        std::fs::read_to_string(ws.join("src/moved.txt"))?,
+        "created\n"
+    );
+    assert!(std::fs::symlink_metadata(ws.join("src/del.txt")).is_err());
+    Ok(())
+}
