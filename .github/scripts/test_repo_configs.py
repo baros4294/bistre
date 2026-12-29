@@ -1034,20 +1034,50 @@ class InstallRustScriptTests(unittest.TestCase):
             linux_cmake,
             "Linux runner CMakeLists.txt must enforce -std=gnu++14 -Wall -Werror to match ubuntu:20.04 clang-10",
         )
-        runner_cc = (REPO_ROOT / "apps/bistre_app/linux/runner/my_application.cc").read_text(
-            encoding="utf-8"
-        )
         runner_dir = REPO_ROOT / "apps/bistre_app/linux/runner"
+        runner_sources = sorted(
+            path for path in runner_dir.iterdir() if path.suffix in {".cc", ".h"}
+        )
+        self.assertTrue(
+            runner_sources,
+            "Expected .cc/.h files under apps/bistre_app/linux/runner/",
+        )
         cpp17_init_stmt = re.compile(r"\b(?:if|switch)\s*\([^;()\n]*;[^()\n]*\)")
-        for path in sorted(runner_dir.iterdir()):
-            if path.suffix not in {".cc", ".h"}:
-                continue
-            src = runner_cc if path.name == "my_application.cc" else path.read_text(encoding="utf-8")
+        for path in runner_sources:
+            src = path.read_text(encoding="utf-8")
             stripped = re.sub(r"//.*", "", src)
             stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.S)
             self.assertIsNone(
                 cpp17_init_stmt.search(stripped),
                 f"{path.relative_to(REPO_ROOT)} uses a C++17 if/switch init-statement incompatible with ubuntu:20.04 clang-10",
+            )
+
+    def test_linux_runner_sources_trigger_workflow_security(self) -> None:
+        runner_dir = REPO_ROOT / "apps/bistre_app/linux/runner"
+        runner_sources = sorted(
+            path for path in runner_dir.iterdir() if path.suffix in {".cc", ".h"}
+        )
+        self.assertTrue(
+            runner_sources,
+            "Expected .cc/.h files under apps/bistre_app/linux/runner/",
+        )
+        for path in runner_sources:
+            rel = path.relative_to(REPO_ROOT).as_posix()
+            plan = ci_planner.plan_single_pr([rel], NO_FLAGS)
+            self.assertIn(
+                "workflow-security",
+                plan["selected_jobs"],
+                f"Linux runner source {rel} must trigger workflow-security",
+            )
+            self.assertIn(
+                "guard-and-lint",
+                plan["selected_jobs"],
+                f"Linux runner source {rel} must trigger guard-and-lint",
+            )
+            self.assertEqual(
+                ci_planner.format_outputs(plan)["security"],
+                "true",
+                f"Expected security=true output for {rel}",
             )
 
     def test_discard_eh_frame_linker_script_lld10_compat(self) -> None:

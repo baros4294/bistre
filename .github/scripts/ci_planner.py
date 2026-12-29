@@ -84,6 +84,11 @@ ANDROID_KOTLIN_SERVICE_FILES: Set[str] = {
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/BistreAgentService.kt",
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AgentRecoveryJobService.kt",
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/MainActivity.kt",
+    "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidHostContract.kt",
+    "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidHostChannelRouter.kt",
+    "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidFilePickerHost.kt",
+    "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidStartupCoordinator.kt",
+    "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidPowerBridge.kt",
     "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/TermuxBridge.kt",
 }
 
@@ -193,7 +198,7 @@ WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
     "apps/bistre_app/windows/CMakeLists.txt",
     "apps/bistre_app/windows/runner/CMakeLists.txt",
     "apps/bistre_app/linux/CMakeLists.txt",
-    "apps/bistre_app/linux/runner/my_application.cc",
+    "apps/bistre_app/test/platform/host_action_l10n_suite.dart",
     "crates/bistre-daemon/build.rs",
     "crates/bistre-ffi/build.rs",
     "crates/bistre-ffi/build_linker.rs",
@@ -444,7 +449,11 @@ def plan_single_pr(
     for f in files:
         if is_guarded_doc(f):
             has_guard_lint = True
-        if f in WORKFLOW_SECURITY_TRIGGER_FILES or f.endswith("/Cargo.toml"):
+        if (
+            f in WORKFLOW_SECURITY_TRIGGER_FILES
+            or f.endswith("/Cargo.toml")
+            or (f.startswith("apps/bistre_app/linux/runner/") and f.endswith((".cc", ".h")))
+        ):
             has_workflow_security = True
             has_guard_lint = True
         if f.startswith(".github/"):
