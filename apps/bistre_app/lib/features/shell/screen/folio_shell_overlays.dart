@@ -137,9 +137,11 @@ List<Widget> _buildNavigationOverlays(
   return <Widget>[
     if (trailing case ShellTrailingWorkbench(docked: false))
       FolioModalBackdrop(
+        debugLabel: 'workbench_drawer',
         onDismiss: ctrl.closeWorkbench,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         alignment: AlignmentDirectional.centerEnd,
+        slideBeginOffset: const Offset(0.08, 0),
         child: ListenableBuilder(
           listenable: Listenable.merge([
             ctrl.session,
