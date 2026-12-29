@@ -1,14 +1,21 @@
 //! Pure thread export formatting and filtering shared across storage and RPC boundaries.
 
+mod import;
+#[cfg(test)]
+mod tests;
+
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use serde::Deserialize;
 
 use crate::{
-    AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
-    HtmlExportLocale, MemoryEntryRecord, NodeRecord, NodeRole, ThreadMode, ThreadSummary,
-    escape_html,
+    BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, NodeRole,
+    ThreadSummary, escape_html,
+};
+
+pub use import::{
+    ImportedNodeInput, ImportedThreadInput, SettingsBundleTxInput, toposort_imported_nodes,
 };
 
 const HTML_STYLES: &str = ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:2rem 1.25rem;background:#faf7f2;color:#261c15;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans',sans-serif;font-size:14px;line-height:1.65}main.transcript{max-width:820px;margin:0 auto}header.doc-header{border-bottom:1px solid #dfd4c6;padding-bottom:1rem;margin-bottom:1.5rem}header.doc-header h1{margin:0 0 .35rem;font-size:1.6rem;line-height:1.25;color:#1f1610}.doc-meta{font-size:.85rem;color:#6b5a4d;display:flex;flex-wrap:wrap;gap:.75rem}article.message{background:#fffdf9;border:1px solid #e6dccf;border-radius:10px;padding:1rem 1.2rem;margin-bottom:1rem}article.message.role-user{background:#f5eee4;border-color:#dfd1bf}article.message.role-system,article.message.role-summary{background:#f6f3ee;border-style:dashed}header.msg-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem .75rem;margin-bottom:.6rem;font-size:.82rem;color:#6b5a4d}.role{margin:0;font-size:inherit;font-weight:700;color:#8b5014}article.message.role-user .role{color:#3d2c1e}.model,time{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem}.model{background:#efe6da;color:#4b3828;padding:.1rem .45rem;border-radius:4px}time{margin-inline-start:auto}details.thinking{margin:0 0 .75rem;padding:.5rem .75rem;background:#f6f3ee;border:1px solid #e6dccf;border-radius:8px;font-size:.88rem;color:#524439}details.thinking summary{cursor:pointer;font-weight:600}.thinking-body,.msg-body{white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}.thinking-body{margin-top:.45rem}@media print{@page{margin:16mm}body{background:#fff;color:#000;padding:0;font-size:11pt;line-height:1.5}main.transcript{max-width:none}article.message,article.message.role-user,article.message.role-system,article.message.role-summary,details.thinking{background:#fff;border-color:#ccc;box-shadow:none;break-inside:avoid-page}header.msg-header{break-after:avoid;color:#333}.role{color:#000}.model{background:#f2f2f2;color:#222;border:1px solid #d0d0d0}}";
@@ -20,6 +27,35 @@ pub enum ExportBranchScope {
     ActiveBranch,
     /// Export every node across all branches in the thread.
     AllBranches,
+}
+
+impl ExportBranchScope {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ActiveBranch => "active_branch",
+            Self::AllBranches => "all_branches",
+        }
+    }
+
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "all_branches" | "all" => Some(Self::AllBranches),
+            "active_branch" | "active" => Some(Self::ActiveBranch),
+            _ => None,
+        }
+    }
+}
+
+impl TryFrom<&str> for ExportBranchScope {
+    type Error = BistreError;
+
+    fn try_from(raw: &str) -> BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_export_branch_scope")
+        })
+    }
 }
 
 /// Optional filters controlling branch scope, thinking blocks, and tool output during export.
@@ -52,13 +88,8 @@ impl ThreadExportOptions {
         include_thinking: Option<bool>,
         include_tools: Option<bool>,
     ) -> Self {
-        let scope = branch_scope.and_then(|raw| match raw.trim().to_ascii_lowercase().as_str() {
-            "all_branches" | "all" => Some(ExportBranchScope::AllBranches),
-            "active_branch" | "active" => Some(ExportBranchScope::ActiveBranch),
-            _ => None,
-        });
         Self {
-            branch_scope: scope,
+            branch_scope: branch_scope.and_then(ExportBranchScope::try_parse),
             include_thinking: include_thinking.unwrap_or(true),
             include_tools: include_tools.unwrap_or(true),
         }
@@ -108,11 +139,12 @@ pub fn filter_export_nodes(
                 let Some(next) = tool_parents.get(pid) else {
                     break;
                 };
-                parent.clone_from(next);
-                hops = hops.saturating_add(1);
                 if hops >= 64 {
+                    parent = None;
                     break;
                 }
+                parent.clone_from(next);
+                hops = hops.saturating_add(1);
             }
             n.parent_id = parent;
             n
@@ -328,192 +360,4 @@ fn format_utc_iso(ms: i64) -> Option<String> {
         let (year, month, day) = crate::civil_date::civil_from_days(days);
         format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
     })
-}
-
-/// One message node prepared for transactional archive import.
-#[derive(Debug, Clone)]
-pub struct ImportedNodeInput {
-    pub old_id: String,
-    pub parent_old_id: Option<String>,
-    pub role: NodeRole,
-    pub content: String,
-    pub provider_meta_json: Option<String>,
-}
-
-/// One thread prepared for transactional archive import.
-#[derive(Debug, Clone)]
-pub struct ImportedThreadInput {
-    pub title: String,
-    pub mode: ThreadMode,
-    pub topic: String,
-    pub is_pinned: bool,
-    pub active_head_old_id: Option<String>,
-    pub nodes: Vec<ImportedNodeInput>,
-}
-
-/// Complete SQLite mutation set for an atomic v2 settings bundle import (`D3-05`).
-#[derive(Debug, Clone)]
-pub struct SettingsBundleTxInput {
-    pub settings: AppSettings,
-    pub kv_sets: Vec<(String, String)>,
-    pub kv_deletes: Vec<String>,
-    pub assistants: Vec<AssistantRecord>,
-    pub memories: Vec<MemoryEntryRecord>,
-    pub cron_jobs: Vec<CronJobRecord>,
-}
-
-/// Topologically orders imported DAG nodes by `parent_old_id` (Kahn's algorithm, `O(N)`) so
-/// parents always insert before children regardless of JSON ordering, rejecting cycles cleanly.
-pub fn toposort_imported_nodes(nodes: &[ImportedNodeInput]) -> BistreResult<Vec<usize>> {
-    let mut index_by_id: HashMap<&str, usize> = HashMap::with_capacity(nodes.len());
-    for (idx, node) in nodes.iter().enumerate() {
-        if !node.old_id.is_empty() && index_by_id.insert(node.old_id.as_str(), idx).is_some() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "import_duplicate_node_id",
-            ));
-        }
-    }
-    let cycle = || BistreError::with_detail(DiagnosticKey::InvalidInput, "import_node_cycle");
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
-    let mut in_degree: Vec<usize> = vec![0; nodes.len()];
-    for (idx, node) in nodes.iter().enumerate() {
-        let Some(pid) = node.parent_old_id.as_deref().filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        if !node.old_id.is_empty() && pid == node.old_id {
-            return Err(cycle());
-        }
-        if let Some(&parent_idx) = index_by_id.get(pid) {
-            if let Some(list) = children.get_mut(parent_idx) {
-                list.push(idx);
-            }
-            if let Some(deg) = in_degree.get_mut(idx) {
-                *deg = deg.saturating_add(1);
-            }
-        }
-    }
-    let mut ready: VecDeque<usize> = in_degree
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, &deg)| (deg == 0).then_some(idx))
-        .collect();
-    let mut ordered = Vec::with_capacity(nodes.len());
-    while let Some(u) = ready.pop_front() {
-        ordered.push(u);
-        if let Some(next_list) = children.get(u) {
-            for &v in next_list {
-                if let Some(deg) = in_degree.get_mut(v) {
-                    *deg = deg.saturating_sub(1);
-                    if *deg == 0 {
-                        ready.push_back(v);
-                    }
-                }
-            }
-        }
-    }
-    if ordered.len() != nodes.len() {
-        return Err(cycle());
-    }
-    Ok(ordered)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ThreadExportOptions, format_thread_markdown};
-    use crate::{NodeRecord, NodeRole, ThreadMode, ThreadSummary};
-
-    fn sample_thread(model_override: Option<&str>) -> ThreadSummary {
-        ThreadSummary {
-            id: "t1".to_owned(),
-            workspace_id: String::new(),
-            title: "Export Test".to_owned(),
-            mode: ThreadMode::Act,
-            topic: String::new(),
-            assistant_id: String::new(),
-            is_pinned: false,
-            active_head_node_id: Some("n2".to_owned()),
-            provider_id_override: None,
-            model_id_override: model_override.map(str::to_owned),
-            system_prompt_override: None,
-            temperature_milli: None,
-            max_output_tokens: None,
-            top_p_milli: None,
-            created_at_ms: 1_700_000_000_000,
-            updated_at_ms: 1_700_000_000_000,
-        }
-    }
-
-    fn sample_node(id: &str, role: NodeRole, content: &str, meta: Option<&str>) -> NodeRecord {
-        NodeRecord {
-            id: id.to_owned(),
-            thread_id: "t1".to_owned(),
-            parent_id: None,
-            role,
-            content: content.to_owned(),
-            provider_meta_json: meta.map(str::to_owned),
-            created_at_ms: 1_700_000_000_000,
-        }
-    }
-
-    fn passthrough_meta(raw: Option<&str>) -> Option<String> {
-        raw.map(str::to_owned)
-    }
-
-    #[test]
-    fn nested_continuation_segments_thinking_and_model_fallback() {
-        let thread = sample_thread(Some("test-override-model"));
-        let nodes = vec![
-            sample_node(
-                "n1",
-                NodeRole::Assistant,
-                "First answer",
-                Some(
-                    r#"{"model_id":"test-primary-model","model":"test-secondary-model","thinking_text":"Step 1\nline 2","continuation_segments":[{"thinking_text":"  "},{"thinking_text":"Step 2"}]}"#,
-                ),
-            ),
-            sample_node(
-                "n2",
-                NodeRole::Assistant,
-                "Second answer",
-                Some(r#"{"model_id":"  ","model":"test-fallback-model"}"#),
-            ),
-            sample_node("n3", NodeRole::Assistant, "Third answer", Some("{}")),
-            sample_node("n4", NodeRole::User, "Question", None),
-        ];
-        let md = format_thread_markdown(
-            &thread,
-            nodes,
-            ThreadExportOptions::default(),
-            passthrough_meta,
-        );
-        assert!(md.contains("test-primary-model"));
-        assert!(!md.contains("test-secondary-model"));
-        assert!(md.contains("Step 1\nline 2\n\nStep 2"));
-        assert!(md.contains("test-fallback-model"));
-        assert!(md.contains("## Assistant · test-override-model"));
-        assert!(!md.contains("## User · test-override-model"));
-    }
-
-    #[test]
-    fn malformed_meta_and_disabled_thinking_preserve_content() {
-        let thread = sample_thread(Some("test-override-model"));
-        let nodes = vec![
-            sample_node("n1", NodeRole::Assistant, "Malformed meta", Some("{bad")),
-            sample_node(
-                "n2",
-                NodeRole::Assistant,
-                "Null segments",
-                Some(r#"{"thinking_text":"Hidden","continuation_segments":null}"#),
-            ),
-        ];
-        let opts = ThreadExportOptions {
-            include_thinking: false,
-            ..ThreadExportOptions::default()
-        };
-        let md = format_thread_markdown(&thread, nodes, opts, passthrough_meta);
-        assert!(md.contains("Malformed meta"));
-        assert!(md.contains("Null segments"));
-        assert!(!md.contains("Hidden"));
-    }
 }

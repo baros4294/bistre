@@ -3,6 +3,9 @@
 //! Shared by `bistre-daemon` event streaming and client/FFI consumers so high-frequency token
 //! bursts coalesce in-place without unbounded heap growth or per-chunk allocations.
 
+#[cfg(test)]
+mod tests;
+
 use crate::{EngineEvent, StreamChunk};
 
 /// Default maximum ring slot capacity before backpressure evicts oldest streamed-only deltas.
@@ -120,8 +123,9 @@ impl StreamingEventRing {
             evicted = evicted.saturating_add(1);
         }
         self.ensure_capacity_for_push();
-        let cap = self.slots.len();
-        let tail_idx = (self.head + self.len) % cap;
+        let Some(tail_idx) = self.slot_index(self.len) else {
+            return RingPushOutcome::FullDurable;
+        };
         if let Some(slot) = self.slots.get_mut(tail_idx) {
             *slot = Some(RingEntry {
                 event,
@@ -139,10 +143,10 @@ impl StreamingEventRing {
 
     /// Pops the oldest event in FIFO order.
     pub fn pop_front(&mut self) -> Option<EngineEvent> {
-        if self.len == 0 || self.slots.is_empty() {
+        let cap = self.slots.len();
+        if self.len == 0 || cap == 0 {
             return None;
         }
-        let cap = self.slots.len();
         let entry = self.slots.get_mut(self.head)?.take()?;
         self.head = (self.head + 1) % cap;
         self.len -= 1;
@@ -162,12 +166,24 @@ impl StreamingEventRing {
         }
     }
 
-    fn tail_entry_mut(&mut self) -> Option<&mut RingEntry> {
-        if self.len == 0 || self.slots.is_empty() {
+    fn slot_index(&self, offset: usize) -> Option<usize> {
+        let cap = self.slots.len();
+        if cap == 0 {
             return None;
         }
-        let cap = self.slots.len();
-        let idx = (self.head + self.len - 1) % cap;
+        let rem = offset % cap;
+        let head = self.head % cap;
+        let dist_to_end = cap - head;
+        if rem < dist_to_end {
+            Some(head + rem)
+        } else {
+            Some(rem - dist_to_end)
+        }
+    }
+
+    fn tail_entry_mut(&mut self) -> Option<&mut RingEntry> {
+        let last_offset = self.len.checked_sub(1)?;
+        let idx = self.slot_index(last_offset)?;
         self.slots.get_mut(idx)?.as_mut()
     }
 
@@ -222,10 +238,11 @@ impl StreamingEventRing {
         if self.len == 0 || self.slots.is_empty() {
             return false;
         }
-        let cap = self.slots.len();
         let mut found_offset = None;
         for offset in 0..self.len {
-            let idx = (self.head + offset) % cap;
+            let Some(idx) = self.slot_index(offset) else {
+                return false;
+            };
             if let Some(Some(entry)) = self.slots.get(idx)
                 && entry.event.is_streamed_only()
             {
@@ -236,14 +253,18 @@ impl StreamingEventRing {
         let Some(offset) = found_offset else {
             return false;
         };
-        let remove_idx = (self.head + offset) % cap;
+        let Some(remove_idx) = self.slot_index(offset) else {
+            return false;
+        };
         if let Some(removed) = self.slots.get_mut(remove_idx).and_then(Option::take) {
             self.buffered_bytes = self.buffered_bytes.saturating_sub(removed.approx_bytes);
             self.dropped_streamed = self.dropped_streamed.saturating_add(1);
         }
         for shift in offset..self.len.saturating_sub(1) {
-            let dst = (self.head + shift) % cap;
-            let src = (self.head + shift + 1) % cap;
+            let (Some(dst), Some(src)) = (self.slot_index(shift), self.slot_index(shift + 1))
+            else {
+                break;
+            };
             let next_val = self.slots.get_mut(src).and_then(Option::take);
             if let Some(slot) = self.slots.get_mut(dst) {
                 *slot = next_val;
@@ -269,7 +290,9 @@ impl StreamingEventRing {
         };
         let mut next = Vec::with_capacity(next_cap);
         for offset in 0..self.len {
-            let idx = (self.head + offset) % current;
+            let Some(idx) = self.slot_index(offset) else {
+                break;
+            };
             next.push(self.slots.get_mut(idx).and_then(Option::take));
         }
         next.resize_with(next_cap, || None);
@@ -336,137 +359,5 @@ fn approx_event_bytes(event: &EngineEvent) -> usize {
             .saturating_add(diff_text.as_ref().map_or(0, String::len))
             .saturating_add(128),
         _ => 128,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn delta(tid: &str, nid: &str, text: &str) -> EngineEvent {
-        EngineEvent::DeltaBatch {
-            thread_id: tid.to_owned(),
-            chunks: vec![StreamChunk {
-                node_id: nid.to_owned(),
-                text_delta: text.to_owned(),
-            }],
-        }
-    }
-
-    #[test]
-    fn coalesces_delta_and_thinking_bursts_in_place() {
-        let mut ring = StreamingEventRing::new(8, 128 * 1024);
-        assert_eq!(
-            ring.push(delta("t1", "n1", "hel")),
-            RingPushOutcome::Enqueued
-        );
-        assert_eq!(
-            ring.push(delta("t1", "n1", "lo")),
-            RingPushOutcome::Coalesced
-        );
-        assert_eq!(ring.len(), 1);
-        assert_eq!(ring.pop_front(), Some(delta("t1", "n1", "hello")));
-
-        let th1 = EngineEvent::ThinkingDelta {
-            thread_id: "t1".into(),
-            node_id: "n1".into(),
-            delta: "step ".into(),
-        };
-        let th2 = EngineEvent::ThinkingDelta {
-            thread_id: "t1".into(),
-            node_id: "n1".into(),
-            delta: "one".into(),
-        };
-        assert_eq!(ring.push(th1), RingPushOutcome::Enqueued);
-        assert_eq!(ring.push(th2), RingPushOutcome::Coalesced);
-        assert_eq!(ring.len(), 1);
-        assert_eq!(
-            ring.pop_front(),
-            Some(EngineEvent::ThinkingDelta {
-                thread_id: "t1".into(),
-                node_id: "n1".into(),
-                delta: "step one".into(),
-            })
-        );
-    }
-
-    #[test]
-    fn wrap_around_preserves_fifo_order_and_shrinks_when_idle() {
-        let mut ring = StreamingEventRing::new(64, 128 * 1024);
-        for i in 0..48_u32 {
-            let ev = EngineEvent::SteeringQueueChanged {
-                thread_id: format!("t{i}"),
-                pending_count: i,
-            };
-            assert_eq!(ring.push(ev), RingPushOutcome::Enqueued);
-        }
-        assert!(ring.allocated_slots() > IDLE_RING_SLOTS);
-        for i in 0..24_u32 {
-            assert_eq!(
-                ring.pop_front(),
-                Some(EngineEvent::SteeringQueueChanged {
-                    thread_id: format!("t{i}"),
-                    pending_count: i,
-                })
-            );
-        }
-        for i in 48..72_u32 {
-            let ev = EngineEvent::SteeringQueueChanged {
-                thread_id: format!("t{i}"),
-                pending_count: i,
-            };
-            assert_eq!(ring.push(ev), RingPushOutcome::Enqueued);
-        }
-        for i in 24..72_u32 {
-            assert_eq!(
-                ring.pop_front(),
-                Some(EngineEvent::SteeringQueueChanged {
-                    thread_id: format!("t{i}"),
-                    pending_count: i,
-                })
-            );
-        }
-        assert!(ring.is_empty());
-        ring.shrink_if_idle();
-        assert_eq!(ring.allocated_slots(), 0);
-    }
-
-    #[test]
-    fn backpressure_evicts_streamed_deltas_and_preserves_durable_events() {
-        let mut ring = StreamingEventRing::new(3, 128 * 1024);
-        assert_eq!(ring.push(delta("t1", "n1", "a")), RingPushOutcome::Enqueued);
-        assert_eq!(
-            ring.push(EngineEvent::RunStarted {
-                thread_id: "t1".into(),
-                node_id: "n1".into(),
-            }),
-            RingPushOutcome::Enqueued
-        );
-        assert_eq!(ring.push(delta("t2", "n2", "b")), RingPushOutcome::Enqueued);
-        let outcome = ring.push(EngineEvent::RunFinished {
-            thread_id: "t1".into(),
-            node_id: "n1".into(),
-            cancelled: false,
-            failed: false,
-        });
-        assert_eq!(outcome, RingPushOutcome::EvictedStreamed(1));
-        assert_eq!(ring.dropped_streamed(), 1);
-        assert_eq!(
-            ring.pop_front(),
-            Some(EngineEvent::RunStarted {
-                thread_id: "t1".into(),
-                node_id: "n1".into(),
-            })
-        );
-        assert_eq!(ring.pop_front(), Some(delta("t2", "n2", "b")));
-        assert_eq!(
-            ring.pop_front(),
-            Some(EngineEvent::RunFinished {
-                thread_id: "t1".into(),
-                node_id: "n1".into(),
-                cancelled: false,
-                failed: false,
-            })
-        );
     }
 }
