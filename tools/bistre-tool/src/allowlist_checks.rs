@@ -21,14 +21,14 @@ pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/async_blocking.rs",
+        "tools/bistre-tool/src/async_blocking/mod.rs",
         "AUDITED_BLOCK_IN_PLACE_FILES",
         AUDITED_BLOCK_IN_PLACE_FILES.iter().copied(),
         findings,
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/async_blocking.rs",
+        "tools/bistre-tool/src/async_blocking/boundary_checks.rs",
         "AUDITED_PROTOCOL_PARSE_TYPES",
         async_blocking::AUDITED_PROTOCOL_PARSE_TYPES
             .iter()
