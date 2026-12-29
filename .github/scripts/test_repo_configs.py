@@ -99,6 +99,11 @@ class SqliteFlagsConfigTests(unittest.TestCase):
             desktop_job,
         )
         self.assertIn('bistre_app.exe --self-test', desktop_job)
+        self.assertIn('run_gate "Windows Rust Audio Tests"', desktop_job)
+        self.assertIn("cargo test --locked -p bistre-core --lib audio", desktop_job)
+        self.assertIn('run_gate "Windows Dart Voice Contract Tests"', desktop_job)
+        self.assertIn("test/chat/voice_playback_dictation_test.dart", desktop_job)
+        self.assertIn("test/platform/windows_audio_contract_test.dart", desktop_job)
 
     def test_release_packaging_smoke_uses_self_test_without_blind_sleep(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")

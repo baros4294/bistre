@@ -725,7 +725,7 @@ fn working_set_purge_guard_flags_prod_rust_and_desktop_runners_and_allows_tests(
         &mut clean_findings,
     );
     crate::host_guards::scan_working_set_purge(
-        "apps/bistre_app/windows/runner/host_audio_test.cpp",
+        "apps/bistre_app/windows/runner/host_window_test.cpp",
         "EmptyWorkingSet(GetCurrentProcess());\n",
         &mut clean_findings,
     );
