@@ -10,7 +10,9 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_code_card.dart'
     show
         buildArtifactCopyButton,
+        buildArtifactHeaderStrip,
         buildHoverFocusRegion,
+        buildMarkdownCardFrame,
         resolveArtifactActionInk;
 import 'markdown_frame_cache.dart' show MarkdownTableColumnCache;
 import 'markdown_inline_spans.dart';
@@ -99,19 +101,13 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     final numericCols = <bool>[
       for (var col = 0; col < colCount; col++) _isNumericColumn(col),
     ];
-    final outerRule = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderControl.withValues(alpha: theme.isDark ? 0.50 : 0.44);
     final actionsProminent =
         phone ||
         theme.reducedEffects ||
         _hoveredCard ||
         _focusWithin ||
         _copied;
-    final ruleSide = BorderSide(
-      color: outerRule,
-      width: theme.reducedEffects ? 1.5 : 1.0,
-    );
+    final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
 
     return buildHoverFocusRegion(
       includeFocusSemantics: true,
@@ -128,34 +124,32 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
       onFocusChanged: (v) {
         if (_focusWithin != v) setState(() => _focusWithin = v);
       },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
+      child: buildMarkdownCardFrame(
+        theme,
+        surfaceColor: sheetBg,
         children: [
           _buildUtilityStrip(
             theme,
             l10n,
+            sheetBg: sheetBg,
             phone: phone,
             prominent: actionsProminent,
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(top: ruleSide, bottom: ruleSide),
-            ),
-            child: FocusableHorizontalScroller(
-              fadeColor: theme.bgCanvas,
-              borderRadius: BistreRadius.tiny,
-              child: _buildTable(
-                context,
-                theme,
-                l10n,
-                columnWidths: columnWidths,
-                numericCols: numericCols,
-                headerStyle: headerStyle,
-                cellStyle: cellStyle,
-                textScale: textScale,
-                maxCellWidth: maxCellWidth,
-              ),
+          const FolioDivider(),
+          FocusableHorizontalScroller(
+            fadeColor: sheetBg,
+            borderRadius: BistreRadius.tiny,
+            child: _buildTable(
+              context,
+              theme,
+              l10n,
+              sheetBg: sheetBg,
+              columnWidths: columnWidths,
+              numericCols: numericCols,
+              headerStyle: headerStyle,
+              cellStyle: cellStyle,
+              textScale: textScale,
+              maxCellWidth: maxCellWidth,
             ),
           ),
         ],
@@ -213,12 +207,13 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
   Widget _buildUtilityStrip(
     BistreThemeData theme,
     BistreLocalizationController? l10n, {
+    required Color sheetBg,
     required bool phone,
     required bool prominent,
   }) {
     final actionInk = resolveArtifactActionInk(
       theme,
-      theme.bgCanvas,
+      sheetBg,
       prominent: prominent,
     );
     final copiedLabel = l10n?.t(L10nKey.chatActionCopied) ?? 'Copied';
@@ -226,43 +221,38 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
       if (_copied != v && mounted) setState(() => _copied = v);
     }
 
-    return SelectionContainer.disabled(
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(2, 2, 0, 5),
-        child: bistreRow([
-          BistreUiIcon.tableGrid.glyph(12, theme.inkMuted),
-          const SizedBox(width: 6),
-          InkText(
-            _headerMetadata(l10n),
-            role: InkTextRole.sectionEyebrow,
-            color: theme.reducedEffects ? theme.inkSecondary : theme.inkMuted,
-            singleLine: true,
-            tabularFigures: true,
-          ).exp,
-          bistreRow([
-            buildArtifactCopyButton(
-              icon: BistreUiIcon.exportIcon,
-              theme: theme,
-              ink: actionInk,
-              phone: phone,
-              semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
-              copiedSemanticsLabel: copiedLabel,
-              onCopiedChanged: onCopied,
-              onCopy: () => widget.onCopyCode(widget.block.csv),
-            ),
-            buildArtifactCopyButton(
-              theme: theme,
-              ink: actionInk,
-              phone: phone,
-              semanticsLabel:
-                  l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
-              copiedSemanticsLabel: copiedLabel,
-              onCopiedChanged: onCopied,
-              onCopy: () => widget.onCopyCode(widget.block.markdown),
-            ),
-          ], spacing: 2),
-        ], max: true),
+    return buildArtifactHeaderStrip(
+      theme,
+      sheetSurface: sheetBg,
+      icon: BistreUiIcon.tableGrid,
+      label: InkText(
+        _headerMetadata(l10n),
+        role: InkTextRole.sectionEyebrow,
+        color: theme.reducedEffects ? theme.inkSecondary : theme.inkMuted,
+        singleLine: true,
+        tabularFigures: true,
       ),
+      actions: [
+        buildArtifactCopyButton(
+          icon: BistreUiIcon.exportIcon,
+          theme: theme,
+          ink: actionInk,
+          phone: phone,
+          semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
+          copiedSemanticsLabel: copiedLabel,
+          onCopiedChanged: onCopied,
+          onCopy: () => widget.onCopyCode(widget.block.csv),
+        ),
+        buildArtifactCopyButton(
+          theme: theme,
+          ink: actionInk,
+          phone: phone,
+          semanticsLabel: l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
+          copiedSemanticsLabel: copiedLabel,
+          onCopiedChanged: onCopied,
+          onCopy: () => widget.onCopyCode(widget.block.markdown),
+        ),
+      ],
     );
   }
 
@@ -270,6 +260,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController? l10n, {
+    required Color sheetBg,
     required Map<int, TableColumnWidth> columnWidths,
     required List<bool> numericCols,
     required TextStyle headerStyle,
@@ -283,13 +274,18 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
         : theme.borderHairline;
     final headerRule = theme.reducedEffects
         ? theme.borderControl
-        : theme.borderControl.withValues(alpha: theme.isDark ? 0.44 : 0.38);
+        : theme.borderControl.withValues(alpha: theme.isDark ? 0.50 : 0.44);
     final headerBg = theme.reducedEffects
         ? theme.bgSurface
-        : theme.recessedSurfaceOn(
-            theme.bgCanvas,
-            lightDepth: 0.045,
-            darkDepth: 0.38,
+        : theme.recessedSurfaceOn(sheetBg, lightDepth: 0.036, darkDepth: 0.24);
+    final stripeDec = theme.reducedEffects
+        ? null
+        : BoxDecoration(
+            color: theme.recessedSurfaceOn(
+              sheetBg,
+              lightDepth: 0.018,
+              darkDepth: 0.14,
+            ),
           );
     final hoverDec = BoxDecoration(color: theme.hoverTint);
 
@@ -323,7 +319,9 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
         ),
         for (var r = 0; r < widget.block.rows.length; r++)
           TableRow(
-            decoration: _hoveredRow == r ? hoverDec : null,
+            decoration: _hoveredRow == r
+                ? hoverDec
+                : (r.isOdd ? stripeDec : null),
             children: [
               for (var col = 0; col < colCount; col++)
                 MouseRegion(

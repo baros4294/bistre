@@ -20,6 +20,8 @@ import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart' show ToolResultImages;
+import 'tool_approval_preview.dart'
+    show ToolApprovalRiskLevel, classifyToolApprovalRisk;
 import 'turn_timeline.dart';
 import 'unified_thinking_tool_drawer_body.dart';
 
@@ -104,19 +106,22 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       (widget.liveThinkingRope?.isNotEmpty ?? false) ||
       widget.liveThinking.trim().isNotEmpty;
 
-  bool get _hasPendingApproval => widget.steps.any(
-    (s) => s is ToolTimelineStep && s.entry.status == 'awaiting_approval',
-  );
-
-  bool get _hasDestructiveApproval => widget.steps.any((s) {
-    if (s is! ToolTimelineStep || s.entry.status != 'awaiting_approval') {
-      return false;
+  ToolApprovalRiskLevel? get _pendingApprovalRisk {
+    ToolApprovalRiskLevel? highest;
+    for (final s in widget.steps) {
+      if (s is! ToolTimelineStep || s.entry.status != 'awaiting_approval') {
+        continue;
+      }
+      final risk = classifyToolApprovalRisk(s.entry);
+      if (risk == ToolApprovalRiskLevel.destructive) return risk;
+      if (risk == ToolApprovalRiskLevel.workspaceWrite || highest == null) {
+        highest = risk;
+      }
     }
-    final name = s.entry.toolName.toLowerCase();
-    return s.entry.riskTier == 'tier2_destructive' ||
-        isShellTool(name) ||
-        name == 'fs_delete';
-  });
+    return highest;
+  }
+
+  bool get _hasPendingApproval => _pendingApprovalRisk != null;
 
   Widget _resolvePeekMarkdownView(String bodyMarkdown) {
     final key = (bodyMarkdown, widget.renderMath, widget.onOpenLink != null);
@@ -217,7 +222,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     }
     _t = BistreTheme.of(context);
     _l = BistreLocalizations.of(context);
-    final effectiveOpen = _expanded || _hasPendingApproval;
+    final pendingRisk = _pendingApprovalRisk;
+    final hasPendingApproval = pendingRisk != null;
+    final effectiveOpen = _expanded || hasPendingApproval;
     final toolSteps = widget.steps.whereType<ToolTimelineStep>();
     final toolCount = toolSteps.length, hasTools = toolCount > 0;
     final images = [
@@ -306,8 +313,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         _t,
         bodyCol,
         hasTools: hasTools,
-        hasPendingApproval: _hasPendingApproval,
-        hasDestructiveApproval: _hasDestructiveApproval,
+        pendingApprovalRisk: pendingRisk,
         isLiveToolCard: hasRunningTool,
         reduceMotionOverride: widget.reduceMotionOverride,
       ),
@@ -332,11 +338,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         tabularFigures: true,
       ),
     );
-    final Widget glyph = _hasPendingApproval
-        ? BistreUiIcon.shield.glyph(
-            14,
-            _hasDestructiveApproval ? _t.statusErr : _t.accentWax,
-          )
+    final pendingRisk = _pendingApprovalRisk;
+    final approvalAccent = switch (pendingRisk) {
+      ToolApprovalRiskLevel.destructive => _t.statusErr,
+      ToolApprovalRiskLevel.workspaceWrite => _t.statusWarn,
+      ToolApprovalRiskLevel.standard => _t.accentWax,
+      null => _t.accentBrass,
+    };
+    final Widget glyph = pendingRisk != null
+        ? BistreUiIcon.shield.glyph(14, approvalAccent)
         : isLiveToolCard
         ? StreamingPulseDot(
             color: _t.accentBrass,
@@ -357,15 +367,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final row = ActivityRowTap(
       semanticsLabel: label,
       expanded: open,
-      onPressed: _hasPendingApproval ? null : () => _setExpanded(!open),
+      onPressed: pendingRisk != null ? null : () => _setExpanded(!open),
       child: PressFeedback(
         pressScale: kRowPressScale,
         hoverScale: 1,
-        child: BistreSpacing.symV(isLiveToolCard ? 2 : 4).pad(
+        child: BistreSpacing.symV(isLiveToolCard ? 2 : 3).pad(
           bistreRow(
             [
-              _hasPendingApproval ? BistreSpacing.only(e: 2).pad(glyph) : glyph,
-              _hasPendingApproval
+              pendingRisk != null ? BistreSpacing.only(e: 2).pad(glyph) : glyph,
+              pendingRisk != null
                   ? Flexible(
                       flex: 2,
                       child: InkText.label(
@@ -391,9 +401,13 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               if (widget.hasSignature)
                 bistreRow([
                   BistreUiIcon.shield.glyph(11, _t.inkMuted),
-                  metaText(_l.t(L10nKey.chatPeekSignatureVerified)),
+                  InkText.caption(
+                    _l.t(L10nKey.chatPeekSignatureVerified),
+                    singleLine: true,
+                    tabularFigures: true,
+                  ),
                 ], spacing: 3),
-              if (!_hasPendingApproval)
+              if (pendingRisk == null)
                 VSyncDisclosureChevron(
                   open: open,
                   vertical: true,
