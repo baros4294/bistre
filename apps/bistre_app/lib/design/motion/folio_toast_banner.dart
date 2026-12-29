@@ -11,9 +11,9 @@ import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart' show CriticallyDampedMotionDriver;
 
-/// Hairline-framed toast bar with `1 px` outline, optional inline undo countdown
-/// hairline, horizontal swipe-to-dismiss, hover/focus pause, and critically damped
-/// VSYNC motion (`0 ms` under reduced motion).
+part 'folio_toast_stack.dart';
+
+/// Hairline-framed toast bar with undo countdown, swipe-to-dismiss, and VSYNC motion.
 class FolioToastBanner extends StatefulWidget {
   const FolioToastBanner({
     super.key,
@@ -82,11 +82,11 @@ class _FolioToastBannerState extends State<FolioToastBanner>
           }
         },
       );
-  late final Animation<Offset> _slide = Tween<Offset>(
+  late final _slide = Tween<Offset>(
     begin: const Offset(0, 0.24),
     end: Offset.zero,
   ).animate(_motion.animation);
-  late final Animation<double> _scale = Tween<double>(
+  late final _scale = Tween<double>(
     begin: 0.97,
     end: 1.0,
   ).animate(_motion.animation);
@@ -137,15 +137,13 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
       _syncMotion();
     }
-    if (oldWidget.countdownDuration != widget.countdownDuration ||
-        oldWidget.countdownVersion != widget.countdownVersion ||
+    final resetCd =
+        oldWidget.countdownDuration != widget.countdownDuration ||
+        oldWidget.countdownVersion != widget.countdownVersion;
+    if (resetCd ||
         oldWidget.countdownPaused != widget.countdownPaused ||
         oldWidget.visible != widget.visible) {
-      _syncCountdown(
-        reset:
-            oldWidget.countdownDuration != widget.countdownDuration ||
-            oldWidget.countdownVersion != widget.countdownVersion,
-      );
+      _syncCountdown(reset: resetCd);
     }
     if (!oldWidget.expiryWarning &&
         widget.expiryWarning &&
@@ -201,18 +199,18 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     }
     if (_reduced || !widget.visible || _effectivePaused) {
       if (ctrl.isAnimating) ctrl.stop();
-      return;
+    } else if (ctrl.value > 0.0 && !ctrl.isAnimating) {
+      ctrl.reverse().ignore();
     }
-    if (ctrl.value > 0.0 && !ctrl.isAnimating) ctrl.reverse().ignore();
   }
 
   void _syncMotion() {
     if (widget.visible) {
       _exitScheduled = false;
-      if (_reduced) {
-        _motion.snapTo(1.0);
-      } else if (_motion.target != 1.0 || _motion.value < 1.0) {
-        _motion.animateTo(1.0, reduced: false);
+      _swipeDismissDir = 0.0;
+      if (_dragOffset.value != 0.0) _dragOffset.value = 0.0;
+      if (_reduced || _motion.target != 1.0 || _motion.value < 1.0) {
+        _motion.animateTo(1.0, reduced: _reduced);
       }
       return;
     }
@@ -224,11 +222,15 @@ class _FolioToastBannerState extends State<FolioToastBanner>
           if (mounted && !widget.visible) widget.onExitComplete?.call();
         });
       }
-      return;
-    }
-    if (_motion.target != 0.0 || _motion.value > 0.0) {
+    } else if (_motion.target != 0.0 || _motion.value > 0.0) {
       _motion.animateTo(0.0, reduced: false);
     }
+  }
+
+  void _setPointer({bool? hovered, bool? focused}) {
+    if (hovered != null) _hovered = hovered;
+    if (focused != null) _focused = focused;
+    _syncPaused();
   }
 
   void _syncPaused() {
@@ -242,26 +244,23 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     _syncCountdown(reset: false);
   }
 
-  void _handleDragUpdate(DragUpdateDetails details) {
+  void _onDragUpdate(DragUpdateDetails d) {
     if (widget.onDismiss == null || !widget.visible) return;
     _dragSpring?.snapTo(_dragOffset.value);
-    _dragOffset.value = (_dragOffset.value + details.delta.dx).clamp(
-      -220.0,
-      220.0,
-    );
+    _dragOffset.value = (_dragOffset.value + d.delta.dx).clamp(-220.0, 220.0);
   }
 
-  void _handleDragEnd(DragEndDetails details) {
+  void _onDragEnd(DragEndDetails d) {
     if (widget.onDismiss == null || !widget.visible) return;
-    final velocity = details.velocity.pixelsPerSecond.dx;
+    final v = d.velocity.pixelsPerSecond.dx;
     if (_dragOffset.value.abs() >= _kSwipeDismissDistance ||
-        velocity.abs() >= _kSwipeDismissVelocity) {
+        v.abs() >= _kSwipeDismissVelocity) {
       _swipeDismissDir =
-          (_dragOffset.value != 0.0 ? _dragOffset.value : velocity).sign;
+          (_dragOffset.value != 0.0 ? _dragOffset.value : v).sign;
       widget.onDismiss?.call();
       return;
     }
-    _snapDragBack(velocity: velocity);
+    _snapDragBack(velocity: v);
   }
 
   void _snapDragBack({double velocity = 0.0}) {
@@ -289,190 +288,41 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     );
   }
 
-  Widget _buildStatusMark(BistreThemeData theme, Color rawAccent, Color ink) {
-    final Widget glyph = rawAccent == theme.statusOk
-        ? BistreUiIcon.check.glyph(14, ink)
-        : (rawAccent == theme.statusErr || rawAccent == theme.statusWarn)
-        ? BistreUiIcon.info.glyph(14, ink)
-        : bistreDot(ink, 6);
-    return ExcludeSemantics(
-      child: SizedBox.square(
-        dimension: 14.0 * iconScaleOf(context),
-        child: Center(child: glyph),
-      ),
-    );
-  }
-
-  Widget _buildBody(
-    BistreThemeData theme,
-    Color rawAccent,
-    Color ink, {
-    required bool hasExtend,
-  }) {
-    final mark = _buildStatusMark(theme, rawAccent, ink);
-    final text = InkText.compact(
-      widget.message,
-      color: theme.inkPrimary,
-      fontWeight: FontWeight.w500,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-    ).flexible;
-    final action = widget.actionLabel != null && widget.onAction != null
-        ? EngravedButton(
-            label: widget.actionLabel!,
-            compact: true,
-            quiet: true,
-            onPressed: widget.onAction,
-          )
-        : null;
-    final extend = hasExtend
-        ? EngravedButton(
-            label: widget.extendLabel!,
-            semanticsLabel: widget.extendSemanticsLabel,
-            compact: true,
-            quiet: true,
-            onPressed: widget.onExtend,
-          )
-        : null;
-    final dismiss = widget.onDismiss != null
-        ? bistreCloseButton(
-            widget.dismissLabel ?? widget.message,
-            widget.onDismiss,
-          )
-        : null;
-    final wrapActions =
-        hasExtend ||
-        (action != null &&
-            isPhoneWidth(context) &&
-            textScaleOf(context) >= 1.5);
-    if (!wrapActions) {
-      return bistreRow([
-        mark,
-        const SizedBox(width: BistreSpacing.s8),
-        text,
-        if (action != null) ...[
-          const SizedBox(width: BistreSpacing.s8),
-          action,
-        ],
-        if (dismiss != null) ...[
-          const SizedBox(width: BistreSpacing.s4),
-          dismiss,
-        ],
-      ]);
-    }
-    return bistreWrap(
-      [
-        bistreRow([mark, text], spacing: BistreSpacing.s8),
-        if (action != null) action,
-        if (extend != null) extend,
-        if (dismiss != null) dismiss,
-      ],
-      spacing: BistreSpacing.s4,
-      runSpacing: BistreSpacing.s4,
-      center: true,
-    );
-  }
-
-  Widget _buildToastSurface(
-    BistreThemeData theme,
-    Color rawAccent, {
-    required bool hasExtend,
-    required bool reduced,
-  }) {
-    final accent = BistreAccentOption.readableInk(rawAccent, <Color>[
-      theme.bgElevated,
-    ], theme.inkPrimary);
-    final hasCountdown =
-        widget.countdownDuration != null &&
-        widget.countdownDuration! > Duration.zero &&
-        _countdown != null;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(BistreRadius.r10),
-      child: Stack(
-        children: [
-          FolioSurface(
-            key: widget.surfaceKey,
-            tone: FolioTone.elevated,
-            backgroundColor: theme.bgElevated,
-            borderColor: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-            padding: BistreSpacing.steb(12, 8, 8, hasCountdown ? 9 : 8),
-            child: _buildBody(theme, rawAccent, accent, hasExtend: hasExtend),
-          ),
-          if (hasCountdown)
-            PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              height: 1.5,
-              child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _countdown!,
-                  builder: (_, _) => Transform.scale(
-                    scaleX: reduced ? 1.0 : _countdown!.value.clamp(0.0, 1.0),
-                    alignment: AlignmentDirectional.centerStart,
-                    child: ColoredBox(
-                      key: const Key('folio_toast_countdown_rail'),
-                      color: accent.withValues(
-                        alpha: theme.isDark ? 0.65 : 0.50,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    ).constrain(maxWidth: 560);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final accent = widget.dotColor ?? theme.accentBrass;
-    final hasExtend = widget.extendLabel != null && widget.onExtend != null;
     final reduced = _reduced;
     if (reduced && !widget.visible) return const SizedBox.shrink();
     final warningLabel =
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
+    final hasCountdown =
+        widget.countdownDuration != null &&
+        widget.countdownDuration! > Duration.zero &&
+        _countdown != null;
     final surface = Semantics(
       liveRegion: widget.visible,
       label: warningLabel,
       child: MouseRegion(
-        onEnter: (_) {
-          _hovered = true;
-          _syncPaused();
-        },
-        onExit: (_) {
-          _hovered = false;
-          _syncPaused();
-        },
+        onEnter: (_) => _setPointer(hovered: true),
+        onExit: (_) => _setPointer(hovered: false),
         child: Focus(
           canRequestFocus: false,
           skipTraversal: true,
-          onFocusChange: (focused) {
-            _focused = focused;
-            _syncPaused();
-          },
+          onFocusChange: (f) => _setPointer(focused: f),
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onHorizontalDragUpdate: widget.onDismiss == null
                 ? null
-                : _handleDragUpdate,
-            onHorizontalDragEnd: widget.onDismiss == null
-                ? null
-                : _handleDragEnd,
+                : _onDragUpdate,
+            onHorizontalDragEnd: widget.onDismiss == null ? null : _onDragEnd,
             onHorizontalDragCancel: _snapDragBack,
             child: AnimatedBuilder(
               animation: _dragOffset,
-              child: _buildToastSurface(
-                theme,
-                accent,
-                hasExtend: hasExtend,
+              child: FolioToastSurface(
+                banner: widget,
                 reduced: reduced,
+                countdown: hasCountdown ? _countdown : null,
               ),
               builder: (_, child) => _dragOffset.value == 0.0
                   ? child!
@@ -508,182 +358,10 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       child: content,
     );
     if (!widget.standalone) return interactive;
-    return _padToastViewport(
+    return padToastViewport(
       context,
       clearHeader: widget.clearHeader,
       child: interactive,
-    );
-  }
-}
-
-Widget _padToastViewport(
-  BuildContext context, {
-  required bool clearHeader,
-  double extraBottomInset = 0.0,
-  required Widget child,
-}) {
-  final safe = bistreDirectionalSafePadding(context, top: false);
-  final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
-  final bottomClearance = math.max(safe.bottom, keyboardBottom);
-  final bottomInset = clearHeader
-      ? (isPhoneWidth(context)
-            ? (isCompactHeight(context) || keyboardBottom > 0 ? 104.0 : 144.0)
-            : 132.0)
-      : 20.0;
-  return BistreSpacing.only(
-    b: bottomClearance + bottomInset + extraBottomInset,
-    s: safe.start + BistreSpacing.s16,
-    e: safe.end + BistreSpacing.s16,
-  ).pad(child).align(AlignmentDirectional.bottomCenter);
-}
-
-/// Anchored bottom-center toast stack hosting up to 3 stacked [FolioToastBanner]
-/// bars with critically damped deck-fan expansion on hover or focus.
-class FolioToastStack extends StatefulWidget {
-  const FolioToastStack({
-    super.key,
-    required this.children,
-    this.clearHeader = true,
-    this.extraBottomInset = 0.0,
-    this.expandedOverride,
-    this.reduceMotionOverride = false,
-  });
-
-  final List<Widget> children;
-  final bool clearHeader, reduceMotionOverride;
-  final double extraBottomInset;
-  final bool? expandedOverride;
-
-  @override
-  State<FolioToastStack> createState() => _FolioToastStackState();
-}
-
-class _FolioToastStackState extends State<FolioToastStack>
-    with SingleTickerProviderStateMixin {
-  bool _hovered = false;
-  bool _focused = false;
-  late final CriticallyDampedMotionDriver _fan = CriticallyDampedMotionDriver(
-    vsync: this,
-    openSpring: BistreMotion.hoverLiftSpring,
-  );
-
-  bool get _expanded =>
-      widget.expandedOverride ??
-      (_hovered || _focused || widget.children.length <= 1);
-
-  void _syncFan({required bool animate}) {
-    final target = _expanded ? 1.0 : 0.0;
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (!animate || reduced) {
-      _fan.snapTo(target);
-      return;
-    }
-    _fan.animateTo(target, reduced: false);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncFan(animate: false);
-  }
-
-  @override
-  void didUpdateWidget(covariant FolioToastStack oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncFan(animate: true);
-  }
-
-  @override
-  void dispose() {
-    _fan.dispose();
-    super.dispose();
-  }
-
-  void _setExpandedFlag(bool value, {required bool isHover}) {
-    final prev = isHover ? _hovered : _focused;
-    if (prev == value) return;
-    if (isHover) {
-      _hovered = value;
-    } else {
-      _focused = value;
-    }
-    _syncFan(animate: true);
-    setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final children = widget.children;
-    if (children.isEmpty) return const SizedBox.shrink();
-    final stackBody = children.length <= 1
-        ? children.first
-        : AnimatedBuilder(
-            animation: _fan.animation,
-            builder: (_, _) {
-              final t = _fan.value;
-              if (t >= 0.999) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: BistreSpacing.s8,
-                  children: children,
-                );
-              }
-              return RepaintBoundary(
-                child: Stack(
-                  alignment: AlignmentDirectional.bottomCenter,
-                  clipBehavior: Clip.none,
-                  children: [
-                    for (var i = 0; i < children.length; i++)
-                      _buildDeckSlot(
-                        child: children[i],
-                        depth: children.length - 1 - i,
-                        fanProgress: t,
-                      ),
-                  ],
-                ),
-              );
-            },
-          );
-    return _padToastViewport(
-      context,
-      clearHeader: widget.clearHeader,
-      extraBottomInset: widget.extraBottomInset,
-      child: MouseRegion(
-        opaque: false,
-        onEnter: (_) => _setExpandedFlag(true, isHover: true),
-        onExit: (_) => _setExpandedFlag(false, isHover: true),
-        child: Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onFocusChange: (v) => _setExpandedFlag(v, isHover: false),
-          child: stackBody,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDeckSlot({
-    required Widget child,
-    required int depth,
-    required double fanProgress,
-  }) {
-    if (depth == 0) return child;
-    final restScale = (1.0 - depth * 0.04).clamp(0.88, 1.0);
-    final scale = restScale + (1.0 - restScale) * fanProgress;
-    final lift = -depth * (6.0 + 42.0 * fanProgress);
-    return IgnorePointer(
-      ignoring: fanProgress < 0.5,
-      child: Transform.translate(
-        offset: Offset(0, lift),
-        child: Transform.scale(
-          scale: scale,
-          alignment: Alignment.topCenter,
-          child: child,
-        ),
-      ),
     );
   }
 }

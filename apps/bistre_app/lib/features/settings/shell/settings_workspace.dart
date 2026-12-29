@@ -196,9 +196,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                         child: SizedBox(
                           width: navWidth,
                           child: ColoredBox(
-                            color: theme.bgSurface.withValues(
-                              alpha: theme.isDark ? 0.55 : 0.65,
-                            ),
+                            color: theme.bgSurface,
                             child: BistreSafeArea(
                               top: false,
                               end: false,

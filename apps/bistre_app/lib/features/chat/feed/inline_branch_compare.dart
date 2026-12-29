@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/motion/bistre_motion_widgets.dart'
+    show CriticallyDampedMotionDriver;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -43,19 +45,17 @@ class BranchCompareCanvas extends StatefulWidget {
 
 class _BranchCompareCanvasState extends State<BranchCompareCanvas>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _transitionCtrl = AnimationController(
-    vsync: this,
-    duration: BistreMotion.travelling,
-    value: 1.0,
-  );
-  late final Animation<double> _curved = CurvedAnimation(
-    parent: _transitionCtrl,
-    curve: BistreMotion.easeOut,
-  );
+  late final CriticallyDampedMotionDriver _transitionDriver =
+      CriticallyDampedMotionDriver(
+        vsync: this,
+        initialValue: 1.0,
+        openSpring: BistreMotion.disclosureSpring,
+        closeSpring: BistreMotion.disclosureSpring,
+      );
   late final Animation<double> _fade = Tween<double>(
     begin: 0.65,
     end: 1.0,
-  ).animate(_curved);
+  ).animate(_transitionDriver.animation);
 
   final GlobalKey _bodyKey = GlobalKey();
   final FocusNode _canvasFocus = FocusNode(
@@ -68,38 +68,33 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_transitionCtrl.isAnimating &&
+    if (_transitionDriver.isAnimating &&
         BistreMotion.shouldReduceMotion(
           context,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
         )) {
-      _transitionCtrl
-        ..stop()
-        ..value = 1.0;
+      _transitionDriver.snapTo(1.0);
     }
   }
 
   @override
   void dispose() {
     _canvasFocus.dispose();
-    _transitionCtrl.dispose();
+    _transitionDriver.dispose();
     super.dispose();
   }
 
   void _triggerTransition({required bool isSwap}) {
     if (isSwap) _swapTurns++;
     _isSwapTransition = isSwap;
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    _transitionDriver.animateTo(
+      1.0,
+      from: 0.0,
+      reduced: BistreMotion.shouldReduceMotion(
+        context,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+      ),
     );
-    if (reduced) {
-      _transitionCtrl.value = 1.0;
-      return;
-    }
-    _transitionCtrl
-      ..duration = isSwap ? BistreMotion.travelling : BistreMotion.arriving
-      ..forward(from: 0.0);
   }
 
   void _handleSelectBase(int idx) {
@@ -215,8 +210,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
                           ? BranchCompareViewMode.stacked
                           : viewMode;
                       final animatedBody = _buildAnimatedBody(
-                        viewMode: viewMode,
-                        canSplit: canSplit,
+                        effectiveMode: effectiveMode,
                         frame: frame,
                         baseNode: siblings[safeBase],
                         compareNode: siblings[safeCompare],
@@ -234,7 +228,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
                           compact: compact,
                           reduceMotionOverride:
                               widget.controller.reduceMotionOverride,
-                          swapAnimation: _curved,
+                          swapAnimation: _transitionDriver.animation,
                           swapTurns: _swapTurns,
                           isSwapTransition: _isSwapTransition,
                           onSelectBase: _handleSelectBase,
@@ -303,53 +297,42 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
   );
 
   Widget _buildAnimatedBody({
-    required BranchCompareViewMode viewMode,
-    required bool canSplit,
+    required BranchCompareViewMode effectiveMode,
     required BranchCompareFrame frame,
     required EngineNode baseNode,
     required EngineNode compareNode,
     required BranchSiblingSummary baseSummary,
     required BranchSiblingSummary compareSummary,
   }) {
-    final effectiveMode =
-        viewMode == BranchCompareViewMode.sideBySide && !canSplit
-        ? BranchCompareViewMode.stacked
-        : viewMode;
-    final body = switch (effectiveMode) {
-      BranchCompareViewMode.diffHighlight => BranchDiffHighlightView(
-        rows: frame.diffRows,
-        fallbackContent: compareNode.content,
-        compareSummary: compareSummary,
-        compareIsActive: compareSummary.index == widget.activeIndex,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        onCopyCompare: () => widget.controller.copyText(compareNode.content),
-        onRestoreCompare: () => widget.onSelectBranch(compareSummary.index),
-      ),
-      BranchCompareViewMode.sideBySide => BranchSideBySideView(
-        controller: widget.controller,
-        baseNode: baseNode,
-        compareNode: compareNode,
-        baseSummary: baseSummary,
-        compareSummary: compareSummary,
-        baseIsActive: baseSummary.index == widget.activeIndex,
-        compareIsActive: compareSummary.index == widget.activeIndex,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        onCopyBranch: (n) => widget.controller.copyText(n.content),
-        onRestoreBranch: widget.onSelectBranch,
-      ),
-      BranchCompareViewMode.stacked => BranchStackedView(
-        controller: widget.controller,
-        baseNode: baseNode,
-        compareNode: compareNode,
-        baseSummary: baseSummary,
-        compareSummary: compareSummary,
-        baseIsActive: baseSummary.index == widget.activeIndex,
-        compareIsActive: compareSummary.index == widget.activeIndex,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        onCopyBranch: (n) => widget.controller.copyText(n.content),
-        onRestoreBranch: widget.onSelectBranch,
-      ),
-    };
+    final baseActive = baseSummary.index == widget.activeIndex;
+    final compareActive = compareSummary.index == widget.activeIndex;
+    final reduce = widget.controller.reduceMotionOverride;
+    final dualPaneCtor = effectiveMode == BranchCompareViewMode.sideBySide
+        ? BranchSideBySideView.new
+        : BranchStackedView.new;
+    final body = effectiveMode == BranchCompareViewMode.diffHighlight
+        ? BranchDiffHighlightView(
+            rows: frame.diffRows,
+            fallbackContent: compareNode.content,
+            compareSummary: compareSummary,
+            compareIsActive: compareActive,
+            reduceMotionOverride: reduce,
+            onCopyCompare: () =>
+                widget.controller.copyText(compareNode.content),
+            onRestoreCompare: () => widget.onSelectBranch(compareSummary.index),
+          )
+        : dualPaneCtor(
+            controller: widget.controller,
+            baseNode: baseNode,
+            compareNode: compareNode,
+            baseSummary: baseSummary,
+            compareSummary: compareSummary,
+            baseIsActive: baseActive,
+            compareIsActive: compareActive,
+            reduceMotionOverride: reduce,
+            onCopyBranch: (n) => widget.controller.copyText(n.content),
+            onRestoreBranch: widget.onSelectBranch,
+          );
     if (BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -357,9 +340,9 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
       return body;
     }
     return AnimatedBuilder(
-      animation: _curved,
+      animation: _transitionDriver.animation,
       builder: (ctx, child) {
-        final t = _curved.value;
+        final t = _transitionDriver.value;
         if (t >= 1.0) return child!;
         final rtl = Directionality.of(ctx) == TextDirection.rtl;
         final dx = _isSwapTransition

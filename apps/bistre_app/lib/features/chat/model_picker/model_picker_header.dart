@@ -32,21 +32,42 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
 
     Widget drawer(
       String id,
-      List<(String, String)> items,
+      List<(String, String, int)> Function() buildItems,
       L10nKey hint,
-      bool Function((String, String)) selected,
+      bool Function((String, String, int)) selected,
     ) => DisclosureReveal(
       open: _openFilterMenu == id,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
       childBuilder: (_) => BistreSpacing.only(t: 6).pad(
-        VerticalFuzzyPicker<(String, String)>(
+        VerticalFuzzyPicker<(String, String, int)>(
           searchFieldKey: ValueKey('model_picker_${id}_search'),
-          items: items,
+          items: buildItems(),
           maxHeight: 140,
           searchPlaceholder: tr(hint),
           labelOf: (item) => item.$2,
           searchFieldsOf: (item) => [item.$2],
           isSelected: selected,
+          trailingOf: (item, isSelected) {
+            final countText = InkText.caption(
+              '${item.$3}',
+              key: ValueKey(
+                'model_picker_${id}_count_${item.$1.isEmpty ? 'all' : item.$1}',
+              ),
+              color: isSelected
+                  ? theme.accentWax
+                  : item.$3 == 0
+                  ? theme.inkMuted.withValues(alpha: 0.65)
+                  : theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+              textDirection: TextDirection.ltr,
+            );
+            if (!isSelected) return countText;
+            return bistreRow([
+              countText,
+              BistreUiIcon.check.glyph(13, theme.accentWax),
+            ], spacing: 6);
+          },
           onSelected: (item) => _mutate(() {
             if (id == 'provider') {
               _providerFilter = item.$1;
@@ -148,20 +169,33 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
           if (multiProv)
             drawer(
               'provider',
-              [
-                ('', tr(L10nKey.chatModelAllProviders)),
-                for (final e in providerNames.entries) (e.key, e.value),
-              ],
+              () {
+                final live = _catalogIndex.providerMatchCounts(
+                  query: _queryCtrl.text.trim(),
+                );
+                return [
+                  ('', tr(L10nKey.chatModelAllProviders), live.total),
+                  for (final e in providerNames.entries)
+                    (e.key, e.value, live.byProvider[e.key] ?? 0),
+                ];
+              },
               L10nKey.modelsSearchProviders,
               (i) => _providerFilter == i.$1,
             ),
           if (multiFam)
             drawer(
               'family',
-              [
-                ('', tr(L10nKey.chatModelAllFamilies)),
-                for (final e in vendorCounts) (e.key, e.key),
-              ],
+              () {
+                final live = _catalogIndex.vendorMatchCounts(
+                  query: _queryCtrl.text.trim(),
+                  providerFilter: _providerFilter,
+                );
+                return [
+                  ('', tr(L10nKey.chatModelAllFamilies), live.total),
+                  for (final e in vendorCounts)
+                    (e.key, e.key, live.byVendor[e.key.toLowerCase()] ?? 0),
+                ];
+              },
               L10nKey.modelsSearchFamilies,
               (i) => _vendorFilter.toLowerCase() == i.$1.toLowerCase(),
             ),

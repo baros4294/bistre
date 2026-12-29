@@ -37,21 +37,52 @@ class ProviderListRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => SettingsEntityTile(
-    label: provider.name,
-    subtitle: provider.defaultModel,
-    muted: !provider.isEnabled,
-    selected: selected,
-    cardRow: cardRow,
-    suppressActiveChrome: suppressActiveChrome,
-    onTap: onTap,
-    leading: providerLabIcon(provider, size: 18),
-    trailing: BistreStatusMark.providerStatus(
-      context,
-      isActiveGlobal: isActiveGlobal,
-      isReady: provider.isReady,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final showStatusText =
+        !(isPhoneWidth(context) && textScaleOf(context) >= 1.6);
+    final statusColor = isActiveGlobal
+        ? theme.accentWax
+        : provider.isReady
+        ? theme.statusOk
+        : theme.inkMuted;
+    final statusLabel = l10n.t(
+      BistreStatusMark.providerStatusKey(
+        isActiveGlobal: isActiveGlobal,
+        isReady: provider.isReady,
+      ),
+    );
+    return SettingsEntityTile(
+      label: provider.name,
+      subtitle: provider.defaultModel,
+      muted: !provider.isEnabled,
+      selected: selected,
+      cardRow: cardRow,
+      tonalHighlight: cardRow && isActiveGlobal,
+      suppressActiveChrome: suppressActiveChrome,
+      onTap: onTap,
+      leading: providerLabIcon(provider, size: 18),
+      trailing: bistreRow([
+        BistreStatusMark.providerStatus(
+          context,
+          isActiveGlobal: isActiveGlobal,
+          isReady: provider.isReady,
+        ),
+        if (showStatusText)
+          InkText.caption(
+            statusLabel,
+            color: statusColor,
+            fontWeight: isActiveGlobal
+                ? FontWeight.w600
+                : provider.isReady
+                ? FontWeight.w500
+                : FontWeight.w400,
+            singleLine: true,
+          ),
+      ], spacing: 6),
+    );
+  }
 }
 
 /// Shared model title, capability indicators, ledger columns, and check mark row body

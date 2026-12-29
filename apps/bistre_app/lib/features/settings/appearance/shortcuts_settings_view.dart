@@ -19,17 +19,9 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart' show settingsScrollPage;
 import '../shared/settings_layout_surface.dart';
 
-typedef _ShortcutItem = ({
-  String id,
-  ShortcutSection section,
-  String label,
-  String combo,
-  bool fixed,
-});
+part 'shortcuts_ledger_row.dart';
 
-/// Settings > General > Shortcuts: hairline-ruled archival ledger with
-/// recessed 1 px fuzzy search, functional groups, LTR-isolated keycap chords,
-/// 2 px directional start-edge hover/focus rail, and inline key rebinding.
+/// Settings > General > Shortcuts: hairline-ruled archival ledger with rebinding.
 class ShortcutsSettingsView extends StatefulWidget {
   const ShortcutsSettingsView({
     super.key,
@@ -54,8 +46,8 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   final FocusNode _searchFocus = FocusNode();
   ShortcutSection _section = ShortcutSection.all;
   String _query = '', _indexSignature = '';
-  List<_ShortcutItem> _allItems = const [];
-  FuzzySearchIndex<_ShortcutItem>? _searchIndex;
+  List<ShortcutLedgerItem> _allItems = const [];
+  FuzzySearchIndex<ShortcutLedgerItem>? _searchIndex;
   Object? _keycapMeasureKey;
   double _cachedWidestKeycap = 0;
 
@@ -110,11 +102,11 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     _searchFocus.requestFocus();
   }
 
-  List<_ShortcutItem> _ensureItems(BistreLocalizationController l10n) {
+  List<ShortcutLedgerItem> _ensureItems(BistreLocalizationController l10n) {
     final ctrl = widget.controller;
     final sig = '${l10n.activeLocale}|${ctrl.settings.customShortcutsJson}';
     if (_searchIndex != null && _indexSignature == sig) return _allItems;
-    final raw = <_ShortcutItem>[
+    final ordered = <ShortcutLedgerItem>[
       for (final spec in ShortcutActionSpec.defaults)
         (
           id: spec.id,
@@ -130,19 +122,10 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         combo: _kEscCombo,
         fixed: true,
       ),
-    ];
-    final ordered = <_ShortcutItem>[
-      for (final sec in const [
-        ShortcutSection.navigation,
-        ShortcutSection.composer,
-        ShortcutSection.conversation,
-        ShortcutSection.window,
-      ])
-        ...raw.where((e) => e.section == sec),
-    ];
+    ]..sort((a, b) => a.section.index.compareTo(b.section.index));
     _allItems = ordered;
     _indexSignature = sig;
-    _searchIndex = FuzzySearchIndex<_ShortcutItem>(
+    _searchIndex = FuzzySearchIndex<ShortcutLedgerItem>(
       ordered,
       fieldsOf: (e) => <String>[
         e.label,
@@ -153,35 +136,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     );
     return ordered;
   }
-
-  double _measureKeycapStripWidth(
-    String combo,
-    TextStyle style,
-    TextDirection dir,
-    TextScaler scaler,
-  ) {
-    if (combo.isEmpty) return 0;
-    final keys = formatShortcutCombo(combo).split('+');
-    return (keys.length - 1) * 4.0 +
-        keys.fold(
-          0.0,
-          (sum, k) =>
-              sum +
-              18 +
-              measureSingleLineWidth(
-                k,
-                style,
-                textDirection: dir,
-                textScaler: scaler,
-              ),
-        );
-  }
-
-  static bool _isArrowKey(LogicalKeyboardKey key) =>
-      key == LogicalKeyboardKey.arrowUp ||
-      key == LogicalKeyboardKey.arrowDown ||
-      key == LogicalKeyboardKey.arrowLeft ||
-      key == LogicalKeyboardKey.arrowRight;
 
   KeyEventResult _handleKeyCapture(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -199,9 +153,15 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     }
     final hw = HardwareKeyboard.instance;
     final bare = !hw.isControlPressed && !hw.isAltPressed && !hw.isMetaPressed;
+    const arrows = <LogicalKeyboardKey>[
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowRight,
+    ];
     if (bare &&
         (key == LogicalKeyboardKey.tab ||
-            (!hw.isShiftPressed && _isArrowKey(key)))) {
+            (!hw.isShiftPressed && arrows.contains(key)))) {
       _cancelRecording();
       return KeyEventResult.ignored;
     }
@@ -247,7 +207,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   List<Widget> _buildLedgerRows(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    List<_ShortcutItem> filtered,
+    List<ShortcutLedgerItem> filtered,
     bool stackAll,
   ) {
     if (filtered.isEmpty) {
@@ -267,7 +227,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final rows = <Widget>[];
     ShortcutSection? prev;
     for (final item in filtered) {
-      final row = _ShortcutLedgerRow(
+      final row = ShortcutLedgerRow(
         key: ValueKey<String>('shortcut_row_${item.id}'),
         item: item,
         query: _query,
@@ -278,22 +238,20 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onTap: item.fixed ? null : () => _startRecording(item.id),
       );
-      if (item.section != prev) {
-        rows.add(
-          bistreColumn([
-            buildEditorialSectionHeader(
-              theme: theme,
-              label: shortcutSectionLabel(l10n, item.section),
-              count: sectionCounts[item.section] ?? 0,
-              showTopDivider: false,
-            ),
-            const FolioDivider(),
-            row,
-          ]),
-        );
-      } else {
-        rows.add(row);
-      }
+      rows.add(
+        item.section == prev
+            ? row
+            : bistreColumn([
+                buildEditorialSectionHeader(
+                  theme: theme,
+                  label: shortcutSectionLabel(l10n, item.section),
+                  count: sectionCounts[item.section] ?? 0,
+                  showTopDivider: false,
+                ),
+                const FolioDivider(),
+                row,
+              ]),
+      );
       prev = item.section;
     }
     return rows;
@@ -330,9 +288,17 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             theme.inkPrimary,
             config: theme.typography,
           );
-          _cachedWidestKeycap = all
-              .map((i) => _measureKeycapStripWidth(i.combo, style, dir, scaler))
-              .fold(0.0, (a, b) => a > b ? a : b);
+          var widest = 0.0;
+          for (final i in all) {
+            final w = measureShortcutKeycapStripWidth(
+              i.combo,
+              style,
+              dir,
+              scaler,
+            );
+            if (w > widest) widest = w;
+          }
+          _cachedWidestKeycap = widest;
           _keycapMeasureKey = measureKey;
         }
         final rowInnerW = constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
@@ -404,147 +370,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         embedded: widget.embedded,
         child: body,
       ),
-    );
-  }
-}
-
-class _ShortcutLedgerRow extends StatelessWidget {
-  const _ShortcutLedgerRow({
-    super.key,
-    required this.item,
-    required this.query,
-    required this.recording,
-    required this.recordHint,
-    required this.stacked,
-    required this.reduceMotionOverride,
-    this.fixedSubtitle,
-    this.onTap,
-  });
-
-  final _ShortcutItem item;
-  final String query, recordHint;
-  final String? fixedSubtitle;
-  final bool recording, stacked, reduceMotionOverride;
-  final VoidCallback? onTap;
-
-  Widget _rowBody(
-    BuildContext context,
-    BistreThemeData theme, {
-    required bool active,
-    required bool highlighted,
-    required bool phone,
-  }) {
-    final label = buildFuzzyHighlightedLabel(
-      context: context,
-      theme: theme,
-      text: item.label,
-      query: query,
-      isSelected: active,
-      singleLine: !stacked,
-    );
-    final leading = fixedSubtitle != null
-        ? bistreColumn([
-            label,
-            InkText.caption(fixedSubtitle!, color: theme.inkMuted),
-          ], start: true)
-        : ExcludeSemantics(child: label);
-    final trailing = recording
-        ? Semantics(
-            liveRegion: true,
-            child: bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.chip,
-              border: theme.reducedEffects
-                  ? theme.statusWarn
-                  : theme.statusWarn.withValues(
-                      alpha: theme.isDark ? 0.45 : 0.35,
-                    ),
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 8,
-                vertical: 3,
-              ),
-              child: SettingsStatusIndicator(
-                label: recordHint,
-                tone: SettingsStatusTone.warn,
-              ),
-            ),
-          )
-        : BistreKeycapGroup(
-            combo: item.combo,
-            highlighted: highlighted,
-            query: query,
-            compact: !item.fixed && phone,
-            wrap: stacked,
-            reduceMotionOverride: reduceMotionOverride,
-          );
-    final pair = stacked
-        ? bistreColumn([leading, trailing], spacing: 6, start: true)
-        : bistreRow(
-            [leading.exp, if (recording) trailing.flexible else trailing],
-            spacing: 12,
-            max: true,
-          );
-    return ColoredBox(
-      color: active ? theme.hoverTint : theme.bgElevated,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: !item.fixed && phone ? 48 : 0),
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(pair),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final phone = isPhoneWidth(context);
-    if (item.fixed || onTap == null) {
-      return _rowBody(
-        context,
-        theme,
-        active: false,
-        highlighted: false,
-        phone: phone,
-      );
-    }
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentBrass;
-    return BistreInteractive(
-      semanticsLabel: item.label,
-      semanticsValue: recording ? recordHint : item.combo,
-      excludeSemantics: !recording,
-      insetFocusRing: true,
-      focusBorderRadius: 0,
-      onTap: onTap,
-      builder: (ctx, hovered, focused) {
-        final active = recording || hovered || focused;
-        return Stack(
-          children: [
-            _rowBody(
-              ctx,
-              theme,
-              active: active,
-              highlighted: hovered || focused,
-              phone: phone,
-            ),
-            if (active)
-              PositionedDirectional(
-                start: 0,
-                top: 0,
-                bottom: 0,
-                width: 2,
-                child: ColoredBox(
-                  color: recording || focused
-                      ? railColor
-                      : railColor.withValues(alpha: 0.72),
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }

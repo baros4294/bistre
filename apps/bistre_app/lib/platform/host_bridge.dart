@@ -26,7 +26,6 @@ export 'host_channel.dart'
 
 /// Largest pasted picture taken from the clipboard (bytes of PNG).
 const int kMaxPastedImageBytes = 32 * 1024 * 1024;
-const int kHostMaxPastedImageBytes = kMaxPastedImageBytes;
 
 /// Largest picture file Copy picture reads, in bytes.
 const int kHostMaxCopiedPictureFileBytes = 64 * 1024 * 1024;
@@ -189,54 +188,46 @@ class BistreHostBridge {
     }
   }
 
-  static VoidCallback attachMediaPlaybackFailedListener(VoidCallback callback) {
-    _mediaPlaybackFailedListeners.add(callback);
+  static VoidCallback _attachListener<T>(Set<T> listeners, T callback) {
+    listeners.add(callback);
     ensureChannelHandler();
-    return () => _mediaPlaybackFailedListeners.remove(callback);
+    return () => listeners.remove(callback);
   }
 
-  static void detachMediaPlaybackFailedListener(VoidCallback callback) =>
-      _mediaPlaybackFailedListeners.remove(callback);
+  static VoidCallback attachMediaPlaybackFailedListener(VoidCallback cb) =>
+      _attachListener(_mediaPlaybackFailedListeners, cb);
+
+  static void detachMediaPlaybackFailedListener(VoidCallback cb) =>
+      _mediaPlaybackFailedListeners.remove(cb);
 
   static VoidCallback attachFilesDroppedListener(
-    void Function(List<String> paths) callback,
-  ) {
-    _filesDroppedListeners.add(callback);
-    ensureChannelHandler();
-    return () => _filesDroppedListeners.remove(callback);
-  }
+    void Function(List<String> paths) cb,
+  ) => _attachListener(_filesDroppedListeners, cb);
 
   static void detachFilesDroppedListener(
-    void Function(List<String> paths) callback,
-  ) => _filesDroppedListeners.remove(callback);
+    void Function(List<String> paths) cb,
+  ) => _filesDroppedListeners.remove(cb);
 
   static VoidCallback attachMicPcmListener(
-    void Function(String pcmBase64) callback,
-  ) {
-    _micPcmListeners.add(callback);
-    ensureChannelHandler();
-    return () => _micPcmListeners.remove(callback);
-  }
+    void Function(String pcmBase64) cb,
+  ) => _attachListener(_micPcmListeners, cb);
 
-  static void detachMicPcmListener([void Function(String)? callback]) =>
-      callback == null
-      ? _micPcmListeners.clear()
-      : _micPcmListeners.remove(callback);
+  static void detachMicPcmListener([void Function(String)? cb]) =>
+      cb == null ? _micPcmListeners.clear() : _micPcmListeners.remove(cb);
+
+  static Uint8List? _boundedBytes(Uint8List bytes) =>
+      bytes.isEmpty || bytes.length > kMaxPastedImageBytes ? null : bytes;
 
   static Uint8List? decodeScreenshotPayload(Object? raw) {
-    if (raw is Uint8List) {
-      return raw.isEmpty || raw.length > kHostMaxPastedImageBytes ? null : raw;
-    }
+    if (raw is Uint8List) return _boundedBytes(raw);
     if (raw is List<int>) {
-      if (raw.isEmpty || raw.length > kHostMaxPastedImageBytes) return null;
-      return Uint8List.fromList(raw);
+      return raw.isEmpty || raw.length > kMaxPastedImageBytes
+          ? null
+          : Uint8List.fromList(raw);
     }
     if (raw is String && raw.isNotEmpty) {
       try {
-        final decoded = base64Decode(raw);
-        return decoded.isEmpty || decoded.length > kHostMaxPastedImageBytes
-            ? null
-            : decoded;
+        return _boundedBytes(base64Decode(raw));
       } on FormatException {
         return null;
       }
@@ -253,9 +244,7 @@ class BistreHostBridge {
         final png = got.png;
         return (
           files: got.files,
-          png: png != null && png.length <= kHostMaxPastedImageBytes
-              ? png
-              : null,
+          png: png != null && png.length <= kMaxPastedImageBytes ? png : null,
         );
       } on Object catch (e) {
         _logNonFatal('linux_clipboard', e);
@@ -378,16 +367,12 @@ class BistreHostBridge {
 
   static bool isSafeLocalFolder(String rawPath) =>
       _resolveSafeLocalEntity(rawPath, isDir: true) != null;
-
   static Future<bool> isSafeLocalFolderAsync(String rawPath) async =>
       await _resolveSafeLocalEntityAsync(rawPath, isDir: true) != null;
-
   static bool isSafeLocalFile(String rawPath) =>
       _resolveSafeLocalEntity(rawPath, isDir: false) != null;
-
   static Future<bool> isSafeLocalFileAsync(String rawPath) async =>
       await _resolveSafeLocalEntityAsync(rawPath, isDir: false) != null;
-
   static String? webLink(String url) => webLinkImpl(url);
 
   static Future<bool> openWebLink(String url) async {
@@ -440,9 +425,7 @@ class BistreHostBridge {
     bool waitForCompletion = false,
   }) =>
       playWavBytesImpl(channel, wavBytes, waitForCompletion: waitForCompletion);
-
   static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(channel);
-
   static Future<bool> startMicCapture() async {
     clearLastHostAudioError();
     return canCaptureMic && await invokeBool('startMicCapture');
@@ -450,22 +433,15 @@ class BistreHostBridge {
 
   static Future<void> stopMicCapture() async =>
       canCaptureMic ? await invokeBool('stopMicCapture') : null;
-
   static Future<String?> dictateVoiceOnce() => canDictate
       ? invoke<String?>('dictateVoiceOnce', null)
       : Future<String?>.value();
-
   static Future<void> stopVoiceDictation() async =>
       canDictate ? await invokeBool('stopVoiceDictation') : null;
-
   static Future<bool> speakTextAloud(String text, {String? locale}) =>
       speakTextAloudImpl(channel, text, locale: locale);
-
-  /// Requests safe native host heap compaction during the post-settle idle pass
-  /// (Linux `malloc_trim(0)`, Windows `_heapmin` + `HeapCompact`, Android trim).
   static Future<bool> trimHostMemory() async =>
       _isSupportedHost && await invokeBool('trimHostMemory');
-
   static Future<Map<String, Object?>> runComputerUseAction(
     Map<String, Object?> action, {
     String Function(L10nKey key)? translateKey,
