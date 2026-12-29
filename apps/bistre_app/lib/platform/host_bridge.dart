@@ -461,9 +461,8 @@ class BistreHostBridge {
   static Future<bool> speakTextAloud(String text, {String? locale}) =>
       speakTextAloudImpl(channel, text, locale: locale);
 
-  /// Requests native host heap compaction and working-set / Impeller memory trim
-  /// during the post-settle idle pass (Linux `malloc_trim(0)`, Windows `_heapmin` +
-  /// `HeapCompact` + `EmptyWorkingSet`, Android Dart/Impeller low-memory trim).
+  /// Requests safe native host heap compaction during the post-settle idle pass
+  /// (Linux `malloc_trim(0)`, Windows `_heapmin` + `HeapCompact`, Android trim).
   static Future<bool> trimHostMemory() async =>
       _isSupportedHost && await invokeBool('trimHostMemory');
 

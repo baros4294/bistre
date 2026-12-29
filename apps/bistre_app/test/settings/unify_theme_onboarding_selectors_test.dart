@@ -195,9 +195,7 @@ void main() {
           const SizedBox(
             width: 320,
             child: OnboardingProgressRail(
-              hasCredentials: true,
-              verifying: false,
-              hasError: false,
+              stage: OnboardingProgressStage.credentialsReady,
               reduceMotionOverride: true,
               compact: true,
             ),

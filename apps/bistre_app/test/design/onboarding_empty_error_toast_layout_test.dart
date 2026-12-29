@@ -281,9 +281,7 @@ void main() {
                 onRetry: _noop,
               ),
               const OnboardingProgressRail(
-                hasCredentials: false,
-                verifying: false,
-                hasError: false,
+                stage: OnboardingProgressStage.awaitingCredentials,
                 reduceMotionOverride: true,
                 compact: true,
               ),

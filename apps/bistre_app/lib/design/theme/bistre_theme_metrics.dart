@@ -296,7 +296,7 @@ class BistreMotion {
       (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
       (MediaQuery.maybeAccessibleNavigationOf(context) ?? false);
 
-  /// Utilitarian motion timings (`docs/UI_DESIGN.md` §6):
+  /// Critically damped motion timings (`docs/UI_DESIGN.md` §6):
   /// 0 ms press, 80 ms hover/focus, 140 ms open, 100 ms close, 160 ms accordion,
   /// 200 ms sidebar/drawer, and 1000 ms skeleton/spinner reveal delay.
   static const Duration hover = Duration(milliseconds: 80),

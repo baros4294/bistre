@@ -87,7 +87,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
 
   bool _hasEnteredCredentials(EngineProvider? selected) => selected != null
       ? _ctrls[0].text.trim().isNotEmpty
-      : _ctrls[1].text.trim().isNotEmpty;
+      : isValidServerUrl(_ctrls[1].text.trim());
 
   void _resetError() {
     _fieldError = _errorMessage = null;
@@ -103,7 +103,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   }
 
   void _selectOption(String id) {
-    if (_selectedId == id) return;
+    if (_saving || _selectedId == id) return;
     setState(() {
       _selectedId = id;
       _resetError();
@@ -163,6 +163,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     await _runSave(
       l10n,
       verify: verify,
+      localName: name,
       localHost: displayServerHost(url),
       action: () async {
         final create = verify
@@ -454,8 +455,12 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       context,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
     );
-    final hasCreds = _hasEnteredCredentials(selected);
-    final hasErr = _errorMessage != null || _fieldError != null;
+    final stage = resolveOnboardingStage(
+      hasCredentials: _hasEnteredCredentials(selected),
+      verifying: _saving,
+      hasFieldError: _fieldError != null,
+      hasRequestError: _errorMessage != null || _verificationFailed,
+    );
     final border = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -497,9 +502,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                               _buildBrandHeader(theme, l10n, compact: compact),
                               const SizedBox(height: 14),
                               OnboardingProgressRail(
-                                hasCredentials: hasCreds,
-                                verifying: _saving,
-                                hasError: hasErr,
+                                stage: stage,
                                 reduceMotionOverride: reduce,
                                 compact: compact,
                               ),

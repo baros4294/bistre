@@ -301,7 +301,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     if (IdleMemoryManager.instance.isDispatchingMemoryPressure) return;
     widget.folioController.lifecycleController.evictIdleCaches(
       clearImageCache: true,
-      clearLiveImages: true,
+      trimGpuCache: true,
       trimHost: false,
     );
   }
@@ -330,7 +330,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
         state == AppLifecycleState.hidden) {
       widget.folioController.lifecycleController.evictIdleCaches(
         clearImageCache: true,
-        clearLiveImages: true,
+        trimGpuCache: true,
       );
     }
     if (state == AppLifecycleState.resumed) {

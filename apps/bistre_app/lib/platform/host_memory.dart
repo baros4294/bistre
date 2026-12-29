@@ -106,6 +106,7 @@ class IdleMemoryManager {
   @visibleForTesting
   Future<void> Function()? waitForEngineDrainOverride;
 
+  bool get isAndroid => isAndroidOverride ?? kTargetIsAndroid;
   bool get isGpuIdleTrimmed => _gpuIdleTrimmed;
   bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
 
@@ -144,7 +145,8 @@ class IdleMemoryManager {
     required VoidCallback clearDartCaches,
     required Future<void> Function() reclaimEngineMemory,
     bool awaitAndroidMaintenance = false,
-    bool notifyMemoryPressure = true,
+    bool notifyMemoryPressure = false,
+    bool trimGpuCache = false,
     bool trimHost = true,
   }) {
     final existing = _inFlightCompaction;
@@ -155,6 +157,7 @@ class IdleMemoryManager {
       reclaimEngineMemory: reclaimEngineMemory,
       awaitAndroidMaintenance: awaitAndroidMaintenance,
       notifyMemoryPressure: notifyMemoryPressure,
+      trimGpuCache: trimGpuCache,
       trimHost: trimHost,
     );
     _inFlightCompaction = future;
@@ -171,6 +174,7 @@ class IdleMemoryManager {
     required Future<void> Function() reclaimEngineMemory,
     required bool awaitAndroidMaintenance,
     required bool notifyMemoryPressure,
+    required bool trimGpuCache,
     required bool trimHost,
   }) async {
     if (awaitAndroidMaintenance) {
@@ -194,12 +198,17 @@ class IdleMemoryManager {
       _notifyFlutterMemoryPressure();
     }
 
-    _gpuIdleTrimmed = true;
-    final gpuFn = configureGpuCacheOverride;
-    await (gpuFn != null
-        ? gpuFn(lowMemory: _lowMemoryHost, idle: true)
-        : configureGpuResourceCacheCap(lowMemory: _lowMemoryHost, idle: true));
-    if (!isActive()) return;
+    if (trimGpuCache) {
+      _gpuIdleTrimmed = true;
+      final gpuFn = configureGpuCacheOverride;
+      await (gpuFn != null
+          ? gpuFn(lowMemory: _lowMemoryHost, idle: true)
+          : configureGpuResourceCacheCap(
+              lowMemory: _lowMemoryHost,
+              idle: true,
+            ));
+      if (!isActive()) return;
+    }
 
     await reclaimEngineMemory();
     if (!isActive() || !trimHost) return;
@@ -214,7 +223,7 @@ class IdleMemoryManager {
 
     // On Android, trimHostMemory invokes notifyLowMemoryWarning + ART GC in-process;
     // wait for UI and Raster thread drain before running the final native allocator purge.
-    if (isAndroidOverride ?? kTargetIsAndroid) {
+    if (isAndroid) {
       await _waitForEngineLowMemoryDrain();
       if (!isActive()) return;
       await reclaimEngineMemory();
@@ -241,7 +250,6 @@ class IdleMemoryManager {
     _dispatchingMemoryPressure = true;
     try {
       PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
       final override = notifyMemoryPressureOverride;
       if (override != null) {
         override();

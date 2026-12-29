@@ -3806,13 +3806,13 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
     let complete = concat!(
         "# Complete Doc\n",
         "Direct architectural replacement mandate: reject timid incremental patches, replace weak layers from scratch, beat ground-truth baselines, and never relax stretch targets.\n",
-        "Objective human visual psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Maximizing User Experience grounded in objective human visual psychology (OKLCH, APCA/WCAG, Gestalt, Fitts).\n",
         "Original local-first design: analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette and reserve red strictly for critical or destructive actions.\n",
         "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
         "Smooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\n",
         "KISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\n",
-        "Empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+        "Minimalist code and empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
         "Unlimited-item scaling: use vertical lists or fuzzy-searchable dropdowns instead of horizontal chip rows.\n",
@@ -5342,7 +5342,7 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n";
     let blockquote_ban = "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n";
     let full = format!(
-        "{base}{anti_me_too}{ui_verify}{tech_writing}{blockquote_ban}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nUI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\nSmooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\nKISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
+        "{base}{anti_me_too}{ui_verify}{tech_writing}{blockquote_ban}Maximizing User Experience grounded in objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts).\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nUI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\nSmooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\nKISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\nMinimalist code: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
     );
 
     crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
@@ -5355,7 +5355,7 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
     crate::io_util::write_string(
         &root.join(".agents/skills/fullstack-architect/SKILL.md"),
         &format!(
-            "---\nname: fullstack-architect\n---\n{base}{anti_me_too}Objective human psychology (OKLCH, APCA) paired with restrained creativity.\n"
+            "---\nname: fullstack-architect\n---\n{base}{anti_me_too}Maximizing User Experience grounded in objective human psychology (OKLCH, APCA).\n"
         ),
     )?;
 
@@ -5370,8 +5370,8 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
     assert!(
         findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
             && f.rule == "doc-mandate-parity"
-            && f.message.contains("psychology")),
-        "missing psychology/restrained creativity in UI_DESIGN.md must fail: {findings:?}"
+            && f.message.contains("maximizing User Experience")),
+        "missing maximizing User Experience/psychology in UI_DESIGN.md must fail: {findings:?}"
     );
     assert!(
         findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
@@ -5562,7 +5562,7 @@ fn doc_mandate_parity_enforces_empirical_code_architecture_and_rust_flutter_phil
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
     );
     let empirical = concat!(
-        "Ousterhout deep modules, shallow control-flow nesting via early returns, ",
+        "Minimalist code: Ousterhout deep modules, shallow control-flow nesting via early returns, ",
         "zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
     );
     let rust_flutter = concat!(
@@ -5745,13 +5745,13 @@ fn doc_mandate_parity_enforces_stretch_targets_ui_verification_and_technical_wri
     let common = concat!(
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
-        "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Maximizing User Experience grounded in objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts).\n",
         "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
         "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
         "Smooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\n",
         "KISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\n",
-        "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+        "Minimalist code: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
     );
 
     // Complete verify-test skill passes.
@@ -6249,10 +6249,10 @@ fn doc_mandate_parity_enforces_ui_design_spec_anchors() -> Result<(), String> {
         "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines; never relax stretch targets.\n",
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
-        "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Maximizing User Experience grounded in objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts).\n",
         "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
-        "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+        "Minimalist code: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
         "60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\n",
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, zero buzzwords.\n",
@@ -6410,11 +6410,11 @@ fn doc_mandate_parity_enforces_smooth_motion_scroll_and_four_provider_kiss() -> 
         "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines; never relax stretch targets.\n",
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
-        "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Maximizing User Experience grounded in objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts).\n",
         "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
         "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
-        "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+        "Minimalist code: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\n",
         "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n",
     );

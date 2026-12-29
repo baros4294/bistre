@@ -296,16 +296,20 @@ void main() {
     expect(winCmake, contains('/DELAYLOAD:oleaut32.dll'));
     expect(winCmake, isNot(contains('/DELAYLOAD:windowscodecs.dll')));
 
-    // Windows runner exposes post-settle host-channel heap compaction with zero fixed 3s boot timer.
+    // Windows runner exposes post-settle host-channel heap compaction with zero fixed 3s boot timer
+    // and never purges the active process working set via EmptyWorkingSet / SetProcessWorkingSetSize.
     expect(flutterWindow, isNot(contains('kPostBootTrimTimerId')));
     expect(flutterWindow, isNot(contains('kPostBootTrimDelayMs')));
     expect(flutterWindow, contains('method == "trimHostMemory"'));
     expect(flutterWindow, contains('PostPlatformThreadTask'));
     expect(flutterWindow, contains('_heapmin()'));
     expect(flutterWindow, contains('HeapCompact(GetProcessHeap(), 0)'));
-    expect(flutterWindow, contains('EmptyWorkingSet(GetCurrentProcess())'));
+    expect(flutterWindow, isNot(contains('EmptyWorkingSet')));
+    expect(flutterWindow, isNot(contains('SetProcessWorkingSetSize')));
+    expect(winCmake, isNot(contains('psapi.lib')));
 
-    // Linux runner caps glibc arenas/thresholds, bounds llvmpipe threads, and trims on host-channel request.
+    // Linux runner caps glibc arenas/thresholds, bounds llvmpipe threads, and trims glibc heaps
+    // without broadcasting foreground fl_engine_notify_low_memory_warning on visible windows.
     final linuxApp = File('linux/runner/my_application.cc').readAsStringSync();
     expect(linuxMain, contains('mallopt(M_ARENA_MAX, 2)'));
     expect(linuxMain, contains('mallopt(M_MMAP_THRESHOLD, 128 * 1024)'));
@@ -314,10 +318,22 @@ void main() {
     expect(linuxApp, isNot(contains('kPostBootTrimDelaySeconds')));
     expect(linuxApp, isNot(contains('post_boot_trim_cb')));
     expect(linuxApp, contains('FlEngine* engine;'));
-    expect(linuxApp, contains('fl_engine_notify_low_memory_warning'));
+    expect(linuxApp, isNot(contains('fl_engine_notify_low_memory_warning')));
     expect(linuxApp, contains('g_idle_add_full'));
     expect(linuxApp, contains('g_strcmp0(method, "trimHostMemory") == 0'));
     expect(linuxApp, contains('malloc_trim(0)'));
+
+    // Rust allocator reclaim helpers never purge the active Windows working set.
+    final ffiLib = File('../../crates/bistre-ffi/src/lib.rs')
+        .readAsStringSync();
+    final cryptoLib = File('../../crates/bistre-crypto/src/lib.rs')
+        .readAsStringSync();
+    expect(ffiLib, contains('HeapCompact(heap, 0)'));
+    expect(ffiLib, isNot(contains('SetProcessWorkingSetSize')));
+    expect(ffiLib, isNot(contains('EmptyWorkingSet')));
+    expect(cryptoLib, contains('HeapCompact(heap, 0)'));
+    expect(cryptoLib, isNot(contains('SetProcessWorkingSetSize')));
+    expect(cryptoLib, isNot(contains('EmptyWorkingSet')));
   });
 
   test('Linux runner falls back to Skia when no hardware DRM render node is present', () {
