@@ -2,22 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'composer_action_buttons.dart';
+
+export 'composer_action_buttons.dart';
 
 /// Compact mobile composer dock used by [FolioComposer].
-/// Anchored by a constant 1 px hairline (`borderHairline` at rest, `borderControl`
-/// in High Contrast, `accentBrass` on focus) with zero width jump, zero nested
-/// box borders, zero drop shadows, and 0 ms instant snap under reduced motion.
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
@@ -25,13 +22,12 @@ Widget bistreComposerSheet(
   bool reduceMotionOverride = false,
   required Widget child,
 }) {
-  const outerRadius = BistreRadius.modal;
   final idleBorder = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
   final decoration = BoxDecoration(
     color: theme.bgSurface,
-    borderRadius: outerRadius,
+    borderRadius: BistreRadius.modal,
     border: Border.all(color: focused ? theme.accentBrass : idleBorder),
     boxShadow: const <BoxShadow>[],
   );
@@ -41,317 +37,8 @@ Widget bistreComposerSheet(
   return RepaintBoundary(child: sheet);
 }
 
-/// Below this window width the composer is the phone form: one row (+, ring, field, action).
-
-Widget _composerHitTarget(String tip, Widget child) => AdaptiveTapTarget(
-  child: HoverHint(message: tip, child: child),
-);
-
-/// Circular icon-only action button (Send, Queue, Stop) following `DESIGN.md` §1.2
-/// ("show, don't tell"): a 36x36 circle inside a full `minTapTarget` hit area with
-/// `HoverHint` (mouse hover on desktop, long-press tooltip on mobile) and keyboard focus ring.
-class ComposerCircleAction extends StatefulWidget {
-  const ComposerCircleAction({
-    super.key,
-    required this.icon,
-    required this.semanticsLabel,
-    required this.onPressed,
-    this.primary = false,
-    this.muted = false,
-    this.danger = false,
-    this.reduceMotionOverride = false,
-    this.size = 36,
-    this.iconSize = 16,
-  });
-
-  final BistreUiIcon icon;
-  final String semanticsLabel;
-  final VoidCallback? onPressed;
-  final bool primary, muted, danger, reduceMotionOverride;
-  final double size, iconSize;
-
-  @override
-  State<ComposerCircleAction> createState() => _ComposerCircleActionState();
-}
-
-class _ComposerCircleActionState extends State<ComposerCircleAction> {
-  bool _pressed = false;
-
-  void _setPressed(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final enabled = widget.onPressed != null;
-    final isPrimary = widget.primary && enabled;
-    final isDanger = widget.danger && enabled;
-    final isMuted = widget.muted || !enabled;
-    final fg = isPrimary
-        ? theme.onAccentWax
-        : isDanger
-        ? theme.statusErr
-        : isMuted
-        ? theme.inkMuted
-        : theme.inkPrimary;
-    return _composerHitTarget(
-      widget.semanticsLabel,
-      BistreInteractive(
-        onTap: widget.onPressed,
-        enabled: enabled,
-        semanticsLabel: widget.semanticsLabel,
-        pressScale: 0.96,
-        hoverScale: 1.012,
-        showDefaultFocusRing: false,
-        builder: (_, hovered, focused) {
-          final bg = isPrimary
-              ? (_pressed || hovered
-                    ? opaqueStateFill(
-                        theme.accentWax,
-                        onFill: theme.onAccentWax,
-                        amount: _pressed ? 0.14 : 0.07,
-                      )
-                    : theme.accentWax)
-              : isDanger
-              ? theme.statusErr.withValues(
-                  alpha: _pressed ? 0.28 : (hovered ? 0.22 : 0.13),
-                )
-              : isMuted
-              ? (hovered && enabled
-                    ? theme.hoverTint
-                    : theme.reducedEffects
-                    ? theme.bgSurface
-                    : theme.bgSurface.withValues(
-                        alpha: theme.isDark ? 0.55 : 0.65,
-                      ))
-              : (_pressed || hovered
-                    ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-                    : theme.bgSurface);
-          final outline = theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline;
-          final reduce = BistreMotion.shouldReduceMotion(
-            context,
-            reduceMotionOverride: widget.reduceMotionOverride,
-          );
-          final decoration = BoxDecoration(
-            color: bg,
-            borderRadius: BistreRadius.control,
-            border: isDanger
-                ? Border.all(
-                    color: theme.statusErr.withValues(
-                      alpha: theme.reducedEffects ? 1.0 : 0.45,
-                    ),
-                  )
-                : !isPrimary
-                ? Border.all(color: outline)
-                : null,
-            boxShadow: enabled && focused
-                ? dualFocusRingShadows(
-                    theme,
-                    baseShadows: isPrimary
-                        ? theme.cardShadow
-                        : const <BoxShadow>[],
-                  )
-                : (isPrimary ? theme.cardShadow : null),
-          );
-          final glyph = BistreMorphIcon(
-            widget.icon,
-            size: widget.iconSize,
-            color: fg,
-            reduceMotionOverride: widget.reduceMotionOverride,
-          ).centered;
-          return Listener(
-            onPointerDown: enabled ? (_) => _setPressed(true) : null,
-            onPointerUp: (_) => _setPressed(false),
-            onPointerCancel: (_) => _setPressed(false),
-            child: SizedBox.square(
-              dimension: widget.size * iconScaleOf(context),
-              child: reduce
-                  ? DecoratedBox(decoration: decoration, child: glyph)
-                  : EaseDecoration(decoration: decoration, child: glyph),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Borderless ghost trigger for secondary composer controls (`Tools`, `Thinking`, `Format`).
-/// Sits directly on the composer dock surface at rest (no idle fill or box border), showing
-/// soft tonal feedback only on hover, press, keyboard focus, or while its popover is open.
-class ComposerGhostChip extends StatefulWidget {
-  const ComposerGhostChip({
-    super.key,
-    required this.leading,
-    required this.label,
-    required this.semanticsLabel,
-    required this.onPressed,
-    this.tooltip,
-    this.active = false,
-    this.expanded,
-  });
-
-  final Widget leading;
-  final String label, semanticsLabel;
-  final String? tooltip;
-  final VoidCallback onPressed;
-  final bool active;
-  final bool? expanded;
-
-  @override
-  State<ComposerGhostChip> createState() => _ComposerGhostChipState();
-}
-
-class _ComposerGhostChipState extends State<ComposerGhostChip> {
-  bool _pressed = false;
-
-  void _setPressed(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final hasText = widget.label.isNotEmpty;
-    final isOpen = widget.expanded == true;
-    return _composerHitTarget(
-      widget.tooltip ?? widget.semanticsLabel,
-      BistreInteractive(
-        onTap: widget.onPressed,
-        semanticsLabel: widget.semanticsLabel,
-        expanded: widget.expanded,
-        pressScale: 0.96,
-        hoverScale: 1.012,
-        focusBorderRadius: BistreRadius.r6,
-        builder: (_, hovered, _) {
-          final openFill = theme.reducedEffects
-              ? theme.hoverTint
-              : BistreHsv.blendOver(
-                  theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.16 : 0.10,
-                  ),
-                  theme.bgElevated,
-                );
-          final pressedFill = theme.reducedEffects
-              ? theme.hoverTint
-              : BistreHsv.blendOver(
-                  theme.hoverTint,
-                  theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-                );
-          final Color? bg = isOpen
-              ? openFill
-              : _pressed
-              ? pressedFill
-              : hovered
-              ? theme.hoverTint
-              : null;
-          final Border? border = isOpen
-              ? Border.all(color: theme.accentBrass)
-              : (hovered || _pressed) && theme.reducedEffects
-              ? Border.all(color: theme.borderControl)
-              : null;
-          return Listener(
-            onPointerDown: (_) => _setPressed(true),
-            onPointerUp: (_) => _setPressed(false),
-            onPointerCancel: (_) => _setPressed(false),
-            child: EaseDecoration(
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BistreRadius.chip,
-                border: border,
-              ),
-              child: BistreSpacing.xy(hasText ? 7 : 6, 4).pad(
-                bistreRow([
-                  widget.leading,
-                  if (hasText)
-                    InkText.label(
-                      widget.label,
-                      softWrap: false,
-                      color: widget.active || isOpen
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                      singleLine: true,
-                    ).flexible,
-                ], spacing: 5),
-              ),
-            ).constrain(minHeight: 30),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Phone composer: the + that opens and closes the tray of occasional controls (attach,
-/// tools, thinking, live voice). [marked] puts a small dot on it while a tray setting is not
-/// at its default, so that state stays visible with the tray closed.
-class ComposerTrayToggle extends StatelessWidget {
-  const ComposerTrayToggle({
-    super.key,
-    required this.open,
-    required this.marked,
-    required this.onToggle,
-  });
-
-  final bool open, marked;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        BistreIconButton(
-          icon: open ? BistreUiIcon.close : BistreUiIcon.plus,
-          size: 16,
-          dimension: 36,
-          active: open,
-          expanded: open,
-          semanticsLabel: l10n.t(
-            open ? L10nKey.composerToolsHide : L10nKey.composerToolsShow,
-          ),
-          onPressed: onToggle,
-        ),
-        if (marked && !open)
-          PositionedDirectional(
-            top: 6,
-            end: 6,
-            child: IgnorePointer(child: bistreDot(theme.accentBrass, 6)),
-          ),
-      ],
-    );
-  }
-}
-
-/// Icon button for composer voice controls (mic / live voice).
-Widget composerVoiceIconButton(
-  BuildContext context,
-  BistreUiIcon icon,
-  bool active,
-  L10nKey labelKey,
-  VoidCallback onPressed, {
-  bool compact = false,
-}) => BistreIconButton(
-  icon: icon,
-  size: 15,
-  dimension: compact ? 28 : 32,
-  borderRadius: BistreRadius.chip,
-  active: active,
-  color: active
-      ? BistreTheme.of(context).accentWax
-      : BistreTheme.of(context).inkSecondary,
-  semanticsLabel: BistreLocalizations.of(context).t(labelKey),
-  onPressed: onPressed,
-);
-
 /// Critically damped GPU-composited VSYNC optical state morph wrapper for the
-/// composer Send/Stop CTA. Pulses smoothly on state transitions while keeping
-/// child identity stable, and resolves instantaneously under reduced motion.
+/// composer Send/Stop CTA. Resolves instantaneously under reduced motion.
 class _ComposerActionMorph extends StatefulWidget {
   const _ComposerActionMorph({
     required this.stateToken,
@@ -392,36 +79,41 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
       weight: 72,
     ),
   ]).animate(_ctrl);
-  late final Animation<double> _fade = Tween<double>(
+  late final Animation<double> _fade = Tween(
     begin: 0.72,
     end: 1.0,
   ).animate(CurvedAnimation(parent: _ctrl, curve: BistreMotion.easeOut));
 
-  void _onStatus(AnimationStatus status) {
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
+  void _onStatus(AnimationStatus s) {
     if (mounted &&
-        (status == AnimationStatus.completed ||
-            status == AnimationStatus.dismissed)) {
+        (s == AnimationStatus.completed || s == AnimationStatus.dismissed)) {
       setState(() {});
+    }
+  }
+
+  void _pulseOrSnap() {
+    if (_reduced) {
+      if (_ctrl.isAnimating || _ctrl.value != 1.0)
+        _ctrl
+          ..stop()
+          ..value = 1.0;
+    } else {
+      _ctrl.forward(from: 0.0).ignore();
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (reduce) {
-      if (_ctrl.isAnimating) {
-        _ctrl
-          ..stop()
-          ..value = 1.0;
-      }
+    if (_reduced) {
+      _pulseOrSnap();
       _didMountTrigger = true;
-      return;
-    }
-    if (widget.animateOnMount && !_didMountTrigger) {
+    } else if (widget.animateOnMount && !_didMountTrigger) {
       _didMountTrigger = true;
       _ctrl.forward(from: 0.0).ignore();
     }
@@ -430,17 +122,7 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
   @override
   void didUpdateWidget(covariant _ComposerActionMorph oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.stateToken == widget.stateToken) return;
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
-      _ctrl
-        ..stop()
-        ..value = 1.0;
-      return;
-    }
-    _ctrl.forward(from: 0.0).ignore();
+    if (oldWidget.stateToken != widget.stateToken) _pulseOrSnap();
   }
 
   @override
@@ -453,13 +135,7 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
 
   @override
   Widget build(BuildContext context) {
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (reduced || !_ctrl.isAnimating) {
-      return widget.child;
-    }
+    if (_reduced || !_ctrl.isAnimating) return widget.child;
     return RepaintBoundary(
       child: FadeTransition(
         opacity: _fade,
@@ -593,9 +269,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
   }
 }
 
-/// Phone composer: the one action at the end of the row. Empty field: bare voice mic icon.
-/// Text typed: circular `accentWax` send arrow. A reply running: circular stop, plus
-/// circular `accentWax` queue arrow once there is text.
+/// Phone composer trailing action group.
 Widget buildComposerSendActions(
   BuildContext context,
   FolioController ctrl, {
