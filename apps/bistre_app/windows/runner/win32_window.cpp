@@ -52,21 +52,32 @@ int Scale(int source, double scale_factor) {
   return static_cast<int>(source * scale_factor);
 }
 
+struct ScopedModuleHandle {
+  HMODULE handle = nullptr;
+  explicit ScopedModuleHandle(HMODULE h) : handle(h) {}
+  ~ScopedModuleHandle() {
+    if (handle != nullptr) {
+      FreeLibrary(handle);
+    }
+  }
+  ScopedModuleHandle(const ScopedModuleHandle&) = delete;
+  ScopedModuleHandle& operator=(const ScopedModuleHandle&) = delete;
+};
+
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
 // This API is only needed for PerMonitor V1 awareness mode.
 void EnableFullDpiSupportIfAvailable(HWND hwnd) {
-  HMODULE user32_module =
-      LoadLibraryExW(L"user32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-  if (!user32_module) {
+  ScopedModuleHandle user32_module(
+      LoadLibraryExW(L"user32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+  if (user32_module.handle == nullptr) {
     return;
   }
   auto enable_non_client_dpi_scaling =
       reinterpret_cast<EnableNonClientDpiScaling*>(
-          GetProcAddress(user32_module, "EnableNonClientDpiScaling"));
+          GetProcAddress(user32_module.handle, "EnableNonClientDpiScaling"));
   if (enable_non_client_dpi_scaling != nullptr) {
     enable_non_client_dpi_scaling(hwnd);
   }
-  FreeLibrary(user32_module);
 }
 
 }  // namespace

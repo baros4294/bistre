@@ -53,6 +53,8 @@ bool HasNormalizedSegmentPair(const std::wstring& norm, const wchar_t* first,
   return false;
 }
 
+}  // namespace
+
 bool IsBlockedWindowsDeviceOrUncPath(const std::wstring& path) {
   if (path.empty() || path.find(L'\0') != std::wstring::npos) return true;
   size_t start = 0;
@@ -92,8 +94,6 @@ bool IsBlockedWindowsDeviceOrUncPath(const std::wstring& path) {
   if (HasNormalizedSegmentPair(norm, L"global", L"unc")) return true;
   return false;
 }
-
-}  // namespace
 
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
@@ -213,33 +213,4 @@ bool IsBlockedOpenExtension(const std::wstring& path) {
     if (ext == blocked) return true;
   }
   return false;
-}
-
-bool SetWindowsAutoStart(bool enable) {
-  constexpr const wchar_t kAutoStartRegKey[] =
-      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-  constexpr const wchar_t kAutoStartValueName[] = L"Bistre";
-  HKEY hkey = nullptr;
-  if (RegOpenKeyExW(HKEY_CURRENT_USER, kAutoStartRegKey, 0, KEY_SET_VALUE,
-                    &hkey) != ERROR_SUCCESS) {
-    return false;
-  }
-  bool ok = false;
-  if (enable) {
-    wchar_t exe_path[MAX_PATH] = {};
-    DWORD len = GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-    if (len > 0 && len < MAX_PATH) {
-      std::wstring quoted = std::wstring(L"\"") + exe_path + L"\"";
-      ok = RegSetValueExW(
-               hkey, kAutoStartValueName, 0, REG_SZ,
-               reinterpret_cast<const BYTE*>(quoted.c_str()),
-               static_cast<DWORD>((quoted.size() + 1) * sizeof(wchar_t))) ==
-           ERROR_SUCCESS;
-    }
-  } else {
-    LSTATUS st = RegDeleteValueW(hkey, kAutoStartValueName);
-    ok = (st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND);
-  }
-  RegCloseKey(hkey);
-  return ok;
 }

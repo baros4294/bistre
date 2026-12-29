@@ -76,14 +76,11 @@ class EngineNotify : public IMFMediaEngineNotify {
   std::atomic<ULONG> refs_{1};
 };
 
-// Releases a COM pointer when it leaves scope.
-template <typename T>
-struct Released {
-  T* ptr = nullptr;
-  ~Released() {
-    if (ptr != nullptr) ptr->Release();
+void SetError(HostError* out_error, HostError err) {
+  if (out_error != nullptr) {
+    *out_error = std::move(err);
   }
-};
+}
 
 void RegisterClassOnce(const wchar_t* name, WNDPROC proc, HBRUSH background) {
   WNDCLASSEXW wc{};
@@ -132,12 +129,35 @@ HostMedia::~HostMedia() {
   if (mf_started_) MFShutdown();
 }
 
-bool HostMedia::Play(HWND owner, const std::wstring& path, const std::wstring& title,
-                     bool video) {
+bool HostMedia::Play(HWND owner,
+                     const std::wstring& path,
+                     const std::wstring& title,
+                     bool video,
+                     HostError* out_error) {
   Stop();
-  if (event_window_ == nullptr || !callback_state_ || path.empty()) return false;
+  if (event_window_ == nullptr || !callback_state_) {
+    SetError(out_error,
+             MakeHostError("MEDIA_INIT_FAILED", "Media playback failed",
+                           "Host media event window is not initialized",
+                           "Restart Bistre and retry playback."));
+    return false;
+  }
+  if (path.empty()) {
+    SetError(out_error,
+             MakeHostError("MEDIA_INVALID_ARGS", "Media playback failed",
+                           "Media file path is empty",
+                           "Provide a valid local audio or video file path."));
+    return false;
+  }
   if (!mf_started_) {
-    if (FAILED(MFStartup(MF_VERSION))) return false;
+    const HRESULT mf_hr = MFStartup(MF_VERSION);
+    if (FAILED(mf_hr)) {
+      SetError(out_error,
+               MakeHResultError("MEDIA_INIT_FAILED", "Media playback failed",
+                                "MFStartup", mf_hr,
+                                "Verify Windows Media Foundation is installed."));
+      return false;
+    }
     mf_started_ = true;
   }
   const uint32_t gen =
@@ -151,37 +171,71 @@ bool HostMedia::Play(HWND owner, const std::wstring& path, const std::wstring& t
     if (owner == nullptr || !GetWindowRect(owner, &owner_rect)) {
       SystemParametersInfoW(SPI_GETWORKAREA, 0, &owner_rect, 0);
     }
-    const int x = owner_rect.left + (owner_rect.right - owner_rect.left - init_w) / 2;
-    const int y = owner_rect.top + (owner_rect.bottom - owner_rect.top - init_h) / 2;
+    const int x =
+        owner_rect.left + (owner_rect.right - owner_rect.left - init_w) / 2;
+    const int y =
+        owner_rect.top + (owner_rect.bottom - owner_rect.top - init_h) / 2;
     video_window_ = CreateWindowExW(0, kVideoWindowClass, title.c_str(),
-                                    WS_OVERLAPPEDWINDOW | WS_VISIBLE, x, y, init_w,
-                                    init_h, owner, nullptr,
+                                    WS_OVERLAPPEDWINDOW | WS_VISIBLE, x, y,
+                                    init_w, init_h, owner, nullptr,
                                     GetModuleHandleW(nullptr), nullptr);
-    if (video_window_ == nullptr) return false;
-    SetWindowLongPtrW(video_window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    if (video_window_ == nullptr) {
+      SetError(out_error,
+               MakeWin32Error("MEDIA_WINDOW_FAILED", "Video playback failed",
+                              "CreateWindowExW(BistreVideoWindow)",
+                              GetLastError(),
+                              "Close extra windows and retry playback."));
+      return false;
+    }
+    SetWindowLongPtrW(video_window_, GWLP_USERDATA,
+                      reinterpret_cast<LONG_PTR>(this));
   }
-  Released<IMFMediaEngineClassFactory> factory;
-  Released<IMFAttributes> attributes;
-  Released<EngineNotify> notify{
-      new EngineNotify(std::weak_ptr<MediaCallbackState>(callback_state_), gen)};
-  HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER,
+
+  ScopedComPtr<IMFMediaEngineClassFactory> factory;
+  ScopedComPtr<IMFAttributes> attributes;
+  ScopedComPtr<EngineNotify> notify(
+      new EngineNotify(std::weak_ptr<MediaCallbackState>(callback_state_), gen));
+
+  const char* stage = "CoCreateInstance(IMFMediaEngineClassFactory)";
+  HRESULT hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr,
+                                CLSCTX_INPROC_SERVER,
                                 IID_PPV_ARGS(&factory.ptr));
-  if (SUCCEEDED(hr)) hr = MFCreateAttributes(&attributes.ptr, 2);
-  if (SUCCEEDED(hr)) hr = attributes.ptr->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, notify.ptr);
+  if (SUCCEEDED(hr)) {
+    stage = "MFCreateAttributes";
+    hr = MFCreateAttributes(&attributes.ptr, 2);
+  }
+  if (SUCCEEDED(hr)) {
+    stage = "IMFAttributes::SetUnknown(MF_MEDIA_ENGINE_CALLBACK)";
+    hr = attributes.ptr->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, notify.ptr);
+  }
   if (SUCCEEDED(hr) && video_window_ != nullptr) {
+    stage = "IMFAttributes::SetUINT64(MF_MEDIA_ENGINE_PLAYBACK_HWND)";
     hr = attributes.ptr->SetUINT64(MF_MEDIA_ENGINE_PLAYBACK_HWND,
                                    reinterpret_cast<UINT64>(video_window_));
   }
   const DWORD flags = video_window_ != nullptr ? 0 : MF_MEDIA_ENGINE_AUDIOONLY;
-  if (SUCCEEDED(hr)) hr = factory.ptr->CreateInstance(flags, attributes.ptr, &engine_);
   if (SUCCEEDED(hr)) {
+    stage = "IMFMediaEngineClassFactory::CreateInstance";
+    hr = factory.ptr->CreateInstance(flags, attributes.ptr, &engine_);
+  }
+  if (SUCCEEDED(hr)) {
+    stage = "IMFMediaEngine::SetSource";
     BSTR source = SysAllocString(path.c_str());
     hr = source != nullptr ? engine_->SetSource(source) : E_OUTOFMEMORY;
-    SysFreeString(source);
+    if (source != nullptr) {
+      SysFreeString(source);
+    }
   }
-  if (SUCCEEDED(hr)) hr = engine_->Play();
+  if (SUCCEEDED(hr)) {
+    stage = "IMFMediaEngine::Play";
+    hr = engine_->Play();
+  }
   if (FAILED(hr)) {
     Stop();
+    SetError(out_error,
+             MakeHResultError("MEDIA_PLAYBACK_FAILED", "Media playback failed",
+                              stage, hr,
+                              "Verify the file codec is supported by Media Foundation."));
     return false;
   }
   return true;
@@ -263,7 +317,7 @@ void HostMedia::FitVideoWindow() {
 
 void HostMedia::UpdateVideoRect() {
   if (video_window_ == nullptr || engine_ == nullptr) return;
-  Released<IMFMediaEngineEx> ex;
+  ScopedComPtr<IMFMediaEngineEx> ex;
   if (FAILED(engine_->QueryInterface(IID_PPV_ARGS(&ex.ptr)))) return;
   RECT client{};
   GetClientRect(video_window_, &client);

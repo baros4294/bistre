@@ -1,196 +1,23 @@
 #include "computer_use.h"
 
-#include <objbase.h>
-#include <wincodec.h>
 #include <windows.h>
 
-#pragma comment(lib, "windowscodecs.lib")
-
 #include <algorithm>
-#include <cmath>
-#include <cstring>
-#include <mutex>
 #include <string>
-#include <utility>
 #include <vector>
 
+#include "host_error.h"
+#include "screen_capture.h"
 #include "utils.h"
 
 namespace {
 
-constexpr int kMaxScreenshotEdge = 1280;
-
-struct ScreenshotScale {
-  int phys_w = 0;
-  int phys_h = 0;
-  int scaled_w = 0;
-  int scaled_h = 0;
-};
-
-std::mutex g_scale_mutex;
-ScreenshotScale g_last_scale;
-
-std::pair<int, int> ComputeScaledDims(int sw, int sh) {
-  int dw = sw;
-  int dh = sh;
-  const int long_edge = (std::max)(sw, sh);
-  if (long_edge > kMaxScreenshotEdge) {
-    const double scale =
-        static_cast<double>(kMaxScreenshotEdge) / static_cast<double>(long_edge);
-    dw = (std::max)(1, static_cast<int>(sw * scale));
-    dh = (std::max)(1, static_cast<int>(sh * scale));
-  }
-  return {dw, dh};
-}
-
-struct ScopedScreenDc {
-  HDC dc = nullptr;
-  explicit ScopedScreenDc(HDC h) : dc(h) {}
-  ~ScopedScreenDc() {
-    if (dc != nullptr) ReleaseDC(nullptr, dc);
-  }
-  ScopedScreenDc(const ScopedScreenDc&) = delete;
-  ScopedScreenDc& operator=(const ScopedScreenDc&) = delete;
-};
-
-struct ScopedMemDc {
-  HDC dc = nullptr;
-  explicit ScopedMemDc(HDC h) : dc(h) {}
-  ~ScopedMemDc() {
-    if (dc != nullptr) DeleteDC(dc);
-  }
-  ScopedMemDc(const ScopedMemDc&) = delete;
-  ScopedMemDc& operator=(const ScopedMemDc&) = delete;
-};
-
-struct ScopedBitmap {
-  HBITMAP bmp = nullptr;
-  explicit ScopedBitmap(HBITMAP h) : bmp(h) {}
-  ~ScopedBitmap() {
-    if (bmp != nullptr) DeleteObject(bmp);
-  }
-  ScopedBitmap(const ScopedBitmap&) = delete;
-  ScopedBitmap& operator=(const ScopedBitmap&) = delete;
-};
-
-struct ScopedSelectObject {
-  HDC dc = nullptr;
-  HGDIOBJ old = nullptr;
-  ScopedSelectObject(HDC target_dc, HGDIOBJ obj) : dc(target_dc) {
-    if (dc != nullptr && obj != nullptr) {
-      old = SelectObject(dc, obj);
-    }
-  }
-  bool valid() const { return old != nullptr && old != HGDI_ERROR; }
-  void Restore() {
-    if (dc != nullptr && valid()) {
-      SelectObject(dc, old);
-    }
-    dc = nullptr;
-    old = nullptr;
-  }
-  ~ScopedSelectObject() { Restore(); }
-  ScopedSelectObject(const ScopedSelectObject&) = delete;
-  ScopedSelectObject& operator=(const ScopedSelectObject&) = delete;
-};
-
-// Rescales coordinates from screenshot space (<= 1280 long edge) back to primary display pixels,
-// refreshing cached scale if the active display resolution changed since the last capture.
-std::pair<int64_t, int64_t> RescaleToPhysical(int64_t x, int64_t y) {
-  const int live_w = GetSystemMetrics(SM_CXSCREEN);
-  const int live_h = GetSystemMetrics(SM_CYSCREEN);
-  ScreenshotScale s;
-  {
-    std::lock_guard<std::mutex> lock(g_scale_mutex);
-    if (live_w > 0 && live_h > 0 &&
-        (g_last_scale.phys_w != live_w || g_last_scale.phys_h != live_h ||
-         g_last_scale.scaled_w <= 0 || g_last_scale.scaled_h <= 0)) {
-      const auto [dw, dh] = ComputeScaledDims(live_w, live_h);
-      g_last_scale = {live_w, live_h, dw, dh};
-    }
-    s = g_last_scale;
-  }
-  if (s.phys_w <= 0 || s.phys_h <= 0 || s.scaled_w <= 0 || s.scaled_h <= 0) {
-    return {x, y};
-  }
-  const int64_t px = static_cast<int64_t>(
-      std::llround(static_cast<double>(x) * static_cast<double>(s.phys_w) /
-                   static_cast<double>(s.scaled_w)));
-  const int64_t py = static_cast<int64_t>(
-      std::llround(static_cast<double>(y) * static_cast<double>(s.phys_h) /
-                   static_cast<double>(s.scaled_h)));
-  const int64_t clamped_x = (std::max<int64_t>)(0, (std::min<int64_t>)(px, s.phys_w - 1));
-  const int64_t clamped_y = (std::max<int64_t>)(0, (std::min<int64_t>)(py, s.phys_h - 1));
-  return {clamped_x, clamped_y};
-}
-
-int64_t GetInt64Arg(const flutter::EncodableMap& map, const char* key, int64_t fallback = 0) {
-  auto it = map.find(flutter::EncodableValue(key));
-  if (it == map.end()) return fallback;
-  if (const auto* v32 = std::get_if<int32_t>(&it->second)) return static_cast<int64_t>(*v32);
-  if (const auto* v64 = std::get_if<int64_t>(&it->second)) return *v64;
-  if (const auto* vd = std::get_if<double>(&it->second)) return static_cast<int64_t>(*vd);
-  return fallback;
-}
-
-std::string GetStrArg(const flutter::EncodableMap& map, const char* key) {
-  auto it = map.find(flutter::EncodableValue(key));
-  if (it == map.end()) return "";
-  if (const auto* s = std::get_if<std::string>(&it->second)) return *s;
-  return "";
-}
-
-}  // namespace
-
-std::string EncodeHBitmapPngBase64(HBITMAP hbmp) {
-  IWICImagingFactory* factory = nullptr;
-  if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                              IID_PPV_ARGS(&factory))) || factory == nullptr) {
-    return "";
-  }
-  std::string out;
-  IWICBitmap* wic_bmp = nullptr;
-  IStream* mem_stream = nullptr;
-  IWICStream* wic_stream = nullptr;
-  IWICBitmapEncoder* encoder = nullptr;
-  IWICBitmapFrameEncode* frame = nullptr;
-  if (SUCCEEDED(factory->CreateBitmapFromHBITMAP(hbmp, nullptr, WICBitmapIgnoreAlpha, &wic_bmp)) &&
-      SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &mem_stream)) &&
-      SUCCEEDED(factory->CreateStream(&wic_stream)) &&
-      SUCCEEDED(wic_stream->InitializeFromIStream(mem_stream)) &&
-      SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
-      SUCCEEDED(encoder->Initialize(wic_stream, WICBitmapEncoderNoCache)) &&
-      SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
-      SUCCEEDED(frame->Initialize(nullptr)) &&
-      SUCCEEDED(frame->WriteSource(wic_bmp, nullptr)) &&
-      SUCCEEDED(frame->Commit()) &&
-      SUCCEEDED(encoder->Commit())) {
-    STATSTG stat{};
-    HGLOBAL hglobal = nullptr;
-    if (SUCCEEDED(mem_stream->Stat(&stat, STATFLAG_NONAME)) &&
-        stat.cbSize.QuadPart > 0 &&
-        SUCCEEDED(GetHGlobalFromStream(mem_stream, &hglobal)) &&
-        hglobal != nullptr) {
-      const SIZE_T alloc_size = GlobalSize(hglobal);
-      const size_t exact_size = static_cast<size_t>((std::min<uint64_t>)(
-          stat.cbSize.QuadPart, static_cast<uint64_t>(alloc_size)));
-      const void* ptr = GlobalLock(hglobal);
-      if (ptr != nullptr && exact_size > 0) {
-        out = Base64EncodeBytes(static_cast<const uint8_t*>(ptr), exact_size);
-      }
-      if (ptr != nullptr) GlobalUnlock(hglobal);
-    }
-  }
-  if (frame) frame->Release();
-  if (encoder) encoder->Release();
-  if (wic_stream) wic_stream->Release();
-  if (mem_stream) mem_stream->Release();
-  if (wic_bmp) wic_bmp->Release();
-  factory->Release();
+flutter::EncodableMap MakeFailureMap(const std::string& message) {
+  flutter::EncodableMap out;
+  out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
+  out[flutter::EncodableValue("outputText")] = flutter::EncodableValue(message);
   return out;
 }
-
-namespace {
 
 WORD MapVirtualKeyToken(const std::string& raw) {
   std::string k;
@@ -230,144 +57,130 @@ WORD MapVirtualKeyToken(const std::string& raw) {
   return 0;
 }
 
-void SendMouseMoveAbs(int64_t x, int64_t y) {
+bool SendInputChecked(std::vector<INPUT>& seq, std::string* out_error) {
+  if (seq.empty()) return true;
+  const UINT expected = static_cast<UINT>(seq.size());
+  const UINT sent = SendInput(expected, seq.data(), sizeof(INPUT));
+  if (sent == expected) return true;
+  const DWORD err = GetLastError();
+  if (out_error != nullptr) {
+    *out_error = MakeWin32Error(
+                     "COMPUTER_USE_INPUT_FAILED", "Input injection failed",
+                     "SendInput", err,
+                     "Check that the target window is not elevated above Bistre.")
+                     .message;
+  }
+  return false;
+}
+
+bool SendMouseMoveAbs(int64_t x, int64_t y, std::string* out_error) {
   const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
   const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
   const int vw = (std::max)(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
   const int vh = (std::max)(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
-  INPUT inp{};
-  inp.type = INPUT_MOUSE;
-  inp.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-  inp.mi.dx = static_cast<LONG>(((x - vx) * 65535) / vw);
-  inp.mi.dy = static_cast<LONG>(((y - vy) * 65535) / vh);
-  SendInput(1, &inp, sizeof(INPUT));
+  std::vector<INPUT> seq(1);
+  seq[0].type = INPUT_MOUSE;
+  seq[0].mi.dwFlags =
+      MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+  seq[0].mi.dx = static_cast<LONG>(((x - vx) * 65535) / vw);
+  seq[0].mi.dy = static_cast<LONG>(((y - vy) * 65535) / vh);
+  return SendInputChecked(seq, out_error);
 }
 
 }  // namespace
 
-ScreenCaptureResult CapturePrimaryScreenPngBase64() {
-  ScreenCaptureResult res;
-  res.sw = GetSystemMetrics(SM_CXSCREEN);
-  res.sh = GetSystemMetrics(SM_CYSCREEN);
-  if (res.sw <= 0 || res.sh <= 0) {
-    res.error = "Unable to read primary display bounds.";
-    return res;
-  }
-  const auto [dw, dh] = ComputeScaledDims(res.sw, res.sh);
-  res.dw = dw;
-  res.dh = dh;
-  ScopedScreenDc screen_dc(GetDC(nullptr));
-  if (screen_dc.dc == nullptr) {
-    res.error = "Unable to acquire display device context.";
-    return res;
-  }
-  ScopedMemDc mem_dc(CreateCompatibleDC(screen_dc.dc));
-  if (mem_dc.dc == nullptr) {
-    res.error = "Unable to allocate compatible device context.";
-    return res;
-  }
-  ScopedBitmap hbmp(CreateCompatibleBitmap(screen_dc.dc, dw, dh));
-  if (hbmp.bmp == nullptr) {
-    res.error = "Unable to allocate screenshot bitmap.";
-    return res;
-  }
-  {
-    ScopedSelectObject selected(mem_dc.dc, hbmp.bmp);
-    if (!selected.valid()) {
-      res.error = "Unable to select screenshot bitmap.";
-      return res;
-    }
-    SetStretchBltMode(mem_dc.dc, HALFTONE);
-    SetBrushOrgEx(mem_dc.dc, 0, 0, nullptr);
-    if (!StretchBlt(mem_dc.dc, 0, 0, dw, dh, screen_dc.dc, 0, 0, res.sw, res.sh, SRCCOPY)) {
-      res.error = "Unable to copy screen pixels.";
-      return res;
-    }
-    selected.Restore();
-    res.image_base64 = EncodeHBitmapPngBase64(hbmp.bmp);
-  }
-  if (res.image_base64.empty()) {
-    res.error = "Failed to encode PNG screenshot.";
-    return res;
-  }
-  res.ok = true;
-  return res;
-}
-
-flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& args) {
+flutter::EncodableMap ExecuteWindowsComputerUse(
+    const flutter::EncodableMap& args) {
   flutter::EncodableMap out;
-  const std::string action = GetStrArg(args, "action");
+  const std::string action = GetStringArg(args, "action");
   if (action == "screenshot") {
     const ScreenCaptureResult captured = CapturePrimaryScreenPngBase64();
     if (!captured.ok) {
-      out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-      out[flutter::EncodableValue("outputText")] = flutter::EncodableValue(captured.error);
-      return out;
+      return MakeFailureMap(captured.error);
     }
-    {
-      std::lock_guard<std::mutex> lock(g_scale_mutex);
-      g_last_scale = {captured.sw, captured.sh, captured.dw, captured.dh};
-    }
+    RecordScreenshotScale(captured.sw, captured.sh, captured.dw, captured.dh);
     out[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
     out[flutter::EncodableValue("outputText")] = flutter::EncodableValue(
-        "Captured " + std::to_string(captured.dw) + "x" + std::to_string(captured.dh) +
-        " screenshot.");
-    out[flutter::EncodableValue("imageBase64")] = flutter::EncodableValue(captured.image_base64);
+        "Captured " + std::to_string(captured.dw) + "x" +
+        std::to_string(captured.dh) + " screenshot.");
+    out[flutter::EncodableValue("imageBase64")] =
+        flutter::EncodableValue(captured.image_base64);
     return out;
   }
 
-  if (action == "move" || action == "click" || action == "double_click" || action == "right_click") {
-    const int64_t x = GetInt64Arg(args, "x", 0);
-    const int64_t y = GetInt64Arg(args, "y", 0);
-    const auto [px, py] = RescaleToPhysical(x, y);
-    SendMouseMoveAbs(px, py);
+  if (action == "move" || action == "click" || action == "double_click" ||
+      action == "right_click") {
+    const int64_t x = GetIntArg(args, "x", 0);
+    const int64_t y = GetIntArg(args, "y", 0);
+    const auto [px, py] = RescaleScreenshotToPhysical(x, y);
+    std::string err;
+    if (!SendMouseMoveAbs(px, py, &err)) {
+      return MakeFailureMap(err);
+    }
     if (action != "move") {
-      const DWORD down = (action == "right_click") ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
-      const DWORD up = (action == "right_click") ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+      const DWORD down = (action == "right_click") ? MOUSEEVENTF_RIGHTDOWN
+                                                   : MOUSEEVENTF_LEFTDOWN;
+      const DWORD up = (action == "right_click") ? MOUSEEVENTF_RIGHTUP
+                                                 : MOUSEEVENTF_LEFTUP;
       const int clicks = (action == "double_click") ? 2 : 1;
       std::vector<INPUT> seq;
       for (int i = 0; i < clicks; ++i) {
-        INPUT d{}; d.type = INPUT_MOUSE; d.mi.dwFlags = down;
-        INPUT u{}; u.type = INPUT_MOUSE; u.mi.dwFlags = up;
+        INPUT d{};
+        d.type = INPUT_MOUSE;
+        d.mi.dwFlags = down;
+        INPUT u{};
+        u.type = INPUT_MOUSE;
+        u.mi.dwFlags = up;
         seq.push_back(d);
         seq.push_back(u);
       }
-      SendInput(static_cast<UINT>(seq.size()), seq.data(), sizeof(INPUT));
+      if (!SendInputChecked(seq, &err)) {
+        return MakeFailureMap(err);
+      }
     }
     out[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
-    out[flutter::EncodableValue("outputText")] =
-        flutter::EncodableValue("Performed " + action + " at (" + std::to_string(x) + ", " + std::to_string(y) + ").");
+    out[flutter::EncodableValue("outputText")] = flutter::EncodableValue(
+        "Performed " + action + " at (" + std::to_string(x) + ", " +
+        std::to_string(y) + ").");
     return out;
   }
 
   if (action == "scroll") {
-    const int64_t x = GetInt64Arg(args, "x", 0);
-    const int64_t y = GetInt64Arg(args, "y", 0);
-    const int64_t dx = GetInt64Arg(args, "delta_x", 0);
-    const int64_t dy = GetInt64Arg(args, "delta_y", 0);
-    const auto [px, py] = RescaleToPhysical(x, y);
-    SendMouseMoveAbs(px, py);
+    const int64_t x = GetIntArg(args, "x", 0);
+    const int64_t y = GetIntArg(args, "y", 0);
+    const int64_t dx = GetIntArg(args, "delta_x", 0);
+    const int64_t dy = GetIntArg(args, "delta_y", 0);
+    const auto [px, py] = RescaleScreenshotToPhysical(x, y);
+    std::string err;
+    if (!SendMouseMoveAbs(px, py, &err)) {
+      return MakeFailureMap(err);
+    }
+    std::vector<INPUT> seq;
     if (dy != 0) {
       INPUT inp{};
       inp.type = INPUT_MOUSE;
       inp.mi.dwFlags = MOUSEEVENTF_WHEEL;
       inp.mi.mouseData = static_cast<DWORD>(static_cast<LONG>(-dy));
-      SendInput(1, &inp, sizeof(INPUT));
+      seq.push_back(inp);
     }
     if (dx != 0) {
       INPUT inp{};
       inp.type = INPUT_MOUSE;
       inp.mi.dwFlags = MOUSEEVENTF_HWHEEL;
       inp.mi.mouseData = static_cast<DWORD>(static_cast<LONG>(dx));
-      SendInput(1, &inp, sizeof(INPUT));
+      seq.push_back(inp);
+    }
+    if (!SendInputChecked(seq, &err)) {
+      return MakeFailureMap(err);
     }
     out[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
-    out[flutter::EncodableValue("outputText")] = flutter::EncodableValue("Scrolled.");
+    out[flutter::EncodableValue("outputText")] =
+        flutter::EncodableValue("Scrolled.");
     return out;
   }
 
   if (action == "type") {
-    const std::wstring wtext = Utf8ToWide(GetStrArg(args, "text"));
+    const std::wstring wtext = Utf8ToWide(GetStringArg(args, "text"));
     std::vector<INPUT> seq;
     seq.reserve(wtext.size() * 2);
     for (wchar_t ch : wtext) {
@@ -380,16 +193,18 @@ flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& arg
       seq.push_back(down);
       seq.push_back(up);
     }
-    if (!seq.empty()) {
-      SendInput(static_cast<UINT>(seq.size()), seq.data(), sizeof(INPUT));
+    std::string err;
+    if (!SendInputChecked(seq, &err)) {
+      return MakeFailureMap(err);
     }
     out[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
-    out[flutter::EncodableValue("outputText")] = flutter::EncodableValue("Typed text.");
+    out[flutter::EncodableValue("outputText")] =
+        flutter::EncodableValue("Typed text.");
     return out;
   }
 
   if (action == "key") {
-    const std::string chord = GetStrArg(args, "key");
+    const std::string chord = GetStringArg(args, "key");
     std::vector<WORD> vks;
     size_t start = 0;
     while (start <= chord.size()) {
@@ -399,10 +214,11 @@ flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& arg
                                   : chord.substr(start, plus - start);
       const WORD vk = MapVirtualKeyToken(tok);
       if (vk == 0) {
-        out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-        out[flutter::EncodableValue("outputText")] =
-            flutter::EncodableValue("Unknown key token: " + tok);
-        return out;
+        return MakeFailureMap(
+            MakeHostError("COMPUTER_USE_INVALID_KEY", "Key chord failed",
+                          "Unknown key token `" + tok + "`",
+                          "Use standard key names such as ctrl+c or enter.")
+                .message);
       }
       vks.push_back(vk);
       if (plus == std::string::npos) break;
@@ -410,23 +226,32 @@ flutter::EncodableMap ExecuteWindowsComputerUse(const flutter::EncodableMap& arg
     }
     std::vector<INPUT> seq;
     for (WORD vk : vks) {
-      INPUT down{}; down.type = INPUT_KEYBOARD; down.ki.wVk = vk;
+      INPUT down{};
+      down.type = INPUT_KEYBOARD;
+      down.ki.wVk = vk;
       seq.push_back(down);
     }
     for (auto it = vks.rbegin(); it != vks.rend(); ++it) {
-      INPUT up{}; up.type = INPUT_KEYBOARD; up.ki.wVk = *it; up.ki.dwFlags = KEYEVENTF_KEYUP;
+      INPUT up{};
+      up.type = INPUT_KEYBOARD;
+      up.ki.wVk = *it;
+      up.ki.dwFlags = KEYEVENTF_KEYUP;
       seq.push_back(up);
     }
-    if (!seq.empty()) {
-      SendInput(static_cast<UINT>(seq.size()), seq.data(), sizeof(INPUT));
+    std::string err;
+    if (!SendInputChecked(seq, &err)) {
+      return MakeFailureMap(err);
     }
     out[flutter::EncodableValue("ok")] = flutter::EncodableValue(true);
-    out[flutter::EncodableValue("outputText")] = flutter::EncodableValue("Sent key chord " + chord + ".");
+    out[flutter::EncodableValue("outputText")] =
+        flutter::EncodableValue("Sent key chord " + chord + ".");
     return out;
   }
 
-  out[flutter::EncodableValue("ok")] = flutter::EncodableValue(false);
-  out[flutter::EncodableValue("outputText")] =
-      flutter::EncodableValue("Unsupported computerUse action: " + action);
-  return out;
+  return MakeFailureMap(
+      MakeHostError("COMPUTER_USE_UNSUPPORTED_ACTION",
+                    "Computer-use action failed",
+                    "Unsupported action `" + action + "`",
+                    "Use screenshot, move, click, double_click, right_click, scroll, type, or key.")
+          .message);
 }

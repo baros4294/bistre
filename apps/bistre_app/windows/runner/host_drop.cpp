@@ -7,7 +7,7 @@
 
 #include <utility>
 
-#include "computer_use.h"
+#include "screen_capture.h"
 #include "utils.h"
 
 namespace {
@@ -20,12 +20,17 @@ struct FileDropState {
   std::function<void(std::vector<std::string>)> on_drop;
 };
 
+void SetError(HostError* out_error, HostError err) {
+  if (out_error != nullptr) {
+    *out_error = std::move(err);
+  }
+}
+
 bool IsPlainLocalFile(const std::wstring& path) {
-  const bool is_unc = path.size() > 1 && (path[0] == L'\\' || path[0] == L'/') &&
-                      (path[1] == L'\\' || path[1] == L'/');
-  if (path.empty() || is_unc) return false;
+  if (IsBlockedWindowsDeviceOrUncPath(path)) return false;
   const DWORD attrs = GetFileAttributesW(path.c_str());
-  return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+  return attrs != INVALID_FILE_ATTRIBUTES &&
+         (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
 std::vector<std::string> PathsFromHDrop(HDROP drop) {
@@ -67,26 +72,58 @@ LRESULT CALLBACK FileDropSubclassProc(HWND hwnd,
 
 }  // namespace
 
-std::vector<std::string> ClipboardFilePaths(HWND owner) {
+std::vector<std::string> ClipboardFilePaths(HWND owner, HostError* out_error) {
   std::vector<std::string> paths;
-  if (!IsClipboardFormatAvailable(CF_HDROP) || !OpenClipboard(owner)) return paths;
+  if (!IsClipboardFormatAvailable(CF_HDROP)) return paths;
+  ScopedClipboard clipboard(owner);
+  if (!clipboard.opened) {
+    SetError(out_error,
+             MakeWin32Error("CLIPBOARD_OPEN_FAILED", "Clipboard file read failed",
+                            "OpenClipboard", GetLastError(),
+                            "Another app may hold the clipboard lock; retry shortly."));
+    return paths;
+  }
   HANDLE drop = GetClipboardData(CF_HDROP);
-  if (drop != nullptr) paths = PathsFromHDrop(static_cast<HDROP>(drop));
-  CloseClipboard();
-  return paths;
+  if (drop == nullptr) {
+    const DWORD err = GetLastError();
+    if (err != ERROR_SUCCESS) {
+      SetError(out_error,
+               MakeWin32Error("CLIPBOARD_READ_FAILED", "Clipboard file read failed",
+                              "GetClipboardData(CF_HDROP)", err,
+                              "Copy the files again and retry pasting."));
+    }
+    return paths;
+  }
+  return PathsFromHDrop(static_cast<HDROP>(drop));
 }
 
-std::string ClipboardImagePngBase64(HWND owner) {
-  if (!IsClipboardFormatAvailable(CF_BITMAP) || !OpenClipboard(owner)) return "";
-  std::string png;
+std::string ClipboardImagePngBase64(HWND owner, HostError* out_error) {
+  if (!IsClipboardFormatAvailable(CF_BITMAP)) return "";
+  ScopedClipboard clipboard(owner);
+  if (!clipboard.opened) {
+    SetError(out_error,
+             MakeWin32Error("CLIPBOARD_OPEN_FAILED", "Clipboard image read failed",
+                            "OpenClipboard", GetLastError(),
+                            "Another app may hold the clipboard lock; retry shortly."));
+    return "";
+  }
   // The clipboard owns this bitmap; it is read, never freed here.
   HANDLE bitmap = GetClipboardData(CF_BITMAP);
-  if (bitmap != nullptr) png = EncodeHBitmapPngBase64(static_cast<HBITMAP>(bitmap));
-  CloseClipboard();
-  return png;
+  if (bitmap == nullptr) {
+    const DWORD err = GetLastError();
+    if (err != ERROR_SUCCESS) {
+      SetError(out_error,
+               MakeWin32Error("CLIPBOARD_READ_FAILED", "Clipboard image read failed",
+                              "GetClipboardData(CF_BITMAP)", err,
+                              "Copy the image again and retry pasting."));
+    }
+    return "";
+  }
+  return EncodeHBitmapPngBase64(static_cast<HBITMAP>(bitmap), out_error);
 }
 
-bool RegisterFileDrop(HWND hwnd, std::function<void(std::vector<std::string>)> on_drop) {
+bool RegisterFileDrop(HWND hwnd,
+                      std::function<void(std::vector<std::string>)> on_drop) {
   if (hwnd == nullptr) return false;
   RevokeFileDrop(hwnd);
   auto* state = new FileDropState{std::move(on_drop)};
@@ -102,7 +139,8 @@ bool RegisterFileDrop(HWND hwnd, std::function<void(std::vector<std::string>)> o
 void RevokeFileDrop(HWND hwnd) {
   if (hwnd == nullptr) return;
   DWORD_PTR ref_data = 0;
-  if (GetWindowSubclass(hwnd, FileDropSubclassProc, kFileDropSubclassId, &ref_data)) {
+  if (GetWindowSubclass(hwnd, FileDropSubclassProc, kFileDropSubclassId,
+                        &ref_data)) {
     RemoveWindowSubclass(hwnd, FileDropSubclassProc, kFileDropSubclassId);
     delete reinterpret_cast<FileDropState*>(ref_data);
   }
