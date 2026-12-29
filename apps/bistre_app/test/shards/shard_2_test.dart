@@ -30,6 +30,7 @@ import '../l10n/localized_surfaces_suite.dart' as s27;
 import '../markdown/markdown_math_rich_test.dart' as s28;
 import '../markdown/markdown_streaming_test.dart' as s29;
 import '../markdown/wave75_editorial_math_mermaid_citations_test.dart' as s30;
+import '../overlays_onboarding_motion_test.dart' as s48;
 import '../platform/calm_chime_test.dart' as s31;
 import '../search/search_fuzzy_test.dart' as s32;
 import '../settings/agent_dialog_rpc_ledger_hardening_test.dart' as s33;
@@ -37,7 +38,7 @@ import '../settings/settings_full_width_layout_test.dart' as s34;
 import '../settings/settings_providers_test.dart' as s35;
 import '../settings/unify_theme_onboarding_selectors_test.dart' as s36;
 import '../settings/wave67_settings_providers_mcp_workspace_test.dart' as s37;
-import '../settings_studio_alignment_test.dart' as s48;
+import '../settings_studio_alignment_test.dart' as s49;
 import '../shell/catalog_controller_sloc_test.dart' as s38;
 import '../shell/pasted_attachment_privacy_test.dart' as s39;
 import '../shell/shell_resize_and_table_layout_test.dart' as s40;
@@ -92,6 +93,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'markdown/wave75_editorial_math_mermaid_citations_test.dart',
     s30.main,
   ),
+  ShardSuite('overlays_onboarding_motion_test.dart', s48.main),
   ShardSuite('platform/calm_chime_test.dart', s31.main),
   ShardSuite('search/search_fuzzy_test.dart', s32.main),
   ShardSuite('settings/agent_dialog_rpc_ledger_hardening_test.dart', s33.main),
@@ -102,7 +104,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'settings/wave67_settings_providers_mcp_workspace_test.dart',
     s37.main,
   ),
-  ShardSuite('settings_studio_alignment_test.dart', s48.main),
+  ShardSuite('settings_studio_alignment_test.dart', s49.main),
   ShardSuite('shell/catalog_controller_sloc_test.dart', s38.main),
   ShardSuite('shell/pasted_attachment_privacy_test.dart', s39.main),
   ShardSuite('shell/shell_resize_and_table_layout_test.dart', s40.main),
