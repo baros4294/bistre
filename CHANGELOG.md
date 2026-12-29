@@ -2,6 +2,24 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.0.1
+
+### Added
+
+- Smooth transitions and scrolling: Added `BistrePageRoute` for root page transitions, upgraded `ModelPickerField` to `FolioOverlayController` with `FolioOverlayFade`, added `BistreSmoothScrollPhysics` and critically damped desktop wheel smoothing in `BistreScrollBehavior`, and removed ad-hoc `ClampingScrollPhysics` overrides.
+
+### Fixed
+
+- Cross-platform audio capture and playback: Negotiated native WASAPI mix formats with PCM conversion on Windows and surfaced audio capture and playback errors across Windows, Linux, and Android.
+- Settings, sidebar, and assistant editor: Fixed sidebar row truncation, wired agent tool permission toggles, added assistant icon editing with an icon catalog, and corrected storage footprint bar contrast colors.
+- Streaming render projections: Rejected stale streaming render projections after run completion during thread activation and history window updates.
+- Built-in presets and prompts: Removed extra hardcoded provider presets, starter prompts, canned prompt templates, and unused provider lab icons, retaining the four built-in presets (`OpenRouter`, `OpenAI`, `Anthropic`, `Google`) and Custom.
+
+### CI and Tooling
+
+- Static motion, scrolling, and preset guards: Added `bistre-tool` and `bistre_lints` guards enforcing smooth transitions, smooth scrolling, and the four-provider preset limit, removed motion and scroll baseline allowlists, and updated blockquote border guards and UI docs to permit colorized left borders inside rounded-rectangle containers.
+- Parallel pipelines and search benchmarks: Parallelized release packaging, demo asset capture, and Flutter test shard pipelines, tightened `publish-demo-assets.yml` matrix job names, and stabilized inline find linear scaling tests with warm-up passes and interleaved minimum-duration sampling.
+
 ## v3.0.0
 
 ### Added
