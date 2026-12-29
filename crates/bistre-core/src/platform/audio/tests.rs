@@ -362,7 +362,7 @@ fn native_backend_journey_4_cold_interruption_and_error_recovery() {
 
     // Real native self-test probe completes cleanly on both desktop and headless hosts.
     let report = engine.probe_self_test();
-    assert!(!report.backend.is_empty());
+    assert_ne!(report.backend, "");
     assert!(report.playback == "ok" || report.playback.contains(": "));
     assert!(report.capture == "ok" || report.capture.contains(": "));
     engine.shutdown();
