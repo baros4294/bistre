@@ -82,3 +82,49 @@ class SettingsStatusIndicator extends StatelessWidget {
     );
   }
 }
+
+/// Highlighted warning or error callout box shared by Settings views.
+class SettingsNoticeBox extends StatelessWidget {
+  const SettingsNoticeBox({
+    super.key,
+    this.message,
+    this.child,
+    this.isError = false,
+    this.flat = false,
+  }) : assert(message != null || child != null);
+
+  final String? message;
+  final Widget? child;
+  final bool isError, flat;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final accent = isError ? theme.statusErr : theme.statusWarn;
+    final body = child ?? InkText.caption(message!, color: accent);
+    final flatFill = theme.reducedEffects
+        ? theme.bgSurface
+        : Color.alphaBlend(
+            accent.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+            theme.bgElevated,
+          );
+    return Semantics(
+      liveRegion: true,
+      child: flat
+          ? ColoredBox(
+              color: flatFill,
+              child: BistreSpacing.xy(
+                BistreSpacing.s16,
+                BistreSpacing.s12,
+              ).pad(body),
+            )
+          : bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.card,
+              border: accent.withValues(alpha: isError ? 0.45 : 0.55),
+              padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
+              child: body,
+            ),
+    );
+  }
+}

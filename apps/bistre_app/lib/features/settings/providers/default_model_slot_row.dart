@@ -64,39 +64,32 @@ Widget buildDefaultModelSlotRow(
     trailing: options.isEmpty
         ? null
         : Builder(
-            builder: (context) {
-              final target = settingsTrailingDropdownWidth(context);
-              final clamped = (MediaQuery.sizeOf(context).width - 48.0).clamp(
-                140.0,
-                target,
-              );
-              return SizedBox(
-                width: clamped,
-                child: BistreDropdown(
-                  key: dropdownKey,
-                  semanticsLabel: l10n.t(
-                    L10nKey.settingsAssistantsDefaultProvider,
-                  ),
-                  minTriggerWidth: kSettingsTrailingDropdownWidth,
-                  expand: true,
-                  searchable: true,
-                  reduceMotionOverride: controller.reduceMotionOverride,
-                  selected: effectiveSelected,
-                  onSelected: (id) {
-                    if (id.isEmpty) {
-                      onSelectNone?.call();
-                    } else {
-                      unawaited(
-                        controller.modelCatalogController
-                            .ensureCachedModelsLoaded(id),
-                      );
-                      onSelectProvider(id);
-                    }
-                  },
-                  options: options,
+            builder: (context) => SizedBox(
+              width: settingsClampedTrailingWidth(context),
+              child: BistreDropdown(
+                key: dropdownKey,
+                semanticsLabel: l10n.t(
+                  L10nKey.settingsAssistantsDefaultProvider,
                 ),
-              );
-            },
+                minTriggerWidth: kSettingsTrailingDropdownWidth,
+                expand: true,
+                searchable: true,
+                reduceMotionOverride: controller.reduceMotionOverride,
+                selected: effectiveSelected,
+                onSelected: (id) {
+                  if (id.isEmpty) {
+                    onSelectNone?.call();
+                  } else {
+                    unawaited(
+                      controller.modelCatalogController
+                          .ensureCachedModelsLoaded(id),
+                    );
+                    onSelectProvider(id);
+                  }
+                },
+                options: options,
+              ),
+            ),
           ),
     bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
         ? ModelPickerField(
