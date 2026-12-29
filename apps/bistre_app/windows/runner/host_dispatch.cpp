@@ -50,6 +50,11 @@ void ReplyBoolOrError(
   result.Success(flutter::EncodableValue(true));
 }
 
+void TrimOsHeaps() {
+  _heapmin();
+  HeapCompact(GetProcessHeap(), 0);
+}
+
 }  // namespace
 
 void DispatchDesktopHostCall(
@@ -255,25 +260,44 @@ void DispatchDesktopHostCall(
     return;
   }
   if (method == "trimHostMemory") {
-    auto trim_os_heaps = []() {
-      _heapmin();
-      HeapCompact(GetProcessHeap(), 0);
+    if (ctx.trim_pending &&
+        ctx.trim_pending->exchange(true, std::memory_order_acq_rel)) {
+      result->Success(flutter::EncodableValue(true));
+      return;
+    }
+    auto trim_pending = ctx.trim_pending;
+    auto host_alive = ctx.host_alive;
+    auto clear_pending = [trim_pending]() {
+      if (trim_pending) {
+        trim_pending->store(false, std::memory_order_release);
+      }
     };
     if (ctx.post_platform_task) {
       auto shared_result =
           std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(
               std::move(result));
-      if (ctx.post_platform_task([trim_os_heaps, shared_result]() {
-            trim_os_heaps();
+      if (ctx.post_platform_task([clear_pending, host_alive, shared_result]() {
+            clear_pending();
+            if (host_alive && !host_alive->load(std::memory_order_acquire)) {
+              shared_result->Success(flutter::EncodableValue(false));
+              return;
+            }
+            TrimOsHeaps();
             shared_result->Success(flutter::EncodableValue(true));
           })) {
         return;
       }
-      trim_os_heaps();
+      clear_pending();
+      if (host_alive && !host_alive->load(std::memory_order_acquire)) {
+        shared_result->Success(flutter::EncodableValue(false));
+        return;
+      }
+      TrimOsHeaps();
       shared_result->Success(flutter::EncodableValue(true));
       return;
     }
-    trim_os_heaps();
+    clear_pending();
+    TrimOsHeaps();
     result->Success(flutter::EncodableValue(true));
     return;
   }

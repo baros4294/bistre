@@ -308,6 +308,57 @@ void main() {
       expect(notifications, 2);
     });
 
+    testWidgets(
+      'BistreAppShellHost defers platform listener and language sync until post-frame',
+      (tester) async {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final l10n = loadShellCatalogs();
+        final ctrl = FolioController(
+          gateway: gw,
+          defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+          translateKey: l10n.t,
+        );
+        addTearDown(() {
+          ctrl.dispose();
+          l10n.dispose();
+        });
+
+        var attachCalls = 0;
+        var detachCalls = 0;
+        var langCalls = 0;
+        int? attachDuringFirstBuild;
+        int? langDuringFirstBuild;
+
+        await tester.pumpWidget(
+          BistreAppShellHost(
+            l10nController: l10n,
+            folioController: ctrl,
+            onLanguageChanged: () => langCalls++,
+            onAttachPlatformListeners: (_) {
+              attachCalls++;
+              return () => detachCalls++;
+            },
+            home: Builder(
+              builder: (_) {
+                attachDuringFirstBuild ??= attachCalls;
+                langDuringFirstBuild ??= langCalls;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+
+        expect(attachDuringFirstBuild, 0);
+        expect(langDuringFirstBuild, 0);
+        expect(attachCalls, 1);
+        expect(langCalls, 1);
+        expect(detachCalls, 0);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(detachCalls, 1);
+      },
+    );
+
     test('all hand-written production files in lib/app and lib/l10n stay within 30..=450 prod SLOC', () {
       for (final subDir in const <String>['app', 'l10n']) {
         final dir = _resolveLibDir(subDir);

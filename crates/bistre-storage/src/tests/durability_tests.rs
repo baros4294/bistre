@@ -146,13 +146,13 @@ fn role_pragmas_enforce_durability_readonly() -> TestResult {
     let storage = StorageHandle::open(&db_path)?;
 
     assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, true), -1024);
-    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, false), -8000);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadWrite, false), -2000);
     assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, true), -256);
-    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, false), -2000);
-    assert_eq!(sqlite_mmap_size(true), Some(0));
-    assert_eq!(sqlite_mmap_size(false), None);
+    assert_eq!(sqlite_cache_size(ConnectionRole::ReadOnly, false), -512);
+    assert_eq!(sqlite_mmap_size(true), 0);
+    assert_eq!(sqlite_mmap_size(false), 0);
     assert_eq!(sqlite_stmt_cache_cap(true), 16);
-    assert_eq!(sqlite_stmt_cache_cap(false), 64);
+    assert_eq!(sqlite_stmt_cache_cap(false), 32);
     assert_eq!(max_read_pool_size(true), 2);
     assert_eq!(max_read_pool_size(false), 4);
 
@@ -1127,12 +1127,59 @@ fn sqlite_lookaside_budgets_bound_android_and_desktop_connections() {
     );
     assert_eq!(
         crate::durability::sqlite_lookaside_config(ConnectionRole::ReadWrite, false),
-        (128, 256)
+        (128, 64)
     );
     assert_eq!(
         crate::durability::sqlite_lookaside_config(ConnectionRole::ReadOnly, false),
-        (128, 256)
+        (0, 0)
     );
+}
+
+/// Desktop and Android writer, reader, and clean-boot connections pin `mmap_size = 0`, and
+/// quiesce-triggered pooled reader eviction drains cleanly without leaving stranded handles.
+#[test]
+fn mmap_size_pinned_zero_and_quiesce_eviction_releases_readers() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("mmap_zero.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.create_thread(None, "MmapZero", ThreadMode::Act, None, None)?;
+        storage.shutdown()?;
+    }
+
+    let storage = StorageHandle::open(&db_path)?;
+    assert!(storage.boot_integrity_skipped());
+
+    let reader = storage.open_reader()?;
+    let reader_mmap_bytes: i64 = reader.pragma_query_value(None, "mmap_size", |r| r.get(0))?;
+    assert_eq!(reader_mmap_bytes, 0);
+
+    // Start quiesce on a background thread while the reader is checked out; dropping the reader
+    // triggers quiesce eviction (`PRAGMA shrink_memory` + `release_sqlite_memory`).
+    let quiesce_storage = std::sync::Arc::clone(&storage);
+    let quiesce_thread = std::thread::spawn(move || {
+        let _guard = quiesce_storage.quiesce_read_pool();
+    });
+    while !storage.read_pool.is_quiescing() {
+        std::thread::yield_now();
+    }
+    drop(reader);
+    quiesce_thread
+        .join()
+        .map_err(|_| "quiesce thread panicked")?;
+    assert_eq!(storage.read_pool.counts(), (0, 0));
+
+    // Trigger a write after clean boot so `open_configured_writer_clean` runs and verify mmap_size.
+    storage.create_thread(None, "AfterClean", ThreadMode::Act, None, None)?;
+    let writer_mmap_bytes: i64 = storage.write_conn_slot(|slot| {
+        let conn = slot.as_ref().ok_or_else(crate::durability::not_found)?;
+        conn.pragma_query_value(None, "mmap_size", |r| r.get(0))
+            .map_err(map_sqlite_err)
+    })?;
+    assert_eq!(writer_mmap_bytes, 0);
+
+    storage.shutdown()?;
+    Ok(())
 }
 
 /// `reclaim_idle_memory` closes an idle writer connection back to `deferred_open = true`,

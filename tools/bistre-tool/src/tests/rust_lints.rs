@@ -144,6 +144,7 @@ pub extern "C" fn bistre_ping() -> i32 {
         "crates/bistre-ffi/src/c_abi/runtime.rs",
         "crates/bistre-ffi/src/c_abi/projections.rs",
         "crates/bistre-ffi/src/c_abi/linux_host.rs",
+        "crates/bistre-ffi/src/c_abi/audio.rs",
     ] {
         let findings = lint_one(path, src);
         assert!(
@@ -487,6 +488,120 @@ const b = "bistre_live_rpc";
     assert_eq!(first.rule, "dead-c-abi-export");
     assert_eq!(first.file, "crates/bistre-ffi/src/c_abi/runtime.rs");
     assert!(first.message.contains("bistre_dead_in_submodule"));
+    Ok(())
+}
+
+#[test]
+fn missing_c_abi_export_flags_unknown_lookup_calls_across_part_files_and_multiline()
+-> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_missing_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
+        r#"
+pub extern "C" fn bistre_alloc_bytes() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        r"
+part 'api_audio.dart';
+final _alloc = _lib.lookupFunction<_AllocNative, _AllocDart>('bistre_alloc_bytes');
+final _missingMulti = _lib.lookupFunction<_VoidNative, _VoidDart>(
+  'bistre_missing_multiline',
+);
+",
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api_audio.dart"),
+        r#"
+part of 'api.dart';
+final _missingPart = _lib.lookup<NativeFunction<_VoidNative>>(
+  "bistre_missing_in_part",
+);
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(
+        findings.len(),
+        2,
+        "expected 2 missing findings: {findings:?}"
+    );
+    let first = findings.first().ok_or("missing first finding")?;
+    assert_eq!(first.rule, "missing-c-abi-export");
+    assert_eq!(first.file, "apps/bistre_app/lib/bridge/api.dart");
+    assert_eq!(first.line, 5);
+    assert!(first.message.contains("bistre_missing_multiline"));
+
+    let second = findings.get(1).ok_or("missing second finding")?;
+    assert_eq!(second.rule, "missing-c-abi-export");
+    assert_eq!(second.file, "apps/bistre_app/lib/bridge/api_audio.dart");
+    assert_eq!(second.line, 4);
+    assert!(second.message.contains("bistre_missing_in_part"));
+    Ok(())
+}
+
+#[test]
+fn dead_c_abi_export_accepts_exports_bound_in_sibling_api_part_file() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_part_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi/audio.rs"),
+        r#"
+pub extern "C" fn bistre_audio_probe() {}
+pub unsafe extern "C" fn bistre_audio_stop_playback() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        "part 'api_audio.dart';\n",
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api_audio.dart"),
+        r#"
+part of 'api.dart';
+final _probe = _lib.lookupFunction<_A0N, _A0D>('bistre_audio_probe');
+final _stop = _lib.lookup<NativeFunction<_A0N>>("bistre_audio_stop_playback");
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    Ok(())
+}
+
+#[test]
+fn missing_c_abi_export_ignores_commented_out_lookups() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_commented_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
+        r#"
+pub extern "C" fn bistre_live_fn() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        r#"
+final _live = _lib.lookupFunction<_N, _D>('bistre_live_fn');
+// final _old = _lib.lookupFunction<_N, _D>('bistre_removed_line_comment');
+/*
+final _oldBlock = _lib.lookup<NativeFunction<_N>>(
+  "bistre_removed_block_comment",
+);
+*/
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     Ok(())
 }
 

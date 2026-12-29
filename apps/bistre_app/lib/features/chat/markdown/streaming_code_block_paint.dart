@@ -19,6 +19,10 @@ import 'code_block_interaction.dart'
 export 'code_block_interaction.dart'
     show CodeChromeColors, StreamingCodeMetrics;
 
+final BorderRadius _kHeaderTopRadius = BorderRadius.vertical(
+  top: BistreRadius.surface.topLeft,
+);
+
 /// Paints the unified code card surface, tonal header strip, action buttons,
 /// divider, line-number gutter, selection highlights, syntax-highlighted bands,
 /// horizontal scroll fade/thumb, and hairline border directly on [canvas].
@@ -27,6 +31,7 @@ export 'code_block_interaction.dart'
   Offset offset,
   Size size, {
   required Paint fillPaint,
+  required Paint strokePaint,
   required CodeSurfaceEnv env,
   required CodeSurfaceConfig config,
   required CodeSurfaceChromeState chrome,
@@ -42,9 +47,17 @@ export 'code_block_interaction.dart'
   if (!size.isFinite || size.isEmpty) {
     return (codeBands: 0, gutterBands: 0);
   }
+  final cardRect = offset & size;
+  final clip = canvas.getLocalClipBounds();
+  if (clip.isEmpty ||
+      cardRect.bottom < clip.top ||
+      cardRect.top > clip.bottom ||
+      cardRect.right < clip.left ||
+      cardRect.left > clip.right) {
+    return (codeBands: 0, gutterBands: 0);
+  }
   final theme = env.theme;
   final chromeColors = chrome.resolveColors(theme);
-  final cardRect = offset & size;
   final cardRRect = BistreRadius.surface.toRRect(cardRect);
   final codeSurface = theme.codeCardSurface;
   final suppressOuterFrame = config.hasExternalBody && !config.folded;
@@ -60,26 +73,31 @@ export 'code_block_interaction.dart'
   }
 
   final foldedClosed = config.hasExternalBody || config.foldProgress <= 0.001;
-  _paintHeader(
-    canvas,
-    offset,
-    size,
-    fillPaint: fillPaint,
-    env: env,
-    config: config,
-    chrome: chrome,
-    chromeColors: chromeColors,
-    fullRadius: foldedClosed && !suppressOuterFrame,
-    icon: icon,
-    pictures: pictures,
-    hoveredAction: hoveredAction,
-  );
+  if (offset.dy <= clip.bottom && offset.dy + chrome.headerHeight >= clip.top) {
+    _paintHeader(
+      canvas,
+      offset,
+      size,
+      fillPaint: fillPaint,
+      strokePaint: strokePaint,
+      env: env,
+      config: config,
+      chrome: chrome,
+      chromeColors: chromeColors,
+      fullRadius: foldedClosed && !suppressOuterFrame,
+      icon: icon,
+      pictures: pictures,
+      hoveredAction: hoveredAction,
+    );
+  }
   var painted = (codeBands: 0, gutterBands: 0);
   if (!foldedClosed) {
     painted = _paintBody(
       canvas,
       offset,
       size,
+      clipTop: math.max(clip.top, cardRect.top),
+      clipBottom: math.min(clip.bottom, cardRect.bottom),
       fillPaint: fillPaint,
       env: env,
       chrome: chrome,
@@ -93,8 +111,7 @@ export 'code_block_interaction.dart'
     );
   }
   if (!suppressOuterFrame) {
-    Border.all(color: borderColor)
-        .paint(canvas, cardRect, borderRadius: BistreRadius.surface);
+    canvas.drawRRect(cardRRect.deflate(0.5), strokePaint..color = borderColor);
   }
   canvas.restore();
   return painted;
@@ -105,6 +122,7 @@ void _paintHeader(
   Offset offset,
   Size size, {
   required Paint fillPaint,
+  required Paint strokePaint,
   required CodeSurfaceEnv env,
   required CodeSurfaceConfig config,
   required CodeSurfaceChromeState chrome,
@@ -121,9 +139,7 @@ void _paintHeader(
     size.width,
     headerHeight,
   );
-  final headerRadius = fullRadius
-      ? BistreRadius.surface
-      : BorderRadius.vertical(top: BistreRadius.surface.topLeft);
+  final headerRadius = fullRadius ? BistreRadius.surface : _kHeaderTopRadius;
   canvas.drawRRect(
     headerRadius.toRRect(headerRect),
     fillPaint..color = chromeColors.headerSurface,
@@ -161,6 +177,7 @@ void _paintHeader(
       offset,
       slot,
       fillPaint: fillPaint,
+      strokePaint: strokePaint,
       env: env,
       config: config,
       chrome: chrome,
@@ -178,6 +195,7 @@ void _paintActionSlot(
   Offset offset,
   CodeActionSlot slot, {
   required Paint fillPaint,
+  required Paint strokePaint,
   required CodeSurfaceEnv env,
   required CodeSurfaceConfig config,
   required CodeSurfaceChromeState chrome,
@@ -190,13 +208,14 @@ void _paintActionSlot(
   final theme = env.theme;
   final rect = slot.rect.shift(offset);
   if (hovered || slot.active) {
-    canvas.drawRRect(
-      BistreRadius.control.toRRect(rect),
-      fillPaint..color = theme.hoverTint,
-    );
+    final slotRRect = BistreRadius.control.toRRect(rect);
+    canvas.drawRRect(slotRRect, fillPaint..color = theme.hoverTint);
     if (theme.reducedEffects) {
-      Border.all(color: slot.active ? theme.accentBrass : theme.borderControl)
-          .paint(canvas, rect, borderRadius: BistreRadius.control);
+      canvas.drawRRect(
+        slotRRect.deflate(0.5),
+        strokePaint
+          ..color = slot.active ? theme.accentBrass : theme.borderControl,
+      );
     }
   }
   final svgTogglePainter = chrome.svgTogglePainter;
@@ -298,31 +317,76 @@ void _paintSvgToggleSlot(
   );
 }
 
-int _paintCulledBands<T>(
+int _paintCulledGutterBands(
   Canvas canvas,
-  Rect clip, {
+  double clipTop,
+  double clipBottom, {
   required double x,
   required double startY,
-  required List<T> bands,
-  required double Function(T) heightOf,
-  required TextPainter? Function(T) painterOf,
-  required bool hasActive,
-  required double activeHeight,
-  required TextPainter? activePainter,
+  required CodeSurfaceChromeState chrome,
 }) {
   var painted = 0;
   var y = startY;
-  for (final band in bands) {
-    if (y > clip.bottom) break;
-    final h = heightOf(band);
-    if (y + h >= clip.top) {
-      painterOf(band)?.paint(canvas, Offset(x, y));
+  final bands = chrome.gutterBands;
+  for (var i = 0; i < bands.length; i++) {
+    if (y > clipBottom) break;
+    final band = bands[i];
+    final h = band.height;
+    if (y + h >= clipTop) {
+      band.painter?.paint(canvas, Offset(x, y));
       painted++;
     }
     y += h;
   }
-  if (hasActive && y <= clip.bottom && y + activeHeight >= clip.top) {
-    activePainter?.paint(canvas, Offset(x, y));
+  if (chrome.hasActiveGutter &&
+      y <= clipBottom &&
+      y + chrome.activeGutterHeight >= clipTop) {
+    chrome.activeGutterPainter?.paint(canvas, Offset(x, y));
+    painted++;
+  }
+  return painted;
+}
+
+int _paintCulledCodeBands(
+  Canvas canvas,
+  double clipTop,
+  double clipBottom, {
+  required double x,
+  required double offsetY,
+  required double startY,
+  required CodeBandStore bandStore,
+}) {
+  final bands = bandStore.bands;
+  var startIdx = 0;
+  if (bands.length > 8) {
+    var lo = 0;
+    var hi = bands.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      final b = bands[mid];
+      if (offsetY + b.y + b.height < clipTop) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    startIdx = lo;
+  }
+  var painted = 0;
+  for (var i = startIdx; i < bands.length; i++) {
+    final band = bands[i];
+    final y = offsetY + band.y;
+    if (y > clipBottom) break;
+    if (y + band.height >= clipTop) {
+      band.painter?.paint(canvas, Offset(x, y));
+      painted++;
+    }
+  }
+  final activeY = startY + bandStore.bandsHeight;
+  if (bandStore.activeLineText.isNotEmpty &&
+      activeY <= clipBottom &&
+      activeY + bandStore.activeHeight >= clipTop) {
+    bandStore.activePainter?.paint(canvas, Offset(x, activeY));
     painted++;
   }
   return painted;
@@ -332,6 +396,8 @@ int _paintCulledBands<T>(
   Canvas canvas,
   Offset offset,
   Size size, {
+  required double clipTop,
+  required double clipBottom,
   required Paint fillPaint,
   required CodeSurfaceEnv env,
   required CodeSurfaceChromeState chrome,
@@ -351,12 +417,16 @@ int _paintCulledBands<T>(
     0.0,
     size.height - headerHeight - StreamingCodeMetrics.dividerH,
   );
+  if (dividerTop > clipBottom || bodyTop + bodyH < clipTop) {
+    return (codeBands: 0, gutterBands: 0);
+  }
   final dividerColor = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
 
-  canvas
-    ..drawRect(
+  if (dividerTop + StreamingCodeMetrics.dividerH >= clipTop &&
+      dividerTop <= clipBottom) {
+    canvas.drawRect(
       Rect.fromLTWH(
         offset.dx,
         dividerTop,
@@ -364,41 +434,40 @@ int _paintCulledBands<T>(
         StreamingCodeMetrics.dividerH,
       ),
       fillPaint..color = dividerColor,
-    )
-    ..save();
+    );
+  }
 
-  final clip = canvas.getLocalClipBounds();
   final bandStartY = bodyTop + StreamingCodeMetrics.codeV;
   var paintedGutterBands = 0;
-  var paintedCodeBands = 0;
   final gutterWidth = chrome.gutterWidth;
 
   if (gutterWidth > 0.0) {
-    canvas
-      ..drawRect(
-        Rect.fromLTWH(offset.dx, bodyTop, gutterWidth, bodyH),
-        fillPaint..color = chromeColors.gutterBg,
-      )
-      ..drawRect(
-        Rect.fromLTWH(
-          offset.dx + gutterWidth - StreamingCodeMetrics.gutterBorderW,
-          bodyTop,
-          StreamingCodeMetrics.gutterBorderW,
-          bodyH,
-        ),
-        fillPaint..color = dividerColor,
-      );
-    paintedGutterBands = _paintCulledBands(
+    final visibleTop = math.max(bodyTop, clipTop);
+    final visibleBottom = math.min(bodyTop + bodyH, clipBottom);
+    final visibleH = math.max(0.0, visibleBottom - visibleTop);
+    if (visibleH > 0.0) {
+      canvas
+        ..drawRect(
+          Rect.fromLTWH(offset.dx, visibleTop, gutterWidth, visibleH),
+          fillPaint..color = chromeColors.gutterBg,
+        )
+        ..drawRect(
+          Rect.fromLTWH(
+            offset.dx + gutterWidth - StreamingCodeMetrics.gutterBorderW,
+            visibleTop,
+            StreamingCodeMetrics.gutterBorderW,
+            visibleH,
+          ),
+          fillPaint..color = dividerColor,
+        );
+    }
+    paintedGutterBands = _paintCulledGutterBands(
       canvas,
-      clip,
+      clipTop,
+      clipBottom,
       x: offset.dx + StreamingCodeMetrics.gutterPadL,
       startY: bandStartY,
-      bands: chrome.gutterBands,
-      heightOf: (b) => b.height,
-      painterOf: (b) => b.painter,
-      hasActive: chrome.hasActiveGutter,
-      activeHeight: chrome.activeGutterHeight,
-      activePainter: chrome.activeGutterPainter,
+      chrome: chrome,
     );
   }
 
@@ -410,22 +479,21 @@ int _paintCulledBands<T>(
 
   if (selectionRects.isNotEmpty) {
     fillPaint.color = env.selectionColor;
-    for (final rect in selectionRects) {
-      canvas.drawRect(rect.shift(offset), fillPaint);
+    for (var i = 0; i < selectionRects.length; i++) {
+      final shifted = selectionRects[i].shift(offset);
+      if (shifted.bottom < clipTop || shifted.top > clipBottom) continue;
+      canvas.drawRect(shifted, fillPaint);
     }
   }
 
-  paintedCodeBands = _paintCulledBands(
+  final paintedCodeBands = _paintCulledCodeBands(
     canvas,
-    clip,
+    clipTop,
+    clipBottom,
     x: offset.dx + codeLeftX - scrollOffsetX,
+    offsetY: offset.dy,
     startY: bandStartY,
-    bands: bandStore.bands,
-    heightOf: (b) => b.height,
-    painterOf: (b) => b.painter,
-    hasActive: bandStore.activeLineText.isNotEmpty,
-    activeHeight: bandStore.activeHeight,
-    activePainter: bandStore.activePainter,
+    bandStore: bandStore,
   );
 
   if (maxScrollExtentX > 0.5 && codeClipWidth > 24.0) {
@@ -443,8 +511,6 @@ int _paintCulledBands<T>(
       fillPaint: fillPaint,
     );
   }
-  canvas
-    ..restore()
-    ..restore();
+  canvas.restore();
   return (codeBands: paintedCodeBands, gutterBands: paintedGutterBands);
 }

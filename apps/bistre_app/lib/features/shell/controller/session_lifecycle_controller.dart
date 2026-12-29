@@ -112,15 +112,14 @@ class SessionLifecycleController extends _SessionLifecycleBase
     if (_inactive) return;
     _ses.bootDataDir = dataDir;
     _ses.workspaceConfigHydrated = false;
-    _ses.safeMode = CrashRecorder.isSafeModeActive(dataDir);
     if (deferPostBoot) CodeHighlightGate.deferForBoot();
     try {
       final sw = Stopwatch()..start();
       final snap = await _gw.initAndLoadBootSnapshot(dataDir);
       if (_abortedBoot()) return;
+      _ses.safeMode = CrashRecorder.isSafeModeActive(dataDir);
       _ses.engineInitMs = sw.elapsedMilliseconds;
       _ses.bootSnapshotMs = 0;
-      _folio.engineEventController.subscribeEvents();
       await _applyBootSnapshot(
         dataDir,
         snap,
@@ -207,7 +206,6 @@ class SessionLifecycleController extends _SessionLifecycleBase
     _ses.lastDiagnosticKey = null;
     _ses.lastDiagnosticReason = null;
     _ses.bootState = BootState.ready;
-    if (!_ses.safeMode) CrashRecorder.clearStartupCrashes(dataDir);
     _folio.notify(
       StoreMask.threadSwitch | StoreMask.provider | StoreMask.prefsAppearance,
     );
@@ -230,16 +228,20 @@ class SessionLifecycleController extends _SessionLifecycleBase
     void run() {
       if (_inactive) return;
       _ses.postBootDeferred = false;
+      _folio.engineEventController.subscribeEvents();
       final bootDir = _ses.bootDataDir;
       if (bootDir != null && bootDir.isNotEmpty && bootDir != 'memory') {
+        if (!_ses.safeMode) CrashRecorder.clearStartupCrashes(bootDir);
         if (CrashRecorder.readAndClearPending(bootDir) case final crash?) {
           _folio.attachPendingCrashReport(crash);
           _folio.notify(StoreMask.session);
         }
       }
-      _folio.hostHandoffController.drainHostHandoffs(
-        includeWorkspaceFolders: false,
-      );
+      if (_ses.pendingHostHandoffs.isNotEmpty) {
+        _folio.hostHandoffController.drainHostHandoffs(
+          includeWorkspaceFolders: false,
+        );
+      }
       _folio.syncContextUsage();
       if (defer && _folio.isStillOn(threadId, generation)) {
         final pending = _folio.threadActivationController

@@ -1,6 +1,7 @@
 //! `org.kde.StatusNotifierItem` method and property dispatch for [`SniService`].
 
 use crate::dbus_wire::{DbusMsg, MsgWriter};
+use crate::tray_config::fallback_argb32_icon_24;
 
 use super::{
     DispatchResult, INTROSPECT_IFACE, MENU_PATH, PEER_IFACE, PROPS_IFACE, SniService, TrayHandler,
@@ -92,12 +93,13 @@ impl<H: TrayHandler> SniService<H> {
             "WindowId" => w.write_variant_i32(0),
             "IconName" => w.write_variant_str("bistre"),
             "IconPixmap" => {
+                let (w_px, h_px, pixels) = fallback_argb32_icon_24();
                 w.write_signature("a(iiay)");
                 w.write_array(8, |w| {
                     w.write_struct(|w| {
-                        w.write_i32(self.icon.0);
-                        w.write_i32(self.icon.1);
-                        w.write_byte_array(&self.icon.2);
+                        w.write_i32(w_px);
+                        w.write_i32(h_px);
+                        w.write_byte_array(&pixels);
                     });
                 });
             }

@@ -6,6 +6,7 @@
 #include <flutter/method_result.h>
 #include <windows.h>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -22,6 +23,8 @@ struct DesktopHostContext {
   bool has_shown = false;
   bool* pending_maximized = nullptr;
   HostTray* tray = nullptr;
+  std::shared_ptr<std::atomic<bool>> trim_pending;
+  std::shared_ptr<std::atomic<bool>> host_alive;
 
   std::function<void(bool is_dark,
                      COLORREF caption,

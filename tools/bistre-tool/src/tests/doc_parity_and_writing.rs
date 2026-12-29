@@ -788,3 +788,208 @@ fn perf_budget_doc_sync_catches_stale_numbers_in_mutated_copy() -> Result<(), St
     );
     Ok(())
 }
+
+#[test]
+fn perf_budget_doc_sync_catches_desktop_size_and_daemon_memory_drift() -> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let original = std::fs::read_to_string(repo_root.join("docs/CI_AND_RELEASE.md"))
+        .map_err(|err| format!("failed to read docs/CI_AND_RELEASE.md: {err}"))?;
+
+    let stale = original
+        .replacen(
+            "`6.0/6.5 MiB` `bistre-daemon`",
+            "`7.0/7.5 MiB` `bistre-daemon`",
+            1,
+        )
+        .replacen(
+            "`2.0/2.5 MiB` `bistre-ffi`",
+            "`2.5/3.0 MiB` `bistre-ffi`",
+            1,
+        )
+        .replacen("`8.0/8.5 MiB` `app.so`", "`9.0/9.5 MiB` `app.so`", 1)
+        .replacen(
+            "`33/38 MiB` release bundle",
+            "`36/42 MiB` release bundle",
+            1,
+        )
+        .replacen(
+            "`daemon_idle_rss_mib` at `24/32 MiB`",
+            "`daemon_idle_rss_mib` at `28/36 MiB`",
+            1,
+        )
+        .replacen(
+            "`daemon_idle_private_mib` at `12/24 MiB`",
+            "`daemon_idle_private_mib` at `16/28 MiB`",
+            1,
+        );
+
+    let root = crate::io_util::create_scratch_dir("bistre_size_daemon_doc_sync")?;
+    crate::io_util::write_string(&root.join("docs/CI_AND_RELEASE.md"), &stale)?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_perf_budget_doc_sync(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        findings.len(),
+        6,
+        "expected findings for all 4 size budgets and 2 daemon memory budgets: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.rule == "perf-budget-doc-sync" && f.file == "docs/CI_AND_RELEASE.md")
+    );
+    for needle in [
+        "`bistre-daemon`",
+        "`bistre-ffi`",
+        "`app.so`",
+        "`release bundle`",
+        "`daemon_idle_rss_mib`",
+        "`daemon_idle_private_mib`",
+    ] {
+        assert!(
+            findings.iter().any(|f| f.message.contains(needle)),
+            "expected finding mentioning {needle}, got: {findings:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn perf_budget_doc_sync_catches_android_emulator_perf_drift() -> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let original_doc = std::fs::read_to_string(repo_root.join("docs/CI_AND_RELEASE.md"))
+        .map_err(|err| format!("failed to read docs/CI_AND_RELEASE.md: {err}"))?;
+    let original_script =
+        std::fs::read_to_string(repo_root.join(".github/scripts/run-android-emulator-perf.sh"))
+            .map_err(|err| format!("failed to read run-android-emulator-perf.sh: {err}"))?;
+
+    let root = crate::io_util::create_scratch_dir("bistre_android_perf_doc_sync")?;
+    let script_path = root.join(".github/scripts/run-android-emulator-perf.sh");
+    crate::io_util::write_string(&script_path, &original_script)?;
+
+    // Mutate one coloredbox_delta occurrence and the idle_pss budget/hard-fail in docs.
+    let stale_doc = original_doc
+        .replacen(
+            "`coloredbox_delta_hard_fail_ms = 150`",
+            "`coloredbox_delta_hard_fail_ms = 200`",
+            1,
+        )
+        .replacen(
+            "`idle_pss_hard_fail_mib = 80`, `65 MiB` budget",
+            "`idle_pss_hard_fail_mib = 90`, `70 MiB` budget",
+            1,
+        );
+    crate::io_util::write_string(&root.join("docs/CI_AND_RELEASE.md"), &stale_doc)?;
+
+    let mut doc_drift = Vec::new();
+    crate::doc_checks::check_perf_budget_doc_sync(&root, &mut doc_drift);
+    assert_eq!(
+        doc_drift.len(),
+        2,
+        "expected Android delta and idle PSS drift findings: {doc_drift:?}"
+    );
+    assert!(
+        doc_drift
+            .iter()
+            .any(|f| f.message.contains("coloredbox_delta_hard_fail_ms = 150"))
+    );
+    assert!(
+        doc_drift
+            .iter()
+            .any(|f| f.message.contains("idle_pss_hard_fail_mib = 80")
+                && f.message.contains("65 MiB budget"))
+    );
+
+    // Keep original doc, but drift the shell script defaults to verify script-side sync.
+    let stale_script = original_script
+        .replacen(
+            "ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-150",
+            "ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS:-175",
+            1,
+        )
+        .replacen(
+            "ANDROID_IDLE_PSS_BUDGET_MIB:-65",
+            "ANDROID_IDLE_PSS_BUDGET_MIB:-70",
+            1,
+        );
+    crate::io_util::write_string(&root.join("docs/CI_AND_RELEASE.md"), &original_doc)?;
+    crate::io_util::write_string(&script_path, &stale_script)?;
+
+    let mut script_drift = Vec::new();
+    crate::doc_checks::check_perf_budget_doc_sync(&root, &mut script_drift);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        script_drift.len(),
+        2,
+        "expected Android drift findings when shell script defaults change: {script_drift:?}"
+    );
+    assert!(
+        script_drift
+            .iter()
+            .any(|f| f.message.contains("coloredbox_delta_hard_fail_ms = 175"))
+    );
+    assert!(
+        script_drift
+            .iter()
+            .any(|f| f.message.contains("70 MiB budget"))
+    );
+    Ok(())
+}
+
+#[test]
+fn dart_vm_idle_heap_doc_sync_catches_drift_and_enforces_clause_boundaries() -> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let original = std::fs::read_to_string(repo_root.join("docs/CI_AND_RELEASE.md"))
+        .map_err(|err| format!("failed to read docs/CI_AND_RELEASE.md: {err}"))?;
+
+    let run_on_doc = |doc_text: &str| -> Result<Vec<crate::Finding>, String> {
+        let root = crate::io_util::create_scratch_dir("bistre_dart_vm_perf_budget_sync")?;
+        crate::io_util::write_string(&root.join("docs/CI_AND_RELEASE.md"), doc_text)?;
+        let mut findings = Vec::new();
+        crate::doc_checks::check_perf_budget_doc_sync(&root, &mut findings);
+        let _cleanup = std::fs::remove_dir_all(&root);
+        Ok(findings)
+    };
+
+    let stale_old_values = original.replacen(
+        "`30 MiB` budget / `40 MiB` hard-fail",
+        "`10 MiB` budget / `12 MiB` hard-fail",
+        1,
+    );
+    let stale_findings = run_on_doc(&stale_old_values)?;
+    assert_eq!(stale_findings.len(), 1);
+    assert!(stale_findings.first().is_some_and(
+        |f| f.rule == "perf-budget-doc-sync" && f.message.contains("dart_vm_idle_heap_mib")
+    ));
+
+    let token_collision = original.replacen(
+        "`30 MiB` budget / `40 MiB` hard-fail",
+        "`130 MiB` budget / `400 MiB` hard-fail",
+        1,
+    );
+    let collision_findings = run_on_doc(&token_collision)?;
+    assert_eq!(collision_findings.len(), 1);
+    assert!(
+        collision_findings
+            .first()
+            .is_some_and(|f| f.message.contains("dart_vm_idle_heap_mib"))
+    );
+
+    let cross_clause = original.replacen(
+        "profile mode gates `dart_vm_idle_heap_mib` at `30 MiB` budget / `40 MiB` hard-fail",
+        "profile mode gates `dart_vm_idle_heap_mib`; unrelated `30 MiB` budget / `40 MiB` hard-fail",
+        1,
+    );
+    let cross_clause_findings = run_on_doc(&cross_clause)?;
+    assert_eq!(cross_clause_findings.len(), 1);
+    assert!(
+        cross_clause_findings
+            .first()
+            .is_some_and(|f| f.message.contains("dart_vm_idle_heap_mib"))
+    );
+
+    Ok(())
+}
