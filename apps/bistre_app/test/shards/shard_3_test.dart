@@ -35,6 +35,7 @@ import '../settings/settings_mcp_dirty_test.dart' as s34;
 import '../settings/settings_search_focus_test.dart' as s35;
 import '../settings/wave17_settings_studio_vsync_test.dart' as s36;
 import '../settings/wave72_settings_appearance_safety_data_test.dart' as s37;
+import '../settings_secondary_alignment_test.dart' as s46;
 import '../shell/engine_event_controller_test.dart' as s38;
 import '../shell/sheets_drawers_responsive_alignment_test.dart' as s39;
 import '../shell/shell_settings_chat_nav_test.dart' as s40;
@@ -111,6 +112,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     s44.main,
   ),
   ShardSuite('studio/wave58_studio_comparison_telemetry_test.dart', s45.main),
+  ShardSuite('settings_secondary_alignment_test.dart', s46.main),
 ];
 
 void main() => runShard(shard3Suites);

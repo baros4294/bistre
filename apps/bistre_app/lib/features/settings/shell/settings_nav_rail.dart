@@ -33,13 +33,13 @@ SettingsNavGroup settingsNavGroupFor(SettingsTab tab) => switch (tab) {
 String settingsNavGroupLabel(
   BistreLocalizationController l10n,
   SettingsNavGroup group,
-) => switch (group) {
-  SettingsNavGroup.workspace => l10n.t(L10nKey.settingsNavGroupWorkspace),
-  SettingsNavGroup.models => l10n.t(L10nKey.settingsNavGroupModels),
-  SettingsNavGroup.system => l10n.t(L10nKey.settingsNavGroupSystem),
-};
+) => l10n.t(switch (group) {
+  SettingsNavGroup.workspace => L10nKey.settingsNavGroupWorkspace,
+  SettingsNavGroup.models => L10nKey.settingsNavGroupModels,
+  SettingsNavGroup.system => L10nKey.settingsNavGroupSystem,
+});
 
-/// Renders a `1 px` horizontal divider and an `InkTextRole.sectionEyebrow` group heading.
+/// Renders a `1 px` horizontal divider and an `InkTextRole.sectionEyebrow` heading.
 Widget buildSettingsNavGroupHeader(
   BistreThemeData theme,
   String label, {
@@ -65,10 +65,8 @@ Widget buildSettingsNavGroupHeader(
   ),
 ]);
 
-/// Desktop split-pane Settings navigation rail with `InkTextRole.sectionEyebrow`
-/// group headers, `1 px` `FolioDivider` rules, flush `2 px` directional start-edge
-/// active rail (`accentBrass` / `borderControl` in High Contrast), and cached
-/// [FuzzySearchIndex] live filtering across all settings.
+/// Desktop split-pane Settings navigation rail with grouped eyebrows, sliding
+/// rubric selection rail, and live [FuzzySearchIndex] filtering.
 class SearchableSettingsNav extends StatefulWidget {
   const SearchableSettingsNav({
     super.key,
@@ -132,7 +130,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     }
     final cur = nodes.indexWhere((n) => n.hasFocus);
     if (cur < 0) return KeyEventResult.ignored;
-    final int? target = switch (key) {
+    final target = switch (key) {
       LogicalKeyboardKey.arrowDown => (cur + 1) % nodes.length,
       LogicalKeyboardKey.arrowUp => (cur - 1 + nodes.length) % nodes.length,
       LogicalKeyboardKey.home => 0,
@@ -140,8 +138,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
       _ => null,
     };
     if (target == null) return KeyEventResult.ignored;
-    final node = nodes[target];
-    node.requestFocus();
+    final node = nodes[target]..requestFocus();
     if (node.context case final ctx? when ctx.mounted) {
       Scrollable.ensureVisible(
         ctx,
@@ -179,37 +176,28 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
           selected: expanded == null ? active : null,
           expanded: expanded,
           onPressed: onPressed,
-          child: Stack(
-            children: [
-              bistrePanel(
-                active
-                    ? theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.18 : 0.12,
-                      )
-                    : null,
-                radius: BistreRadius.control,
-                padding: BistreSpacing.steb(
-                  10,
-                  accent ? 4 : 5,
-                  8,
-                  accent ? 4 : 5,
-                ),
-                child: accent
-                    ? InkText(
-                        label,
-                        role: InkTextRole.captionMeta,
-                        color: railColor,
-                        singleLine: true,
-                      )
-                    : buildFuzzyHighlightedLabel(
-                        context: context,
-                        theme: theme,
-                        text: label,
-                        query: query,
-                        isSelected: active,
-                      ),
-              ),
-            ],
+          child: bistrePanel(
+            active
+                ? theme.accentBrass.withValues(
+                    alpha: theme.isDark ? 0.18 : 0.12,
+                  )
+                : null,
+            radius: BistreRadius.control,
+            padding: BistreSpacing.steb(10, accent ? 4 : 5, 8, accent ? 4 : 5),
+            child: accent
+                ? InkText(
+                    label,
+                    role: InkTextRole.captionMeta,
+                    color: railColor,
+                    singleLine: true,
+                  )
+                : buildFuzzyHighlightedLabel(
+                    context: context,
+                    theme: theme,
+                    text: label,
+                    query: query,
+                    isSelected: active,
+                  ),
           ),
         ),
       ),
@@ -250,12 +238,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
         border: showResting && theme.reducedEffects
             ? theme.borderControl
             : null,
-        padding: BistreSpacing.steb(
-          12,
-          hasSummary ? 9 : 8,
-          12,
-          hasSummary ? 9 : 8,
-        ),
+        padding: BistreSpacing.xy(12, hasSummary ? 9 : 8),
         child: bistreRow([
           icon.glyph(15, selected ? railColor : theme.inkSecondary),
           const SizedBox(width: 10),
@@ -307,29 +290,30 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
         );
         prevGroup = group;
       }
-      children.add(
-        KeyedSubtree(
-          key: keyFor(t.$1),
-          child: _buildNavTile(
-            theme,
-            t.$3,
-            l10n.t(t.$2),
-            widget.summaryFor?.call(t.$1),
-            widget.selected == t.$1,
-            () => widget.onSelected(t.$1),
-            focusNode: _tabFocus.nodeFor(t.$1.name),
-            suppressActiveChrome: gliding && widget.selected == t.$1,
+      children
+        ..add(
+          KeyedSubtree(
+            key: keyFor(t.$1),
+            child: _buildNavTile(
+              theme,
+              t.$3,
+              l10n.t(t.$2),
+              widget.summaryFor?.call(t.$1),
+              widget.selected == t.$1,
+              () => widget.onSelected(t.$1),
+              focusNode: _tabFocus.nodeFor(t.$1.name),
+              suppressActiveChrome: gliding && widget.selected == t.$1,
+            ),
           ),
-        ),
-      );
-      children.add(const SizedBox(height: 2));
+        )
+        ..add(const SizedBox(height: 2));
       final matches = settingsMatchingEntries(l10n, widget.projection, t.$1, q);
       final isExpanded = _expandedTabs.contains(t.$1);
       final hasOverflow = matches.length > kSettingsSearchCollapsedLimit;
-      final shown = isExpanded || !hasOverflow
-          ? matches
-          : matches.take(kSettingsSearchCollapsedLimit);
-      for (final match in shown) {
+      for (final match
+          in isExpanded || !hasOverflow
+              ? matches
+              : matches.take(kSettingsSearchCollapsedLimit)) {
         children.add(
           _buildSubItem(
             context,
@@ -355,9 +339,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
             accent: true,
             expanded: isExpanded,
             onPressed: () => setState(() {
-              if (!_expandedTabs.add(t.$1)) {
-                _expandedTabs.remove(t.$1);
-              }
+              if (!_expandedTabs.add(t.$1)) _expandedTabs.remove(t.$1);
             }),
           ),
         );
@@ -374,9 +356,6 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     final visible = widget.tabs
         .where((t) => settingsTabMatches(l10n, widget.projection, t, q))
         .toList(growable: false);
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentBrass;
     final (matchedCount, totalCount) = q.isEmpty
         ? (0, 0)
         : settingsSearchMatchCounts(l10n, widget.projection, q);
@@ -414,18 +393,15 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
                 onChanged: () => setState(_expandedTabs.clear),
               ),
               if (q.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 4, 2),
-                  child: bistreRow([
-                    InkText.caption(
-                      '$matchedCount / $totalCount',
-                      key: const ValueKey<String>('settings_nav_search_count'),
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                      textDirection: TextDirection.ltr,
-                      singleLine: true,
-                    ),
-                  ]),
+                BistreSpacing.steb(4, 6, 4, 2).pad(
+                  InkText.caption(
+                    '$matchedCount / $totalCount',
+                    key: const ValueKey<String>('settings_nav_search_count'),
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                    textDirection: TextDirection.ltr,
+                    singleLine: true,
+                  ),
                 ),
               const SizedBox(height: BistreSpacing.s8),
               if (visible.isNotEmpty)
@@ -437,7 +413,9 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
                   reduceMotionOverride: widget.reduceMotionOverride,
                   barStartInset: 0,
                   barWidth: 2.0,
-                  barColor: railColor,
+                  barColor: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.accentBrass,
                   borderRadius: BistreRadius.control,
                   builder: (_, keyFor, gliding) => bistreColumn(
                     _buildNavGroupChildren(
@@ -450,8 +428,8 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
                       gliding,
                     ),
                   ),
-                ),
-              if (visible.isEmpty)
+                )
+              else
                 FolioEmptyState.compact(
                   icon: BistreUiIcon.search,
                   title: l10n.t(L10nKey.settingsSearchEmpty),
