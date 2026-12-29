@@ -156,6 +156,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         doc_checks::check_doc_links(repo_root, &mut findings);
         doc_checks::check_doc_refs(repo_root, &mut findings);
         doc_checks::check_doc_mandate_parity(repo_root, &mut findings);
+        doc_checks::check_perf_budget_doc_sync(repo_root, &mut findings);
         workflow_checks::check_workflow_doc_sync(repo_root, &mut findings);
         workflow_checks::check_showcase_asset_freshness(repo_root, &mut findings);
         workflow_checks::check_no_scheduled_auto_release(repo_root, &mut findings);
