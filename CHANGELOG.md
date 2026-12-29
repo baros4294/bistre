@@ -2,6 +2,21 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.0.2
+
+### Fixed
+
+- Onboarding vault hydration and progress stages: Hydrated the active platform vault on boot, refreshed onboarding state after vault invalidation, and replaced the boolean progress rail with a deterministic stage state machine.
+- Windows WASAPI audio negotiation and recovery: Hardened WASAPI endpoint and 44.1/48 kHz format negotiation, added recovery geometry checks and a stall guard, and surfaced all audio capture and playback failures.
+- Daemon IPC and idle compaction stability: Passed `null` params for `reclaim_idle_memory` over daemon IPC and prevented foreground UI unloading and Windows working-set purges during idle compaction.
+- Desktop wheel scrolling and frame pacing: Replaced wheel `AnimationController` and `jumpTo` calls with a persistent VSYNC `ScrollActivity`, removed per-tick wheel allocations, and fixed debug wall-clock jank flakes.
+- Sidebar layout transitions: Synchronized main and studio sidebar transitions with the chat layout and isolated `HeaderTitleRow` assistant cue updates via `ViewportLayoutScope`.
+- Model catalog refresh and capability detection: Awaited cold-cache catalog refresh before model selection and auto-detected model modalities and capabilities when choosing default or composer models.
+
+### Documentation
+
+- User experience and architecture docs: Updated `SOUL.md`, `AGENTS.md`, `docs/*.md`, and repo skills to document maximizing user experience through objective human psychology alongside minimalist code rules.
+
 ## v3.0.1
 
 ### Added
