@@ -7,8 +7,8 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Mechanically enforces `AGENTS.md` §5: never silence Dart errors with empty
-/// `catch` / `on Type {}` clauses, `catch (_) { return null; }`, or empty / null-returning
-/// `.catchError((_) => null)` handlers.
+/// `catch` / `on Type {}` clauses, silent-return catches (`null`, `false`, `[]`, `''`, `{}`),
+/// or silent `.catchError(...)` callbacks.
 class ForbidEmptyCatchRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_empty_catch',
@@ -21,7 +21,7 @@ class ForbidEmptyCatchRule extends AnalysisRule {
   ForbidEmptyCatchRule()
     : super(
         name: 'bistre_forbid_empty_catch',
-        description: 'Forbids empty or silent null-returning catch/on clauses and catchError callbacks.',
+        description: 'Forbids empty or silent-returning catch/on clauses and catchError callbacks.',
       );
 
   @override
@@ -63,13 +63,16 @@ class ForbidEmptyCatchRule extends AnalysisRule {
       return _isSilentExpression(expr.expression);
     }
     if (expr is NullLiteral) return true;
+    if (expr is BooleanLiteral && !expr.value) return true;
+    if (expr is ListLiteral && expr.elements.isEmpty) return true;
+    if (expr is SimpleStringLiteral && expr.value.isEmpty) return true;
     if (expr is SetOrMapLiteral && expr.elements.isEmpty) return true;
     return false;
   }
 
   /// Pure helper for unit tests and visitor:
   /// - Empty untyped `catch` or broad `on Object/Exception/Error/dynamic` is always forbidden.
-  /// - Untyped or broad `catch (_) { return null; }` / `{ return; }` is always forbidden.
+  /// - Untyped or broad `catch (_) { return null/false/[]/''/{}; }` / `{ return; }` is always forbidden.
   /// - Empty narrow `on SpecificType {}` is forbidden unless it carries an explicit reason comment.
   static bool isEmptyCatch(CatchClause node) {
     final stmts = node.body.statements;
