@@ -106,6 +106,7 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
     return BistreInteractive(
       onTap: () => _toggle(srv),
       selected: highlighted,
+      toggled: srv.enabled,
       semanticsLabel: srv.name,
       onHoverChanged: (inside) {
         if (inside && (_highlightedIndex != index || _keyboardHighlight)) {
@@ -150,12 +151,16 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
               spacing: 8,
               max: true,
             ),
-            control: BistreSwitch(
-              key: ValueKey('composer_mcp_toggle_${srv.id}'),
-              value: srv.enabled,
-              semanticsLabel: srv.name,
-              reduceMotionOverride: widget.controller.reduceMotionOverride,
-              onChanged: (on) => _toggle(srv, on),
+            control: ExcludeSemantics(
+              child: ExcludeFocus(
+                child: BistreSwitch(
+                  key: ValueKey('composer_mcp_toggle_${srv.id}'),
+                  value: srv.enabled,
+                  semanticsLabel: srv.name,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                  onChanged: (on) => _toggle(srv, on),
+                ),
+              ),
             ),
           ),
         ),

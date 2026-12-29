@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -16,8 +16,10 @@ import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_ledger_widgets.dart';
 
-/// File manager ledger for inspecting and deleting local Bistre storage files.
-class StorageFileManagerRow extends StatelessWidget {
+export 'storage_reset_ledger.dart' show StorageDatabaseActions;
+
+/// Unlimited-item storage file manager with fuzzy search and virtualized list.
+class StorageFileManagerRow extends StatefulWidget {
   const StorageFileManagerRow({required this.controller, super.key});
 
   final FolioController controller;
@@ -34,13 +36,46 @@ class StorageFileManagerRow extends StatelessWidget {
     EngineStorageFileCategory.other => theme.borderHairline,
   };
 
+  @override
+  State<StorageFileManagerRow> createState() => _StorageFileManagerRowState();
+}
+
+class _StorageFileManagerRowState extends State<StorageFileManagerRow> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  String _query = '';
+  FuzzySearchIndex<EngineStorageFileEntry>? _index;
+  int _indexSig = 0;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  List<EngineStorageFileEntry> _filterFiles(
+    List<EngineStorageFileEntry> files,
+  ) {
+    if (_query.trim().isEmpty) return files;
+    final sig = Object.hashAll([for (final f in files) f.relPath]);
+    if (_index == null || _indexSig != sig) {
+      _indexSig = sig;
+      _index = FuzzySearchIndex<EngineStorageFileEntry>(
+        files,
+        fieldsOf: (f) => <String>[f.relPath, f.category.name],
+      );
+    }
+    return _index!.search(_query);
+  }
+
   Widget _buildFileItem(
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineStorageFileEntry f,
   ) => SettingsRubricRow(
-    rubricColor: categoryRubric(theme, f.category),
+    rubricColor: StorageFileManagerRow.categoryRubric(theme, f.category),
     padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 6),
     rubricInset: 4,
     child: bistreRow([
@@ -79,7 +114,7 @@ class StorageFileManagerRow extends StatelessWidget {
             L10nKey.settingsStorageDeleteFileConfirm,
           ),
           onConfirmed: () => unawaited(
-            controller.otaStorageController.deleteStorageFile(f.relPath),
+            widget.controller.otaStorageController.deleteStorageFile(f.relPath),
           ),
         ),
       ],
@@ -90,7 +125,9 @@ class StorageFileManagerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final files = controller.otaStorageController.storageFiles;
+    final ctrl = widget.controller;
+    final files = ctrl.otaStorageController.storageFiles;
+    final visible = _filterFiles(files);
     return BistreSettingRow(
       anchorKey: 'updates.file_manager',
       label: l10n.t(L10nKey.settingsStorageFileManagerTitle),
@@ -98,29 +135,58 @@ class StorageFileManagerRow extends StatelessWidget {
         key: const Key('storage_files_refresh_btn'),
         label: l10n.t(L10nKey.settingsStorageRefreshFiles),
         icon: BistreUiIcon.refresh,
-        reduceMotionOverride: controller.reduceMotionOverride,
-        onPressed: () => controller.otaStorageController.refreshStorageFiles(),
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        onPressed: () => ctrl.otaStorageController.refreshStorageFiles(),
       ),
       bottom: files.isEmpty
           ? FolioEmptyState.compact(
               icon: BistreUiIcon.folder,
               title: l10n.t(L10nKey.settingsStorageFilesEmpty),
             )
-          : SizedBox(
-              height: (files.length * 48.0 * textScaleOf(context)).clamp(
-                48.0,
-                240.0,
-              ),
-              child: ScrollEdgeFade(
-                fadeColor: theme.bgElevated,
-                child: ListView.separated(
-                  itemCount: files.length,
-                  separatorBuilder: (_, _) => const FolioDivider(),
-                  itemBuilder: (ctx, idx) =>
-                      _buildFileItem(ctx, theme, l10n, files[idx]),
+          : bistreColumn([
+              if (files.length > 4 || _query.isNotEmpty)
+                SettingsLedgerSearchField(
+                  controller: _searchCtrl,
+                  focusNode: _searchFocus,
+                  query: _query,
+                  inputKey: const Key('storage_files_search_input'),
+                  countKey: const Key('storage_files_match_count'),
+                  placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                  semanticsLabel: l10n.t(
+                    L10nKey.settingsStorageFileManagerTitle,
+                  ),
+                  clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                  visibleCount: visible.length,
+                  totalCount: files.length,
+                  compact: true,
+                  onChanged: (v) => setState(() => _query = v),
+                  onClear: () {
+                    _searchCtrl.clear();
+                    setState(() => _query = '');
+                  },
                 ),
-              ),
-            ),
+              if (visible.isEmpty)
+                InkText.caption(
+                  l10n.t(L10nKey.commonNoMatches),
+                  color: theme.inkMuted,
+                )
+              else
+                SizedBox(
+                  height: (visible.length * 48.0 * textScaleOf(context)).clamp(
+                    48.0,
+                    240.0,
+                  ),
+                  child: ScrollEdgeFade(
+                    fadeColor: theme.bgElevated,
+                    child: ListView.separated(
+                      itemCount: visible.length,
+                      separatorBuilder: (_, _) => const FolioDivider(),
+                      itemBuilder: (ctx, idx) =>
+                          _buildFileItem(ctx, theme, l10n, visible[idx]),
+                    ),
+                  ),
+                ),
+            ], spacing: 8),
     );
   }
 }
@@ -162,13 +228,36 @@ class StorageExportImportSection extends StatelessWidget {
     if (p != null && p.isNotEmpty) await onPicked(p);
   }
 
-  Widget _buildChatsRow(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
+  Widget _buildDataLedgerRow({
+    required String anchorKey,
+    required String label,
+    required Key rubricKey,
+    required Color rubricColor,
+    required List<Widget> headerWidgets,
+    required List<Widget> actions,
+  }) => BistreSettingRow(
+    anchorKey: anchorKey,
+    label: label,
+    bottom: SettingsRubricRow(
+      rubricKey: rubricKey,
+      rubricColor: rubricColor,
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 0, 4),
+      rubricInset: 2,
+      child: bistreColumn(
+        [...headerWidgets, BistreActionBar(secondary: actions)],
+        spacing: 6,
+        start: true,
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final tr = l10n.t, c = controller;
     final health = c.health, stats = c.storageStats;
-    final metrics = <Widget>[
+    final chatMetrics = <Widget>[
       if (health != null)
         SettingsLtrMetricText(
           tr(L10nKey.settingsEngineMetrics, {
@@ -184,280 +273,105 @@ class StorageExportImportSection extends StatelessWidget {
           fontWeight: FontWeight.w500,
         ),
     ];
-    return BistreSettingRow(
-      anchorKey: 'updates.export_chats',
-      label: tr(L10nKey.settingsStorageChatsDataLabel),
-      bottom: SettingsRubricRow(
-        rubricKey: const Key('data_ledger_chats_rubric'),
-        rubricColor: theme.accentWax,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 0, 4),
-        rubricInset: 2,
-        child: bistreColumn(
-          [
-            if (metrics.isNotEmpty)
-              bistreWrap(metrics, spacing: 10, runSpacing: 2),
-            BistreActionBar(
-              secondary: [
-                SettingsQuietActionButton(
-                  key: const Key('data_ledger_export_chats'),
-                  label: tr(L10nKey.settingsStorageExportAll),
-                  icon: BistreUiIcon.download,
-                  iconColor: theme.accentBrass,
-                  reduceMotionOverride: c.reduceMotionOverride,
-                  onPressed: () => _save(
-                    l10n,
-                    L10nKey.settingsStorageExportAll,
-                    'bistre-chats.zip',
-                    L10nKey.fileFilterZip,
-                    '*.zip',
-                    (p) => c.threadTransferController.exportChatsZip(
-                      p,
-                      notifySuccess: false,
-                    ),
-                  ),
-                ),
-                SettingsQuietActionButton(
-                  key: const Key('data_ledger_import_chats'),
-                  label: tr(L10nKey.settingsStorageImportChats),
-                  icon: BistreUiIcon.folder,
-                  reduceMotionOverride: c.reduceMotionOverride,
-                  onPressed: () => _pick(
-                    l10n,
-                    L10nKey.settingsStorageImportChats,
-                    L10nKey.fileFilterZip,
-                    '*.zip;*.json',
-                    (p) => p.toLowerCase().endsWith('.zip')
-                        ? c.threadTransferController.importChatsZip(p)
-                        : c.threadTransferController.importThreadsFromFile(p),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          spacing: 6,
-          start: true,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSettingsRow(
-    BuildContext context,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
-    final tr = l10n.t, c = controller;
     final snapshotStamp = formatSystemIsoTimestamp(
       context,
       l10n,
       c.clock().millisecondsSinceEpoch,
     );
-    return BistreSettingRow(
-      anchorKey: 'updates.export_settings',
-      label: tr(L10nKey.settingsStorageSettingsDataLabel),
-      bottom: SettingsRubricRow(
-        rubricKey: const Key('data_ledger_settings_rubric'),
-        rubricColor: theme.accentBrass,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 0, 4),
-        rubricInset: 2,
-        child: bistreColumn(
-          [
+
+    return BistreSettingsSection(
+      title: tr(L10nKey.settingsStorageExportImportTitle),
+      subtitle: tr(L10nKey.settingsStorageExportImportHint),
+      children: [
+        _buildDataLedgerRow(
+          anchorKey: 'updates.export_chats',
+          label: tr(L10nKey.settingsStorageChatsDataLabel),
+          rubricKey: const Key('data_ledger_chats_rubric'),
+          rubricColor: theme.accentWax,
+          headerWidgets: [
+            if (chatMetrics.isNotEmpty)
+              bistreWrap(chatMetrics, spacing: 10, runSpacing: 2),
+          ],
+          actions: [
+            SettingsQuietActionButton(
+              key: const Key('data_ledger_export_chats'),
+              label: tr(L10nKey.settingsStorageExportAll),
+              icon: BistreUiIcon.download,
+              iconColor: theme.accentBrass,
+              reduceMotionOverride: c.reduceMotionOverride,
+              onPressed: () => _save(
+                l10n,
+                L10nKey.settingsStorageExportAll,
+                'bistre-chats.zip',
+                L10nKey.fileFilterZip,
+                '*.zip',
+                (p) => c.threadTransferController.exportChatsZip(
+                  p,
+                  notifySuccess: false,
+                ),
+              ),
+            ),
+            SettingsQuietActionButton(
+              key: const Key('data_ledger_import_chats'),
+              label: tr(L10nKey.settingsStorageImportChats),
+              icon: BistreUiIcon.folder,
+              reduceMotionOverride: c.reduceMotionOverride,
+              onPressed: () => _pick(
+                l10n,
+                L10nKey.settingsStorageImportChats,
+                L10nKey.fileFilterZip,
+                '*.zip;*.json',
+                (p) => p.toLowerCase().endsWith('.zip')
+                    ? c.threadTransferController.importChatsZip(p)
+                    : c.threadTransferController.importThreadsFromFile(p),
+              ),
+            ),
+          ],
+        ),
+        _buildDataLedgerRow(
+          anchorKey: 'updates.export_settings',
+          label: tr(L10nKey.settingsStorageSettingsDataLabel),
+          rubricKey: const Key('data_ledger_settings_rubric'),
+          rubricColor: theme.accentBrass,
+          headerWidgets: [
             SettingsLtrMetricText(
               snapshotStamp,
               key: const Key('data_ledger_snapshot_ts'),
               color: theme.inkMuted,
             ),
-            BistreActionBar(
-              secondary: [
-                SettingsQuietActionButton(
-                  key: const Key('data_ledger_export_settings'),
-                  label: tr(L10nKey.settingsStorageExportSettings),
-                  icon: BistreUiIcon.download,
-                  iconColor: theme.accentBrass,
-                  reduceMotionOverride: c.reduceMotionOverride,
-                  onPressed: () => _save(
-                    l10n,
-                    L10nKey.settingsStorageExportSettings,
-                    'bistre-settings.json',
-                    L10nKey.fileFilterJson,
-                    '*.json',
-                    (p) => c.exportSettingsToFile(p, notifySuccess: false),
-                  ),
-                ),
-                SettingsQuietActionButton(
-                  key: const Key('data_ledger_import_settings'),
-                  label: tr(L10nKey.settingsStorageImportSettings),
-                  icon: BistreUiIcon.folder,
-                  reduceMotionOverride: c.reduceMotionOverride,
-                  onPressed: () => _pick(
-                    l10n,
-                    L10nKey.settingsStorageImportSettings,
-                    L10nKey.fileFilterJson,
-                    '*.json',
-                    c.importSettingsFromFile,
-                  ),
-                ),
-              ],
-            ),
           ],
-          spacing: 6,
-          start: true,
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return BistreSettingsSection(
-      title: l10n.t(L10nKey.settingsStorageExportImportTitle),
-      subtitle: l10n.t(L10nKey.settingsStorageExportImportHint),
-      children: [
-        _buildChatsRow(theme, l10n),
-        _buildSettingsRow(context, theme, l10n),
-      ],
-    );
-  }
-}
-
-/// Database backup, two-step validated restore, and unused-file cleanup bar.
-class StorageDatabaseActions extends StatefulWidget {
-  const StorageDatabaseActions({
-    super.key,
-    required this.controller,
-    required this.onBackup,
-  });
-
-  final FolioController controller;
-  final VoidCallback onBackup;
-
-  @override
-  State<StorageDatabaseActions> createState() => _StorageDatabaseActionsState();
-}
-
-class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
-  String? _pendingRestorePath;
-  bool _busy = false;
-
-  Future<void> _pickRestoreFile() async {
-    final l10n = BistreLocalizations.of(context);
-    final chosen = await BistreDesktopHost.pickLocalFile(
-      title: l10n.t(L10nKey.settingsStorageRestoreDb),
-      filterLabel: l10n.t(L10nKey.fileFilterDatabase),
-      filterSpec: '*.sqlite3',
-    );
-    if (chosen != null && chosen.isNotEmpty && mounted) {
-      setState(() => _pendingRestorePath = chosen);
-    }
-  }
-
-  Future<void> _restoreDatabase(String srcPath) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    final ctrl = widget.controller;
-    try {
-      await ctrl.gateway.restoreDatabase(srcPath);
-      await ctrl.rehydrateAfterDatabaseRestore();
-      if (ctrl.disposed) return;
-      ctrl.showToast(L10nKey.toastDatabaseRestored, tone: ToastTone.ok);
-    } catch (e) {
-      ctrl.noteNonFatal('restore_database', e);
-      ctrl.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        tr = BistreLocalizations.of(context).t;
-    final ctrl = widget.controller;
-    EngravedButton btn(
-      L10nKey k,
-      VoidCallback? onTap, {
-      Key? key,
-      BistreUiIcon? icon,
-      Color? iconColor,
-      bool quiet = true,
-    }) => EngravedButton(
-      key: key,
-      label: tr(k),
-      compact: true,
-      borderless: quiet,
-      quiet: quiet,
-      icon: icon,
-      iconColor: iconColor,
-      onPressed: onTap,
-    );
-    return ListenableBuilder(
-      listenable: ctrl.session,
-      builder: (context, _) {
-        final blocked = _busy || ctrl.hasAnyActiveRun;
-        final bar = BistreActionBar(
-          secondary: [
-            btn(
-              L10nKey.settingsStorageBackupDb,
-              widget.onBackup,
+          actions: [
+            SettingsQuietActionButton(
+              key: const Key('data_ledger_export_settings'),
+              label: tr(L10nKey.settingsStorageExportSettings),
               icon: BistreUiIcon.download,
               iconColor: theme.accentBrass,
-              quiet: false,
+              reduceMotionOverride: c.reduceMotionOverride,
+              onPressed: () => _save(
+                l10n,
+                L10nKey.settingsStorageExportSettings,
+                'bistre-settings.json',
+                L10nKey.fileFilterJson,
+                '*.json',
+                (p) => c.exportSettingsToFile(p, notifySuccess: false),
+              ),
             ),
-            if (_pendingRestorePath case final restorePath?) ...[
-              EngravedButton(
-                key: const Key('storage.restore.confirm'),
-                label: tr(L10nKey.settingsStorageRestoreDbConfirm, {
-                  'name': restorePath.split(RegExp(r'[/\\]')).last,
-                }),
-                compact: true,
-                icon: BistreUiIcon.refresh,
-                iconColor: theme.statusErr,
-                onPressed: blocked
-                    ? null
-                    : () {
-                        setState(() => _pendingRestorePath = null);
-                        unawaited(_restoreDatabase(restorePath));
-                      },
+            SettingsQuietActionButton(
+              key: const Key('data_ledger_import_settings'),
+              label: tr(L10nKey.settingsStorageImportSettings),
+              icon: BistreUiIcon.folder,
+              reduceMotionOverride: c.reduceMotionOverride,
+              onPressed: () => _pick(
+                l10n,
+                L10nKey.settingsStorageImportSettings,
+                L10nKey.fileFilterJson,
+                '*.json',
+                c.importSettingsFromFile,
               ),
-              btn(
-                L10nKey.settingsStorageRestoreDbCancel,
-                () => setState(() => _pendingRestorePath = null),
-                key: const Key('storage.restore.cancel'),
-              ),
-            ] else
-              btn(
-                L10nKey.settingsStorageRestoreDb,
-                blocked ? null : () => unawaited(_pickRestoreFile()),
-                key: const Key('storage.restore'),
-                icon: BistreUiIcon.refresh,
-              ),
-            btn(
-              L10nKey.settingsStorageCleanUnused,
-              blocked
-                  ? null
-                  : () => unawaited(
-                      ctrl.otaStorageController.cleanUnusedStorageFiles(),
-                    ),
-              key: const Key('storage.cleanUnused'),
-              icon: BistreUiIcon.trash,
             ),
           ],
-        );
-        if (!ctrl.hasAnyActiveRun) return bar;
-        return bistreColumn(
-          [
-            bar,
-            InkText.caption(
-              tr(L10nKey.settingsStorageActiveRunsNotice),
-              color: theme.statusWarn,
-            ),
-          ],
-          spacing: 6,
-          start: true,
-        );
-      },
+        ),
+      ],
     );
   }
 }
