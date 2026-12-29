@@ -141,6 +141,8 @@ struct MockWasapiState {
   bool reject_event_callback = false;
   bool reject_mix_format = false;
   bool require_zero_buffer_duration = false;
+  bool stall_render_padding = false;
+  bool switch_render_format_on_reopen = false;
   HRESULT render_get_buffer_hr = S_OK;
   uint32_t render_mix_rate = 48000;
   uint16_t render_mix_channels = 2;
@@ -369,6 +371,10 @@ class MockAudioClient : public IAudioClient {
 
   STDMETHODIMP GetCurrentPadding(UINT32* num_padding_frames) override {
     if (num_padding_frames == nullptr) return E_POINTER;
+    if (state_->stall_render_padding) {
+      *num_padding_frames = 4096;
+      return S_OK;
+    }
     const UINT32 cur = padding_.exchange(0);
     *num_padding_frames = cur;
     if (cur > 0 && event_handle_ != nullptr) {
@@ -390,10 +396,15 @@ class MockAudioClient : public IAudioClient {
 
   STDMETHODIMP GetMixFormat(WAVEFORMATEX** device_format) override {
     if (device_format == nullptr) return E_POINTER;
-    const uint32_t rate = (flow_ == eRender) ? state_->render_mix_rate
-                                             : state_->capture_mix_rate;
-    const uint16_t ch = (flow_ == eRender) ? state_->render_mix_channels
-                                           : state_->capture_mix_channels;
+    uint32_t rate = (flow_ == eRender) ? state_->render_mix_rate
+                                       : state_->capture_mix_rate;
+    uint16_t ch = (flow_ == eRender) ? state_->render_mix_channels
+                                     : state_->capture_mix_channels;
+    if (flow_ == eRender && state_->switch_render_format_on_reopen &&
+        state_->open_count.load() >= 2) {
+      rate = 44100;
+      ch = 6;
+    }
     *device_format = AllocExtensibleFloatMixFormat(rate, ch);
     return (*device_format != nullptr) ? S_OK : E_OUTOFMEMORY;
   }
@@ -1016,6 +1027,69 @@ void TestResilientEndpointAndFormatFallbacks() {
     EXPECT(!res.ok);
     EXPECT(res.stage == "wasapi_render_get_buffer");
     EXPECT(res.hr == AUDCLNT_E_BUFFER_TOO_LARGE);
+    audio.Shutdown();
+    g_mock_state = nullptr;
+  }
+
+  // 4. Recoverable AUDCLNT_E_DEVICE_INVALIDATED onto a different endpoint format
+  //    (48 kHz 2-ch -> 44.1 kHz 6-ch) recomputes frame geometry cleanly.
+  {
+    MockWasapiState state;
+    state.render_invalidate_once.store(1);
+    state.switch_render_format_on_reopen = true;
+    g_mock_state = &state;
+    HostAudio audio(&CreateMockEnumerator);
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    AudioResult res;
+    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 441), true,
+                       [&](const AudioResult& r) {
+                         std::lock_guard<std::mutex> lock(m);
+                         res = r;
+                         done = true;
+                         cv.notify_one();
+                       });
+    {
+      std::unique_lock<std::mutex> lock(m);
+      EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
+    }
+    EXPECT(res.ok);
+    EXPECT(state.open_count.load() == 2);
+    EXPECT(state.last_sample_rate.load() == 44100);
+    EXPECT(state.last_channels.load() == 6);
+    EXPECT(state.render_frames_written.load() == 441);
+    audio.Shutdown();
+    g_mock_state = nullptr;
+  }
+
+  // 5. Permanently full render buffer fails cleanly with wasapi_render_stalled.
+  {
+    MockWasapiState state;
+    state.reject_event_callback = true;
+    state.stall_render_padding = true;
+    g_mock_state = &state;
+    HostAudio audio(&CreateMockEnumerator);
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    AudioResult res;
+    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 441), true,
+                       [&](const AudioResult& r) {
+                         std::lock_guard<std::mutex> lock(m);
+                         res = r;
+                         done = true;
+                         cv.notify_one();
+                       });
+    {
+      std::unique_lock<std::mutex> lock(m);
+      EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
+    }
+    EXPECT(!res.ok);
+    EXPECT(res.stage == "wasapi_render_stalled");
+    EXPECT(res.hr == HRESULT_FROM_WIN32(ERROR_TIMEOUT));
     audio.Shutdown();
     g_mock_state = nullptr;
   }
