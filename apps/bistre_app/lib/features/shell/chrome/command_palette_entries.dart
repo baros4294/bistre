@@ -249,7 +249,7 @@ double? snapCommandPaletteViewportHeight({
               )
         : 0.0;
     final rowH = math.max(
-      14.0,
+      18.0,
       _measureLineHeight(e.label, rowStyle, scaler, dir),
     );
     final hasCaps = e.shortcut.isNotEmpty && e.isKeyCombo && showKeycaps;

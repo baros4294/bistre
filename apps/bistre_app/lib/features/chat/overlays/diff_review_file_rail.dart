@@ -18,7 +18,10 @@ Widget buildRailSearchInput(
   return BistreSpacing.steb(12, 7, 8, 7).pad(
     bistreRow(
       [
-        BistreUiIcon.search.glyph(13, t.inkMuted),
+        BistreUiIcon.search.glyph(
+          13,
+          focusNode.hasFocus ? t.accentBrass : t.inkMuted,
+        ),
         Stack(
           alignment: AlignmentDirectional.centerStart,
           children: [
@@ -56,6 +59,7 @@ Widget buildRailSearchInput(
             '$matchedCount/$totalCount',
             color: t.inkMuted,
             tabularFigures: true,
+            textDirection: TextDirection.ltr,
           ),
           bistreCloseButton(
             l.t(L10nKey.settingsClearSearch),
@@ -278,47 +282,89 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
       t.accentWax.withValues(alpha: t.isDark ? 0.14 : 0.08),
       t.bgSurface,
     );
-    return BistreInteractive(
-      semanticsLabel: parentDir.isNotEmpty ? '$baseName, $parentDir' : baseName,
-      selected: selected,
-      onTap: () => widget.onSelectFile(item.path),
-      builder: (_, hovered, _) => ColoredBox(
-        color: selected
-            ? selBg
-            : (hovered || highlighted ? t.hoverTint : t.bgSurface),
-        child: BistreSpacing.steb(12, 7, 10, 7).pad(
-          bistreRow(
-            [
-              item.hasConflict
-                  ? bistreDot(t.statusErr, 6)
-                  : BistreUiIcon.document.glyph(
-                      12,
-                      selected ? t.accentWax : (item.badgeColor ?? t.inkMuted),
+    final railColor = item.hasConflict
+        ? t.statusErr
+        : (t.reducedEffects ? t.borderControl : t.accentWax);
+    return BistreSpacing.xy(6, 1).pad(
+      BistreInteractive(
+        semanticsLabel: parentDir.isNotEmpty
+            ? '$baseName, $parentDir'
+            : baseName,
+        selected: selected,
+        onTap: () => widget.onSelectFile(item.path),
+        builder: (_, hovered, focused) {
+          final kbFocus = (highlighted || focused) && !selected;
+          return ClipRRect(
+            borderRadius: BistreRadius.control,
+            child: Stack(
+              children: [
+                EaseDecoration(
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? selBg
+                        : (hovered || kbFocus ? t.hoverTint : null),
+                    borderRadius: BistreRadius.control,
+                    border: Border.all(
+                      color: selected
+                          ? (t.reducedEffects
+                                ? t.borderControl
+                                : t.accentWax.withValues(
+                                    alpha: t.isDark ? 0.28 : 0.20,
+                                  ))
+                          : kbFocus
+                          ? (t.reducedEffects ? t.borderControl : t.accentBrass)
+                          : const Color(0x00000000),
+                      width: kbFocus ? 1.5 : 1.0,
                     ),
-              bistreColumn([
-                InkText(
-                  baseName,
-                  role: selected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.bodyCompact,
-                  color: selected ? t.accentWax : t.inkPrimary,
-                  singleLine: true,
-                  textDirection: TextDirection.ltr,
-                ),
-                if (parentDir.isNotEmpty)
-                  InkText.caption(
-                    parentDir,
-                    color: t.inkMuted,
-                    singleLine: true,
-                    textDirection: TextDirection.ltr,
                   ),
-              ], start: true).exp,
-              ?trailing,
-            ],
-            spacing: 7,
-            max: true,
-          ),
-        ),
+                  child: BistreSpacing.steb(selected ? 10 : 8, 6, 8, 6).pad(
+                    bistreRow(
+                      [
+                        item.hasConflict
+                            ? bistreDot(t.statusErr, 6)
+                            : BistreUiIcon.document.glyph(
+                                12,
+                                selected
+                                    ? t.accentWax
+                                    : (item.badgeColor ?? t.inkMuted),
+                              ),
+                        bistreColumn([
+                          InkText(
+                            baseName,
+                            role: selected
+                                ? InkTextRole.labelStrong
+                                : InkTextRole.bodyCompact,
+                            color: selected ? t.accentWax : t.inkPrimary,
+                            singleLine: true,
+                            textDirection: TextDirection.ltr,
+                          ),
+                          if (parentDir.isNotEmpty)
+                            InkText.caption(
+                              parentDir,
+                              color: t.inkMuted,
+                              singleLine: true,
+                              textDirection: TextDirection.ltr,
+                            ),
+                        ], start: true).exp,
+                        ?trailing,
+                      ],
+                      spacing: 7,
+                      max: true,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  PositionedDirectional(
+                    start: 0,
+                    top: 5,
+                    bottom: 5,
+                    width: 2.5,
+                    child: ColoredBox(color: railColor),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

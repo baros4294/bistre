@@ -139,17 +139,18 @@ class GlobalSearchHitCard extends StatelessWidget {
         ? engineRanges
         : findSearchMatchRanges(snippet, query);
     final lines = expandedSnippet ? 4 : 2;
+    final snippetColor = isSelected ? theme.inkPrimary : theme.inkSecondary;
     if (ranges.isEmpty) {
       return InkText.compact(
         snippet,
-        color: theme.inkSecondary,
+        color: snippetColor,
         maxLines: lines,
         overflow: TextOverflow.ellipsis,
         textDirection: dir,
       );
     }
     final base = BistreTypography.bodyCompact(
-      theme.inkSecondary,
+      snippetColor,
       config: theme.typography,
     );
     final hl = matchHighlightColors(theme);
@@ -191,17 +192,19 @@ class GlobalSearchHitCard extends StatelessWidget {
       fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
       singleLine: true,
     ).exp;
+    final roleTone = BistreAccentOption.readableInk(
+      theme.accentBrass,
+      <Color>[theme.bgElevated],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
     final meta = <Widget>[
-      InkText.caption(
-        roleLabel,
-        color: theme.accentBrass,
-        fontWeight: FontWeight.w600,
-      ),
+      InkText.caption(roleLabel, color: roleTone, fontWeight: FontWeight.w600),
       if (timestamp.isNotEmpty) ...[
         InkText.caption('\u00B7', color: theme.inkMuted),
         InkText.caption(
           timestamp,
-          color: theme.inkMuted,
+          color: theme.inkSecondary,
           tabularFigures: true,
           textDirection: TextDirection.ltr,
         ),
@@ -225,14 +228,14 @@ class GlobalSearchHitCard extends StatelessWidget {
               Row(children: [titleText]),
               InkText.caption(
                 roleLabel,
-                color: theme.accentBrass,
+                color: roleTone,
                 fontWeight: FontWeight.w600,
                 singleLine: true,
               ),
               if (timestamp.isNotEmpty)
                 InkText.caption(
                   timestamp,
-                  color: theme.inkMuted,
+                  color: theme.inkSecondary,
                   tabularFigures: true,
                   textDirection: TextDirection.ltr,
                   singleLine: true,
@@ -251,7 +254,7 @@ class GlobalSearchHitCard extends StatelessWidget {
                 Flexible(
                   child: InkText.caption(
                     roleLabel,
-                    color: theme.accentBrass,
+                    color: roleTone,
                     fontWeight: FontWeight.w600,
                     singleLine: true,
                   ),
@@ -261,7 +264,7 @@ class GlobalSearchHitCard extends StatelessWidget {
                   Flexible(
                     child: InkText.caption(
                       timestamp,
-                      color: theme.inkMuted,
+                      color: theme.inkSecondary,
                       tabularFigures: true,
                       textDirection: TextDirection.ltr,
                       singleLine: true,
