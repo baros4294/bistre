@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -14,7 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/shared/settings_rows.dart'
     show buildSettingsLedgerFilter;
 import '../controller/folio_controller.dart';
-import 'global_search_hit_card.dart';
+import 'palette_modal_frame.dart';
 
 export '../../../design/layout/fuzzy_search.dart'
     show buildFuzzyHighlightedLabel;
@@ -41,6 +40,123 @@ class ShortcutDirectoryEntry {
   final String combo;
   final VoidCallback? onRun;
 }
+
+typedef _Spec = (String, ShortcutSection, BistreUiIcon, L10nKey, String?);
+
+const List<_Spec> _kSpecs = <_Spec>[
+  (
+    'palette',
+    ShortcutSection.navigation,
+    BistreUiIcon.sliders,
+    L10nKey.shortcutPalette,
+    null,
+  ),
+  (
+    'sidebar',
+    ShortcutSection.navigation,
+    BistreUiIcon.sidebar,
+    L10nKey.shortcutSidebar,
+    null,
+  ),
+  (
+    'find_in_chat',
+    ShortcutSection.navigation,
+    BistreUiIcon.search,
+    L10nKey.shortcutFindInChat,
+    null,
+  ),
+  (
+    'search',
+    ShortcutSection.navigation,
+    BistreUiIcon.chat,
+    L10nKey.shortcutSearch,
+    null,
+  ),
+  (
+    'focus_next',
+    ShortcutSection.navigation,
+    BistreUiIcon.chevronEnd,
+    L10nKey.shortcutFocusNext,
+    'Tab',
+  ),
+  (
+    'focus_prev',
+    ShortcutSection.navigation,
+    BistreUiIcon.chevronStart,
+    L10nKey.shortcutFocusPrev,
+    'Shift+Tab',
+  ),
+  (
+    'list_navigate',
+    ShortcutSection.navigation,
+    BistreUiIcon.chevronDown,
+    L10nKey.shortcutListNavigate,
+    '↑+↓',
+  ),
+  (
+    'activate',
+    ShortcutSection.navigation,
+    BistreUiIcon.check,
+    L10nKey.shortcutActivate,
+    'Enter',
+  ),
+  (
+    'toggle_plan_mode',
+    ShortcutSection.composer,
+    BistreUiIcon.think,
+    L10nKey.shortcutTogglePlanMode,
+    null,
+  ),
+  (
+    'jump_prompt',
+    ShortcutSection.composer,
+    BistreUiIcon.arrowBack,
+    L10nKey.shortcutJumpPrompt,
+    null,
+  ),
+  (
+    'stop_reply',
+    ShortcutSection.composer,
+    BistreUiIcon.stop,
+    L10nKey.shortcutStopReply,
+    null,
+  ),
+  (
+    'new_chat',
+    ShortcutSection.conversation,
+    BistreUiIcon.newChat,
+    L10nKey.shortcutNewFolio,
+    null,
+  ),
+  (
+    'settings',
+    ShortcutSection.window,
+    BistreUiIcon.settings,
+    L10nKey.shortcutSettings,
+    null,
+  ),
+  (
+    'theme',
+    ShortcutSection.window,
+    BistreUiIcon.sun,
+    L10nKey.shortcutTheme,
+    null,
+  ),
+  (
+    'shortcuts',
+    ShortcutSection.window,
+    BistreUiIcon.keyboard,
+    L10nKey.shortcutShortcuts,
+    null,
+  ),
+  (
+    'escape',
+    ShortcutSection.window,
+    BistreUiIcon.close,
+    L10nKey.shortcutEscape,
+    'Esc',
+  ),
+];
 
 /// Returns the surface [ShortcutSection] group for a canonical shortcut [actionId].
 ShortcutSection shortcutSectionForAction(String actionId) => switch (actionId) {
@@ -89,7 +205,7 @@ Map<ShortcutSection, int> shortcutSectionCounts<T>(
   return counts;
 }
 
-/// Expands a shortcut chord into searchable alias tokens (e.g. `Esc` -> `escape`, `↑+↓` -> `up down`).
+/// Expands a shortcut chord into searchable alias tokens.
 String shortcutChordSearchAliases(String combo) {
   final buf = StringBuffer(combo.replaceAll('+', ' '));
   final lower = combo.toLowerCase();
@@ -138,7 +254,7 @@ Widget buildEditorialSectionHeader({
   ],
 );
 
-/// Builds the full live shortcut directory using [ctrl.shortcutFor] so any user
+/// Builds the live shortcut directory using [ctrl.shortcutFor] so custom
 /// rebindings in Settings appear immediately.
 List<ShortcutDirectoryEntry> buildShortcutDirectory({
   required FolioController ctrl,
@@ -147,158 +263,41 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
   required VoidCallback onTriggerSearch,
   required VoidCallback onToggleSidebar,
 }) {
-  ShortcutDirectoryEntry item(
-    String id,
-    ShortcutSection section,
-    BistreUiIcon icon,
-    L10nKey labelKey,
-    String combo, {
-    VoidCallback? onRun,
-  }) => ShortcutDirectoryEntry(
-    id: id,
-    section: section,
-    icon: icon,
-    label: l10n.t(labelKey),
-    combo: combo,
-    onRun: onRun,
-  );
-
-  return <ShortcutDirectoryEntry>[
-    item(
-      'palette',
-      ShortcutSection.navigation,
-      BistreUiIcon.sliders,
-      L10nKey.shortcutPalette,
-      ctrl.shortcutFor('palette'),
-      onRun: ctrl.toggleCommandPalette,
-    ),
-    item(
-      'sidebar',
-      ShortcutSection.navigation,
-      BistreUiIcon.sidebar,
-      L10nKey.shortcutSidebar,
-      ctrl.shortcutFor('sidebar'),
-      onRun: onToggleSidebar,
-    ),
-    item(
-      'find_in_chat',
-      ShortcutSection.navigation,
-      BistreUiIcon.search,
-      L10nKey.shortcutFindInChat,
-      ctrl.shortcutFor('find_in_chat'),
-      onRun: onTriggerFindInChat,
-    ),
-    item(
-      'search',
-      ShortcutSection.navigation,
-      BistreUiIcon.chat,
-      L10nKey.shortcutSearch,
-      ctrl.shortcutFor('search'),
-      onRun: onTriggerSearch,
-    ),
-    item(
-      'focus_next',
-      ShortcutSection.navigation,
-      BistreUiIcon.chevronEnd,
-      L10nKey.shortcutFocusNext,
-      'Tab',
-    ),
-    item(
-      'focus_prev',
-      ShortcutSection.navigation,
-      BistreUiIcon.chevronStart,
-      L10nKey.shortcutFocusPrev,
-      'Shift+Tab',
-    ),
-    item(
-      'list_navigate',
-      ShortcutSection.navigation,
-      BistreUiIcon.chevronDown,
-      L10nKey.shortcutListNavigate,
-      '↑+↓',
-    ),
-    item(
-      'activate',
-      ShortcutSection.navigation,
-      BistreUiIcon.check,
-      L10nKey.shortcutActivate,
-      'Enter',
-    ),
-    item(
-      'toggle_plan_mode',
-      ShortcutSection.composer,
-      BistreUiIcon.think,
-      L10nKey.shortcutTogglePlanMode,
-      ctrl.shortcutFor('toggle_plan_mode'),
-      onRun: () => unawaited(
-        ctrl.threadController.setActiveThreadMode(
-          ctrl.activeThreadMode == 'plan' ? 'act' : 'plan',
-        ),
+  final actions = <String, VoidCallback?>{
+    'palette': ctrl.toggleCommandPalette,
+    'sidebar': onToggleSidebar,
+    'find_in_chat': onTriggerFindInChat,
+    'search': onTriggerSearch,
+    'toggle_plan_mode': () => unawaited(
+      ctrl.threadController.setActiveThreadMode(
+        ctrl.activeThreadMode == 'plan' ? 'act' : 'plan',
       ),
     ),
-    item(
-      'jump_prompt',
-      ShortcutSection.composer,
-      BistreUiIcon.arrowBack,
-      L10nKey.shortcutJumpPrompt,
-      ctrl.shortcutFor('jump_prompt'),
-      onRun: ctrl.jumpToPreviousUserPrompt,
-    ),
-    item(
-      'stop_reply',
-      ShortcutSection.composer,
-      BistreUiIcon.stop,
-      L10nKey.shortcutStopReply,
-      ctrl.shortcutFor('stop_reply'),
-      onRun: ctrl.isStreaming
-          ? () => unawaited(ctrl.composerDraftController.cancelStreaming())
-          : null,
-    ),
-    item(
-      'new_chat',
-      ShortcutSection.conversation,
-      BistreUiIcon.newChat,
-      L10nKey.shortcutNewFolio,
-      ctrl.shortcutFor('new_chat'),
-      onRun: () => unawaited(ctrl.createNewFolio()),
-    ),
-    item(
-      'settings',
-      ShortcutSection.window,
-      BistreUiIcon.settings,
-      L10nKey.shortcutSettings,
-      ctrl.shortcutFor('settings'),
-      onRun: ctrl.openSettings,
-    ),
-    item(
-      'theme',
-      ShortcutSection.window,
-      BistreUiIcon.sun,
-      L10nKey.shortcutTheme,
-      ctrl.shortcutFor('theme'),
-      onRun: ctrl.toggleTheme,
-    ),
-    item(
-      'shortcuts',
-      ShortcutSection.window,
-      BistreUiIcon.keyboard,
-      L10nKey.shortcutShortcuts,
-      ctrl.shortcutFor('shortcuts'),
-      onRun: ctrl.closeShortcutsOverlay,
-    ),
-    item(
-      'escape',
-      ShortcutSection.window,
-      BistreUiIcon.close,
-      L10nKey.shortcutEscape,
-      'Esc',
-      onRun: ctrl.closeShortcutsOverlay,
-    ),
+    'jump_prompt': ctrl.jumpToPreviousUserPrompt,
+    'stop_reply': ctrl.isStreaming
+        ? () => unawaited(ctrl.composerDraftController.cancelStreaming())
+        : null,
+    'new_chat': () => unawaited(ctrl.createNewFolio()),
+    'settings': ctrl.openSettings,
+    'theme': ctrl.toggleTheme,
+    'shortcuts': ctrl.closeShortcutsOverlay,
+    'escape': ctrl.closeShortcutsOverlay,
+  };
+  return <ShortcutDirectoryEntry>[
+    for (final (id, section, icon, labelKey, fixedCombo) in _kSpecs)
+      ShortcutDirectoryEntry(
+        id: id,
+        section: section,
+        icon: icon,
+        label: l10n.t(labelKey),
+        combo: fixedCombo ?? ctrl.shortcutFor(id),
+        onRun: actions[id],
+      ),
   ];
 }
 
-/// Vertical desktop section rail (`bgSurface`) with tabular counts and a flush
-/// `2 px` directional start-edge selection bar (`accentBrass`, or `borderControl` in High Contrast).
+/// Vertical desktop section rail with tabular counts and a flush `2 px`
+/// directional start-edge selection bar.
 class ShortcutsSectionRail extends StatelessWidget {
   const ShortcutsSectionRail({
     super.key,
@@ -326,7 +325,7 @@ class ShortcutsSectionRail extends StatelessWidget {
           ),
           child: bistreColumn([
             for (final sec in ShortcutSection.values)
-              _buildRailRow(context, theme, l10n, sec),
+              _buildRailRow(theme, l10n, sec),
           ], spacing: 2),
         ),
       ),
@@ -334,7 +333,6 @@ class ShortcutsSectionRail extends StatelessWidget {
   }
 
   Widget _buildRailRow(
-    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     ShortcutSection sec,
@@ -448,67 +446,35 @@ Widget buildShortcutDirectoryRow({
       phone ||
       MediaQuery.sizeOf(context).width <= 380 ||
       textScaleOf(context) >= 1.25;
-  final keycaps = BistreKeycapGroup(
-    combo: entry.combo,
-    highlighted: isSelected,
-    query: query,
-    compact: phone,
-    wrap: compactWrap,
-    reduceMotionOverride: theme.reducedEffects,
-  );
-  final labelRow = bistreRow([
-    entry.icon.glyph(
-      14,
-      isSelected
-          ? (theme.reducedEffects ? theme.inkPrimary : theme.accentBrass)
-          : theme.inkSecondary,
-    ),
-    const SizedBox(width: 10),
-    buildFuzzyHighlightedLabel(
-      context: context,
-      theme: theme,
-      text: entry.label,
-      query: query,
-      isSelected: isSelected,
-      singleLine: !compactWrap,
-    ).exp,
-  ], max: true);
-
-  return Column(
+  return PaletteActionRow(
     key: itemKey,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (showHeader)
-        buildEditorialSectionHeader(
-          theme: theme,
-          label: sectionLabel,
-          count: sectionCount,
-          showTopDivider: showTopDivider,
-        ),
-      buildPaletteTile(
-        tileKey: tileKey,
-        theme: theme,
-        semanticsLabel: joinSemanticsLabel(entry.label, entry.combo),
-        isSelected: isSelected,
-        externalSelectionHighlight: true,
-        flush: true,
-        onHoverEnter: onHoverEnter,
-        onTap: onTap,
-        padding: BistreSpacing.xy(16, 9),
-        child: compactWrap
-            ? bistreColumn([
-                labelRow,
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: keycaps,
-                ),
-              ], spacing: 6)
-            : bistreRow([
-                labelRow.exp,
-                const SizedBox(width: 12),
-                keycaps,
-              ], max: true),
-      ),
-    ],
+    tileKey: tileKey,
+    icon: entry.icon,
+    iconColor: isSelected
+        ? (theme.reducedEffects ? theme.inkPrimary : theme.accentBrass)
+        : theme.inkSecondary,
+    label: entry.label,
+    semanticsLabel: joinSemanticsLabel(entry.label, entry.combo),
+    query: query,
+    isSelected: isSelected,
+    stackTrailing: compactWrap,
+    header: showHeader
+        ? buildEditorialSectionHeader(
+            theme: theme,
+            label: sectionLabel,
+            count: sectionCount,
+            showTopDivider: showTopDivider,
+          )
+        : null,
+    trailing: BistreKeycapGroup(
+      combo: entry.combo,
+      highlighted: isSelected,
+      query: query,
+      compact: phone,
+      wrap: compactWrap,
+      reduceMotionOverride: theme.reducedEffects,
+    ),
+    onHoverEnter: onHoverEnter,
+    onTap: onTap,
   );
 }

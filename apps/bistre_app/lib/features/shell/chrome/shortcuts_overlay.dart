@@ -5,9 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -17,12 +15,10 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'palette_modal_frame.dart';
-import 'search_vector_glyphs.dart';
 import 'shortcuts_overlay_parts.dart';
 
-/// Retains [ShortcutsOverlay] through its GPU-composited VSYNC exit animation
-/// (snapping instantly under `reducedEffects` / `MediaQuery.disableAnimations`).
-class ShortcutsOverlayHost extends StatefulWidget {
+/// Retains [ShortcutsOverlay] through its GPU-composited VSYNC exit animation.
+class ShortcutsOverlayHost extends StatelessWidget {
   const ShortcutsOverlayHost({
     super.key,
     required this.controller,
@@ -37,80 +33,23 @@ class ShortcutsOverlayHost extends StatefulWidget {
   final VoidCallback onToggleSidebar;
 
   @override
-  State<ShortcutsOverlayHost> createState() => _ShortcutsOverlayHostState();
+  Widget build(BuildContext context) => PaletteOverlayHost(
+    listenable: controller,
+    isOpen: () => controller.shortcutsOverlayOpen,
+    reduceMotionOverride: () => controller.reduceMotionOverride,
+    builder: (visible, onExitComplete) => ShortcutsOverlay(
+      controller: controller,
+      onTriggerFindInChat: onTriggerFindInChat,
+      onTriggerSearch: onTriggerSearch,
+      onToggleSidebar: onToggleSidebar,
+      visible: visible,
+      onExitComplete: onExitComplete,
+    ),
+  );
 }
 
-class _ShortcutsOverlayHostState extends State<ShortcutsOverlayHost> {
-  bool _mountedOverlay = false;
-  bool _visible = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _mountedOverlay = _visible = widget.controller.shortcutsOverlayOpen;
-    widget.controller.addListener(_sync);
-  }
-
-  @override
-  void didUpdateWidget(covariant ShortcutsOverlayHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_sync);
-      widget.controller.addListener(_sync);
-      _sync();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_sync);
-    super.dispose();
-  }
-
-  void _sync() {
-    final open = widget.controller.shortcutsOverlayOpen;
-    if (open) {
-      if (!_mountedOverlay || !_visible) {
-        setState(() {
-          _mountedOverlay = true;
-          _visible = true;
-        });
-      }
-      return;
-    }
-    if (!_mountedOverlay) return;
-    final reduced =
-        mounted &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-        );
-    setState(() {
-      _visible = false;
-      if (reduced) _mountedOverlay = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!_mountedOverlay) return const SizedBox.shrink();
-    return ShortcutsOverlay(
-      controller: widget.controller,
-      onTriggerFindInChat: widget.onTriggerFindInChat,
-      onTriggerSearch: widget.onTriggerSearch,
-      onToggleSidebar: widget.onToggleSidebar,
-      visible: _visible,
-      onExitComplete: () {
-        if (!mounted || _visible) return;
-        setState(() => _mountedOverlay = false);
-      },
-    );
-  }
-}
-
-/// Keyboard Shortcuts Overlay with built-in fuzzy search, vertical
-/// section rail (desktop) / searchable dropdown (mobile), engraved Inter tabular
-/// keycaps with live highlight, and GPU-composited VSYNC choreography.
+/// Keyboard Shortcuts Overlay with built-in fuzzy search, vertical section
+/// rail (desktop) or searchable dropdown (mobile), and tabular keycaps.
 class ShortcutsOverlay extends StatefulWidget {
   const ShortcutsOverlay({
     super.key,
@@ -211,8 +150,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     if (event is! KeyDownEvent || isImeComposing(queryController.value)) {
       return KeyEventResult.ignored;
     }
-    final l10n = BistreLocalizations.of(context);
-    final filtered = _filterEntries(l10n);
+    final filtered = _filterEntries(BistreLocalizations.of(context));
     final clamped = filtered.isEmpty
         ? 0
         : selectedIndex.clamp(0, filtered.length - 1);
@@ -291,104 +229,6 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     );
   }
 
-  Widget _buildSearchBand(
-    BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required int matchedCount,
-    required int totalCount,
-  }) {
-    final placeholder = l10n.t(L10nKey.shortcutsSearchPlaceholder);
-    final counter = '$matchedCount / $totalCount';
-    return BistreSpacing.xy(16, 10).pad(
-      ListenableBuilder(
-        listenable: queryFocus,
-        builder: (_, child) {
-          final focused = queryFocus.hasFocus;
-          final fill = theme.reducedEffects
-              ? theme.bgSurface
-              : theme.recessedSurfaceOn(
-                  theme.bgElevated,
-                  lightDepth: focused ? 0.03 : 0.045,
-                  darkDepth: focused ? 0.18 : 0.26,
-                );
-          final border = focused
-              ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-              : (theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline);
-          return EaseDecoration(
-            decoration: bistreBox(
-              color: fill,
-              radius: BistreRadius.control,
-              borderColor: border,
-              borderWidth: focused && theme.reducedEffects ? 1.5 : 1.0,
-            ),
-            child: child!,
-          );
-        },
-        child: BistreSpacing.xy(12, 8).pad(
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 28),
-            child: bistreRow([
-              ListenableBuilder(
-                listenable: Listenable.merge([queryFocus, queryController]),
-                builder: (_, _) => SearchLensGlyph(
-                  active:
-                      queryController.text.isNotEmpty || queryFocus.hasFocus,
-                  size: 16,
-                  reduceMotionOverride: widget.controller.reduceMotionOverride,
-                ),
-              ),
-              const SizedBox(width: 10),
-              QuillInput(
-                key: const ValueKey<String>('shortcuts_overlay_search'),
-                controller: queryController,
-                focusNode: queryFocus,
-                placeholder: placeholder,
-                semanticsLabel: placeholder,
-                maxLines: 1,
-                submitOnEnter: false,
-                frameless: true,
-                showFocusBorder: false,
-                onChanged: (q) => setState(() {
-                  _query = q;
-                  selectedIndex = 0;
-                }),
-                onSubmitted: () {
-                  final filtered = _filterEntries(l10n);
-                  if (filtered.isEmpty) return;
-                  final clamped = selectedIndex.clamp(0, filtered.length - 1);
-                  _activateEntry(filtered[clamped]);
-                },
-              ).exp,
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: queryController,
-                builder: (_, val, _) => val.text.isEmpty
-                    ? const SizedBox.shrink()
-                    : BistreIconButton(
-                        key: const ValueKey<String>('shortcuts_overlay_clear'),
-                        iconBuilder: (c) => SearchClearGlyph(color: c),
-                        dimension: 26,
-                        semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                        onPressed: _clearQuery,
-                      ),
-              ),
-              const SizedBox(width: 8),
-              InkText.caption(
-                counter,
-                key: const ValueKey<String>('shortcuts_overlay_count'),
-                color: theme.inkMuted,
-                tabularFigures: true,
-                textDirection: TextDirection.ltr,
-                singleLine: true,
-              ),
-            ], max: true),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildDirectoryList(
     BuildContext context,
     BistreThemeData theme,
@@ -452,41 +292,6 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     );
   }
 
-  Widget _buildFooter(BistreThemeData theme) => ColoredBox(
-    color: theme.reducedEffects
-        ? theme.bgSurface
-        : theme.recessedSurfaceOn(
-            theme.bgElevated,
-            lightDepth: 0.035,
-            darkDepth: 0.22,
-          ),
-    child: BistreSpacing.xy(16, 8).pad(
-      bistreRow(
-        [
-          BistreKeycapGroup(
-            combo: '↑+↓',
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-          ),
-          BistreKeycapGroup(
-            combo: 'Tab',
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-          ),
-          BistreKeycapGroup(
-            combo: 'Enter',
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-          ),
-          const Spacer(),
-          BistreKeycapGroup(
-            combo: 'Esc',
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-          ),
-        ],
-        spacing: 8,
-        max: true,
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -504,20 +309,35 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
         textScaleOf(context) < 1.5;
     final showFooter =
         useTwoPane && !isCompactHeight(context) && textScaleOf(context) < 1.5;
-    final maxWidth = useTwoPane ? 780.0 : math.min(540.0, size.width - 24);
-    final maxHeight = math.min(
-      useTwoPane ? 560.0 : size.height * 0.84,
-      size.height - 40,
-    );
+    final placeholder = l10n.t(L10nKey.shortcutsSearchPlaceholder);
 
     final mainColumn = ColoredBox(
       color: theme.bgElevated,
       child: bistreColumn([
-        _buildSearchBand(
-          theme,
-          l10n,
-          matchedCount: entries.length,
-          totalCount: all.length,
+        BistreSpacing.xy(16, 10).pad(
+          PaletteSearchInput(
+            controller: queryController,
+            focusNode: queryFocus,
+            placeholder: placeholder,
+            semanticsLabel: placeholder,
+            matchCounter: '${entries.length} / ${all.length}',
+            inputKey: const ValueKey<String>('shortcuts_overlay_search'),
+            clearKey: const ValueKey<String>('shortcuts_overlay_clear'),
+            counterKey: const ValueKey<String>('shortcuts_overlay_count'),
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+            onClear: _clearQuery,
+            onChanged: (q) => setState(() {
+              _query = q;
+              selectedIndex = 0;
+            }),
+            onSubmitted: () {
+              final filtered = _filterEntries(l10n);
+              if (filtered.isEmpty) return;
+              _activateEntry(
+                filtered[selectedIndex.clamp(0, filtered.length - 1)],
+              );
+            },
+          ),
         ),
         const FolioDivider(),
         if (!useTwoPane) ...[
@@ -542,58 +362,49 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
       ], max: true),
     );
 
-    return FolioModalBackdrop(
+    return PaletteModalShell(
       onDismiss: widget.controller.closeShortcutsOverlay,
       visible: widget.visible,
       onExitComplete: widget.onExitComplete,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
-      child: EdgeInsetsDirectional.all(useTwoPane ? 16 : 12).pad(
-        Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: _onOverlayKey,
-          child: bistrePanel(
-            null,
-            radius: BistreRadius.sheet,
-            boxShadow: paletteElevatedShadows(theme),
-            child: ClipRRect(
-              borderRadius: BistreRadius.sheet,
-              child: FolioSurface(
-                key: const ValueKey<String>('shortcuts_overlay_sheet'),
-                tone: FolioTone.elevated,
-                padding: EdgeInsetsDirectional.zero,
-                borderRadius: BistreRadius.r16,
-                child: bistreColumn([
-                  _buildHeader(context, theme, l10n),
-                  const FolioDivider(),
-                  (useTwoPane
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ShortcutsSectionRail(
-                                  selected: _section,
-                                  counts: counts,
-                                  onSelected: (sec) => setState(() {
-                                    _section = sec;
-                                    selectedIndex = 0;
-                                  }),
-                                ),
-                                const FolioDivider(vertical: true),
-                                mainColumn.exp,
-                              ],
-                            )
-                          : mainColumn)
-                      .exp,
-                  if (showFooter) ...[
-                    const FolioDivider(),
-                    _buildFooter(theme),
-                  ],
-                ], max: true),
-              ),
-            ),
-          ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
-        ),
+      onKeyEvent: _onOverlayKey,
+      surfaceKey: const ValueKey<String>('shortcuts_overlay_sheet'),
+      padding: EdgeInsetsDirectional.all(useTwoPane ? 16 : 12),
+      maxWidth: useTwoPane ? 780.0 : math.min(540.0, size.width - 24),
+      maxHeight: math.min(
+        useTwoPane ? 560.0 : size.height * 0.84,
+        size.height - 40,
       ),
+      child: bistreColumn([
+        _buildHeader(context, theme, l10n),
+        const FolioDivider(),
+        (useTwoPane
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ShortcutsSectionRail(
+                        selected: _section,
+                        counts: counts,
+                        onSelected: (sec) => setState(() {
+                          _section = sec;
+                          selectedIndex = 0;
+                        }),
+                      ),
+                      const FolioDivider(vertical: true),
+                      mainColumn.exp,
+                    ],
+                  )
+                : mainColumn)
+            .exp,
+        if (showFooter) ...[
+          const FolioDivider(),
+          PaletteKeyHintFooter(
+            leadingCombos: const <String>['↑+↓', 'Tab', 'Enter'],
+            trailingCombo: 'Esc',
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+          ),
+        ],
+      ], max: true),
     );
   }
 }
