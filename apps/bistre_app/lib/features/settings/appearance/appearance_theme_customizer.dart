@@ -15,6 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/markdown/syntax_specimen.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_ledger_widgets.dart' show SettingsLtrMetricText;
 import '../shared/settings_rows.dart';
 
 /// Code block syntax theme row displayed inside Custom surface colors.
@@ -55,127 +56,62 @@ Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
   );
 }
 
-enum _TokenContrastMode { inkOnCanvas, surfaceUnderInk, none }
+Color _readThemeToken(BistreThemeData t, String key) => switch (key) {
+  'bgCanvas' => t.bgCanvas,
+  'bgSurface' => t.bgSurface,
+  'bgElevated' => t.bgElevated,
+  'inkPrimary' => t.inkPrimary,
+  'inkSecondary' => t.inkSecondary,
+  'inkMuted' => t.inkMuted,
+  'accentWax' => t.accentWax,
+  'accentBrass' => t.accentBrass,
+  'borderHairline' => t.borderHairline,
+  'statusOk' => t.statusOk,
+  'statusWarn' => t.statusWarn,
+  'statusErr' => t.statusErr,
+  _ => t.inkPrimary,
+};
 
-enum _ThemeToken {
-  bgCanvas(
-    'bgCanvas',
-    L10nKey.settingsAppearanceTokenBgCanvas,
-    _TokenContrastMode.surfaceUnderInk,
-  ),
-  bgSurface(
-    'bgSurface',
-    L10nKey.settingsAppearanceTokenBgSurface,
-    _TokenContrastMode.surfaceUnderInk,
-  ),
-  bgElevated(
-    'bgElevated',
-    L10nKey.settingsAppearanceTokenBgElevated,
-    _TokenContrastMode.surfaceUnderInk,
-  ),
-  inkPrimary(
-    'inkPrimary',
-    L10nKey.settingsAppearanceTokenInkPrimary,
-    _TokenContrastMode.inkOnCanvas,
-  ),
-  inkSecondary(
-    'inkSecondary',
-    L10nKey.settingsAppearanceTokenInkSecondary,
-    _TokenContrastMode.inkOnCanvas,
-  ),
-  inkMuted(
-    'inkMuted',
-    L10nKey.settingsAppearanceTokenInkMuted,
-    _TokenContrastMode.inkOnCanvas,
-  ),
-  accentWax(
-    'accentWax',
-    L10nKey.settingsAppearanceTokenAccentWax,
-    _TokenContrastMode.inkOnCanvas,
-  ),
-  accentBrass(
-    'accentBrass',
-    L10nKey.settingsAppearanceTokenAccentBrass,
-    _TokenContrastMode.inkOnCanvas,
-  ),
-  borderHairline(
-    'borderHairline',
-    L10nKey.settingsAppearanceTokenBorderHairline,
-    _TokenContrastMode.none,
-  ),
-  statusOk(
-    'statusOk',
-    L10nKey.settingsAppearanceTokenStatusOk,
-    _TokenContrastMode.inkOnCanvas,
-  ),
-  statusWarn(
-    'statusWarn',
-    L10nKey.settingsAppearanceTokenStatusWarn,
-    _TokenContrastMode.inkOnCanvas,
-  ),
-  statusErr(
-    'statusErr',
-    L10nKey.settingsAppearanceTokenStatusErr,
-    _TokenContrastMode.inkOnCanvas,
-  );
-
-  const _ThemeToken(this.wireKey, this.labelKey, this.contrastMode);
-
-  final String wireKey;
-  final L10nKey labelKey;
-  final _TokenContrastMode contrastMode;
-
-  Color readFrom(BistreThemeData t) => switch (this) {
-    _ThemeToken.bgCanvas => t.bgCanvas,
-    _ThemeToken.bgSurface => t.bgSurface,
-    _ThemeToken.bgElevated => t.bgElevated,
-    _ThemeToken.inkPrimary => t.inkPrimary,
-    _ThemeToken.inkSecondary => t.inkSecondary,
-    _ThemeToken.inkMuted => t.inkMuted,
-    _ThemeToken.accentWax => t.accentWax,
-    _ThemeToken.accentBrass => t.accentBrass,
-    _ThemeToken.borderHairline => t.borderHairline,
-    _ThemeToken.statusOk => t.statusOk,
-    _ThemeToken.statusWarn => t.statusWarn,
-    _ThemeToken.statusErr => t.statusErr,
-  };
-
-  (Color fg, Color bg)? contrastPair(BistreThemeData t, Color liveColor) =>
-      switch (contrastMode) {
-        _TokenContrastMode.inkOnCanvas => (liveColor, t.bgCanvas),
-        _TokenContrastMode.surfaceUnderInk => (t.inkPrimary, liveColor),
-        _TokenContrastMode.none => null,
-      };
-
-  Color? pickerContrastAgainst(BistreThemeData t) => switch (contrastMode) {
-    _TokenContrastMode.inkOnCanvas => t.bgCanvas,
-    _TokenContrastMode.surfaceUnderInk => t.inkPrimary,
-    _TokenContrastMode.none => null,
-  };
-}
-
-const List<(L10nKey, List<_ThemeToken>)> _kSurfaceGroups = [
+const List<(L10nKey, List<(String, L10nKey)>)> _kSurfaceGroups = [
   (
     L10nKey.settingsAppearanceSurfaceGroupSurfaces,
-    [_ThemeToken.bgCanvas, _ThemeToken.bgSurface, _ThemeToken.bgElevated],
+    [
+      ('bgCanvas', L10nKey.settingsAppearanceTokenBgCanvas),
+      ('bgSurface', L10nKey.settingsAppearanceTokenBgSurface),
+      ('bgElevated', L10nKey.settingsAppearanceTokenBgElevated),
+    ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupText,
-    [_ThemeToken.inkPrimary, _ThemeToken.inkSecondary, _ThemeToken.inkMuted],
+    [
+      ('inkPrimary', L10nKey.settingsAppearanceTokenInkPrimary),
+      ('inkSecondary', L10nKey.settingsAppearanceTokenInkSecondary),
+      ('inkMuted', L10nKey.settingsAppearanceTokenInkMuted),
+    ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupAccents,
     [
-      _ThemeToken.accentWax,
-      _ThemeToken.accentBrass,
-      _ThemeToken.borderHairline,
+      ('accentWax', L10nKey.settingsAppearanceTokenAccentWax),
+      ('accentBrass', L10nKey.settingsAppearanceTokenAccentBrass),
+      ('borderHairline', L10nKey.settingsAppearanceTokenBorderHairline),
     ],
   ),
   (
     L10nKey.settingsAppearanceSurfaceGroupStatus,
-    [_ThemeToken.statusOk, _ThemeToken.statusWarn, _ThemeToken.statusErr],
+    [
+      ('statusOk', L10nKey.settingsAppearanceTokenStatusOk),
+      ('statusWarn', L10nKey.settingsAppearanceTokenStatusWarn),
+      ('statusErr', L10nKey.settingsAppearanceTokenStatusErr),
+    ],
   ),
 ];
+
+Widget _compactContrastLedger(Color fg, Color bg) => BistreColorContrastLedger(
+  ratio: BistreAccentOption.contrastRatio(fg, bg),
+  apcaLc: BistreAccentOption.apcaAbsLc(fg, bg),
+  compact: true,
+);
 
 /// Dedicated per-surface custom theme editor subpage inside Settings > Appearance.
 class AppearanceThemeCustomizer extends StatelessWidget {
@@ -183,45 +119,119 @@ class AppearanceThemeCustomizer extends StatelessWidget {
 
   final FolioController controller;
 
-  void _updateOverrides(BistreCustomThemeOverrides next) {
-    unawaited(
-      controller.applySettingMutation(
-        EngineSettingMutation.textValue(
-          'custom_theme_json',
-          jsonEncode(next.toWireMap()),
-        ),
-        quiet: true,
+  void _updateOverrides(BistreCustomThemeOverrides next) => unawaited(
+    controller.applySettingMutation(
+      EngineSettingMutation.textValue(
+        'custom_theme_json',
+        jsonEncode(next.toWireMap()),
       ),
-    );
-  }
+      quiet: true,
+    ),
+  );
 
-  Widget _groupSection(
+  Widget _specimenWell(Color bg, Color primary, Color muted, {Color? rail}) =>
+      bistrePanel(
+        bg,
+        radius: BorderRadius.circular(BistreRadius.r4),
+        border: rail?.withValues(alpha: 0.45),
+        padding: BistreSpacing.xy(10, 10),
+        child: bistreColumn(
+          [
+            SizedBox(width: 34, height: 3, child: ColoredBox(color: primary)),
+            SizedBox(width: 22, height: 2, child: ColoredBox(color: muted)),
+          ],
+          spacing: 5,
+          start: true,
+        ),
+      ).exp;
+
+  Widget _buildSpecimenStrip(
+    BistreThemeData theme,
     BistreLocalizationController l10n,
-    BistreCustomThemeOverrides overrides,
-    (L10nKey, List<_ThemeToken>) group,
   ) {
-    final (titleKey, tokens) = group;
-    return BistreSettingsSection(
-      title: l10n.t(titleKey),
-      children: [
-        for (final token in tokens)
-          _SurfaceTokenRow(
-            token: token,
-            overrides: overrides,
-            reduceMotionOverride: controller.reduceMotionOverride,
-            onPreview: controller.previewCustomThemeOverrides,
-            onCommit: _updateOverrides,
+    final rule = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final rail = theme.reducedEffects ? theme.borderControl : theme.accentBrass;
+    final vSep = SizedBox(width: 1, child: ColoredBox(color: rule));
+    return KeyedSubtree(
+      key: const ValueKey<String>('color_studio_live_specimen'),
+      child: bistreColumn([
+        const FolioDivider(),
+        ColoredBox(
+          color: theme.bgElevated,
+          child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
+            bistreColumn([
+              bistreWrap(
+                [
+                  InkText.caption(
+                    l10n.t(L10nKey.settingsAppearancePreviewTitle),
+                    color: theme.accentBrass,
+                    fontWeight: FontWeight.w600,
+                    singleLine: true,
+                  ),
+                  bistreRow(
+                    [
+                      theme.accentWax,
+                      theme.accentBrass,
+                      theme.statusOk,
+                      theme.statusWarn,
+                      theme.statusErr,
+                    ].map((c) => bistreDot(c, 7)).toList(growable: false),
+                    spacing: 5,
+                  ),
+                  _compactContrastLedger(theme.inkPrimary, theme.bgCanvas),
+                ],
+                spacing: 10,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.symmetric(horizontal: BorderSide(color: rule)),
+                ),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _specimenWell(
+                        theme.bgCanvas,
+                        theme.inkPrimary,
+                        theme.inkMuted,
+                      ),
+                      vSep,
+                      _specimenWell(
+                        theme.bgSurface,
+                        theme.inkPrimary,
+                        theme.inkSecondary,
+                        rail: rail,
+                      ),
+                      vSep,
+                      _specimenWell(
+                        theme.bgElevated,
+                        theme.accentWax,
+                        theme.inkMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ], spacing: 8),
           ),
-      ],
+        ),
+        const FolioDivider(),
+      ]),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final overrides = controller.uiPrefs.customTheme;
     return bistreColumn([
-      const _PaletteSpecimenStrip(),
+      _buildSpecimenStrip(theme, l10n),
       BistreSettingsSection(
         children: [
           settingsToggleRow(
@@ -247,321 +257,29 @@ class AppearanceThemeCustomizer extends StatelessWidget {
             ),
         ],
       ),
-      for (final group in _kSurfaceGroups)
-        _groupSection(l10n, overrides, group),
+      for (final (titleKey, tokens) in _kSurfaceGroups)
+        BistreSettingsSection(
+          title: l10n.t(titleKey),
+          children: [
+            for (final token in tokens)
+              _buildTokenRow(context, theme, l10n, token, overrides),
+          ],
+        ),
     ], spacing: BistreSpacing.s16);
   }
-}
 
-class _PaletteSpecimenStrip extends StatelessWidget {
-  const _PaletteSpecimenStrip();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ruleColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentBrass;
-    final inkRatio = BistreAccentOption.contrastRatio(
-      theme.inkPrimary,
-      theme.bgCanvas,
-    );
-    final inkApca = BistreAccentOption.apcaAbsLc(
-      theme.inkPrimary,
-      theme.bgCanvas,
-    );
-
-    return KeyedSubtree(
-      key: const ValueKey<String>('color_studio_live_specimen'),
-      child: bistreColumn([
-        const FolioDivider(),
-        ColoredBox(
-          color: theme.bgElevated,
-          child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
-            bistreColumn([
-              bistreWrap(
-                [
-                  InkText.caption(
-                    l10n.t(L10nKey.settingsAppearancePreviewTitle),
-                    color: theme.accentBrass,
-                    fontWeight: FontWeight.w600,
-                    singleLine: true,
-                  ),
-                  bistreRow([
-                    bistreDot(theme.accentWax, 7),
-                    bistreDot(theme.accentBrass, 7),
-                    bistreDot(theme.statusOk, 7),
-                    bistreDot(theme.statusWarn, 7),
-                    bistreDot(theme.statusErr, 7),
-                  ], spacing: 5),
-                  BistreColorContrastLedger(
-                    ratio: inkRatio,
-                    apcaLc: inkApca,
-                    compact: true,
-                  ),
-                ],
-                spacing: 10,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: ruleColor),
-                    bottom: BorderSide(color: ruleColor),
-                  ),
-                ),
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _SpecimenWell(
-                        bg: theme.bgCanvas,
-                        barPrimary: theme.inkPrimary,
-                        barMuted: theme.inkMuted,
-                      ).exp,
-                      SizedBox(width: 1, child: ColoredBox(color: ruleColor)),
-                      _SpecimenWell(
-                        bg: theme.bgSurface,
-                        barPrimary: theme.inkPrimary,
-                        barMuted: theme.inkSecondary,
-                        railColor: railColor,
-                      ).exp,
-                      SizedBox(width: 1, child: ColoredBox(color: ruleColor)),
-                      _SpecimenWell(
-                        bg: theme.bgElevated,
-                        barPrimary: theme.accentWax,
-                        barMuted: theme.inkMuted,
-                      ).exp,
-                    ],
-                  ),
-                ),
-              ),
-            ], spacing: 8),
-          ),
-        ),
-        const FolioDivider(),
-      ]),
-    );
-  }
-}
-
-class _SpecimenWell extends StatelessWidget {
-  const _SpecimenWell({
-    required this.bg,
-    required this.barPrimary,
-    required this.barMuted,
-    this.railColor,
-  });
-
-  final Color bg;
-  final Color barPrimary;
-  final Color barMuted;
-  final Color? railColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(BistreRadius.r4),
-        border: railColor == null
-            ? null
-            : Border.all(color: railColor!.withValues(alpha: 0.45)),
-      ),
-      child: Padding(
-        padding: BistreSpacing.xy(10, 10),
-        child: bistreColumn(
-          [
-            SizedBox(
-              width: 34,
-              height: 3,
-              child: ColoredBox(color: barPrimary),
-            ),
-            SizedBox(width: 22, height: 2, child: ColoredBox(color: barMuted)),
-          ],
-          spacing: 5,
-          start: true,
-        ),
-      ),
-    );
-  }
-}
-
-class _SurfaceTokenRow extends StatelessWidget {
-  const _SurfaceTokenRow({
-    required this.token,
-    required this.overrides,
-    required this.reduceMotionOverride,
-    required this.onPreview,
-    required this.onCommit,
-  });
-
-  final _ThemeToken token;
-  final BistreCustomThemeOverrides overrides;
-  final bool reduceMotionOverride;
-  final ValueChanged<BistreCustomThemeOverrides> onPreview;
-  final ValueChanged<BistreCustomThemeOverrides> onCommit;
-
-  Color? _rowFill(BistreThemeData theme, bool isOpen, bool hovered) {
-    if (isOpen) {
-      return theme.reducedEffects
-          ? theme.hoverTint
-          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08);
-    }
-    return hovered ? theme.hoverTint : null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final liveColor = token.readFrom(theme);
-    final customHex = overrides.token(token.wireKey);
-    final isOverridden = customHex != null && customHex.isNotEmpty;
-    final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);
-    final pair = token.contrastPair(theme, liveColor);
-    final contrastWidget = pair == null
-        ? null
-        : BistreColorContrastLedger(
-            ratio: BistreAccentOption.contrastRatio(pair.$1, pair.$2),
-            apcaLc: BistreAccentOption.apcaAbsLc(pair.$1, pair.$2),
-            compact: true,
-          );
-    final touchRow = isTouchPlatform || isTouchViewport(context);
-    final wellBorder = theme.borderControl;
-
-    return BistreColorPickerButton(
-      color: liveColor,
-      semanticsLabel: l10n.t(token.labelKey),
-      contrastAgainst: token.pickerContrastAgainst(theme),
-      alignStart: false,
-      reduceMotionOverride: reduceMotionOverride,
-      onChanged: (hex) => onPreview(overrides.withToken(token.wireKey, hex)),
-      onChangeEnd: (hex) => onCommit(overrides.withToken(token.wireKey, hex)),
-      triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
-        builder: (_, hovered, hasFocusWithin) {
-          final active = isOpen || hasFocusWithin;
-          final borderColor = active || isOverridden
-              ? (theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline)
-              : null;
-          final hexWidget = InkText.caption(
-            hexLabel,
-            color: isOverridden ? theme.accentWax : theme.inkMuted,
-            textDirection: TextDirection.ltr,
-            tabularFigures: true,
-            singleLine: true,
-          );
-          return EaseDecoration(
-            decoration: BoxDecoration(
-              color: _rowFill(theme, isOpen, hovered),
-              borderRadius: BistreRadius.chip,
-              border: borderColor == null
-                  ? null
-                  : Border.all(color: borderColor),
-            ),
-            child: Padding(
-              padding: BistreSpacing.steb(
-                14,
-                touchRow ? 10 : 8,
-                BistreSpacing.s4,
-                touchRow ? 10 : 8,
-              ),
-              child: Row(
-                spacing: 4,
-                children: [
-                  PressableArea(
-                    key: ValueKey<String>('surface_token_${token.wireKey}'),
-                    label: '${l10n.t(token.labelKey)}, $hexLabel',
-                    expanded: isOpen,
-                    onPressed: toggle,
-                    child: _TokenRowBody(
-                      label: l10n.t(token.labelKey),
-                      liveColor: liveColor,
-                      wellBorder: wellBorder,
-                      hexWidget: hexWidget,
-                      contrastWidget: contrastWidget,
-                      touchRow: touchRow,
-                    ),
-                  ).exp,
-                  if (isOverridden)
-                    AdaptiveTapTarget(
-                      child: BistreIconButton(
-                        key: ValueKey<String>(
-                          'surface_token_reset_${token.wireKey}',
-                        ),
-                        icon: BistreUiIcon.refresh,
-                        size: 12,
-                        dimension: 28,
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsAppearanceResetColor,
-                          <String, Object?>{'name': l10n.t(token.labelKey)},
-                        ),
-                        onPressed: () =>
-                            onCommit(overrides.withToken(token.wireKey, null)),
-                      ),
-                    ),
-                  ExcludeSemantics(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: toggle,
-                      child: SizedBox(
-                        width: 20,
-                        height: touchRow ? 48.0 : 32.0,
-                        child: Center(
-                          child: VSyncDisclosureChevron(
-                            key: ValueKey<String>(
-                              'surface_token_chevron_${token.wireKey}',
-                            ),
-                            open: isOpen,
-                            vertical: true,
-                            color: theme.inkMuted,
-                            reduceMotionOverride: reduceMotionOverride,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _TokenRowBody extends StatelessWidget {
-  const _TokenRowBody({
-    required this.label,
-    required this.liveColor,
-    required this.wellBorder,
-    required this.hexWidget,
-    required this.contrastWidget,
-    required this.touchRow,
-  });
-
-  final String label;
-  final Color liveColor;
-  final Color wellBorder;
-  final Widget hexWidget;
-  final Widget? contrastWidget;
-  final bool touchRow;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
+  Widget _buildTokenBody(
+    BuildContext context,
+    BistreThemeData theme, {
+    required String label,
+    required Color liveColor,
+    required Widget hexWidget,
+    required Widget? contrastWidget,
+    required bool touchRow,
+  }) {
     final compactMeta = MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
     return LayoutBuilder(
-      builder: (ctx, c) {
+      builder: (_, c) {
         final stackMeta = compactMeta || c.maxWidth < 290;
         return Row(
           children: [
@@ -570,7 +288,7 @@ class _TokenRowBody extends StatelessWidget {
               child: bistrePanel(
                 liveColor,
                 radius: BistreRadius.chip,
-                border: wellBorder,
+                border: theme.borderControl,
               ),
             ),
             const SizedBox(width: 10),
@@ -595,20 +313,138 @@ class _TokenRowBody extends StatelessWidget {
                 singleLine: true,
               ).exp,
               if (contrastWidget != null) ...[
-                contrastWidget!,
+                contrastWidget,
                 const SizedBox(width: 10),
               ],
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 58),
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: hexWidget,
-                ),
-              ),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: hexWidget,
+              ).constrain(minWidth: 58),
             ],
           ],
         ).constrain(minHeight: touchRow ? 48.0 : 32.0);
       },
+    );
+  }
+
+  Widget _buildTokenRow(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    (String, L10nKey) token,
+    BistreCustomThemeOverrides overrides,
+  ) {
+    final (wireKey, labelKey) = token;
+    final label = l10n.t(labelKey);
+    final liveColor = _readThemeToken(theme, wireKey);
+    final customHex = overrides.token(wireKey);
+    final isOverridden = customHex != null && customHex.isNotEmpty;
+    final hexLabel = isOverridden ? customHex : BistreHsv.colorToHex(liveColor);
+    final isSurface = wireKey.startsWith('bg');
+    final contrastTarget = wireKey == 'borderHairline'
+        ? null
+        : (isSurface ? theme.inkPrimary : theme.bgCanvas);
+    final contrastWidget = contrastTarget == null
+        ? null
+        : _compactContrastLedger(
+            isSurface ? contrastTarget : liveColor,
+            isSurface ? liveColor : contrastTarget,
+          );
+    final touchRow = isTouchPlatform || isTouchViewport(context);
+    final vPad = touchRow ? 10.0 : 8.0;
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final hexWidget = SettingsLtrMetricText(
+      hexLabel,
+      color: isOverridden ? theme.accentWax : theme.inkMuted,
+    );
+
+    return BistreColorPickerButton(
+      color: liveColor,
+      semanticsLabel: label,
+      contrastAgainst: contrastTarget,
+      alignStart: false,
+      reduceMotionOverride: controller.reduceMotionOverride,
+      onChanged: (hex) => controller.previewCustomThemeOverrides(
+        overrides.withToken(wireKey, hex),
+      ),
+      onChangeEnd: (hex) => _updateOverrides(overrides.withToken(wireKey, hex)),
+      triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
+        builder: (_, hovered, hasFocusWithin) => EaseDecoration(
+          decoration: bistreBox(
+            color: isOpen
+                ? (theme.reducedEffects
+                      ? theme.hoverTint
+                      : theme.accentBrass.withValues(
+                          alpha: theme.isDark ? 0.14 : 0.08,
+                        ))
+                : (hovered ? theme.hoverTint : null),
+            radius: BistreRadius.chip,
+            borderColor: (isOpen || hasFocusWithin || isOverridden)
+                ? ruleColor
+                : null,
+          ),
+          child: BistreSpacing.steb(14, vPad, BistreSpacing.s4, vPad).pad(
+            Row(
+              spacing: 4,
+              children: [
+                PressableArea(
+                  key: ValueKey<String>('surface_token_$wireKey'),
+                  label: '$label, $hexLabel',
+                  expanded: isOpen,
+                  onPressed: toggle,
+                  child: _buildTokenBody(
+                    context,
+                    theme,
+                    label: label,
+                    liveColor: liveColor,
+                    hexWidget: hexWidget,
+                    contrastWidget: contrastWidget,
+                    touchRow: touchRow,
+                  ),
+                ).exp,
+                if (isOverridden)
+                  AdaptiveTapTarget(
+                    child: BistreIconButton(
+                      key: ValueKey<String>('surface_token_reset_$wireKey'),
+                      icon: BistreUiIcon.refresh,
+                      size: 12,
+                      dimension: 28,
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAppearanceResetColor,
+                        <String, Object?>{'name': label},
+                      ),
+                      onPressed: () =>
+                          _updateOverrides(overrides.withToken(wireKey, null)),
+                    ),
+                  ),
+                ExcludeSemantics(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: toggle,
+                    child: SizedBox(
+                      width: 20,
+                      height: touchRow ? 48.0 : 32.0,
+                      child: Center(
+                        child: VSyncDisclosureChevron(
+                          key: ValueKey<String>(
+                            'surface_token_chevron_$wireKey',
+                          ),
+                          open: isOpen,
+                          vertical: true,
+                          color: theme.inkMuted,
+                          reduceMotionOverride: controller.reduceMotionOverride,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

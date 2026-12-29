@@ -7,9 +7,6 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 
-/// Standard width for directional start-edge semantic rubric rails in Settings ledgers.
-const double kSettingsLedgerRubricWidth = 2.5;
-
 /// Closed permission policy states for Agent and MCP tool lists.
 enum AgentPermissionPolicy { allow, off, ask }
 
@@ -129,7 +126,14 @@ class SettingsLedgerSearchField extends StatelessWidget {
               ),
           ], max: true).exp,
         ).exp,
-        SettingsLtrMetricText(countText, key: countKey, color: theme.inkMuted),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SettingsLtrMetricText(
+            countText,
+            key: countKey,
+            color: theme.inkMuted,
+          ),
+        ),
       ],
       spacing: compact ? BistreSpacing.s8 : BistreSpacing.s12,
       max: true,

@@ -103,6 +103,14 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   static int get pictureCacheLength => _pictureCache.length;
 
+  static void _runWhenIdle(VoidCallback action) {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      action();
+    } else {
+      SchedulerBinding.instance.addPostFrameCallback((_) => action());
+    }
+  }
+
   /// Disposes every cached `PictureInfo`, deferring via `addPostFrameCallback`
   /// when called during an active paint frame so live painters never draw a
   /// disposed `ui.Picture`.
@@ -111,38 +119,22 @@ class _EngravedIconState extends State<EngravedIcon> {
     if (_pictureCache.isEmpty) return;
     final doomed = _pictureCache.values.toList(growable: false);
     _pictureCache.clear();
-    void disposeAll() {
+    _runWhenIdle(() {
       for (final info in doomed) {
         info.picture.dispose();
       }
-    }
-
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
-      disposeAll();
-    } else {
-      SchedulerBinding.instance.addPostFrameCallback((_) => disposeAll());
-    }
+    });
   }
 
   static void _putPicture(String path, PictureInfo loaded) {
     final prev = _pictureCache.remove(path);
     _pictureCache[path] = loaded;
     if (prev != null && !identical(prev, loaded)) {
-      _disposePictureSafely(prev);
+      _runWhenIdle(prev.picture.dispose);
     }
     while (_pictureCache.length > _kMaxPictureEntries) {
       final evicted = _pictureCache.remove(_pictureCache.keys.first);
-      if (evicted != null) _disposePictureSafely(evicted);
-    }
-  }
-
-  static void _disposePictureSafely(PictureInfo info) {
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
-      info.picture.dispose();
-    } else {
-      SchedulerBinding.instance.addPostFrameCallback(
-        (_) => info.picture.dispose(),
-      );
+      if (evicted != null) _runWhenIdle(evicted.picture.dispose);
     }
   }
 
@@ -215,27 +207,14 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 
   Future<void> _loadAndApply(String path) async {
-    try {
-      final info = await _inFlight.putIfAbsent(path, () async {
-        try {
-          final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
-          _putPicture(path, loaded);
-          return loaded;
-        } finally {
-          final _ = _inFlight.remove(path);
-        }
-      });
-      if (!mounted || widget.assetPath != path) return;
-      final current = _pictureCache[path];
-      if (!identical(current, info)) return;
-      setState(() {
-        _pictureInfo = info;
-        _picturePath = path;
-        _pictureGen = _pictureGeneration;
-      });
-    } on Object {
-      final _ = _inFlight.remove(path);
-    }
+    final info = await loadPicture(path, context);
+    if (info == null || !mounted || widget.assetPath != path) return;
+    if (!identical(_pictureCache[path], info)) return;
+    setState(() {
+      _pictureInfo = info;
+      _picturePath = path;
+      _pictureGen = _pictureGeneration;
+    });
   }
 
   @override
