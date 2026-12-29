@@ -49,9 +49,12 @@ test: test-rust test-flutter test-tools
 test-rust:
     cargo test --workspace --exclude bistre-tool
 
-# Run Flutter unit and widget test shards (excludes native FFI tests).
-test-flutter: tool-build
+# Generate deterministic Flutter test shard files under apps/bistre_app/test/shards/.
+generate-flutter-shards: tool-build
     ./target/release/bistre-tool generate-flutter-shards
+
+# Run Flutter unit and widget test shards (excludes native FFI tests).
+test-flutter: generate-flutter-shards
     cd apps/bistre_app && flutter test --no-pub --exclude-tags ffi test/shards/
 
 # Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).

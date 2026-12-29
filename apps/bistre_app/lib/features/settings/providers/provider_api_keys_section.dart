@@ -175,28 +175,32 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
   Widget _buildActions(
     BuildContext context,
     BistreLocalizationController l10n,
-  ) => bistreWrap([
-    EngravedButton(
-      label: l10n.t(
-        storedKeys.isEmpty
-            ? L10nKey.providerActionSaveKey
-            : L10nKey.providerKeyAddAction,
+  ) => bistreWrap(
+    [
+      EngravedButton(
+        label: l10n.t(
+          storedKeys.isEmpty
+              ? L10nKey.providerActionSaveKey
+              : L10nKey.providerKeyAddAction,
+        ),
+        primary: storedKeys.isEmpty,
+        compact: true,
+        onPressed: () => unawaited(_saveOrAddKey()),
       ),
-      primary: storedKeys.isEmpty,
-      compact: true,
-      onPressed: () => unawaited(_saveOrAddKey()),
-    ),
-    if (provider.hasApiKey && storedKeys.isEmpty)
-      BistreTwoPressConfirmButton.labeled(
-        key: const Key('provider_api_key_clear'),
-        label: l10n.t(L10nKey.providerActionClearKey),
-        confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
-        confirmSemanticsLabel: l10n.t(L10nKey.providerActionClearKeyConfirm, {
-          'provider': provider.name,
-        }),
-        onConfirmed: () => unawaited(_clearApiKey()),
-      ),
-  ], spacing: 8);
+      if (provider.hasApiKey && storedKeys.isEmpty)
+        BistreTwoPressConfirmButton.labeled(
+          key: const Key('provider_api_key_clear'),
+          label: l10n.t(L10nKey.providerActionClearKey),
+          confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+          confirmSemanticsLabel: l10n.t(L10nKey.providerActionClearKeyConfirm, {
+            'provider': provider.name,
+          }),
+          onConfirmed: () => unawaited(_clearApiKey()),
+        ),
+    ],
+    spacing: 8,
+    center: true,
+  );
 
   Widget _buildKeyEntryBar(
     BuildContext context,

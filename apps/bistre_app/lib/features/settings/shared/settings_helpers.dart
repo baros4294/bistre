@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
@@ -142,55 +141,6 @@ Widget settingsScrollPage(
         padding: settingsPagePadding(context, top: 22, bottom: bottom),
         child: child,
       );
-
-/// Scrolls a Settings view to the target [sectionKey] (`GlobalKey`) when [pendingKey] matches,
-/// jumping to the bottom of [scrollController] across frames until the sliver mounts (e.g. at 200%).
-void scrollToPendingSettingsSection({
-  required BuildContext Function() contextOf,
-  required bool Function() isMounted,
-  required String? Function() pendingKey,
-  required String expectedKey,
-  required GlobalKey targetKey,
-  required ScrollController Function() scrollController,
-  required bool reduceMotionOverride,
-  required VoidCallback clearPending,
-  int attempt = 0,
-}) {
-  if (pendingKey() != expectedKey) return;
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!isMounted() || pendingKey() != expectedKey) return;
-    final ctx = targetKey.currentContext;
-    if (ctx != null) {
-      final dur =
-          BistreMotion.shouldReduceMotion(
-            contextOf(),
-            reduceMotionOverride: reduceMotionOverride,
-          )
-          ? Duration.zero
-          : BistreMotion.travelling;
-      unawaited(Scrollable.ensureVisible(ctx, duration: dur, alignment: 0.05));
-      clearPending();
-      return;
-    }
-    final sc = scrollController();
-    if (sc.hasClients && attempt < 6) {
-      sc.jumpTo(sc.position.maxScrollExtent);
-      scrollToPendingSettingsSection(
-        contextOf: contextOf,
-        isMounted: isMounted,
-        pendingKey: pendingKey,
-        expectedKey: expectedKey,
-        targetKey: targetKey,
-        scrollController: scrollController,
-        reduceMotionOverride: reduceMotionOverride,
-        clearPending: clearPending,
-        attempt: attempt + 1,
-      );
-    } else {
-      clearPending();
-    }
-  });
-}
 
 /// Returns a guaranteed-unique Settings entity ID not present in [existingIds].
 String uniqueSettingsId(String prefix, Iterable<String> existingIds) {
@@ -361,13 +311,6 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
   P? activeSubpage;
   bool _collapsedExplicitly = false;
   int _hubNavSeq = -1;
-  int _hubTransitionGen = 0;
-  bool _hubNavBack = false;
-
-  /// Horizontal slide offset for GPU-composited transitions (zero on initial mount).
-  Offset get hubTransitionOffset => _hubTransitionGen == 0
-      ? Offset.zero
-      : (_hubNavBack ? const Offset(-0.04, 0) : const Offset(0.04, 0));
 
   FolioController get hubController;
   SettingsTab get hubTab;
@@ -382,8 +325,6 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     if (activeSubpage == page && !_collapsedExplicitly) return;
     setState(() {
       _collapsedExplicitly = false;
-      _hubNavBack = false;
-      _hubTransitionGen++;
       activeSubpage = page;
     });
   }
@@ -393,7 +334,6 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
         ? null
         : (activeSubpage ?? defaultExpanded);
     setState(() {
-      _hubTransitionGen++;
       if (current == page) {
         _collapsedExplicitly = true;
         activeSubpage = null;
@@ -408,8 +348,6 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     if (activeSubpage == null && _collapsedExplicitly) return;
     setState(() {
       _collapsedExplicitly = true;
-      _hubNavBack = true;
-      _hubTransitionGen++;
       activeSubpage = null;
     });
   }
@@ -437,8 +375,6 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     } else if (mounted) {
       setState(() {
         _collapsedExplicitly = false;
-        _hubNavBack = false;
-        _hubTransitionGen++;
         activeSubpage = next;
       });
       if (anc == null) scrollHubTop();
