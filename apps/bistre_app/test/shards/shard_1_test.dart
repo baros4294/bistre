@@ -10,6 +10,7 @@ import '../chat/wave35_attachment_lightbox_vsync_test.dart' as s09;
 import '../chat/wave44_chat_reading_stream_vsync_test.dart' as s10;
 import '../chat/wave50_context_memory_editorial_test.dart' as s11;
 import '../chat/wave73_composer_voice_draft_kinetics_test.dart' as s12;
+import '../chrome_keyboard_navigation_test.dart' as s48;
 import '../design/anti_slop_ui_guard_test.dart' as s13;
 import '../design/demo_pointer_overlay_test.dart' as s14;
 import '../design/design_tokens_docs_suite.dart' as s15;
@@ -47,8 +48,9 @@ import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s44;
 import '../studio/studio_subagents_editorial_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 1 (47 suites).
+/// Balanced Flutter test shard 1 (48 suites).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
+  ShardSuite('chrome_keyboard_navigation_test.dart', s48.main),
   ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s01.main),
   ShardSuite('bridge/render_projection_bin_test.dart', s02.main),
   ShardSuite('chat/chat_compaction_directives_test.dart', s03.main),
