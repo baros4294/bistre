@@ -1635,15 +1635,8 @@ fn flutter_test_shards_accepts_registered_and_excluded_files_and_catches_unregis
     let test_root = root.join("apps/bistre_app/test");
 
     crate::io_util::write_string(
-        &test_root.join("shards/shard_1_test.dart"),
-        concat!(
-            "import '../chat/registered_test.dart' as chat_registered_test;\n",
-            "import '../nested/bar_foo_test.dart' as nested_bar_foo_test;\n",
-            "const shard1Suites = [\n",
-            "  ShardSuite('chat/registered_test.dart', chat_registered_test.main),\n",
-            "  ShardSuite('nested/bar_foo_test.dart', nested_bar_foo_test.main),\n",
-            "];\n",
-        ),
+        &root.join(".gitignore"),
+        "apps/bistre_app/test/shards/shard_*_test.dart\n",
     )?;
     crate::io_util::write_string(
         &test_root.join("chat/registered_test.dart"),
@@ -1653,38 +1646,19 @@ fn flutter_test_shards_accepts_registered_and_excluded_files_and_catches_unregis
         &test_root.join("nested/bar_foo_test.dart"),
         "void main() {}\n",
     )?;
-    // Excluded suites should never trigger findings.
     crate::io_util::write_string(&test_root.join("gallery_test.dart"), "void main() {}\n")?;
     crate::io_util::write_string(
         &test_root.join("ffi_roundtrip_test.dart"),
         "void main() {}\n",
     )?;
-    // Unregistered suites (including one whose name is a suffix of a registered suite) must fail.
-    crate::io_util::write_string(
-        &test_root.join("chat/unregistered_test.dart"),
-        "void main() {}\n",
-    )?;
-    crate::io_util::write_string(&test_root.join("foo_test.dart"), "void main() {}\n")?;
 
     let mut findings = Vec::new();
     crate::check_flutter_test_shards(&root, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
-    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
     assert!(
-        findings.iter().any(|f| {
-            f.file == "apps/bistre_app/test/chat/unregistered_test.dart"
-                && f.rule == "flutter-test-shard-registration"
-                && f.fix_hint.contains("apps/bistre_app/test/shards/")
-        }),
-        "expected unregistered chat test finding, got: {findings:?}"
-    );
-    assert!(
-        findings.iter().any(|f| {
-            f.file == "apps/bistre_app/test/foo_test.dart"
-                && f.rule == "flutter-test-shard-registration"
-        }),
-        "expected foo_test.dart not to match bar_foo_test.dart, got: {findings:?}"
+        findings.is_empty(),
+        "expected 0 findings, got: {findings:?}"
     );
     Ok(())
 }

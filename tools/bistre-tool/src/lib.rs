@@ -26,6 +26,7 @@ pub mod perf;
 pub mod release_prepare;
 pub mod settings_checks;
 mod shard_checks;
+mod shard_gen;
 pub mod size_check;
 mod slop_blockquote;
 pub mod slop_checks;
@@ -37,8 +38,6 @@ mod version_surfaces;
 mod visitor;
 pub mod workflow_checks;
 
-#[cfg(test)]
-mod shard_alias_tests;
 #[cfg(test)]
 mod tests;
 
@@ -82,11 +81,13 @@ impl Finding {
 pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
 pub use shard_checks::check_flutter_test_shards;
 #[cfg(test)]
-pub(crate) use shard_checks::{derive_shard_import_alias, is_registered_in_shards};
+pub(crate) use shard_checks::is_registered_in_shards;
+pub use shard_gen::{DEFAULT_FLUTTER_SHARD_COUNT, generate_flutter_shards};
 
 /// Live `bistre-tool` CLI subcommands handled by `tools/bistre-tool/src/main.rs`.
 pub const CLI_SUBCOMMANDS: &[&str] = &[
     "check",
+    "generate-flutter-shards",
     "i18n-check",
     "i18n-gen",
     "verify-apk",

@@ -1077,11 +1077,12 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("actions/cache/save@", build_ffi_job)
 
         # flutter-test and flutter-goldens fan out from build-ffi-debug or restore cache with no Rust fallback.
+        self.assertIn("needs: [plan, build-ffi-debug, guard-and-lint]", flutter_test_job)
+        self.assertIn("needs: [plan, build-ffi-debug]", flutter_goldens_job)
         for job_name, job_text in (
             ("flutter-test", flutter_test_job),
             ("flutter-goldens", flutter_goldens_job),
         ):
-            self.assertIn("needs: [plan, build-ffi-debug]", job_text)
             self.assertIn("needs.build-ffi-debug.result == 'success'", job_text)
             self.assertIn("needs.build-ffi-debug.result == 'skipped'", job_text)
             self.assertIn("actions/download-artifact@", job_text)
@@ -1107,6 +1108,9 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"{job_name} must not restore Rust cargo cache fallback",
             )
 
+        self.assertIn("bistre-tool-bin-v1-", flutter_test_job)
+        self.assertIn("name: bistre-tool-linux", flutter_test_job)
+        self.assertIn("./target/release/bistre-tool generate-flutter-shards --shards 4", flutter_test_job)
         self.assertIn('BISTRE_EXCLUDE_FFI: "1"', flutter_test_job)
         self.assertIn("--exclude-tags ffi", flutter_test_job)
 

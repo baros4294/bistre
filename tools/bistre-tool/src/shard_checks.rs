@@ -1,70 +1,104 @@
-//! Flutter test shard registration and import alias guards.
+//! Flutter test shard hygiene and deterministic import alias checks.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::io_util::{self, read_string_opt};
+use crate::shard_gen::{
+    DEFAULT_FLUTTER_SHARD_COUNT, SHARDS_REL_DIR, build_flutter_shard_sources,
+    is_generated_shard_filename,
+};
 use crate::{Finding, normalize_posix_rel};
 
-/// Verifies every Flutter `*_test.dart` file under `apps/bistre_app/test/` (outside `shards/`,
-/// `gallery_test.dart`, and `ffi_roundtrip_test.dart`) is registered in at least one
-/// `apps/bistre_app/test/shards/shard_*_test.dart` file, rejects duplicate
-/// `import ... as <alias>;` prefixes within any shard file, and enforces deterministic
-/// filename-derived import aliases (rejecting sequential `s01..sNN` prefixes).
+const SHARDS_GITIGNORE_PATTERN: &str = "apps/bistre_app/test/shards/shard_*_test.dart";
+
+/// Verifies Flutter test shard hygiene:
+/// 1. No generated `apps/bistre_app/test/shards/shard_*_test.dart` files are tracked in git.
+/// 2. `.gitignore` ignores `apps/bistre_app/test/shards/shard_*_test.dart`.
+/// 3. The generator produces valid, duplicate-free deterministic shard outputs for
+///    `apps/bistre_app/test/`, and any generated shard files present on disk have unique
+///    deterministic filename-derived aliases.
 pub fn check_flutter_test_shards(repo_root: &Path, findings: &mut Vec<Finding>) {
     let test_root = repo_root.join("apps/bistre_app/test");
     if !io_util::path_is_dir(&test_root) {
         return;
     }
 
-    let mut test_files = Vec::new();
-    collect_flutter_test_files(&test_root, &test_root, &mut test_files);
-    test_files.sort();
+    check_no_tracked_shard_files(repo_root, findings);
+    check_gitignore_ignores_shards(repo_root, findings);
 
-    let shard_files = read_flutter_shard_files(&test_root.join("shards"));
-    for (shard_name, src) in &shard_files {
-        check_flutter_shard_aliases(shard_name, src, findings);
-    }
-    let shard_sources: Vec<String> = shard_files.into_iter().map(|(_, src)| src).collect();
-
-    for rel in test_files {
-        if is_excluded_flutter_test(&rel) {
-            continue;
+    match build_flutter_shard_sources(&test_root, DEFAULT_FLUTTER_SHARD_COUNT) {
+        Ok(generated) => {
+            for (shard_name, src) in &generated {
+                check_flutter_shard_aliases(shard_name, src, findings);
+            }
         }
-        if !is_registered_in_shards(&rel, &shard_sources) {
-            let repo_rel = format!("apps/bistre_app/test/{rel}");
+        Err(err) => {
             findings.push(Finding::error(
-                &repo_rel,
+                SHARDS_REL_DIR,
                 1,
-                "flutter-test-shard-registration",
+                "flutter-test-shard-generator",
+                format!("Failed to generate deterministic Flutter test shards: {err}"),
+                "Ensure every `*_test.dart` under `apps/bistre_app/test/` maps to a unique deterministic Dart import alias.",
+            ));
+        }
+    }
+
+    for (shard_name, src) in read_flutter_shard_files(&test_root.join("shards")) {
+        check_flutter_shard_aliases(&shard_name, &src, findings);
+    }
+}
+
+fn check_no_tracked_shard_files(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let git_entry = repo_root.join(".git");
+    if !io_util::path_is_dir(&git_entry) && !io_util::path_is_file(&git_entry) {
+        return;
+    }
+    let Ok(output) = io_util::run_cmd("git", &["ls-files", "--", SHARDS_REL_DIR], repo_root) else {
+        return;
+    };
+    if !output.status.success() {
+        return;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in stdout.lines() {
+        let rel = normalize_posix_rel(line.trim());
+        let Some(name) = Path::new(&rel).file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if is_generated_shard_filename(name) {
+            findings.push(Finding::error(
+                &rel,
+                1,
+                "flutter-test-shard-tracked",
+                format!("Generated Flutter test shard `{rel}` must not be tracked in git."),
                 format!(
-                    "Flutter test file `{repo_rel}` is not registered in any shard under `apps/bistre_app/test/shards/`."
+                    "Remove `{rel}` from git (`git rm {rel}`) and generate shards dynamically via `bistre-tool generate-flutter-shards`."
                 ),
-                "Import this suite and add a ShardSuite entry in one of `apps/bistre_app/test/shards/shard_*_test.dart`.",
             ));
         }
     }
 }
 
-fn collect_flutter_test_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            collect_flutter_test_files(root, &path, out);
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if !name.ends_with("_test.dart") {
-            continue;
-        }
-        if let Ok(rel) = path.strip_prefix(root) {
-            out.push(normalize_posix_rel(&rel.to_string_lossy()));
-        }
+fn check_gitignore_ignores_shards(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let ignored = read_string_opt(&repo_root.join(".gitignore")).is_some_and(|content| {
+        content.lines().any(|raw| {
+            let trimmed = raw.trim();
+            !trimmed.starts_with('#')
+                && (trimmed == SHARDS_GITIGNORE_PATTERN
+                    || trimmed == format!("/{SHARDS_GITIGNORE_PATTERN}"))
+        })
+    });
+    if !ignored {
+        findings.push(Finding::error(
+            ".gitignore",
+            1,
+            "flutter-test-shard-gitignore",
+            format!(
+                ".gitignore must ignore generated Flutter test shards (`{SHARDS_GITIGNORE_PATTERN}`)."
+            ),
+            format!("Add `{SHARDS_GITIGNORE_PATTERN}` to `.gitignore`."),
+        ));
     }
 }
 
@@ -78,8 +112,7 @@ fn read_flutter_shard_files(shards_dir: &Path) -> Vec<(String, String)> {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name.starts_with("shard_")
-            && name.ends_with("_test.dart")
+        if is_generated_shard_filename(name)
             && let Some(text) = read_string_opt(&path)
         {
             sources.push((name.to_owned(), text.replace('\\', "/")));
@@ -93,7 +126,7 @@ fn check_flutter_shard_aliases(shard_name: &str, src: &str, findings: &mut Vec<F
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut stmt = String::new();
     let mut stmt_start_line = 0usize;
-    let repo_rel = format!("apps/bistre_app/test/shards/{shard_name}");
+    let repo_rel = format!("{SHARDS_REL_DIR}/{shard_name}");
 
     for (idx, raw_line) in src.lines().enumerate() {
         let code = strip_dart_line_comment(raw_line).trim();
@@ -127,7 +160,7 @@ fn check_flutter_shard_aliases(shard_name: &str, src: &str, findings: &mut Vec<F
                     "Duplicate Flutter test shard import alias `{alias}` (first defined on line {first_line})."
                 ),
                 format!(
-                    "Rename the duplicate `as {alias}` import alias and its ShardSuite reference in `{repo_rel}` to its deterministic path-derived alias."
+                    "Regenerate `{repo_rel}` via `bistre-tool generate-flutter-shards` so every import alias is unique."
                 ),
             ));
         } else {
@@ -145,7 +178,7 @@ fn check_flutter_shard_aliases(shard_name: &str, src: &str, findings: &mut Vec<F
                     "Flutter test shard import alias `{alias}` for `{uri}` must be deterministic alias `{expected}`."
                 ),
                 format!(
-                    "Rename `as {alias}` and its ShardSuite reference in `{repo_rel}` to `{expected}`."
+                    "Regenerate `{repo_rel}` via `bistre-tool generate-flutter-shards` so `{uri}` uses `{expected}`."
                 ),
             ));
         }
@@ -307,12 +340,7 @@ fn is_dart_identifier(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
-fn is_excluded_flutter_test(test_rel: &str) -> bool {
-    test_rel.starts_with("shards/")
-        || test_rel == "gallery_test.dart"
-        || test_rel == "ffi_roundtrip_test.dart"
-}
-
+#[cfg(test)]
 pub(crate) fn is_registered_in_shards(test_rel: &str, shard_sources: &[String]) -> bool {
     let normalized = normalize_posix_rel(test_rel);
     let patterns = [
@@ -325,3 +353,7 @@ pub(crate) fn is_registered_in_shards(test_rel: &str, shard_sources: &[String]) 
         .iter()
         .any(|src| patterns.iter().any(|pat| src.contains(pat.as_str())))
 }
+
+#[cfg(test)]
+#[path = "shard_checks_tests.rs"]
+mod tests;
