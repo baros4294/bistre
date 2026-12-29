@@ -72,12 +72,7 @@ class ThinkingEffortPicker extends StatefulWidget {
 
   final String value;
   final ValueChanged<String> onChanged;
-  final bool reduceMotionOverride;
-
-  /// Compact inline layout for the model selector popover.
-  final bool compact;
-
-  /// Slider stop keys hidden by the user in Settings > Default Models (`off` .. `max`).
+  final bool reduceMotionOverride, compact;
   final Set<String> disabledLevels;
 
   @override
@@ -125,7 +120,29 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     widget.onChanged(clean.isEmpty ? 'adaptive' : clean);
   }
 
+  Widget _buildAdaptiveChips(
+    BistreLocalizationController l10n,
+    List<(String, L10nKey)> levels,
+    int at,
+    bool isAdaptive, {
+    required double spacing,
+  }) => bistreWrap([
+    InkChip(
+      label: l10n.t(L10nKey.chatEffortAdaptive),
+      tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
+      selected: isAdaptive,
+      onSelected: () => widget.onChanged('adaptive'),
+    ),
+    if (levels.length == 1)
+      InkChip(
+        label: l10n.t(levels.single.$2),
+        selected: at == 0,
+        onSelected: () => widget.onChanged(levels.single.$1),
+      ),
+  ], spacing: spacing);
+
   Widget _buildCompactHeader(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     List<(String, L10nKey)> levels,
@@ -137,51 +154,41 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     final depthColor = explicit
         ? (isOff ? theme.inkMuted : theme.accentBrass)
         : theme.inkSecondary;
-    return bistreRow(
-      [
-        bistreRow([
-          InkText.caption(
-            l10n.t(L10nKey.chatReasoningEffort),
-            color: theme.inkSecondary,
-            fontWeight: FontWeight.w600,
-            singleLine: true,
-          ).flexible,
-          ThinkingDepthBars(
-            value: widget.value,
-            width: 15,
-            height: 11,
-            activeColor: depthColor,
-            mutedColor: theme.inkMuted.withValues(
-              alpha: theme.reducedEffects ? 0.55 : 0.34,
-            ),
-            reduceMotionOverride: widget.reduceMotionOverride,
-          ),
-          if (explicit)
-            InkText.caption(
-              thinkingDisplayLabel(l10n, widget.value),
-              color: isOff ? theme.inkMuted : theme.accentBrass,
-              fontWeight: FontWeight.w600,
-              singleLine: true,
-            ).flexible,
-        ], spacing: 6).exp,
-        bistreWrap([
-          InkChip(
-            label: l10n.t(L10nKey.chatEffortAdaptive),
-            tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
-            selected: isAdaptive,
-            onSelected: () => widget.onChanged('adaptive'),
-          ),
-          if (levels.length == 1)
-            InkChip(
-              label: l10n.t(levels.single.$2),
-              selected: at == 0,
-              onSelected: () => widget.onChanged(levels.single.$1),
-            ),
-        ], spacing: 4),
-      ],
-      spacing: 8,
-      max: true,
-    );
+    final titleStrip = bistreRow([
+      InkText.caption(
+        l10n.t(L10nKey.chatReasoningEffort),
+        color: theme.inkSecondary,
+        fontWeight: FontWeight.w600,
+        singleLine: true,
+      ).flexible,
+      ThinkingDepthBars(
+        value: widget.value,
+        width: 15,
+        height: 11,
+        activeColor: depthColor,
+        mutedColor: theme.inkMuted.withValues(
+          alpha: theme.reducedEffects ? 0.55 : 0.34,
+        ),
+        reduceMotionOverride: widget.reduceMotionOverride,
+      ),
+      if (explicit)
+        InkText.caption(
+          thinkingDisplayLabel(l10n, widget.value),
+          color: isOff ? theme.inkMuted : theme.accentBrass,
+          fontWeight: FontWeight.w600,
+          singleLine: true,
+        ).flexible,
+    ], spacing: 6);
+    final chips = _buildAdaptiveChips(l10n, levels, at, isAdaptive, spacing: 4);
+    if (textScaleOf(context) >= 1.5) {
+      return bistreWrap(
+        [titleStrip, chips],
+        spacing: 8,
+        runSpacing: 4,
+        center: true,
+      );
+    }
+    return bistreRow([titleStrip.exp, chips], spacing: 8, max: true);
   }
 
   Widget _buildSliderBlock(
@@ -234,22 +241,9 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     final isAdaptive = norm == 'adaptive';
     return bistreColumn([
       if (widget.compact)
-        _buildCompactHeader(theme, l10n, levels, at, isAdaptive)
+        _buildCompactHeader(context, theme, l10n, levels, at, isAdaptive)
       else
-        bistreWrap([
-          InkChip(
-            label: l10n.t(L10nKey.chatEffortAdaptive),
-            tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
-            selected: isAdaptive,
-            onSelected: () => widget.onChanged('adaptive'),
-          ),
-          if (levels.length == 1)
-            InkChip(
-              label: l10n.t(levels.single.$2),
-              selected: at == 0,
-              onSelected: () => widget.onChanged(levels.single.$1),
-            ),
-        ], spacing: 6),
+        _buildAdaptiveChips(l10n, levels, at, isAdaptive, spacing: 6),
       if (levels.length > 1) ...[
         SizedBox(height: widget.compact ? BistreSpacing.s4 : BistreSpacing.s8),
         _buildSliderBlock(l10n, levels, at),
@@ -262,6 +256,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
       bistreRow(
         [
           QuillInput(
+            key: const ValueKey<String>('thinking_custom_input'),
             controller: _customCtrl,
             focusNode: _customFocus,
             placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
@@ -271,6 +266,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
             onSubmitted: _applyCustom,
           ).exp,
           EngravedButton(
+            key: const ValueKey<String>('thinking_custom_apply'),
             label: l10n.t(L10nKey.chatThinkingCustomApply),
             compact: true,
             onPressed: _applyCustom,
@@ -283,31 +279,15 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
   }
 }
 
-/// Target normalized heights `[0..1]` for the 4 tiered micro-bars representing reasoning depth.
-List<double> _thinkingDepthLevels(String raw) {
-  final norm = normalizeThinkingValue(raw).toLowerCase();
-  return switch (norm) {
-    'off' => const <double>[0.18, 0.18, 0.18, 0.18],
-    'minimal' || 'low' => const <double>[0.45, 0.20, 0.20, 0.20],
-    'medium' => const <double>[0.45, 0.70, 0.20, 0.20],
-    'high' => const <double>[0.45, 0.70, 0.88, 0.20],
-    'adaptive' => const <double>[0.42, 0.78, 0.56, 0.86],
-    _ => const <double>[0.45, 0.70, 0.88, 1.0],
-  };
-}
-
-/// Number of lit bars for a normalized thinking level (`-1` signals Adaptive balanced mode).
-int _thinkingLitCount(String raw) {
-  final norm = normalizeThinkingValue(raw).toLowerCase();
-  return switch (norm) {
-    'off' => 0,
-    'minimal' || 'low' => 1,
-    'medium' => 2,
-    'high' => 3,
-    'adaptive' => -1,
-    _ => 4,
-  };
-}
+(List<double>, int) _thinkingDepthSpec(String raw) =>
+    switch (normalizeThinkingValue(raw).toLowerCase()) {
+      'off' => (const [0.18, 0.18, 0.18, 0.18], 0),
+      'minimal' || 'low' => (const [0.45, 0.20, 0.20, 0.20], 1),
+      'medium' => (const [0.45, 0.70, 0.20, 0.20], 2),
+      'high' => (const [0.45, 0.70, 0.88, 0.20], 3),
+      'adaptive' => (const [0.42, 0.78, 0.56, 0.86], -1),
+      _ => (const [0.45, 0.70, 0.88, 1.0], 4),
+    };
 
 /// GPU-composited VSYNC micro-bar depth indicator for active thinking effort (zero `saveLayer`).
 class ThinkingDepthBars extends StatefulWidget {
@@ -337,17 +317,18 @@ class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
     duration: BistreMotion.arriving,
     value: 1.0,
   );
-  late List<double> _from = _thinkingDepthLevels(widget.value);
+  late List<double> _from = _thinkingDepthSpec(widget.value).$1;
   late List<double> _to = _from;
+
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_anim.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
+    if (_anim.isAnimating && _reduced) {
       _from = _to;
       _anim
         ..stop()
@@ -362,19 +343,14 @@ class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
         normalizeThinkingValue(widget.value)) {
       return;
     }
-    final next = _thinkingDepthLevels(widget.value);
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
+    final next = _thinkingDepthSpec(widget.value).$1;
+    if (_reduced) {
       _from = _to = next;
       _anim.value = 1.0;
       return;
     }
     final t = BistreMotion.easeOut.transform(_anim.value);
-    _from = <double>[
-      for (var i = 0; i < 4; i++) _from[i] + (_to[i] - _from[i]) * t,
-    ];
+    _from = [for (var i = 0; i < 4; i++) _from[i] + (_to[i] - _from[i]) * t];
     _to = next;
     _anim
       ..value = 0.0
@@ -390,7 +366,6 @@ class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
   @override
   Widget build(BuildContext context) {
     final scale = iconScaleOf(context);
-    final lit = _thinkingLitCount(widget.value);
     return RepaintBoundary(
       child: CustomPaint(
         size: Size(widget.width * scale, widget.height * scale),
@@ -398,7 +373,7 @@ class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
           animation: _anim,
           from: _from,
           to: _to,
-          litCount: lit,
+          litCount: _thinkingDepthSpec(widget.value).$2,
           activeColor: widget.activeColor,
           mutedColor: widget.mutedColor,
         ),
@@ -432,7 +407,6 @@ class _ThinkingDepthBarsPainter extends CustomPainter {
     final radius = Radius.circular(barW / 2);
     final activePaint = Paint()..color = activeColor;
     final mutedPaint = Paint()..color = mutedColor;
-
     for (var i = 0; i < barCount; i++) {
       final level = (from[i] + (to[i] - from[i]) * t).clamp(0.16, 1.0);
       final h = size.height * level;

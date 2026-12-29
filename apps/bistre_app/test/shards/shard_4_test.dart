@@ -29,6 +29,7 @@ import '../markdown/markdown_code_attachment_alignment_test.dart' as s28;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s29;
 import '../markdown/wave61_diagram_citation_craft_test.dart' as s30;
 import '../perf/ui_frame_jank_trace_test.dart' as s31;
+import '../pickers_overlays_alignment_test.dart' as s48;
 import '../platform/desktop_self_test_test.dart' as s47;
 import '../platform/windows_audio_contract_test.dart' as s32;
 import '../search/wave49_search_typography_test.dart' as s33;
@@ -84,6 +85,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_preprocessing_semantics_test.dart', s29.main),
   ShardSuite('markdown/wave61_diagram_citation_craft_test.dart', s30.main),
   ShardSuite('perf/ui_frame_jank_trace_test.dart', s31.main),
+  ShardSuite('pickers_overlays_alignment_test.dart', s48.main),
   ShardSuite('platform/desktop_self_test_test.dart', s47.main),
   ShardSuite('platform/windows_audio_contract_test.dart', s32.main),
   ShardSuite('search/wave49_search_typography_test.dart', s33.main),

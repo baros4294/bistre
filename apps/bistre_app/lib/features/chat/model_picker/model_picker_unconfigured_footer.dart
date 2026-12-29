@@ -69,10 +69,7 @@ Widget _railTile(
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         heightFactor: 1,
-        child: Padding(
-          padding: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad),
-          child: child,
-        ),
+        child: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad).pad(child),
       ),
     ),
   ),
@@ -339,3 +336,86 @@ Widget buildModelPickerOptionRow(
     minHeight: minHeight,
   );
 }
+
+/// Compact empty/no-matches state inside [ModelPickerPopover].
+Widget buildModelPickerEmptyState(
+  BistreLocalizationController l10n, {
+  required String query,
+  required bool hasFilter,
+  required VoidCallback onClearFilters,
+}) => BistreSpacing.xy(12, 4).pad(
+  FolioEmptyState.compact(
+    icon: query.isEmpty ? BistreUiIcon.server : BistreUiIcon.search,
+    title: query.isEmpty
+        ? l10n.t(L10nKey.providerStatusNotConnected)
+        : l10n.t(L10nKey.chatModelNoMatches, {'query': query}),
+    actionLabel: hasFilter ? l10n.t(L10nKey.settingsClearSearch) : null,
+    actionKey: hasFilter
+        ? const ValueKey<String>('model_picker_empty_clear')
+        : null,
+    onAction: hasFilter ? onClearFilters : null,
+    announce: true,
+    padding: BistreSpacing.xy(2, 10),
+  ),
+);
+
+/// Virtualized grouped model list inside [ModelPickerPopover].
+Widget buildModelPickerList(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required List<ModelPickerListItem> items,
+  required ScrollController? controller,
+  required bool unified,
+  required int highlightedListIdx,
+  required bool keyboardHighlight,
+  required bool showProviderBadge,
+  required double rowMinHeight,
+  required bool Function(ModelPickerOption) isActive,
+  required bool Function(ModelPickerOption) isFavorite,
+  required ValueChanged<int> onHoverItemIndex,
+  required ValueChanged<ModelPickerOption> onToggleFavorite,
+  required ValueChanged<ModelPickerOption> onSelect,
+}) => ListView.separated(
+  key: const Key('model_picker_list'),
+  controller: unified ? null : controller,
+  shrinkWrap: unified || items.length <= 12,
+  physics: unified ? const NeverScrollableScrollPhysics() : null,
+  padding: BistreSpacing.steb(12, 0, 12, 4),
+  itemCount: items.length,
+  separatorBuilder: (_, _) => const FolioDivider(),
+  itemBuilder: (_, i) => switch (items[i]) {
+    ModelPickerSectionItem(
+      :final title,
+      :final sectionKey,
+      :final provider,
+      :final count,
+    ) =>
+      buildModelPickerSectionHeader(
+        theme,
+        title,
+        key: ValueKey('model_picker_section_$sectionKey'),
+        provider: provider,
+        count: count,
+      ),
+    ModelPickerOptionItem(:final option) => buildModelPickerOptionRow(
+      theme,
+      l10n,
+      provider: option.provider,
+      modelId: option.modelId,
+      selected: isActive(option),
+      highlighted: keyboardHighlight && i == highlightedListIdx,
+      showProviderBadge: showProviderBadge,
+      storesReplies:
+          providerMayStoreReplies(option.provider) &&
+          option.provider.useServerStateCache,
+      catalog: option.catalog,
+      minHeight: rowMinHeight,
+      isFavorite: isFavorite(option),
+      onHoverChanged: (inside) {
+        if (inside) onHoverItemIndex(i);
+      },
+      onToggleFavorite: () => onToggleFavorite(option),
+      onSelect: () => onSelect(option),
+    ),
+  },
+);
