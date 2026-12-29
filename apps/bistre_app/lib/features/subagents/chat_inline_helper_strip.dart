@@ -4,7 +4,8 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
-import '../../design/primitives/bistre_icons.dart';
+import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -45,36 +46,30 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                 final l10n = BistreLocalizations.of(ctx);
                 return BistreSpacing.only(t: 4, b: 6).pad(
                   ReadingColumn(
-                    child: KeyedSubtree(
+                    child: RepaintBoundary(
                       key: const ValueKey<String>('chat_inline_helper_strip'),
                       child: ClipRRect(
                         borderRadius: BistreRadius.card,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.bgElevated,
-                            borderRadius: BistreRadius.card,
-                            border: Border.all(
-                              color: theme.reducedEffects
-                                  ? theme.borderControl
-                                  : theme.borderHairline,
-                            ),
-                          ),
+                        child: bistrePanel(
+                          theme.bgElevated,
+                          radius: BistreRadius.card,
+                          border: theme.reducedEffects
+                              ? theme.borderControl
+                              : theme.borderHairline,
                           child: bistreColumn([
                             _buildHeader(ctx, theme, l10n, runs.length),
-                            if (_open)
-                              FolioFadeSlide(
-                                beginOffset: const Offset(0, -0.06),
-                                fade: true,
-                                reduceMotionOverride:
-                                    widget.controller.reduceMotionOverride,
-                                child: bistreColumn([
-                                  const FolioDivider(),
-                                  for (var i = 0; i < runs.length; i++) ...[
-                                    if (i > 0) const FolioDivider(),
-                                    _buildHelperRow(ctx, theme, l10n, runs[i]),
-                                  ],
-                                ]),
-                              ),
+                            DisclosureReveal(
+                              open: _open,
+                              reduceMotionOverride:
+                                  widget.controller.reduceMotionOverride,
+                              child: bistreColumn([
+                                const FolioDivider(),
+                                for (var i = 0; i < runs.length; i++) ...[
+                                  if (i > 0) const FolioDivider(),
+                                  _buildHelperRow(ctx, theme, l10n, runs[i]),
+                                ],
+                              ]),
+                            ),
                           ]),
                         ),
                       ),
@@ -93,7 +88,6 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     int count,
   ) {
     final label = l10n.t(L10nKey.subagentStripHeader, {'count': count});
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     return BistreInteractive(
       semanticsLabel: label,
       expanded: _open,
@@ -115,17 +109,11 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                 singleLine: true,
                 tabularFigures: true,
               ).exp,
-              RepaintBoundary(
-                child: AnimatedRotation(
-                  turns: _open ? 0.0 : (isRtl ? 0.25 : -0.25),
-                  duration: BistreMotion.microDuration(
-                    context,
-                    reduceMotionOverride:
-                        widget.controller.reduceMotionOverride,
-                  ),
-                  curve: BistreMotion.easeOut,
-                  child: BistreUiIcon.chevronDown.glyph(12, theme.inkMuted),
-                ),
+              VSyncDisclosureChevron(
+                open: _open,
+                size: 12,
+                color: theme.inkMuted,
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
               ),
             ],
             spacing: 8,
@@ -216,7 +204,13 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                         )
                       else
                         subagentStatusDot(statusColor, 7),
-                      InkText.label(profile, color: theme.inkPrimary),
+                      Flexible(
+                        child: InkText.label(
+                          profile,
+                          color: theme.inkPrimary,
+                          singleLine: true,
+                        ),
+                      ),
                     ], spacing: 8),
                     Container(width: 1, height: 12, color: hairlineColor),
                     InkText.caption(

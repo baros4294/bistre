@@ -232,10 +232,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               trailing: providers.isEmpty
                   ? null
                   : SizedBox(
-                      width: (MediaQuery.sizeOf(context).width - 48.0).clamp(
-                        140.0,
-                        settingsTrailingDropdownWidth(context),
-                      ),
+                      width: settingsClampedTrailingWidth(context),
                       child: BistreDropdown(
                         key: const ValueKey(
                           'default_models_global_provider_dropdown',
@@ -319,6 +316,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 ],
                 spacing: 8,
                 alignment: WrapAlignment.end,
+                center: true,
               ),
             ),
           ],
