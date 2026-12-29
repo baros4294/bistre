@@ -1871,47 +1871,27 @@ jobs:
 
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
 
-          gallery_log="$(mktemp)"
-          demo_log="$(mktemp)"
-          trap 'rm -f "$gallery_log" "$demo_log"' EXIT
+          test_log="$(mktemp)"
+          trap 'rm -f "$test_log"' EXIT
 
-          # Run gallery golden bijection and headless demo smoke test concurrently on the 4-vCPU runner.
+          # Run gallery golden bijection and headless demo smoke test in one invocation
+          # so impellerc compiles shared shaders once without racing across two processes.
           t0="$(date +%s)"
-          (
-            set -euo pipefail
-            env BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
-          ) >"$gallery_log" 2>&1 &
-          pid_gallery=$!
-
-          (
-            set -euo pipefail
-            flutter test --no-pub test/demo_capture.dart
-          ) >"$demo_log" 2>&1 &
-          pid_demo=$!
-
-          grc=0; wait "$pid_gallery" || grc=$?
-          drc=0; wait "$pid_demo" || drc=$?
+          rc=0
+          env BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub --run-skipped -j 2 test/gallery_test.dart test/demo_capture.dart >"$test_log" 2>&1 || rc=$?
           t1="$(date +%s)"
           gdur=$((t1 - t0))
 
-          echo "::group::Compare UI gallery golden PNGs"
-          cat "$gallery_log"
-          echo "::endgroup::"
-          echo "::group::Run headless demo capture smoke test"
-          cat "$demo_log"
+          echo "::group::Compare UI gallery golden PNGs and run headless demo capture smoke test"
+          cat "$test_log"
           echo "::endgroup::"
 
-          if [ "$grc" -eq 0 ]; then
-            printf 'Gallery Golden Bijection\tpass\t%s\tjust test-goldens\tok\n' "$gdur" >> "$gates_tsv"
+          if [ "$rc" -eq 0 ]; then
+            printf 'Gallery Golden Bijection & Demo Capture Smoke\tpass\t%s\tjust test-goldens\tok\n' "$gdur" >> "$gates_tsv"
           else
-            printf 'Gallery Golden Bijection\tfail\t%s\tjust test-goldens\texit %s\n' "$gdur" "$grc" >> "$gates_tsv"
-            tail -n 60 "$gallery_log" > "$fail_log"
-            exit "$grc"
-          fi
-          if [ "$drc" -ne 0 ]; then
-            printf 'Demo Capture Smoke\tfail\t%s\tflutter test test/demo_capture.dart\texit %s\n' "$gdur" "$drc" >> "$gates_tsv"
-            tail -n 60 "$demo_log" > "$fail_log"
-            exit "$drc"
+            printf 'Gallery Golden Bijection & Demo Capture Smoke\tfail\t%s\tjust test-goldens\texit %s\n' "$gdur" "$rc" >> "$gates_tsv"
+            tail -n 60 "$test_log" > "$fail_log"
+            exit "$rc"
           fi
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
