@@ -18,7 +18,7 @@ use crate::Finding;
 /// Narrow pre-migration baseline allowlist for legacy provider presets.
 /// Removed once the 4-provider KISS cleanup deletes extra presets and default
 /// Ollama loopback URLs from `presets.rs` and `dialect.rs`.
-const PRESETS_BASELINE_ALLOWLIST: &[&str] = &[
+pub(crate) const PRESETS_BASELINE_ALLOWLIST: &[&str] = &[
     "crates/bistre-protocol/src/presets.rs",
     "crates/bistre-protocol/src/dialect.rs",
 ];

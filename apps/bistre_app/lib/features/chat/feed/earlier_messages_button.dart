@@ -57,6 +57,7 @@ Widget regenerateWithModelTrigger({
   targetKey: slot.key,
   controller: slot.ctrl,
   link: slot.link,
+  reduceMotionOverride: controller.reduceMotionOverride,
   overlayBuilder: (_) => ModelPickerPopover(
     controller: controller,
     link: slot.link,
@@ -207,6 +208,7 @@ Widget buildPassageBranchNavigatorPager({
   targetKey: slot.key,
   controller: slot.ctrl,
   link: slot.link,
+  reduceMotionOverride: reduceMotionOverride,
   overlayBuilder: (ctx) => ListenableBuilder(
     listenable: controller.threadStore,
     builder: (_, _) {
@@ -258,38 +260,6 @@ Widget buildPassageBranchNavigatorPager({
   ),
 );
 
-(BistreUiIcon, L10nKey) _excludeAction(bool excluded) => excluded
-    ? (BistreUiIcon.eye, L10nKey.chatActionIncludeContext)
-    : (BistreUiIcon.eyeOff, L10nKey.chatActionExcludeContext);
-
-(BistreUiIcon, L10nKey) _pinAction(bool pinned) => pinned
-    ? (BistreUiIcon.pinFilled, L10nKey.chatUnpinReply)
-    : (BistreUiIcon.pin, L10nKey.chatPinReply);
-
-List<ContextMenuEntry> _joinEntryGroups(List<List<ContextMenuEntry?>> groups) {
-  final out = <ContextMenuEntry>[];
-  for (final group in groups) {
-    final present = [for (final e in group) ?e];
-    if (present.isEmpty) continue;
-    final needsDivider = out.isNotEmpty;
-    for (var i = 0; i < present.length; i++) {
-      final e = present[i];
-      out.add(
-        i == 0 && needsDivider
-            ? ContextMenuEntry(
-                label: e.label,
-                icon: e.icon,
-                onSelected: e.onSelected,
-                destructive: e.destructive,
-                dividerBefore: true,
-              )
-            : e,
-      );
-    }
-  }
-  return out;
-}
-
 /// Builds the right-click / long-press context menu entries for a [PassageItem].
 List<ContextMenuEntry> buildPassageMenuEntries({
   required PassageItem w,
@@ -297,86 +267,108 @@ List<ContextMenuEntry> buildPassageMenuEntries({
   required VoidCallback onStartEdit,
   VoidCallback? onRegenerateWithModel,
 }) {
-  final isAssistant = w.node.role == 'assistant';
-  final (exIcon, exKey) = _excludeAction(w.isExcluded);
-  final (pinIcon, pinKey) = _pinAction(w.isPinnedReply);
-  ContextMenuEntry? entry(
+  final isAst = w.node.role == 'assistant';
+  final out = <ContextMenuEntry>[];
+  var startGroup = false;
+  void nextGroup() => startGroup = out.isNotEmpty;
+  void add(
     L10nKey key,
     BistreUiIcon icon,
     VoidCallback? onSelected, {
     bool destructive = false,
-  }) => onSelected == null
-      ? null
-      : ContextMenuEntry(
-          label: l10n.t(key),
-          icon: icon,
-          onSelected: onSelected,
-          destructive: destructive,
-        );
-  return _joinEntryGroups([
-    [
-      if (isAssistant)
-        entry(L10nKey.chatActionReply, BistreUiIcon.reply, w.onReply),
-      if (!isAssistant && w.onEditResend != null)
-        entry(L10nKey.chatActionEdit, BistreUiIcon.edit, onStartEdit),
-      if (isAssistant && w.onEditReply != null)
-        entry(L10nKey.chatActionEditReply, BistreUiIcon.edit, onStartEdit),
-      entry(exKey, exIcon, w.onToggleExcluded),
-    ],
-    [
-      entry(L10nKey.chatActionCopy, BistreUiIcon.copy, w.onCopy),
-      entry(L10nKey.chatActionCopyPlain, BistreUiIcon.document, w.onCopyPlain),
-      entry(L10nKey.chatActionRegenerate, BistreUiIcon.refresh, w.onRegenerate),
-      if (isAssistant)
-        entry(
-          L10nKey.chatActionRegenerateWithModel,
-          BistreUiIcon.server,
-          onRegenerateWithModel,
-        ),
-      entry(L10nKey.chatActionTranslate, BistreUiIcon.globe, w.onTranslate),
-    ],
-    [
-      entry(pinKey, pinIcon, w.onTogglePinReply),
-      if (isAssistant)
-        entry(
-          L10nKey.chatActionSaveSkill,
-          BistreUiIcon.bookOpen,
-          w.onSaveAsSkill,
-        ),
-      entry(
-        L10nKey.chatActionBranchNewChat,
-        BistreUiIcon.newChat,
-        w.onBranchNewChat,
+  }) {
+    if (onSelected == null) return;
+    out.add(
+      ContextMenuEntry(
+        label: l10n.t(key),
+        icon: icon,
+        onSelected: onSelected,
+        destructive: destructive,
+        dividerBefore: startGroup,
       ),
-      entry(L10nKey.chatTurnDetails, BistreUiIcon.info, w.onInspectTurnDetails),
-      entry(
-        L10nKey.chatPinContextStart,
-        BistreUiIcon.branchTree,
-        w.onToggleContextPin,
-      ),
-      entry(
-        L10nKey.chatActionDelete,
-        BistreUiIcon.trash,
-        w.onDelete,
-        destructive: true,
-      ),
-    ],
-  ]);
+    );
+    startGroup = false;
+  }
+
+  if (isAst) add(L10nKey.chatActionReply, BistreUiIcon.reply, w.onReply);
+  if (!isAst && w.onEditResend != null) {
+    add(L10nKey.chatActionEdit, BistreUiIcon.edit, onStartEdit);
+  }
+  if (isAst && w.onEditReply != null) {
+    add(L10nKey.chatActionEditReply, BistreUiIcon.edit, onStartEdit);
+  }
+  add(
+    w.isExcluded
+        ? L10nKey.chatActionIncludeContext
+        : L10nKey.chatActionExcludeContext,
+    w.isExcluded ? BistreUiIcon.eye : BistreUiIcon.eyeOff,
+    w.onToggleExcluded,
+  );
+
+  nextGroup();
+  add(L10nKey.chatActionCopy, BistreUiIcon.copy, w.onCopy);
+  add(L10nKey.chatActionCopyPlain, BistreUiIcon.document, w.onCopyPlain);
+  add(L10nKey.chatActionRegenerate, BistreUiIcon.refresh, w.onRegenerate);
+  if (isAst) {
+    add(
+      L10nKey.chatActionRegenerateWithModel,
+      BistreUiIcon.server,
+      onRegenerateWithModel,
+    );
+  }
+  add(L10nKey.chatActionTranslate, BistreUiIcon.globe, w.onTranslate);
+
+  nextGroup();
+  add(
+    w.isPinnedReply ? L10nKey.chatUnpinReply : L10nKey.chatPinReply,
+    w.isPinnedReply ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+    w.onTogglePinReply,
+  );
+  if (isAst) {
+    add(L10nKey.chatActionSaveSkill, BistreUiIcon.bookOpen, w.onSaveAsSkill);
+  }
+  add(L10nKey.chatActionBranchNewChat, BistreUiIcon.newChat, w.onBranchNewChat);
+  add(L10nKey.chatTurnDetails, BistreUiIcon.info, w.onInspectTurnDetails);
+  add(
+    L10nKey.chatPinContextStart,
+    BistreUiIcon.branchTree,
+    w.onToggleContextPin,
+  );
+  add(
+    L10nKey.chatActionDelete,
+    BistreUiIcon.trash,
+    w.onDelete,
+    destructive: true,
+  );
+  return out;
 }
 
 /// Top of a partly loaded chat: loads the page before the first message shown, then keeps
 /// that message in view so the reader does not lose their place.
-class EarlierMessagesButton extends StatelessWidget {
+class EarlierMessagesButton extends StatefulWidget {
   const EarlierMessagesButton({super.key, required this.controller});
 
   final FolioController controller;
 
+  @override
+  State<EarlierMessagesButton> createState() => _EarlierMessagesButtonState();
+}
+
+class _EarlierMessagesButtonState extends State<EarlierMessagesButton> {
+  bool _loading = false;
+
   Future<void> _load() async {
-    final anchor = controller.visibleBranchNodes.firstOrNull?.id;
-    if (!await controller.loadEarlierNodes() || anchor == null) return;
-    controller.revealRequest
-      ..value = null
-      ..value = anchor;
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      final anchor = widget.controller.visibleBranchNodes.firstOrNull?.id;
+      if (!await widget.controller.loadEarlierNodes() || anchor == null) return;
+      widget.controller.revealRequest
+        ..value = null
+        ..value = anchor;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -386,7 +378,7 @@ class EarlierMessagesButton extends StatelessWidget {
       EngravedButton(
         label: l10n.t(L10nKey.chatShowEarlierMessages),
         compact: true,
-        onPressed: () => unawaited(_load()),
+        onPressed: _loading ? null : () => unawaited(_load()),
       ).centered,
     );
   }

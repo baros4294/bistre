@@ -9,6 +9,7 @@ import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/overlays/attachment_lightbox_stage.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_rows.dart';
@@ -16,10 +17,12 @@ import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/chrome/shortcuts_overlay_parts.dart';
 import 'package:bistre_app/features/shell/chrome/thread_export_sheet.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller_models.dart';
+import 'package:bistre_app/features/shell/screen/folio_toast_overlay_host.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/gallery_harness.dart';
 import 'support/shell_harness.dart';
 import 'support/test_helpers.dart';
 
@@ -36,7 +39,8 @@ void _expectAlignedY(List<Rect> rects, {double tolerance = 1.5}) {
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    await loadBundledFonts();
+    await LazyFontGate.arabic.ensureLoaded();
+    await LazyFontGate.mono.ensureLoaded();
   });
 
   testWidgets(
@@ -61,8 +65,30 @@ void main() {
           icon: BistreUiIcon.exportIcon,
           title: 'Export Thread',
           closeLabel: 'Close',
+          recessedHeader: true,
           onClose: () {},
           reduceMotionOverride: true,
+          footer: bistreWrap(
+            [
+              EngravedButton(
+                key: const Key('modal_cancel_btn'),
+                label: 'Cancel',
+                compact: true,
+                quiet: true,
+                onPressed: () {},
+              ),
+              EngravedButton(
+                key: const Key('modal_confirm_btn'),
+                label: 'Export',
+                compact: true,
+                primary: true,
+                onPressed: () {},
+              ),
+            ],
+            spacing: BistreSpacing.s8,
+            alignment: WrapAlignment.end,
+            center: true,
+          ),
           child: const InkText('Modal content'),
         ),
         settle: true,
@@ -71,6 +97,10 @@ void main() {
       final titleRect = tester.getRect(find.text('Export Thread'));
       final closeRect = tester.getRect(iconButtonByLabel('Close'));
       _expectAlignedY([iconRect, titleRect, closeRect]);
+      _expectAlignedY([
+        tester.getRect(find.byKey(const Key('modal_cancel_btn'))),
+        tester.getRect(find.byKey(const Key('modal_confirm_btn'))),
+      ]);
       expect(tester.takeException(), isNull);
 
       await pumpFresh(
@@ -79,13 +109,14 @@ void main() {
           icon: BistreUiIcon.exportIcon,
           title: 'تصدير المحادثة الكاملة',
           closeLabel: 'إغلاق',
+          recessedHeader: true,
           onClose: () {},
           reduceMotionOverride: true,
           child: const InkText('محتوى الحوار باللغة العربية'),
         ),
         locale: 'ar',
         textScale: 2.0,
-        size: const Size(640, 720),
+        size: const Size(390, 844),
         settle: true,
       );
       expect(tester.takeException(), isNull);
@@ -135,6 +166,18 @@ void main() {
         find.descendant(of: switchRow, matching: find.byType(BistreSwitch)),
       );
       _expectAlignedY([switchLabel, switchCtrl]);
+      expect(
+        find.byKey(const ValueKey<String>('export_format_preview')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('export_format_json')),
+      );
+      await tester.pump();
+      final previewText = tester.widget<InkText>(
+        find.byKey(const ValueKey<String>('export_format_preview')),
+      );
+      expect(previewText.data, contains('"scope":"active_branch"'));
       expect(tester.takeException(), isNull);
 
       await pumpFresh(
@@ -142,7 +185,7 @@ void main() {
         ThreadExportSheet(controller: shell.controller, onClose: () {}),
         locale: 'ar',
         textScale: 2.0,
-        size: const Size(640, 760),
+        size: const Size(390, 844),
         settle: true,
       );
       expect(tester.takeException(), isNull);
@@ -313,6 +356,8 @@ void main() {
         size: const Size(640, 760),
         settle: true,
       );
+      expect(find.byKey(const Key('lightbox_line_gutter')), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       expect(languageHintForAttachment('main.rs'), 'rust');
       expect(tester.takeException(), isNull);
     },
@@ -333,20 +378,64 @@ void main() {
         outputText: '1. Bistre Docs\nhttps://example.com/docs\n',
         durationMs: 120,
       );
+      const runningEntry = ToolActivityEntry(
+        id: 'run1',
+        toolName: 'shell',
+        status: 'running',
+        summary: 'Running tests',
+        argumentsJson: '{"command":"cargo test"}',
+      );
+      const failedEntry = ToolActivityEntry(
+        id: 'fail1',
+        toolName: 'read',
+        status: 'failed',
+        summary: 'Read failed',
+        argumentsJson: '{"path":"missing.rs"}',
+        outputText: 'No such file',
+        durationMs: 42,
+      );
       await pumpFresh(
         tester,
         const SizedBox(
           width: 520,
-          child: ToolTimelineRow(entry: webEntry, reduceMotionOverride: true),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ToolTimelineRow(entry: webEntry, reduceMotionOverride: true),
+              ToolTimelineRow(entry: runningEntry, reduceMotionOverride: true),
+              ToolTimelineRow(entry: failedEntry, reduceMotionOverride: true),
+            ],
+          ),
         ),
         settle: true,
       );
-      final iconRect = tester.getRect(find.byType(BistreIcon).first);
-      final chevronRect = tester.getRect(find.byType(VSyncDisclosureChevron));
-      _expectAlignedY([iconRect, chevronRect]);
+      final slots = find.byKey(const Key('timeline_row_node_slot'));
+      expect(slots, findsNWidgets(3));
+      final completedSlot = tester.getRect(slots.at(0));
+      final runningSlot = tester.getRect(slots.at(1));
+      expect(
+        (completedSlot.center.dx - runningSlot.center.dx).abs(),
+        lessThanOrEqualTo(1.0),
+      );
 
-      await tester.tap(find.byType(ActivityRowTap));
+      final firstRow = find.byType(ToolTimelineRow).first;
+      final iconRect = tester.getRect(
+        find.descendant(of: firstRow, matching: find.byType(BistreIcon)).first,
+      );
+      final chevronRect = tester.getRect(
+        find.descendant(
+          of: firstRow,
+          matching: find.byType(VSyncDisclosureChevron),
+        ),
+      );
+      _expectAlignedY([iconRect, chevronRect]);
+      expect(chevronRect.left, greaterThan(iconRect.right));
+
+      await tester.tap(
+        find.descendant(of: firstRow, matching: find.byType(ActivityRowTap)),
+      );
       await tester.pump();
+      expect(find.byKey(const Key('tool_ledger_guide_rail')), findsOneWidget);
       expect(find.text('Bistre Docs'), findsOneWidget);
       expect(find.byType(PressableArea), findsNothing);
       expect(tester.takeException(), isNull);
@@ -362,6 +451,46 @@ void main() {
         size: const Size(520, 640),
         settle: true,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'FolioToastOverlayHost purges exiting toasts immediately under disableAnimations',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      await seedConversation(gw, title: 'Toast Check');
+      final shell = await ShellHarness.pump(tester, gateway: gw);
+      addTearDown(shell.dispose);
+
+      shell.controller.showToast(L10nKey.toastCopied, detail: '12 lines');
+      await pumpFresh(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(1280, 720),
+            disableAnimations: true,
+          ),
+          child: Builder(
+            builder: (context) => Stack(
+              fit: StackFit.expand,
+              children: [
+                buildFolioToastOverlay(
+                  BistreTheme.of(context),
+                  BistreLocalizations.of(context),
+                  shell.controller,
+                ),
+              ],
+            ),
+          ),
+        ),
+        settle: true,
+      );
+      expect(find.byKey(const Key('folio_toast_surface')), findsOneWidget);
+      final toastId = shell.controller.toast.stack.first.id;
+      shell.controller.toast.dismissById(toastId);
+      await tester.pump();
+      expect(find.byKey(const Key('folio_toast_surface')), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

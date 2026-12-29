@@ -305,7 +305,7 @@ pub(crate) fn check_async_rpc_macro(rel: &str, mac: &syn::Macro, findings: &mut 
 
 /// Pre-existing `bistre-protocol` types whose infallible `parse(&str) -> Self` predates the
 /// fail-closed enum boundary migration (mostly `Unknown` / `Custom` forward-compat parsers).
-const AUDITED_PROTOCOL_PARSE_TYPES: &[(&str, &str)] = &[
+pub(crate) const AUDITED_PROTOCOL_PARSE_TYPES: &[(&str, &str)] = &[
     (
         "crates/bistre-protocol/src/context_resolve.rs",
         "ContextMentionKind",

@@ -141,6 +141,23 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     });
   }
 
+  String _previewSnippet(int messages) {
+    final title = (widget.controller.activeThread?.title ?? 'Untitled').trim();
+    final safeTitle = title.isEmpty ? 'Untitled' : title;
+    final flags = [
+      if (_includeThinking) 'thinking',
+      if (_includeTools) 'tools',
+    ].join(', ');
+    return switch (_format) {
+      ChatExportFormat.markdown =>
+        '# $safeTitle\n> $_branchScope · $messages messages${flags.isEmpty ? '' : ' · $flags'}',
+      ChatExportFormat.html =>
+        '<!doctype html><title>$safeTitle</title>\n<!-- $_branchScope · $messages messages -->',
+      ChatExportFormat.json =>
+        '{"scope":"$_branchScope","messages":$messages,"thinking":$_includeThinking,"tools":$_includeTools}',
+    };
+  }
+
   Widget _metadataStrip(BistreThemeData t, BistreLocalizationController l10n) {
     final stats = _computeStats();
     final filename = defaultExportFileName(
@@ -157,26 +174,22 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       l10n.t(L10nKey.chatStatusWordCount, {'count': stats.words}),
       l10n.isolate(l10n.formatIsoDateTime(stats.timestamp)),
     ]);
+    final border = t.reducedEffects ? t.borderControl : t.borderHairline;
     return DecoratedBox(
       key: const ValueKey<String>('export_metadata_summary'),
       decoration: BoxDecoration(
-        color: t.recessedSurfaceOn(
-          t.bgElevated,
-          lightDepth: 0.028,
-          darkDepth: 0.12,
-        ),
+        color: t.codeCardSurface,
         borderRadius: BistreRadius.card,
-        border: Border.all(
-          color: t.reducedEffects ? t.borderControl : t.borderHairline,
-        ),
+        border: Border.all(color: border),
       ),
-      child: BistreSpacing.xy(12, 9).pad(
+      child: BistreSpacing.xy(12, 10).pad(
         bistreColumn([
           bistreRow(
             [
               BistreIcon(_format.icon, size: 14, color: t.accentBrass),
-              InkText.compact(
+              InkText(
                 filename,
+                role: InkTextRole.codeBlock,
                 color: t.inkPrimary,
                 fontWeight: FontWeight.w600,
                 singleLine: true,
@@ -188,10 +201,20 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
           ),
           InkText.caption(
             meta,
-            color: t.inkMuted,
+            color: t.inkSecondary,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             tabularFigures: true,
+          ),
+          const FolioDivider(),
+          InkText(
+            _previewSnippet(stats.messages),
+            key: const ValueKey<String>('export_format_preview'),
+            role: InkTextRole.codeBlock,
+            color: t.inkMuted,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textDirection: TextDirection.ltr,
           ),
           BistreSavedHairlinePulse(
             key: const ValueKey<String>('export_copied_pulse'),
@@ -200,7 +223,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
             width: double.infinity,
             reduceMotionOverride: widget.controller.reduceMotionOverride,
           ),
-        ], spacing: 4),
+        ], spacing: 6),
       ),
     );
   }
@@ -365,6 +388,20 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
         center: true,
       );
 
+  Widget _groupFrame(BistreThemeData t, Widget child) => ClipRRect(
+    borderRadius: BistreRadius.card,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BistreRadius.card,
+        border: Border.all(
+          color: t.reducedEffects ? t.borderControl : t.borderHairline,
+        ),
+      ),
+      child: child,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
@@ -377,8 +414,8 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       onClose: widget.onClose,
       showDivider: true,
       recessedHeader: true,
-      maxWidth: 440,
-      maxHeight: (MediaQuery.sizeOf(context).height - 48).clamp(280.0, 620.0),
+      maxWidth: 448,
+      maxHeight: (MediaQuery.sizeOf(context).height - 48).clamp(280.0, 660.0),
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'thread_export',
       footer: _buildFooter(t, l10n),
@@ -386,20 +423,22 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
         child: SingleChildScrollView(
           child: bistreColumn([
             _metadataStrip(t, l10n),
-            const FolioDivider(),
             _sec(l10n.t(L10nKey.chatExportFormat), [
-              Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onKeyEvent: (_, e) => _handleFormatKey(l10n, e),
-                child: bistreColumn([
-                  for (final fmt in ChatExportFormat.values) ...[
-                    if (fmt.index > 0) const FolioDivider(),
-                    _formatRow(context, t, l10n, fmt, touchRow),
-                  ],
-                ]),
+              _groupFrame(
+                t,
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, e) => _handleFormatKey(l10n, e),
+                  child: bistreColumn([
+                    for (final fmt in ChatExportFormat.values) ...[
+                      if (fmt.index > 0) const FolioDivider(),
+                      _formatRow(context, t, l10n, fmt, touchRow),
+                    ],
+                  ]),
+                ),
               ),
-            ], BistreSpacing.s4),
+            ], 6),
             _sec(l10n.t(L10nKey.chatExportBranchScope), [
               BistreSegmentedControl<String>(
                 expand: true,
@@ -419,26 +458,29 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
               ),
             ]),
             _sec(l10n.t(L10nKey.chatExportContent), [
-              bistreColumn([
-                _switchRow(
-                  t,
-                  'export_include_thinking',
-                  l10n.t(L10nKey.chatExportIncludeThinking),
-                  _includeThinking,
-                  touchRow,
-                  () => _mutate(() => _includeThinking = !_includeThinking),
-                ),
-                const FolioDivider(),
-                _switchRow(
-                  t,
-                  'export_include_tools',
-                  l10n.t(L10nKey.chatExportIncludeTools),
-                  _includeTools,
-                  touchRow,
-                  () => _mutate(() => _includeTools = !_includeTools),
-                ),
-              ]),
-            ], BistreSpacing.s4),
+              _groupFrame(
+                t,
+                bistreColumn([
+                  _switchRow(
+                    t,
+                    'export_include_thinking',
+                    l10n.t(L10nKey.chatExportIncludeThinking),
+                    _includeThinking,
+                    touchRow,
+                    () => _mutate(() => _includeThinking = !_includeThinking),
+                  ),
+                  const FolioDivider(),
+                  _switchRow(
+                    t,
+                    'export_include_tools',
+                    l10n.t(L10nKey.chatExportIncludeTools),
+                    _includeTools,
+                    touchRow,
+                    () => _mutate(() => _includeTools = !_includeTools),
+                  ),
+                ]),
+              ),
+            ], 6),
             if (_copied)
               BistreLiveStatus.announcer(
                 announcement: l10n.t(L10nKey.chatActionCopied),

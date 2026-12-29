@@ -243,6 +243,7 @@ class _BistreConfirmDialogState extends State<_BistreConfirmDialog> {
       accentRailColor: widget.destructive ? theme.statusErr : null,
       closeLabel: widget.cancelLabel,
       maxWidth: 420,
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 16),
       debugLabel: 'confirm_dialog',
       reduceMotionOverride: widget.reduceMotionOverride,
       onClose: () => widget.onResult(false),
@@ -321,17 +322,28 @@ class BistreModalDialog extends StatelessWidget {
       recessedHeader,
       registerInPopoverRegistry;
 
-  List<Widget> _footerSlots({required bool padFooter}) => [
-    if (footer != null) ...[
-      if (showDivider || showFooterDivider) const FolioDivider(),
-      if (padFooter)
-        BistreSpacing.xy(BistreSpacing.s16, 12).pad(footer!)
-      else
-        footer!,
-    ],
-  ];
+  List<Widget> _footerSlots(BistreThemeData theme, {required bool padFooter}) =>
+      [
+        if (footer != null) ...[
+          if (showDivider || showFooterDivider) const FolioDivider(),
+          if (padFooter)
+            ColoredBox(
+              color: theme.recessedSurfaceOn(
+                theme.bgElevated,
+                lightDepth: 0.022,
+                darkDepth: 0.10,
+              ),
+              child: BistreSpacing.xy(20, 12).pad(footer!),
+            )
+          else
+            footer!,
+        ],
+      ];
 
   Widget _buildDesktopSurface(BistreThemeData theme, Widget header) {
+    final borderColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
     final Widget body = recessedHeader
         ? ClipRRect(
             borderRadius: BorderRadius.circular(BistreRadius.r14),
@@ -340,29 +352,25 @@ class BistreModalDialog extends StatelessWidget {
                 key: const Key('bistre_modal_recessed_header'),
                 color: theme.recessedSurfaceOn(
                   theme.bgElevated,
-                  lightDepth: 0.035,
-                  darkDepth: 0.16,
+                  lightDepth: 0.032,
+                  darkDepth: 0.15,
                 ),
-                child: BistreSpacing.steb(
-                  BistreSpacing.s16,
-                  12,
-                  10,
-                  12,
-                ).pad(header),
+                child: BistreSpacing.steb(20, 14, 12, 14).pad(header),
               ),
               const FolioDivider(),
               padding.pad(child).flexible,
-              ..._footerSlots(padFooter: true),
+              ..._footerSlots(theme, padFooter: true),
             ]),
           )
         : bistreColumn([
             header,
             if (showDivider) const FolioDivider(),
             child.flexible,
-            ..._footerSlots(padFooter: false),
+            ..._footerSlots(theme, padFooter: false),
           ], spacing: BistreSpacing.s12);
     final surface = FolioSurface(
       tone: FolioTone.elevated,
+      borderColor: borderColor,
       borderRadius: BistreRadius.r14,
       padding: recessedHeader ? EdgeInsetsDirectional.zero : padding,
       boxShadow: theme.floatingShadow,
@@ -389,18 +397,40 @@ class BistreModalDialog extends StatelessWidget {
     );
   }
 
+  Widget? _buildHeaderIcon(BistreThemeData theme) {
+    if (icon == null) return null;
+    final tint = iconColor ?? theme.accentBrass;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.reducedEffects
+            ? theme.bgSurface
+            : BistreHsv.blendOver(
+                tint.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+                theme.bgElevated,
+              ),
+        borderRadius: BistreRadius.control,
+        border: Border.all(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : tint.withValues(alpha: theme.isDark ? 0.28 : 0.20),
+        ),
+      ),
+      child: SizedBox.square(
+        dimension: 28,
+        child: Center(child: BistreIcon(icon!, size: 15, color: tint)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final header = BistrePanelHeader(
       title: title,
       role: InkTextRole.titleMedium,
       singleLine: singleLineTitle,
       subtitle: subtitle,
-      leading: icon == null
-          ? null
-          : iconColor != null
-          ? BistreIcon(icon!, size: 16, color: iconColor)
-          : BistreIcon.accent(icon!, size: 16),
+      leading: _buildHeaderIcon(theme),
       badge: headerTrailing,
       badgeGap: BistreSpacing.s8,
       trailing: bistreCloseButton(
@@ -437,11 +467,10 @@ class BistreModalDialog extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
           onTap: () {},
-          child: _buildDesktopSurface(BistreTheme.of(context), header)
-              .constrain(
-                maxWidth: maxWidth,
-                maxHeight: maxHeight ?? double.infinity,
-              ),
+          child: _buildDesktopSurface(theme, header).constrain(
+            maxWidth: maxWidth,
+            maxHeight: maxHeight ?? double.infinity,
+          ),
         ),
       ),
     );

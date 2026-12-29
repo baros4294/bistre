@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -315,9 +316,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     final ctrl = widget.controller;
     return <Widget>[
       bistreColumn([
-        SchemaSettingsSheet(
-          controller: ctrl,
-          sectionIds: const ['agent.workspace'],
+        BistreSettingsSection(
+          children: [
+            SchemaSettingsSheet(
+              controller: ctrl,
+              sectionIds: const ['agent.workspace'],
+              wrapInSection: false,
+            ),
+          ],
         ),
         AgentWorkspaceFoldersSection(controller: ctrl),
         ShellPrefixAllowlistCard(controller: ctrl),
