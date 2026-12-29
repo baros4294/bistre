@@ -15,7 +15,9 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use bistre_protocol::BistreResult;
 use rusqlite::{Connection, InterruptHandle};
 
-use crate::durability::{open_readonly_connection, sqlite_stmt_cache_cap};
+use crate::durability::{
+    exec_batch, open_readonly_connection, release_sqlite_memory, sqlite_stmt_cache_cap,
+};
 
 /// Returns the ceiling on simultaneously open read-only connections for the target OS.
 #[must_use]
@@ -89,6 +91,17 @@ fn open_pooled_reader(db_path: &Path) -> BistreResult<Connection> {
     let conn = open_readonly_connection(db_path)?;
     conn.set_prepared_statement_cache_capacity(PREPARED_STMT_CACHE_CAP);
     Ok(conn)
+}
+
+fn evict_reader_connection(conn: Connection) {
+    conn.flush_prepared_statement_cache();
+    if let Err(err) = exec_batch(&conn, "PRAGMA shrink_memory;") {
+        tracing::debug!(
+            key = err.key.as_key(),
+            "PRAGMA shrink_memory failed during pooled reader eviction"
+        );
+    }
+    drop(conn);
 }
 
 fn lock_state(inner: &ReadPoolInner) -> std::sync::MutexGuard<'_, PoolState> {
@@ -220,10 +233,17 @@ impl ReadPool {
         }
     }
 
-    /// Drops idle pooled connections immediately without blocking future checkouts.
+    /// Drops idle pooled connections immediately without blocking future checkouts,
+    /// shrinking each connection cache and returning freed SQLite pages to the allocator.
     pub(crate) fn drain_idle(&self) {
         let drained = core::mem::take(&mut lock_state(&self.inner).idle);
-        drop(drained);
+        if drained.is_empty() {
+            return;
+        }
+        for conn in drained {
+            evict_reader_connection(conn);
+        }
+        release_sqlite_memory();
     }
 
     /// Returns `(idle_count, checked_out_count)` for pool lifecycle diagnostics and tests.
@@ -231,6 +251,12 @@ impl ReadPool {
     pub(crate) fn counts(&self) -> (usize, usize) {
         let state = lock_state(&self.inner);
         (state.idle.len(), state.checked_out)
+    }
+
+    /// Returns `true` when at least one `quiesce` guard or waiter is active.
+    #[cfg(test)]
+    pub(crate) fn is_quiescing(&self) -> bool {
+        lock_state(&self.inner).quiescing > 0
     }
 }
 
@@ -279,7 +305,8 @@ impl Drop for PooledReader {
         // Close the SQLite Connection BEFORE decrementing `checked_out` and waking `quiesce()`
         // waiters so `wal_checkpoint(TRUNCATE)` never races a closing reader.
         if let Some(closing) = drop_before_notify {
-            drop(closing);
+            evict_reader_connection(closing);
+            release_sqlite_memory();
             let mut state = lock_state(&self.inner);
             state.checked_out = state.checked_out.saturating_sub(1);
             self.inner.cvar.notify_all();
