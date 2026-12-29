@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/motion/sidebar_drawer_host.dart';
-import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -16,6 +14,7 @@ import '../../settings/mobile/mobile_settings_screen.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../controller/folio_controller.dart';
 import 'boot_failed_page.dart';
+import 'shell_layout_state.dart';
 
 /// Lean Android workspace shell mounted by `lib/main_android.dart`.
 ///
@@ -33,54 +32,26 @@ class FolioMobileShellScreen extends StatefulWidget {
 }
 
 class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
-  static const Duration _kBackExitWindow = Duration(seconds: 2);
-
   final _composerFocus = FocusNode();
-  final _mobileSidebarCtrl = InteractiveSidebarController();
+  final _nav = ShellNavigationCoordinator();
   bool Function()? _settingsBackHandler;
-  DateTime? _lastRootBackAt;
+
+  InteractiveSidebarController get _mobileSidebarCtrl => _nav.mobileDrawer;
 
   @override
   void dispose() {
     _composerFocus.dispose();
-    _mobileSidebarCtrl.dispose();
+    _nav.dispose();
     super.dispose();
   }
 
   void _handleBackNavigation() {
     if (!mounted) return;
-    final ctrl = widget.controller;
-    if (ctrl.bootState != BootState.ready) {
-      unawaited(SystemNavigator.pop());
-      return;
-    }
-    if (AnchoredPopoverRegistry.dismissTop()) {
-      _lastRootBackAt = null;
-      return;
-    }
-    if (ctrl.settingsOpen) {
-      if (_settingsBackHandler?.call() != true) ctrl.closeSettings();
-      _lastRootBackAt = null;
-      return;
-    }
-    if (ctrl.dismissActiveModal()) {
-      _lastRootBackAt = null;
-      return;
-    }
-    if (_mobileSidebarCtrl.isOpenOrOpening) {
-      _mobileSidebarCtrl.close();
-      _lastRootBackAt = null;
-      return;
-    }
-    final now = DateTime.now();
-    if (_lastRootBackAt != null &&
-        now.difference(_lastRootBackAt!) <= _kBackExitWindow) {
-      _lastRootBackAt = null;
-      unawaited(SystemNavigator.pop());
-      return;
-    }
-    _lastRootBackAt = now;
-    ctrl.showToast(L10nKey.toastBackAgainToExit, duration: _kBackExitWindow);
+    _nav.handleBack(
+      widget.controller,
+      isWide: false,
+      settingsBackHandler: _settingsBackHandler,
+    );
   }
 
   Widget _buildHeader(
