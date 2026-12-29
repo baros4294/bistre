@@ -29,7 +29,7 @@ import '../l10n/clock_format_test.dart' as s27;
 import '../markdown/markdown_edge_cases_test.dart' as s28;
 import '../markdown/markdown_selection_copy_test.dart' as s29;
 import '../markdown/wave69_code_blocks_tables_terminal_test.dart' as s30;
-import '../markdown_surface_alignment_test.dart' as s48;
+import '../markdown_surface_alignment_test.dart' as s49;
 import '../perf/widget_perf_defects_test.dart' as s31;
 import '../search/inline_find_global_test.dart' as s32;
 import '../search/wave71_editorial_search_pins_taxonomy_test.dart' as s33;
@@ -49,7 +49,7 @@ import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s44;
 import '../studio/studio_subagents_editorial_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 1 (48 suites).
+/// Balanced Flutter test shard 1 (49 suites).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('chrome_keyboard_navigation_test.dart', s48.main),
   ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s01.main),
@@ -88,7 +88,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_edge_cases_test.dart', s28.main),
   ShardSuite('markdown/markdown_selection_copy_test.dart', s29.main),
   ShardSuite('markdown/wave69_code_blocks_tables_terminal_test.dart', s30.main),
-  ShardSuite('markdown_surface_alignment_test.dart', s48.main),
+  ShardSuite('markdown_surface_alignment_test.dart', s49.main),
   ShardSuite('perf/widget_perf_defects_test.dart', s31.main),
   ShardSuite('search/inline_find_global_test.dart', s32.main),
   ShardSuite(
