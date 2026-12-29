@@ -8,13 +8,6 @@ const int _kBranchCompareBinVersion = 2;
 /// Semantic polarity for one ordered line in a branch comparison diff.
 enum BranchDiffRowKind { unchanged, added, removed }
 
-BranchDiffRowKind _readDiffRowKind(BinReader r) => switch (r.readU8()) {
-  0 => BranchDiffRowKind.unchanged,
-  1 => BranchDiffRowKind.added,
-  2 => BranchDiffRowKind.removed,
-  _ => throw const FormatException('binary_branch_diff_row_kind'),
-};
-
 /// One ordered line projected by Rust `bistre_protocol::project_branch_compare`.
 final class BranchDiffRow {
   const BranchDiffRow({required this.kind, required this.text});
@@ -22,8 +15,10 @@ final class BranchDiffRow {
   final BranchDiffRowKind kind;
   final String text;
 
-  factory BranchDiffRow.fromBin(BinReader r) =>
-      BranchDiffRow(kind: _readDiffRowKind(r), text: r.readString());
+  factory BranchDiffRow.fromBin(BinReader r) => BranchDiffRow(
+    kind: r.readTag(BranchDiffRowKind.values, 'binary_branch_diff_row_kind'),
+    text: r.readString(),
+  );
 }
 
 /// Input sibling record for Rust `bistre_protocol::project_branch_compare`.
@@ -129,26 +124,12 @@ final class BranchCompareFrame {
     final parentKey = r.readString();
     final activeIndex = r.readU32();
     final compareIndex = r.readU32();
-    final count = r.readLen();
-    final siblings = count == 0
-        ? const <BranchSiblingSummary>[]
-        : List<BranchSiblingSummary>.generate(
-            count,
-            (_) => BranchSiblingSummary.fromBin(r),
-            growable: false,
-          );
+    final siblings = r.readList(BranchSiblingSummary.fromBin);
     final addedLines = r.readU32();
     final removedLines = r.readU32();
     final unchangedLines = r.readU32();
     final wordDelta = r.readI64();
-    final rowCount = r.readLen();
-    final diffRows = rowCount == 0
-        ? const <BranchDiffRow>[]
-        : List<BranchDiffRow>.generate(
-            rowCount,
-            (_) => BranchDiffRow.fromBin(r),
-            growable: false,
-          );
+    final diffRows = r.readList(BranchDiffRow.fromBin);
     r.finish();
     return BranchCompareFrame(
       parentKey: parentKey,

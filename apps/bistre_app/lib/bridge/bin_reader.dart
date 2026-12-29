@@ -143,11 +143,51 @@ final class BinReader {
     return List<String>.generate(n, (_) => readString(), growable: false);
   }
 
+  Map<String, String> readStringMap() {
+    final n = readLen();
+    if (n == 0) return const <String, String>{};
+    return <String, String>{
+      for (var i = 0; i < n; i++) readString(): readString(),
+    };
+  }
+
+  T readTag<T>(List<T> values, String errorTag) {
+    final tag = readU8();
+    if (tag >= values.length) throw FormatException(errorTag);
+    return values[tag];
+  }
+
+  T readTagOr<T>(List<T> values, T fallback) {
+    final tag = readU8();
+    return tag < values.length ? values[tag] : fallback;
+  }
+
   void finish() {
     if (_offset != _bytes.length) {
       throw const FormatException('binary_frame_trailing_bytes');
     }
   }
+}
+
+/// Decodes a complete binary frame with [read], asserting no trailing bytes.
+T decodeBinFull<T>(
+  Uint8List bytes,
+  T Function(BinReader) read, {
+  int? version,
+}) {
+  final r = BinReader(bytes);
+  if (version != null) r.expectVersion(version);
+  final value = read(r);
+  r.finish();
+  return value;
+}
+
+/// Decodes a complete length-prefixed binary list frame using [readItem].
+List<T> decodeBinList<T>(Uint8List bytes, T Function(BinReader) readItem) {
+  final r = BinReader(bytes);
+  final value = r.readList(readItem);
+  r.finish();
+  return value;
 }
 
 /// Little-endian binary writer matching Rust `bistre_protocol` `BinReader`

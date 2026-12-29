@@ -1,6 +1,7 @@
 import 'dart:convert' show utf8;
 import 'dart:typed_data';
 
+import 'package:bistre_app/bridge/bin_reader.dart';
 import 'package:bistre_app/bridge/engine_records.dart';
 import 'package:bistre_app/bridge/history_bin.dart';
 import 'package:bistre_app/bridge/record_bin.dart';
@@ -376,5 +377,53 @@ void main() {
         ),
       );
     }
+  });
+
+  test('BinReader shared tag, string map, and full/list decode helpers', () {
+    final w = BinWriter()
+      ..writeU8(1)
+      ..writeU8(1)
+      ..writeU8(99)
+      ..writeU32(2)
+      ..writeString('k1')
+      ..writeString('v1')
+      ..writeString('k2')
+      ..writeString('v2');
+    final result = decodeBinFull(w.takeBytes(), (r) {
+      final exact = r.readTag(const ['a', 'b'], 'bad_tag');
+      final fallback = r.readTagOr(const ['x', 'y'], 'fallback');
+      final map = r.readStringMap();
+      return (exact, fallback, map);
+    }, version: 1);
+    expect(result.$1, 'b');
+    expect(result.$2, 'fallback');
+    expect(result.$3, <String, String>{'k1': 'v1', 'k2': 'v2'});
+
+    final badTag = BinWriter()
+      ..writeU8(1)
+      ..writeU8(5);
+    expect(
+      () => decodeBinFull(
+        badTag.takeBytes(),
+        (r) => r.readTag(const ['a', 'b'], 'custom_tag_err'),
+        version: 1,
+      ),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          'custom_tag_err',
+        ),
+      ),
+    );
+
+    final listBytes = BinWriter()
+      ..writeU32(2)
+      ..writeString('first')
+      ..writeString('second');
+    expect(
+      decodeBinList(listBytes.takeBytes(), (r) => r.readString()),
+      <String>['first', 'second'],
+    );
   });
 }

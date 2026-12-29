@@ -103,27 +103,28 @@ String _evalPlaceholder(String expr, String locale, Map<String, Object?> args) {
   final body = rest.substring(secondComma + 1).trim();
   final rawValue = args[name];
 
+  if (kind != 'plural' && kind != 'select') {
+    return '${rawValue ?? '{$name}'}';
+  }
+  final options = _parseBranches(body);
+  String chosen;
+  num? pluralValue;
   if (kind == 'plural') {
     final parsed = rawValue is num ? rawValue : num.tryParse('$rawValue') ?? 0;
     final finite = parsed.isFinite;
     final numValue = finite ? parsed : 0;
-    final options = _parseBranches(body);
+    pluralValue = numValue;
     final exactKey = finite
         ? '=${numValue is int || numValue == numValue.truncate() ? numValue.truncate() : numValue}'
         : '';
     final category = finite
         ? resolveCldrPlural(locale, numValue).name
         : PluralCategory.other.name;
-    final chosen =
-        options[exactKey] ?? options[category] ?? options['other'] ?? '';
-    return _evalSegment(chosen, locale, args, numValue);
+    chosen = options[exactKey] ?? options[category] ?? options['other'] ?? '';
+  } else {
+    chosen = options['${rawValue ?? 'other'}'] ?? options['other'] ?? '';
   }
-  if (kind == 'select') {
-    final options = _parseBranches(body);
-    final chosen = options['${rawValue ?? 'other'}'] ?? options['other'] ?? '';
-    return _evalSegment(chosen, locale, args, null);
-  }
-  return '${rawValue ?? '{$name}'}';
+  return _evalSegment(chosen, locale, args, pluralValue);
 }
 
 const int _kMaxBranchCacheEntries = 128;

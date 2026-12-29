@@ -18,13 +18,10 @@ enum ActionTriggerKind {
 
   final int wireTag;
 
-  static ActionTriggerKind fromWireTag(int tag) => switch (tag) {
-    0 => ActionTriggerKind.palette,
-    1 => ActionTriggerKind.slash,
-    2 => ActionTriggerKind.mention,
-    3 => ActionTriggerKind.unknown,
-    _ => throw const FormatException('binary_action_trigger_tag'),
-  };
+  static ActionTriggerKind fromWireTag(int tag) =>
+      tag >= 0 && tag < values.length
+      ? values[tag]
+      : throw const FormatException('binary_action_trigger_tag');
 }
 
 /// Origin category of an indexed action item (matches Rust `ActionSourceKind`).
@@ -44,19 +41,10 @@ enum ActionSourceKind {
 
   final int wireTag;
 
-  static ActionSourceKind fromWireTag(int tag) => switch (tag) {
-    0 => ActionSourceKind.builtinCommand,
-    1 => ActionSourceKind.slashCommand,
-    2 => ActionSourceKind.skill,
-    3 => ActionSourceKind.mentionKind,
-    4 => ActionSourceKind.workspaceFile,
-    5 => ActionSourceKind.thread,
-    6 => ActionSourceKind.assistant,
-    7 => ActionSourceKind.mcpServer,
-    8 => ActionSourceKind.branchFork,
-    9 => ActionSourceKind.unknown,
-    _ => throw const FormatException('binary_action_source_tag'),
-  };
+  static ActionSourceKind fromWireTag(int tag) =>
+      tag >= 0 && tag < values.length
+      ? values[tag]
+      : throw const FormatException('binary_action_source_tag');
 }
 
 /// Parsed trigger route returned by Rust `bistre_protocol::parse_action_trigger`.
@@ -201,14 +189,7 @@ final class ActionStreamProjection {
     r.readU32(); // schema_version
     final route = ActionTriggerRoute.fromBin(r);
     final totalMatches = r.readU32();
-    final count = r.readLen();
-    final items = count == 0
-        ? const <ActionStreamItem>[]
-        : List<ActionStreamItem>.generate(
-            count,
-            (_) => ActionStreamItem.fromBin(r),
-            growable: false,
-          );
+    final items = r.readList(ActionStreamItem.fromBin);
     r.finish();
     return ActionStreamProjection(
       route: route,

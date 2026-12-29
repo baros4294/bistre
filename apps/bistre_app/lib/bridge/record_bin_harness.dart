@@ -4,21 +4,30 @@ import 'bin_reader.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_thread_records.dart' show EnginePowerGuardStatus;
+import 'snapshot_bin_fields.dart' show readRiskTierBin;
 
-T _decodeFull<T>(Uint8List bytes, T Function(BinReader) read) {
-  final r = BinReader(bytes);
-  final value = read(r);
-  r.finish();
-  return value;
-}
+EngineSubagentTranscriptIndexRow _readTranscriptIndexRow(BinReader r) =>
+    EngineSubagentTranscriptIndexRow(
+      step: r.readU32(),
+      eventType: r.readString(),
+      toolName: r.readOptString(),
+      status: r.readString(),
+      charLen: r.readU32(),
+      errorFlag: r.readBool(),
+      targetSummary: r.readOptString(),
+    );
 
-String _readRiskTier(BinReader r) => switch (r.readU8()) {
-  0 => 'tier0_read_only',
-  1 => 'tier1_reversible_edit',
-  2 => 'tier2_external_side_effect',
-  3 => 'tier3_blocked',
-  _ => throw const FormatException('binary_risk_tier'),
-};
+EngineSubagentTranscriptEntry _readTranscriptEntry(BinReader r) =>
+    EngineSubagentTranscriptEntry(
+      id: r.readString(),
+      step: r.readU32(),
+      role: r.readString(),
+      content: r.readString(),
+      toolName: r.readOptString(),
+      status: r.readString(),
+      createdAtMs: r.readI64(),
+      truncated: r.readBool(),
+    );
 
 EngineSubagentTranscriptSlice _readSubagentTranscriptSlice(BinReader r) =>
     EngineSubagentTranscriptSlice(
@@ -26,75 +35,54 @@ EngineSubagentTranscriptSlice _readSubagentTranscriptSlice(BinReader r) =>
       mode: r.readString(),
       totalEntries: r.readU32(),
       nextCursor: r.readOptU32(),
-      indexRows: r.readList(
-        (r) => EngineSubagentTranscriptIndexRow(
-          step: r.readU32(),
-          eventType: r.readString(),
-          toolName: r.readOptString(),
-          status: r.readString(),
-          charLen: r.readU32(),
-          errorFlag: r.readBool(),
-          targetSummary: r.readOptString(),
-        ),
-      ),
-      entries: r.readList(
-        (r) => EngineSubagentTranscriptEntry(
-          id: r.readString(),
-          step: r.readU32(),
-          role: r.readString(),
-          content: r.readString(),
-          toolName: r.readOptString(),
-          status: r.readString(),
-          createdAtMs: r.readI64(),
-          truncated: r.readBool(),
-        ),
-      ),
+      indexRows: r.readList(_readTranscriptIndexRow),
+      entries: r.readList(_readTranscriptEntry),
     );
 
 EngineSubagentTranscriptSlice decodeSubagentTranscriptSliceBin(
   Uint8List bytes,
-) => _decodeFull(bytes, _readSubagentTranscriptSlice);
+) => decodeBinFull(bytes, _readSubagentTranscriptSlice);
+
+EngineSubagentControlResult _readSubagentControlResult(BinReader r) =>
+    EngineSubagentControlResult(
+      subRunId: r.readString(),
+      action: r.readString(),
+      ok: r.readBool(),
+      status: r.readString(),
+      heldBy: r.readOptString(),
+      stopReason: r.readOptString(),
+      mailboxSeq: r.readOptI64(),
+      message: r.readString(),
+      inspect: r.readOpt(_readSubagentTranscriptSlice),
+    );
 
 EngineSubagentControlResult decodeSubagentControlResultBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EngineSubagentControlResult(
-        subRunId: r.readString(),
-        action: r.readString(),
-        ok: r.readBool(),
-        status: r.readString(),
-        heldBy: r.readOptString(),
-        stopReason: r.readOptString(),
-        mailboxSeq: r.readOptI64(),
-        message: r.readString(),
-        inspect: r.readOpt(_readSubagentTranscriptSlice),
-      ),
+    decodeBinFull(bytes, _readSubagentControlResult);
+
+EngineWorktreePreviewResult _readWorktreePreviewResult(BinReader r) =>
+    EngineWorktreePreviewResult(
+      subRunId: r.readString(),
+      status: r.readString(),
+      unifiedDiff: r.readString(),
+      filesChanged: r.readStrings(),
+      worktreePath: r.readOptString(),
     );
 
 EngineWorktreePreviewResult decodeWorktreePreviewResultBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EngineWorktreePreviewResult(
-        subRunId: r.readString(),
-        status: r.readString(),
-        unifiedDiff: r.readString(),
-        filesChanged: r.readStrings(),
-        worktreePath: r.readOptString(),
-      ),
+    decodeBinFull(bytes, _readWorktreePreviewResult);
+
+EngineWorktreeConflictResult _readWorktreeConflictResult(BinReader r) =>
+    EngineWorktreeConflictResult(
+      subRunId: r.readString(),
+      status: r.readString(),
+      applied: r.readBool(),
+      discarded: r.readBool(),
+      unifiedDiff: r.readOptString(),
+      message: r.readString(),
     );
 
 EngineWorktreeConflictResult decodeWorktreeConflictResultBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EngineWorktreeConflictResult(
-        subRunId: r.readString(),
-        status: r.readString(),
-        applied: r.readBool(),
-        discarded: r.readBool(),
-        unifiedDiff: r.readOptString(),
-        message: r.readString(),
-      ),
-    );
+    decodeBinFull(bytes, _readWorktreeConflictResult);
 
 EngineSkillStateEntry _readSkillStateEntry(BinReader r) =>
     EngineSkillStateEntry(
@@ -112,63 +100,63 @@ EngineSkillStateEntry _readSkillStateEntry(BinReader r) =>
     );
 
 EngineSkillStateEntry decodeSkillStateEntryBin(Uint8List bytes) =>
-    _decodeFull(bytes, _readSkillStateEntry);
+    decodeBinFull(bytes, _readSkillStateEntry);
 
 List<EngineSkillStateEntry> decodeSkillStateEntriesBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) => r.readList(_readSkillStateEntry));
+    decodeBinList(bytes, _readSkillStateEntry);
+
+EnginePowerGuardStatus _readPowerGuardStatus(BinReader r) =>
+    EnginePowerGuardStatus(
+      platform: r.readString(),
+      keepAwakeActive: r.readBool(),
+      batteryOverrideActive: r.readBool(),
+      daemonConnected: r.readBool(),
+      onAcPower: r.readBool(),
+      sleepPreventedReason: r.readString(),
+      androidFgsActive: r.readBool(),
+      androidBatteryUnrestricted: r.readBool(),
+      activeRunCount: r.readU32(),
+    );
 
 EnginePowerGuardStatus decodePowerGuardStatusBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EnginePowerGuardStatus(
-        platform: r.readString(),
-        keepAwakeActive: r.readBool(),
-        batteryOverrideActive: r.readBool(),
-        daemonConnected: r.readBool(),
-        onAcPower: r.readBool(),
-        sleepPreventedReason: r.readString(),
-        androidFgsActive: r.readBool(),
-        androidBatteryUnrestricted: r.readBool(),
-        activeRunCount: r.readU32(),
-      ),
+    decodeBinFull(bytes, _readPowerGuardStatus);
+
+EngineWorkspaceHook _readWorkspaceHook(BinReader r) {
+  final hook = EngineWorkspaceHook(
+    event: r.readString(),
+    command: r.readString(),
+    toolFilter: r.readOptString(),
+  );
+  r.readU64(); // timeout_secs
+  return hook;
+}
+
+EngineWorkspaceHooksStatus _readWorkspaceHooksStatus(BinReader r) =>
+    EngineWorkspaceHooksStatus(
+      hooks: r.readList(_readWorkspaceHook),
+      digest: r.readString(),
+      approved: r.readBool(),
     );
 
-EngineWorkspaceHooksStatus? decodeOptWorkspaceHooksStatusBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => r.readOpt(
-        (r) => EngineWorkspaceHooksStatus(
-          hooks: r.readList((r) {
-            final event = r.readString();
-            final command = r.readString();
-            final toolFilter = r.readOptString();
-            r.readU64(); // timeout_secs
-            return EngineWorkspaceHook(
-              event: event,
-              command: command,
-              toolFilter: toolFilter,
-            );
-          }),
-          digest: r.readString(),
-          approved: r.readBool(),
-        ),
-      ),
-    );
+EngineWorkspaceHooksStatus? decodeOptWorkspaceHooksStatusBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final value = r.readOpt(_readWorkspaceHooksStatus);
+  r.finish();
+  return value;
+}
 
-List<BistreEvent> decodePendingToolApprovalsBin(Uint8List bytes) => _decodeFull(
-  bytes,
-  (r) => r.readList<BistreEvent>(
-    (r) => ToolApprovalRequestedEvent(
-      threadId: r.readString(),
-      runId: r.readString(),
-      callId: r.readString(),
-      toolName: r.readString(),
-      argumentsJson: r.readString(),
-      riskTier: _readRiskTier(r),
-      allowlistPrefix: r.readOptString(),
-    ),
-  ),
+BistreEvent _readPendingToolApproval(BinReader r) => ToolApprovalRequestedEvent(
+  threadId: r.readString(),
+  runId: r.readString(),
+  callId: r.readString(),
+  toolName: r.readString(),
+  argumentsJson: r.readString(),
+  riskTier: readRiskTierBin(r),
+  allowlistPrefix: r.readOptString(),
 );
+
+List<BistreEvent> decodePendingToolApprovalsBin(Uint8List bytes) =>
+    decodeBinList(bytes, _readPendingToolApproval);
 
 EngineMcpServerConfig _readMcpServerConfig(BinReader r) {
   final id = r.readString();
@@ -178,12 +166,7 @@ EngineMcpServerConfig _readMcpServerConfig(BinReader r) {
   final args = r.readStrings();
   final url = r.readString();
   final enabled = r.readBool();
-  final envLen = r.readLen();
-  final env = envLen == 0
-      ? const <String, String>{}
-      : <String, String>{
-          for (var i = 0; i < envLen; i++) r.readString(): r.readString(),
-        };
+  final env = r.readStringMap();
   final envSecretKeys = r.readStrings();
   final authMode = r.readString();
   return EngineMcpServerConfig(
@@ -200,36 +183,41 @@ EngineMcpServerConfig _readMcpServerConfig(BinReader r) {
   );
 }
 
-EngineMcpDiscoveryReport decodeMcpDiscoveryReportBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) {
-      final protocol = r.readString();
-      final toolNames = r.readList((r) {
-        r.readString(); // server_id
-        final name = r.readString();
-        r.readString(); // description
-        return name;
-      });
-      r.readStrings(); // quarantined_stdout_lines
-      return EngineMcpDiscoveryReport(
-        negotiatedProtocol: protocol,
-        toolNames: toolNames,
-      );
-    });
+String _readDiscoveryToolName(BinReader r) {
+  r.readString(); // server_id
+  final name = r.readString();
+  r.readString(); // description
+  return name;
+}
 
-EngineMcpRegistryPage decodeMcpRegistryPageBin(Uint8List bytes) => _decodeFull(
-  bytes,
-  (r) => EngineMcpRegistryPage(
-    entries: r.readList(
-      (r) => EngineMcpRegistryEntry(
-        name: r.readString(),
-        description: r.readString(),
-        version: r.readString(),
-        server: _readMcpServerConfig(r),
-      ),
-    ),
-    nextCursor: r.readOptString(),
-  ),
-);
+EngineMcpDiscoveryReport decodeMcpDiscoveryReportBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final protocol = r.readString();
+  final toolNames = r.readList(_readDiscoveryToolName);
+  r.readStrings(); // quarantined_stdout_lines
+  r.finish();
+  return EngineMcpDiscoveryReport(
+    negotiatedProtocol: protocol,
+    toolNames: toolNames,
+  );
+}
+
+EngineMcpRegistryEntry _readMcpRegistryEntry(BinReader r) =>
+    EngineMcpRegistryEntry(
+      name: r.readString(),
+      description: r.readString(),
+      version: r.readString(),
+      server: _readMcpServerConfig(r),
+    );
+
+EngineMcpRegistryPage _readMcpRegistryPage(BinReader r) =>
+    EngineMcpRegistryPage(
+      entries: r.readList(_readMcpRegistryEntry),
+      nextCursor: r.readOptString(),
+    );
+
+EngineMcpRegistryPage decodeMcpRegistryPageBin(Uint8List bytes) =>
+    decodeBinFull(bytes, _readMcpRegistryPage);
 
 EngineMemoryEntry _readMemoryEntry(BinReader r) {
   final id = r.readString();
@@ -250,10 +238,10 @@ EngineMemoryEntry _readMemoryEntry(BinReader r) {
 }
 
 EngineMemoryEntry decodeMemoryEntryBin(Uint8List bytes) =>
-    _decodeFull(bytes, _readMemoryEntry);
+    decodeBinFull(bytes, _readMemoryEntry);
 
 List<EngineMemoryEntry> decodeMemoryEntriesBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) => r.readList(_readMemoryEntry));
+    decodeBinList(bytes, _readMemoryEntry);
 
 EngineSkillIndex _readSkillIndex(BinReader r) => EngineSkillIndex(
   name: r.readString(),
@@ -262,10 +250,10 @@ EngineSkillIndex _readSkillIndex(BinReader r) => EngineSkillIndex(
 );
 
 EngineSkillIndex decodeSkillIndexBin(Uint8List bytes) =>
-    _decodeFull(bytes, _readSkillIndex);
+    decodeBinFull(bytes, _readSkillIndex);
 
 List<EngineSkillIndex> decodeSkillIndexesBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) => r.readList(_readSkillIndex));
+    decodeBinList(bytes, _readSkillIndex);
 
 EngineCronJob _readCronJob(BinReader r) => EngineCronJob(
   id: r.readString(),
@@ -284,7 +272,7 @@ EngineCronJob _readCronJob(BinReader r) => EngineCronJob(
 );
 
 EngineCronJob decodeCronJobBin(Uint8List bytes) =>
-    _decodeFull(bytes, _readCronJob);
+    decodeBinFull(bytes, _readCronJob);
 
 List<EngineCronJob> decodeCronJobsBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) => r.readList(_readCronJob));
+    decodeBinList(bytes, _readCronJob);

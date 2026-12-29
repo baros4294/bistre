@@ -3,114 +3,103 @@ import 'dart:typed_data';
 import 'bin_reader.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'snapshot_bin_fields.dart'
+    show readChatFilesBin, readGroundingBin, readHighlightRangeBin;
 
-T _decodeFull<T>(Uint8List bytes, T Function(BinReader) read) {
-  final r = BinReader(bytes);
-  final value = read(r);
-  r.finish();
-  return value;
-}
+EngineDialectDescriptor _readDialectDescriptor(BinReader r) =>
+    EngineDialectDescriptor(
+      id: r.readString(),
+      defaultBaseUrl: r.readString(),
+      endpointPath: r.readString(),
+      requiresApiKey: r.readBool(),
+    );
 
 List<EngineDialectDescriptor> decodeDialectDescriptorsBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => r.readList(
-        (r) => EngineDialectDescriptor(
-          id: r.readString(),
-          defaultBaseUrl: r.readString(),
-          endpointPath: r.readString(),
-          requiresApiKey: r.readBool(),
-        ),
-      ),
-    );
+    decodeBinList(bytes, _readDialectDescriptor);
 
-List<EngineProviderPreset> decodeProviderPresetsBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => r.readList(
-        (r) => EngineProviderPreset(
-          name: r.readString(),
-          dialect: r.readString(),
-          defaultBaseUrl: r.readString(),
-          requiresApiKey: r.readBool(),
-          iconSlug: r.readString(),
-        ),
-      ),
-    );
-
-EngineResolvedEndpoint decodeResolvedEndpointBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EngineResolvedEndpoint(
-        chatUrl: r.readString(),
-        modelsUrl: r.readString(),
-      ),
-    );
-
-EngineStorageStats decodeStorageStatsBin(Uint8List bytes) => _decodeFull(
-  bytes,
-  (r) => EngineStorageStats(
-    dataDir: r.readString(),
-    dbSizeBytes: r.readU64(),
-    coreVersion: r.readString(),
-    schemaVersion: r.readU32(),
-    walModeActive: r.readBool(),
-    threadCount: r.readU64(),
-    nodeCount: r.readU64(),
-    activeRuns: r.readU32(),
-  ),
+EngineProviderPreset _readProviderPreset(BinReader r) => EngineProviderPreset(
+  name: r.readString(),
+  dialect: r.readString(),
+  defaultBaseUrl: r.readString(),
+  requiresApiKey: r.readBool(),
+  iconSlug: r.readString(),
 );
 
+List<EngineProviderPreset> decodeProviderPresetsBin(Uint8List bytes) =>
+    decodeBinList(bytes, _readProviderPreset);
+
+EngineResolvedEndpoint _readResolvedEndpoint(BinReader r) =>
+    EngineResolvedEndpoint(chatUrl: r.readString(), modelsUrl: r.readString());
+
+EngineResolvedEndpoint decodeResolvedEndpointBin(Uint8List bytes) =>
+    decodeBinFull(bytes, _readResolvedEndpoint);
+
+EngineStorageStats _readStorageStats(BinReader r) => EngineStorageStats(
+  dataDir: r.readString(),
+  dbSizeBytes: r.readU64(),
+  coreVersion: r.readString(),
+  schemaVersion: r.readU32(),
+  walModeActive: r.readBool(),
+  threadCount: r.readU64(),
+  nodeCount: r.readU64(),
+  activeRuns: r.readU32(),
+);
+
+EngineStorageStats decodeStorageStatsBin(Uint8List bytes) =>
+    decodeBinFull(bytes, _readStorageStats);
+
+EngineRestoreDatabaseResult _readRestoreDatabaseResult(BinReader r) =>
+    EngineRestoreDatabaseResult(
+      safetyBackupPath: r.readString(),
+      schemaVersion: r.readU32(),
+      threadCount: r.readU64(),
+      nodeCount: r.readU64(),
+      restoredAttachments: r.readU32(),
+      restoredProviders: r.readU32(),
+    );
+
 EngineRestoreDatabaseResult decodeRestoreDatabaseResultBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EngineRestoreDatabaseResult(
-        safetyBackupPath: r.readString(),
-        schemaVersion: r.readU32(),
-        threadCount: r.readU64(),
-        nodeCount: r.readU64(),
-        restoredAttachments: r.readU32(),
-        restoredProviders: r.readU32(),
-      ),
+    decodeBinFull(bytes, _readRestoreDatabaseResult);
+
+EngineStorageFileEntry _readStorageFileEntry(BinReader r) =>
+    EngineStorageFileEntry(
+      relPath: r.readString(),
+      category: EngineStorageFileCategory.parse(r.readString()),
+      sizeBytes: r.readU64(),
+      modifiedMs: r.readI64(),
+      deletable: r.readBool(),
     );
 
 List<EngineStorageFileEntry> decodeStorageFilesBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => r.readList(
-        (r) => EngineStorageFileEntry(
-          relPath: r.readString(),
-          category: EngineStorageFileCategory.parse(r.readString()),
-          sizeBytes: r.readU64(),
-          modifiedMs: r.readI64(),
-          deletable: r.readBool(),
-        ),
-      ),
-    );
+    decodeBinList(bytes, _readStorageFileEntry);
 
-EngineUpdateCheck decodeUpdateCheckBin(Uint8List bytes) => _decodeFull(
-  bytes,
-  (r) => EngineUpdateCheck(
-    currentVersion: r.readString(),
-    latestVersion: r.readString(),
-    updateAvailable: r.readBool(),
-    track: r.readString(),
-    ownershipMode: r.readString(),
-    signatureVerified: r.readBool(),
-    activeRunsBlocking: r.readBool(),
-    releaseNotes: r.readString(),
-    downloadUrl: r.readString(),
-    sha256Hex: r.readString(),
-    downloadSizeBytes: r.readU64(),
-    checkedAtMs: r.readI64(),
-  ),
+EngineUpdateCheck _readUpdateCheck(BinReader r) => EngineUpdateCheck(
+  currentVersion: r.readString(),
+  latestVersion: r.readString(),
+  updateAvailable: r.readBool(),
+  track: r.readString(),
+  ownershipMode: r.readString(),
+  signatureVerified: r.readBool(),
+  activeRunsBlocking: r.readBool(),
+  releaseNotes: r.readString(),
+  downloadUrl: r.readString(),
+  sha256Hex: r.readString(),
+  downloadSizeBytes: r.readU64(),
+  checkedAtMs: r.readI64(),
 );
 
-String decodeStagedInstallApkPathBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) {
-      r.readString(); // version
-      return r.readString(); // android_apk_path
-    });
+EngineUpdateCheck decodeUpdateCheckBin(Uint8List bytes) =>
+    decodeBinFull(bytes, _readUpdateCheck);
+
+String decodeStagedInstallApkPathBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  r.readString(); // version
+  final path = r.readString(); // android_apk_path
+  r.finish();
+  return path;
+}
+
+int _readU32(BinReader r) => r.readU32();
 
 EngineModelCatalogInfo _readModelCatalogInfo(BinReader r) =>
     EngineModelCatalogInfo(
@@ -133,246 +122,232 @@ EngineModelCatalogInfo _readModelCatalogInfo(BinReader r) =>
       defaultVoice: r.readOptString(),
       aspectRatios: r.readStrings(),
       resolutions: r.readStrings(),
-      durationsS: r.readList((r) => r.readU32()),
+      durationsS: r.readList(_readU32),
       readsImages: r.readOptBool(),
       readsAudio: r.readOptBool(),
       readsVideo: r.readOptBool(),
       readsPdf: r.readOptBool(),
     );
 
-EngineModelCatalogInfo? decodeOptModelCatalogInfoBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) => r.readOpt(_readModelCatalogInfo));
+EngineModelCatalogInfo? decodeOptModelCatalogInfoBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final value = r.readOpt(_readModelCatalogInfo);
+  r.finish();
+  return value;
+}
 
-Map<String, EngineModelCatalogInfo> decodeModelCatalogMapBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) {
-      final n = r.readLen();
-      if (n == 0) return const <String, EngineModelCatalogInfo>{};
-      return <String, EngineModelCatalogInfo>{
-        for (var i = 0; i < n; i++) r.readString(): _readModelCatalogInfo(r),
-      };
-    });
+Map<String, EngineModelCatalogInfo> decodeModelCatalogMapBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final n = r.readLen();
+  final map = n == 0
+      ? const <String, EngineModelCatalogInfo>{}
+      : <String, EngineModelCatalogInfo>{
+          for (var i = 0; i < n; i++) r.readString(): _readModelCatalogInfo(r),
+        };
+  r.finish();
+  return map;
+}
+
+EngineProviderModel _readProviderModel(BinReader r) => EngineProviderModel(
+  id: r.readString(),
+  displayName: r.readString(),
+  catalog: r.readOpt(_readModelCatalogInfo),
+);
 
 List<EngineProviderModel> decodeProviderModelsBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => r.readList(
-        (r) => EngineProviderModel(
-          id: r.readString(),
-          displayName: r.readString(),
-          catalog: r.readOpt(_readModelCatalogInfo),
-        ),
-      ),
+    decodeBinList(bytes, _readProviderModel);
+
+EngineRewindFilePreview _readRewindFilePreview(BinReader r) {
+  final preview = EngineRewindFilePreview(
+    filePath: r.readString(),
+    action: EngineRewindFileAction.parse(r.readString()),
+    diffText: r.readString(),
+    isBinary: r.readBool(),
+    hasExternalConflict: r.readBool(),
+  );
+  r
+    ..readString() // current_blake3
+    ..readString() // expected_blake3
+    ..readString() // target_blake3
+    ..readStrings(); // checkpoint_ids
+  return preview;
+}
+
+EngineRewindPreview decodeRewindPreviewBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  r.readString(); // thread_id
+  final files = r.readList(_readRewindFilePreview);
+  r
+    ..readU32() // total_checkpoints
+    ..readBool(); // has_conflicts
+  final activeRunBlocking = r.readBool();
+  r.finish();
+  return EngineRewindPreview(
+    files: files,
+    activeRunBlocking: activeRunBlocking,
+  );
+}
+
+EngineRewindResult decodeRewindResultBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final restored = r.readStrings();
+  r
+    ..readStrings() // skipped_files
+    ..readStrings(); // safety_checkpoint_ids
+  final rewound = r.readBool();
+  r.finish();
+  return EngineRewindResult(
+    restoredFiles: restored,
+    conversationRewound: rewound,
+  );
+}
+
+EngineRawExchange _readRawExchange(BinReader r) {
+  r.readString(); // request_id
+  return EngineRawExchange(
+    url: r.readString(),
+    requestBody: r.readString(),
+    response: r.readString(),
+    truncated: r.readBool(),
+  );
+}
+
+EngineRawExchange? decodeOptRawExchangeBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final value = r.readOpt(_readRawExchange);
+  r.finish();
+  return value;
+}
+
+List<EngineChatFile> decodeChatFilesBin(Uint8List bytes) =>
+    decodeBinFull(bytes, readChatFilesBin);
+
+EngineContextCategory _readContextCategory(BinReader r) =>
+    EngineContextCategory(
+      kind: r.readString(),
+      tokens: r.readU64(),
+      count: r.readOptU32(),
+      sent: r.readBool(),
     );
 
-EngineRewindPreview decodeRewindPreviewBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) {
-      r.readString(); // thread_id
-      final files = r.readList((r) {
-        final filePath = r.readString();
-        final action = EngineRewindFileAction.parse(r.readString());
-        final diffText = r.readString();
-        final isBinary = r.readBool();
-        final hasExternalConflict = r.readBool();
-        r.readString(); // current_blake3
-        r.readString(); // expected_blake3
-        r.readString(); // target_blake3
-        r.readStrings(); // checkpoint_ids
-        return EngineRewindFilePreview(
-          filePath: filePath,
-          action: action,
-          diffText: diffText,
-          isBinary: isBinary,
-          hasExternalConflict: hasExternalConflict,
-        );
-      });
-      r.readU32(); // total_checkpoints
-      r.readBool(); // has_conflicts
-      final activeRunBlocking = r.readBool();
-      return EngineRewindPreview(
-        files: files,
-        activeRunBlocking: activeRunBlocking,
-      );
-    });
+EngineMcpToolUsage _readMcpToolUsage(BinReader r) => EngineMcpToolUsage(
+  name: r.readString(),
+  tokens: r.readU64(),
+  deferred: r.readBool(),
+  disabled: r.readBool(),
+);
 
-EngineRewindResult decodeRewindResultBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) {
-      final restored = r.readStrings();
-      r.readStrings(); // skipped_files
-      r.readStrings(); // safety_checkpoint_ids
-      final rewound = r.readBool();
-      return EngineRewindResult(
-        restoredFiles: restored,
-        conversationRewound: rewound,
-      );
-    });
+EngineMcpServerUsage _readMcpServerUsage(BinReader r) => EngineMcpServerUsage(
+  serverId: r.readString(),
+  label: r.readString(),
+  tools: r.readList(_readMcpToolUsage),
+);
 
-EngineRawExchange? decodeOptRawExchangeBin(Uint8List bytes) => _decodeFull(
-  bytes,
-  (r) => r.readOpt((r) {
-    r.readString(); // request_id
-    return EngineRawExchange(
-      url: r.readString(),
-      requestBody: r.readString(),
-      response: r.readString(),
-      truncated: r.readBool(),
+EngineContextBreakdown decodeContextBreakdownBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final cats = r.readList(_readContextCategory);
+  var totalSent = 0;
+  for (final c in cats) {
+    if (c.sent) totalSent += c.tokens;
+  }
+  final limitTokens = r.readOptU64();
+  final reserveTokens = r.readU64();
+  final mcp = r.readList(_readMcpServerUsage);
+  final mcpTruncated = r.readBool();
+  final costMicros = r.readOptI64();
+  final cacheHitPct = r.readOptU32();
+  r.readBool(); // exact_tokens
+  r.finish();
+  return EngineContextBreakdown(
+    categories: cats,
+    totalSent: totalSent,
+    limitTokens: limitTokens,
+    reserveTokens: reserveTokens,
+    mcp: mcp,
+    mcpTruncated: mcpTruncated,
+    estimatedRequestCostMicros: costMicros,
+    promptCacheHitPct: cacheHitPct,
+  );
+}
+
+EnginePruneThreadContextResult _readPruneResult(BinReader r) =>
+    EnginePruneThreadContextResult(
+      pruned: r.readBool(),
+      tokensBefore: r.readU64(),
+      tokensAfter: r.readU64(),
+      targetTokens: r.readU64(),
+      maskedToolCount: r.readU32(),
+      excludedNodeCount: r.readU32(),
+      reachedTarget: r.readBool(),
+      handoffSummary: r.readOptString(),
     );
-  }),
-);
-
-List<EngineChatFile> decodeChatFilesBin(Uint8List bytes) => _decodeFull(
-  bytes,
-  (r) => r.readList(
-    (r) => EngineChatFile(
-      nodeId: r.readString(),
-      fromUser: r.readBool(),
-      name: r.readString(),
-      mimeType: r.readString(),
-      sizeBytes: r.readU64(),
-      blobRelPath: r.readString(),
-      createdAtMs: r.readI64(),
-    ),
-  ),
-);
-
-EngineContextBreakdown decodeContextBreakdownBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) {
-      final cats = r.readList(
-        (r) => EngineContextCategory(
-          kind: r.readString(),
-          tokens: r.readU64(),
-          count: r.readOptU32(),
-          sent: r.readBool(),
-        ),
-      );
-      final limitTokens = r.readOptU64();
-      final reserveTokens = r.readU64();
-      final mcp = r.readList(
-        (r) => EngineMcpServerUsage(
-          serverId: r.readString(),
-          label: r.readString(),
-          tools: r.readList(
-            (r) => EngineMcpToolUsage(
-              name: r.readString(),
-              tokens: r.readU64(),
-              deferred: r.readBool(),
-              disabled: r.readBool(),
-            ),
-          ),
-        ),
-      );
-      final mcpTruncated = r.readBool();
-      final costMicros = r.readOptI64();
-      final cacheHitPct = r.readOptU32();
-      r.readBool(); // exact_tokens
-      return EngineContextBreakdown(
-        categories: cats,
-        totalSent: cats.where((c) => c.sent).fold(0, (s, c) => s + c.tokens),
-        limitTokens: limitTokens,
-        reserveTokens: reserveTokens,
-        mcp: mcp,
-        mcpTruncated: mcpTruncated,
-        estimatedRequestCostMicros: costMicros,
-        promptCacheHitPct: cacheHitPct,
-      );
-    });
 
 EnginePruneThreadContextResult decodePruneResultBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EnginePruneThreadContextResult(
-        pruned: r.readBool(),
-        tokensBefore: r.readU64(),
-        tokensAfter: r.readU64(),
-        targetTokens: r.readU64(),
-        maskedToolCount: r.readU32(),
-        excludedNodeCount: r.readU32(),
-        reachedTarget: r.readBool(),
-        handoffSummary: r.readOptString(),
-      ),
+    decodeBinFull(bytes, _readPruneResult);
+
+(String, String) _readHeaderPair(BinReader r) =>
+    (r.readString(), r.readString());
+
+EngineInspectedRequest _readInspectedRequest(BinReader r) =>
+    EngineInspectedRequest(
+      method: r.readString(),
+      url: r.readString(),
+      dialect: r.readString(),
+      model: r.readString(),
+      headers: r.readList(_readHeaderPair),
+      bodyJson: r.readString(),
     );
 
 EngineInspectedRequest decodeInspectedRequestBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EngineInspectedRequest(
-        method: r.readString(),
-        url: r.readString(),
-        dialect: r.readString(),
-        model: r.readString(),
-        headers: r.readList((r) => (r.readString(), r.readString())),
-        bodyJson: r.readString(),
-      ),
+    decodeBinFull(bytes, _readInspectedRequest);
+
+EngineUnreadDoneEntry _readUnreadDoneEntry(BinReader r) =>
+    EngineUnreadDoneEntry(
+      threadId: r.readString(),
+      latestRev: r.readI64(),
+      lastViewedRev: r.readI64(),
+      hasViewedRev: r.readBool(),
     );
 
 List<EngineUnreadDoneEntry> decodeUnreadDoneEntriesBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => r.readList(
-        (r) => EngineUnreadDoneEntry(
-          threadId: r.readString(),
-          latestRev: r.readI64(),
-          lastViewedRev: r.readI64(),
-          hasViewedRev: r.readBool(),
-        ),
-      ),
+    decodeBinList(bytes, _readUnreadDoneEntry);
+
+EngineResolvedContextItem _readResolvedContextItem(BinReader r) =>
+    EngineResolvedContextItem(
+      kind: r.readString(),
+      target: r.readString(),
+      label: r.readString(),
+      content: r.readString(),
+      truncated: r.readBool(),
+      ok: r.readBool(),
+      errorDetail: r.readOptString(),
     );
 
 EngineResolveContextResponse decodeResolveContextResponseBin(Uint8List bytes) =>
-    _decodeFull(
-      bytes,
-      (r) => EngineResolveContextResponse(
-        items: r.readList(
-          (r) => EngineResolvedContextItem(
-            kind: r.readString(),
-            target: r.readString(),
-            label: r.readString(),
-            content: r.readString(),
-            truncated: r.readBool(),
-            ok: r.readBool(),
-            errorDetail: r.readOptString(),
-          ),
-        ),
-      ),
+    EngineResolveContextResponse(
+      items: decodeBinList(bytes, _readResolvedContextItem),
     );
 
-List<EngineSearchHit> decodeSearchHitsBin(Uint8List bytes) => _decodeFull(
-  bytes,
-  (r) => r.readList(
-    (r) => EngineSearchHit(
-      nodeId: r.readString(),
-      threadId: r.readString(),
-      threadTitle: r.readString(),
-      workspaceId: r.readString(),
-      role: r.readString(),
-      snippet: r.readString(),
-      highlightRanges: r.readList(
-        (r) => (start: r.readU32(), end: r.readU32()),
-      ),
-      createdAtMs: r.readI64(),
-    ),
-  ),
+EngineSearchHit _readSearchHit(BinReader r) => EngineSearchHit(
+  nodeId: r.readString(),
+  threadId: r.readString(),
+  threadTitle: r.readString(),
+  workspaceId: r.readString(),
+  role: r.readString(),
+  snippet: r.readString(),
+  highlightRanges: r.readList(readHighlightRangeBin),
+  createdAtMs: r.readI64(),
 );
 
-String? decodeOptDraftTextBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) => r.readOptString());
+List<EngineSearchHit> decodeSearchHitsBin(Uint8List bytes) =>
+    decodeBinList(bytes, _readSearchHit);
+
+String? decodeOptDraftTextBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final value = r.readOptString();
+  r.finish();
+  return value;
+}
 
 List<EngineGroundingSource> decodeThreadGroundingBin(Uint8List bytes) =>
-    _decodeFull(bytes, (r) {
-      final n = r.readLen();
-      final out = <EngineGroundingSource>[];
-      for (var i = 0; i < n; i++) {
-        final nodeId = r.readString();
-        final sLen = r.readLen();
-        for (var j = 0; j < sLen; j++) {
-          out.add(
-            EngineGroundingSource(
-              nodeId: nodeId,
-              url: r.readString(),
-              title: r.readString(),
-              citedText: r.readOptString(),
-            ),
-          );
-        }
-      }
-      return out;
-    });
+    decodeBinFull(bytes, readGroundingBin);

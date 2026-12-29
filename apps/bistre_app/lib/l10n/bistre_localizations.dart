@@ -255,12 +255,17 @@ class BistreLocalizationController extends ChangeNotifier {
     );
   }
 
+  static String _pad2(int n) => n < 10 ? '0$n' : '$n';
+
+  String _tVal(L10nKey key, String value) =>
+      t(key, <String, Object?>{'value': _isoLtr(value)});
+
   /// Formats [dt] as 24-hour (`HH:mm`) or localized 12-hour (`h:mm AM`/`PM`),
   /// defaulting to [use24HourClock] when [use24Hour] is omitted.
   String formatClockTime(DateTime dt, {bool? use24Hour}) {
-    final mm = dt.minute.toString().padLeft(2, '0');
+    final mm = _pad2(dt.minute);
     if (use24Hour ?? use24HourClock) {
-      return _isoLtr('${dt.hour.toString().padLeft(2, '0')}:$mm');
+      return _isoLtr('${_pad2(dt.hour)}:$mm');
     }
     final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
     final period = t(dt.hour >= 12 ? L10nKey.appTimePm : L10nKey.appTimeAm);
@@ -270,9 +275,7 @@ class BistreLocalizationController extends ChangeNotifier {
   /// Formats [dt] as ISO date (`YYYY-MM-DD`) with LTR isolation in RTL locales.
   String formatIsoDate(DateTime dt) {
     final y = dt.year.toString().padLeft(4, '0');
-    final m = dt.month.toString().padLeft(2, '0');
-    final d = dt.day.toString().padLeft(2, '0');
-    return _isoLtr('$y-$m-$d');
+    return _isoLtr('$y-${_pad2(dt.month)}-${_pad2(dt.day)}');
   }
 
   /// Formats [dt] as ISO date + clock time (`YYYY-MM-DD HH:mm` or
@@ -306,16 +309,17 @@ class BistreLocalizationController extends ChangeNotifier {
   }) {
     final safeMs = ms < 0 ? 0 : ms;
     if (showMilliseconds && safeMs < 1000) {
-      return t(L10nKey.usageUnitMilliseconds, {'value': _isoLtr('$safeMs')});
+      return _tVal(L10nKey.usageUnitMilliseconds, '$safeMs');
     }
     if (showSubSecond && safeMs < 1000) {
-      return t(L10nKey.usageUnitSeconds, {'value': _isoLtr('<1')});
+      return _tVal(L10nKey.usageUnitSeconds, '<1');
     }
     if ((subSecondDecimals && safeMs < 10000) ||
         (showMilliseconds && safeMs < 60000)) {
-      return t(L10nKey.usageUnitSeconds, {
-        'value': _isoLtr((safeMs / 1000.0).toStringAsFixed(1)),
-      });
+      return _tVal(
+        L10nKey.usageUnitSeconds,
+        (safeMs / 1000.0).toStringAsFixed(1),
+      );
     }
     final s = safeMs ~/ 1000;
     const units = <(int, int, L10nKey, L10nKey)>[
@@ -325,17 +329,17 @@ class BistreLocalizationController extends ChangeNotifier {
     ];
     for (final (majDiv, minDiv, majK, minK) in units) {
       if (s >= majDiv) {
-        final maj = t(majK, {'value': _isoLtr('${s ~/ majDiv}')});
+        final maj = _tVal(majK, '${s ~/ majDiv}');
         final minor = (s % majDiv) ~/ minDiv;
         return minor == 0
             ? maj
             : t(L10nKey.usageDurationCompound, {
                 'major': maj,
-                'minor': t(minK, {'value': _isoLtr('$minor')}),
+                'minor': _tVal(minK, '$minor'),
               });
       }
     }
-    return t(L10nKey.usageUnitSeconds, {'value': _isoLtr('$s')});
+    return _tVal(L10nKey.usageUnitSeconds, '$s');
   }
 
   /// [text] as its own direction run (Unicode first-strong isolate).
@@ -350,16 +354,20 @@ class BistreLocalizationController extends ChangeNotifier {
 
   /// Resolves a diagnostic code to its localized message, or falls back to the
   /// unknown-code message with LTR-isolated code text.
-  String resolveDiagnosticText(String code) => hasKey(code)
-      ? tRawKey(code)
-      : t(L10nKey.chatDiagUnknownCode, {'detail': isolateLtr(code)});
+  String resolveDiagnosticText(String code) {
+    final key = L10nKey.tryFromKey(code);
+    if (key != null && hasL10nKey(key)) return t(key);
+    return t(L10nKey.chatDiagUnknownCode, {'detail': isolateLtr(code)});
+  }
 
   /// Formats an optional diagnostic reason, localizing structured codes and
   /// isolating freeform text per UAX #9.
   String formatDiagnosticReason(String raw) {
     final reason = raw.trim();
-    if (hasKey(reason) || _kStructuredDiagCodeRe.hasMatch(reason)) {
-      return resolveDiagnosticText(reason);
+    final key = L10nKey.tryFromKey(reason);
+    if (key != null && hasL10nKey(key)) return t(key);
+    if (_kStructuredDiagCodeRe.hasMatch(reason)) {
+      return t(L10nKey.chatDiagUnknownCode, {'detail': isolateLtr(reason)});
     }
     return t(L10nKey.chatDiagProviderReason, {'reason': isolate(reason)});
   }

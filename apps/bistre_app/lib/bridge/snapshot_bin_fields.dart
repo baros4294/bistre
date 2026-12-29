@@ -3,84 +3,76 @@ import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'history_bin.dart';
 
+const List<String> _kVaultStates = <String>[
+  'unlocked',
+  'key_mismatch',
+  'corrupt',
+  'locked',
+];
+const List<String> _kTrustPresets = <String>[
+  'off',
+  'strict',
+  'guided_craft',
+  'unchained_sandbox',
+];
+const List<String> _kUnattendedPolicies = <String>[
+  'pause_and_notify',
+  'deny_tier2_and_continue',
+  'sandbox_worktree_auto',
+];
+const List<String> _kDialects = <String>[
+  'openai',
+  'google_gemini',
+  'anthropic',
+  'custom_openai',
+];
+const List<String> _kSteeringLanes = <String>['follow_up', 'steer'];
+const List<String> _kTodoStatuses = <String>[
+  'pending',
+  'in_progress',
+  'completed',
+  'cancelled',
+  'unknown',
+];
+const List<String> _kTodoProofKinds = <String>[
+  'node',
+  'file',
+  'command',
+  'url',
+  'note',
+  'unknown',
+];
+const List<String> _kBgTaskStatuses = <String>[
+  'running',
+  'completed',
+  'failed',
+  'killed',
+  'interrupted',
+];
+const List<String> _kGoalStatuses = <String>[
+  'active',
+  'waiting_tasks',
+  'checking',
+  'completed',
+  'stopped',
+];
+const List<String> _kRiskTiers = <String>[
+  'tier0_read_only',
+  'tier1_reversible_edit',
+  'tier2_external_side_effect',
+  'tier3_blocked',
+];
+
 String _normalizeTheme(String raw) => switch (raw) {
   'system' || 'day' || 'sepia' || 'night' || 'pure_black' => raw,
   _ => 'day',
 };
 
-String _readVaultState(BinReader r) => switch (r.readU8()) {
-  0 => 'unlocked',
-  1 => 'key_mismatch',
-  2 => 'corrupt',
-  3 => 'locked',
-  _ => throw const FormatException('binary_vault_state_tag'),
-};
+String readUnattendedPolicyBin(BinReader r) =>
+    r.readTag(_kUnattendedPolicies, 'binary_unattended_policy_tag');
 
-String _readTrustPreset(BinReader r) => switch (r.readU8()) {
-  0 => 'off',
-  1 => 'strict',
-  2 => 'guided_craft',
-  3 => 'unchained_sandbox',
-  _ => throw const FormatException('binary_trust_preset_tag'),
-};
-
-String _readUnattendedPolicy(BinReader r) => switch (r.readU8()) {
-  0 => 'pause_and_notify',
-  1 => 'deny_tier2_and_continue',
-  2 => 'sandbox_worktree_auto',
-  _ => throw const FormatException('binary_unattended_policy_tag'),
-};
-
-String _readDialect(BinReader r) => switch (r.readU8()) {
-  0 => 'openai',
-  1 => 'google_gemini',
-  2 => 'anthropic',
-  3 => 'custom_openai',
-  _ => throw const FormatException('binary_dialect_tag'),
-};
-
-String _readSteeringLane(BinReader r) => switch (r.readU8()) {
-  0 => 'follow_up',
-  1 => 'steer',
-  _ => throw const FormatException('binary_steering_lane_tag'),
-};
-
-String _readTodoStatus(BinReader r) => switch (r.readU8()) {
-  0 => 'pending',
-  1 => 'in_progress',
-  2 => 'completed',
-  3 => 'cancelled',
-  4 => 'unknown',
-  _ => throw const FormatException('binary_todo_status_tag'),
-};
-
-String _readTodoProofKind(BinReader r) => switch (r.readU8()) {
-  0 => 'node',
-  1 => 'file',
-  2 => 'command',
-  3 => 'url',
-  4 => 'note',
-  5 => 'unknown',
-  _ => throw const FormatException('binary_todo_proof_kind_tag'),
-};
-
-String _readBackgroundTaskStatus(BinReader r) => switch (r.readU8()) {
-  0 => 'running',
-  1 => 'completed',
-  2 => 'failed',
-  3 => 'killed',
-  4 => 'interrupted',
-  _ => throw const FormatException('binary_bg_task_status_tag'),
-};
-
-String _readGoalStatus(BinReader r) => switch (r.readU8()) {
-  0 => 'active',
-  1 => 'waiting_tasks',
-  2 => 'checking',
-  3 => 'completed',
-  4 => 'stopped',
-  _ => throw const FormatException('binary_goal_status_tag'),
-};
+String readRiskTierBin(BinReader r) =>
+    r.readTag(_kRiskTiers, 'binary_risk_tier');
 
 EngineHealth readHealthBin(BinReader r) => EngineHealth(
   coreVersion: r.readString(),
@@ -90,58 +82,61 @@ EngineHealth readHealthBin(BinReader r) => EngineHealth(
   nodeCount: r.readU64(),
   activeRuns: r.readU32(),
   statusKey: r.readString(),
-  vaultState: _readVaultState(r),
+  vaultState: r.readTag(_kVaultStates, 'binary_vault_state_tag'),
   vaultDetail: r.readOptString(),
 );
 
-EngineSettings readSettingsBin(BinReader r) => EngineSettings(
-  theme: _normalizeTheme(r.readString()),
-  locale: r.readString(),
-  trustPreset: _readTrustPreset(r),
-  walletDailyCeilingMicros: r.readOptI64(),
-  providerStatelessDefault: r.readBool(),
-  fontSizePx: r.readU32(),
-  lineHeightBps: r.readU32(),
-  readingWidthPx: r.readU32(),
-  proseFontFamily: r.readString(),
-  proseFontPath: r.readString(),
-  monoFontFamily: r.readString(),
-  monoFontPath: r.readString(),
-  accentPreset: r.readString(),
-  customAccentHex: r.readString(),
-  sidebarOpen: r.readBool(),
-  sendOnEnter: r.readBool(),
-  reduceMotionOverride: r.readBool(),
-  showTokenMetrics: r.readBool(),
-  activeProviderId: r.readString(),
-  activeModelId: r.readString(),
-  otaFeedUrl: r.readString(),
-  otaChannel: r.readString(),
-  otaAutoCheck: r.readBool(),
-  windowBoundsJson: r.readString(),
-  customShortcutsJson: r.readString(),
-  keepAwakeWhileRunning: r.readBool(),
-  windowsKeepAwakeOnBattery: r.readBool(),
-  daemonKeepAliveWhenActive: r.readBool(),
-  unattendedPolicy: _readUnattendedPolicy(r),
-  reasoningEffort: r.readString(),
-  termuxBridgeEnabled: r.readBool(),
-  codeWrapMode: r.readString(),
-  pricingAutoRefresh: r.readBool(),
-  userDisplayName: r.readString(),
-  autoCompactAtPercent: r.readU8(),
-  persistentMode: r.readBool(),
-  userAvatarPath: r.readString(),
-  androidKeepReady: r.readBool(),
-  disabledThinkingLevels: r.readStrings(),
-  maskWindowTitleAndNotifications: r.readBool(),
-  clockFormat: r.readString(),
-);
+EngineSettings readSettingsBin(BinReader r, {bool tagEnums = true}) =>
+    EngineSettings(
+      theme: tagEnums ? _normalizeTheme(r.readString()) : r.readString(),
+      locale: r.readString(),
+      trustPreset: tagEnums
+          ? r.readTag(_kTrustPresets, 'binary_trust_preset_tag')
+          : r.readString(),
+      walletDailyCeilingMicros: r.readOptI64(),
+      providerStatelessDefault: r.readBool(),
+      fontSizePx: r.readU32(),
+      lineHeightBps: r.readU32(),
+      readingWidthPx: r.readU32(),
+      proseFontFamily: r.readString(),
+      proseFontPath: r.readString(),
+      monoFontFamily: r.readString(),
+      monoFontPath: r.readString(),
+      accentPreset: r.readString(),
+      customAccentHex: r.readString(),
+      sidebarOpen: r.readBool(),
+      sendOnEnter: r.readBool(),
+      reduceMotionOverride: r.readBool(),
+      showTokenMetrics: r.readBool(),
+      activeProviderId: r.readString(),
+      activeModelId: r.readString(),
+      otaFeedUrl: r.readString(),
+      otaChannel: r.readString(),
+      otaAutoCheck: r.readBool(),
+      windowBoundsJson: r.readString(),
+      customShortcutsJson: r.readString(),
+      keepAwakeWhileRunning: r.readBool(),
+      windowsKeepAwakeOnBattery: r.readBool(),
+      daemonKeepAliveWhenActive: r.readBool(),
+      unattendedPolicy: tagEnums ? readUnattendedPolicyBin(r) : r.readString(),
+      reasoningEffort: r.readString(),
+      termuxBridgeEnabled: r.readBool(),
+      codeWrapMode: r.readString(),
+      pricingAutoRefresh: r.readBool(),
+      userDisplayName: r.readString(),
+      autoCompactAtPercent: r.readU8(),
+      persistentMode: r.readBool(),
+      userAvatarPath: r.readString(),
+      androidKeepReady: r.readBool(),
+      disabledThinkingLevels: r.readStrings(),
+      maskWindowTitleAndNotifications: r.readBool(),
+      clockFormat: r.readString(),
+    );
 
 EngineProvider readProviderBin(BinReader r) => EngineProvider(
   id: r.readString(),
   name: r.readString(),
-  dialect: _readDialect(r),
+  dialect: r.readTag(_kDialects, 'binary_dialect_tag'),
   baseUrl: r.readString(),
   defaultModel: r.readString(),
   keyHint: r.readString(),
@@ -157,15 +152,8 @@ EngineProvider readProviderBin(BinReader r) => EngineProvider(
   requiresApiKey: r.readBool(),
 );
 
-List<EngineProvider> readProvidersBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineProvider>[];
-  return List<EngineProvider>.generate(
-    n,
-    (_) => readProviderBin(r),
-    growable: false,
-  );
-}
+List<EngineProvider> readProvidersBin(BinReader r) =>
+    r.readList(readProviderBin);
 
 EngineAssistant readAssistantBin(BinReader r) => EngineAssistant(
   id: r.readString(),
@@ -184,15 +172,8 @@ EngineAssistant readAssistantBin(BinReader r) => EngineAssistant(
   createdAtMs: r.readI64(),
 );
 
-List<EngineAssistant> readAssistantsBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineAssistant>[];
-  return List<EngineAssistant>.generate(
-    n,
-    (_) => readAssistantBin(r),
-    growable: false,
-  );
-}
+List<EngineAssistant> readAssistantsBin(BinReader r) =>
+    r.readList(readAssistantBin);
 
 EngineSteeringMessage readSteeringMessageBin(BinReader r) =>
     EngineSteeringMessage(
@@ -202,88 +183,51 @@ EngineSteeringMessage readSteeringMessageBin(BinReader r) =>
       content: r.readString(),
       attachmentsJson: r.readString(),
       status: r.readString(),
-      lane: _readSteeringLane(r),
+      lane: r.readTag(_kSteeringLanes, 'binary_steering_lane_tag'),
       createdAtMs: r.readI64(),
     );
 
-List<EngineSteeringMessage> readSteeringBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineSteeringMessage>[];
-  return List<EngineSteeringMessage>.generate(
-    n,
-    (_) => readSteeringMessageBin(r),
-    growable: false,
-  );
-}
+List<EngineSteeringMessage> readSteeringBin(BinReader r) =>
+    r.readList(readSteeringMessageBin);
 
-List<EngineCheckpoint> readCheckpointsBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineCheckpoint>[];
-  return List<EngineCheckpoint>.generate(n, (_) {
-    final id = r.readString();
-    final threadId = r.readString();
-    final runId = r.readOptString();
-    final nodeId = r.readOptString();
-    final filePath = r.readString();
-    final preHash = r.readString();
-    final postHash = r.readString();
-    final preImageBytes = r.readU64();
-    final createdAtMs = r.readI64();
-    return EngineCheckpoint(
-      id: id,
-      threadId: threadId,
-      runId: runId,
-      nodeId: nodeId,
-      filePath: filePath,
-      preHashBlake3: preHash,
-      postHashBlake3: postHash,
-      preImageBytes: preImageBytes,
-      createdAtMs: createdAtMs,
-    );
-  }, growable: false);
-}
+EngineCheckpoint _readCheckpointBin(BinReader r) => EngineCheckpoint(
+  id: r.readString(),
+  threadId: r.readString(),
+  runId: r.readOptString(),
+  nodeId: r.readOptString(),
+  filePath: r.readString(),
+  preHashBlake3: r.readString(),
+  postHashBlake3: r.readString(),
+  preImageBytes: r.readU64(),
+  createdAtMs: r.readI64(),
+);
 
-List<EngineTodoItemRecord> readTodosBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineTodoItemRecord>[];
-  return List<EngineTodoItemRecord>.generate(n, (_) {
-    final id = r.readString();
-    final threadId = r.readString();
-    final title = r.readString();
-    final details = r.readString();
-    final status = _readTodoStatus(r);
-    final priority = r.readU8();
-    final position = r.readI64();
-    final createdAtNodeId = r.readOptString();
-    final completedAtNodeId = r.readOptString();
-    final proofLen = r.readLen();
-    final proofLinks = proofLen == 0
-        ? const <EngineTodoProofLink>[]
-        : List<EngineTodoProofLink>.generate(
-            proofLen,
-            (_) => EngineTodoProofLink(
-              kind: _readTodoProofKind(r),
-              target: r.readString(),
-              label: r.readOptString(),
-            ),
-            growable: false,
-          );
-    return EngineTodoItemRecord(
-      id: id,
-      threadId: threadId,
-      title: title,
-      details: details,
-      status: status,
-      priority: priority,
-      position: position,
-      createdAtNodeId: createdAtNodeId,
-      completedAtNodeId: completedAtNodeId,
-      proofLinks: proofLinks,
-      createdAtMs: r.readI64(),
-      updatedAtMs: r.readI64(),
-    );
-  }, growable: false);
-}
+List<EngineCheckpoint> readCheckpointsBin(BinReader r) =>
+    r.readList(_readCheckpointBin);
+
+EngineTodoProofLink _readTodoProofLinkBin(BinReader r) => EngineTodoProofLink(
+  kind: r.readTag(_kTodoProofKinds, 'binary_todo_proof_kind_tag'),
+  target: r.readString(),
+  label: r.readOptString(),
+);
+
+EngineTodoItemRecord _readTodoItemBin(BinReader r) => EngineTodoItemRecord(
+  id: r.readString(),
+  threadId: r.readString(),
+  title: r.readString(),
+  details: r.readString(),
+  status: r.readTag(_kTodoStatuses, 'binary_todo_status_tag'),
+  priority: r.readU8(),
+  position: r.readI64(),
+  createdAtNodeId: r.readOptString(),
+  completedAtNodeId: r.readOptString(),
+  proofLinks: r.readList(_readTodoProofLinkBin),
+  createdAtMs: r.readI64(),
+  updatedAtMs: r.readI64(),
+);
+
+List<EngineTodoItemRecord> readTodosBin(BinReader r) =>
+    r.readList(_readTodoItemBin);
 
 EngineBackgroundTask readBackgroundTaskBin(BinReader r) => EngineBackgroundTask(
   id: r.readString(),
@@ -291,7 +235,7 @@ EngineBackgroundTask readBackgroundTaskBin(BinReader r) => EngineBackgroundTask(
   runId: r.readOptString(),
   label: r.readString(),
   command: r.readString(),
-  status: _readBackgroundTaskStatus(r),
+  status: r.readTag(_kBgTaskStatuses, 'binary_bg_task_status_tag'),
   isDaemon: r.readBool(),
   exitCode: r.readOptI32(),
   outputTail: r.readString(),
@@ -300,30 +244,21 @@ EngineBackgroundTask readBackgroundTaskBin(BinReader r) => EngineBackgroundTask(
   finishedAtMs: r.readOptI64(),
 );
 
-List<EngineBackgroundTask> readBackgroundTasksBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineBackgroundTask>[];
-  return List<EngineBackgroundTask>.generate(
-    n,
-    (_) => readBackgroundTaskBin(r),
-    growable: false,
-  );
-}
+List<EngineBackgroundTask> readBackgroundTasksBin(BinReader r) =>
+    r.readList(readBackgroundTaskBin);
 
-EngineThreadGoal? readOptGoalBin(BinReader r) => switch (r.readU8()) {
-  0 => null,
-  1 => EngineThreadGoal(
-    objective: r.readString(),
-    completed: r.readBool(),
-    summary: r.readString(),
-    verification: r.readString(),
-    status: _readGoalStatus(r),
-    checkCount: r.readU32(),
-    maxChecks: r.readU32(),
-    updatedAtMs: r.readI64(),
-  ),
-  _ => throw const FormatException('binary_opt_goal_tag'),
-};
+EngineThreadGoal _readGoalBin(BinReader r) => EngineThreadGoal(
+  objective: r.readString(),
+  completed: r.readBool(),
+  summary: r.readString(),
+  verification: r.readString(),
+  status: r.readTag(_kGoalStatuses, 'binary_goal_status_tag'),
+  checkCount: r.readU32(),
+  maxChecks: r.readU32(),
+  updatedAtMs: r.readI64(),
+);
+
+EngineThreadGoal? readOptGoalBin(BinReader r) => r.readOpt(_readGoalBin);
 
 List<EngineGroundingSource> readGroundingBin(BinReader r) {
   final groupCount = r.readLen();
@@ -346,23 +281,18 @@ List<EngineGroundingSource> readGroundingBin(BinReader r) {
   return out;
 }
 
-List<EngineChatFile> readChatFilesBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineChatFile>[];
-  return List<EngineChatFile>.generate(
-    n,
-    (_) => EngineChatFile(
-      nodeId: r.readString(),
-      fromUser: r.readBool(),
-      name: r.readString(),
-      mimeType: r.readString(),
-      sizeBytes: r.readU64(),
-      blobRelPath: r.readString(),
-      createdAtMs: r.readI64(),
-    ),
-    growable: false,
-  );
-}
+EngineChatFile _readChatFileBin(BinReader r) => EngineChatFile(
+  nodeId: r.readString(),
+  fromUser: r.readBool(),
+  name: r.readString(),
+  mimeType: r.readString(),
+  sizeBytes: r.readU64(),
+  blobRelPath: r.readString(),
+  createdAtMs: r.readI64(),
+);
+
+List<EngineChatFile> readChatFilesBin(BinReader r) =>
+    r.readList(_readChatFileBin);
 
 EngineThreadSummary readThreadSummaryBin(BinReader r) => EngineThreadSummary(
   threadId: r.readString(),
@@ -377,45 +307,27 @@ EngineThreadSummary readThreadSummaryBin(BinReader r) => EngineThreadSummary(
 );
 
 EngineThreadSummary? readOptThreadSummaryBin(BinReader r) =>
-    switch (r.readU8()) {
-      0 => null,
-      1 => readThreadSummaryBin(r),
-      _ => throw const FormatException('binary_opt_summary_tag'),
-    };
+    r.readOpt(readThreadSummaryBin);
 
-List<EngineSearchHighlightRange> _readHighlightRanges(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineSearchHighlightRange>[];
-  return List<EngineSearchHighlightRange>.generate(
-    n,
-    (_) => (start: r.readU32(), end: r.readU32()),
-    growable: false,
-  );
-}
+EngineSearchHighlightRange readHighlightRangeBin(BinReader r) =>
+    (start: r.readU32(), end: r.readU32());
+
+EngineSearchHit _readTaggedSearchHitBin(BinReader r) => EngineSearchHit(
+  nodeId: r.readString(),
+  threadId: r.readString(),
+  threadTitle: r.readString(),
+  workspaceId: r.readString(),
+  role: readNodeRole(r),
+  snippet: r.readString(),
+  highlightRanges: r.readList(readHighlightRangeBin),
+  createdAtMs: r.readI64(),
+);
+
+List<EngineSearchHit> _readTaggedSearchHitsBin(BinReader r) =>
+    r.readList(_readTaggedSearchHitBin);
 
 List<EngineSearchHit>? readOptSearchHitsBin(BinReader r) =>
-    switch (r.readU8()) {
-      0 => null,
-      1 => () {
-        final n = r.readLen();
-        if (n == 0) return const <EngineSearchHit>[];
-        return List<EngineSearchHit>.generate(
-          n,
-          (_) => EngineSearchHit(
-            nodeId: r.readString(),
-            threadId: r.readString(),
-            threadTitle: r.readString(),
-            workspaceId: r.readString(),
-            role: readNodeRole(r),
-            snippet: r.readString(),
-            highlightRanges: _readHighlightRanges(r),
-            createdAtMs: r.readI64(),
-          ),
-          growable: false,
-        );
-      }(),
-      _ => throw const FormatException('binary_opt_search_hits_tag'),
-    };
+    r.readOpt(_readTaggedSearchHitsBin);
 
 DefaultModelsConfig readDefaultModelsBin(BinReader r) => DefaultModelsConfig(
   globalProviderId: r.readString(),
