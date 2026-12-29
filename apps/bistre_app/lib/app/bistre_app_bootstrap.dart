@@ -35,36 +35,35 @@ typedef BistreBootstrapHandles = ({
 Future<(Directory, bool)> resolveBistreDataDir({
   String? prewarmedAndroidDir,
 }) async {
-  (Directory, bool) ensure(Directory d, bool dev) {
-    if (kTargetIsAndroid && !d.existsSync()) {
-      d.createSync(recursive: true);
-    }
-    return (d, dev);
-  }
-
   final envOverride = Platform.environment['BISTRE_DATA_DIR']?.trim() ?? '';
+  final prewarmed = prewarmedAndroidDir?.trim() ?? '';
+  if (envOverride.isEmpty && prewarmed.isNotEmpty) {
+    return (Directory(prewarmed), kDebugMode);
+  }
+  final (dir, dev) = await _resolveRawBistreDataDir(envOverride);
+  if (kTargetIsAndroid && !dir.existsSync()) dir.createSync(recursive: true);
+  return (dir, dev);
+}
+
+Future<(Directory, bool)> _resolveRawBistreDataDir(String envOverride) async {
   if (envOverride.isNotEmpty) {
-    return ensure(
+    return (
       Directory(envOverride),
       kDebugMode || envOverride.contains('.bistre-dev'),
     );
-  }
-  final prewarmed = prewarmedAndroidDir?.trim() ?? '';
-  if (prewarmed.isNotEmpty) {
-    return (Directory(prewarmed), kDebugMode);
   }
   if (kDebugMode) {
     final repoRoot =
         _findRepoRoot(Directory.current) ??
         _findRepoRoot(File(Platform.resolvedExecutable).parent);
     if (repoRoot != null) {
-      return ensure(Directory('${repoRoot.path}/.bistre-dev'), true);
+      return (Directory('${repoRoot.path}/.bistre-dev'), true);
     }
   }
   if (kTargetIsWindows) {
     final localAppData = Platform.environment['LOCALAPPDATA']?.trim() ?? '';
     if (localAppData.isNotEmpty) {
-      return ensure(
+      return (
         Directory('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
         kDebugMode,
       );
@@ -75,28 +74,18 @@ Future<(Directory, bool)> resolveBistreDataDir({
       final androidDir = await const MethodChannel(kBistreHostChannelName)
           .invokeMethod<String>('getAppDataDir');
       if (androidDir != null && androidDir.trim().isNotEmpty) {
-        return ensure(
-          Directory('${androidDir.trim()}/bistre_data'),
-          kDebugMode,
-        );
+        return (Directory('${androidDir.trim()}/bistre_data'), kDebugMode);
       }
     } on MissingPluginException {
       // Headless unit test without Android host activity.
     }
   }
   final home = Platform.environment['HOME']?.trim() ?? '';
-  if (kTargetIsMacOS && home.isNotEmpty) {
-    const folder = kDebugMode ? 'Bistre-Dev' : 'Bistre';
-    return ensure(
-      Directory('$home/Library/Application Support/$folder'),
-      kDebugMode,
-    );
-  }
   final xdg = Platform.environment['XDG_DATA_HOME']?.trim() ?? '';
   final base = xdg.isNotEmpty
       ? xdg
       : (home.isNotEmpty ? '$home/.local/share' : Directory.systemTemp.path);
-  return ensure(
+  return (
     Directory('$base/${kDebugMode ? 'bistre-dev' : 'bistre'}'),
     kDebugMode,
   );
@@ -253,23 +242,45 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   bool _appResumed = true;
   VoidCallback? _detachPlatformListeners;
   VoidCallback? _detachL10nIdleClear;
+  String? _lastSyncedLocale;
+  BistreLocaleCatalog? _lastSyncedCatalog;
+  late Listenable _windowTitleListenable;
+
+  Listenable _buildWindowTitleListenable(FolioController ctrl) =>
+      Listenable.merge(<Listenable>[
+        ctrl.stores.windowTitle,
+        ctrl.session.sidebarRunRevision,
+      ]);
 
   void _followLanguage() {
-    if (!widget.l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) return;
-    widget.folioController.defaultThreadTitle = widget.l10nController.t(
-      L10nKey.sidebarNewFolio,
-    );
+    final l10n = widget.l10nController;
+    if (_lastSyncedLocale == l10n.activeLocale &&
+        identical(_lastSyncedCatalog, l10n.currentCatalog)) {
+      return;
+    }
+    if (!l10n.hasL10nKey(L10nKey.sidebarNewFolio)) return;
+    _lastSyncedLocale = l10n.activeLocale;
+    _lastSyncedCatalog = l10n.currentCatalog;
+    widget.folioController.defaultThreadTitle = l10n.t(L10nKey.sidebarNewFolio);
     widget.onLanguageChanged?.call();
+  }
+
+  void _registerL10nIdleClear() {
+    _detachL10nIdleClear?.call();
+    _detachL10nIdleClear = IdleMemoryManager.instance.registerCacheClearHook(
+      widget.l10nController.clearDecodeCaches,
+    );
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.folioController.liveTurn.coalescePerVsync = true;
-    _detachL10nIdleClear = IdleMemoryManager.instance.registerCacheClearHook(
-      widget.l10nController.clearDecodeCaches,
+    _windowTitleListenable = _buildWindowTitleListenable(
+      widget.folioController,
     );
+    widget.folioController.liveTurn.coalescePerVsync = true;
+    _registerL10nIdleClear();
     _followLanguage();
     widget.l10nController.addListener(_followLanguage);
     BistreHostBridge.attachFilesDroppedListener(_onFilesDropped);
@@ -282,6 +293,27 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) postFrame(widget.folioController, () => mounted);
       });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreAppShellHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.l10nController != widget.l10nController) {
+      oldWidget.l10nController.removeListener(_followLanguage);
+      _registerL10nIdleClear();
+      _lastSyncedLocale = null;
+      _lastSyncedCatalog = null;
+      _followLanguage();
+      widget.l10nController.addListener(_followLanguage);
+    }
+    if (oldWidget.folioController != widget.folioController) {
+      _windowTitleListenable = _buildWindowTitleListenable(
+        widget.folioController,
+      );
+      widget.folioController.liveTurn.coalescePerVsync = true;
+      _lastSyncedLocale = null;
+      _followLanguage();
     }
   }
 
@@ -316,13 +348,9 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
-    if (_appResumed != resumed && mounted) {
+    if (_appResumed != resumed && mounted)
       setState(() => _appResumed = resumed);
-    }
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
+    if (!resumed) {
       unawaited(widget.folioController.persistCurrentWindowBounds());
       unawaited(widget.folioController.flushPendingDraft());
     }
@@ -332,11 +360,9 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
         clearImageCache: true,
         trimGpuCache: true,
       );
-    }
-    if (state == AppLifecycleState.resumed) {
+    } else if (resumed) {
       unawaited(widget.folioController.lifecycleController.onAppResumed());
-    }
-    if (state == AppLifecycleState.detached) {
+    } else if (state == AppLifecycleState.detached) {
       unawaited(widget.folioController.lifecycleController.shutdownEngine());
     }
   }
@@ -352,11 +378,14 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     if (ctrl.settingsOpen) return l10n.t(L10nKey.appWindowTitleSettings);
     final title = ctrl.activeThread?.title.trim() ?? '';
     if (title.isEmpty) return l10n.t(L10nKey.appTitle);
+    final displayTitle = l10n.textDirection == TextDirection.rtl
+        ? l10n.isolate(title)
+        : title;
     return l10n.t(
       ctrl.isStreaming
           ? L10nKey.appWindowTitleReplying
           : L10nKey.appWindowTitle,
-      {'title': title},
+      {'title': displayTitle},
     );
   }
 
@@ -366,7 +395,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     folioController: widget.folioController,
     appTitle: () => widget.l10nController.t(L10nKey.appTitle),
     windowTitle: () => _windowTitle(widget.folioController),
-    windowTitleListenable: widget.folioController,
+    windowTitleListenable: _windowTitleListenable,
     tickersEnabled: _appResumed,
     syncAndroidSystemUi: widget.syncAndroidSystemUi,
     home: widget.home,

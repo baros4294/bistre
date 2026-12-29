@@ -5,8 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
-import '../../design/primitives/bistre_icons.dart';
-import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -14,6 +12,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../settings/providers/provider_verify_helper.dart';
 import '../shell/controller/folio_controller.dart';
 import 'onboarding_setup_parts.dart';
+import 'onboarding_setup_sections.dart';
 
 /// First-run onboarding and provider setup surface. Renders a single-column
 /// rounded-rectangle card with searchable vertical provider selection and
@@ -215,41 +214,20 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     bool? revealed,
     String? toggleKey,
     VoidCallback? onToggle,
-  }) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final label = l10n.t(labelKey);
-    return bistreColumn([
-      InkText.label(label, color: theme.inkPrimary),
-      QuillInput(
-        key: Key(keyName),
-        controller: _ctrls[i],
-        focusNode: _focus[i],
-        placeholder: ph,
-        semanticsLabel: label,
-        errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
-        obscureText: revealed == false,
-        maxLines: 1,
-        textDirection: TextDirection.ltr,
-        onChanged: (_) => _onFieldChanged(i),
-        onSubmitted: () => unawaited(_submit()),
-        trailing: onToggle == null
-            ? null
-            : BistreIconButton(
-                key: Key(toggleKey!),
-                icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
-                size: 16,
-                dimension: 28,
-                semanticsLabel: l10n.t(
-                  revealed
-                      ? L10nKey.providerActionHideKey
-                      : L10nKey.providerActionShowKey,
-                ),
-                onPressed: onToggle,
-              ),
-      ),
-    ], spacing: BistreSpacing.s8);
-  }
+  }) => buildQuickSetupField(
+    context,
+    controller: _ctrls[i],
+    focusNode: _focus[i],
+    keyName: keyName,
+    labelKey: labelKey,
+    placeholder: ph,
+    errorText: _fieldError?.$1 == i ? _fieldError!.$2 : null,
+    onChanged: (_) => _onFieldChanged(i),
+    onSubmitted: () => unawaited(_submit()),
+    revealed: revealed,
+    toggleKey: toggleKey,
+    onToggle: onToggle,
+  );
 
   List<Widget> _buildFields(
     BistreLocalizationController l10n,
@@ -293,95 +271,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       ),
     ];
   }
-
-  Widget _buildFooter(
-    BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required bool compact,
-  }) => bistreWrap(
-    [
-      bistreWrap(
-        [
-          bistreRow([
-            EngravedButton(
-              key: const Key('quick_setup_submit'),
-              label: _saving
-                  ? l10n.t(L10nKey.providerSetupVerifying)
-                  : l10n.t(L10nKey.providerSetupCta),
-              primary: true,
-              onPressed: _saving ? null : () => unawaited(_submit()),
-            ).constrain(minWidth: 148),
-            if (_saving)
-              StreamingPulseDot(
-                color: theme.accentBrass,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-              ),
-          ], spacing: BistreSpacing.s8),
-          if (_verificationFailed)
-            buildQuickSetupFooterLink(
-              theme,
-              const Key('quick_setup_save_anyway'),
-              l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
-              _saving ? null : () => unawaited(_submit(verify: false)),
-              flushStart: compact,
-            ),
-        ],
-        spacing: BistreSpacing.s12,
-        runSpacing: BistreSpacing.s8,
-        center: true,
-      ),
-      buildQuickSetupFooterLink(
-        theme,
-        const Key('quick_setup_open_settings'),
-        l10n.t(L10nKey.providerSetupFullSettings),
-        widget.onOpenProviders,
-        showChevron: true,
-        flushStart: compact,
-        flushEnd: !compact,
-      ),
-    ],
-    spacing: BistreSpacing.s16,
-    runSpacing: BistreSpacing.s12,
-    alignment: WrapAlignment.spaceBetween,
-    center: true,
-  );
-
-  Widget _buildBrandHeader(
-    BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required bool compact,
-  }) => bistreColumn([
-    bistreRow([
-      EngravedIcon(
-        assetPath: 'assets/icons/bistre_icon.vec',
-        semanticsLabel: l10n.t(L10nKey.appTitle),
-        size: compact ? 24 : 28,
-      ),
-      InkText.label(l10n.t(L10nKey.appTitle), color: theme.inkSecondary),
-    ], spacing: 10),
-    SizedBox(height: compact ? 12 : 16),
-    InkText(
-      l10n.t(L10nKey.providerSetupTitle),
-      role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
-      isHeader: true,
-    ),
-    const SizedBox(height: BistreSpacing.s8),
-    bistreRow([
-      BistreUiIcon.shield.glyph(
-        13,
-        BistreAccentOption.readableInk(
-          theme.accentBrass,
-          <Color>[theme.bgSurface],
-          theme.inkPrimary,
-          minRatio: theme.reducedEffects ? 7.0 : 4.5,
-        ),
-      ),
-      InkText.caption(
-        l10n.t(L10nKey.providerSetupBody),
-        color: theme.inkSecondary,
-      ).flexible,
-    ], spacing: 6),
-  ], start: true);
 
   @override
   Widget build(BuildContext context) {
@@ -434,7 +323,12 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                         child: bistreColumn([
                           BistreSpacing.steb(hPad, 20, hPad, 16).pad(
                             bistreColumn([
-                              _buildBrandHeader(theme, l10n, compact: compact),
+                              buildQuickSetupBrandHeader(
+                                context,
+                                theme,
+                                l10n,
+                                compact: compact,
+                              ),
                               const SizedBox(height: 14),
                               OnboardingProgressRail(
                                 stage: stage,
@@ -495,7 +389,18 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                                   ),
                           ),
                           const SizedBox(height: 20),
-                          _buildFooter(theme, l10n, compact: compact),
+                          buildQuickSetupFooter(
+                            theme,
+                            l10n,
+                            compact: compact,
+                            saving: _saving,
+                            verificationFailed: _verificationFailed,
+                            reduceMotion: reduce,
+                            onSubmit: () => unawaited(_submit()),
+                            onSaveAnyway: () =>
+                                unawaited(_submit(verify: false)),
+                            onOpenProviders: widget.onOpenProviders,
+                          ),
                         ]),
                       ),
                     ]),

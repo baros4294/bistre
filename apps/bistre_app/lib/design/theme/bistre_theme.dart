@@ -290,6 +290,19 @@ class BistreThemeData {
     return blendOver == null ? tinted : BistreHsv.blendOver(tinted, blendOver);
   }
 
+  /// Borderless tonal active-selection fill calibrated for clear figure-ground
+  /// separation on [hostSurface] across Light, Sepia, Dark, Pure Black, and HC.
+  Color activeSelectionFill(Color hostSurface) => surfaceWash(
+    accentWax,
+    darkAlpha: 0.18,
+    lightAlpha: 0.12,
+    blendOver: hostSurface,
+    highContrastSurface: bgElevated,
+  );
+
+  /// Disabled-control ink guaranteed to remain legible (`>= Lc 30`) across all themes.
+  Color get disabledInk => reducedEffects ? inkSecondary : inkMuted;
+
   Color get codeCardSurface => syntaxThemeId.isEmpty
       ? (codeBg ??
             (isDark

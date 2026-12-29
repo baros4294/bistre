@@ -10,6 +10,7 @@ import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart' show TopPeekFadePainter;
 import 'live_hairline_rule.dart';
+import 'tool_approval_preview.dart' show ToolApprovalRiskLevel;
 import 'tool_timeline_view.dart' show ToolActivityEntry, toolIconFor;
 import 'turn_timeline.dart';
 import 'unified_thinking_tool_drawer.dart';
@@ -353,50 +354,95 @@ Widget frameDrawerSurface(
   BistreThemeData theme,
   Widget bodyCol, {
   required bool hasTools,
-  required bool hasPendingApproval,
-  required bool hasDestructiveApproval,
+  ToolApprovalRiskLevel? pendingApprovalRisk,
   required bool isLiveToolCard,
   required bool reduceMotionOverride,
 }) {
   final border = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
-  Widget card(Color fill, Color stroke, Widget child) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: fill,
-      borderRadius: BistreRadius.card,
-      border: Border.all(color: stroke),
-    ),
-    child: child,
-  );
-  if (hasPendingApproval) {
-    final accent = hasDestructiveApproval ? theme.statusErr : theme.accentWax;
+  Widget card(Color fill, Color stroke, Widget child, {Color? railColor}) =>
+      ClipRRect(
+        borderRadius: BistreRadius.card,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BistreRadius.card,
+            border: Border.all(color: stroke),
+          ),
+          child: ColoredBox(
+            color: fill,
+            child: railColor == null
+                ? child
+                : Stack(
+                    children: [
+                      child,
+                      PositionedDirectional(
+                        start: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: 3.0,
+                        child: ColoredBox(color: railColor),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      );
+  if (pendingApprovalRisk != null) {
+    final accent = switch (pendingApprovalRisk) {
+      ToolApprovalRiskLevel.destructive => theme.statusErr,
+      ToolApprovalRiskLevel.workspaceWrite => theme.statusWarn,
+      ToolApprovalRiskLevel.standard => theme.accentWax,
+    };
+    final fill = switch (pendingApprovalRisk) {
+      ToolApprovalRiskLevel.destructive => theme.surfaceWash(
+        accent,
+        darkAlpha: 0.09,
+        lightAlpha: 0.045,
+        blendOver: theme.bgElevated,
+        highContrastSurface: theme.bgElevated,
+      ),
+      ToolApprovalRiskLevel.workspaceWrite => theme.surfaceWash(
+        accent,
+        darkAlpha: 0.06,
+        lightAlpha: 0.032,
+        blendOver: theme.bgElevated,
+        highContrastSurface: theme.bgElevated,
+      ),
+      ToolApprovalRiskLevel.standard => theme.bgElevated,
+    };
+    final stroke = theme.reducedEffects
+        ? accent
+        : BistreHsv.blendOver(
+            accent.withValues(alpha: theme.isDark ? 0.44 : 0.34),
+            theme.borderHairline,
+          );
     return card(
-      theme.bgElevated,
-      theme.reducedEffects ? accent : theme.borderHairline,
-      BistreSpacing.xy(14, 12).pad(bodyCol),
+      fill,
+      stroke,
+      BistreSpacing.steb(16, 12, 14, 12).pad(bodyCol),
+      railColor: theme.reducedEffects
+          ? accent
+          : accent.withValues(alpha: theme.isDark ? 0.88 : 0.78),
     );
   }
   if (isLiveToolCard) {
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: card(
-        theme.isDark
-            ? theme.bgSurface.withValues(alpha: 0.45)
-            : theme.bgElevated.withValues(alpha: 0.58),
-        border,
-        bistreColumn([
-          RepaintBoundary(
-            child: LiveHairlineActivityRule(
-              active: true,
-              color: theme.accentBrass,
-              height: 1.5,
-              reduceMotionOverride: reduceMotionOverride,
-            ),
+    return card(
+      theme.isDark
+          ? theme.bgSurface.withValues(alpha: 0.52)
+          : theme.bgElevated.withValues(alpha: 0.68),
+      border,
+      bistreColumn([
+        RepaintBoundary(
+          child: LiveHairlineActivityRule(
+            active: true,
+            color: theme.accentBrass,
+            reduceMotionOverride: reduceMotionOverride,
           ),
-          BistreSpacing.xy(10, 6).pad(bodyCol),
-        ]),
-      ),
+        ),
+        BistreSpacing.xy(12, 7).pad(bodyCol),
+      ]),
     );
   }
   if (!hasTools) {
@@ -406,7 +452,7 @@ Widget frameDrawerSurface(
             theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.44),
             theme.bgCanvas,
           );
-    return card(fill, border, BistreSpacing.xy(12, 8).pad(bodyCol));
+    return card(fill, border, BistreSpacing.xy(12, 5).pad(bodyCol));
   }
   return bodyCol;
 }

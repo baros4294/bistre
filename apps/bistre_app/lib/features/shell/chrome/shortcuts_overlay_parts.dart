@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -41,139 +42,68 @@ class ShortcutDirectoryEntry {
   final VoidCallback? onRun;
 }
 
-typedef _Spec = (String, ShortcutSection, BistreUiIcon, L10nKey, String?);
+class _Spec {
+  const _Spec(this.id, this.icon, this.label, [this.fixed]);
 
-const List<_Spec> _kSpecs = <_Spec>[
-  (
-    'palette',
-    ShortcutSection.navigation,
-    BistreUiIcon.sliders,
-    L10nKey.shortcutPalette,
-    null,
-  ),
-  (
-    'sidebar',
-    ShortcutSection.navigation,
-    BistreUiIcon.sidebar,
-    L10nKey.shortcutSidebar,
-    null,
-  ),
-  (
-    'find_in_chat',
-    ShortcutSection.navigation,
-    BistreUiIcon.search,
-    L10nKey.shortcutFindInChat,
-    null,
-  ),
-  (
-    'search',
-    ShortcutSection.navigation,
-    BistreUiIcon.chat,
-    L10nKey.shortcutSearch,
-    null,
-  ),
-  (
-    'focus_next',
-    ShortcutSection.navigation,
-    BistreUiIcon.chevronEnd,
-    L10nKey.shortcutFocusNext,
-    'Tab',
-  ),
-  (
-    'focus_prev',
-    ShortcutSection.navigation,
-    BistreUiIcon.chevronStart,
-    L10nKey.shortcutFocusPrev,
-    'Shift+Tab',
-  ),
-  (
-    'list_navigate',
-    ShortcutSection.navigation,
-    BistreUiIcon.chevronDown,
-    L10nKey.shortcutListNavigate,
-    '↑+↓',
-  ),
-  (
-    'activate',
-    ShortcutSection.navigation,
-    BistreUiIcon.check,
-    L10nKey.shortcutActivate,
-    'Enter',
-  ),
-  (
-    'toggle_plan_mode',
-    ShortcutSection.composer,
-    BistreUiIcon.think,
-    L10nKey.shortcutTogglePlanMode,
-    null,
-  ),
-  (
-    'jump_prompt',
-    ShortcutSection.composer,
-    BistreUiIcon.arrowBack,
-    L10nKey.shortcutJumpPrompt,
-    null,
-  ),
-  (
-    'stop_reply',
-    ShortcutSection.composer,
-    BistreUiIcon.stop,
-    L10nKey.shortcutStopReply,
-    null,
-  ),
-  (
-    'new_chat',
-    ShortcutSection.conversation,
-    BistreUiIcon.newChat,
-    L10nKey.shortcutNewFolio,
-    null,
-  ),
-  (
-    'settings',
-    ShortcutSection.window,
-    BistreUiIcon.settings,
-    L10nKey.shortcutSettings,
-    null,
-  ),
-  (
-    'theme',
-    ShortcutSection.window,
-    BistreUiIcon.sun,
-    L10nKey.shortcutTheme,
-    null,
-  ),
-  (
-    'shortcuts',
-    ShortcutSection.window,
-    BistreUiIcon.keyboard,
-    L10nKey.shortcutShortcuts,
-    null,
-  ),
-  (
-    'escape',
-    ShortcutSection.window,
-    BistreUiIcon.close,
-    L10nKey.shortcutEscape,
-    'Esc',
-  ),
-];
+  final String id;
+  final BistreUiIcon icon;
+  final L10nKey label;
+  final String? fixed;
+}
+
+const Map<ShortcutSection, List<_Spec>> _kSectionSpecs = {
+  ShortcutSection.navigation: [
+    _Spec('palette', BistreUiIcon.sliders, L10nKey.shortcutPalette),
+    _Spec('sidebar', BistreUiIcon.sidebar, L10nKey.shortcutSidebar),
+    _Spec('find_in_chat', BistreUiIcon.search, L10nKey.shortcutFindInChat),
+    _Spec('search', BistreUiIcon.chat, L10nKey.shortcutSearch),
+    _Spec(
+      'focus_next',
+      BistreUiIcon.chevronEnd,
+      L10nKey.shortcutFocusNext,
+      'Tab',
+    ),
+    _Spec(
+      'focus_prev',
+      BistreUiIcon.chevronStart,
+      L10nKey.shortcutFocusPrev,
+      'Shift+Tab',
+    ),
+    _Spec(
+      'list_navigate',
+      BistreUiIcon.chevronDown,
+      L10nKey.shortcutListNavigate,
+      '↑+↓',
+    ),
+    _Spec('activate', BistreUiIcon.check, L10nKey.shortcutActivate, 'Enter'),
+  ],
+  ShortcutSection.composer: [
+    _Spec(
+      'toggle_plan_mode',
+      BistreUiIcon.think,
+      L10nKey.shortcutTogglePlanMode,
+    ),
+    _Spec('jump_prompt', BistreUiIcon.arrowBack, L10nKey.shortcutJumpPrompt),
+    _Spec('stop_reply', BistreUiIcon.stop, L10nKey.shortcutStopReply),
+  ],
+  ShortcutSection.conversation: [
+    _Spec('new_chat', BistreUiIcon.newChat, L10nKey.shortcutNewFolio),
+  ],
+  ShortcutSection.window: [
+    _Spec('settings', BistreUiIcon.settings, L10nKey.shortcutSettings),
+    _Spec('theme', BistreUiIcon.sun, L10nKey.shortcutTheme),
+    _Spec('shortcuts', BistreUiIcon.keyboard, L10nKey.shortcutShortcuts),
+    _Spec('escape', BistreUiIcon.close, L10nKey.shortcutEscape, 'Esc'),
+  ],
+};
 
 /// Returns the surface [ShortcutSection] group for a canonical shortcut [actionId].
-ShortcutSection shortcutSectionForAction(String actionId) => switch (actionId) {
-  'palette' ||
-  'sidebar' ||
-  'find_in_chat' ||
-  'search' ||
-  'focus_next' ||
-  'focus_prev' ||
-  'list_navigate' ||
-  'activate' => ShortcutSection.navigation,
-  'toggle_plan_mode' ||
-  'jump_prompt' ||
-  'stop_reply' => ShortcutSection.composer,
-  'new_chat' => ShortcutSection.conversation,
-  _ => ShortcutSection.window,
-};
+ShortcutSection shortcutSectionForAction(String actionId) {
+  for (final entry in _kSectionSpecs.entries) {
+    if (entry.value.any((s) => s.id == actionId)) return entry.key;
+  }
+  return ShortcutSection.window;
+}
 
 /// Returns the localized label for [section].
 String shortcutSectionLabel(
@@ -223,17 +153,11 @@ Widget buildEditorialSectionHeader({
   required String label,
   required int count,
   required bool showTopDivider,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  mainAxisSize: MainAxisSize.min,
-  children: [
-    if (showTopDivider)
-      const Padding(
-        padding: EdgeInsetsDirectional.only(top: 6),
-        child: FolioDivider(),
-      ),
-    BistreSpacing.steb(16, showTopDivider ? 10 : 8, 16, 4).pad(
-      bistreRow([
+}) => bistreColumn([
+  if (showTopDivider) BistreSpacing.only(t: 6).pad(const FolioDivider()),
+  BistreSpacing.steb(16, showTopDivider ? 10 : 8, 16, 4).pad(
+    bistreRow(
+      [
         InkText(
           label,
           role: InkTextRole.sectionEyebrow,
@@ -241,7 +165,6 @@ Widget buildEditorialSectionHeader({
           isHeader: true,
           singleLine: true,
         ).exp,
-        const SizedBox(width: 8),
         InkText.caption(
           '$count',
           color: theme.inkMuted,
@@ -249,10 +172,12 @@ Widget buildEditorialSectionHeader({
           textDirection: TextDirection.ltr,
           singleLine: true,
         ),
-      ], max: true),
+      ],
+      spacing: BistreSpacing.s8,
+      max: true,
     ),
-  ],
-);
+  ),
+]);
 
 /// Builds the live shortcut directory using [ctrl.shortcutFor] so custom
 /// rebindings in Settings appear immediately.
@@ -284,15 +209,16 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
     'escape': ctrl.closeShortcutsOverlay,
   };
   return <ShortcutDirectoryEntry>[
-    for (final (id, section, icon, labelKey, fixedCombo) in _kSpecs)
-      ShortcutDirectoryEntry(
-        id: id,
-        section: section,
-        icon: icon,
-        label: l10n.t(labelKey),
-        combo: fixedCombo ?? ctrl.shortcutFor(id),
-        onRun: actions[id],
-      ),
+    for (final entry in _kSectionSpecs.entries)
+      for (final spec in entry.value)
+        ShortcutDirectoryEntry(
+          id: spec.id,
+          section: entry.key,
+          icon: spec.icon,
+          label: l10n.t(spec.label),
+          combo: spec.fixed ?? ctrl.shortcutFor(spec.id),
+          onRun: actions[spec.id],
+        ),
   ];
 }
 
@@ -357,25 +283,28 @@ class ShortcutsSectionRail extends StatelessWidget {
             : (hovered ? theme.hoverTint : null);
         return Stack(
           children: [
-            DecoratedBox(
+            EaseDecoration(
               decoration: bistreBox(color: fill, radius: BistreRadius.control),
               child: BistreSpacing.xy(10, 9).pad(
-                bistreRow([
-                  InkText.compact(
-                    label,
-                    color: active ? theme.inkPrimary : theme.inkSecondary,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                    singleLine: true,
-                  ).exp,
-                  const SizedBox(width: BistreSpacing.s8),
-                  InkText.caption(
-                    '$count',
-                    color: active ? railColor : theme.inkMuted,
-                    tabularFigures: true,
-                    textDirection: TextDirection.ltr,
-                    singleLine: true,
-                  ),
-                ], max: true),
+                bistreRow(
+                  [
+                    InkText.compact(
+                      label,
+                      color: active ? theme.inkPrimary : theme.inkSecondary,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      singleLine: true,
+                    ).exp,
+                    InkText.caption(
+                      '$count',
+                      color: active ? railColor : theme.inkMuted,
+                      tabularFigures: true,
+                      textDirection: TextDirection.ltr,
+                      singleLine: true,
+                    ),
+                  ],
+                  spacing: BistreSpacing.s8,
+                  max: true,
+                ),
               ),
             ),
             if (active || hovered || focused)
@@ -440,6 +369,7 @@ Widget buildShortcutDirectoryRow({
   required GlobalKey tileKey,
   required VoidCallback onHoverEnter,
   required VoidCallback onTap,
+  bool reduceMotionOverride = false,
 }) {
   final phone = isPhoneWidth(context);
   final compactWrap =
@@ -472,7 +402,7 @@ Widget buildShortcutDirectoryRow({
       query: query,
       compact: phone,
       wrap: compactWrap,
-      reduceMotionOverride: theme.reducedEffects,
+      reduceMotionOverride: reduceMotionOverride || theme.reducedEffects,
     ),
     onHoverEnter: onHoverEnter,
     onTap: onTap,

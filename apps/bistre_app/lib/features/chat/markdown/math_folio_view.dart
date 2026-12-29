@@ -3,13 +3,20 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart'
+    show BistreCopyIconButton;
 import '../../../design/controls/focusable_horizontal_scroller.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_code_card.dart'
-    show buildArtifactCopyButton, buildHoverFocusRegion;
+    show
+        buildArtifactHeaderStrip,
+        buildHoverFocusRegion,
+        resolveArtifactActionInk;
 import 'math_fraction_layout.dart';
 import 'math_spoken_semantics.dart';
 import 'math_tex_parser.dart';
@@ -185,82 +192,100 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final phone = isPhoneWidth(context);
-    final ruleColor = theme.reducedEffects
+    final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
+    final prominent =
+        phone || theme.reducedEffects || _hovered || _hasFocusWithin || _copied;
+    final activeInk = resolveArtifactActionInk(theme, sheetBg, prominent: true);
+    final revealT = _isReduced(context)
+        ? (prominent ? 1.0 : 0.0)
+        : (_curve?.value ?? (prominent ? 1.0 : 0.0));
+    final copyInk = activeInk.withValues(alpha: revealT);
+    final borderColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final copyInk = theme.reducedEffects
-        ? theme.inkPrimary
-        : BistreAccentOption.readableInk(theme.inkMuted, [
-            widget.plateBg,
-          ], theme.inkPrimary);
-    final revealCopy = phone || _hovered || _hasFocusWithin || _copied;
-    final revealT = _isReduced(context)
-        ? (revealCopy ? 1.0 : 0.0)
-        : (_curve?.value ?? (revealCopy ? 1.0 : 0.0));
-    final endInset = phone ? 44.0 : 20.0;
 
     return buildHoverFocusRegion(
       onHoverChanged: (v) {
         if (_hovered != v) _updateState(() => _hovered = v, phone);
       },
       onFocusChanged: (v) {
-        if (_hasFocusWithin != v)
+        if (_hasFocusWithin != v) {
           _updateState(() => _hasFocusWithin = v, phone);
+        }
       },
-      child: DecoratedBox(
-        key: const Key('math_display_plate'),
-        decoration: BoxDecoration(
-          color: widget.plateBg,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: ruleColor),
-        ),
-        child: Stack(
-          children: [
-            LayoutBuilder(
-              builder: (_, constraints) {
-                final minInnerWidth = constraints.maxWidth.isFinite
-                    ? math.max(0.0, constraints.maxWidth - 20.0 - endInset)
-                    : 0.0;
-                return Directionality(
+      child: ClipRRect(
+        borderRadius: BistreRadius.card,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BistreRadius.card,
+            border: Border.all(color: borderColor),
+          ),
+          child: DecoratedBox(
+            key: const Key('math_display_plate'),
+            decoration: BoxDecoration(
+              color: widget.plateBg,
+              borderRadius: BistreRadius.card,
+            ),
+            child: bistreColumn([
+              buildArtifactHeaderStrip(
+                theme,
+                sheetSurface: sheetBg,
+                icon: BistreUiIcon.bookOpen,
+                label: InkText(
+                  'LaTeX',
+                  role: InkTextRole.sectionEyebrow,
+                  color: theme.reducedEffects
+                      ? theme.inkSecondary
+                      : theme.inkMuted,
+                  singleLine: true,
                   textDirection: TextDirection.ltr,
-                  child: FocusableHorizontalScroller(
-                    fadeColor: widget.plateBg,
-                    borderRadius: BistreRadius.tiny,
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      20,
-                      22,
-                      endInset,
-                      22,
-                    ),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minWidth: minInnerWidth),
-                      child: Center(child: widget.formula),
+                ),
+                actions: [
+                  AdaptiveTapTarget(
+                    compact: !phone,
+                    child: BistreCopyIconButton(
+                      key: const Key('math_copy_latex'),
+                      size: phone ? 15 : 13,
+                      dimension: phone ? 44 : 28,
+                      color: copyInk,
+                      semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+                      copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                      onCopiedChanged: (v) {
+                        if (_copied != v && mounted) {
+                          _updateState(() => _copied = v, phone);
+                        }
+                      },
+                      onCopy: () => widget.onCopyLatex(widget.latex),
                     ),
                   ),
-                );
-              },
-            ),
-            PositionedDirectional(
-              top: 6,
-              end: 6,
-              child: SelectionContainer.disabled(
-                child: buildArtifactCopyButton(
-                  key: const Key('math_copy_latex'),
-                  theme: theme,
-                  ink: copyInk.withValues(alpha: copyInk.a * revealT),
-                  phone: phone,
-                  semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                  onCopiedChanged: (v) {
-                    if (_copied != v && mounted) {
-                      _updateState(() => _copied = v, phone);
-                    }
-                  },
-                  onCopy: () => widget.onCopyLatex(widget.latex),
-                ),
+                ],
               ),
-            ),
-          ],
+              const FolioDivider(),
+              LayoutBuilder(
+                builder: (_, constraints) {
+                  final minInnerWidth = constraints.maxWidth.isFinite
+                      ? math.max(0.0, constraints.maxWidth - 40.0)
+                      : 0.0;
+                  return Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: FocusableHorizontalScroller(
+                      fadeColor: widget.plateBg,
+                      borderRadius: BistreRadius.tiny,
+                      padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 20,
+                        vertical: 16,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: minInnerWidth),
+                        child: Center(child: widget.formula),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ]),
+          ),
         ),
       ),
     );

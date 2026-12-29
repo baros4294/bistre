@@ -43,21 +43,17 @@ class LightboxZoomController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _bind({
-    required VoidCallback onZoomIn,
-    required VoidCallback onZoomOut,
-    required VoidCallback onReset,
-  }) {
+  void _bind(
+    VoidCallback onZoomIn,
+    VoidCallback onZoomOut,
+    VoidCallback onReset,
+  ) {
     _onZoomIn = onZoomIn;
     _onZoomOut = onZoomOut;
     _onReset = onReset;
   }
 
-  void _unbind() {
-    _onZoomIn = null;
-    _onZoomOut = null;
-    _onReset = null;
-  }
+  void _unbind() => _onZoomIn = _onZoomOut = _onReset = null;
 
   void zoomIn() => _onZoomIn?.call();
   void zoomOut() => _onZoomOut?.call();
@@ -110,9 +106,7 @@ class _LightboxImageStageState extends State<LightboxImageStage>
     _resolveDimensions();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void _snapActiveSpringIfReduced() {
     if (_springCtrl.isAnimating &&
         BistreMotion.shouldReduceMotion(
           context,
@@ -126,11 +120,20 @@ class _LightboxImageStageState extends State<LightboxImageStage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _snapActiveSpringIfReduced();
+  }
+
+  @override
   void didUpdateWidget(covariant LightboxImageStage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.zoomController != widget.zoomController) {
       oldWidget.zoomController._unbind();
       _bindZoomController();
+    }
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+      _snapActiveSpringIfReduced();
     }
     if (oldWidget.path != widget.path) {
       _springCtrl.stop();
@@ -154,32 +157,33 @@ class _LightboxImageStageState extends State<LightboxImageStage>
     super.dispose();
   }
 
-  void _bindZoomController() {
-    widget.zoomController._bind(
-      onZoomIn: () => _stepZoom(kLightboxZoomStep),
-      onZoomOut: () => _stepZoom(-kLightboxZoomStep),
-      onReset: () => _animateTo(Matrix4.identity()),
-    );
-  }
+  void _bindZoomController() => widget.zoomController._bind(
+    () => _stepZoom(kLightboxZoomStep),
+    () => _stepZoom(-kLightboxZoomStep),
+    () => _animateTo(Matrix4.identity()),
+  );
 
-  void _onMatrixChanged() {
-    widget.zoomController._updateScale(_transform.value.getMaxScaleOnAxis());
-  }
+  void _onMatrixChanged() =>
+      widget.zoomController._updateScale(_transform.value.getMaxScaleOnAxis());
 
   void _onSpringTick() {
-    final tween = _matrixTween;
-    if (tween != null) {
+    if (_matrixTween case final tween?) {
       _transform.value = tween.lerp(_springCtrl.value.clamp(0.0, 1.0));
     }
   }
 
   void _clearDimListener() {
-    if (_dimStream != null && _dimListener != null) {
-      _dimStream!.removeListener(_dimListener!);
-    }
+    if (_dimListener case final l?) _dimStream?.removeListener(l);
     _dimStream = null;
     _dimListener = null;
   }
+
+  ImageProvider _imageProvider() => ResizeImage(
+    FileImage(File(widget.path)),
+    width: kMaxPreviewDecodePx,
+    height: kMaxPreviewDecodePx,
+    policy: ResizeImagePolicy.fit,
+  );
 
   void _resolveDimensions() {
     _clearDimListener();
@@ -187,31 +191,23 @@ class _LightboxImageStageState extends State<LightboxImageStage>
       widget.onDimensionsResolved?.call(null);
       return;
     }
-    final provider = ResizeImage(
-      FileImage(File(widget.path)),
-      width: kMaxPreviewDecodePx,
-      height: kMaxPreviewDecodePx,
-      policy: ResizeImagePolicy.fit,
-    );
-    final stream = provider.resolve(ImageConfiguration.empty);
+    void report((int, int)? dims, {bool defer = false}) {
+      void emit() {
+        if (mounted) widget.onDimensionsResolved?.call(dims);
+      }
+
+      if (defer) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => emit());
+      } else {
+        emit();
+      }
+    }
+
+    final stream = _imageProvider().resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener(
-      (info, syncCall) {
-        final dims = (info.image.width, info.image.height);
-        if (syncCall) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) widget.onDimensionsResolved?.call(dims);
-          });
-        } else if (mounted) {
-          widget.onDimensionsResolved?.call(dims);
-        }
-      },
-      onError: (_, _) {
-        if (mounted) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) widget.onDimensionsResolved?.call(null);
-          });
-        }
-      },
+      (info, syncCall) =>
+          report((info.image.width, info.image.height), defer: syncCall),
+      onError: (_, _) => report(null, defer: true),
     );
     _dimStream = stream;
     _dimListener = listener;
@@ -219,11 +215,10 @@ class _LightboxImageStageState extends State<LightboxImageStage>
   }
 
   void _animateTo(Matrix4 target) {
-    final reduce = BistreMotion.shouldReduceMotion(
+    if (BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (reduce) {
+    )) {
       _springCtrl.stop();
       _matrixTween = null;
       _transform.value = target;
@@ -233,35 +228,37 @@ class _LightboxImageStageState extends State<LightboxImageStage>
     _springCtrl
       ..stop()
       ..value = 0.0;
-    final sim = CriticallyDampedSpringSimulation(
-      stiffness: _kZoomSpringStiffness,
-      start: 0.0,
-      end: 1.0,
-      velocity: 0.0,
-    );
-    _springCtrl.animateWith(sim).ignore();
+    _springCtrl
+        .animateWith(
+          CriticallyDampedSpringSimulation(
+            stiffness: _kZoomSpringStiffness,
+            start: 0.0,
+            end: 1.0,
+            velocity: 0.0,
+          ),
+        )
+        .ignore();
   }
 
   Matrix4 _matrixForScale(double nextScale, Offset focal) {
     final clamped = nextScale.clamp(kLightboxMinScale, kLightboxMaxScale);
     if (clamped <= kLightboxMinScale + 0.005) return Matrix4.identity();
-    final current = _transform.value;
-    final curScale = current.getMaxScaleOnAxis().clamp(0.5, 5.0);
-    final sceneX = (focal.dx - current.storage[12]) / curScale;
-    final sceneY = (focal.dy - current.storage[13]) / curScale;
-    final rawTx = focal.dx - sceneX * clamped;
-    final rawTy = focal.dy - sceneY * clamped;
-    return _clampedMatrix(clamped, rawTx, rawTy);
+    final cur = _transform.value;
+    final curScale = cur.getMaxScaleOnAxis().clamp(0.5, 5.0);
+    final sceneX = (focal.dx - cur.storage[12]) / curScale;
+    final sceneY = (focal.dy - cur.storage[13]) / curScale;
+    return _clampedMatrix(
+      clamped,
+      focal.dx - sceneX * clamped,
+      focal.dy - sceneY * clamped,
+    );
   }
 
   Matrix4 _clampedMatrix(double scale, double tx, double ty) {
     if (scale <= kLightboxMinScale + 0.005) return Matrix4.identity();
-    final w = _viewportSize.width;
-    final h = _viewportSize.height;
-    final minTx = w > 0 ? w * (1.0 - scale) : tx;
-    final minTy = h > 0 ? h * (1.0 - scale) : ty;
-    final clampedTx = w > 0 ? tx.clamp(minTx, 0.0) : tx;
-    final clampedTy = h > 0 ? ty.clamp(minTy, 0.0) : ty;
+    final w = _viewportSize.width, h = _viewportSize.height;
+    final clampedTx = w > 0 ? tx.clamp(w * (1.0 - scale), 0.0) : tx;
+    final clampedTy = h > 0 ? ty.clamp(h * (1.0 - scale), 0.0) : ty;
     return Matrix4.identity()
       ..setEntry(0, 0, scale)
       ..setEntry(1, 1, scale)
@@ -270,31 +267,33 @@ class _LightboxImageStageState extends State<LightboxImageStage>
   }
 
   void _stepZoom(double delta) {
-    final cur = _transform.value.getMaxScaleOnAxis();
-    final next = (cur + delta).clamp(kLightboxMinScale, kLightboxMaxScale);
-    final center = Offset(_viewportSize.width / 2, _viewportSize.height / 2);
-    _animateTo(_matrixForScale(next, center));
+    final next = (_transform.value.getMaxScaleOnAxis() + delta).clamp(
+      kLightboxMinScale,
+      kLightboxMaxScale,
+    );
+    _animateTo(
+      _matrixForScale(
+        next,
+        Offset(_viewportSize.width / 2, _viewportSize.height / 2),
+      ),
+    );
   }
 
-  void _handleDoubleTap() {
-    final cur = _transform.value.getMaxScaleOnAxis();
-    if (cur > 1.15) {
-      _animateTo(Matrix4.identity());
-    } else {
-      _animateTo(_matrixForScale(2.0, _doubleTapPos));
-    }
-  }
+  void _handleDoubleTap() => _animateTo(
+    _transform.value.getMaxScaleOnAxis() > 1.15
+        ? Matrix4.identity()
+        : _matrixForScale(2.0, _doubleTapPos),
+  );
 
   void _handleInteractionEnd(ScaleEndDetails _) {
-    final m = _transform.value;
-    final s = m.getMaxScaleOnAxis();
-    final clampedScale = s.clamp(kLightboxMinScale, kLightboxMaxScale);
-    final target = _clampedMatrix(clampedScale, m.storage[12], m.storage[13]);
-    final needsSpring =
-        (s - clampedScale).abs() > 0.005 ||
+    final m = _transform.value, s = m.getMaxScaleOnAxis();
+    final clamped = s.clamp(kLightboxMinScale, kLightboxMaxScale);
+    final target = _clampedMatrix(clamped, m.storage[12], m.storage[13]);
+    if ((s - clamped).abs() > 0.005 ||
         (m.storage[12] - target.storage[12]).abs() > 0.5 ||
-        (m.storage[13] - target.storage[13]).abs() > 0.5;
-    if (needsSpring) _animateTo(target);
+        (m.storage[13] - target.storage[13]).abs() > 0.5) {
+      _animateTo(target);
+    }
   }
 
   @override
@@ -312,12 +311,7 @@ class _LightboxImageStageState extends State<LightboxImageStage>
           onInteractionEnd: _handleInteractionEnd,
           child: Center(
             child: Image(
-              image: ResizeImage(
-                FileImage(File(widget.path)),
-                width: kMaxPreviewDecodePx,
-                height: kMaxPreviewDecodePx,
-                policy: ResizeImagePolicy.fit,
-              ),
+              image: _imageProvider(),
               fit: BoxFit.contain,
               semanticLabel: widget.semanticLabel,
               errorBuilder: (_, _, _) => widget.errorFallback,
@@ -329,7 +323,7 @@ class _LightboxImageStageState extends State<LightboxImageStage>
   );
 }
 
-const Map<String, String> _kExtToLang = <String, String>{
+const Map<String, String> _kExtToLang = {
   '.dart': 'dart',
   '.rs': 'rust',
   '.sql': 'sql',
@@ -345,8 +339,8 @@ const Map<String, String> _kExtToLang = <String, String>{
   '.sh': 'bash',
   '.go': 'go',
   '.c': 'c',
-  '.cpp': 'cpp',
   '.h': 'c',
+  '.cpp': 'cpp',
   '.java': 'java',
   '.kt': 'kotlin',
 };
@@ -355,8 +349,7 @@ const Map<String, String> _kExtToLang = <String, String>{
 String languageHintForAttachment(String name) {
   final lower = name.trim().toLowerCase();
   final dot = lower.lastIndexOf('.');
-  if (dot < 0) return '';
-  return _kExtToLang[lower.substring(dot)] ?? '';
+  return dot < 0 ? '' : (_kExtToLang[lower.substring(dot)] ?? '');
 }
 
 /// Full-bleed text and code inspector stage (zero nested rounded boxes),
@@ -377,12 +370,6 @@ class LightboxTextStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final lang = languageHintForAttachment(fileName);
-    final Widget textWidget = lang.isEmpty
-        ? InkText(text, role: InkTextRole.codeBlock, softWrap: false)
-        : Text.rich(
-            highlightCodeSpans(text, theme, language: lang),
-            softWrap: false,
-          );
     return ColoredBox(
       color: theme.codeCardSurface,
       child: Column(
@@ -396,21 +383,29 @@ class LightboxTextStage extends StatelessWidget {
                 child: FocusableHorizontalScroller(
                   key: const Key('lightbox_text_scroller'),
                   fadeColor: theme.codeCardSurface,
-                  padding: BistreSpacing.xy(
-                    BistreSpacing.s16,
-                    BistreSpacing.s16,
+                  padding: BistreSpacing.xy(16, 16),
+                  child: BistreSelectableRegion(
+                    child: lang.isEmpty
+                        ? InkText(
+                            text,
+                            role: InkTextRole.codeBlock,
+                            softWrap: false,
+                          )
+                        : Text.rich(
+                            highlightCodeSpans(text, theme, language: lang),
+                            softWrap: false,
+                          ),
                   ),
-                  child: BistreSelectableRegion(child: textWidget),
                 ),
               ),
             ),
           ),
           if (truncated) ...[
             const FolioDivider(),
-            Padding(
-              padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s8),
-              child: InkText.caption(truncatedNote, color: theme.inkMuted),
-            ),
+            BistreSpacing.xy(
+              16,
+              8,
+            ).pad(InkText.caption(truncatedNote, color: theme.inkMuted)),
           ],
         ],
       ),
@@ -435,11 +430,14 @@ class LightboxAttachmentIndex extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final activeId = activeIndex >= 0 && activeIndex < items.length
         ? items[activeIndex].id
         : '';
+    final activeColor = theme.reducedEffects
+        ? theme.inkPrimary
+        : theme.accentBrass;
     return ColoredBox(
       color: theme.bgSurface,
       child: VerticalFuzzyPicker<ComposerAttachment>(
@@ -451,7 +449,7 @@ class LightboxAttachmentIndex extends StatelessWidget {
         leadingOf: (item, selected) => attachmentIconFor(
           item.mimeType,
           item.name,
-        ).glyph(14, selected ? theme.accentBrass : theme.inkMuted),
+        ).glyph(14, selected ? activeColor : theme.inkMuted),
         searchFieldsOf: (item) => [item.name, item.mimeType],
         isSelected: (item) => item.id == activeId,
         onSelected: (item) {
