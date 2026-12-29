@@ -292,7 +292,23 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
-    ".github/scripts/test_ci_scripts.py": {
+    ".github/scripts/_ci_test_helpers.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_ci_planner.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_workflows.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_android_emulator_perf.py": {
+        "guard-and-lint",
+        "workflow-security",
+    },
+    ".github/scripts/test_repo_configs.py": {
         "guard-and-lint",
         "workflow-security",
     },

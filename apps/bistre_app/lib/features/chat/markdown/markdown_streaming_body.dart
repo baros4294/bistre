@@ -83,24 +83,17 @@ class MarkdownStreamingBody extends StatefulWidget {
   final ValueListenable<LiveTurn?>? liveTurnListenable;
   final TextStyle baseStyle;
   final double gap;
-  final bool compact;
-  final bool renderMath;
-  final bool foldCodeBlocks;
+  final bool compact, renderMath, foldCodeBlocks;
   final ValueChanged<String> onCopyCode;
   final void Function(String code, String language)? onSaveCode;
   final MarkdownBlockBuilder blockBuilder;
-
   @visibleForTesting
   static int debugStackBuildCount = 0;
-
   @visibleForTesting
   static int debugEnvLookupCount = 0;
-
   @visibleForTesting
-  static void debugResetCounters() {
-    debugStackBuildCount = 0;
-    debugEnvLookupCount = 0;
-  }
+  static void debugResetCounters() =>
+      debugStackBuildCount = debugEnvLookupCount = 0;
 
   @override
   State<MarkdownStreamingBody> createState() => _MarkdownStreamingBodyState();
@@ -111,26 +104,18 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
   final List<Widget> _stackChildren = <Widget>[];
   final List<Type> _builtBlockTypes = <Type>[];
   final List<int> _blockChildCounts = <int>[];
-  final Map<int, CodeBlockController> _codeControllers =
-      <int, CodeBlockController>{};
-  final Map<int, ValueNotifier<DisplayBlock>> _tailBlockNotifiers =
-      <int, ValueNotifier<DisplayBlock>>{};
+  final Map<int, CodeBlockController> _codeControllers = {};
+  final Map<int, ValueNotifier<DisplayBlock>> _tailBlockNotifiers = {};
   final ValueNotifier<int> _stackRevision = ValueNotifier<int>(0);
 
-  CodeSurfaceEnv? _surfaceEnv;
-  SelectionRegistrar? _innerRegistrar;
-  CodeSurfaceEnv? _cachedCodeEnv;
-  CodeSurfaceEnv? _cachedCodeEnvBase;
+  CodeSurfaceEnv? _surfaceEnv, _cachedCodeEnv, _cachedCodeEnvBase;
+  SelectionRegistrar? _innerRegistrar, _cachedCodeEnvRegistrar;
   TextDirection? _cachedCodeEnvDir;
-  SelectionRegistrar? _cachedCodeEnvRegistrar;
-  bool _hasSearch = false;
-  Object? _visualKey;
+  bool _hasSearch = false, _pendingReset = false;
+  Object? _visualKey, _activeStreamId;
   Widget? _cachedStack;
-  bool _pendingReset = false;
-
   LiveTextRope? _activeRope;
   String _activeMarkdown = '';
-  Object? _activeStreamId;
 
   @override
   void initState() {
@@ -179,10 +164,10 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     for (final ctrl in _codeControllers.values) {
       ctrl.dispose();
     }
-    _codeControllers.clear();
     for (final notifier in _tailBlockNotifiers.values) {
       notifier.dispose();
     }
+    _codeControllers.clear();
     _tailBlockNotifiers.clear();
   }
 
@@ -190,98 +175,81 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     final env = _surfaceEnv!;
     final dir = _tracker.contentDir;
     final reg = _innerRegistrar;
-    final cached = _cachedCodeEnv;
-    if (cached != null &&
+    if (_cachedCodeEnv != null &&
         identical(_cachedCodeEnvBase, env) &&
         _cachedCodeEnvDir == dir &&
         identical(_cachedCodeEnvRegistrar, reg)) {
-      return cached;
+      return _cachedCodeEnv!;
     }
     final withDir = env.withTextDirection(dir ?? env.textDirection);
-    final resolved = reg != null
-        ? withDir.withSelectionRegistrar(reg)
-        : withDir;
     _cachedCodeEnvBase = env;
     _cachedCodeEnvDir = dir;
     _cachedCodeEnvRegistrar = reg;
-    _cachedCodeEnv = resolved;
-    return resolved;
+    return _cachedCodeEnv = reg != null
+        ? withDir.withSelectionRegistrar(reg)
+        : withDir;
   }
 
   void _onLiveTurnTick() => _syncSourceFromPropsOrListenable(notify: true);
 
   void _syncSourceFromPropsOrListenable({required bool notify}) {
     final turn = widget.liveTurnListenable?.value;
-    final rope = turn != null ? turn.textRope : widget.streamRope;
-    final markdown = turn != null
+    _activeRope = turn != null ? turn.textRope : widget.streamRope;
+    _activeMarkdown = turn != null
         ? (turn.textRope == null ? turn.text : '')
         : widget.markdown;
-    final streamId = turn != null ? turn.nodeId : widget.streamId;
-
+    _activeStreamId = turn != null ? turn.nodeId : widget.streamId;
     final wasEmpty = _tracker.isEmpty;
     final prevDir = _tracker.contentDir;
     final prevCommitted = _tracker.committedCount;
-
-    _activeRope = rope;
-    _activeMarkdown = markdown;
-    _activeStreamId = streamId;
-
     final didReset = _tracker.sync(
-      streamId: streamId,
-      rope: rope,
-      markdown: markdown,
+      streamId: _activeStreamId,
+      rope: _activeRope,
+      markdown: _activeMarkdown,
     );
     if (didReset) {
       _pendingReset = true;
       _disposeBlockControllers();
     }
     if (!notify) return;
-
     if (didReset ||
         wasEmpty != _tracker.isEmpty ||
         prevDir != _tracker.contentDir) {
       if (mounted) setState(() {});
       return;
     }
-
-    // Fast path: drive live block updates directly into existing controllers
-    // without rebuilding StreamingBlockStack when block count and types match.
     final blocks = _tracker.blocks;
-    final structureMatches = _canPatchInPlace(blocks, prevCommitted);
-    if (structureMatches) {
+    if (_canPatchInPlace(blocks, prevCommitted)) {
       final env = _surfaceEnv != null ? _effectiveCodeEnv() : null;
       for (var i = prevCommitted; i < blocks.length; i++) {
-        final block = blocks[i];
-        if (block is CodeDisplayBlock) {
-          _updateCodeController(_codeControllers[i]!, block, env);
-        } else {
-          final notifier = _tailBlockNotifiers[i];
-          if (notifier != null) notifier.value = block;
-        }
+        _patchBlockInPlace(i, blocks[i], env);
       }
-      if (_tracker.committedCount != prevCommitted) {
-        _cachedStack = null;
-        _stackRevision.value++;
-      }
-      return;
+      if (_tracker.committedCount == prevCommitted) return;
     }
-
     _cachedStack = null;
     _stackRevision.value++;
+  }
+
+  void _patchBlockInPlace(int index, DisplayBlock block, CodeSurfaceEnv? env) {
+    if (block is CodeDisplayBlock) {
+      if (_codeControllers[index] case final ctrl?) {
+        _updateCodeController(ctrl, block, env);
+      }
+    } else if (_tailBlockNotifiers[index] case final notifier?) {
+      notifier.value = block;
+    }
   }
 
   bool _canPatchInPlace(List<DisplayBlock> blocks, int fromIndex) {
     if (_pendingReset || _hasSearch || _cachedStack == null) return false;
     if (blocks.length != _builtBlockTypes.length) return false;
-    final start = fromIndex.clamp(0, blocks.length);
-    for (var i = start; i < blocks.length; i++) {
+    for (var i = fromIndex.clamp(0, blocks.length); i < blocks.length; i++) {
       final block = blocks[i];
       if (block.runtimeType != _builtBlockTypes[i]) return false;
-      if (block is CodeDisplayBlock) {
-        if (!_codeControllers.containsKey(i)) return false;
-      } else {
-        if (!_tailBlockNotifiers.containsKey(i)) return false;
-      }
+      final ok = block is CodeDisplayBlock
+          ? _codeControllers.containsKey(i)
+          : _tailBlockNotifiers.containsKey(i);
+      if (!ok) return false;
     }
     return true;
   }
@@ -292,12 +260,11 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     CodeSurfaceEnv? env,
   ) {
     final rope = block.isRopeBacked ? _activeRope : null;
-    final buffer = block.isRopeBacked && rope == null ? _activeMarkdown : null;
     ctrl.update(
       language: block.language,
       code: block.isRopeBacked ? '' : block.code,
       sourceRope: rope,
-      sourceBuffer: buffer,
+      sourceBuffer: block.isRopeBacked && rope == null ? _activeMarkdown : null,
       codeStart: block.isRopeBacked ? block.codeStartUtf16 : 0,
       codeEnd: block.isRopeBacked ? block.codeEndUtf16 : block.code.length,
       isOpen: block.isOpen,
@@ -305,30 +272,16 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     );
   }
 
-  Widget? _buildBlockWidget(
-    BuildContext innerContext,
+  Widget _buildBlockWidget(
     CodeSurfaceEnv env,
     DisplayBlock block, {
     required int index,
     required Key key,
   }) {
     if (block is CodeDisplayBlock) {
-      final rope = block.isRopeBacked ? _activeRope : null;
-      final buffer = block.isRopeBacked && rope == null
-          ? _activeMarkdown
-          : null;
       final ctrl = _codeControllers.putIfAbsent(
         index,
-        () => CodeBlockController(
-          language: block.language,
-          code: block.isRopeBacked ? '' : block.code,
-          sourceRope: rope,
-          sourceBuffer: buffer,
-          codeStart: block.isRopeBacked ? block.codeStartUtf16 : 0,
-          codeEnd: block.isRopeBacked ? block.codeEndUtf16 : block.code.length,
-          isOpen: block.isOpen,
-          env: env,
-        ),
+        () => CodeBlockController(language: block.language, env: env),
       );
       _updateCodeController(ctrl, block, env);
       return RepaintBoundary(
@@ -363,14 +316,37 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
             widget.baseStyle,
             gap: widget.gap,
           );
-          if (rendered == null) return const SizedBox.shrink();
-          return Semantics(container: true, child: rendered);
+          return rendered == null
+              ? const SizedBox.shrink()
+              : Semantics(container: true, child: rendered);
         },
       ),
     );
   }
 
-  void _syncStackChildren(BuildContext innerContext, CodeSurfaceEnv env) {
+  void _trimMismatchedSuffix(List<DisplayBlock> blocks) {
+    var match = 0;
+    while (match < _builtBlockTypes.length &&
+        match < blocks.length &&
+        _builtBlockTypes[match] == blocks[match].runtimeType) {
+      match++;
+    }
+    if (match >= _builtBlockTypes.length) return;
+    var removeChildren = 0;
+    for (var i = match; i < _blockChildCounts.length; i++) {
+      removeChildren += _blockChildCounts[i];
+      _codeControllers.remove(i)?.dispose();
+      _tailBlockNotifiers.remove(i)?.dispose();
+    }
+    _stackChildren.removeRange(
+      _stackChildren.length - removeChildren,
+      _stackChildren.length,
+    );
+    _builtBlockTypes.removeRange(match, _builtBlockTypes.length);
+    _blockChildCounts.removeRange(match, _blockChildCounts.length);
+  }
+
+  void _syncStackChildren(CodeSurfaceEnv env) {
     final blocks = _tracker.blocks;
     final visualKey = (
       env.theme,
@@ -390,84 +366,47 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
         _visualKey != visualKey ||
         blocks.length < _builtBlockTypes.length;
     _pendingReset = false;
-
     if (mustReset) {
       _stackChildren.clear();
       _builtBlockTypes.clear();
       _blockChildCounts.clear();
       _visualKey = _hasSearch ? null : visualKey;
     } else {
-      // Trim only from the first index whose block runtimeType changed.
-      var match = 0;
-      while (match < _builtBlockTypes.length &&
-          match < blocks.length &&
-          _builtBlockTypes[match] == blocks[match].runtimeType) {
-        match++;
-      }
-      if (match < _builtBlockTypes.length) {
-        var removeChildren = 0;
-        for (var i = match; i < _blockChildCounts.length; i++) {
-          removeChildren += _blockChildCounts[i];
-          _codeControllers.remove(i)?.dispose();
-          _tailBlockNotifiers.remove(i)?.dispose();
-        }
-        _stackChildren.removeRange(
-          _stackChildren.length - removeChildren,
-          _stackChildren.length,
-        );
-        _builtBlockTypes.removeRange(match, _builtBlockTypes.length);
-        _blockChildCounts.removeRange(match, _blockChildCounts.length);
-      }
+      _trimMismatchedSuffix(blocks);
     }
-
-    // Update existing blocks in-place for any content delta.
     for (var i = 0; i < _builtBlockTypes.length; i++) {
-      final block = blocks[i];
-      if (block is CodeDisplayBlock) {
-        final ctrl = _codeControllers[i];
-        if (ctrl != null) _updateCodeController(ctrl, block, env);
-      } else {
-        final notifier = _tailBlockNotifiers[i];
-        if (notifier != null) notifier.value = block;
-      }
+      _patchBlockInPlace(i, blocks[i], env);
     }
-
-    // Append newly arrived blocks.
     for (var i = _builtBlockTypes.length; i < blocks.length; i++) {
       final block = blocks[i];
       final blockKey = ValueKey<String>(
         'streaming_block:$i:${block.runtimeType}',
       );
-      final w = _buildBlockWidget(
-        innerContext,
-        env,
-        block,
-        index: i,
-        key: blockKey,
-      );
-      var added = 0;
-      if (w != null) {
-        if (_stackChildren.isNotEmpty) {
-          _stackChildren.add(
-            SizedBox(key: ValueKey<String>('gap:$i'), height: widget.gap),
-          );
-          added++;
-        }
-        _stackChildren.add(StreamingBlockSlot(key: blockKey, child: w));
+      var added = 1;
+      if (_stackChildren.isNotEmpty) {
+        _stackChildren.add(
+          SizedBox(key: ValueKey<String>('gap:$i'), height: widget.gap),
+        );
         added++;
       }
+      _stackChildren.add(
+        StreamingBlockSlot(
+          key: blockKey,
+          child: _buildBlockWidget(env, block, index: i, key: blockKey),
+        ),
+      );
       _builtBlockTypes.add(block.runtimeType);
       _blockChildCounts.add(added);
     }
   }
 
   int _committedChildCount() {
-    final committedBlocks = _tracker.committedCount.clamp(
+    final committed = _tracker.committedCount.clamp(
       0,
       _blockChildCounts.length,
     );
     var count = 0;
-    for (var i = 0; i < committedBlocks; i++) {
+    for (var i = 0; i < committed; i++) {
       count += _blockChildCounts[i];
     }
     return count;
@@ -480,17 +419,15 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       _cachedStack = null;
     }
     if (_cachedStack != null) return _cachedStack!;
-    final stackEnv = _effectiveCodeEnv();
     MarkdownStreamingBody.debugStackBuildCount++;
-    _syncStackChildren(innerContext, stackEnv);
-    _cachedStack = _stackChildren.isEmpty
+    _syncStackChildren(_effectiveCodeEnv());
+    return _cachedStack = _stackChildren.isEmpty
         ? const SizedBox.shrink()
         : StreamingBlockStack(
             committedChildCount: _committedChildCount(),
             textScaler: env.textScaler,
             children: List<Widget>.unmodifiable(_stackChildren),
           );
-    return _cachedStack!;
   }
 
   @override
@@ -504,8 +441,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
           key: ValueKey<String?>(env.l10n?.activeLocale),
           child: ValueListenableBuilder<int>(
             valueListenable: _stackRevision,
-            builder: (innerContext, _, _) =>
-                _buildUnifiedStack(innerContext, env),
+            builder: (ctx, _, _) => _buildUnifiedStack(ctx, env),
           ),
         ),
       ),

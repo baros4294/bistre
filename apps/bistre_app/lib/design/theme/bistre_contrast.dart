@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'bistre_oklch.dart';
+import 'bistre_theme_overrides.dart';
+
+export 'bistre_theme_overrides.dart';
 
 /// Pure Dart (`dart:math` only, zero Flutter dependency) integer-ARGB perceptual
 /// OKLCH, APCA-W3 Lc, and WCAG 2.2 contrast and token-solving engine.
@@ -247,21 +250,7 @@ abstract final class BistreContrast {
   }
 
   /// Solves ink, accent, status, hairline, and control-border ARGB tokens across 4 surfaces.
-  static ({
-    int inkPrimary,
-    int inkSecondary,
-    int inkMuted,
-    int accentWax,
-    int onAccentWax,
-    int accentBrass,
-    int statusOk,
-    int statusWarn,
-    int statusErr,
-    int borderHairline,
-    int borderControl,
-    int hoverTint,
-  })
-  solveThemeTokens({
+  static BistreSolvedThemeTokens solveThemeTokens({
     required bool isDark,
     required bool highContrast,
     required bool isCustomAccent,
@@ -399,111 +388,4 @@ abstract final class BistreContrast {
     final rgb = int.tryParse(cleaned, radix: 16);
     return rgb == null ? null : (0xFF000000 | rgb);
   }
-}
-
-/// Optional per-surface custom `#RRGGBB` theme token overrides persisted in `settings.ui_prefs`.
-class BistreCustomThemeOverrides {
-  const BistreCustomThemeOverrides({
-    this.bgCanvas,
-    this.bgSurface,
-    this.bgElevated,
-    this.inkPrimary,
-    this.inkSecondary,
-    this.inkMuted,
-    this.accentWax,
-    this.accentBrass,
-    this.borderHairline,
-    this.statusOk,
-    this.statusWarn,
-    this.statusErr,
-    this.autoContrast = true,
-  });
-
-  static const BistreCustomThemeOverrides empty = BistreCustomThemeOverrides();
-  static final List<String> keys = List<String>.unmodifiable(
-    'bgCanvas,bgSurface,bgElevated,inkPrimary,inkSecondary,inkMuted,'
-            'accentWax,accentBrass,borderHairline,statusOk,statusWarn,statusErr'
-        .split(','),
-  );
-
-  final String? bgCanvas, bgSurface, bgElevated, inkPrimary, inkSecondary;
-  final String? inkMuted, accentWax, accentBrass, borderHairline, statusOk;
-  final String? statusWarn, statusErr;
-  final bool autoContrast;
-
-  bool get isEmpty => keys.every((k) => token(k) == null);
-
-  String? token(String key) => switch (key) {
-    'bgCanvas' => bgCanvas,
-    'bgSurface' => bgSurface,
-    'bgElevated' => bgElevated,
-    'inkPrimary' => inkPrimary,
-    'inkSecondary' => inkSecondary,
-    'inkMuted' => inkMuted,
-    'accentWax' => accentWax,
-    'accentBrass' => accentBrass,
-    'borderHairline' => borderHairline,
-    'statusOk' => statusOk,
-    'statusWarn' => statusWarn,
-    'statusErr' => statusErr,
-    _ => null,
-  };
-
-  static BistreCustomThemeOverrides _build(
-    String? Function(String) pick,
-    bool autoContrast,
-  ) => BistreCustomThemeOverrides(
-    bgCanvas: pick('bgCanvas'),
-    bgSurface: pick('bgSurface'),
-    bgElevated: pick('bgElevated'),
-    inkPrimary: pick('inkPrimary'),
-    inkSecondary: pick('inkSecondary'),
-    inkMuted: pick('inkMuted'),
-    accentWax: pick('accentWax'),
-    accentBrass: pick('accentBrass'),
-    borderHairline: pick('borderHairline'),
-    statusOk: pick('statusOk'),
-    statusWarn: pick('statusWarn'),
-    statusErr: pick('statusErr'),
-    autoContrast: autoContrast,
-  );
-
-  BistreCustomThemeOverrides withToken(String key, String? rawHex) {
-    final clean = (rawHex == null || rawHex.trim().isEmpty)
-        ? null
-        : rawHex.trim().toUpperCase();
-    return _build((k) => k == key ? clean : token(k), autoContrast);
-  }
-
-  BistreCustomThemeOverrides copyWithAutoContrast(bool value) =>
-      _build(token, value);
-
-  Map<String, Object?> toWireMap() => <String, Object?>{
-    for (final k in keys)
-      if (token(k) case final v?) k: v,
-    'autoContrast': autoContrast,
-  };
-
-  static BistreCustomThemeOverrides fromWireMap(Object? raw) {
-    if (raw is! Map<String, Object?>) return empty;
-    String? hex(String k) {
-      final v = raw[k];
-      return v is String && BistreContrast.tryParseHexArgb(v) != null
-          ? v.trim().toUpperCase()
-          : null;
-    }
-
-    return _build(hex, raw['autoContrast'] as bool? ?? true);
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is BistreCustomThemeOverrides &&
-          other.autoContrast == autoContrast &&
-          keys.every((k) => other.token(k) == token(k)));
-
-  @override
-  int get hashCode =>
-      Object.hashAll(<Object?>[for (final k in keys) token(k), autoContrast]);
 }
