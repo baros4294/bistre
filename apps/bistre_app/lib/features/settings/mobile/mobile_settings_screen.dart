@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/layout/bistre_safe_area.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -54,6 +55,8 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
   ];
 
   SettingsTab? _activeTab;
+  bool _navigatedBack = false;
+  int _transitionGen = 0;
   bool Function()? _subpageBackHandler;
 
   @override
@@ -88,6 +91,8 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     if (_activeTab != null) {
       setState(() {
         _activeTab = null;
+        _navigatedBack = true;
+        _transitionGen++;
         _subpageBackHandler = null;
       });
       return true;
@@ -124,27 +129,31 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     );
   }
 
-  Widget _buildHub(BistreLocalizationController l10n) => ScrollEdgeFade(
-    child: SingleChildScrollView(
-      padding: BistreSpacing.xy(16, 16),
-      child: BistreSettingsSection(
-        children: [
-          for (final (tab, icon, labelKey) in _tabs)
-            SettingsDrilldownRow(
-              icon: icon,
-              label: l10n.t(labelKey),
-              onTap: () {
-                widget.controller.setSettingsTab(tab);
-                setState(() {
-                  _activeTab = tab;
-                  _subpageBackHandler = null;
-                });
-              },
-            ),
-        ],
-      ),
-    ),
-  );
+  Widget _buildHub(BistreThemeData theme, BistreLocalizationController l10n) =>
+      ScrollEdgeFade(
+        fadeColor: theme.bgCanvas,
+        child: SingleChildScrollView(
+          padding: BistreSpacing.xy(16, 16),
+          child: BistreSettingsSection(
+            children: [
+              for (final (tab, icon, labelKey) in _tabs)
+                SettingsDrilldownRow(
+                  icon: icon,
+                  label: l10n.t(labelKey),
+                  onTap: () {
+                    widget.controller.setSettingsTab(tab);
+                    setState(() {
+                      _activeTab = tab;
+                      _navigatedBack = false;
+                      _transitionGen++;
+                      _subpageBackHandler = null;
+                    });
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
 
   Widget _buildPage(FolioController ctrl, SettingsTab tab) => switch (tab) {
     SettingsTab.general => GeneralSettingsView(
@@ -172,14 +181,25 @@ class _MobileSettingsScreenState extends State<MobileSettingsScreen> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final activeChild = _activeTab == null
+        ? _buildHub(theme, l10n)
+        : _buildPage(ctrl, _activeTab!);
+    final slideOffset = _transitionGen == 0
+        ? Offset.zero
+        : (_navigatedBack ? const Offset(-0.04, 0) : const Offset(0.04, 0));
     return ColoredBox(
       color: theme.bgCanvas,
       child: BistreSafeArea(
         child: bistreColumn([
           _buildHeader(theme, l10n),
-          SettingsErrorBanner(controller: ctrl),
-          (_activeTab == null ? _buildHub(l10n) : _buildPage(ctrl, _activeTab!))
-              .exp,
+          SettingsErrorBanner.padded(ctrl, horizontal: BistreSpacing.s16),
+          FolioFadeSlide(
+            key: ValueKey<Object?>(_activeTab ?? 'hub'),
+            beginOffset: slideOffset,
+            fade: _transitionGen > 0,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: activeChild,
+          ).exp,
         ]),
       ),
     );

@@ -7,6 +7,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_search_entries.dart';
 
 /// Maximum number of matched settings shown per tab before the inline expander.
 const int kSettingsSearchCollapsedLimit = 3;
@@ -93,219 +94,6 @@ class SettingsSearchMatch {
   final int rank;
 }
 
-const _gen = SettingsTab.general;
-const _app = SettingsTab.appearance;
-const _prv = SettingsTab.providers;
-const _dm = SettingsTab.defaultModels;
-const _tru = SettingsTab.trust;
-const _agt = SettingsTab.agent;
-const _dat = SettingsTab.data;
-
-SettingsSearchEntry _ui(
-  SettingsTab tab,
-  String sec,
-  String anchor,
-  L10nKey label, {
-  L10nKey? desc,
-  String? disc,
-  EngineSettingPlatform platform = EngineSettingPlatform.all,
-}) => SettingsSearchEntry(
-  tab: tab,
-  sectionKey: sec,
-  anchorKey: anchor,
-  labelL10nKey: label,
-  descriptionL10nKey: desc,
-  disclosureId: disc,
-  platform: platform,
-);
-
-/// Minimal list of non-schema UI-only controls not projected by Rust `SettingId`.
-final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
-  _ui(
-    _gen,
-    'general',
-    'appearance.profile_avatar',
-    L10nKey.settingsProfileAvatar,
-  ),
-  _ui(_gen, 'shortcuts', 'appearance.shortcuts', L10nKey.settingsTabShortcuts),
-  _ui(
-    _app,
-    'appearance',
-    'appearance.prose_font',
-    L10nKey.settingsAppearanceProseFont,
-  ),
-  _ui(
-    _app,
-    'appearance',
-    'appearance.mono_font',
-    L10nKey.settingsAppearanceMonoFont,
-  ),
-  _ui(
-    _app,
-    'appearance',
-    'appearance.custom_surfaces',
-    L10nKey.settingsAppearanceCustomizeSurfaces,
-  ),
-  _ui(
-    _app,
-    'custom_surfaces',
-    'appearance.prefs.syntax_theme',
-    L10nKey.settingsPrefsSyntaxTheme,
-  ),
-  _ui(_prv, 'provider', 'providers.enabled', L10nKey.providerEnabledToggle),
-  _ui(_prv, 'provider', 'providers.name', L10nKey.providerFieldName),
-  _ui(_prv, 'provider', 'providers.base_url', L10nKey.providerFieldBaseUrl),
-  _ui(_prv, 'provider', 'providers.model', L10nKey.providerFieldModel),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.default_provider',
-    L10nKey.settingsAssistantsDefaultProvider,
-    desc: L10nKey.settingsDefaultModelsGlobalHint,
-  ),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.default_model',
-    L10nKey.settingsAssistantsDefaultModel,
-  ),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.disabled_thinking_levels',
-    L10nKey.settingsDefaultModelsThinkingLevelsHeading,
-    desc: L10nKey.settingsDefaultModelsThinkingLevelsHint,
-  ),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.title_prompt',
-    L10nKey.settingsDefaultModelsTitlePrompt,
-  ),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.history_limit',
-    L10nKey.settingsHistoryLimit,
-    desc: L10nKey.settingsHistoryLimitHint,
-  ),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.target_lang',
-    L10nKey.settingsDefaultModelsTargetLang,
-  ),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.speech',
-    L10nKey.settingsDefaultModelsSpeechHeading,
-  ),
-  _ui(
-    _dm,
-    'default_models',
-    'providers.stt',
-    L10nKey.settingsDefaultModelsSttHeading,
-    desc: L10nKey.settingsDefaultModelsSttHint,
-  ),
-  _ui(_tru, 'prices', 'trust.prices', L10nKey.settingsPricesHeading),
-  _ui(
-    _agt,
-    'workspace',
-    'agent.workspace_dir',
-    L10nKey.settingsAgentWorkspaceDir,
-  ),
-  _ui(
-    _agt,
-    'workspace',
-    'agent.permissions',
-    L10nKey.settingsAgentPermissionsTitle,
-  ),
-  _ui(_agt, 'workspace', 'agent.web_search', L10nKey.settingsAgentWebSearch),
-  _ui(_agt, 'mcp', 'agent.mcp', L10nKey.settingsAgentMcpTitle),
-  _ui(
-    _agt,
-    'mcp',
-    'agent.mcp.registry',
-    L10nKey.settingsAgentMcpRegistryOpen,
-    disc: SettingsDisclosureIds.mcpRegistry,
-  ),
-  _ui(
-    _agt,
-    'sleep',
-    'agent.phone_use',
-    L10nKey.settingsAgentPhoneUse,
-    desc: L10nKey.settingsAgentPhoneUseHint,
-    platform: EngineSettingPlatform.android,
-  ),
-  _ui(
-    _agt,
-    'sleep',
-    'agent.android_battery',
-    L10nKey.settingsSleepAndroidBattery,
-    platform: EngineSettingPlatform.android,
-  ),
-  _ui(_agt, 'memory', 'agent.memory', L10nKey.memoryTitle),
-  _ui(_agt, 'schedules', 'agent.automations', L10nKey.automationsTitle),
-  _ui(_agt, 'skills', 'agent.skills', L10nKey.skillsTitle),
-  _ui(
-    _agt,
-    'skills',
-    'agent.app_skills',
-    L10nKey.skillsAppTitle,
-    desc: L10nKey.skillsAppHint,
-  ),
-  _ui(
-    _dat,
-    'updates',
-    'updates.current_version',
-    L10nKey.settingsOtaCurrentVersion,
-    desc: L10nKey.settingsOtaSectionSubtitle,
-  ),
-  _ui(
-    _dat,
-    'storage',
-    'updates.export_chats',
-    L10nKey.settingsStorageChatsDataLabel,
-    desc: L10nKey.settingsStorageExportImportHint,
-  ),
-  _ui(
-    _dat,
-    'storage',
-    'updates.export_settings',
-    L10nKey.settingsStorageSettingsDataLabel,
-  ),
-  _ui(_dat, 'storage', 'updates.data_dir', L10nKey.settingsStorageDataDir),
-  _ui(_dat, 'storage', 'updates.db_size', L10nKey.settingsStorageDbSize),
-  _ui(
-    _dat,
-    'storage',
-    'updates.erase_all',
-    L10nKey.settingsStorageEraseAll,
-    desc: L10nKey.settingsStorageEraseHint,
-  ),
-  _ui(
-    _dat,
-    'storage',
-    'updates.diagnostic_log',
-    L10nKey.settingsStorageAppLogTitle,
-    desc: L10nKey.settingsStorageAppLogHint,
-  ),
-  _ui(
-    _dat,
-    'storage',
-    'updates.diagnostic_log_clear',
-    L10nKey.settingsStorageAppLogClear,
-    disc: SettingsDisclosureIds.diagnosticLog,
-  ),
-  _ui(
-    _dat,
-    'storage',
-    'updates.file_manager',
-    L10nKey.settingsStorageFileManagerTitle,
-  ),
-]);
-
 SettingsTab? _tabFromProjection(String tab) => switch (tab) {
   'general' => SettingsTab.general,
   'appearance' => SettingsTab.appearance,
@@ -324,10 +112,11 @@ String _sectionKeyFromProjection(String sectionId) => switch (sectionId) {
   _ => sectionId,
 };
 
-String _trKey(BistreLocalizationController l10n, String key) {
-  final l10nKey = L10nKey.tryFromKey(key);
-  return l10nKey == null ? key : l10n.t(l10nKey);
-}
+String _trKey(BistreLocalizationController l10n, String key) =>
+    switch (L10nKey.tryFromKey(key)) {
+      final k? => l10n.t(k),
+      null => key,
+    };
 
 /// Derives the complete searchable settings list from Rust [projection] plus UI-only controls.
 List<SettingsSearchEntry> settingsSearchEntries(
@@ -352,7 +141,7 @@ List<SettingsSearchEntry> settingsSearchEntries(
       );
     }
   }
-  for (final entry in _kUiOnlyEntries) {
+  for (final entry in kUiOnlySettingsSearchEntries) {
     if (seenAnchors.add(entry.anchorKey)) entries.add(entry);
   }
   return entries;
@@ -362,12 +151,10 @@ List<SettingsSearchEntry> settingsSearchEntries(
 SettingsSearchEntry? settingsSearchEntryByAnchor(
   EngineSettingsProjection projection,
   String anchorKey,
-) {
-  for (final entry in settingsSearchEntries(projection)) {
-    if (entry.anchorKey == anchorKey) return entry;
-  }
-  return null;
-}
+) =>
+    settingsSearchEntries(projection)
+        .where((e) => e.anchorKey == anchorKey)
+        .firstOrNull;
 
 /// Localized display label for a [SettingsSearchEntry].
 String settingsSearchEntryLabel(
@@ -384,38 +171,26 @@ String _entryDescription(
     ? l10n.t(entry.descriptionL10nKey!)
     : (entry.descriptionKey != null ? _trKey(l10n, entry.descriptionKey!) : '');
 
-class _CachedSettingsIndex {
-  _CachedSettingsIndex({
-    required this.locale,
-    required this.projection,
-    required this.envKey,
-    required this.entries,
-    required this.labels,
-    required this.descriptions,
-    required this.fuzzy,
-  });
+typedef _CachedIndex = ({
+  String locale,
+  EngineSettingsProjection projection,
+  String envKey,
+  List<SettingsSearchEntry> entries,
+  List<String> labels,
+  List<String> descriptions,
+  FuzzySearchIndex<int> fuzzy,
+});
 
-  final String locale;
-  final EngineSettingsProjection projection;
-  final String envKey;
-  final List<SettingsSearchEntry> entries;
-  final List<String> labels;
-  final List<String> descriptions;
-  final FuzzySearchIndex<int> fuzzy;
-}
+_CachedIndex? _cachedSearchIndex;
 
-_CachedSettingsIndex? _cachedSearchIndex;
-
-String _envSignature(SettingsPlatformEnv env) =>
-    '${env.isWindows}|${env.isLinux}|${env.isMacOS}|${env.isAndroid}|${env.isWayland}';
-
-_CachedSettingsIndex _ensureSearchIndex(
+_CachedIndex _ensureSearchIndex(
   BistreLocalizationController l10n,
   EngineSettingsProjection projection, {
   SettingsPlatformEnv? env,
 }) {
-  final effectiveEnv = env ?? SettingsPlatformEnv.current();
-  final envKey = _envSignature(effectiveEnv);
+  final e = env ?? SettingsPlatformEnv.current();
+  final envKey =
+      '${e.isWindows}|${e.isLinux}|${e.isMacOS}|${e.isAndroid}|${e.isWayland}';
   final existing = _cachedSearchIndex;
   if (existing != null &&
       existing.locale == l10n.activeLocale &&
@@ -423,24 +198,24 @@ _CachedSettingsIndex _ensureSearchIndex(
       existing.envKey == envKey) {
     return existing;
   }
-  final visible = <SettingsSearchEntry>[
-    for (final e in settingsSearchEntries(projection))
-      if (settingsPlatformMatches(e.platform, env: effectiveEnv)) e,
+  final visible = [
+    for (final entry in settingsSearchEntries(projection))
+      if (settingsPlatformMatches(entry.platform, env: e)) entry,
   ];
-  final labels = <String>[
-    for (final e in visible) settingsSearchEntryLabel(l10n, e),
+  final labels = [
+    for (final entry in visible) settingsSearchEntryLabel(l10n, entry),
   ];
-  final descriptions = <String>[
-    for (final e in visible) _entryDescription(l10n, e),
+  final descriptions = [
+    for (final entry in visible) _entryDescription(l10n, entry),
   ];
   final fuzzy = FuzzySearchIndex<int>(
     List<int>.generate(visible.length, (i) => i, growable: false),
-    fieldsOf: (i) => <String>[
+    fieldsOf: (i) => [
       labels[i],
       if (descriptions[i].isNotEmpty) descriptions[i],
     ],
   );
-  return _cachedSearchIndex = _CachedSettingsIndex(
+  return _cachedSearchIndex = (
     locale: l10n.activeLocale,
     projection: projection,
     envKey: envKey,
@@ -464,12 +239,14 @@ _CachedSettingsIndex _ensureSearchIndex(
   return (index.fuzzy.search(q).length, index.entries.length);
 }
 
-int _settingsMatchRank(String labelLower, String descLower, String queryLower) {
-  if (labelLower.startsWith(queryLower)) return 0;
-  if (labelLower.contains(queryLower)) return 1;
-  if (descLower.contains(queryLower)) return 2;
-  return 3;
-}
+int _settingsMatchRank(String label, String desc, String q) =>
+    label.startsWith(q)
+    ? 0
+    : label.contains(q)
+    ? 1
+    : desc.contains(q)
+    ? 2
+    : 3;
 
 /// Returns all visible settings on [tab] matching [query], backed by a cached
 /// [FuzzySearchIndex] and ranked by:
@@ -483,30 +260,29 @@ List<SettingsSearchMatch> settingsMatchingEntries(
 }) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return const [];
-  final index = _ensureSearchIndex(l10n, projection, env: env);
-  final fuzzyHits = index.fuzzy.search(
-    query,
-    where: (i) => index.entries[i].tab == tab,
-  );
-  final scored = <(int, int, SettingsSearchMatch)>[];
-  for (final idx in fuzzyHits) {
-    final e = index.entries[idx];
-    final label = index.labels[idx];
-    final rank = _settingsMatchRank(
-      label.toLowerCase(),
-      index.descriptions[idx].toLowerCase(),
-      q,
-    );
-    scored.add((
-      rank,
-      idx,
-      SettingsSearchMatch(entry: e, label: label, rank: rank),
-    ));
-  }
-  scored.sort(
-    (a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
-  );
-  return [for (final item in scored) item.$3];
+  final idx = _ensureSearchIndex(l10n, projection, env: env);
+  final scored = [
+    for (final i in idx.fuzzy.search(
+      query,
+      where: (i) => idx.entries[i].tab == tab,
+    ))
+      (
+        _settingsMatchRank(
+          idx.labels[i].toLowerCase(),
+          idx.descriptions[i].toLowerCase(),
+          q,
+        ),
+        i,
+      ),
+  ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
+  return [
+    for (final (rank, i) in scored)
+      SettingsSearchMatch(
+        entry: idx.entries[i],
+        label: idx.labels[i],
+        rank: rank,
+      ),
+  ];
 }
 
 /// Whether [tab] matches [query] by its own name or any visible setting on it.
@@ -518,14 +294,9 @@ bool settingsTabMatches(
   SettingsPlatformEnv? env,
 }) {
   final q = query.trim().toLowerCase();
-  if (q.isEmpty || l10n.t(tab.$2).toLowerCase().contains(q)) return true;
-  return settingsMatchingEntries(
-    l10n,
-    projection,
-    tab.$1,
-    q,
-    env: env,
-  ).isNotEmpty;
+  return q.isEmpty ||
+      l10n.t(tab.$2).toLowerCase().contains(q) ||
+      settingsMatchingEntries(l10n, projection, tab.$1, q, env: env).isNotEmpty;
 }
 
 /// Localized "Show more (+N)" / "Show less" toggle label for collapsed search match lists.
