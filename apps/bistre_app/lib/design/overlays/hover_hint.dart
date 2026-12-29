@@ -130,7 +130,7 @@ class _HoverHintState extends State<HoverHint>
   OverlayEntry? _entry;
   GlobalKey? _surfaceKey;
   EscapeKeyGuard? _escapeGuard;
-  Timer? _timer, _exitTimer;
+  Timer? _timer, _exitTimer, _exitFallbackTimer;
   CriticallyDampedMotionDriver? _motion;
   Rect _targetRect = Rect.zero;
   bool _preferAbove = false, _placedBelow = true, _exiting = false;
@@ -197,6 +197,8 @@ class _HoverHintState extends State<HoverHint>
 
   void _removeEntry() {
     _exiting = false;
+    _exitFallbackTimer?.cancel();
+    _exitFallbackTimer = null;
     _entry
       ?..remove()
       ..dispose();
@@ -261,6 +263,8 @@ class _HoverHintState extends State<HoverHint>
     if (exit) {
       _exitTimer?.cancel();
       _exitTimer = null;
+      _exitFallbackTimer?.cancel();
+      _exitFallbackTimer = null;
     }
   }
 
@@ -375,6 +379,16 @@ class _HoverHintState extends State<HoverHint>
       return;
     }
     drv.animateTo(0.0, reduced: false);
+    _exitFallbackTimer = Timer(
+      BistreMotion.leaving + const Duration(milliseconds: 16),
+      () {
+        _exitFallbackTimer = null;
+        if (mounted && _exiting) {
+          _motion?.snapTo(0.0);
+          _removeEntry();
+        }
+      },
+    );
   }
 
   void _leave() {

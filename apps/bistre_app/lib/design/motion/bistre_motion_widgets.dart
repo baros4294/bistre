@@ -82,9 +82,9 @@ class CriticallyDampedMotionDriver {
   }
 
   static final SpringDescription _kDefaultOpenSpring =
-      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 1850.0);
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 3600.0);
   static final SpringDescription _kDefaultCloseSpring =
-      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 2600.0);
+      SpringDescription.withDampingRatio(mass: 1.0, stiffness: 5200.0);
 
   final SpringDescription openSpring, closeSpring;
   final Tolerance tolerance;
@@ -128,8 +128,15 @@ class CriticallyDampedMotionDriver {
     if (from != null) _ctrl.value = start;
     if ((start - target).abs() <= tolerance.distance &&
         (velocity ?? _ctrl.velocity).abs() <= tolerance.velocity) {
+      if (_ctrl.isAnimating) _ctrl.stop();
       _ctrl.value = target;
-      onSettled?.call(target);
+      final settled = onSettled;
+      if (settled != null) {
+        scheduleMicrotask(() {
+          if (_disposed || gen != _generation) return;
+          settled(target);
+        });
+      }
       return;
     }
     final desc = spring ?? (target >= start ? openSpring : closeSpring);
