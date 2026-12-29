@@ -2,10 +2,87 @@
 
 use super::project::{RowMeta, choice, make_row, toggle};
 use super::schema::{
-    ChoicePresentation, ControlSpec, SettingId, SettingPlatform, SettingRow, SettingSection,
-    SettingTabId, UiPrefsRecord,
+    ACCENT_PRESET_CHOICES, ChoicePresentation, ControlSpec, SettingId, SettingPlatform, SettingRow,
+    SettingSection, SettingTabId, UiPrefsRecord, normalize_theme_id,
 };
 use crate::AppSettings;
+
+pub(super) fn appearance_theme_section(s: &AppSettings) -> SettingSection {
+    let a = SettingTabId::Appearance;
+    let sec = "appearance.theme";
+    SettingSection {
+        id: sec.to_owned(),
+        tab: a,
+        title_key: "settings.appearance.theme_section".to_owned(),
+        rows: vec![
+            make_row(
+                RowMeta {
+                    id: SettingId::Theme,
+                    anchor: "appearance.theme",
+                    tab: a,
+                    sec,
+                    label: "settings.appearance.theme",
+                    desc: None,
+                    platform: SettingPlatform::All,
+                    verb: Some("/theme"),
+                },
+                ControlSpec::SegmentedChoice {
+                    value: normalize_theme_id(&s.theme).to_owned(),
+                    choices: vec![
+                        choice("system", "shell.theme.system", Some("system_theme")),
+                        choice("day", "shell.theme.day", Some("sun")),
+                        choice("sepia", "settings.appearance.preset_sepia", Some("sun")),
+                        choice("night", "shell.theme.night", Some("moon")),
+                        choice(
+                            "pure_black",
+                            "settings.appearance.preset_pure_black",
+                            Some("moon"),
+                        ),
+                    ],
+                    presentation: ChoicePresentation::SearchableDropdown,
+                },
+            ),
+            make_row(
+                RowMeta {
+                    id: SettingId::AccentPreset,
+                    anchor: "appearance.accent",
+                    tab: a,
+                    sec,
+                    label: "settings.appearance.accent",
+                    desc: None,
+                    platform: SettingPlatform::All,
+                    verb: None,
+                },
+                ControlSpec::SegmentedChoice {
+                    value: s.accent_preset.clone(),
+                    choices: ACCENT_PRESET_CHOICES
+                        .iter()
+                        .map(|(value, label_key)| choice(value, label_key, None))
+                        .collect(),
+                    presentation: ChoicePresentation::SearchableDropdown,
+                },
+            ),
+            make_row(
+                RowMeta {
+                    id: SettingId::CustomAccentHex,
+                    anchor: "appearance.custom_accent_hex",
+                    tab: a,
+                    sec,
+                    label: "settings.appearance.custom_accent_hex",
+                    desc: None,
+                    platform: SettingPlatform::All,
+                    verb: None,
+                },
+                ControlSpec::Text {
+                    value: s.custom_accent_hex.clone(),
+                    placeholder_key: Some("placeholder.hex_color".to_owned()),
+                    secret: false,
+                    technical_ltr: true,
+                },
+            ),
+        ],
+    }
+}
 
 pub(super) fn appearance_typography_section(s: &AppSettings) -> SettingSection {
     let a = SettingTabId::Appearance;

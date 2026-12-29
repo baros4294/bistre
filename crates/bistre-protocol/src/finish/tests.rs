@@ -1,3 +1,5 @@
+use crate::ProviderDialect;
+
 use super::*;
 
 fn finish(dialect: ProviderDialect, raw: &str) -> Option<FinishKind> {
@@ -113,4 +115,69 @@ fn anthropic_plain_json_message_preserves_stop_reason() {
         );
         assert_eq!(finish(D::Anthropic, &raw), Some(expected));
     }
+}
+
+#[test]
+fn stream_terminal_transitions_are_monotonic() {
+    let mut term = StreamTerminal::default();
+    assert!(!term.is_seen());
+    assert!(!term.is_hard());
+
+    term.mark_soft();
+    assert_eq!(term, StreamTerminal::Soft);
+    assert!(term.is_seen());
+    assert!(!term.is_hard());
+
+    term.mark_hard();
+    assert_eq!(term, StreamTerminal::Hard);
+    assert!(term.is_seen());
+    assert!(term.is_hard());
+
+    // Soft cannot downgrade Hard back to Soft.
+    term.mark_soft();
+    assert_eq!(term, StreamTerminal::Hard);
+}
+
+#[test]
+fn error_parts_and_messages_handle_whitespace_nested_strings_and_sse_plain_text() {
+    assert_eq!(
+        error_kind_from_parts(Some("   "), Some("ERROR"), Some("503")),
+        FinishKind::Error {
+            retryable: true,
+            code: "503".to_owned(),
+        }
+    );
+    assert_eq!(
+        error_kind_from_parts(Some("   "), Some(""), None),
+        FinishKind::Error {
+            retryable: false,
+            code: "error".to_owned(),
+        }
+    );
+    assert_eq!(
+        provider_reason(r#"{"error":{"message":"   "},"response":{"error":"Upstream timeout"}}"#)
+            .as_deref(),
+        Some("Upstream timeout")
+    );
+    assert_eq!(
+        finish(
+            ProviderDialect::GoogleGemini,
+            r#"{"event_type":"interaction.failed","interaction":{"status":"failed","error":"429 rate limit exceeded"}}"#
+        ),
+        Some(FinishKind::Error {
+            retryable: true,
+            code: "429 rate limit exceeded".to_owned(),
+        })
+    );
+    assert_eq!(
+        finish_of_payload_with_event(
+            ProviderDialect::OpenAi,
+            Some("ERROR"),
+            "502 Bad Gateway;upstream=1\n"
+        ),
+        Some(FinishKind::Error {
+            retryable: true,
+            code: "502 Bad Gateway,upstream,1".to_owned(),
+        })
+    );
 }
