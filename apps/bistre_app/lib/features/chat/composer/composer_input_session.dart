@@ -3,11 +3,7 @@ part of 'folio_composer.dart';
 /// Immutable snapshot of the active `/` or `@` composer trigger menu state.
 typedef ComposerTriggerState = ({String prefix, String query, int selected});
 
-const ComposerTriggerState kEmptyComposerTrigger = (
-  prefix: '',
-  query: '',
-  selected: 0,
-);
+const kEmptyComposerTrigger = (prefix: '', query: '', selected: 0);
 
 /// Owns composer text editing, draft epoch synchronization, IME-safe clearing,
 /// `/` and `@` trigger navigation, dictation, steering pull, and submission.
@@ -24,13 +20,10 @@ class ComposerInputSession {
   final FocusNode focusNode;
   final bool Function() isMounted;
 
-  final TextEditingController textController = TextEditingController();
-  final ValueNotifier<bool> hasNonEmptyText = ValueNotifier<bool>(false);
-  final ValueNotifier<ComposerTriggerState> triggerState =
-      ValueNotifier<ComposerTriggerState>(kEmptyComposerTrigger);
-  final ValueNotifier<bool> restoredDraftBannerVisible = ValueNotifier<bool>(
-    false,
-  );
+  final textController = TextEditingController();
+  final hasNonEmptyText = ValueNotifier(false);
+  final triggerState = ValueNotifier(kEmptyComposerTrigger);
+  final restoredDraftBannerVisible = ValueNotifier(false);
 
   final DraftBreakdownDebouncer _draftBreakdown;
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
@@ -60,9 +53,8 @@ class ComposerInputSession {
   }
 
   void _setTrigger(String prefix, String query, int selected) {
-    if (isMounted()) {
-      triggerState.value = (prefix: prefix, query: query, selected: selected);
-    }
+    if (!isMounted()) return;
+    triggerState.value = (prefix: prefix, query: query, selected: selected);
   }
 
   void setTriggerSelectedIndex(int index) =>
@@ -111,27 +103,29 @@ class ComposerInputSession {
     }
   }
 
+  void _setAndNotify(String next, {bool focus = true}) {
+    textController.setTextCollapsed(next);
+    handleTextChanged(next);
+    if (focus) focusNode.requestFocus();
+  }
+
   void insertTrigger(String prefix) {
     if (!isMounted()) return;
     final cur = textController.text;
-    if (prefix == '/') {
-      if (cur.trim().isEmpty) {
-        textController.setTextCollapsed('/');
-        handleTextChanged('/');
-      } else if (cur.startsWith('/')) {
-        handleTextChanged(cur);
-      } else {
-        unawaited(controller.memoryCronController.refreshDiscoveredSkills());
-        triggerState.value = (prefix: '/', query: '', selected: 0);
-      }
-      focusNode.requestFocus();
-      return;
+    if (prefix != '/') {
+      final sep = cur.isNotEmpty && !cur.endsWith(' ') && !cur.endsWith('\n')
+          ? ' '
+          : '';
+      return _setAndNotify('$cur$sep$prefix');
     }
-    final needsSpace =
-        cur.isNotEmpty && !cur.endsWith(' ') && !cur.endsWith('\n');
-    final next = needsSpace ? '$cur $prefix' : '$cur$prefix';
-    textController.setTextCollapsed(next);
-    handleTextChanged(next);
+    if (cur.trim().isEmpty) {
+      _setAndNotify('/', focus: false);
+    } else if (cur.startsWith('/')) {
+      handleTextChanged(cur);
+    } else {
+      unawaited(controller.memoryCronController.refreshDiscoveredSkills());
+      triggerState.value = (prefix: '/', query: '', selected: 0);
+    }
     focusNode.requestFocus();
   }
 
@@ -142,9 +136,7 @@ class ComposerInputSession {
         replaceComposerMentionToken(textController.text, ''),
       );
       unawaited(chooseChatFolder(controller, token));
-      return;
-    }
-    if (token.startsWith('/')) {
+    } else if (token.startsWith('/')) {
       runComposerSlashCommand(
         token: token,
         ctrl: controller,
@@ -153,12 +145,9 @@ class ComposerInputSession {
         l10n: l10n,
         isMounted: isMounted,
       );
-      return;
+    } else {
+      _setAndNotify(replaceComposerMentionToken(textController.text, token));
     }
-    final next = replaceComposerMentionToken(textController.text, token);
-    textController.setTextCollapsed(next);
-    handleTextChanged(next);
-    focusNode.requestFocus();
   }
 
   void syncDraftIfEpochChanged() {
@@ -173,8 +162,9 @@ class ComposerInputSession {
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = insert?.epoch ?? 0;
     final restored = _lastDraftText = controller.restoredDraft;
-    final nonEmpty = restored.trim().isNotEmpty;
-    restoredDraftBannerVisible.value = hasNonEmptyText.value = nonEmpty;
+    restoredDraftBannerVisible.value = hasNonEmptyText.value = restored
+        .trim()
+        .isNotEmpty;
     if (textController.text != restored) {
       textController.setTextCollapsed(restored);
     }
@@ -200,13 +190,11 @@ class ComposerInputSession {
       return;
     }
     if (armStaleGuard) _imeGuard.armStaleClear(sent);
-    final current = value.text;
-    if (current == sent) {
+    final cur = value.text;
+    if (cur == sent) {
       textController.value = TextEditingValue.empty;
-    } else if (current.startsWith(sent)) {
-      textController.setTextCollapsed(
-        current.substring(sent.length).trimLeft(),
-      );
+    } else if (cur.startsWith(sent)) {
+      textController.setTextCollapsed(cur.substring(sent.length).trimLeft());
     }
   }
 
@@ -215,40 +203,35 @@ class ComposerInputSession {
       return;
     }
     final cur = textController.text.trimRight();
-    final next = cur.isEmpty ? text : '$cur$sep$text';
-    textController.setTextCollapsed(next);
-    handleTextChanged(next);
-    if (focus) focusNode.requestFocus();
+    _setAndNotify(cur.isEmpty ? text : '$cur$sep$text', focus: focus);
   }
 
   Future<void> dictate() async {
-    final targetThreadId = controller.activeThread?.id;
-    final targetEpoch = controller.draftEpoch;
+    final threadId = controller.activeThread?.id;
+    final epoch = controller.draftEpoch;
     final text = await controller.voiceController.dictateVoiceOnce();
-    if (text == null ||
-        !canApplyAsyncComposerInsert(
+    if (text != null &&
+        canApplyAsyncComposerInsert(
           controller,
           textController,
           isMounted,
-          targetThreadId,
-          targetEpoch,
+          threadId,
+          epoch,
           requireEmpty: false,
         )) {
-      return;
+      appendDraft(text, ' ');
     }
-    appendDraft(text, ' ');
   }
 
   Future<void> pullQueuedToComposer({String? steeringId}) async {
     final msg = await controller.sessionOpsController
         .pullSteeringMessageToComposer(steeringId: steeringId);
     if (msg == null || !isMounted()) return;
-    if (msg.attachments.isNotEmpty) {
-      controller.restoreSteeringAttachments(msg.attachments);
-    }
+    final hasAtt = msg.attachments.isNotEmpty;
+    if (hasAtt) controller.restoreSteeringAttachments(msg.attachments);
     if (msg.content.isNotEmpty) {
       appendDraft(msg.content, '\n\n', focus: true);
-    } else if (msg.attachments.isNotEmpty) {
+    } else if (hasAtt) {
       focusNode.requestFocus();
     }
   }
@@ -279,23 +262,23 @@ class ComposerInputSession {
     final flushed = fromSendButton && flushImeComposition(textController);
     if (triggerState.value.prefix.isNotEmpty && !fromSendButton) {
       if (isImeComposing(textController.value) ||
-          _imeGuard.recentlyEndedComposing()) {
+          _imeGuard.recentlyEndedComposing() ||
+          _applyHighlightedTrigger(l10n)) {
         return;
       }
-      if (_applyHighlightedTrigger(l10n)) return;
     }
     final text = textController.text;
-    if (await runComposerArgumentCommand(
+    final handled = await runComposerArgumentCommand(
       text: text,
       ctrl: controller,
       textController: textController,
       l10n: l10n,
       clearSentText: (s) => clearSentText(s, armStaleGuard: flushed),
       isMounted: isMounted,
-    )) {
-      return;
-    }
-    if (await controller.submitPassage(text, lane: lane) && isMounted()) {
+    );
+    if (!handled &&
+        await controller.submitPassage(text, lane: lane) &&
+        isMounted()) {
       BistreHaptics.confirm();
       clearSentText(text, armStaleGuard: flushed);
     }
@@ -310,15 +293,18 @@ class ComposerInputSession {
       return KeyEventResult.ignored;
     }
     final isDown = event is KeyDownEvent;
+    final key = event.logicalKey;
     final cur = triggerState.value;
     final empty = cur.prefix.isEmpty && textController.text.isEmpty;
-    if (isDown && _escTracker.onKeyDown(event.logicalKey, empty, controller)) {
+    if (isDown && _escTracker.onKeyDown(key, empty, controller)) {
       return KeyEventResult.handled;
     }
-    if (cur.prefix.isEmpty) return _handleIdleKeyDown(event, isDown, l10n);
+    if (cur.prefix.isEmpty) {
+      return isDown ? _handleIdleKeyDown(key, l10n) : KeyEventResult.ignored;
+    }
     final items = buildTriggerResult(l10n).items;
     if (items.isEmpty) return KeyEventResult.ignored;
-    if (isDown && event.logicalKey == LogicalKeyboardKey.escape) {
+    if (isDown && key == LogicalKeyboardKey.escape) {
       clearTriggerMenu();
       return KeyEventResult.handled;
     }
@@ -335,39 +321,35 @@ class ComposerInputSession {
       return KeyEventResult.handled;
     }
     if (isDown &&
-        (event.logicalKey == LogicalKeyboardKey.tab ||
-            event.logicalKey == LogicalKeyboardKey.enter)) {
-      if (event.logicalKey == LogicalKeyboardKey.enter &&
-          _imeGuard.recentlyEndedComposing()) {
-        return KeyEventResult.handled;
+        (key == LogicalKeyboardKey.tab || key == LogicalKeyboardKey.enter)) {
+      if (key != LogicalKeyboardKey.enter ||
+          !_imeGuard.recentlyEndedComposing()) {
+        _applyHighlightedTrigger(l10n);
       }
-      _applyHighlightedTrigger(l10n);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
   KeyEventResult _handleIdleKeyDown(
-    KeyEvent event,
-    bool isDown,
+    LogicalKeyboardKey key,
     BistreLocalizationController l10n,
   ) {
-    if (!isDown) return KeyEventResult.ignored;
-    final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed) {
+    final k = HardwareKeyboard.instance;
+    if (k.isControlPressed || k.isMetaPressed || k.isShiftPressed) {
       return KeyEventResult.ignored;
     }
-    if (event.logicalKey == LogicalKeyboardKey.enter &&
-        keys.isAltPressed &&
+    if (key == LogicalKeyboardKey.enter &&
+        k.isAltPressed &&
         controller.isStreaming) {
       if (!_imeGuard.recentlyEndedComposing()) {
         unawaited(submit(l10n, steeringLane: 'follow_up'));
       }
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+    if (key == LogicalKeyboardKey.arrowUp &&
         controller.pendingSteering.isNotEmpty &&
-        (keys.isAltPressed || textController.text.isEmpty)) {
+        (k.isAltPressed || textController.text.isEmpty)) {
       unawaited(pullQueuedToComposer());
       return KeyEventResult.handled;
     }

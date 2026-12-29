@@ -13,6 +13,7 @@ extension _FolioComposerBars on _FolioComposerState {
     required double scale,
   }) {
     final ctrl = widget.controller;
+    final voice = ctrl.voiceController;
     List<Widget> trailingFor(bool c) => <Widget>[
       ValueListenableBuilder<int>(
         valueListenable: ctrl.voiceControlsState,
@@ -21,10 +22,10 @@ extension _FolioComposerBars on _FolioComposerState {
           hasTextListenable: _session.hasNonEmptyText,
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
-          dictating: ctrl.voiceController.dictatingActive,
+          dictating: voice.dictatingActive,
           canDictate: BistreHostBridge.canDictateOrCaptureMic,
           canCaptureMic: BistreHostBridge.canCaptureMic,
-          liveVoiceActive: ctrl.voiceController.liveVoiceActive,
+          liveVoiceActive: voice.liveVoiceActive,
           compact: c,
           reduceMotionOverride: ctrl.reduceMotionOverride,
           onSend: () => _submitFromButton(l10n),
@@ -32,8 +33,7 @@ extension _FolioComposerBars on _FolioComposerState {
           onStop: () =>
               unawaited(ctrl.composerDraftController.cancelStreaming()),
           onDictate: () => unawaited(_session.dictate()),
-          onToggleLive: () =>
-              unawaited(ctrl.voiceController.toggleLiveVoiceSession()),
+          onToggleLive: () => unawaited(voice.toggleLiveVoiceSession()),
         ),
       ),
     ];
@@ -108,11 +108,10 @@ extension _FolioComposerBars on _FolioComposerState {
     final l10n = BistreLocalizations.of(context);
     final bd = ctrl.contextBreakdown.value;
     final limit = bd.limitTokens ?? ctrl.activeContextLimitOrFetch;
-    final showGauge =
-        limit != null &&
-        (limit > 0 ? bd.totalSent >= limit * 0.75 : bd.totalSent > limit);
     final rowH = 36 * iconScaleOf(context);
-    final gaugeBox = showGauge
+    final gaugeBox =
+        limit != null &&
+            (limit > 0 ? bd.totalSent >= limit * 0.75 : bd.totalSent > limit)
         ? SizedBox(height: rowH, child: _gauge(true).centered)
         : null;
     final trayToggle = ComposerTrayToggle(
@@ -128,14 +127,11 @@ extension _FolioComposerBars on _FolioComposerState {
       key: _compactFieldKey,
       child: composerField,
     ).align(AlignmentDirectional.centerStart).constrain(minHeight: rowH);
+    final hasTextN = _session.hasNonEmptyText;
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        _session.hasNonEmptyText,
-        ctrl.voiceControlsState,
-      ]),
+      listenable: Listenable.merge([hasTextN, ctrl.voiceControlsState]),
       builder: (context, _) {
-        final hasText =
-            _session.hasNonEmptyText.value || ctrl.attachments.isNotEmpty;
+        final hasText = hasTextN.value || ctrl.attachments.isNotEmpty;
         final actions = buildComposerSendActions(
           context,
           ctrl,
