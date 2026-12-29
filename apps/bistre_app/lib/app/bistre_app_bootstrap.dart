@@ -35,33 +35,38 @@ typedef BistreBootstrapHandles = ({
 Future<(Directory, bool)> resolveBistreDataDir({
   String? prewarmedAndroidDir,
 }) async {
-  final envOverride = Platform.environment['BISTRE_DATA_DIR']?.trim() ?? '';
+  final env = Platform.environment;
+  final envOverride = env['BISTRE_DATA_DIR']?.trim() ?? '';
   final prewarmed = prewarmedAndroidDir?.trim() ?? '';
   if (envOverride.isEmpty && prewarmed.isNotEmpty) {
     return (Directory(prewarmed), kDebugMode);
   }
-  final (dir, dev) = await _resolveRawBistreDataDir(envOverride);
-  if (kTargetIsAndroid && !dir.existsSync()) dir.createSync(recursive: true);
+  final (dir, dev) = await _resolveRawBistreDataDir(envOverride, env);
+  if (kTargetIsAndroid) await dir.create(recursive: true);
   return (dir, dev);
 }
 
-Future<(Directory, bool)> _resolveRawBistreDataDir(String envOverride) async {
+Future<(Directory, bool)> _resolveRawBistreDataDir(
+  String envOverride,
+  Map<String, String> env,
+) async {
   if (envOverride.isNotEmpty) {
     return (
       Directory(envOverride),
       kDebugMode || envOverride.contains('.bistre-dev'),
     );
   }
-  if (kDebugMode) {
+  if (kDebugMode && !kTargetIsAndroid) {
+    final visited = <String>{};
     final repoRoot =
-        _findRepoRoot(Directory.current) ??
-        _findRepoRoot(File(Platform.resolvedExecutable).parent);
+        _findRepoRoot(Directory.current, visited) ??
+        _findRepoRoot(File(Platform.resolvedExecutable).parent, visited);
     if (repoRoot != null) {
       return (Directory('${repoRoot.path}/.bistre-dev'), true);
     }
   }
   if (kTargetIsWindows) {
-    final localAppData = Platform.environment['LOCALAPPDATA']?.trim() ?? '';
+    final localAppData = env['LOCALAPPDATA']?.trim() ?? '';
     if (localAppData.isNotEmpty) {
       return (
         Directory('$localAppData\\${kDebugMode ? 'Bistre-Dev' : 'Bistre'}'),
@@ -80,8 +85,8 @@ Future<(Directory, bool)> _resolveRawBistreDataDir(String envOverride) async {
       // Headless unit test without Android host activity.
     }
   }
-  final home = Platform.environment['HOME']?.trim() ?? '';
-  final xdg = Platform.environment['XDG_DATA_HOME']?.trim() ?? '';
+  final home = env['HOME']?.trim() ?? '';
+  final xdg = env['XDG_DATA_HOME']?.trim() ?? '';
   final base = xdg.isNotEmpty
       ? xdg
       : (home.isNotEmpty ? '$home/.local/share' : Directory.systemTemp.path);
@@ -91,9 +96,10 @@ Future<(Directory, bool)> _resolveRawBistreDataDir(String envOverride) async {
   );
 }
 
-Directory? _findRepoRoot(Directory start) {
+Directory? _findRepoRoot(Directory start, Set<String> visited) {
   var dir = start.absolute;
   for (var depth = 0; depth < 12; depth++) {
+    if (!visited.add(dir.path)) break;
     if (File('${dir.path}/AGENTS.md').existsSync() &&
         File('${dir.path}/Cargo.toml').existsSync()) {
       return dir;
@@ -134,8 +140,12 @@ BistreBootstrapHandles createBistreBootstrapControllers({
     defaultThreadTitle: l10nController.t(L10nKey.sidebarNewFolio),
     translateKey: l10nController.t,
     onLocaleSynced: (locale) {
+      final prevLocale = l10nController.activeLocale;
+      final prevCatalog = l10nController.currentCatalog;
       l10nController.setLocale(locale);
-      if (l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) {
+      if ((l10nController.activeLocale != prevLocale ||
+              !identical(l10nController.currentCatalog, prevCatalog)) &&
+          l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) {
         folioController.defaultThreadTitle = l10nController.t(
           L10nKey.sidebarNewFolio,
         );
@@ -167,7 +177,7 @@ void logFirstFrameAfterPaint(Stopwatch? bootClock) {
   });
 }
 
-/// Runs post-frame GPU cache config, locale loading, crash recorder wiring, and engine bootstrap.
+/// Runs data directory resolution, crash recorder wiring, and engine bootstrap.
 Future<void> runBistreBootstrap({
   required Stopwatch bootClock,
   required BistreLocalizationController l10nController,
@@ -175,7 +185,6 @@ Future<void> runBistreBootstrap({
   String? prewarmedAndroidDir,
   VoidCallback? onAfterBootstrap,
 }) async {
-  unawaited(configureGpuResourceCacheCap(lowMemory: false));
   final (dataDir, isDevEnv) = await resolveBistreDataDir(
     prewarmedAndroidDir: prewarmedAndroidDir,
   );
@@ -205,9 +214,11 @@ Future<void> runBistreBootstrap({
       debugPrint(
         '[BISTRE_PERF] chat_ready_ms=${bootClock.elapsedMilliseconds} threads=${folioController.threads.length}',
       );
+      if (onAfterBootstrap != null) {
+        Timer(Duration.zero, onAfterBootstrap);
+      }
     },
   );
-  onAfterBootstrap?.call();
 }
 
 /// Shared lifecycle host around [BistreRootAppShell] used by both desktop and Android apps.
@@ -240,17 +251,11 @@ class BistreAppShellHost extends StatefulWidget {
 class _BistreAppShellHostState extends State<BistreAppShellHost>
     with WidgetsBindingObserver {
   bool _appResumed = true;
+  bool _hostListenersAttached = false;
   VoidCallback? _detachPlatformListeners;
   VoidCallback? _detachL10nIdleClear;
   String? _lastSyncedLocale;
   BistreLocaleCatalog? _lastSyncedCatalog;
-  late Listenable _windowTitleListenable;
-
-  Listenable _buildWindowTitleListenable(FolioController ctrl) =>
-      Listenable.merge(<Listenable>[
-        ctrl.stores.windowTitle,
-        ctrl.session.sidebarRunRevision,
-      ]);
 
   void _followLanguage() {
     final l10n = widget.l10nController;
@@ -272,14 +277,9 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     );
   }
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _windowTitleListenable = _buildWindowTitleListenable(
-      widget.folioController,
-    );
-    widget.folioController.liveTurn.coalescePerVsync = true;
+  void _attachDeferredListeners() {
+    if (_hostListenersAttached || !mounted) return;
+    _hostListenersAttached = true;
     _registerL10nIdleClear();
     _followLanguage();
     widget.l10nController.addListener(_followLanguage);
@@ -288,17 +288,27 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     _detachPlatformListeners = widget.onAttachPlatformListeners?.call(
       widget.folioController,
     );
-    final postFrame = widget.onPostFirstFrame;
-    if (postFrame != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) postFrame(widget.folioController, () => mounted);
-      });
-    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.folioController.liveTurn.coalescePerVsync = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _attachDeferredListeners();
+      widget.onPostFirstFrame?.call(widget.folioController, () => mounted);
+    });
   }
 
   @override
   void didUpdateWidget(covariant BistreAppShellHost oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.folioController != widget.folioController) {
+      widget.folioController.liveTurn.coalescePerVsync = true;
+    }
+    if (!_hostListenersAttached) return;
     if (oldWidget.l10nController != widget.l10nController) {
       oldWidget.l10nController.removeListener(_followLanguage);
       _registerL10nIdleClear();
@@ -308,10 +318,6 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
       widget.l10nController.addListener(_followLanguage);
     }
     if (oldWidget.folioController != widget.folioController) {
-      _windowTitleListenable = _buildWindowTitleListenable(
-        widget.folioController,
-      );
-      widget.folioController.liveTurn.coalescePerVsync = true;
       _lastSyncedLocale = null;
       _followLanguage();
     }
@@ -320,11 +326,18 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.l10nController.removeListener(_followLanguage);
-    BistreHostBridge.detachFilesDroppedListener(_onFilesDropped);
-    BistreHostBridge.detachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
-    _detachPlatformListeners?.call();
-    _detachL10nIdleClear?.call();
+    if (_hostListenersAttached) {
+      _hostListenersAttached = false;
+      widget.l10nController.removeListener(_followLanguage);
+      BistreHostBridge.detachFilesDroppedListener(_onFilesDropped);
+      BistreHostBridge.detachMediaPlaybackFailedListener(
+        _onMediaPlaybackFailed,
+      );
+      _detachPlatformListeners?.call();
+      _detachPlatformListeners = null;
+      _detachL10nIdleClear?.call();
+      _detachL10nIdleClear = null;
+    }
     super.dispose();
   }
 
@@ -395,7 +408,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     folioController: widget.folioController,
     appTitle: () => widget.l10nController.t(L10nKey.appTitle),
     windowTitle: () => _windowTitle(widget.folioController),
-    windowTitleListenable: _windowTitleListenable,
+    windowTitleListenable: widget.folioController.stores.windowTitle,
     tickersEnabled: _appResumed,
     syncAndroidSystemUi: widget.syncAndroidSystemUi,
     home: widget.home,
