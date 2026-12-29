@@ -489,6 +489,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             label: l10n.t(L10nKey.settingsProviderApiFormat),
             selected: _dialect,
             searchable: true,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             onSelected: (v) => setState(() => _dialect = v),
             options: settingsDropdownOptions(l10n, const [
               ('openai', L10nKey.providerDialectOpenai),
