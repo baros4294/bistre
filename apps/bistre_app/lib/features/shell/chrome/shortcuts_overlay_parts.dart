@@ -161,13 +161,14 @@ Widget buildEditorialSectionHeader({
         InkText(
           label,
           role: InkTextRole.sectionEyebrow,
-          color: theme.inkMuted,
+          color: theme.inkSecondary,
           isHeader: true,
           singleLine: true,
         ).exp,
         InkText.caption(
           '$count',
           color: theme.inkMuted,
+          fontWeight: FontWeight.w500,
           tabularFigures: true,
           textDirection: TextDirection.ltr,
           singleLine: true,
@@ -294,12 +295,17 @@ class ShortcutsSectionRail extends StatelessWidget {
                       fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                       singleLine: true,
                     ).exp,
-                    InkText.caption(
-                      '$count',
-                      color: active ? railColor : theme.inkMuted,
-                      tabularFigures: true,
-                      textDirection: TextDirection.ltr,
-                      singleLine: true,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 22),
+                      child: InkText.caption(
+                        '$count',
+                        color: active ? railColor : theme.inkMuted,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        tabularFigures: true,
+                        textAlign: TextAlign.end,
+                        textDirection: TextDirection.ltr,
+                        singleLine: true,
+                      ),
                     ),
                   ],
                   spacing: BistreSpacing.s8,
@@ -309,14 +315,17 @@ class ShortcutsSectionRail extends StatelessWidget {
             ),
             if (active || hovered || focused)
               PositionedDirectional(
-                start: 0,
+                start: 1,
                 top: 6,
                 bottom: 6,
-                width: 2,
-                child: ColoredBox(
-                  color: active || focused
-                      ? railColor
-                      : railColor.withValues(alpha: 0.65),
+                width: 2.5,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: active || focused
+                        ? railColor
+                        : railColor.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
           ],

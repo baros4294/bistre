@@ -29,11 +29,10 @@ const BINARY_EXTS: &[&str] = &[
     ".zip", ".apk", ".so", ".dll", ".exe", ".bin", ".pdf", ".wav", ".mp3", ".mp4", ".ogg", ".flac",
 ];
 
-const SELF_FILES: &[&str] = &[
+pub(crate) const SELF_FILES: &[&str] = &[
     "tools/bistre-tool/src/hardcode_checks.rs",
     "tools/bistre-tool/src/slop_checks.rs",
     "tools/bistre-tool/src/text_checks.rs",
-    "tools/bistre-tool/src/tests.rs",
 ];
 
 const FORBIDDEN_FFI_DEPS: &[&str] = &[
@@ -62,7 +61,7 @@ fn is_scannable_text(rel: &str) -> bool {
         .any(|ext| rel.to_ascii_lowercase().ends_with(ext))
 }
 
-const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =
+pub(crate) const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =
     &["apps/bistre_app/lib/features/chat/timeline/activity_timeline_helpers.dart"];
 
 fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
