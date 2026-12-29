@@ -10,6 +10,7 @@
 .flutter-plugins-dependencies
 .packages
 **/build/
+apps/bistre_app/test/shards/shard_*_test.dart
 *.iml
 .idea/
 .vscode/
