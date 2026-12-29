@@ -33,29 +33,38 @@ fn unsupported_platform_error() -> String {
     "Desktop audio unavailable: Native desktop audio is only supported on Windows and Linux. Use the platform mobile audio bridge on Android.".to_owned()
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(serde::Serialize)]
+struct AudioVolumePayload {
+    volume: f32,
+    muted: bool,
+}
+
 /// Parses and plays a RIFF/WAVE clip on the unified desktop audio engine.
+#[cfg(any(windows, target_os = "linux"))]
 pub async fn audio_play_wav_bytes(
     wav_bytes: Vec<u8>,
     wait_for_completion: bool,
 ) -> Result<(), String> {
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        spawn_blocking_erased(move || {
-            desktop_audio::desktop_audio()
-                .play_wav_bytes(&wav_bytes, wait_for_completion)
-                .map(|_| ())
-                .map_err(|err| err.to_string())
-        })
-        .await
-        .map_err(|err| {
-            format!("Audio playback failed: Playback worker join error ({err}). Retry playback.")
-        })?
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        drop((wav_bytes, wait_for_completion));
-        std::future::ready(Err(unsupported_platform_error())).await
-    }
+    spawn_blocking_erased(move || {
+        desktop_audio::desktop_audio()
+            .play_wav_bytes(&wav_bytes, wait_for_completion)
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| {
+        format!("Audio playback failed: Playback worker join error ({err}). Retry playback.")
+    })?
+}
+
+/// Parses and plays a RIFF/WAVE clip on the unified desktop audio engine.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub async fn audio_play_wav_bytes(
+    _wav_bytes: Vec<u8>,
+    _wait_for_completion: bool,
+) -> Result<(), String> {
+    std::future::ready(Err(unsupported_platform_error())).await
 }
 
 /// Stops any active or queued desktop audio playback immediately.
@@ -77,26 +86,30 @@ pub async fn audio_stop_playback() -> Result<(), String> {
 }
 
 /// Updates output volume (clamped to `0.0..=1.0`) and mute state, returning JSON.
+#[cfg(any(windows, target_os = "linux"))]
 pub async fn audio_set_volume(volume: f32, muted: bool) -> Result<String, String> {
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        spawn_blocking_erased(move || {
-            let state = desktop_audio::desktop_audio().set_volume(volume, muted);
-            let mut obj = serde_json::Map::with_capacity(2);
-            obj.insert("volume".to_owned(), serde_json::Value::from(state.volume));
-            obj.insert("muted".to_owned(), serde_json::Value::Bool(state.muted));
-            Ok(serde_json::Value::Object(obj).to_string())
+    spawn_blocking_erased(move || {
+        let state = desktop_audio::desktop_audio().set_volume(volume, muted);
+        serde_json::to_string(&AudioVolumePayload {
+            volume: state.volume,
+            muted: state.muted,
         })
-        .await
         .map_err(|err| {
-            format!("Audio volume failed: Volume update task failed ({err}). Retry the call.")
-        })?
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        drop((volume, muted));
-        std::future::ready(Err(unsupported_platform_error())).await
-    }
+            format!(
+                "Audio volume failed: Failed to serialize volume state ({err}). Retry the call."
+            )
+        })
+    })
+    .await
+    .map_err(|err| {
+        format!("Audio volume failed: Volume update task failed ({err}). Retry the call.")
+    })?
+}
+
+/// Updates output volume (clamped to `0.0..=1.0`) and mute state, returning JSON.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub async fn audio_set_volume(_volume: f32, _muted: bool) -> Result<String, String> {
+    std::future::ready(Err(unsupported_platform_error())).await
 }
 
 /// Lists active desktop audio output and input devices as a JSON array.
@@ -123,55 +136,57 @@ pub async fn audio_list_devices() -> Result<String, String> {
 }
 
 /// Starts 16 kHz mono PCM16 microphone capture and forwards frames/errors to `on_event`.
+#[cfg(any(windows, target_os = "linux"))]
 pub async fn audio_start_mic_capture<F>(on_event: F) -> Result<(), String>
 where
     F: Fn(MicEventFrame) + Send + Sync + 'static,
 {
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        spawn_blocking_erased(move || {
-            desktop_audio::desktop_audio()
-                .start_mic_capture(Box::new(move |event| {
-                    match event {
-                        desktop_audio::MicEvent::Frame(frame) => {
-                            let mut payload = Vec::with_capacity(4 + frame.pcm16_le.len());
-                            payload.extend_from_slice(&frame.rms_level.to_le_bytes());
-                            payload.extend_from_slice(&frame.pcm16_le);
-                            on_event(MicEventFrame {
-                                kind: MIC_EVENT_PCM_FRAME,
-                                payload,
-                            });
-                        }
-                        desktop_audio::MicEvent::Closed => {
-                            on_event(MicEventFrame {
-                                kind: MIC_EVENT_ENDED,
-                                payload: Vec::new(),
-                            });
-                        }
-                        desktop_audio::MicEvent::Error(err) => {
-                            on_event(MicEventFrame {
-                                kind: MIC_EVENT_ERROR,
-                                payload: err.to_string().into_bytes(),
-                            });
-                        }
+    spawn_blocking_erased(move || {
+        desktop_audio::desktop_audio()
+            .start_mic_capture(Box::new(move |event| {
+                match event {
+                    desktop_audio::MicEvent::Frame(frame) => {
+                        let mut payload = Vec::with_capacity(4 + frame.pcm16_le.len());
+                        payload.extend_from_slice(&frame.rms_level.to_le_bytes());
+                        payload.extend_from_slice(&frame.pcm16_le);
+                        on_event(MicEventFrame {
+                            kind: MIC_EVENT_PCM_FRAME,
+                            payload,
+                        });
                     }
-                    true
-                }))
-                .map(|_| ())
-                .map_err(|err| err.to_string())
-        })
-        .await
-        .map_err(|err| {
-            format!(
-                "Microphone capture failed: Capture startup task failed ({err}). Retry starting the microphone."
-            )
-        })?
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        drop(on_event);
-        std::future::ready(Err(unsupported_platform_error())).await
-    }
+                    desktop_audio::MicEvent::Closed => {
+                        on_event(MicEventFrame {
+                            kind: MIC_EVENT_ENDED,
+                            payload: Vec::new(),
+                        });
+                    }
+                    desktop_audio::MicEvent::Error(err) => {
+                        on_event(MicEventFrame {
+                            kind: MIC_EVENT_ERROR,
+                            payload: err.to_string().into_bytes(),
+                        });
+                    }
+                }
+                true
+            }))
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| {
+        format!(
+            "Microphone capture failed: Capture startup task failed ({err}). Retry starting the microphone."
+        )
+    })?
+}
+
+/// Starts 16 kHz mono PCM16 microphone capture and forwards frames/errors to `on_event`.
+#[cfg(not(any(windows, target_os = "linux")))]
+pub async fn audio_start_mic_capture<F>(_on_event: F) -> Result<(), String>
+where
+    F: Fn(MicEventFrame) + Send + Sync + 'static,
+{
+    std::future::ready(Err(unsupported_platform_error())).await
 }
 
 /// Stops any active desktop microphone capture and waits for the capture worker to exit.
