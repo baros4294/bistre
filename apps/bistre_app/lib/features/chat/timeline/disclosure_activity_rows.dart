@@ -150,9 +150,12 @@ Widget _disclosureActivityRow(
   final chevron = VSyncDisclosureChevron(
     open: open,
     size: 11,
-    color: open ? theme.inkSecondary : theme.inkMuted,
+    color: open ? theme.inkPrimary : theme.inkMuted,
     reduceMotionOverride: reduceMotionOverride,
   );
+  final guideColor = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
   return bistreColumn([
     ActivityRowTap(
       semanticsLabel: label,
@@ -161,10 +164,12 @@ Widget _disclosureActivityRow(
       child: BistreSpacing.symV(3).pad(
         bistreRow(
           [
-            if (leadingIcon != null) leadingIcon.glyph(12, theme.inkMuted),
+            if (leadingIcon != null)
+              leadingIcon.glyph(12, open ? theme.inkSecondary : theme.inkMuted),
             InkText.caption(
               label,
-              color: color,
+              color: open ? theme.inkPrimary : color,
+              fontWeight: open ? FontWeight.w500 : FontWeight.w400,
               singleLine: true,
               tabularFigures: true,
             ).exp,
@@ -178,7 +183,14 @@ Widget _disclosureActivityRow(
     DisclosureReveal(
       open: open,
       reduceMotionOverride: reduceMotionOverride,
-      child: BistreSpacing.only(s: 16, t: 4).pad(child),
+      child: BistreSpacing.only(s: 6, t: 4).pad(
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(start: BorderSide(color: guideColor)),
+          ),
+          child: BistreSpacing.only(s: 10).pad(child),
+        ),
+      ),
     ),
   ]);
 }
