@@ -215,18 +215,25 @@ void main() {
       );
     }
 
-    final flutterWindow = File('windows/runner/flutter_window.cpp')
-        .readAsStringSync();
+    final cppFiles = sources.where((f) => f.path.endsWith('.cpp')).toList();
+    expect(cppFiles, isNotEmpty);
+    for (final file in cppFiles) {
+      final content = file.readAsStringSync();
+      for (final removedMethod in const [
+        '"playWavBytes"',
+        '"startMicCapture"',
+        '"stopMicCapture"',
+      ]) {
+        expect(
+          content,
+          isNot(contains(removedMethod)),
+          reason:
+              '${file.path} still references removed audio method $removedMethod',
+        );
+      }
+    }
     final hostDispatch = File('windows/runner/host_dispatch.cpp')
         .readAsStringSync();
-    final runnerDispatchSources = '$flutterWindow\n$hostDispatch';
-    for (final removedMethod in const [
-      '"playWavBytes"',
-      '"startMicCapture"',
-      '"stopMicCapture"',
-    ]) {
-      expect(runnerDispatchSources, isNot(contains(removedMethod)));
-    }
     expect(hostDispatch, contains('"speakTextAloud"'));
     expect(hostDispatch, contains('"stopAudioPlayback"'));
 
@@ -270,15 +277,39 @@ void main() {
 
     // Windows runner exposes post-settle host-channel heap compaction with zero fixed 3s boot timer
     // and never purges the active process working set via EmptyWorkingSet / SetProcessWorkingSetSize.
-    final winRunnerTrimSources = '$flutterWindow\n$hostDispatch';
-    expect(winRunnerTrimSources, isNot(contains('kPostBootTrimTimerId')));
-    expect(winRunnerTrimSources, isNot(contains('kPostBootTrimDelayMs')));
+    final winRunnerCppFiles = Directory('windows/runner')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.cpp'))
+        .toList();
+    expect(winRunnerCppFiles, isNotEmpty);
+    for (final file in winRunnerCppFiles) {
+      final content = file.readAsStringSync();
+      expect(
+        content,
+        isNot(contains('kPostBootTrimTimerId')),
+        reason: '${file.path} must not define a post-boot trim timer',
+      );
+      expect(
+        content,
+        isNot(contains('kPostBootTrimDelayMs')),
+        reason: '${file.path} must not define a post-boot trim delay',
+      );
+      expect(
+        content,
+        isNot(contains('EmptyWorkingSet')),
+        reason: '${file.path} must not purge the active working set',
+      );
+      expect(
+        content,
+        isNot(contains('SetProcessWorkingSetSize')),
+        reason: '${file.path} must not purge the active working set',
+      );
+    }
     expect(hostDispatch, contains('method == "trimHostMemory"'));
     expect(flutterWindow, contains('PostPlatformThreadTask'));
     expect(hostDispatch, contains('_heapmin()'));
     expect(hostDispatch, contains('HeapCompact(GetProcessHeap(), 0)'));
-    expect(winRunnerTrimSources, isNot(contains('EmptyWorkingSet')));
-    expect(winRunnerTrimSources, isNot(contains('SetProcessWorkingSetSize')));
     expect(winCmake, isNot(contains('psapi.lib')));
 
     // Linux runner caps glibc arenas/thresholds, bounds llvmpipe threads, and trims glibc heaps
