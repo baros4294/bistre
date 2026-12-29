@@ -93,7 +93,7 @@ List<InlineSpan> buildSearchMatchSpans(
   final focused = baseStyle.copyWith(
     backgroundColor: theme.accentWax,
     color: theme.onAccentWax,
-    fontWeight: FontWeight.w600,
+    fontWeight: FontWeight.w700,
     decoration: hc ? TextDecoration.underline : null,
     decorationColor: hc ? theme.onAccentWax : null,
     decorationThickness: hc ? 1.75 : null,

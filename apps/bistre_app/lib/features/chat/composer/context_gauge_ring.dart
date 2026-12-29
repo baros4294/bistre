@@ -15,6 +15,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'composer_phone_controls.dart' show buildComposerInteractivePill;
 import 'composer_popover_anchor.dart';
 import 'context_breakdown_popover.dart';
 import 'context_gauge_painter.dart';
@@ -189,14 +190,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
       _targetFraction,
       overLimit: widget.overLimit,
     );
-    final segments = contextSentSegments(theme, widget.usage);
     final (fallbackFill, activeAccent) = switch (level) {
       ContextFillLevel.critical => (theme.statusErr, theme.statusErr),
       ContextFillLevel.caution => (theme.statusWarn, theme.statusWarn),
-      ContextFillLevel.calm => (
-        theme.contextSegmentColor('messages'),
-        theme.accentBrass,
-      ),
+      ContextFillLevel.calm => (theme.accentBrass, theme.accentBrass),
     };
     final usedStr = l10n.compactCount(used);
     final limitStr = limit == null ? null : l10n.compactCount(limit);
@@ -216,10 +213,12 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
           size: Size.square(widget.size),
           painter: ContextGaugePainter(
             fraction: _arcDriver.value,
-            track: theme.contextRingTrack,
+            track: theme.reducedEffects
+                ? theme.borderControl
+                : theme.contextRingTrack,
             fallbackFill: fallbackFill,
             overLimit: widget.overLimit,
-            segments: segments,
+            segments: contextSentSegments(theme, widget.usage),
             activeProgress: _activeDriver.value,
             level: level,
             activeAccent: activeAccent,
@@ -263,23 +262,14 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
             expanded: isOpen,
             pressScale: 0.96,
             hoverScale: 1.012,
-            builder: (_, hovered, _) {
-              final bg = isOpen
-                  ? theme.bgSurface
-                  : hovered
-                  ? theme.hoverTint
-                  : null;
-              final border = isOpen
-                  ? (theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline)
-                  : null;
-              return bistrePanel(
-                bg,
-                radius: BistreRadius.control,
-                border: border,
-                padding: BistreSpacing.xy(4, 2),
-                child: bistreRow([
+            builder: (_, hovered, _) => buildComposerInteractivePill(
+              theme,
+              open: isOpen,
+              hovered: hovered,
+              reducedMotion: BistreMotion.shouldReduceMotion(context),
+              accent: activeAccent,
+              child: BistreSpacing.xy(6, 3).pad(
+                bistreRow([
                   ring,
                   if (widget.showLabel && displayLabel != null)
                     InkText.caption(
@@ -289,12 +279,15 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
                         level,
                         emphasized: hovered || isOpen,
                       ),
+                      fontWeight: (hovered || isOpen)
+                          ? FontWeight.w500
+                          : FontWeight.w400,
                       tabularFigures: true,
                       singleLine: true,
                     ).flexible,
                 ], spacing: 6),
-              );
-            },
+              ),
+            ),
           ),
         ),
       ),

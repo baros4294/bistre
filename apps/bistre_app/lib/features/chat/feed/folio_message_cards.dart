@@ -358,3 +358,49 @@ BistreThemeData excludedMutedTheme(BistreThemeData theme) => BistreThemeData(
   reducedEffects: theme.reducedEffects,
   syntaxThemeId: theme.syntaxThemeId,
 );
+
+/// Hover/focus bottom caption scrim for [SentPictureThumb] frames.
+Widget? buildSentPictureCaptionOverlay({
+  required BistreThemeData theme,
+  required String name,
+  required bool active,
+  required bool reduce,
+  required bool focused,
+  required Animation<double> opacity,
+}) {
+  if (name.isEmpty) return null;
+  final bg = theme.reducedEffects
+      ? theme.bgElevated
+      : theme.scrim.withValues(alpha: 0.76);
+  final ink = theme.reducedEffects ? theme.inkPrimary : theme.onAccentWax;
+  final bar = IgnorePointer(
+    child: DecoratedBox(
+      key: const ValueKey<String>('sent_picture_caption_scrim'),
+      decoration: BoxDecoration(color: bg),
+      child: BistreSpacing.xy(8, 5).pad(
+        bistreRow(
+          [
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                middleEllipsis(name),
+                color: ink,
+                fontWeight: FontWeight.w500,
+                singleLine: true,
+              ),
+            ).exp,
+            BistreUiIcon.eye.glyph(11, ink),
+          ],
+          spacing: 6,
+          max: true,
+        ),
+      ),
+    ),
+  );
+  final child = (reduce || focused)
+      ? (active ? bar : null)
+      : FadeTransition(opacity: opacity, child: bar);
+  return child == null
+      ? null
+      : PositionedDirectional(start: 0, end: 0, bottom: 0, child: child);
+}

@@ -54,7 +54,7 @@ ContextGaugeGeometry? computeContextGaugeGeometry(
   if (!size.isFinite || size.isEmpty) return null;
   final side = size.shortestSide;
   final active = activeProgress.clamp(0.0, 1.0);
-  final baseStroke = (side * 0.125).clamp(1.75, 2.5);
+  final baseStroke = (side * 0.14).clamp(2.0, 2.75);
   const activeStrokeDelta = 0.35;
   final radius = (side - (baseStroke + activeStrokeDelta)) / 2;
   if (radius <= 0) return null;
@@ -62,7 +62,7 @@ ContextGaugeGeometry? computeContextGaugeGeometry(
   return (
     center: center,
     radius: radius,
-    trackStroke: (baseStroke * 0.72).clamp(1.4, baseStroke),
+    trackStroke: (baseStroke * 0.78).clamp(1.6, baseStroke),
     arcStroke: baseStroke + activeStrokeDelta * active,
     arcRect: Rect.fromCircle(center: center, radius: radius),
   );
@@ -81,12 +81,13 @@ class ContextGaugePainter extends CustomPainter {
     this.activeProgress = 0.0,
     this.level = ContextFillLevel.calm,
     this.activeAccent,
+    this.monochromeArc = true,
   });
 
   final double fraction, activeProgress;
   final Color track, fallbackFill;
   final Color? activeAccent;
-  final bool overLimit;
+  final bool overLimit, monochromeArc;
   final ContextFillLevel level;
   final List<ContextGaugeSegment> segments;
 
@@ -118,7 +119,7 @@ class ContextGaugePainter extends CustomPainter {
     }
     if (fraction <= 0) return;
     final vis = math.max(fraction, 0.04).clamp(0.0, 1.0);
-    final active = segments.isEmpty
+    final active = monochromeArc || segments.isEmpty
         ? [(kind: '', tokens: 1, count: null, color: fallbackFill)]
         : segments;
     final total = active.fold<int>(0, (sum, s) => sum + s.tokens);
@@ -184,6 +185,7 @@ class ContextGaugePainter extends CustomPainter {
       old.fallbackFill != fallbackFill ||
       old.activeAccent != activeAccent ||
       old.overLimit != overLimit ||
+      old.monochromeArc != monochromeArc ||
       old.level != level ||
       !listEquals(old.segments, segments);
 }

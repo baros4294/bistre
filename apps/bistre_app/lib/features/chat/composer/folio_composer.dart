@@ -196,7 +196,7 @@ class _FolioComposerState extends State<FolioComposer> {
           frameless: true,
           showFocusBorder: false,
           scrollEdgeFade: true,
-          scrollEdgeFadeColor: theme.bgSurface,
+          scrollEdgeFadeColor: theme.bgElevated,
           contentInsertionConfiguration: _contentInsertion,
           onSubmitted: () => unawaited(_session.submit(l10n)),
           onChanged: _session.handleTextChanged,
@@ -303,9 +303,10 @@ class _FolioComposerState extends State<FolioComposer> {
         sheetKey: _sheetKey,
         child: ListenableBuilder(
           listenable: widget.focusNode,
-          builder: (_, child) => bistreComposerSheet(
+          builder: (ctx, child) => bistreComposerSheetHalo(
+            ctx,
             theme,
-            key: _sheetKey,
+            sheetKey: _sheetKey,
             focused: widget.focusNode.hasFocus,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             child: child!,

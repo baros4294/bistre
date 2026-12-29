@@ -17,6 +17,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../model_picker/model_picker_metadata.dart' show buildMatchCountReadout;
+import 'composer_phone_controls.dart' show bistreComposerTonalFill;
 import 'composer_trigger_model.dart';
 
 export 'composer_trigger_model.dart'
@@ -175,7 +176,7 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                   key: const Key('composer_trigger_list'),
                   controller: _scrollCtrl,
                   shrinkWrap: _entries.length <= metrics.visibleRows,
-                  padding: EdgeInsetsDirectional.zero,
+                  padding: BistreSpacing.symV(4),
                   itemCount: _entries.length,
                   itemBuilder: (_, index) => switch (_entries[index]) {
                     final TriggerGroupHeaderEntry e => _triggerGroupHeader(
@@ -208,9 +209,8 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                         child: BistreSpacing.steb(12, 7, 12, 7).pad(
                           bistreRow(
                             [
-                              buildPaletteKeycaps(theme, '↑+↓'),
-                              buildPaletteKeycaps(theme, 'Tab'),
-                              buildPaletteKeycaps(theme, 'Enter'),
+                              for (final k in const ['↑+↓', 'Tab', 'Enter'])
+                                buildPaletteKeycaps(theme, k),
                               const Spacer(),
                               buildPaletteKeycaps(theme, 'Esc'),
                             ],
@@ -272,27 +272,25 @@ Widget _triggerRow(
   required VoidCallback onTap,
 }) {
   final item = entry.item;
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final selectedFill = theme.reducedEffects ? theme.hoverTint : theme.bgSurface;
   final hasDesc = item.description.isNotEmpty;
   final row = BistreInteractive(
     onTap: onTap,
     selected: selected,
     focusBorderRadius: 6,
     semanticsLabel: item.semanticLabel,
-    onHoverChanged: (inside) {
-      if (inside) onHover();
-    },
+    onHoverChanged: (inside) => inside ? onHover() : null,
     builder: (_, hovered, focused) {
       final box = BoxDecoration(
         color: selected
-            ? selectedFill
+            ? bistreComposerTonalFill(theme, theme.accentBrass)
             : (hovered || focused ? theme.hoverTint : null),
         borderRadius: BistreRadius.control,
         border: Border.all(
-          color: selected ? hairline : const Color(0x00000000),
+          color: selected
+              ? (theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline)
+              : const Color(0x00000000),
         ),
       );
       final body = BistreSpacing.xy(12, 8)
@@ -318,7 +316,7 @@ Widget _triggerRow(
                   if (hasDesc)
                     InkText.caption(
                       item.description,
-                      color: theme.inkMuted,
+                      color: selected ? theme.inkSecondary : theme.inkMuted,
                       singleLine: true,
                       textDirection: item.descriptionDirection,
                     ),
@@ -354,8 +352,5 @@ Widget _triggerRow(
       );
     },
   );
-  return bistreColumn([
-    if (entry.showTopDivider) const FolioDivider(),
-    phone ? AdaptiveTapTarget(child: row) : row,
-  ]);
+  return phone ? AdaptiveTapTarget(child: row) : row;
 }

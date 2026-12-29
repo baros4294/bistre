@@ -127,7 +127,7 @@ class ComposerCircleAction extends StatelessWidget {
                   : theme.accentWax)
             : isDanger
             ? theme.statusErr.withValues(
-                alpha: pressed ? 0.28 : (hovered ? 0.22 : 0.13),
+                alpha: pressed ? 0.34 : (hovered ? 0.26 : 0.18),
               )
             : isMuted
             ? (hovered && enabled
@@ -135,7 +135,7 @@ class ComposerCircleAction extends StatelessWidget {
                   : theme.reducedEffects
                   ? theme.bgSurface
                   : theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.55 : 0.65,
+                      alpha: theme.isDark ? 0.72 : 0.85,
                     ))
             : (pressed || hovered
                   ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
@@ -146,14 +146,17 @@ class ComposerCircleAction extends StatelessWidget {
           border: isDanger
               ? Border.all(
                   color: theme.statusErr.withValues(
-                    alpha: theme.reducedEffects ? 1.0 : 0.45,
+                    alpha: theme.reducedEffects ? 1.0 : 0.65,
                   ),
+                  width: 1.25,
                 )
               : !isPrimary
               ? Border.all(
                   color: theme.reducedEffects
                       ? theme.borderControl
-                      : theme.borderHairline,
+                      : (hovered && enabled
+                            ? theme.borderControl
+                            : theme.borderHairline),
                 )
               : null,
           boxShadow: enabled && focused

@@ -258,9 +258,7 @@ class SentAttachmentStrip extends StatelessWidget {
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final ledgerBg = theme.bgSurface.withValues(
-      alpha: theme.isDark ? 0.36 : 0.42,
-    );
+    final ledgerBg = theme.bgElevated;
     final totalFileCount = files.length + overflow;
 
     return bistreColumn(
@@ -286,42 +284,45 @@ class SentAttachmentStrip extends StatelessWidget {
             key: const ValueKey<String>('sent_attachments_ledger'),
             decoration: BoxDecoration(
               color: ledgerBg,
-              border: Border(
-                top: BorderSide(color: hairline),
-                bottom: BorderSide(color: hairline),
-              ),
+              borderRadius: BistreRadius.card,
+              border: Border.all(color: hairline),
             ),
-            child: bistreColumn([
-              if (totalFileCount > 1) ...[
-                BistreSpacing.steb(12, 6, 10, 5).pad(
-                  InkText(
-                    l10n.t(L10nKey.chatContextCatAttachments, {
-                      'count': totalFileCount,
-                    }),
-                    role: InkTextRole.sectionEyebrow,
-                    color: theme.inkMuted,
-                    isHeader: true,
-                    singleLine: true,
-                    tabularFigures: true,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.all(
+                Radius.circular(BistreRadius.r10 - 1),
+              ),
+              child: bistreColumn([
+                if (totalFileCount > 1) ...[
+                  BistreSpacing.steb(12, 6, 10, 5).pad(
+                    InkText(
+                      l10n.t(L10nKey.chatContextCatAttachments, {
+                        'count': totalFileCount,
+                      }),
+                      role: InkTextRole.sectionEyebrow,
+                      color: theme.inkMuted,
+                      isHeader: true,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
                   ),
-                ),
-                const FolioDivider(),
-              ],
-              for (var i = 0; i < files.length; i++) ...[
-                if (i > 0) const FolioDivider(),
-                SentAttachmentCard(
-                  name: files[i].name,
-                  mimeType: files[i].mimeType,
-                  sizeBytes: files[i].sizeBytes,
-                  reduceMotionOverride: reduceMotionOverride,
-                  onOpen: () => onOpenAttachment(files[i]),
-                ),
-              ],
-              if (overflow > 0) ...[
-                if (files.isNotEmpty) const FolioDivider(),
-                _buildOverflowRow(theme, l10n, overflow, phone),
-              ],
-            ], max: true),
+                  const FolioDivider(),
+                ],
+                for (var i = 0; i < files.length; i++) ...[
+                  if (i > 0) const FolioDivider(),
+                  SentAttachmentCard(
+                    name: files[i].name,
+                    mimeType: files[i].mimeType,
+                    sizeBytes: files[i].sizeBytes,
+                    reduceMotionOverride: reduceMotionOverride,
+                    onOpen: () => onOpenAttachment(files[i]),
+                  ),
+                ],
+                if (overflow > 0) ...[
+                  if (files.isNotEmpty) const FolioDivider(),
+                  _buildOverflowRow(theme, l10n, overflow, phone),
+                ],
+              ], max: true),
+            ),
           ),
       ],
       spacing: BistreSpacing.s8,

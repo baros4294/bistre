@@ -36,8 +36,7 @@ class ComposerAsides extends StatelessWidget {
   }
 }
 
-Color _cardBg(BistreThemeData t) =>
-    t.reducedEffects ? t.bgElevated : t.bgSurface;
+Color _cardBg(BistreThemeData t) => t.bgElevated;
 
 BoxDecoration _cardDecoration(BistreThemeData t) => BoxDecoration(
   color: _cardBg(t),
@@ -339,13 +338,16 @@ class _SideAnswerCard extends StatelessWidget {
     );
     final content = bistreColumn([
       _sideAnswerHeaderRow(l10n, ctrl, answer),
-      InkText.compact(
-        ctrl.sideQuestion,
-        color: theme.inkSecondary,
-        fontWeight: FontWeight.w500,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+      BistreSpacing.only(b: BistreSpacing.s8).pad(
+        InkText.compact(
+          ctrl.sideQuestion,
+          color: theme.inkPrimary,
+          fontWeight: FontWeight.w500,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
+      const FolioDivider(),
       const SizedBox(height: BistreSpacing.s8),
       if (compact) liveAnswer else liveAnswer.flexible,
     ]);

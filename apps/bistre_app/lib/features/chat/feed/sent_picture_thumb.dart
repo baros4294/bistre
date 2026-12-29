@@ -8,6 +8,7 @@ import '../../../design/motion/bistre_motion_widgets.dart'
     show CriticallyDampedMotionDriver;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
+import 'folio_message_cards.dart' show buildSentPictureCaptionOverlay;
 
 export 'sent_attachment_strip.dart'
     show SentAttachmentCard, SentAttachmentStrip;
@@ -67,7 +68,7 @@ class _SentPictureThumbState extends State<SentPictureThumb>
       );
   late final Animation<double> _scaleAnim = Tween<double>(
     begin: 1.0,
-    end: 1.02,
+    end: 1.03,
   ).animate(_hoverDriver.animation);
   bool? _exists;
   bool _hovered = false;
@@ -170,20 +171,31 @@ class _SentPictureThumbState extends State<SentPictureThumb>
       focusBorderRadius: BistreRadius.r10,
       onHoverChanged: _setHovered,
       onTap: widget.onOpen,
-      builder: (_, hovered, _) {
+      builder: (_, hovered, focused) {
+        final active = hovered || focused;
         final border = theme.reducedEffects
             ? theme.borderControl
-            : hovered
-            ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.60 : 0.48)
-            : theme.borderHairline;
+            : active
+            ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.72 : 0.58)
+            : theme.borderControl.withValues(alpha: theme.isDark ? 0.50 : 0.42);
         final scaledBody = reduce
             ? body
             : RepaintBoundary(
                 child: ScaleTransition(scale: _scaleAnim, child: body),
               );
+        final overlay = _exists == true
+            ? buildSentPictureCaptionOverlay(
+                theme: theme,
+                name: widget.name,
+                active: active,
+                reduce: reduce,
+                focused: focused,
+                opacity: _hoverDriver.animation,
+              )
+            : null;
         final content = ColoredBox(
           color: plateFill,
-          child: SizedBox.expand(child: scaledBody),
+          child: Stack(fit: StackFit.expand, children: [scaledBody, ?overlay]),
         );
         return bistrePanel(
           plateFill,

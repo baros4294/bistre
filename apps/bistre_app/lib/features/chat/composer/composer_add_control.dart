@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart'
     show FolioSwitchTransition;
 import '../../../design/overlays/hover_hint.dart';
@@ -18,6 +17,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'composer_phone_controls.dart' show buildComposerInteractivePill;
 import 'composer_popover_anchor.dart';
 import 'composer_tools_control.dart';
 
@@ -87,12 +87,6 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
         final semanticsLabel = isPlan
             ? '$baseLabel (${l10n.t(L10nKey.modePlan)})'
             : baseLabel;
-        final openFill = theme.reducedEffects
-            ? theme.hoverTint
-            : BistreHsv.blendOver(
-                theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-                theme.bgElevated,
-              );
         final restFill = theme.reducedEffects
             ? theme.bgSurface
             : theme.bgSurface.withValues(alpha: theme.isDark ? 0.65 : 0.72);
@@ -112,45 +106,38 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
               pressScale: 0.96,
               hoverScale: 1.012,
               focusBorderRadius: BistreRadius.r6,
-              builder: (_, hovered, _) {
-                final dec = BoxDecoration(
-                  color: isOpen
-                      ? openFill
-                      : hovered
-                      ? theme.hoverTint
-                      : restFill,
-                  borderRadius: BistreRadius.chip,
-                  border: Border.all(
-                    color: isOpen
-                        ? theme.accentBrass
-                        : hovered
-                        ? theme.borderControl
-                        : outline,
-                  ),
-                );
-                final glyph = BistreUiIcon.plus
-                    .glyph(15, isOpen ? theme.accentBrass : theme.inkSecondary)
-                    .centered;
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    SizedBox.square(
-                      dimension: dim,
-                      child: reducedMotion
-                          ? DecoratedBox(decoration: dec, child: glyph)
-                          : EaseDecoration(decoration: dec, child: glyph),
+              builder: (_, hovered, _) => Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  SizedBox.square(
+                    dimension: dim,
+                    child: buildComposerInteractivePill(
+                      theme,
+                      open: isOpen,
+                      hovered: hovered,
+                      reducedMotion: reducedMotion,
+                      accent: theme.accentBrass,
+                      restFill: restFill,
+                      restBorder: outline,
+                      hoverBorder: theme.borderControl,
+                      child: BistreUiIcon.plus
+                          .glyph(
+                            15,
+                            isOpen ? theme.accentBrass : theme.inkSecondary,
+                          )
+                          .centered,
                     ),
-                    if (marked && !isOpen)
-                      PositionedDirectional(
-                        top: 3,
-                        end: 3,
-                        child: IgnorePointer(
-                          child: bistreDot(theme.accentBrass, 5),
-                        ),
+                  ),
+                  if (marked && !isOpen)
+                    PositionedDirectional(
+                      top: 3,
+                      end: 3,
+                      child: IgnorePointer(
+                        child: bistreDot(theme.accentBrass, 5),
                       ),
-                  ],
-                );
-              },
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -297,21 +284,31 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
                 _highlightedIndex.value = -1;
               }
             },
-            builder: (_, hovered, _) => DecoratedBox(
-              decoration: BoxDecoration(
-                color: (hovered || highlighted) ? theme.hoverTint : null,
-                borderRadius: BistreRadius.chip,
+            builder: (_, hovered, _) => buildComposerInteractivePill(
+              theme,
+              open: highlighted,
+              hovered: hovered,
+              reducedMotion: BistreMotion.shouldReduceMotion(
+                context,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
               ),
+              accent: theme.accentBrass,
+              bordered: false,
               child: BistreSpacing.xy(10, 7).pad(
                 bistreRow(
                   [
                     icon.glyph(
                       15,
-                      accented ? theme.accentBrass : theme.inkSecondary,
+                      accented || highlighted
+                          ? theme.accentBrass
+                          : theme.inkSecondary,
                     ),
                     InkText.compact(
                       label,
                       color: theme.inkPrimary,
+                      fontWeight: highlighted
+                          ? FontWeight.w500
+                          : FontWeight.w400,
                       singleLine: true,
                     ).exp,
                     ?trailing,

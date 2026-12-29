@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -14,7 +15,7 @@ import 'composer_action_buttons.dart';
 
 export 'composer_action_buttons.dart';
 
-/// Compact mobile composer dock used by [FolioComposer].
+/// Elevated composer dock surface used by [FolioComposer].
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
@@ -26,7 +27,7 @@ Widget bistreComposerSheet(
       ? theme.borderControl
       : theme.borderHairline;
   final decoration = BoxDecoration(
-    color: theme.bgSurface,
+    color: theme.bgElevated,
     borderRadius: BistreRadius.modal,
     border: Border.all(color: focused ? theme.accentBrass : idleBorder),
     boxShadow: const <BoxShadow>[],
@@ -35,6 +36,87 @@ Widget bistreComposerSheet(
       ? DecoratedBox(key: key, decoration: decoration, child: child)
       : EaseDecoration(key: key, decoration: decoration, child: child);
   return RepaintBoundary(child: sheet);
+}
+
+/// Floating shadow halo wrapping [bistreComposerSheet] so the inner sheet
+/// keeps its crisp hairline border without triggering nested-shadow assertions.
+Widget bistreComposerSheetHalo(
+  BuildContext context,
+  BistreThemeData theme, {
+  Key? sheetKey,
+  required bool focused,
+  bool reduceMotionOverride = false,
+  required Widget child,
+}) {
+  final reduceMotion = BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: reduceMotionOverride,
+  );
+  final dec = BoxDecoration(
+    borderRadius: const BorderRadius.all(Radius.circular(BistreRadius.r14 + 1)),
+    boxShadow: folioFloatingShadows(theme, focused: focused),
+  );
+  final inner = bistreComposerSheet(
+    theme,
+    key: sheetKey,
+    focused: focused,
+    reduceMotionOverride: reduceMotion,
+    child: child,
+  );
+  const key = Key('composer_sheet_halo');
+  return reduceMotion
+      ? DecoratedBox(key: key, decoration: dec, child: inner)
+      : EaseDecoration(key: key, decoration: dec, child: inner);
+}
+
+/// Warm tonal fill blended over `bgElevated` for active composer pills and rows.
+Color bistreComposerTonalFill(
+  BistreThemeData theme,
+  Color accent, {
+  Color? reducedFallback,
+}) => theme.reducedEffects
+    ? (reducedFallback ?? theme.hoverTint)
+    : BistreHsv.blendOver(
+        accent.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+        theme.bgElevated,
+      );
+
+/// Shared animated pill chrome for composer toolbar triggers and popover rows,
+/// snapping in 0 ms under reduced motion.
+Widget buildComposerInteractivePill(
+  BistreThemeData theme, {
+  required bool open,
+  required bool hovered,
+  required bool reducedMotion,
+  required Color accent,
+  Color? restFill,
+  Color? restBorder,
+  Color? hoverBorder,
+  bool bordered = true,
+  required Widget child,
+}) {
+  final openFill = bistreComposerTonalFill(
+    theme,
+    accent,
+    reducedFallback: bordered ? theme.bgSurface : theme.hoverTint,
+  );
+  final border = !bordered
+      ? null
+      : open
+      ? (theme.reducedEffects ? theme.borderControl : accent)
+      : hovered
+      ? (theme.reducedEffects
+            ? theme.borderControl
+            : (hoverBorder ?? theme.borderHairline))
+      : restBorder;
+  final dec = BoxDecoration(
+    color: open ? openFill : (hovered ? theme.hoverTint : restFill),
+    borderRadius: BistreRadius.chip,
+    border: border == null ? null : Border.all(color: border),
+  );
+  return reducedMotion
+      ? DecoratedBox(decoration: dec, child: child)
+      : EaseDecoration(decoration: dec, child: child);
 }
 
 /// Critically damped GPU-composited VSYNC optical state morph wrapper for the
