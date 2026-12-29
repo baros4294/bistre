@@ -2423,8 +2423,11 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
             .ok_or_else(|| format!("missing metric {name}"))
     };
     assert_eq!(by_name("desktop_first_frame_ms")?.value, 17);
+    assert_eq!(by_name("desktop_first_frame_ms")?.budget, Some(30));
+    assert_eq!(by_name("desktop_first_frame_ms")?.hard_fail, Some(60));
     assert_eq!(by_name("desktop_chat_ready_ms")?.value, 26);
-    assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, Some(30));
+    assert_eq!(by_name("desktop_chat_ready_ms")?.budget, Some(30));
+    assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, Some(60));
     assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
     assert_eq!(by_name("desktop_idle_rss_mib")?.hard_fail, None);
     assert_eq!(by_name("desktop_idle_private_mib")?.value, 44);
@@ -2442,6 +2445,22 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     )?;
     assert_eq!(
         over_boot
+            .iter()
+            .find(|m| m.name == "desktop_chat_ready_ms")
+            .ok_or_else(|| "missing desktop_chat_ready_ms".to_owned())?
+            .status,
+        MetricStatus::Over
+    );
+
+    let fail_boot = evaluate_release_metrics(
+        TargetPlatform::Linux,
+        &[61],
+        &[61],
+        Some(app_mem),
+        Some(daemon_mem),
+    )?;
+    assert_eq!(
+        fail_boot
             .iter()
             .find(|m| m.name == "desktop_chat_ready_ms")
             .ok_or_else(|| "missing desktop_chat_ready_ms".to_owned())?

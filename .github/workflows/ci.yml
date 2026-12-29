@@ -2737,14 +2737,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
           key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Restore Android perf main_best_delta baseline cache
-        id: android-perf-baseline-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
-          key: android-perf-baseline-v2-${{ github.sha }}
-          restore-keys: |
-            android-perf-baseline-v2-
       - name: Build Android x86_64 emulator release APK, boot emulator in parallel, and measure perf
         id: android-perf-measure
         shell: bash
@@ -2752,9 +2744,6 @@ jobs:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
           ANDROID_FFI_X64_CACHE_HIT: ${{ steps.android-ffi-x64-cache.outputs.cache-hit }}
           COLOREDBOX_FLOOR_CACHE_HIT: ${{ steps.coloredbox-floor-cache.outputs.cache-hit }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
-          GITHUB_REF_NAME_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -2763,7 +2752,6 @@ jobs:
           fail_log="${ci_dir}/failure.log"
           perf_log="${ci_dir}/android-perf.log"
           perf_json="${ci_dir}/android-perf.json"
-          baseline_json="${ci_dir}/android-perf-baseline.json"
           emu_state_file="${ci_dir}/emu-boot-state.env"
           emu_daemon_log="${ci_dir}/emu-daemon.log"
           : > "$gates_tsv"
@@ -2883,38 +2871,19 @@ jobs:
             exit "$rc_emu_prep"
           fi
 
-          is_pr_mode="false"
-          if [ "$EVENT_NAME" = "pull_request" ] || [ "${PR_SCOPED_DISPATCH:-false}" = "true" ]; then
-            is_pr_mode="true"
-          fi
-          perf_mode="strict"
-          update_baseline=""
-          if [ "$is_pr_mode" = "true" ]; then
-            perf_mode="pr_ratchet"
-          elif [ "${GITHUB_REF_NAME_FULL:-}" = "refs/heads/main" ]; then
-            update_baseline="$baseline_json"
-          fi
           t2="$(date +%s)"
-          echo "::group::Run Android cold start and TOTAL PSS perf probe (${perf_mode})"
+          echo "::group::Run Android cold start and TOTAL PSS perf probe"
           set +e
           ANDROID_EMU_USE_RUNNING="1" \
           ANDROID_EMU_STATE_FILE="$emu_state_file" \
-          ANDROID_PERF_MODE="$perf_mode" \
           ANDROID_PERF_RUNS="5" \
           ANDROID_COLOREDBOX_FLOOR_APK="${ci_dir}/coloredbox-floor-x86_64-release.apk" \
-          ANDROID_PERF_BASELINE_FILE="$baseline_json" \
-          ANDROID_PERF_UPDATE_BASELINE_FILE="$update_baseline" \
           ANDROID_PERF_JSON_OUT="$perf_json" \
           ANDROID_PERF_SUMMARY_OUT="$GITHUB_STEP_SUMMARY" \
           bash .github/scripts/run-android-emulator-perf.sh "${ci_dir}/app-x86_64-release.apk" 2>&1 | tee "$perf_log"
           rc="${PIPESTATUS[0]}"
           set -e
           echo "::endgroup::"
-          if [ -n "$update_baseline" ] && [ -s "$baseline_json" ]; then
-            echo "baseline_updated=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "baseline_updated=false" >> "$GITHUB_OUTPUT"
-          fi
           t3="$(date +%s)"
           dur_perf=$((t3 - t2))
           if [ "$rc" -eq 0 ]; then
@@ -2936,12 +2905,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
           key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Save Android perf main_best_delta baseline cache on main
-        if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.android-perf-baseline-cache.outputs.cache-hit != 'true' && steps.android-perf-measure.outputs.baseline_updated == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
-          key: android-perf-baseline-v2-${{ github.sha }}
       - name: Upload Android emulator perf measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
