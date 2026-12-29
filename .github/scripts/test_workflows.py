@@ -1616,6 +1616,18 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         for entry in rust_test_matrix:
             self.assertNotIn("label", entry, f"Unused matrix label key in {entry!r}")
 
+    def test_publish_demo_assets_watches_demo_mp4_helper_modules(self) -> None:
+        wf_text = (REPO_ROOT / ".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8")
+        lines = wf_text.splitlines()
+        paths_start = next(i for i, line in enumerate(lines) if line.strip() == "paths:") + 1
+        watched_paths: list[str] = []
+        for line in lines[paths_start:]:
+            if not line.startswith("      - "):
+                break
+            watched_paths.append(line.strip().removeprefix("- ").strip().strip('"').strip("'"))
+        self.assertIn("tools/assemble_demo_mp4.py", watched_paths)
+        self.assertIn("tools/_demo_mp4_*.py", watched_paths)
+
 
 if __name__ == "__main__":
     unittest.main()

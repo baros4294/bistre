@@ -449,6 +449,8 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
         "    branches: [\"main\"]\n",
         "    paths:\n",
         "      - \"apps/bistre_app/lib/**\"\n",
+        "      - \"tools/assemble_demo_mp4.py\"\n",
+        "      - \"tools/_demo_mp4_*.py\"\n",
         "jobs:\n",
         "  publish:\n",
         "    steps:\n",
@@ -496,6 +498,14 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
                 && f.message.contains("`push` trigger")
         }),
         "expected missing push trigger finding: {bad:?}"
+    );
+    assert!(
+        bad.iter().any(|f| {
+            f.rule == "showcase-asset-freshness"
+                && f.file == ".github/workflows/publish-demo-assets.yml"
+                && f.message.contains("tools/_demo_mp4_*.py")
+        }),
+        "expected missing tools/_demo_mp4_*.py path filter finding: {bad:?}"
     );
     assert!(
         bad.iter().any(|f| {
