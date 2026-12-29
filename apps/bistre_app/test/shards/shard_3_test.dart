@@ -10,6 +10,7 @@ import '../chat/wave41_code_diff_syntax_redesign_test.dart' as s09;
 import '../chat/wave4b_rich_content_cards_test.dart' as s10;
 import '../chat/wave64_attachments_lightbox_context_ring_test.dart' as s11;
 import '../chat/wave81_branch_tree_diff_compare_craft_test.dart' as s12;
+import '../conversation_surface_alignment_test.dart' as s46;
 import '../design/color_studio_selectors_alignment_test.dart' as s13;
 import '../design/design_invariants_test.dart' as s14;
 import '../design/ink_primitives_sloc_test.dart' as s15;
@@ -45,7 +46,7 @@ import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s44;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (45 suites).
+/// Balanced Flutter test shard 3 (46 suites).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   // Run before suites calling loadBundledFonts() so Ahem font metrics stay deterministic.
   ShardSuite('settings/settings_agent_ota_test.dart', s33.main),
@@ -111,6 +112,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     s44.main,
   ),
   ShardSuite('studio/wave58_studio_comparison_telemetry_test.dart', s45.main),
+  ShardSuite('conversation_surface_alignment_test.dart', s46.main),
 ];
 
 void main() => runShard(shard3Suites);
