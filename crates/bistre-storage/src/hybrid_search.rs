@@ -6,21 +6,25 @@ use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
     BistreResult, DagBranchRelation, HybridCandidate, HybridSearchHit, HybridSourceKind,
-    MemoryScopeKind, NodeRole, ToolOutcomeSignal, build_search_snippet, classify_tool_outcome,
+    MemoryScopeKind, ToolOutcomeSignal, build_search_snippet, classify_tool_outcome,
     normalize_fts5_bm25, rank_hybrid_candidates, scan_lexical_relevance,
 };
-use rusqlite::{Connection, types::Value};
+use rusqlite::Connection;
 
-use crate::query_util::parse_sql_enum;
 use crate::scoped_search::{
-    MemoryAccessScope, MemoryFtsIndex, MemoryScopeFilter, ScopedHistoryQuery, append_memory_access,
-    append_scope_predicates, build_memory_fts_query,
+    MemoryAccessScope, MemoryFtsIndex, MemoryScopeFilter, ScopedHistoryQuery,
+    build_memory_fts_query,
 };
-use crate::search::{
-    SqlQuery, append_like_terms, append_memory_like_terms, build_cjk_fts_query, is_cjk_char,
-    prepare_query,
-};
+use crate::search::{build_cjk_fts_query, is_cjk_char, prepare_query};
 use crate::{StorageHandle, now_unix_ms};
+
+#[path = "hybrid_search_sql.rs"]
+mod sql;
+
+use sql::{
+    NodeFtsIndex, RawMemoryCandidate, RawNodeCandidate, map_raw_memory_candidate,
+    query_hybrid_nodes_fts, scan_hybrid_memories, scan_hybrid_nodes,
+};
 
 /// Unified hybrid search request over canonical DAG history and persistent `memory_entries`.
 #[derive(Debug, Clone)]
@@ -60,31 +64,6 @@ struct ThreadAncestryContext {
     active_ancestors: HashSet<String>,
     masked_tool_ids: HashSet<String>,
     context_pin_id: Option<String>,
-}
-
-struct RawNodeCandidate {
-    id: String,
-    thread_id: String,
-    role: NodeRole,
-    content: String,
-    provider_meta_json: Option<String>,
-    payload_json: String,
-    created_at_ms: i64,
-    thread_title: String,
-    workspace_id: String,
-    thread_is_pinned: bool,
-    bm25_raw: Option<f64>,
-}
-
-struct RawMemoryCandidate {
-    id: String,
-    scope: MemoryScopeKind,
-    key: String,
-    content: String,
-    source_thread_id: Option<String>,
-    pinned: bool,
-    updated_at_ms: i64,
-    bm25_raw: Option<f64>,
 }
 
 impl StorageHandle {
@@ -164,7 +143,7 @@ impl StorageHandle {
         if is_cjk {
             let res = match build_cjk_fts_query(terms) {
                 Some((fq, verify)) => {
-                    query_hybrid_nodes_fts(conn, "nodes_fts_cjk", &fq, &verify, scope, limit)
+                    query_hybrid_nodes_fts(conn, NodeFtsIndex::Cjk, &fq, &verify, scope, limit)
                 }
                 None => scan(),
             };
@@ -173,7 +152,7 @@ impl StorageHandle {
         self.run_fts_and_or_fallback(
             trimmed,
             terms.len(),
-            |fq| query_hybrid_nodes_fts(conn, "nodes_fts", fq, &[], scope, limit),
+            |fq| query_hybrid_nodes_fts(conn, NodeFtsIndex::Word, fq, &[], scope, limit),
             scan,
         )
     }
@@ -238,12 +217,21 @@ fn resolve_thread_ancestry(
         .or(thread_head)
         .or_else(|| resolve_dag_ref_head(conn, req.thread_id));
     let mut active_ancestors = HashSet::new();
-    if let Some(ref head_id) = head
-        && let Ok(unfolded) =
-            crate::thread_queries::walk_unfolded_branch_on(conn, req.thread_id, head_id)
-    {
-        for item in unfolded {
-            active_ancestors.insert(item.id);
+    if let Some(ref head_id) = head {
+        match crate::thread_queries::walk_unfolded_branch_on(conn, req.thread_id, head_id) {
+            Ok(unfolded) => {
+                for item in unfolded {
+                    active_ancestors.insert(item.id);
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    thread_id = req.thread_id,
+                    head_id,
+                    error = %err,
+                    "branch ancestry walk failed during hybrid search"
+                );
+            }
         }
     }
     let masked_tool_ids = load_masked_tool_ids(conn, req.thread_id)?;
@@ -282,115 +270,6 @@ fn load_masked_tool_ids(conn: &Connection, thread_id: &str) -> BistreResult<Hash
             Ok(HashSet::new())
         }
     }
-}
-
-macro_rules! hybrid_node_select_sql {
-    ($suffix:literal) => {
-        concat!(
-            "SELECT n.id, n.thread_id, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, ''), t.is_pinned",
-            $suffix
-        )
-    };
-}
-
-fn map_raw_node_candidate(
-    r: &rusqlite::Row<'_>,
-    has_bm25: bool,
-) -> rusqlite::Result<RawNodeCandidate> {
-    Ok(RawNodeCandidate {
-        id: r.get(0)?,
-        thread_id: r.get(1)?,
-        role: parse_sql_enum(2, &r.get::<_, String>(2)?, NodeRole::try_parse, "node_role")?,
-        content: r.get(3)?,
-        provider_meta_json: r.get(4)?,
-        payload_json: r.get(5)?,
-        created_at_ms: r.get(6)?,
-        thread_title: r.get(7)?,
-        workspace_id: r.get(8)?,
-        thread_is_pinned: r.get::<_, i64>(9)? != 0,
-        bm25_raw: if has_bm25 { Some(r.get(10)?) } else { None },
-    })
-}
-
-fn query_hybrid_nodes_fts(
-    conn: &Connection,
-    fts: &str,
-    fts_query: &str,
-    verify_terms: &[&str],
-    scope: &ScopedHistoryQuery<'_>,
-    limit: i64,
-) -> BistreResult<Vec<RawNodeCandidate>> {
-    let prefix = if fts == "nodes_fts_cjk" {
-        hybrid_node_select_sql!(
-            ", h.hit_rank FROM (SELECT nodes_fts_cjk.rowid AS hit_rowid, nodes_fts_cjk.rank AS hit_rank FROM nodes_fts_cjk CROSS JOIN nodes nf ON nf.rowid = nodes_fts_cjk.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE nodes_fts_cjk MATCH ?1"
-        )
-    } else {
-        hybrid_node_select_sql!(
-            ", h.hit_rank FROM (SELECT nodes_fts.rowid AS hit_rowid, nodes_fts.rank AS hit_rank FROM nodes_fts CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE nodes_fts MATCH ?1"
-        )
-    };
-    let mut q = SqlQuery::new(prefix);
-    q.bind.push(Value::Text(fts_query.to_owned()));
-    append_scope_predicates(&mut q, "nf", scope);
-    append_like_terms(&mut q, "nf", verify_terms.iter().copied());
-    q.bind(
-        &format!(" ORDER BY {fts}.rank LIMIT ?"),
-        Value::Integer(limit),
-        ") h CROSS JOIN nodes n ON n.rowid = h.hit_rowid LEFT JOIN threads t ON t.id = n.thread_id",
-    );
-    q.query(conn, |r| map_raw_node_candidate(r, true))
-}
-
-fn scan_hybrid_nodes(
-    conn: &Connection,
-    terms: &[String],
-    scope: &ScopedHistoryQuery<'_>,
-    limit: i64,
-) -> BistreResult<Vec<RawNodeCandidate>> {
-    let mut q = SqlQuery::new(hybrid_node_select_sql!(
-        " FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id WHERE 1=1"
-    ));
-    append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
-    append_scope_predicates(&mut q, "n", scope);
-    q.int(" ORDER BY n.rowid DESC LIMIT ?", limit);
-    q.query(conn, |r| map_raw_node_candidate(r, false))
-}
-
-fn map_raw_memory_candidate(
-    r: &rusqlite::Row<'_>,
-    has_bm25: bool,
-) -> rusqlite::Result<RawMemoryCandidate> {
-    Ok(RawMemoryCandidate {
-        id: r.get(0)?,
-        scope: parse_sql_enum(
-            1,
-            &r.get::<_, String>(1)?,
-            MemoryScopeKind::try_parse,
-            "memory_scope",
-        )?,
-        key: r.get(2)?,
-        content: r.get(3)?,
-        source_thread_id: r.get(4)?,
-        pinned: r.get::<_, i64>(5)? != 0,
-        updated_at_ms: r.get(6)?,
-        bm25_raw: if has_bm25 { Some(r.get(7)?) } else { None },
-    })
-}
-
-fn scan_hybrid_memories(
-    conn: &Connection,
-    terms: &[String],
-    scope_opt: Option<MemoryScopeKind>,
-    access: &MemoryAccessScope<'_>,
-    limit: i64,
-) -> BistreResult<Vec<RawMemoryCandidate>> {
-    let mut q = SqlQuery::new(
-        "SELECT id, scope, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
-    );
-    append_memory_access(&mut q, "", scope_opt, access);
-    append_memory_like_terms(&mut q, "", terms.iter().map(String::as_str));
-    q.int(" ORDER BY pinned DESC, updated_at_ms DESC LIMIT ?", limit);
-    q.query(conn, |r| map_raw_memory_candidate(r, false))
 }
 
 fn build_node_candidate(
