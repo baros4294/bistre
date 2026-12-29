@@ -199,8 +199,9 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
       label.getMaxIntrinsicWidth(double.infinity),
       scaleMinLabelW ? minLabelW * scale : minLabelW,
     );
+    final intrinsicGap = controlW > 0 ? gap : 0.0;
     final stacked =
-        forceStacked ?? (finiteW && labelNeed + gap + controlW > maxW);
+        forceStacked ?? (finiteW && labelNeed + intrinsicGap + controlW > maxW);
     final rtl = dir == TextDirection.rtl;
 
     late final double width, height;
@@ -208,7 +209,7 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
       // All the room beside the label: a `Wrap`'s intrinsic width leaves out its spacing,
       // so exactly that width would wrap it onto a second line.
       final controlMaxW = finiteW
-          ? math.max(controlW, maxW - labelNeed - gap)
+          ? math.max(controlW, maxW - labelNeed - intrinsicGap)
           : double.infinity;
       final controlSize = measureChild(
         control,
@@ -228,54 +229,62 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
           ? maxW
           : labelSize.width + effectiveGap + controlSize.width;
       height = math.max(labelSize.height, controlSize.height);
+      final constrained = constraints.constrain(Size(width, height));
       if (!dry) {
-        double x(double start, double w) => rtl ? width - start - w : start;
+        double x(double start, double w) =>
+            rtl ? constrained.width - start - w : start;
         placeChild(
           label,
           x(0, labelSize.width),
-          (height - labelSize.height) / 2,
+          (constrained.height - labelSize.height) / 2,
         );
         placeChild(
           control,
-          x(width - controlSize.width, controlSize.width),
-          (height - controlSize.height) / 2,
+          x(constrained.width - controlSize.width, controlSize.width),
+          (constrained.height - controlSize.height) / 2,
         );
+        _stacked = stacked;
       }
-    } else {
-      final labelSize = measureChild(
-        label,
-        BoxConstraints(maxWidth: maxW),
-        dry,
-      );
-      final controlSize = measureChild(
-        control,
-        BoxConstraints(maxWidth: maxW),
-        dry,
-      );
-      width = finiteW ? maxW : math.max(labelSize.width, controlSize.width);
-      height = labelSize.height + stackGap + controlSize.height;
-      if (!dry) {
-        double x(double start, double w) => rtl ? width - start - w : start;
-        placeChild(label, x(0, labelSize.width), 0);
-        placeChild(
-          control,
-          x(
-            alignStackedControlEnd ? width - controlSize.width : 0,
-            controlSize.width,
-          ),
-          labelSize.height + stackGap,
-        );
-      }
+      return constrained;
     }
-    if (!dry) _stacked = stacked;
-    return constraints.constrain(Size(width, height));
+    final labelSize = measureChild(label, BoxConstraints(maxWidth: maxW), dry);
+    final controlSize = measureChild(
+      control,
+      BoxConstraints(maxWidth: maxW),
+      dry,
+    );
+    final effectiveStackGap = (labelSize.height > 0 && controlSize.height > 0)
+        ? stackGap
+        : 0.0;
+    width = finiteW ? maxW : math.max(labelSize.width, controlSize.width);
+    height = labelSize.height + effectiveStackGap + controlSize.height;
+    final constrained = constraints.constrain(Size(width, height));
+    if (!dry) {
+      double x(double start, double w) =>
+          rtl ? constrained.width - start - w : start;
+      final topOffset = math.max(0.0, (constrained.height - height) / 2);
+      placeChild(label, x(0, labelSize.width), topOffset);
+      placeChild(
+        control,
+        x(
+          alignStackedControlEnd ? constrained.width - controlSize.width : 0,
+          controlSize.width,
+        ),
+        topOffset + labelSize.height + effectiveStackGap,
+      );
+      _stacked = stacked;
+    }
+    return constrained;
   }
 
   @override
-  double computeMaxIntrinsicWidth(double height) =>
-      getChildrenAsList().fold(
-        0.0,
-        (w, c) => w + c.getMaxIntrinsicWidth(height),
-      ) +
-      _cfg.gap;
+  double computeMaxIntrinsicWidth(double height) {
+    final kids = getChildrenAsList();
+    if (kids.length != 2) return 0.0;
+    final labelW = kids[0].getMaxIntrinsicWidth(height);
+    final controlW = kids[1].getMaxIntrinsicWidth(height);
+    if (_cfg.forceStacked == true) return math.max(labelW, controlW);
+    final effectiveGap = (labelW > 0 && controlW > 0) ? _cfg.gap : 0.0;
+    return labelW + effectiveGap + controlW;
+  }
 }
