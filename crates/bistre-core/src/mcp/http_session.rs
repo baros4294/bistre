@@ -19,23 +19,24 @@ use super::http_transport::{
     McpHeaderSpec, handle_http_error, header_str, is_content_type, mcp_headers,
     read_http_body_bounded, text_signals_expired_session,
 };
-use super::mcp_support::{
-    CancellationToken, is_expired_session_error, is_rpc_answer, is_transient_or_single_call_error,
-    mcp_err,
-};
+use super::mcp_support::{CancellationToken, mcp_err};
 use super::mcp_wire::{
     InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, McpParams, SessionParams,
     WithModernMeta,
 };
-use crate::mcp_era::{
-    HttpEra, MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, cached_http_era_with_generation,
-    forget_http_era_if_generation, http_init_lock, install_http_era, parse_init_version,
-    probe_verdict, update_http_era_if_generation,
-};
+use crate::mcp_era::{MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, parse_init_version, probe_verdict};
 
 /// Bounded non-streaming header/body timeout for `initialize` and `tools/list`.
 const MCP_CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 const MCP_SESSION_HEADER: &str = "Mcp-Session-Id";
+const MAX_MCP_SESSION_ID_BYTES: usize = 256;
+
+/// Returns `true` when `id` is a valid non-empty printable ASCII `Mcp-Session-Id` token.
+pub(super) fn is_valid_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_MCP_SESSION_ID_BYTES
+        && id.bytes().all(|b| (0x21..=0x7e).contains(&b))
+}
 
 /// Per-method HTTP MCP timeout policy separating response-header waits from SSE lifetimes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,94 +180,8 @@ impl<'a> McpSession<'a> {
         mcp_headers(self.url, bearer, &spec)
     }
 
-    async fn lock_init(&self) -> BistreResult<tokio::sync::OwnedMutexGuard<()>> {
-        let lock = http_init_lock(&self.era_key);
-        tokio::select! {
-            biased;
-            () = self.cancel.cancelled() => Err(mcp_err("mcp_cancelled")),
-            g = lock.lock_owned() => Ok(g),
-        }
-    }
-
-    pub(super) async fn ensure_ready(&mut self) -> BistreResult<()> {
-        if let Some((era, generation)) = cached_http_era_with_generation(&self.era_key) {
-            self.resume(era, Some(generation));
-            return Ok(());
-        }
-        let _guard = self.lock_init().await?;
-        if let Some((era, generation)) = cached_http_era_with_generation(&self.era_key) {
-            self.resume(era, Some(generation));
-            return Ok(());
-        }
-        self.open().await?;
-        let installed = install_http_era(&self.era_key, self.server_id, self.era());
-        self.era_generation = Some(installed.generation);
-        Ok(())
-    }
-
-    pub(super) async fn open_and_install(&mut self) -> BistreResult<Option<HttpEra>> {
-        let _guard = self.lock_init().await?;
-        self.open().await?;
-        let installed = install_http_era(&self.era_key, self.server_id, self.era());
-        self.era_generation = Some(installed.generation);
-        Ok(installed.replaced)
-    }
-
-    pub(super) fn resume(&mut self, era: HttpEra, generation: Option<u64>) {
-        self.era_generation = generation;
-        match era {
-            HttpEra::Modern => {
-                self.modern = true;
-                MCP_PROTOCOL_2026.clone_into(&mut self.protocol_version);
-            }
-            HttpEra::Legacy {
-                session_id,
-                protocol_version,
-            } => {
-                self.modern = false;
-                self.session_id = session_id;
-                self.protocol_version = protocol_version;
-            }
-        }
-    }
-
-    pub(super) fn era(&self) -> HttpEra {
-        if self.modern {
-            HttpEra::Modern
-        } else {
-            HttpEra::Legacy {
-                session_id: self.session_id.clone(),
-                protocol_version: self.protocol_version.clone(),
-            }
-        }
-    }
-
     pub(super) fn params<P: McpParams>(&self, params: P) -> SessionParams<P> {
         SessionParams::new(self.modern, params)
-    }
-
-    async fn renew_legacy_session(&mut self, stale_id: &str) -> BistreResult<()> {
-        let _guard = self.lock_init().await?;
-        if let Some((
-            HttpEra::Legacy {
-                session_id: Some(fresh),
-                protocol_version,
-            },
-            generation,
-        )) = cached_http_era_with_generation(&self.era_key)
-            && fresh != stale_id
-        {
-            self.modern = false;
-            self.session_id = Some(fresh);
-            self.protocol_version = protocol_version;
-            self.era_generation = Some(generation);
-            return Ok(());
-        }
-        self.session_id = None;
-        self.initialize().await?;
-        let installed = install_http_era(&self.era_key, self.server_id, self.era());
-        self.era_generation = Some(installed.generation);
-        Ok(())
     }
 
     fn should_retry_expired_status(
@@ -332,8 +247,8 @@ impl<'a> McpSession<'a> {
             };
             let status = resp.status();
             let resp_headers = resp.headers().clone();
-            if let Some(id) = header_str(&resp_headers, MCP_SESSION_HEADER)
-                .filter(|v| !v.is_empty() && v.len() <= 256)
+            if let Some(id) =
+                header_str(&resp_headers, MCP_SESSION_HEADER).filter(|v| is_valid_session_id(v))
             {
                 self.session_id = Some(id.to_owned());
             }
@@ -412,11 +327,14 @@ impl<'a> McpSession<'a> {
         .await
     }
 
-    async fn initialize(&mut self) -> BistreResult<JsonRpcResponse> {
+    pub(super) async fn initialize(&mut self) -> BistreResult<JsonRpcResponse> {
         MCP_PROTOCOL_2025.clone_into(&mut self.protocol_version);
         let init_params = InitParams::legacy();
         let resp = Box::pin(self.rpc(1, "initialize", None, &init_params)).await?;
         self.protocol_version = parse_init_version(&resp)?;
+        if self.cancel.is_cancelled() {
+            return Err(mcp_err("mcp_cancelled"));
+        }
         let notif = JsonRpcNotification::bare("notifications/initialized");
         let bearer = self.resolve_bearer().await;
         if let Ok(headers) = self.build_headers(
@@ -425,84 +343,23 @@ impl<'a> McpSession<'a> {
             bearer.as_deref(),
             true,
             None,
-        ) && let Err(err) = self
-            .transport
-            .open_json_response(self.url, headers, Some(&notif), MCP_CONTROL_TIMEOUT)
-            .await
-        {
-            crate::events::debug_err(&err, "mcp notifications/initialized ignored");
+        ) {
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
+                res = self.transport.open_json_response(
+                    self.url,
+                    headers,
+                    Some(&notif),
+                    MCP_CONTROL_TIMEOUT,
+                ) => {
+                    if let Err(err) = res {
+                        crate::events::debug_err(&err, "mcp notifications/initialized ignored");
+                    }
+                }
+            }
         }
         Ok(resp)
-    }
-
-    pub(super) async fn close(&mut self) {
-        let Some(sid) = self.session_id.take() else {
-            return;
-        };
-        self.delete_legacy_session(&sid, &self.protocol_version)
-            .await;
-    }
-
-    pub(super) async fn close_superseded_era(&self, old_era: HttpEra) {
-        if let HttpEra::Legacy {
-            session_id: Some(old_sid),
-            protocol_version,
-        } = old_era
-            && self.session_id.as_deref() != Some(old_sid.as_str())
-        {
-            self.delete_legacy_session(&old_sid, &protocol_version)
-                .await;
-        }
-    }
-
-    async fn delete_legacy_session(&self, session_id: &str, protocol_version: &str) {
-        let bearer = self.resolve_bearer().await;
-        let spec = McpHeaderSpec {
-            method: "session/close",
-            tool_name: None,
-            session_id: Some(session_id),
-            protocol_version,
-            has_json_body: false,
-            last_event_id: None,
-        };
-        let headers = mcp_headers(self.url, bearer.as_deref(), &spec);
-        if let Some(h) = crate::events::ok_or_warn(headers, "mcp session close skipped")
-            && let Err(err) = self.transport.delete(self.url, h).await
-        {
-            crate::events::debug_err(&err, "mcp session close failed");
-        }
-    }
-
-    fn update_cached_era(&mut self) {
-        if let Some(expected) = self.era_generation
-            && let Some(updated) =
-                update_http_era_if_generation(&self.era_key, expected, self.era())
-        {
-            self.era_generation = Some(updated);
-        }
-    }
-
-    async fn evict_cached_era_and_close(&mut self) {
-        if let Some(expected) = self.era_generation
-            && forget_http_era_if_generation(&self.era_key, expected)
-        {
-            self.era_generation = None;
-            self.close().await;
-        }
-    }
-
-    pub(super) async fn settle(
-        &mut self,
-        answer: BistreResult<JsonRpcResponse>,
-    ) -> BistreResult<JsonRpcResponse> {
-        match &answer {
-            Ok(_) => self.update_cached_era(),
-            Err(err) if is_expired_session_error(err) => self.evict_cached_era_and_close().await,
-            Err(err) if is_rpc_answer(err) => self.update_cached_era(),
-            Err(err) if is_transient_or_single_call_error(err) => {}
-            Err(_) => self.evict_cached_era_and_close().await,
-        }
-        answer
     }
 }
 

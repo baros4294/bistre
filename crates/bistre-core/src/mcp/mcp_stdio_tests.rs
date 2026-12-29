@@ -705,3 +705,78 @@ async fn reused_stdio_tools_call_never_retries_after_process_death() -> TestResu
     assert_ne!(after, before, "dead session must be dropped for next call");
     Ok(())
 }
+
+#[test]
+fn stdio_restart_budget_caps_at_three_starts_per_ten_minutes() {
+    let id = "budget-test-srv";
+    reset_stdio_restart_budget(id);
+    let t0 = std::time::Instant::now();
+    assert!(super::record_stdio_start(id, t0).is_ok());
+    assert!(super::record_stdio_start(id, t0 + Duration::from_secs(10)).is_ok());
+    assert!(super::record_stdio_start(id, t0 + Duration::from_secs(20)).is_ok());
+    let fourth = super::record_stdio_start(id, t0 + Duration::from_secs(30));
+    let code = fourth.err().and_then(|e| e.detail_code);
+    assert_eq!(code.as_deref(), Some("mcp_restart_budget_exhausted"));
+    assert!(super::record_stdio_start(id, t0 + Duration::from_secs(605)).is_ok());
+    reset_stdio_restart_budget(id);
+}
+
+#[test]
+fn rich_content_persists_image_attachment() -> TestResult {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir()?;
+    let png_b64 =
+        base64::engine::general_purpose::STANDARD.encode([137_u8, 80, 78, 71, 13, 10, 26, 10]);
+    let payload = serde_json::value::RawValue::from_string(
+        json!({
+            "isError": false,
+            "content": [
+                { "type": "text", "text": "Captured viewport" },
+                { "type": "image", "mimeType": "image/png", "data": png_b64 }
+            ]
+        })
+        .to_string(),
+    )?;
+    let parsed = crate::mcp::sanitize::parse_mcp_call_result_raw(&payload, Some(dir.path()))?;
+    assert!(!parsed.is_error);
+    assert!(parsed.text.contains("Captured viewport"));
+    assert_eq!(parsed.media_attachments.len(), 1);
+    let first_mime = parsed
+        .media_attachments
+        .first()
+        .map(|a| a.mime_type.as_str());
+    assert_eq!(first_mime, Some("image/png"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn closed_stdio_slot_rejects_spawn_before_launching_child() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let notes = dir.path().join("should_not_spawn.txt");
+    let server = mock_server("closed-slot-race", Some(&notes))?;
+    let slot = super::session_slot(&server.id)?;
+    let init_guard = slot.init_lock.lock().await;
+    slot.closed.store(true, std::sync::atomic::Ordering::SeqCst);
+    let cancel = super::CancellationToken::new();
+    let env = std::collections::BTreeMap::new();
+    let server_clone = server.clone();
+    let fut = crate::task_spawn::spawn_erased_value(async move {
+        super::get_or_spawn_session(&server_clone, &env, &cancel).await
+    });
+    tokio::task::yield_now().await;
+    drop(init_guard);
+    let res = fut.await?;
+    close_stdio_session(&server.id);
+    let err = res
+        .err()
+        .ok_or("closed slot must fail without spawning child")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_closed"));
+    assert!(
+        matches!(
+            std::fs::metadata(&notes),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ),
+        "closed slot must never spawn the child binary"
+    );
+    Ok(())
+}

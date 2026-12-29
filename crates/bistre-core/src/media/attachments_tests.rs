@@ -764,3 +764,37 @@ fn current_thread_remote_cache_read_write_and_evict_offload_without_starving_wor
         Ok(())
     })
 }
+
+#[test]
+fn office_text_rejects_corrupt_zip_and_oversized_part() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(extract_office_text(b"not a zip archive", "docx"), None);
+    assert_eq!(extract_office_text(b"", "xlsx"), None);
+    assert_eq!(extract_office_text(b"PK\x03\x04truncated", "pptx"), None);
+
+    // Deflate a >2 MiB XML payload (exceeds MAX_OFFICE_PART_BYTES) and verify fail-closed skip.
+    let huge_xml = format!("<w:p>{}</w:p>", "A".repeat(2 * 1024 * 1024 + 128));
+    let mut buf = Vec::new();
+    {
+        let mut zw = crate::platform::mini_zip::MiniZipWriter::new(std::io::Cursor::new(&mut buf));
+        zw.start_file("word/document.xml", true)?;
+        zw.write_all(huge_xml.as_bytes())?;
+        zw.finish()?;
+    }
+    assert_eq!(extract_office_text(&buf, "docx"), None);
+    Ok(())
+}
+
+#[test]
+fn pdf_text_bounds_oversized_literal_and_ignores_oversized_cmap_entries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let huge_src = "AA".repeat(32);
+    let huge_dst = "0041".repeat(40);
+    let big_literal = "B".repeat(300 * 1024);
+    let pdf = format!(
+        "%PDF-1.7\n1 0 obj\n<< >>\nstream\nbegincmap\nbeginbfchar\n<{huge_src}> <{huge_dst}>\n<01> <005A>\nendbfchar\nendcmap\nendstream\n2 0 obj\n<< >>\nstream\nBT ({big_literal}) Tj <01> Tj ET\nendstream\n%%EOF"
+    );
+    let extracted = extract_pdf_text(pdf.as_bytes())?;
+    assert!(extracted.len() <= MAX_EXTRACTED_TEXT_BYTES + 64);
+    assert!(extracted.starts_with("BBBB"));
+    Ok(())
+}

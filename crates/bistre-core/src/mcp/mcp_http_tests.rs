@@ -1368,3 +1368,67 @@ async fn concurrent_discovery_serializes_initialize_and_deletes_superseded_sessi
     srv.abort();
     Ok(())
 }
+
+#[test]
+fn session_id_validation_rejects_control_chars_whitespace_and_oversized_values() {
+    assert!(super::is_valid_session_id("sess-123_abc.XYZ"));
+    assert!(!super::is_valid_session_id(""));
+    assert!(!super::is_valid_session_id("   "));
+    assert!(!super::is_valid_session_id("bad id"));
+    assert!(!super::is_valid_session_id("bad\r\nid"));
+    assert!(!super::is_valid_session_id("bad\x7fid"));
+    assert!(super::is_valid_session_id(&"a".repeat(256)));
+    assert!(!super::is_valid_session_id(&"a".repeat(257)));
+}
+
+#[test]
+fn http_rpc_budget_enforces_method_timeout_bounds() {
+    let probe = super::HttpRpcBudget::for_method("server/discover");
+    let init = super::HttpRpcBudget::for_method("initialize");
+    let list = super::HttpRpcBudget::for_method("tools/list");
+    let call = super::HttpRpcBudget::for_method("tools/call");
+    assert_eq!(probe.header_timeout, super::MCP_DISCOVER_PROBE_TIMEOUT);
+    assert_eq!(init.header_timeout, super::MCP_CONTROL_TIMEOUT);
+    assert_eq!(list.body_timeout, super::MCP_CONTROL_TIMEOUT);
+    assert_eq!(call.header_timeout, super::MCP_CALL_TIMEOUT);
+    assert!(probe.header_timeout < init.header_timeout);
+    assert!(init.header_timeout <= call.header_timeout);
+}
+
+#[test]
+fn jsonrpc_response_rejects_malformed_json_and_propagates_protocol_errors()
+-> Result<(), Box<dyn std::error::Error>> {
+    let bad = super::JsonRpcResponse::from_json_str("{not-json");
+    assert_eq!(
+        bad.err().and_then(|e| e.detail_code).as_deref(),
+        Some("mcp_json")
+    );
+
+    let ok_resp = super::JsonRpcResponse::from_json_str(r#"{"jsonrpc":"2.0","id":7,"result":{}}"#)?;
+    assert!(ok_resp.matches_id(7));
+    assert!(!ok_resp.matches_id(8));
+
+    let err_resp = super::JsonRpcResponse::from_json_str(
+        r#"{"jsonrpc":"2.0","id":7,"error":{"code":-32601,"message":"missing"}}"#,
+    )?;
+    let err = err_resp
+        .into_result()
+        .err()
+        .ok_or("error envelope must fail")?;
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("mcp_rpc_error_-32601;reason=missing")
+    );
+
+    let malformed_err =
+        super::JsonRpcResponse::from_json_str(r#"{"jsonrpc":"2.0","id":7,"error":"oops"}"#)?;
+    let fallback = malformed_err
+        .into_result()
+        .err()
+        .ok_or("malformed error envelope must fail closed")?;
+    assert_eq!(
+        fallback.detail_code.as_deref(),
+        Some("mcp_rpc_error_-32000")
+    );
+    Ok(())
+}
