@@ -98,6 +98,8 @@ jobs:
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+      # Bypass rust-toolchain.toml component auto-downloads across parallel cache-free cargo builds.
+      RUSTUP_TOOLCHAIN: ${{ env.RUST_VERSION }}
     permissions:
       contents: read # checkout source to build ota_manifest and bistre-tool in parallel with Stage 1
     steps:

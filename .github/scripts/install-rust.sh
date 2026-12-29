@@ -53,3 +53,9 @@ fi
 
 rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update "$@"
 rustup default "$RUST_VERSION"
+# Pin RUSTUP_TOOLCHAIN for subsequent workflow steps so cargo/rustc use the provisioned
+# toolchain directly instead of triggering rust-toolchain.toml component auto-downloads
+# (which race when parallel cargo subshells start before any sequential rustc call).
+if [ -n "${GITHUB_ENV:-}" ]; then
+  printf 'RUSTUP_TOOLCHAIN=%s\n' "$RUST_VERSION" >> "$GITHUB_ENV"
+fi

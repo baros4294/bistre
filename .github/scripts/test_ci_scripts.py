@@ -4603,6 +4603,7 @@ class InstallRustScriptTests(unittest.TestCase):
         *,
         rust_version: str | None = None,
         extra_args: tuple[str, ...] = (),
+        github_env: pathlib.Path | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
         bin_dir = root / "bin"
         bin_dir.mkdir(exist_ok=True)
@@ -4621,8 +4622,12 @@ class InstallRustScriptTests(unittest.TestCase):
         env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
         env.pop("RUST_VERSION", None)
         env.pop("RUST_TOOLCHAIN_FILE", None)
+        env.pop("GITHUB_ENV", None)
+        env.pop("GITHUB_PATH", None)
         if rust_version is not None:
             env["RUST_VERSION"] = rust_version
+        if github_env is not None:
+            env["GITHUB_ENV"] = str(github_env)
 
         proc = subprocess.run(
             ["bash", str(SCRIPTS_DIR / "install-rust.sh"), *extra_args],
@@ -4703,6 +4708,68 @@ class InstallRustScriptTests(unittest.TestCase):
                 self.assertNotEqual(proc.returncode, 0, f"Expected non-zero exit for {label}")
                 self.assertIn(expected_diag, proc.stderr, f"Unexpected stderr for {label}: {proc.stderr}")
                 self.assertEqual(calls, [], f"rustup should not be invoked for {label}")
+
+    def test_install_rust_exports_rustup_toolchain_to_github_env(self) -> None:
+        for rust_version, expected in ((None, "1.99.3"), ("1.98.7", "1.98.7")):
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                (root / "rust-toolchain.toml").write_text(
+                    '[toolchain]\nchannel = "1.99.3"\n', encoding="utf-8"
+                )
+                gh_env = root / "github_env"
+                proc, _calls = self._run_install_rust(
+                    root,
+                    rust_version=rust_version,
+                    github_env=gh_env,
+                )
+                self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+                self.assertTrue(gh_env.is_file(), "install-rust.sh must write GITHUB_ENV")
+                self.assertEqual(
+                    gh_env.read_text(encoding="utf-8").splitlines(),
+                    [f"RUSTUP_TOOLCHAIN={expected}"],
+                )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            gh_env = root / "github_env"
+            proc, calls = self._run_install_rust(root, rust_version=None, github_env=gh_env)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual(calls, [])
+            self.assertFalse(gh_env.exists(), "failed install-rust.sh must not write GITHUB_ENV")
+
+    def test_parallel_cargo_workflow_jobs_pin_rustup_toolchain(self) -> None:
+        script_text = (SCRIPTS_DIR / "install-rust.sh").read_text(encoding="utf-8")
+        self.assertIn("RUSTUP_TOOLCHAIN=", script_text)
+        self.assertIn("GITHUB_ENV", script_text)
+
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        build_tools_job = release_text.split("  build-release-tools:\n", 1)[1].split(
+            "  build-desktop-linux:\n", 1
+        )[0]
+        self.assertIn("RUSTUP_TOOLCHAIN: ${{ env.RUST_VERSION }}", build_tools_job)
+
+        train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
+        train_build_step = train_text.split("      - name: Build bistre-tool on cache miss\n", 1)[1].split(
+            "      - name: Evaluate commits and open or update release train PR\n", 1
+        )[0]
+        self.assertIn("RUSTUP_TOOLCHAIN: ${{ steps.toolchain.outputs.rust_version }}", train_build_step)
+
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        unprotected: list[str] = []
+        for wf in sorted(p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}):
+            text = wf.read_text(encoding="utf-8")
+            parts = re.split(r"(?m)^  ([a-zA-Z0-9_-]+):\s*$", text)
+            for idx in range(1, len(parts), 2):
+                job_name, body = parts[idx], parts[idx + 1]
+                if not re.search(r"\bcargo\b", body):
+                    continue
+                if "./.github/actions/setup-rust" not in body and "install-rust.sh" not in body:
+                    unprotected.append(f"{wf.name}:{job_name}")
+        self.assertEqual(
+            unprotected,
+            [],
+            f"Jobs invoking cargo without install-rust.sh/setup-rust RUSTUP_TOOLCHAIN pinning: {unprotected}",
+        )
 
     def test_workflows_wire_rust_version_for_install_rust_invocations(self) -> None:
         script_text = (SCRIPTS_DIR / "install-rust.sh").read_text(encoding="utf-8")
