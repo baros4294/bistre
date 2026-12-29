@@ -251,10 +251,31 @@ async fn serve_unix_domain_socket(
 ) -> BistreResult<()> {
     use tokio::net::UnixListener;
 
-    bistre_core::ipc_client::prepare_unix_socket_dir(endpoint)?;
-    let unavail = |_| BistreError::new(DiagnosticKey::DaemonUnavailable);
-    let listener = UnixListener::bind(endpoint).map_err(unavail)?;
-    bistre_protocol::restrict_file_permissions(Path::new(endpoint)).map_err(unavail)?;
+    let ep_prep = endpoint.to_owned();
+    bistre_core::task_spawn::spawn_blocking_erased(move || {
+        bistre_core::ipc_client::prepare_unix_socket_dir(&ep_prep)
+    })
+    .await
+    .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))??;
+    let listener = UnixListener::bind(endpoint)
+        .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+    let ep_perm = endpoint.to_owned();
+    let perm_res = bistre_core::task_spawn::spawn_blocking_erased(move || {
+        bistre_protocol::restrict_file_permissions(Path::new(&ep_perm))
+    })
+    .await;
+    if !matches!(perm_res, Ok(Ok(()))) {
+        drop(listener);
+        let ep_clean = endpoint.to_owned();
+        if let Err(err) = bistre_core::task_spawn::spawn_blocking_erased(move || {
+            remove_stale_socket(Path::new(&ep_clean));
+        })
+        .await
+        {
+            tracing::warn!(%err, "failed to join stale socket cleanup task");
+        }
+        return Err(BistreError::new(DiagnosticKey::DaemonUnavailable));
+    }
     signal_ready(ready_tx);
     let expected_uid = bistre_crypto::pipe_identity::current_uid();
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_IPC_CONNECTIONS));
@@ -279,6 +300,14 @@ async fn serve_unix_domain_socket(
         spawn_connection(ctx, stream, slot);
     }
     drop(listener);
+    let ep_unlink = endpoint.to_owned();
+    if let Err(err) = bistre_core::task_spawn::spawn_blocking_erased(move || {
+        remove_stale_socket(Path::new(&ep_unlink));
+    })
+    .await
+    {
+        tracing::warn!(error = %err, "IPC socket unlink task failed");
+    }
     drain_from_watch(&slots, &stop_rx).await;
     Ok(())
 }

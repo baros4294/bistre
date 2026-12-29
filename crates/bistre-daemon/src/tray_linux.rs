@@ -134,7 +134,7 @@ fn dispatch_window_action(
 
 /// Launches the sibling `bistre_app` binary next to `bistre-daemon` when the user clicks Open
 /// while no Flutter window is attached.
-fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
+fn launch_sibling_ui_blocking(args: &[String], activation_token: Option<&str>) {
     let Some(candidate) =
         std::env::current_exe().map_or(None, |exe| exe.parent().map(|dir| dir.join("bistre_app")))
     else {
@@ -153,6 +153,19 @@ fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
         extra_env.as_ref().map_or(&[], <[_; 1]>::as_slice),
     ) {
         tracing::warn!(error = %err, "failed to launch bistre_app from Linux tray");
+    }
+}
+
+fn launch_sibling_ui(args: &[&str], activation_token: Option<&str>) {
+    let owned_args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+    let owned_token = activation_token.map(str::to_owned);
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        drop(bistre_core::task_spawn::spawn_blocking_on_erased(
+            &handle,
+            move || launch_sibling_ui_blocking(&owned_args, owned_token.as_deref()),
+        ));
+    } else {
+        launch_sibling_ui_blocking(&owned_args, owned_token.as_deref());
     }
 }
 
@@ -243,7 +256,13 @@ impl TrayBackend for RawDbusTrayBackend {
             watcher_state,
             activation_token: Arc::new(ActivationTokenSlot::default()),
         });
-        spawn_sni_tray(handler, labels, is_sandboxed()).await
+        let sandboxed = bistre_core::task_spawn::spawn_blocking_erased(is_sandboxed)
+            .await
+            .unwrap_or_else(|err| {
+                tracing::warn!(error = %err, "sandbox detection task failed; assuming unsandboxed");
+                false
+            });
+        spawn_sni_tray(handler, labels, sandboxed).await
     }
     fn is_open(&self, h: &Self::Handle) -> bool {
         !h.is_closed()

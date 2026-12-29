@@ -107,28 +107,44 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> JoinHandle<()> {
 }
 
 async fn bootstrap_daemon(data_dir: &Path) -> Result<(WriterLock, Arc<InProcessEngine>), ExitCode> {
-    let lock = match WriterLock::try_acquire(data_dir) {
-        Ok(Some(lock)) => lock,
-        Ok(None) => {
-            tracing::error!("diag.runtime.already_running");
-            return Err(ExitCode::from(2));
-        }
-        Err(err) => {
-            tracing::error!(diagnostic = %err, "single-instance lock unavailable");
+    let dir_for_lock = data_dir.to_path_buf();
+    let lock = spawn_blocking_erased(move || {
+        let lock = match WriterLock::try_acquire(&dir_for_lock) {
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                tracing::error!("diag.runtime.already_running");
+                return Err(ExitCode::from(2));
+            }
+            Err(err) => {
+                tracing::error!(diagnostic = %err, "single-instance lock unavailable");
+                return Err(ExitCode::FAILURE);
+            }
+        };
+        if let Err(err) = bistre_core::data_wipe::run_pending(&dir_for_lock) {
+            tracing::error!(diagnostic = %err, "pending data wipe failed");
             return Err(ExitCode::FAILURE);
         }
-    };
-    if let Err(err) = bistre_core::data_wipe::run_pending(data_dir) {
-        tracing::error!(diagnostic = %err, "pending data wipe failed");
-        return Err(ExitCode::FAILURE);
-    }
+        Ok(lock)
+    })
+    .await
+    .map_err(|err| {
+        tracing::error!(error = %err, "daemon bootstrap lock task failed");
+        ExitCode::FAILURE
+    })??;
     let vault_key = bistre_core::vault_key::resolve_vault_key(data_dir).await;
-    let engine =
-        InProcessEngine::open_with_power_guard(data_dir, platform_power_backend(), vault_key)
-            .map_err(|err| {
-                tracing::error!(diagnostic = %err, "engine bootstrap failed");
-                ExitCode::FAILURE
-            })?;
+    let dir_for_open = data_dir.to_path_buf();
+    let engine = spawn_blocking_erased(move || {
+        InProcessEngine::open_with_power_guard(&dir_for_open, platform_power_backend(), vault_key)
+    })
+    .await
+    .map_err(|err| {
+        tracing::error!(error = %err, "engine bootstrap task failed");
+        ExitCode::FAILURE
+    })?
+    .map_err(|err| {
+        tracing::error!(diagnostic = %err, "engine bootstrap failed");
+        ExitCode::FAILURE
+    })?;
     engine.power_coordinator().set_daemon_connected(true);
     Ok((lock, engine))
 }
@@ -379,7 +395,14 @@ async fn drain_daemon(
     tasks.idle_task.abort();
     tasks.power_task.abort();
     #[cfg(unix)]
-    ipc_server::remove_stale_socket(Path::new(&tasks.endpoint));
+    {
+        let ep = tasks.endpoint;
+        if let Err(err) =
+            spawn_blocking_erased(move || ipc_server::remove_stale_socket(Path::new(&ep))).await
+        {
+            tracing::warn!(error = %err, "stale socket cleanup task failed");
+        }
+    }
     shutdown_unlock(engine, lock).await;
     exit_code
 }
