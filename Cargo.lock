@@ -62,7 +62,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bistre-core"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "base64",
  "bistre-core",
@@ -90,7 +90,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-crypto"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "argon2",
  "bistre-protocol",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-daemon"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "bistre-core",
  "bistre-crypto",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-ffi"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "bistre-core",
  "bistre-crypto",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-ipc-client"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "bistre-crypto",
  "bistre-protocol",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-protocol"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "bistre-protocol-macros",
  "blake3",
@@ -173,11 +173,11 @@ dependencies = [
 
 [[package]]
 name = "bistre-protocol-macros"
-version = "3.0.1"
+version = "3.0.2"
 
 [[package]]
 name = "bistre-storage"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "bistre-protocol",
  "bistre-storage",
@@ -193,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "bistre-tool"
-version = "3.0.1"
+version = "3.0.2"
 dependencies = [
  "flate2",
  "proc-macro2",
