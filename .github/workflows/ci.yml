@@ -2343,27 +2343,29 @@ jobs:
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Windows binary and bundle size budgets" yes \
               "$tool_bin" size-check
+            self_test_ps1="${ci_dir}/run-self-test.ps1"
+            cat <<'PS1' > "$self_test_ps1"
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe").Path
+          $outLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-out.log"
+          $errLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-err.log"
+          $p = Start-Process $exe -ArgumentList "--self-test" -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction Ignore
+            if (Test-Path $outLog) { Get-Content $outLog }
+            if (Test-Path $errLog) { Get-Content $errLog }
+            throw "bistre_app.exe --self-test timed out after 60 s"
+          }
+          if (Test-Path $outLog) { Get-Content $outLog }
+          if (Test-Path $errLog) { Get-Content $errLog }
+          if ($p.ExitCode -ne 0) {
+            throw "bistre_app.exe --self-test failed with exit code $($p.ExitCode)"
+          }
+          PS1
             run_gate "Desktop Self-Test Smoke" "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe --self-test" \
               "Run Windows desktop headless --self-test smoke check" no \
-              pwsh -NoProfile -Command '
-                $ErrorActionPreference = "Stop"
-                $exe = (Resolve-Path "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe").Path
-                $outLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-out.log"
-                $errLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-err.log"
-                $p = Start-Process $exe -ArgumentList "--self-test" -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
-                $null = $p.Handle
-                if (-not $p.WaitForExit(60000)) {
-                  Stop-Process -Id $p.Id -Force -ErrorAction Ignore
-                  if (Test-Path $outLog) { Get-Content $outLog }
-                  if (Test-Path $errLog) { Get-Content $errLog }
-                  throw "bistre_app.exe --self-test timed out after 60 s"
-                }
-                if (Test-Path $outLog) { Get-Content $outLog }
-                if (Test-Path $errLog) { Get-Content $errLog }
-                if ($p.ExitCode -ne 0) {
-                  throw "bistre_app.exe --self-test failed with exit code $($p.ExitCode)"
-                }
-              '
+              pwsh -NoProfile -File "$self_test_ps1"
             run_gate "Windows Native HostAudio Tests" "cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe" \
               "Build and run Windows native HostAudio tests" no \
               bash -c 'cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe'
