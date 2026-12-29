@@ -134,52 +134,50 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     false
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
-struct ToolPathProbe {
-    slug: Option<String>,
-    path: Option<String>,
-    file_path: Option<String>,
-    from: Option<String>,
-    to: Option<String>,
-    rel_path: Option<String>,
-    subpath: Option<String>,
+fn optional_str_field<'a>(
+    obj: &'a serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Result<Option<&'a str>, ()> {
+    match obj.get(key) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(()),
+    }
 }
 
 /// Returns `true` when any path-bearing argument (including `rel_path` and `skill_resource`
 /// `slug`) targets a forbidden secret or traversal path, or when arguments fail typed probing.
 #[must_use]
 pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value) -> bool {
-    let Ok(probe) = bistre_protocol::from_json_value::<ToolPathProbe>(args) else {
+    const PATH_KEYS: [&str; 6] = ["path", "file_path", "from", "to", "rel_path", "subpath"];
+    let Some(obj) = args.as_object() else {
+        return true;
+    };
+    let Ok(slug) = optional_str_field(obj, "slug") else {
         return true;
     };
     let blocked_slug = tool_name == "skill_resource"
-        && probe
-            .slug
-            .as_deref()
-            .is_some_and(|s| match s.trim().split_once(':') {
-                Some((p, short)) => is_forbidden_secret_path(p) || is_forbidden_secret_path(short),
-                None => is_forbidden_secret_path(s),
-            });
+        && slug.is_some_and(|s| match s.trim().split_once(':') {
+            Some((p, short)) => is_forbidden_secret_path(p) || is_forbidden_secret_path(short),
+            None => is_forbidden_secret_path(s),
+        });
     #[cfg(feature = "desktop-host")]
     let blocked_speculative = tool_name == "speculative_edit"
         && crate::tools::speculative_edit::has_forbidden_speculative_args(args);
     #[cfg(not(feature = "desktop-host"))]
     let blocked_speculative = tool_name == "speculative_edit";
-    let candidate_paths = [
-        probe.path.as_deref(),
-        probe.file_path.as_deref(),
-        probe.from.as_deref(),
-        probe.to.as_deref(),
-        probe.rel_path.as_deref(),
-        probe.subpath.as_deref(),
-    ];
-    blocked_slug
-        || blocked_speculative
-        || (tool_name != "skill_load"
-            && candidate_paths
-                .into_iter()
-                .flatten()
-                .any(is_forbidden_secret_path))
+    if blocked_slug || blocked_speculative {
+        return true;
+    }
+    for key in PATH_KEYS {
+        let Ok(val) = optional_str_field(obj, key) else {
+            return true;
+        };
+        if tool_name != "skill_load" && val.is_some_and(is_forbidden_secret_path) {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_forbidden_secret_segment(win_clean_lower: &str) -> bool {

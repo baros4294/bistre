@@ -69,6 +69,9 @@ fn grep_file_lines(
     let mut line_num: usize = 0;
     loop {
         raw.clear();
+        if raw.capacity() > 64 * 1024 {
+            raw.shrink_to(4096);
+        }
         let read = reader
             .read_until(b'\n', &mut raw)
             .map_err(|_| err_not_found("read_io"))?;
@@ -88,18 +91,13 @@ fn grep_file_lines(
             *capped = true;
             break;
         }
-        let clipped = if trimmed.chars().count() > MAX_GREP_LINE_CHARS {
-            format!(
-                "{} [clipped]",
-                trimmed
-                    .chars()
-                    .take(MAX_GREP_LINE_CHARS)
-                    .collect::<String>()
-            )
-        } else {
-            trimmed.to_owned()
+        let formatted = match trimmed.char_indices().nth(MAX_GREP_LINE_CHARS) {
+            Some((cut, _)) => format!(
+                "{rel}:{line_num}: {} [clipped]",
+                trimmed.get(..cut).unwrap_or(trimmed)
+            ),
+            None => format!("{rel}:{line_num}: {trimmed}"),
         };
-        let formatted = format!("{rel}:{line_num}: {clipped}");
         *total_bytes = total_bytes.saturating_add(formatted.len());
         hits.push(formatted);
     }

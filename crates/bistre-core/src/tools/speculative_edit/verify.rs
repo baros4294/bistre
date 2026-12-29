@@ -90,25 +90,34 @@ fn combine_verification_output(
     output: &std::process::Output,
     shell_kind: Option<crate::process_util::ShellKind>,
 ) -> String {
+    let mut combined = String::with_capacity(
+        output
+            .stdout
+            .len()
+            .saturating_add(output.stderr.len())
+            .min(MAX_VERIFICATION_OUTPUT_BYTES),
+    );
     let raw_stdout = String::from_utf8_lossy(&output.stdout);
-    let clean_stdout = crate::shell_progress::sanitize_terminal_output(&raw_stdout);
+    crate::shell_progress::sanitize_terminal_into(&raw_stdout, &mut combined);
     let raw_stderr = String::from_utf8_lossy(&output.stderr);
     let decoded_stderr = if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
-        crate::process_util::decode_clixml(&raw_stderr)
+        std::borrow::Cow::Owned(crate::process_util::decode_clixml(&raw_stderr))
     } else {
-        raw_stderr.into_owned()
+        raw_stderr
     };
-    let clean_stderr = crate::shell_progress::sanitize_terminal_output(&decoded_stderr);
-    let mut combined = String::new();
-    if !clean_stdout.is_empty() {
-        combined.push_str(&clean_stdout);
-    }
-    if !clean_stderr.is_empty() {
-        if !combined.is_empty() {
-            combined.push('\n');
+    if !decoded_stderr.is_empty() {
+        let before_len = combined.len();
+        let prefix = if before_len == 0 {
+            "[stderr]\n"
+        } else {
+            "\n[stderr]\n"
+        };
+        combined.push_str(prefix);
+        let after_prefix = combined.len();
+        crate::shell_progress::sanitize_terminal_into(&decoded_stderr, &mut combined);
+        if combined.len() == after_prefix {
+            combined.truncate(before_len);
         }
-        combined.push_str("[stderr]\n");
-        combined.push_str(&clean_stderr);
     }
     combined
 }

@@ -101,7 +101,10 @@ pub(crate) fn read_thread_blob(
     };
     let mut out = format!("# blob:{name} (lines {from}..={actual_to}{suffix})\n{body}");
     if let Some(stop_line) = stopped_at {
-        out.extend(["[stopped at line ", &stop_line.to_string(), "]\n"]);
+        match std::fmt::Write::write_fmt(&mut out, format_args!("[stopped at line {stop_line}]\n"))
+        {
+            Ok(()) | Err(_) => {}
+        }
     }
     let wrapped = crate::tools::untrusted::wrap_untrusted_bounded(
         &format!("blob:{name}"),
@@ -143,12 +146,15 @@ pub(crate) fn grep_thread_blob(
         if !regex.is_match_with(line_text, &mut scratch) {
             return ControlFlow::Continue(());
         }
-        let formatted = format!("{line_no}: {line_text}\n");
-        if out.len().saturating_add(formatted.len()) > MAX_BLOB_READ_BYTES {
+        let before_len = out.len();
+        match std::fmt::Write::write_fmt(&mut out, format_args!("{line_no}: {line_text}\n")) {
+            Ok(()) | Err(_) => {}
+        }
+        if out.len() > MAX_BLOB_READ_BYTES {
+            out.truncate(before_len);
             truncated = true;
             return ControlFlow::Break(());
         }
-        out.push_str(&formatted);
         matched = matched.saturating_add(1);
         if matched >= limit {
             truncated = true;
@@ -234,7 +240,9 @@ fn stream_blob_line_window(
         if line_no > requested_to {
             return ControlFlow::Break(());
         }
-        body.extend([&line_no.to_string(), ": ", line_text, "\n"]);
+        match std::fmt::Write::write_fmt(&mut body, format_args!("{line_no}: {line_text}\n")) {
+            Ok(()) | Err(_) => {}
+        }
         last_emitted = line_no;
         if body.len() >= MAX_BLOB_READ_BYTES {
             stopped_at = Some(line_no);

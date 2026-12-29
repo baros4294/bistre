@@ -41,24 +41,29 @@ pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
     )
 }
 
-fn build_computer_use_def(description: &str) -> crate::agent_tools::WireFunctionDef {
-    let schema = format!(
-        r#"{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}"#
-    );
-    crate::tools::dispatch::parse_tool_def("computer_use", description, &schema)
-}
+static COMPUTER_USE_PARAMS_SCHEMA: std::sync::LazyLock<crate::agent_tools::WireSchema> =
+    std::sync::LazyLock::new(|| {
+        let schema = format!(
+            r#"{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}"#
+        );
+        crate::tools::dispatch::parse_wire_schema(&schema)
+    });
 
 static COMPUTER_USE_DESKTOP_SCHEMA: std::sync::LazyLock<crate::agent_tools::WireFunctionDef> =
     std::sync::LazyLock::new(|| {
-        build_computer_use_def(
+        crate::agent_tools::WireFunctionDef::new(
+            "computer_use",
             "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval.",
+            COMPUTER_USE_PARAMS_SCHEMA.clone(),
         )
     });
 
 static COMPUTER_USE_ANDROID_SCHEMA: std::sync::LazyLock<crate::agent_tools::WireFunctionDef> =
     std::sync::LazyLock::new(|| {
-        build_computer_use_def(
+        crate::agent_tools::WireFunctionDef::new(
+            "computer_use",
             "Phone use: inspect or interact with the Android screen via Accessibility (screenshot, click, double_click, right_click, move, type, key including back/home/recents/notifications, scroll). Every call requires explicit user approval.",
+            COMPUTER_USE_PARAMS_SCHEMA.clone(),
         )
     });
 

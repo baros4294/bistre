@@ -15,7 +15,6 @@ use bistre_protocol::{BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::agent_tools::WireFunctionDef;
@@ -57,33 +56,19 @@ static EXTRA_MANAGE_SCHEMAS: LazyLock<Vec<WireFunctionDef>> = LazyLock::new(|| {
     ]
 });
 
-#[derive(Debug, Deserialize)]
-struct WriteArgs {
-    path: String,
-    content: String,
+pub(super) struct EditHunkArg<'a> {
+    pub(super) target: &'a str,
+    pub(super) replacement: &'a str,
 }
 
-#[derive(Debug, Deserialize)]
-pub(super) struct EditHunkArg {
-    pub(super) target: String,
-    pub(super) replacement: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct MultiEditArgs {
-    path: String,
-    edits: Vec<EditHunkArg>,
-}
-
-#[derive(Debug, Deserialize)]
-struct FsMoveArgs {
-    from: String,
-    to: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct FsDeleteArgs {
-    path: String,
+fn req_str_arg<'a>(
+    obj: &'a serde_json::Map<String, Value>,
+    key: &str,
+    detail: &'static str,
+) -> BistreResult<&'a str> {
+    obj.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| crate::tool_spill::err_invalid(detail))
 }
 
 /// Exposes `write` when writes are enabled.
@@ -127,39 +112,34 @@ fn run_write(
     ids: (&str, Option<&str>, Option<&str>),
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let parsed: WriteArgs = bistre_protocol::from_json_value(args)
-        .map_err(|_| crate::tool_spill::err_invalid("missing_argument"))?;
-    if parsed.content.len() > MAX_WRITE_BYTES {
+    let obj = args
+        .as_object()
+        .ok_or_else(|| crate::tool_spill::err_invalid("missing_argument"))?;
+    let path = req_str_arg(obj, "path", "missing_argument")?;
+    let content = req_str_arg(obj, "content", "missing_argument")?;
+    if content.len() > MAX_WRITE_BYTES {
         return Err(crate::tool_spill::err_invalid("write_too_large"));
     }
-    let (root, rel) = resolve(roots, &parsed.path)?;
+    let (root, rel) = resolve(roots, path)?;
     let dir = open_root(&root)?;
     let before = match read_workspace_file_confined(&root, &rel, MAX_READ_FILE_BYTES, "missing") {
         Ok(bytes) => {
             let text = String::from_utf8(bytes)
                 .map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
-            if !read_ledger.has_read(ids.0, &parsed.path) {
+            if !read_ledger.has_read(ids.0, path) {
                 return Err(crate::tool_spill::err_stale_read("read_before_overwrite"));
             }
             let digest = bytes_blake3(text.as_bytes());
-            read_ledger.check_fresh(ids.0, &parsed.path, &digest)?;
+            read_ledger.check_fresh(ids.0, path, &digest)?;
             Some((text, digest))
         }
         Err(err) if err.key == DiagnosticKey::StorageNotFound => None,
         Err(err) => return Err(err),
     };
     let (after, after_digest) = ops::write_with_checkpoint(
-        storage,
-        roots,
-        &root,
-        &dir,
-        ids,
-        "write",
-        &rel,
-        before,
-        &parsed.content,
+        storage, roots, &root, &dir, ids, "write", &rel, before, content,
     )?;
-    read_ledger.record(ids.0, &parsed.path, &after_digest);
+    read_ledger.record(ids.0, path, &after_digest);
     Ok(after)
 }
 
@@ -170,24 +150,34 @@ fn run_multi_edit(
     ids: (&str, Option<&str>, Option<&str>),
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let parsed: MultiEditArgs = bistre_protocol::from_json_value(args)
-        .map_err(|_| crate::tool_spill::err_invalid("edit_shape"))?;
-    if parsed.edits.is_empty() || parsed.edits.len() > MAX_MULTI_EDITS {
+    let obj = args
+        .as_object()
+        .ok_or_else(|| crate::tool_spill::err_invalid("edit_shape"))?;
+    let path = req_str_arg(obj, "path", "edit_shape")?;
+    let raw_edits = obj
+        .get("edits")
+        .and_then(Value::as_array)
+        .ok_or_else(|| crate::tool_spill::err_invalid("edit_shape"))?;
+    let mut edits = Vec::with_capacity(raw_edits.len().min(MAX_MULTI_EDITS));
+    for item in raw_edits {
+        let entry = item
+            .as_object()
+            .ok_or_else(|| crate::tool_spill::err_invalid("edit_shape"))?;
+        edits.push(EditHunkArg {
+            target: req_str_arg(entry, "target", "edit_shape")?,
+            replacement: req_str_arg(entry, "replacement", "edit_shape")?,
+        });
+    }
+    if edits.is_empty() || edits.len() > MAX_MULTI_EDITS {
         return Err(crate::tool_spill::err_invalid("edits_count"));
     }
-    let (root, rel) = resolve(roots, &parsed.path)?;
+    let (root, rel) = resolve(roots, path)?;
     let dir = open_root(&root)?;
-    let (bytes, digest) = read_confined_fresh(
-        read_ledger,
-        ids.0,
-        &parsed.path,
-        &root,
-        &rel,
-        "edit_not_found",
-    )?;
+    let (bytes, digest) =
+        read_confined_fresh(read_ledger, ids.0, path, &root, &rel, "edit_not_found")?;
     let before =
         String::from_utf8(bytes).map_err(|_| crate::tool_spill::err_invalid("invalid_utf8"))?;
-    let content = ops::apply_edits(&before, &parsed.edits)?;
+    let content = ops::apply_edits(&before, &edits)?;
     let (after, after_digest) = ops::write_with_checkpoint(
         storage,
         roots,
@@ -199,7 +189,7 @@ fn run_multi_edit(
         Some((before, digest)),
         &content,
     )?;
-    read_ledger.record(ids.0, &parsed.path, &after_digest);
+    read_ledger.record(ids.0, path, &after_digest);
     Ok(after)
 }
 
@@ -210,10 +200,13 @@ fn run_move(
     ids: (&str, Option<&str>, Option<&str>),
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let parsed: FsMoveArgs = bistre_protocol::from_json_value(args)
-        .map_err(|_| crate::tool_spill::err_invalid("missing_argument"))?;
-    let (root, from) = resolve(roots, &parsed.from)?;
-    let (to_root, to) = resolve(roots, &parsed.to)?;
+    let obj = args
+        .as_object()
+        .ok_or_else(|| crate::tool_spill::err_invalid("missing_argument"))?;
+    let raw_from = req_str_arg(obj, "from", "missing_argument")?;
+    let raw_to = req_str_arg(obj, "to", "missing_argument")?;
+    let (root, from) = resolve(roots, raw_from)?;
+    let (to_root, to) = resolve(roots, raw_to)?;
     if root != to_root || from.is_empty() || to.is_empty() {
         return Err(crate::tool_spill::err_invalid("move_paths"));
     }
@@ -222,14 +215,14 @@ fn run_move(
     let (bytes, digest) = read_confined_fresh(
         read_ledger,
         ids.0,
-        &parsed.from,
+        raw_from,
         &root,
         &from,
         "move_not_a_file",
     )?;
     let out = ops::move_file(storage, roots, &root, &dir, ids, &from, &to, bytes, digest)?;
-    read_ledger.invalidate_path(&parsed.from);
-    read_ledger.invalidate_path(&parsed.to);
+    read_ledger.invalidate_path(raw_from);
+    read_ledger.invalidate_path(raw_to);
     Ok(out)
 }
 
@@ -240,15 +233,16 @@ fn run_delete(
     ids: (&str, Option<&str>, Option<&str>),
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let parsed: FsDeleteArgs = bistre_protocol::from_json_value(args)
-        .map_err(|_| crate::tool_spill::err_invalid("missing_argument"))?;
-    let (root, rel) = resolve(roots, &parsed.path)?;
+    let obj = args
+        .as_object()
+        .ok_or_else(|| crate::tool_spill::err_invalid("missing_argument"))?;
+    let path = req_str_arg(obj, "path", "missing_argument")?;
+    let (root, rel) = resolve(roots, path)?;
     let dir = open_root(&root)?;
     require_regular_file(&dir, &rel, "delete_not_found", "delete_not_a_file")?;
-    let (bytes, digest) =
-        read_confined_fresh(read_ledger, ids.0, &parsed.path, &root, &rel, "file_read")?;
+    let (bytes, digest) = read_confined_fresh(read_ledger, ids.0, path, &root, &rel, "file_read")?;
     let out = ops::delete_file(storage, roots, &root, ids, &rel, bytes, digest)?;
-    read_ledger.invalidate_path(&parsed.path);
+    read_ledger.invalidate_path(path);
     Ok(out)
 }
 

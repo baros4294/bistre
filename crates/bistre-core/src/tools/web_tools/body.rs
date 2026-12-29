@@ -154,7 +154,12 @@ pub(crate) fn format_fetched_body_with_cap(
             let body = String::from_utf8_lossy(bytes);
             let md = html_to_markdown(&body, final_url);
             match extract_html_title(&body) {
-                Some(t) if !md.starts_with(&format!("# {t}")) && !md.starts_with(&t) => {
+                Some(t)
+                    if !md
+                        .strip_prefix("# ")
+                        .is_some_and(|rest| rest.starts_with(&t))
+                        && !md.starts_with(&t) =>
+                {
                     format!("# {t}\n\n{md}")
                 }
                 _ => md,
@@ -166,13 +171,19 @@ pub(crate) fn format_fetched_body_with_cap(
 
 /// Keeps 50% head + 50% tail when `text` exceeds `max_bytes` so endings and footers survive.
 #[must_use]
-pub(crate) fn truncate_head_tail(text: String, max_bytes: usize, net_truncated: bool) -> String {
+pub(crate) fn truncate_head_tail(
+    mut text: String,
+    max_bytes: usize,
+    net_truncated: bool,
+) -> String {
     if text.len() <= max_bytes {
-        return if net_truncated {
-            format!("{text}\n\n[response truncated at network byte cap]")
-        } else {
-            text
-        };
+        if net_truncated {
+            text.push_str("\n\n[response truncated at network byte cap]");
+        }
+        if text.capacity() > max_bytes.saturating_mul(2) {
+            text.shrink_to_fit();
+        }
+        return text;
     }
     let half = max_bytes / 2;
     let head_end = text.floor_char_boundary(half);

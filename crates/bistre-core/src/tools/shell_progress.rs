@@ -28,6 +28,25 @@ pub(crate) struct ShellProgressTarget<'a> {
     pub(crate) risk: ToolRiskTier,
 }
 
+fn append_progress_tail(tail: &mut Vec<u8>, piece: &[u8]) {
+    if piece.len() >= SHELL_PROGRESS_TAIL {
+        tail.clear();
+        let start = piece.len() - SHELL_PROGRESS_TAIL;
+        if let Some(slice) = piece.get(start..) {
+            tail.extend_from_slice(slice);
+        }
+    } else {
+        let total = tail.len().saturating_add(piece.len());
+        if total > SHELL_PROGRESS_TAIL {
+            tail.drain(..(total - SHELL_PROGRESS_TAIL));
+        }
+        tail.extend_from_slice(piece);
+    }
+    if tail.capacity() > SHELL_PROGRESS_TAIL.saturating_mul(2) {
+        tail.shrink_to(SHELL_PROGRESS_TAIL);
+    }
+}
+
 /// Forwards output pieces until the command ends (the sender is dropped).
 pub(crate) async fn forward_shell_progress(
     mut rx: mpsc::Receiver<Vec<u8>>,
@@ -37,11 +56,7 @@ pub(crate) async fn forward_shell_progress(
     let mut tail: Vec<u8> = Vec::new();
     let mut last_emit: Option<Instant> = None;
     while let Some(piece) = rx.recv().await {
-        tail.extend_from_slice(&piece);
-        if tail.len() > SHELL_PROGRESS_TAIL {
-            let cut = tail.len() - SHELL_PROGRESS_TAIL;
-            tail.drain(..cut);
-        }
+        append_progress_tail(&mut tail, &piece);
         if last_emit.is_some_and(|t| t.elapsed() < SHELL_PROGRESS_INTERVAL) {
             continue;
         }
@@ -130,34 +145,47 @@ pub(crate) async fn tool_shell_with_progress_and_env(
 
         let ok = output.status.success();
         let code = output.status.code().unwrap_or(-1);
-        let mut combined = String::new();
-        let raw_stdout = String::from_utf8_lossy(&output.stdout);
-        let clean_stdout = sanitize_terminal_output(&raw_stdout);
-        let raw_stderr = String::from_utf8_lossy(&output.stderr);
-        let decoded_stderr =
-            if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
-                crate::process_util::decode_clixml(&raw_stderr)
-            } else {
-                raw_stderr.into_owned()
-            };
-        let clean_stderr = sanitize_terminal_output(&decoded_stderr);
-        if !clean_stdout.is_empty() {
-            combined.push_str(&clean_stdout);
+        let est_cap = output
+            .stdout
+            .len()
+            .saturating_add(output.stderr.len())
+            .min(MAX_SHELL_CAPTURE_BYTES);
+        let mut combined = String::with_capacity(est_cap);
+        {
+            let raw_stdout = String::from_utf8_lossy(&output.stdout);
+            sanitize_terminal_into(&raw_stdout, &mut combined);
         }
-        if !clean_stderr.is_empty() {
-            if !combined.is_empty() {
-                combined.push('\n');
+        {
+            let raw_stderr = String::from_utf8_lossy(&output.stderr);
+            let decoded_stderr =
+                if shell_kind.is_some_and(crate::process_util::ShellKind::is_powershell) {
+                    std::borrow::Cow::Owned(crate::process_util::decode_clixml(&raw_stderr))
+                } else {
+                    raw_stderr
+                };
+            if !decoded_stderr.is_empty() {
+                let before_len = combined.len();
+                let prefix = if before_len == 0 {
+                    "[stderr]\n"
+                } else {
+                    "\n[stderr]\n"
+                };
+                combined.push_str(prefix);
+                let after_prefix = combined.len();
+                sanitize_terminal_into(&decoded_stderr, &mut combined);
+                if combined.len() == after_prefix {
+                    combined.truncate(before_len);
+                }
             }
-            combined.push_str("[stderr]\n");
-            combined.push_str(&clean_stderr);
         }
+        drop(output);
         if !ok || combined.trim().is_empty() {
             if !combined.is_empty() {
                 combined.push('\n');
             }
-            combined.push_str("[exit_code: ");
-            combined.push_str(&code.to_string());
-            combined.push(']');
+            match std::fmt::Write::write_fmt(&mut combined, format_args!("[exit_code: {code}]")) {
+                Ok(()) | Err(_) => {}
+            }
         }
         if combined.len() > MAX_SHELL_CAPTURE_BYTES {
             combined =
@@ -181,57 +209,88 @@ pub(crate) async fn tool_shell_with_progress_and_env(
 #[cfg(feature = "desktop-host")]
 const MAX_SHELL_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
 
-/// Strips ANSI CSI/OSC escape sequences and collapses carriage-return (`\r`) progress bars.
+/// Appends `raw` to `out` in a single pass, stripping ANSI CSI/OSC escape sequences and
+/// collapsing carriage-return (`\r`) progress bars.
 #[cfg(feature = "desktop-host")]
-pub(crate) fn sanitize_terminal_output(raw: &str) -> String {
+pub(crate) fn sanitize_terminal_into(raw: &str, out: &mut String) {
     let bytes = raw.as_bytes();
-    let mut clean = String::with_capacity(raw.len());
+    if !bytes.contains(&0x1b) && !bytes.contains(&b'\r') {
+        out.push_str(raw);
+        return;
+    }
+    let mut line_start = out.len();
+    let mut pending_cr = false;
     let mut i = 0;
     while let Some(&b) = bytes.get(i) {
-        if b == 0x1b {
-            if bytes.get(i + 1) == Some(&b'[') {
-                i += 2;
-                while let Some(&c) = bytes.get(i) {
-                    i += 1;
-                    if (0x40..=0x7e).contains(&c) {
-                        break;
-                    }
-                }
-                continue;
+        if b == 0x1b
+            && let Some(next_i) = skip_ansi_escape(bytes, i)
+        {
+            i = next_i;
+            continue;
+        }
+        if b == b'\r' {
+            if pending_cr {
+                out.truncate(line_start);
             }
-            if bytes.get(i + 1) == Some(&b']') {
-                i += 2;
-                while let Some(&c) = bytes.get(i) {
-                    if c == 0x07 {
-                        i += 1;
-                        break;
-                    }
-                    if c == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
-                        i += 2;
-                        break;
-                    }
-                    i += 1;
-                }
-                continue;
-            }
+            pending_cr = true;
+            i += 1;
+            continue;
+        }
+        if b == b'\n' {
+            pending_cr = false;
+            out.push('\n');
+            line_start = out.len();
+            i += 1;
+            continue;
+        }
+        if pending_cr {
+            out.truncate(line_start);
+            pending_cr = false;
         }
         if let Some(ch) = raw.get(i..).and_then(|s| s.chars().next()) {
-            clean.push(ch);
+            out.push(ch);
             i += ch.len_utf8();
         } else {
             break;
         }
     }
-    let mut collapsed = String::with_capacity(clean.len());
-    for (idx, raw_line) in clean.split('\n').enumerate() {
-        if idx > 0 {
-            collapsed.push('\n');
+}
+
+#[cfg(feature = "desktop-host")]
+fn skip_ansi_escape(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut i = start + 2;
+    if bytes.get(start + 1) == Some(&b'[') {
+        while let Some(&c) = bytes.get(i) {
+            i += 1;
+            if (0x40..=0x7e).contains(&c) {
+                break;
+            }
         }
-        let stripped = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-        let final_seg = stripped.rsplit('\r').next().unwrap_or(stripped);
-        collapsed.push_str(final_seg);
+        return Some(i);
     }
-    collapsed
+    if bytes.get(start + 1) == Some(&b']') {
+        while let Some(&c) = bytes.get(i) {
+            if c == 0x07 {
+                i += 1;
+                break;
+            }
+            if c == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
+                i += 2;
+                break;
+            }
+            i += 1;
+        }
+        return Some(i);
+    }
+    None
+}
+
+/// Strips ANSI CSI/OSC escape sequences and collapses carriage-return (`\r`) progress bars.
+#[cfg(all(test, feature = "desktop-host"))]
+pub(crate) fn sanitize_terminal_output(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    sanitize_terminal_into(raw, &mut out);
+    out
 }
 
 #[cfg(feature = "desktop-host")]
@@ -289,5 +348,37 @@ mod tests {
             assert!(output_text.len() <= SHELL_PROGRESS_TAIL);
         }
         Ok(())
+    }
+
+    #[test]
+    fn append_progress_tail_caps_capacity_after_oversized_burst() {
+        let mut tail = Vec::new();
+        let mut burst = vec![b'a'; SHELL_PROGRESS_TAIL * 8];
+        if let Some(last) = burst.last_mut() {
+            *last = b'z';
+        }
+        append_progress_tail(&mut tail, &burst);
+        assert_eq!(tail.len(), SHELL_PROGRESS_TAIL);
+        assert_eq!(tail.last().copied(), Some(b'z'));
+        assert!(
+            tail.capacity() <= SHELL_PROGRESS_TAIL.saturating_mul(2),
+            "tail retained oversized capacity: {}",
+            tail.capacity()
+        );
+    }
+
+    #[cfg(feature = "desktop-host")]
+    #[test]
+    fn sanitize_terminal_output_strips_ansi_and_collapses_carriage_returns() {
+        assert_eq!(sanitize_terminal_output("plain line\n"), "plain line\n");
+        assert_eq!(
+            sanitize_terminal_output("\x1b[31mred\x1b[0m\r\nnext\r"),
+            "red\nnext"
+        );
+        assert_eq!(
+            sanitize_terminal_output("step 1\rstep 2\r\x1b]0;title\x07done\r\n"),
+            "done\n"
+        );
+        assert_eq!(sanitize_terminal_output("abc\r\r\n"), "\n");
     }
 }

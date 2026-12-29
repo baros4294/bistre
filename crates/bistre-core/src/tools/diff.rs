@@ -133,15 +133,12 @@ fn write_hunk(out: &mut String, old: &[&str], new: &[&str], slice: &[Op]) {
     }
     let os = old_start.unwrap_or(0);
     let ns = new_start.unwrap_or(0);
-    out.push_str("@@ -");
-    out.push_str(&os.to_string());
-    out.push(',');
-    out.push_str(&old_count.to_string());
-    out.push_str(" +");
-    out.push_str(&ns.to_string());
-    out.push(',');
-    out.push_str(&new_count.to_string());
-    out.push_str(" @@\n");
+    match std::fmt::Write::write_fmt(
+        out,
+        format_args!("@@ -{os},{old_count} +{ns},{new_count} @@\n"),
+    ) {
+        Ok(()) | Err(_) => {}
+    }
     for &op in slice {
         let (prefix, line) = match op {
             Op::Equal(oi, _) => (' ', old.get(oi).copied().unwrap_or("")),
