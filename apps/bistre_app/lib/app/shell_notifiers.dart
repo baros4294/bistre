@@ -134,22 +134,12 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
       _findEntry(id)?.totalDuration ?? Duration.zero;
 
   void show(ToastMessage message, Duration duration) {
-    if (_entries.isNotEmpty && !_paused) {
-      _foldElapsed();
-    }
-    final expiredCallbacks = <VoidCallback>[];
-    _entries.removeWhere((entry) {
-      if (entry.message.onExpire == null) return false;
-      entry.cancelTimers();
-      expiredCallbacks.add(entry.message.onExpire!);
-      return true;
-    });
+    if (_entries.isNotEmpty && !_paused) _foldElapsed();
+    final expired = <VoidCallback>[];
+    _removeEntries((e) => e.message.onExpire != null, expired);
     while (_entries.length >= maxStackSize) {
-      final oldest = _entries.removeAt(0);
-      oldest.cancelTimers();
-      if (oldest.message.onExpire case final cb?) {
-        expiredCallbacks.add(cb);
-      }
+      final oldest = _entries.removeAt(0)..cancelTimers();
+      if (oldest.message.onExpire case final cb?) expired.add(cb);
     }
     final clamped = duration.isNegative ? Duration.zero : duration;
     final resolved = message.id == 0
@@ -165,9 +155,7 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     _paused = false;
     _syncValueAndNotify();
     _scheduleAllTimers();
-    for (final cb in expiredCallbacks) {
-      cb();
-    }
+    _runCallbacks(expired);
   }
 
   void setPaused(bool paused) => paused ? pause() : resume();
@@ -184,23 +172,14 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
     if (_entries.isEmpty || !_paused) return;
     _paused = false;
     final expired = <VoidCallback>[];
-    _entries.removeWhere((entry) {
-      if (entry.remaining > Duration.zero) return false;
-      entry.cancelTimers();
-      if (entry.message.onExpire case final cb?) expired.add(cb);
-      return true;
-    });
+    _removeEntries((e) => e.remaining <= Duration.zero, expired);
     _syncValueAndNotify();
     if (_entries.isNotEmpty) {
       _scheduleAllTimers();
     } else {
-      _stopwatch
-        ..stop()
-        ..reset();
+      _resetStopwatch();
     }
-    for (final cb in expired) {
-      cb();
-    }
+    _runCallbacks(expired);
   }
 
   bool extend([Duration? extra]) =>
@@ -228,15 +207,10 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
   void dismissById(int id, {bool triggerExpire = false}) {
     final index = _entries.indexWhere((e) => e.message.id == id);
     if (index < 0) return;
-    if (!_paused && _entries.length > 1) {
-      _foldElapsed();
-    }
-    final removed = _entries.removeAt(index);
-    removed.cancelTimers();
+    if (!_paused && _entries.length > 1) _foldElapsed();
+    final removed = _entries.removeAt(index)..cancelTimers();
     if (_entries.isEmpty) {
-      _stopwatch
-        ..stop()
-        ..reset();
+      _resetStopwatch();
       _paused = false;
     } else if (!_paused) {
       _scheduleAllTimers();
@@ -254,12 +228,30 @@ class ToastNotifier extends ValueNotifier<ToastMessage?> {
       }
     }
     _entries.clear();
-    _stopwatch
-      ..stop()
-      ..reset();
+    _resetStopwatch();
     _paused = false;
     value = null;
-    for (final cb in expired) {
+    _runCallbacks(expired);
+  }
+
+  void _removeEntries(
+    bool Function(_ToastEntry) test,
+    List<VoidCallback> expired,
+  ) {
+    _entries.removeWhere((entry) {
+      if (!test(entry)) return false;
+      entry.cancelTimers();
+      if (entry.message.onExpire case final cb?) expired.add(cb);
+      return true;
+    });
+  }
+
+  void _resetStopwatch() => _stopwatch
+    ..stop()
+    ..reset();
+
+  static void _runCallbacks(List<VoidCallback> callbacks) {
+    for (final cb in callbacks) {
       cb();
     }
   }
@@ -383,15 +375,20 @@ class SearchNotifier extends ChangeNotifier {
             0,
             nextMatches.length - 1,
           );
+    final hitsChanged =
+        !identical(nextHits, _hits) && !(nextHits.isEmpty && _hits.isEmpty);
+    final matchesChanged =
+        !identical(nextMatches, _matches) &&
+        !(nextMatches.isEmpty && _matches.isEmpty);
     final changed =
         nextQuery != _query ||
-        !identical(nextHits, _hits) ||
-        !identical(nextMatches, _matches) ||
+        hitsChanged ||
+        matchesChanged ||
         clampedIndex != _activeMatchIndex;
     if (!changed) return;
     _query = nextQuery;
     _hits = nextHits;
-    if (!identical(nextMatches, _matches)) {
+    if (matchesChanged) {
       _matches = nextMatches;
       _matchingNodeIds = <String>{for (final m in nextMatches) m.nodeId};
     }

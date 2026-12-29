@@ -122,6 +122,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
     targetKey: _modelPickerKey,
     controller: _modelPickerCtrl,
     link: _modelPickerLink,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
     overlayBuilder: (_) => ModelPickerPopover(
       controller: ctrl,
       link: _modelPickerLink,
@@ -157,31 +158,31 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         : null;
     final diag = ctrl.lastDiagnosticKey ?? interrupted?.errorKey;
     if (diag == null) return const SizedBox.shrink();
-    final needsContinue =
-        diag == 'diag.provider.reply_truncated' ||
-        diag == 'diag.provider.stream_interrupted';
+    final needsContinue = const {
+      'diag.provider.reply_truncated',
+      'diag.provider.stream_interrupted',
+    }.contains(diag);
     final isHealNotice = diag == 'diag.provider.request_healed';
     final isMentionWarning = diag == 'diag.context.mention_failed';
+    final isSpendingLimit = diag == 'diag.wallet.ceiling_exceeded';
     final isChatCapBlock =
-        diag == 'diag.wallet.ceiling_exceeded' &&
-        ctrl.lastDiagnosticDetail == 'thread_spend_limit';
+        isSpendingLimit && ctrl.lastDiagnosticDetail == 'thread_spend_limit';
     final displayText = isHealNotice
         ? _healMessageFor(ctrl.lastDiagnosticDetail, l10n)
-        : (isChatCapBlock
-              ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
-              : l10n.resolveDiagnosticText(diag));
+        : isChatCapBlock
+        ? l10n.t(L10nKey.chatNoticeChatLimitExceeded)
+        : l10n.resolveDiagnosticText(diag);
     final hasInterrupted = interrupted != null;
-    final reasonText = ctrl.lastDiagnosticReason != null
-        ? (isMentionWarning
-              ? l10n.isolate(ctrl.lastDiagnosticReason!)
-              : l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!))
-        : null;
-
-    final isSpendingLimit = diag == 'diag.wallet.ceiling_exceeded';
-    final isReconnect =
-        diag == 'diag.daemon.disconnected' ||
-        diag == 'diag.daemon.unavailable' ||
-        diag == 'diag.network.captive_portal';
+    final reasonText = ctrl.lastDiagnosticReason == null
+        ? null
+        : isMentionWarning
+        ? l10n.isolate(ctrl.lastDiagnosticReason!)
+        : l10n.formatDiagnosticReason(ctrl.lastDiagnosticReason!);
+    final isReconnect = const {
+      'diag.daemon.disconnected',
+      'diag.daemon.unavailable',
+      'diag.network.captive_portal',
+    }.contains(diag);
     final isSoftRecovery =
         needsContinue ||
         isHealNotice ||
@@ -193,7 +194,8 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         : (needsContinue || hasInterrupted || isReconnect)
         ? BistreUiIcon.refresh
         : BistreUiIcon.info;
-    final diagCode = (!isHealNotice && !isMentionWarning && !isSpendingLimit)
+    final canCopyDiag = !isHealNotice && !isMentionWarning && !isSpendingLimit;
+    final diagCode = canCopyDiag
         ? _extractDiagnosticCode(diag, ctrl.lastDiagnosticDetail)
         : null;
     return buildDiagnosticBannerSurface(
@@ -214,11 +216,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       onDismiss: hasInterrupted
           ? ctrl.agentRunController.dismissInterruptedRun
           : ctrl.clearDiagnostic,
-      onCopyDetails:
-          ctrl.lastDiagnosticKey != null &&
-              !isHealNotice &&
-              !isMentionWarning &&
-              diag != 'diag.wallet.ceiling_exceeded'
+      onCopyDetails: ctrl.lastDiagnosticKey != null && canCopyDiag
           ? () => unawaited(_copyFailureDiagnostic(ctrl))
           : null,
       actions: <Widget>[
@@ -316,23 +314,7 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       'diag.provider.rate_limited' ||
       'diag.provider.request_failed' ||
       'diag.network.captive_portal' ||
-      'diag.storage.io_error' => () {
-        final lastUser = ctrl.lastVisibleByRole('user');
-        final allowReconcile =
-            diag == 'diag.network.captive_portal' ||
-            diag == 'diag.storage.io_error';
-        if (lastUser == null && !allowReconcile) return null;
-        return button(L10nKey.chatActionRegenerate, () {
-          ctrl.clearDiagnostic();
-          unawaited(
-            lastUser != null
-                ? ctrl.messageMutationController.regenerateFromUserNode(
-                    lastUser,
-                  )
-                : ctrl.engineEventController.reconcileAfterReconnect(),
-          );
-        });
-      }(),
+      'diag.storage.io_error' => _buildRetryFix(diag, ctrl, button),
       'diag.provider.context_overflow' => button(
         L10nKey.chatFixShorten,
         () => unawaited(_shortenContextOverflow(ctrl)),
@@ -363,6 +345,26 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       ),
       _ => null,
     };
+  }
+
+  Widget? _buildRetryFix(
+    String diag,
+    FolioController ctrl,
+    EngravedButton Function(L10nKey, VoidCallback) button,
+  ) {
+    final lastUser = ctrl.lastVisibleByRole('user');
+    final allowReconcile =
+        diag == 'diag.network.captive_portal' ||
+        diag == 'diag.storage.io_error';
+    if (lastUser == null && !allowReconcile) return null;
+    return button(L10nKey.chatActionRegenerate, () {
+      ctrl.clearDiagnostic();
+      unawaited(
+        lastUser != null
+            ? ctrl.messageMutationController.regenerateFromUserNode(lastUser)
+            : ctrl.engineEventController.reconcileAfterReconnect(),
+      );
+    });
   }
 
   static const _kHealKeys = <String, L10nKey>{

@@ -153,11 +153,11 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                     : hovered || _pressed
                     ? theme.inkPrimary
                     : theme.inkSecondary);
-            final fgAlpha = !enabled ? 0.40 : (_pressed ? 0.86 : 1.0);
+            final fgAlpha = !enabled ? 0.40 : 1.0;
             final fg = fgAlpha == 1.0
                 ? baseFg
                 : baseFg.withValues(alpha: baseFg.a * fgAlpha);
-            final pressBgMul = !enabled ? 0.40 : (_pressed ? 1.45 : 1.0);
+            final pressBgMul = !enabled ? 0.40 : (_pressed ? 1.75 : 1.0);
             Color scaleBg(Color c) =>
                 c.withValues(alpha: (c.a * pressBgMul).clamp(0.0, 1.0));
             final bg = isActive && widget.activeBackgroundColor != null
@@ -166,11 +166,22 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                       ? scaleBg(theme.hoverTint)
                       : null);
             final borderColor = focused
-                ? focusRingColor(theme)
-                : theme.reducedEffects && isActive
-                ? (widget.activeBorderColor ?? theme.accentBrass)
-                : theme.reducedEffects && (hovered || _pressed)
+                ? calibratedFocusRingColor(theme)
+                : !enabled
+                ? null
+                : isActive
+                ? (widget.activeBorderColor ??
+                      (theme.reducedEffects
+                          ? theme.accentBrass
+                          : theme.accentBrass.withValues(
+                              alpha: theme.isDark ? 0.42 : 0.34,
+                            )))
+                : _pressed
                 ? theme.borderControl
+                : hovered
+                ? (theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline)
                 : null;
             return Listener(
               onPointerDown: enabled ? (_) => _setPressed(true) : null,
@@ -181,7 +192,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                   color: bg,
                   borderColor: borderColor,
                   radius: widget.borderRadius,
-                  boxShadow: focused ? dualFocusRingShadows(theme) : null,
+                  boxShadow: focused ? calibratedFocusRingShadows(theme) : null,
                 ),
                 child: _buildGlyph(fg),
               ),

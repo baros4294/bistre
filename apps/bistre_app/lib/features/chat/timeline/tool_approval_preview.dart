@@ -222,6 +222,9 @@ Widget toolMonoScrollBox(
       child: mono,
     ).constrain(maxHeight: maxHeight),
   );
+  final headerBg = theme.reducedEffects
+      ? theme.bgSurface
+      : theme.recessedSurfaceOn(bg);
   final Widget content;
   if (headerLabel == null && onCopy == null) {
     content = trailing == null
@@ -237,43 +240,81 @@ Widget toolMonoScrollBox(
         : headerColor;
     content = BistreActionRow(
       builder: (ctx, hovered, focused) => bistreColumn([
-        BistreSpacing.steb(8, 3, 4, 3).pad(
-          bistreRow([
-            InkText(
-              headerLabel ?? '',
-              role: InkTextRole.sectionEyebrow,
-              color: resolvedHeader ?? theme.inkMuted,
-              singleLine: true,
-            ).exp,
-            if (onCopy != null)
-              RestAccessibleActions(
-                visible: hovered || focused || isTouchViewport(ctx),
-                reduceMotionOverride: reduceMotionOverride,
-                child: AdaptiveTapTarget(
-                  compact: true,
-                  child: BistreCopyIconButton(
-                    size: 12,
-                    dimension: 26,
-                    semanticsLabel: copySemanticsLabel ?? '',
-                    copiedSemanticsLabel: copiedSemanticsLabel,
-                    onCopy: onCopy,
+        ColoredBox(
+          color: headerBg,
+          child: BistreSpacing.steb(10, 4, 4, 4).pad(
+            bistreRow([
+              if (startRailColor != null) ...[
+                bistreDot(startRailColor, 6),
+                const SizedBox(width: 6),
+              ],
+              InkText(
+                headerLabel ?? '',
+                role: InkTextRole.sectionEyebrow,
+                color: resolvedHeader ?? theme.inkMuted,
+                singleLine: true,
+              ).exp,
+              if (onCopy != null)
+                RestAccessibleActions(
+                  visible: hovered || focused || isTouchViewport(ctx),
+                  reduceMotionOverride: reduceMotionOverride,
+                  child: AdaptiveTapTarget(
+                    compact: true,
+                    child: BistreCopyIconButton(
+                      size: 12,
+                      dimension: 26,
+                      semanticsLabel: copySemanticsLabel ?? '',
+                      copiedSemanticsLabel: copiedSemanticsLabel,
+                      onCopy: onCopy,
+                    ),
                   ),
                 ),
-              ),
-          ], max: true).constrain(minHeight: 26),
+            ], max: true).constrain(minHeight: 26),
+          ),
         ),
         FolioDivider(color: div),
         body,
       ], max: true),
     );
   }
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: bg,
-      borderRadius: BistreRadius.chip,
-      border: Border.all(color: div),
+  final stroke = startRailColor != null && !theme.reducedEffects
+      ? BistreHsv.blendOver(
+          startRailColor.withValues(alpha: theme.isDark ? 0.38 : 0.28),
+          div,
+        )
+      : div;
+  return ClipRRect(
+    borderRadius: BistreRadius.chip,
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.chip,
+        border: Border.all(color: stroke),
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: bg, borderRadius: BistreRadius.chip),
+        child: startRailColor == null
+            ? content
+            : Stack(
+                children: [
+                  BistreSpacing.only(s: 2).pad(content),
+                  PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 2.5,
+                    child: ColoredBox(
+                      color: theme.reducedEffects
+                          ? startRailColor
+                          : startRailColor.withValues(
+                              alpha: theme.isDark ? 0.85 : 0.72,
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
     ),
-    child: content,
   );
 }
 

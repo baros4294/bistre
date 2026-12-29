@@ -12,6 +12,7 @@ import '../platform/host_bridge.dart';
 import '../platform/host_memory.dart';
 import '../platform/target_platform.dart';
 import 'app_appearance.dart';
+import 'listenable_selector.dart';
 
 /// Paints the minimal Frame 1 canvas matching the active warm dark or sepia theme
 /// without allocating controllers or mounting `WidgetsApp`.
@@ -72,6 +73,12 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   BistreThemeData? _pendingChromeTheme;
   bool _bootReady = false;
   bool _listeningBoot = false;
+  late Listenable _rootListenable;
+
+  Listenable _buildRootListenable() => Listenable.merge(<Listenable>[
+    widget.l10nController,
+    widget.folioController.appearance,
+  ]);
 
   void _syncBootListener(FolioController ctrl) {
     if (!_useTwoPhaseBootGate) {
@@ -100,6 +107,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   @override
   void initState() {
     super.initState();
+    _rootListenable = _buildRootListenable();
     WidgetsBinding.instance.addObserver(this);
     _syncSystemBrightness();
     _syncBootListener(widget.folioController);
@@ -117,6 +125,10 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   @override
   void didUpdateWidget(covariant BistreRootAppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.l10nController != widget.l10nController ||
+        oldWidget.folioController != widget.folioController) {
+      _rootListenable = _buildRootListenable();
+    }
     if (oldWidget.folioController != widget.folioController) {
       _detachBootListener(oldWidget.folioController);
       _syncSystemBrightness();
@@ -261,6 +273,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
     // The in-app Reduce motion applies everywhere, like the OS setting.
     if (!reduceMotion) return app;
     final media = MediaQuery.of(context);
+    if (media.disableAnimations) return app;
     return MediaQuery(
       data: media.copyWith(disableAnimations: true),
       child: app,
@@ -274,59 +287,73 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
         isDark: widget.folioController.appearance.value.isDark,
       );
     }
-    return BistreLocalizations(
+    final shell = BistreLocalizations(
       controller: widget.l10nController,
-      // Rebuild the app only for appearance or locale changes; screens listen to the
-      // controller directly.
-      child: ListenableBuilder(
-        listenable: Listenable.merge(<Listenable>[
-          widget.l10nController,
-          widget.folioController.appearance,
-        ]),
-        builder: (context, _) {
-          final look = widget.folioController.appearance.value;
-          final highContrast =
-              MediaQuery.maybeHighContrastOf(context) ??
-              WidgetsBinding
+      // Rebuild the root WidgetsApp only for appearance, locale, direction, or catalog changes;
+      // clock-format updates flow directly through BistreLocalizations InheritedNotifier.
+      child:
+          ListenableSelector<
+            (AppAppearance, String, TextDirection, BistreLocaleCatalog)
+          >(
+            listenable: _rootListenable,
+            selector: () => (
+              widget.folioController.appearance.value,
+              widget.l10nController.activeLocale,
+              widget.l10nController.textDirection,
+              widget.l10nController.currentCatalog,
+            ),
+            builder: (context, state, _) {
+              final (look, _, direction, _) = state;
+              final a11y = WidgetsBinding
                   .instance
                   .platformDispatcher
-                  .accessibilityFeatures
-                  .highContrast;
-          final themeData = _themeFor(look, highContrast: highContrast);
-          _scheduleChromeSync(themeData);
-          _syncWindowTitle();
+                  .accessibilityFeatures;
+              final highContrast =
+                  MediaQuery.maybeHighContrastOf(context) ?? a11y.highContrast;
+              final effectiveReduceMotion =
+                  look.reduceMotion ||
+                  look.reducedEffects ||
+                  (MediaQuery.maybeDisableAnimationsOf(context) ??
+                      a11y.disableAnimations) ||
+                  (MediaQuery.maybeReduceMotionOf(context) ??
+                      a11y.reduceMotion) ||
+                  (MediaQuery.maybeAccessibleNavigationOf(context) ??
+                      a11y.accessibleNavigation);
+              final themeData = _themeFor(look, highContrast: highContrast);
+              _scheduleChromeSync(themeData);
+              _syncWindowTitle();
 
-          final themedApp = BistreTheme(
-            data: themeData,
-            child: WidgetsApp(
-              title: widget.appTitle(),
-              color: themeData.accentWax,
-              textStyle: BistreTypography.bodyProse(
-                themeData.inkPrimary,
-                config: look.typography,
-                isRtl: widget.l10nController.textDirection == TextDirection.rtl,
-              ),
-              debugShowCheckedModeBanner: false,
-              pageRouteBuilder:
-                  <T>(RouteSettings settings, WidgetBuilder builder) =>
-                      BistrePageRoute<T>(
-                        settings: settings,
-                        reduceMotion: BistreMotion.shouldReduceMotion(
-                          context,
-                          reduceMotionOverride: look.reduceMotion,
-                        ),
-                        pageBuilder: builder,
-                      ),
-              builder: (ctx, child) =>
-                  _buildAppChild(ctx, child, reduceMotion: look.reduceMotion),
-              home: widget.home,
-            ),
-          );
-          final tickersEnabled = widget.tickersEnabled;
-          if (tickersEnabled == null) return themedApp;
-          return TickerMode(enabled: tickersEnabled, child: themedApp);
-        },
-      ),
+              return BistreTheme(
+                data: themeData,
+                child: WidgetsApp(
+                  title: widget.appTitle(),
+                  color: themeData.accentWax,
+                  textStyle: BistreTypography.bodyProse(
+                    themeData.inkPrimary,
+                    config: look.typography,
+                    isRtl: direction == TextDirection.rtl,
+                  ),
+                  debugShowCheckedModeBanner: false,
+                  pageRouteBuilder:
+                      <T>(RouteSettings settings, WidgetBuilder builder) =>
+                          BistrePageRoute<T>(
+                            settings: settings,
+                            reduceMotion: effectiveReduceMotion,
+                            pageBuilder: builder,
+                          ),
+                  builder: (ctx, child) => _buildAppChild(
+                    ctx,
+                    child,
+                    reduceMotion: look.reduceMotion,
+                  ),
+                  home: widget.home,
+                ),
+              );
+            },
+          ),
     );
+    final tickersEnabled = widget.tickersEnabled;
+    if (tickersEnabled == null) return shell;
+    return TickerMode(enabled: tickersEnabled, child: shell);
   }
 }

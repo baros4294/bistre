@@ -4,10 +4,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/vertical_fuzzy_picker.dart';
+import '../../../design/motion/bistre_motion_widgets.dart' show FolioFadeSlide;
 import '../../../design/motion/disclosure_reveal.dart'
     show CriticallyDampedSpringSimulation;
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -314,6 +316,15 @@ class _LightboxImageStageState extends State<LightboxImageStage>
               image: _imageProvider(),
               fit: BoxFit.contain,
               semanticLabel: widget.semanticLabel,
+              frameBuilder: (ctx, child, frame, syncLoaded) {
+                if (syncLoaded || frame == null) return child;
+                return FolioFadeSlide(
+                  fade: true,
+                  beginOffset: Offset.zero,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  child: child,
+                );
+              },
               errorBuilder: (_, _, _) => widget.errorFallback,
             ),
           ),
@@ -370,6 +381,17 @@ class LightboxTextStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final lang = languageHintForAttachment(fileName);
+    final lineCount = text.isEmpty ? 1 : '\n'.allMatches(text).length + 1;
+    final gutterText = [for (var i = 1; i <= lineCount; i++) '$i'].join('\n');
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final codeBody = lang.isEmpty
+        ? InkText(text, role: InkTextRole.codeBlock, softWrap: false)
+        : Text.rich(
+            highlightCodeSpans(text, theme, language: lang),
+            softWrap: false,
+          );
     return ColoredBox(
       color: theme.codeCardSurface,
       child: Column(
@@ -383,18 +405,37 @@ class LightboxTextStage extends StatelessWidget {
                 child: FocusableHorizontalScroller(
                   key: const Key('lightbox_text_scroller'),
                   fadeColor: theme.codeCardSurface,
-                  padding: BistreSpacing.xy(16, 16),
-                  child: BistreSelectableRegion(
-                    child: lang.isEmpty
-                        ? InkText(
-                            text,
+                  padding: BistreSpacing.xy(16, 14),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ExcludeSemantics(
+                        child: Padding(
+                          key: const Key('lightbox_line_gutter'),
+                          padding: BistreSpacing.only(e: 12),
+                          child: InkText(
+                            gutterText,
                             role: InkTextRole.codeBlock,
-                            softWrap: false,
-                          )
-                        : Text.rich(
-                            highlightCodeSpans(text, theme, language: lang),
+                            color: theme.inkMuted,
+                            textAlign: TextAlign.end,
+                            tabularFigures: true,
                             softWrap: false,
                           ),
+                        ),
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: BorderDirectional(
+                            start: BorderSide(color: ruleColor),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: BistreSpacing.only(s: 14),
+                          child: BistreSelectableRegion(child: codeBody),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -402,10 +443,22 @@ class LightboxTextStage extends StatelessWidget {
           ),
           if (truncated) ...[
             const FolioDivider(),
-            BistreSpacing.xy(
-              16,
-              8,
-            ).pad(InkText.caption(truncatedNote, color: theme.inkMuted)),
+            ColoredBox(
+              color: theme.recessedSurfaceOn(
+                theme.codeCardSurface,
+                lightDepth: 0.03,
+                darkDepth: 0.14,
+              ),
+              child: BistreSpacing.xy(16, 8).pad(
+                bistreRow([
+                  BistreUiIcon.info.glyph(12, theme.statusWarn),
+                  InkText.caption(
+                    truncatedNote,
+                    color: theme.inkSecondary,
+                  ).flexible,
+                ], spacing: 6),
+              ),
+            ),
           ],
         ],
       ),
@@ -440,28 +493,57 @@ class LightboxAttachmentIndex extends StatelessWidget {
         : theme.accentBrass;
     return ColoredBox(
       color: theme.bgSurface,
-      child: VerticalFuzzyPicker<ComposerAttachment>(
-        items: items,
-        labelOf: (item) => middleEllipsis(item.name, max: 30),
-        subtitleOf: (item) => item.sizeBytes > 0
-            ? l10n.joinMeta([item.mimeType, l10n.fileSize(item.sizeBytes)])
-            : item.mimeType,
-        leadingOf: (item, selected) => attachmentIconFor(
-          item.mimeType,
-          item.name,
-        ).glyph(14, selected ? activeColor : theme.inkMuted),
-        searchFieldsOf: (item) => [item.name, item.mimeType],
-        isSelected: (item) => item.id == activeId,
-        onSelected: (item) {
-          final idx = items.indexWhere((a) => a.id == item.id);
-          if (idx >= 0) onSelect(idx);
-        },
-        searchPlaceholder: l10n.t(L10nKey.viewerIndexSearch),
-        showSearch: items.length > 3,
-        frameless: true,
-        fillHeight: true,
-        fadeColor: theme.bgSurface,
-        searchFieldKey: searchFieldKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (items.length > 1) ...[
+            BistreSpacing.xy(12, 8).pad(
+              bistreRow(
+                [
+                  InkText(
+                    '${activeIndex + 1} / ${items.length}',
+                    role: InkTextRole.sectionEyebrow,
+                    color: activeColor,
+                    singleLine: true,
+                    tabularFigures: true,
+                    textDirection: TextDirection.ltr,
+                  ),
+                ],
+                spacing: 6,
+                max: true,
+              ),
+            ),
+            const FolioDivider(),
+          ],
+          Expanded(
+            child: VerticalFuzzyPicker<ComposerAttachment>(
+              items: items,
+              labelOf: (item) => middleEllipsis(item.name, max: 30),
+              subtitleOf: (item) => item.sizeBytes > 0
+                  ? l10n.joinMeta([
+                      item.mimeType,
+                      l10n.fileSize(item.sizeBytes),
+                    ])
+                  : item.mimeType,
+              leadingOf: (item, selected) => attachmentIconFor(
+                item.mimeType,
+                item.name,
+              ).glyph(14, selected ? activeColor : theme.inkMuted),
+              searchFieldsOf: (item) => [item.name, item.mimeType],
+              isSelected: (item) => item.id == activeId,
+              onSelected: (item) {
+                final idx = items.indexWhere((a) => a.id == item.id);
+                if (idx >= 0) onSelect(idx);
+              },
+              searchPlaceholder: l10n.t(L10nKey.viewerIndexSearch),
+              showSearch: items.length > 3,
+              frameless: true,
+              fillHeight: true,
+              fadeColor: theme.bgSurface,
+              searchFieldKey: searchFieldKey,
+            ),
+          ),
+        ],
       ),
     );
   }

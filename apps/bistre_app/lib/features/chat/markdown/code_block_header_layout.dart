@@ -152,15 +152,15 @@ final class CodeSurfaceChromeState {
         ? theme.bgSurface
         : theme.recessedSurfaceOn(
             codeSurface,
-            lightDepth: 0.045,
-            darkDepth: 0.28,
+            lightDepth: 0.065,
+            darkDepth: 0.34,
           );
     final gutterBg = theme.reducedEffects
         ? codeSurface
         : theme.recessedSurfaceOn(
             codeSurface,
-            lightDepth: 0.035,
-            darkDepth: 0.24,
+            lightDepth: 0.04,
+            darkDepth: 0.26,
           );
     final gutterInk = Color(
       BistreContrast.solveSyntaxToken(
