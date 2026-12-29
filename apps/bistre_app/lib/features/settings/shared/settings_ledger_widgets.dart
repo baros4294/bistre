@@ -7,9 +7,6 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 
-/// Standard width for directional start-edge semantic rubric rails in Settings ledgers.
-const double kSettingsLedgerRubricWidth = 2.5;
-
 /// Closed permission policy states for Agent and MCP tool lists.
 enum AgentPermissionPolicy { allow, off, ask }
 
