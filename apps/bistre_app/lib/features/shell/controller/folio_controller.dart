@@ -79,45 +79,16 @@ export 'ui_display_prefs.dart';
 export 'ui_prefs_store.dart';
 export 'voice_controller.dart';
 
-/// Pure `ChangeNotifier` state coordinator for Bistre's native desktop & mobile UI.
-///
-/// Domain operations are decomposed into focused single-responsibility controllers:
-/// - [threadController] ([ThreadController]): thread CRUD, titles, pinning, forking, overrides, mode
-/// - [composerDraftController] ([ComposerDraftController]): drafts, quotes, passage sending, stream cancel
-/// - [messageMutationController] ([MessageMutationController]): message edits, regeneration, translation, side questions, goals
-/// - [threadBranchController] ([ThreadBranchController]): DAG branch unfolding, reveal, compaction, pins, grounding, todos
-/// - [branchCompareController] ([BranchCompareController]): sibling branch navigation, side-by-side comparison, prompt jumps
-/// - [historyWindowController] ([HistoryWindowController]): windowed history paging, projection reload, thread metadata, sidebar projections
-/// - [diagnosticsController] ([FolioDiagnosticsController]): crash reports, low-memory mode, diagnostics, context-limit sync, runs refresh
-/// - [threadWorkspaceController] ([ThreadWorkspaceController]): workspace folders, git branch, hooks, permissions, checkpoints, prompt inspector
-/// - [threadSearchController] ([ThreadSearchController]): inline find and global FTS5 search coordination
-/// - [threadTransferController] ([ThreadTransferController]): export, import, backup, file transfer, media viewers
-/// - [providerCatalogController] ([ProviderCatalogController]): providers, API keys, endpoints, overrides, connection tests
-/// - [modelCatalogController] ([ModelCatalogController]): default models, cached provider models, pricing, favorites, recents
-/// - [assistantCatalogController] ([AssistantCatalogController]): assistants CRUD, selection, greetings, per-assistant tool overrides
-/// - [libraryController] ([LibraryController]): chat files, checkpoints loading, app skills, prompt presets, data wipe
-/// - [mcpController] ([McpController]): MCP servers, tokens, registry search, discovery, JSON import
-/// - [memoryCronController] ([MemoryCronController]): memory entries, progressive skills, scheduled cron jobs
-/// - [otaStorageController] ([OtaStorageController]): OTA update checks, staging, install, banner, storage files
-/// - [settingsController] ([SettingsController]): settings, appearance, fonts, shortcuts, navigation, modals, workbench
-/// - [lifecycleController] ([SessionLifecycleController]): boot, reconnect, safe mode, post-boot hydration, shutdown
-/// - [hostHandoffController] ([HostHandoffController]): host handoffs and Android power/background service sync
-/// - [engineEventController] ([EngineEventController]): engine event bus subscriptions, reconnect, and dispatch
-/// - [threadActivationController] ([ThreadActivationController]): thread activation, render projection commit, post-run refresh
-/// - [agentRunController] ([AgentRunController]): live agent runs, streaming turn buffers, unread-done tracking
-/// - [toolApprovalController] ([ToolApprovalController]): tool activity timeline and approval handling
-/// - [sessionOpsController] ([SessionOpsController]): steering queue, background tasks, chat action state, debug logs
-/// - [attachmentController] ([AttachmentController]): composer attachments and staged pasted files
-/// - [voiceController] ([VoiceController]): dictation, read-aloud TTS, and Live Voice sessions
-///
-/// All persistence, OS secret vault operations, HTTP streaming, FTS5 search,
-/// OTA, and settings delegate directly to [BistreEngineGateway] with zero undo queues.
+part 'folio_controller_delegates.dart';
+
+/// Pure `ChangeNotifier` state coordinator for Bistre's native desktop and mobile UI.
 class FolioController extends FolioControllerBase
     with
         BranchCompareFacade,
         HistoryWindowFacade,
         FolioDiagnosticsFacade,
-        SettingsControllerFacade {
+        SettingsControllerFacade,
+        _FolioControllerDelegates {
   FolioController({
     required super.gateway,
     required super.defaultThreadTitle,
@@ -129,78 +100,75 @@ class FolioController extends FolioControllerBase
     super.pendingCrashReport,
   });
 
+  static const Duration searchDebounce = ThreadStore.searchDebounce;
+  static final _kGroupedUsdRe = RegExp(r'^\d{1,3}(?:,\d{3})+(?:\.\d*)?$');
+  static final _kDecimalUsdRe = RegExp(r'^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$');
+
   final Map<String, Object> _lazyControllers = <String, Object>{};
 
-  T _lazy<T extends Object>(String name, T Function() create) =>
-      (_lazyControllers[name] ??= create()) as T;
+  T _lazy<T extends Object>(String name, T Function(FolioController) create) =>
+      (_lazyControllers[name] ??= create(this)) as T;
 
   ThreadController get threadController =>
-      _lazy('threadController', () => ThreadController(this));
+      _lazy('threadController', ThreadController.new);
   ComposerDraftController get composerDraftController =>
-      _lazy('composerDraftController', () => ComposerDraftController(this));
+      _lazy('composerDraftController', ComposerDraftController.new);
   MessageMutationController get messageMutationController =>
-      _lazy('messageMutationController', () => MessageMutationController(this));
+      _lazy('messageMutationController', MessageMutationController.new);
   @override
   ThreadBranchController get threadBranchController =>
-      _lazy('threadBranchController', () => ThreadBranchController(this));
+      _lazy('threadBranchController', ThreadBranchController.new);
   @override
   BranchCompareController get branchCompareController =>
-      _lazy('branchCompareController', () => BranchCompareController(this));
+      _lazy('branchCompareController', BranchCompareController.new);
   @override
   HistoryWindowController get historyWindowController =>
-      _lazy('historyWindowController', () => HistoryWindowController(this));
+      _lazy('historyWindowController', HistoryWindowController.new);
   @override
   FolioDiagnosticsController get diagnosticsController =>
-      _lazy('diagnosticsController', () => FolioDiagnosticsController(this));
+      _lazy('diagnosticsController', FolioDiagnosticsController.new);
   ThreadWorkspaceController get threadWorkspaceController =>
-      _lazy('threadWorkspaceController', () => ThreadWorkspaceController(this));
+      _lazy('threadWorkspaceController', ThreadWorkspaceController.new);
   ThreadSearchController get threadSearchController =>
-      _lazy('threadSearchController', () => ThreadSearchController(this));
+      _lazy('threadSearchController', ThreadSearchController.new);
   ThreadTransferController get threadTransferController =>
-      _lazy('threadTransferController', () => ThreadTransferController(this));
+      _lazy('threadTransferController', ThreadTransferController.new);
   ProviderCatalogController get providerCatalogController =>
-      _lazy('providerCatalogController', () => ProviderCatalogController(this));
+      _lazy('providerCatalogController', ProviderCatalogController.new);
   ModelCatalogController get modelCatalogController =>
-      _lazy('modelCatalogController', () => ModelCatalogController(this));
-  AssistantCatalogController get assistantCatalogController => _lazy(
-    'assistantCatalogController',
-    () => AssistantCatalogController(this),
-  );
+      _lazy('modelCatalogController', ModelCatalogController.new);
+  AssistantCatalogController get assistantCatalogController =>
+      _lazy('assistantCatalogController', AssistantCatalogController.new);
   LibraryController get libraryController =>
-      _lazy('libraryController', () => LibraryController(this));
-  McpController get mcpController =>
-      _lazy('mcpController', () => McpController(this));
+      _lazy('libraryController', LibraryController.new);
+  McpController get mcpController => _lazy('mcpController', McpController.new);
   MemoryCronController get memoryCronController =>
-      _lazy('memoryCronController', () => MemoryCronController(this));
+      _lazy('memoryCronController', MemoryCronController.new);
   OtaStorageController get otaStorageController =>
-      _lazy('otaStorageController', () => OtaStorageController(this));
+      _lazy('otaStorageController', OtaStorageController.new);
   SettingsController get settingsController =>
-      _lazy('settingsController', () => SettingsController(this));
+      _lazy('settingsController', SettingsController.new);
   SessionLifecycleController get lifecycleController =>
-      _lazy('lifecycleController', () => SessionLifecycleController(this));
+      _lazy('lifecycleController', SessionLifecycleController.new);
   HostHandoffController get hostHandoffController =>
-      _lazy('hostHandoffController', () => HostHandoffController(this));
+      _lazy('hostHandoffController', HostHandoffController.new);
   EngineEventController get engineEventController =>
-      _lazy('engineEventController', () => EngineEventController(this));
-  ThreadActivationController get threadActivationController => _lazy(
-    'threadActivationController',
-    () => ThreadActivationController(this),
-  );
+      _lazy('engineEventController', EngineEventController.new);
+  ThreadActivationController get threadActivationController =>
+      _lazy('threadActivationController', ThreadActivationController.new);
   AgentRunController get agentRunController =>
-      _lazy('agentRunController', () => AgentRunController(this));
+      _lazy('agentRunController', AgentRunController.new);
   ToolApprovalController get toolApprovalController =>
-      _lazy('toolApprovalController', () => ToolApprovalController(this));
+      _lazy('toolApprovalController', ToolApprovalController.new);
   SessionOpsController get sessionOpsController =>
-      _lazy('sessionOpsController', () => SessionOpsController(this));
+      _lazy('sessionOpsController', SessionOpsController.new);
   AttachmentController get attachmentController =>
-      _lazy('attachmentController', () => AttachmentController(this));
+      _lazy('attachmentController', AttachmentController.new);
   VoiceController get voiceController =>
-      _lazy('voiceController', () => VoiceController(this));
+      _lazy('voiceController', VoiceController.new);
 
   @visibleForTesting
   Set<String> get instantiatedControllers => _lazyControllers.keys.toSet();
-
-  static const Duration searchDebounce = ThreadStore.searchDebounce;
 
   /// Parses user USD text (e.g. `"12.50"` or `"$0.75"`) into exact integer micro-USD (`<= 1e15`),
   /// rejecting negative, overflow, and ambiguous comma-decimal inputs.
@@ -208,18 +176,16 @@ class FolioController extends FolioControllerBase
     var s = raw.trim();
     if (s.startsWith(r'$')) s = s.substring(1).trim();
     if (s.contains(',')) {
-      if (!RegExp(r'^\d{1,3}(?:,\d{3})+(?:\.\d*)?$').hasMatch(s)) return null;
+      if (!_kGroupedUsdRe.hasMatch(s)) return null;
       s = s.replaceAll(',', '');
     }
-    if (!RegExp(r'^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$').hasMatch(s)) return null;
+    if (!_kDecimalUsdRe.hasMatch(s)) return null;
     final parts = s.split('.');
     final whole = parts[0].isEmpty ? 0 : int.tryParse(parts[0]);
     final frac = parts.length < 2 ? 0 : int.tryParse(parts[1].padRight(6, '0'));
     if (whole == null || frac == null || whole > 1000000000) return null;
     return whole == 1000000000 && frac > 0 ? null : whole * 1000000 + frac;
   }
-
-  // --- Shared getters forwarding to standalone stores ---
 
   List<LocalFontEntry> get systemFonts => prefs.systemFonts;
   bool get reduceMotionOverride =>
@@ -237,13 +203,10 @@ class FolioController extends FolioControllerBase
   bool get showUpdateBanner => catalog.showUpdateBanner;
   int get readyProviderCount =>
       catalog.providers.where((p) => p.isReady).length;
-
   bool get hasConfiguredProvider => catalog.providers.any((p) => p.isReady);
-
   int get activeThreadSpendMicros =>
       threadStore.partialThreadSpendMicros ??
       threadStore.computeLoadedNodesSpendMicros();
-
   bool get pinnedPanelOpen => prefs.pinnedPanelOpen;
   String get replyPrefill => threadStore.replyPrefill;
   String get profileAvatarPath => prefs.profileAvatarPath;
@@ -280,13 +243,10 @@ class FolioController extends FolioControllerBase
   }
 
   String get activeModelId => resolveActiveModelId();
-
-  String get activeProviderModelDisplay {
-    final p = activeProvider;
-    if (p == null || !p.isReady) return '';
-    final m = activeModelId;
-    return m.isEmpty ? p.name : m;
-  }
+  String get activeProviderModelDisplay => switch (activeProvider) {
+    final p? when p.isReady => activeModelId.isEmpty ? p.name : activeModelId,
+    _ => '',
+  };
 
   ({EngineProvider provider, String modelId})? get readAloudModel =>
       modelCatalogController.readAloudModel;
@@ -298,8 +258,6 @@ class FolioController extends FolioControllerBase
     ),
   );
 
-  // --- Base Contract Implementations ---
-
   @override
   void cleanupThreadState(String threadId) {
     super.cleanupThreadState(threadId);
@@ -308,13 +266,13 @@ class FolioController extends FolioControllerBase
 
   @override
   void dispose() {
+    if (disposed) return;
     unawaited(PastedFileStaging.wipeOwner(this, dataDir: session.bootDataDir));
     super.dispose();
   }
 
   @override
   EngineProvider? get activeProvider => resolveActiveProvider();
-
   @override
   List<ComposerAttachment> get attachments =>
       media.attachmentsFor(threadStore.activeThread?.id);
@@ -367,125 +325,4 @@ class FolioController extends FolioControllerBase
     String providerId,
     List<EngineProviderModel> models,
   ) => modelCatalogController.saveCachedModels(providerId, models);
-
-  // --- Delegated Controller Entrypoints ---
-
-  Future<void> selectThread(String threadId) =>
-      threadController.selectThread(threadId);
-  Future<void> createNewFolio({
-    String? title,
-    String? assistantId,
-    String? projectId,
-  }) => threadController.createNewFolio(
-    title: title,
-    assistantId: assistantId,
-    projectId: projectId,
-  );
-  void restoreSteeringAttachments(List<EngineNodeAttachment> items) =>
-      composerDraftController.restoreSteeringAttachments(items);
-  Future<void> refreshPrices() => modelCatalogController.refreshPrices();
-  Future<void> recordRecentModel(String providerId, String modelId) =>
-      modelCatalogController.recordRecentModel(providerId, modelId);
-  Future<void> checkForUpdates({
-    String? feedUrlOverride,
-    bool background = false,
-  }) => otaStorageController.checkForUpdates(
-    feedUrlOverride: feedUrlOverride,
-    background: background,
-  );
-  Future<int?> fetchModelsForProvider(
-    String providerId, {
-    bool showErrorToast = false,
-  }) => providerCatalogController.fetchModelsForProvider(
-    providerId,
-    showErrorToast: showErrorToast,
-  );
-  Future<bool> saveProviderApiKey(String providerId, String rawKey) =>
-      providerCatalogController.saveProviderApiKey(providerId, rawKey);
-  Future<void> loadAgentWorkspaceConfig() =>
-      threadWorkspaceController.loadAgentWorkspaceConfig();
-  Future<int> loadThreadKvExtras(
-    String threadId,
-    int generation, {
-    bool notifyOnComplete = true,
-  }) => threadBranchController.loadThreadKvExtras(
-    threadId,
-    generation,
-    notifyOnComplete: notifyOnComplete,
-  );
-  Future<bool> submitPassage(String rawText, {String lane = 'steer'}) =>
-      composerDraftController.submitPassage(rawText, lane: lane);
-  Future<void> regenerateFromAssistantNode(
-    EngineNode assistantNode, {
-    String guidance = '',
-    String? providerId,
-    String? modelId,
-  }) => messageMutationController.regenerateFromAssistantNode(
-    assistantNode,
-    guidance: guidance,
-    providerId: providerId,
-    modelId: modelId,
-  );
-  Future<void> updateSearch(
-    String query, {
-    String? preferredNodeId,
-    bool revealMatch = true,
-  }) => threadSearchController.updateSearch(
-    query,
-    preferredNodeId: preferredNodeId,
-    revealMatch: revealMatch,
-  );
-  Future<void> revealNode(String threadId, String nodeId) =>
-      threadBranchController.revealNode(threadId, nodeId);
-  void refreshInlineFindMatches({
-    String? preferredNodeId,
-    List<EngineSearchHit>? hits,
-  }) => threadSearchController.refreshInlineFindMatches(
-    preferredNodeId: preferredNodeId,
-    hits: hits,
-  );
-  Future<void> setWorkspaceRootPath(String path) =>
-      threadWorkspaceController.setWorkspaceRootPath(path);
-  Future<void> setWebSearchEndpoint(String endpoint) =>
-      assistantCatalogController.setWebSearchEndpoint(endpoint);
-  Future<bool> addMcpServer(EngineMcpServerConfig server) =>
-      mcpController.addMcpServer(server);
-  Future<bool> setMcpToken(String serverId, String token) =>
-      mcpController.setMcpToken(serverId, token);
-  void closeAttachmentPreview() =>
-      threadTransferController.closeAttachmentPreview();
-  void closePinnedPanel() => settingsController.closePinnedPanel();
-  void closeTurnDetails() => threadTransferController.closeTurnDetails();
-  void insertDraftText(String text) =>
-      composerDraftController.insertDraftText(text);
-  Future<int> refreshChatFiles({
-    bool notifyOnComplete = true,
-    int? generation,
-  }) => libraryController.refreshChatFiles(
-    notifyOnComplete: notifyOnComplete,
-    generation: generation,
-  );
-  Future<void> refreshCheckpoints() => libraryController.refreshCheckpoints();
-  Future<void> loadExtendedKvPrefs() =>
-      settingsController.loadExtendedKvPrefs();
-  Future<int> refreshThreadGrounding({
-    bool notifyOnComplete = true,
-    int? generation,
-  }) => threadBranchController.refreshThreadGrounding(
-    notifyOnComplete: notifyOnComplete,
-    generation: generation,
-  );
-  Future<int> refreshTodos({bool notifyOnComplete = true, int? generation}) =>
-      threadBranchController.refreshTodos(
-        notifyOnComplete: notifyOnComplete,
-        generation: generation,
-      );
-  Future<void> refreshWorkspaceHooks() =>
-      threadWorkspaceController.refreshWorkspaceHooks();
-  Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
-      providerCatalogController.loadProviderAdvanced(providerId);
-  EngineResolvedEndpoint resolveProviderEndpoint(
-    String dialect,
-    String baseUrl,
-  ) => providerCatalogController.resolveProviderEndpoint(dialect, baseUrl);
 }

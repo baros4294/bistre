@@ -191,37 +191,45 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
       :forceStacked,
       :alignStackedControlEnd,
     ) = _cfg;
-    final controlW = math.min(
-      control.getMaxIntrinsicWidth(double.infinity),
-      maxW,
-    );
+    final finiteW = maxW.isFinite;
+    final controlW = finiteW
+        ? math.min(control.getMaxIntrinsicWidth(double.infinity), maxW)
+        : control.getMaxIntrinsicWidth(double.infinity);
     final labelNeed = math.min(
       label.getMaxIntrinsicWidth(double.infinity),
       scaleMinLabelW ? minLabelW * scale : minLabelW,
     );
-    final stacked = forceStacked ?? (labelNeed + gap + controlW > maxW);
+    final stacked =
+        forceStacked ?? (finiteW && labelNeed + gap + controlW > maxW);
     final rtl = dir == TextDirection.rtl;
-    double x(double start, double w) => rtl ? maxW - start - w : start;
 
-    late final double height;
+    late final double width, height;
     if (!stacked) {
       // All the room beside the label: a `Wrap`'s intrinsic width leaves out its spacing,
       // so exactly that width would wrap it onto a second line.
+      final controlMaxW = finiteW
+          ? math.max(controlW, maxW - labelNeed - gap)
+          : double.infinity;
       final controlSize = measureChild(
         control,
-        BoxConstraints(maxWidth: math.max(controlW, maxW - labelNeed - gap)),
+        BoxConstraints(maxWidth: controlMaxW),
         dry,
       );
       final effectiveGap = controlSize.width > 0 ? gap : 0.0;
+      final labelMaxW = finiteW
+          ? math.max(0.0, maxW - effectiveGap - controlSize.width)
+          : double.infinity;
       final labelSize = measureChild(
         label,
-        BoxConstraints(
-          maxWidth: math.max(0, maxW - effectiveGap - controlSize.width),
-        ),
+        BoxConstraints(maxWidth: labelMaxW),
         dry,
       );
+      width = finiteW
+          ? maxW
+          : labelSize.width + effectiveGap + controlSize.width;
       height = math.max(labelSize.height, controlSize.height);
       if (!dry) {
+        double x(double start, double w) => rtl ? width - start - w : start;
         placeChild(
           label,
           x(0, labelSize.width),
@@ -229,7 +237,7 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
         );
         placeChild(
           control,
-          x(maxW - controlSize.width, controlSize.width),
+          x(width - controlSize.width, controlSize.width),
           (height - controlSize.height) / 2,
         );
       }
@@ -244,13 +252,15 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
         BoxConstraints(maxWidth: maxW),
         dry,
       );
+      width = finiteW ? maxW : math.max(labelSize.width, controlSize.width);
       height = labelSize.height + stackGap + controlSize.height;
       if (!dry) {
+        double x(double start, double w) => rtl ? width - start - w : start;
         placeChild(label, x(0, labelSize.width), 0);
         placeChild(
           control,
           x(
-            alignStackedControlEnd ? maxW - controlSize.width : 0,
+            alignStackedControlEnd ? width - controlSize.width : 0,
             controlSize.width,
           ),
           labelSize.height + stackGap,
@@ -258,7 +268,7 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
       }
     }
     if (!dry) _stacked = stacked;
-    return constraints.constrain(Size(maxW, height));
+    return constraints.constrain(Size(width, height));
   }
 
   @override

@@ -5,108 +5,7 @@ import '../../chat/feed/streaming_frame_scheduler.dart';
 
 export '../../chat/feed/streaming_frame_scheduler.dart' show LiveTextRope;
 
-bool _isWhitespaceUnit(int unit) =>
-    unit == 0x20 ||
-    (unit >= 0x09 && unit <= 0x0D) ||
-    unit == 0x00A0 ||
-    unit == 0x1680 ||
-    (unit >= 0x2000 && unit <= 0x200A) ||
-    unit == 0x2028 ||
-    unit == 0x2029 ||
-    unit == 0x202F ||
-    unit == 0x205F ||
-    unit == 0x3000 ||
-    unit == 0xFEFF;
-
-(int, bool) _advanceWordCount(int count, bool inWord, String segment) {
-  var words = count;
-  var inside = inWord;
-  for (var i = 0; i < segment.length; i++) {
-    final ws = _isWhitespaceUnit(segment.codeUnitAt(i));
-    if (!ws && !inside) words++;
-    inside = !ws;
-  }
-  return (words, inside);
-}
-
-/// Counts whitespace-delimited words in [text] in a single allocation-free pass.
-int countLiveTurnWords(String text) => _advanceWordCount(0, false, text).$1;
-
-/// Immutable snapshot of the reply currently streaming into one thread.
-@immutable
-class LiveTurn {
-  const LiveTurn({
-    required this.threadId,
-    required this.nodeId,
-    String text = '',
-    String thinking = '',
-    this.textWordCount,
-    this.thinkingWordCount,
-    this.thinkingStartedAtMs,
-    this.runStartedAtMs,
-    this.textVersion = 0,
-    this.thinkingVersion = 0,
-    this.textRope,
-    this.thinkingRope,
-  }) : _text = text,
-       _thinking = thinking;
-
-  final String threadId, nodeId, _text, _thinking;
-  final int textVersion, thinkingVersion;
-  final LiveTextRope? textRope, thinkingRope;
-
-  String get text => textRope?.text ?? _text;
-  String get thinking => thinkingRope?.text ?? _thinking;
-  bool get hasText => (textRope?.isNotEmpty ?? false) || _text.isNotEmpty;
-  bool get hasThinking =>
-      (thinkingRope?.isNotEmpty ?? false) || _thinking.isNotEmpty;
-  int get textLength => textRope?.length ?? _text.length;
-  int get thinkingLength => thinkingRope?.length ?? _thinking.length;
-
-  /// Precomputed whitespace-delimited word counts maintained incrementally by [LiveTurnNotifier]
-  /// so streaming UI status bars never rescan the full buffer every 16 ms frame.
-  final int? textWordCount, thinkingWordCount, thinkingStartedAtMs;
-
-  /// Wall-clock start of the outer run (preserved across multi-step tool hops).
-  final int? runStartedAtMs;
-
-  int get resolvedTextWordCount => textWordCount ?? countLiveTurnWords(text);
-
-  int get resolvedThinkingWordCount =>
-      thinkingWordCount ?? countLiveTurnWords(thinking);
-
-  LiveTurn copyWith({
-    String? text,
-    String? thinking,
-    LiveTextRope? textRope,
-    LiveTextRope? thinkingRope,
-    int? textVersion,
-    int? thinkingVersion,
-    int? textWordCount,
-    int? thinkingWordCount,
-    int? thinkingStartedAtMs,
-    int? runStartedAtMs,
-  }) => LiveTurn(
-    threadId: threadId,
-    nodeId: nodeId,
-    text: text ?? (textRope != null ? '' : _text),
-    thinking: thinking ?? (thinkingRope != null ? '' : _thinking),
-    textRope: text != null ? null : (textRope ?? this.textRope),
-    thinkingRope: thinking != null ? null : (thinkingRope ?? this.thinkingRope),
-    textVersion: textVersion ?? this.textVersion,
-    thinkingVersion: thinkingVersion ?? this.thinkingVersion,
-    textWordCount:
-        textWordCount ??
-        (text == null && textRope == null ? this.textWordCount : null),
-    thinkingWordCount:
-        thinkingWordCount ??
-        (thinking == null && thinkingRope == null
-            ? this.thinkingWordCount
-            : null),
-    thinkingStartedAtMs: thinkingStartedAtMs ?? this.thinkingStartedAtMs,
-    runStartedAtMs: runStartedAtMs ?? this.runStartedAtMs,
-  );
-}
+part 'live_turn_snapshot.dart';
 
 /// Leaf-only streaming state (`docs/DESIGN.md` §8).
 ///
@@ -124,13 +23,13 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   static const Duration scrollThrottleInterval = Duration(milliseconds: 300);
 
   bool _userScrolling = false;
+  bool _disposed = false;
 
   /// Notifies the streaming publisher when the user is actively scrolling the feed.
   void setUserScrolling(bool active) {
-    if (_userScrolling == active) return;
+    if (_disposed || _userScrolling == active) return;
     _userScrolling = active;
-    if (!active &&
-        (_pendingTextBuf.isNotEmpty || _pendingThinkingBuf.isNotEmpty)) {
+    if (!active && (_textCh.hasPending || _thinkingCh.hasPending)) {
       _lastPublishFrame = null;
       _schedule();
     }
@@ -161,60 +60,23 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   /// 80 ms, so a fast stream trails by a fraction of a second, never more.
   static const double catchUpSeconds = 0.08;
 
-  final ChunkedPendingQueue _pendingTextBuf = ChunkedPendingQueue();
-  final ChunkedPendingQueue _pendingThinkingBuf = ChunkedPendingQueue();
-  final ChunkedTextAccumulator _publishedText = ChunkedTextAccumulator();
-  final ChunkedTextAccumulator _publishedThinking = ChunkedTextAccumulator();
-  int _textVersion = 0, _thinkingVersion = 0, _textWordCount = 0;
-  int _thinkingWordCount = 0;
-  bool _textInWord = false, _thinkingInWord = false;
+  final _LiveChannel _textCh = _LiveChannel();
+  final _LiveChannel _thinkingCh = _LiveChannel();
   int? _frameCallbackId;
   Duration? _lastFrame;
   Duration? _lastPublishFrame;
-  double _carryText = 0, _carryThinking = 0;
 
   static bool _never() => false;
 
   void _resetPublished() {
-    _publishedText.reset();
-    _publishedThinking.reset();
-    _textVersion = 0;
-    _thinkingVersion = 0;
-    _textWordCount = 0;
-    _textInWord = false;
-    _thinkingWordCount = 0;
-    _thinkingInWord = false;
-  }
-
-  void _publishTextSegment(String segment) {
-    if (segment.isEmpty) return;
-    _publishedText.append(segment);
-    _textVersion++;
-    final (words, inWord) = _advanceWordCount(
-      _textWordCount,
-      _textInWord,
-      segment,
-    );
-    _textWordCount = words;
-    _textInWord = inWord;
-  }
-
-  void _publishThinkingSegment(String segment) {
-    if (segment.isEmpty) return;
-    _publishedThinking.append(segment);
-    _thinkingVersion++;
-    final (words, inWord) = _advanceWordCount(
-      _thinkingWordCount,
-      _thinkingInWord,
-      segment,
-    );
-    _thinkingWordCount = words;
-    _thinkingInWord = inWord;
+    _textCh.resetPublished();
+    _thinkingCh.resetPublished();
   }
 
   /// Starts a fresh live turn for `threadId` / `nodeId`. Pass [runStartedAtMs] to preserve
   /// the outer run's elapsed clock when starting step 2+ after a tool call.
   void start(String threadId, String nodeId, {int? runStartedAtMs}) {
+    if (_disposed) return;
     _dropPending();
     _resetPublished();
     value = LiveTurn(
@@ -233,15 +95,16 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     bool? markThinking,
     int? thinkingStartedAtMs,
   }) {
+    if (_disposed) return;
     value = turn.copyWith(
-      textRope: hadText ? _publishedText.snapshot() : turn.textRope,
+      textRope: hadText ? _textCh.published.snapshot() : turn.textRope,
       thinkingRope: hadThinking
-          ? _publishedThinking.snapshot()
+          ? _thinkingCh.published.snapshot()
           : turn.thinkingRope,
-      textVersion: _textVersion,
-      thinkingVersion: _thinkingVersion,
-      textWordCount: _textWordCount,
-      thinkingWordCount: _thinkingWordCount,
+      textVersion: _textCh.version,
+      thinkingVersion: _thinkingCh.version,
+      textWordCount: _textCh.wordCount,
+      thinkingWordCount: _thinkingCh.wordCount,
       thinkingStartedAtMs:
           thinkingStartedAtMs ??
           turn.thinkingStartedAtMs ??
@@ -257,11 +120,12 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     required String thinking,
     int? thinkingStartedAtMs,
   }) {
+    if (_disposed) return;
     final turn = value;
     if (turn == null || (text.isEmpty && thinking.isEmpty)) return;
     _resetPublished();
-    _publishTextSegment(text);
-    _publishThinkingSegment(thinking);
+    _textCh.publish(text);
+    _thinkingCh.publish(thinking);
     _publishSnapshot(
       turn,
       hadText: true,
@@ -271,8 +135,13 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     );
   }
 
-  /// Appends a text delta when it belongs to the active live turn (`threadId` and optional `nodeId`).
-  void appendText(String threadId, String delta, {String? nodeId}) {
+  void _appendDelta(
+    String threadId,
+    String delta,
+    _LiveChannel channel, {
+    String? nodeId,
+  }) {
+    if (_disposed) return;
     final turn = value;
     if (turn == null || turn.threadId != threadId || delta.isEmpty) return;
     if (nodeId != null &&
@@ -281,23 +150,17 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
         turn.nodeId != nodeId) {
       return;
     }
-    _pendingTextBuf.write(delta);
+    channel.pending.write(delta);
     _schedule();
   }
 
+  /// Appends a text delta when it belongs to the active live turn (`threadId` and optional `nodeId`).
+  void appendText(String threadId, String delta, {String? nodeId}) =>
+      _appendDelta(threadId, delta, _textCh, nodeId: nodeId);
+
   /// Appends a thinking delta when it belongs to the active live turn (`threadId` and optional `nodeId`).
-  void appendThinking(String threadId, String delta, {String? nodeId}) {
-    final turn = value;
-    if (turn == null || turn.threadId != threadId || delta.isEmpty) return;
-    if (nodeId != null &&
-        nodeId.isNotEmpty &&
-        turn.nodeId.isNotEmpty &&
-        turn.nodeId != nodeId) {
-      return;
-    }
-    _pendingThinkingBuf.write(delta);
-    _schedule();
-  }
+  void appendThinking(String threadId, String delta, {String? nodeId}) =>
+      _appendDelta(threadId, delta, _thinkingCh, nodeId: nodeId);
 
   bool get _pacingActive =>
       shouldPace() &&
@@ -307,35 +170,32 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
           .accessibilityFeatures
           .disableAnimations;
 
+  void _scheduleFrame() => _frameCallbackId ??= SchedulerBinding.instance
+      .scheduleFrameCallback(_onVsyncFrame);
+
   void _schedule() {
+    if (_disposed) return;
     if (!coalescePerVsync &&
         !shouldPace() &&
         _effectiveMinInterval == Duration.zero) {
-      // Unpaced synchronous mode (pure unit tests without SchedulerBinding).
       flush();
       return;
     }
-    // Paced, vsync-coalesced, reduce-motion, scroll-throttled, and low-memory modes
-    // lock strictly to Flutter's VSync frame callback (zero intra-frame redundant rebuilds).
-    _frameCallbackId ??= SchedulerBinding.instance.scheduleFrameCallback(
-      _onVsyncFrame,
-    );
+    _scheduleFrame();
   }
 
-  void _flushPendingBuffers(LiveTurn turn) {
-    final hadText = _pendingTextBuf.isNotEmpty;
-    final hadThinking = _pendingThinkingBuf.isNotEmpty;
-    if (hadText) _publishTextSegment(_pendingTextBuf.takeAll());
-    if (hadThinking) _publishThinkingSegment(_pendingThinkingBuf.takeAll());
-    _publishSnapshot(turn, hadText: hadText, hadThinking: hadThinking);
-  }
+  void _flushPendingBuffers(LiveTurn turn) => _publishSnapshot(
+    turn,
+    hadText: _textCh.flushPending(),
+    hadThinking: _thinkingCh.flushPending(),
+  );
 
   /// Publishes buffered deltas now.
   void flush() {
+    if (_disposed) return;
     _stopFrameCallback();
     final turn = value;
-    if (turn == null ||
-        (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty)) {
+    if (turn == null || (!_textCh.hasPending && !_thinkingCh.hasPending)) {
       return;
     }
     _flushPendingBuffers(turn);
@@ -343,20 +203,18 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
 
   void _onVsyncFrame(Duration timestamp) {
     _frameCallbackId = null;
+    if (_disposed) return;
     final turn = value;
-    if (turn == null ||
-        (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty)) {
+    if (turn == null || (!_textCh.hasPending && !_thinkingCh.hasPending)) {
       _lastFrame = null;
       return;
     }
     final interval = _effectiveMinInterval;
-    if (interval > Duration.zero && _lastPublishFrame != null) {
-      if (timestamp - _lastPublishFrame! < interval) {
-        _frameCallbackId = SchedulerBinding.instance.scheduleFrameCallback(
-          _onVsyncFrame,
-        );
-        return;
-      }
+    if (interval > Duration.zero &&
+        _lastPublishFrame != null &&
+        timestamp - _lastPublishFrame! < interval) {
+      _scheduleFrame();
+      return;
     }
     if (_pacingActive) {
       _revealFrame(timestamp, turn);
@@ -367,56 +225,24 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _flushPendingBuffers(turn);
   }
 
-  void _commitRevealed(
-    Duration timestamp,
-    LiveTurn turn,
-    String textSeg,
-    String thinkSeg,
-  ) {
-    _lastPublishFrame = timestamp;
-    if (textSeg.isNotEmpty) _publishTextSegment(textSeg);
-    if (thinkSeg.isNotEmpty) _publishThinkingSegment(thinkSeg);
-    _publishSnapshot(
-      turn,
-      hadText: textSeg.isNotEmpty,
-      hadThinking: thinkSeg.isNotEmpty,
-    );
-  }
-
   void _revealFrame(Duration timestamp, LiveTurn turn) {
     final last = _lastFrame;
     final seconds = last == null
         ? 1 / 60
         : ((timestamp - last).inMicroseconds / 1e6).clamp(0.0, 0.1);
     _lastFrame = timestamp;
-    final (paced, textCarry) = _pacedLen(
-      _pendingTextBuf.length,
-      _carryText,
-      seconds,
-    );
-    final (pacedThinking, thinkCarry) = _pacedLen(
-      _pendingThinkingBuf.length,
-      _carryThinking,
-      seconds,
-    );
-    _carryText = textCarry;
-    _carryThinking = thinkCarry;
-    final textSeg = _takeSafe(_pendingTextBuf, paced);
-    final thinkSeg = _takeSafe(_pendingThinkingBuf, pacedThinking);
-    if (textSeg.isNotEmpty || thinkSeg.isNotEmpty) {
-      _commitRevealed(timestamp, turn, textSeg, thinkSeg);
+    final hadText = _textCh.revealPaced(seconds);
+    final hadThinking = _thinkingCh.revealPaced(seconds);
+    if (hadText || hadThinking) {
+      _lastPublishFrame = timestamp;
+      _publishSnapshot(turn, hadText: hadText, hadThinking: hadThinking);
     }
-    if (_pendingTextBuf.isEmpty && _pendingThinkingBuf.isEmpty) {
+    if (!_textCh.hasPending && !_thinkingCh.hasPending) {
       _lastFrame = null;
       return;
     }
-    _frameCallbackId = SchedulerBinding.instance.scheduleFrameCallback(
-      _onVsyncFrame,
-    );
+    _scheduleFrame();
   }
-
-  static String _takeSafe(ChunkedPendingQueue q, int paced) =>
-      q.takeExact(safeUtf16Length(paced, q.length, q.codeUnitAt));
 
   /// How many waiting UTF-16 units to reveal this frame, and the fractional carry: a steady
   /// [paceCharsPerSecond], plus an elastic share of anything beyond [elasticThreshold].
@@ -442,25 +268,27 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
     _frameCallbackId = null;
     _lastFrame = null;
     _lastPublishFrame = null;
-    _carryText = 0;
-    _carryThinking = 0;
+    _textCh.carry = 0;
+    _thinkingCh.carry = 0;
   }
 
   void _dropPending() {
     _stopFrameCallback();
-    _pendingTextBuf.clear();
-    _pendingThinkingBuf.clear();
+    _textCh.clearPending();
+    _thinkingCh.clearPending();
   }
 
   /// Ends the live turn (the committed node replaces it in the feed).
   void clear() {
     _dropPending();
     _resetPublished();
-    if (value != null) value = null;
+    if (!_disposed && value != null) value = null;
   }
 
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     _dropPending();
     super.dispose();
   }

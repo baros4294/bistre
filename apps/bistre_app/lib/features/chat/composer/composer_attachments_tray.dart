@@ -1,9 +1,5 @@
-import 'dart:io';
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart' show FolioFadeSlide;
@@ -18,37 +14,18 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../feed/folio_message_cards.dart'
-    show attachmentIconFor, middleEllipsis;
+import 'composer_attachment_row.dart';
+
+export 'composer_attachment_row.dart'
+    show
+        attachmentTypeBadgeFor,
+        buildComposerAttachmentRow,
+        computeAttachmentTrayMetrics;
 
 /// Minimum staged attachment count before the inline fuzzy filter appears.
 const int kComposerAttachmentSearchThreshold = 4;
 
-/// Resolves a concise uppercase typographic file-type badge (e.g. `PNG`, `PDF`, `RS`)
-/// without decorative pills or nested borders.
-String attachmentTypeBadgeFor(String mimeType, String name) {
-  final trimmed = name.trim();
-  final dot = trimmed.lastIndexOf('.');
-  if (dot > 0 && dot < trimmed.length - 1) {
-    final ext = trimmed.substring(dot + 1).toUpperCase();
-    if (ext.length <= 5 && RegExp(r'^[A-Z0-9]+$').hasMatch(ext)) {
-      return ext;
-    }
-  }
-  final mime = mimeType.trim().toLowerCase();
-  if (mime.startsWith('image/')) return 'IMG';
-  if (mime.startsWith('audio/')) return 'AUDIO';
-  if (mime.startsWith('video/')) return 'VIDEO';
-  if (mime == 'application/pdf') return 'PDF';
-  if (mime.startsWith('text/')) return 'TXT';
-  return 'FILE';
-}
-
 /// Hairline-separated vertical attachment tray above the composer text field.
-/// Scales to unlimited attachments with a collapsible summary header, built-in
-/// fuzzy filter for large batches, virtualized [ListView.separated], flat
-/// typographic file-type badges, aligned tabular file sizes, and `>= 48 dp`
-/// touch targets on phone.
 class ComposerAttachmentsTray extends StatefulWidget {
   const ComposerAttachmentsTray({super.key, required this.controller});
 
@@ -112,18 +89,14 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
 
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final mediaSize = MediaQuery.sizeOf(context);
-    final compact = mediaSize.width < 720;
-    final scale = math.max(1.0, textScaleOf(context));
-    final availH = math.max(
-      120.0,
-      mediaSize.height -
-          MediaQuery.viewInsetsOf(context).bottom -
-          MediaQuery.paddingOf(context).vertical,
+    final metrics = computeAttachmentTrayMetrics(
+      viewportSize: MediaQuery.sizeOf(context),
+      bottomViewInset: MediaQuery.viewInsetsOf(context).bottom,
+      verticalPadding: MediaQuery.paddingOf(context).vertical,
+      textScale: textScaleOf(context),
+      filteredCount: filtered.length,
     );
-    final rowH = (compact ? 48.0 : 34.0) * scale;
-    final visibleRows = filtered.length.clamp(1, 3);
-    final listMaxH = math.min(visibleRows * rowH + 6.0, availH * 0.28);
+    final compact = metrics.compact;
     final totalBytes = items.fold<int>(0, (sum, a) => sum + a.sizeBytes);
     final totalSize = totalBytes > 0 ? l10n.fileSize(totalBytes) : '';
     final showHeader = items.length > 1;
@@ -163,7 +136,7 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
                 );
               },
             ),
-          ).constrain(maxHeight: listMaxH);
+          ).constrain(maxHeight: metrics.listMaxHeight);
 
     final Widget drawerContent = bistreColumn([
       if (showSearch) ...[
@@ -222,63 +195,58 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
     required int total,
     required String query,
     required bool compact,
-  }) {
-    final target = compact ? 48.0 : minTapTarget;
-    final matched = filtered.length;
-    return BistreSpacing.steb(12, 6, 8, 6).pad(
-      bistreRow(
-        [
-          QuillInput(
-            key: const Key('composer_att_search'),
-            controller: _searchCtrl,
-            focusNode: _searchFocus,
-            placeholder: l10n.t(L10nKey.viewerIndexSearch),
-            semanticsLabel: l10n.t(L10nKey.viewerIndexSearch),
-            maxLines: 1,
-            compact: true,
-            submitOnEnter: false,
-            leading: BistreUiIcon.search.glyph(12, theme.inkMuted),
-            trailing: query.isNotEmpty
-                ? Padding(
-                    padding: BistreSpacing.only(e: 4),
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: InkText.caption(
-                        '$matched / $total',
-                        key: const Key('composer_att_match_count'),
-                        color: theme.inkMuted,
-                        tabularFigures: true,
-                        singleLine: true,
-                      ),
+  }) => BistreSpacing.steb(12, 6, 8, 6).pad(
+    bistreRow(
+      [
+        QuillInput(
+          key: const Key('composer_att_search'),
+          controller: _searchCtrl,
+          focusNode: _searchFocus,
+          placeholder: l10n.t(L10nKey.viewerIndexSearch),
+          semanticsLabel: l10n.t(L10nKey.viewerIndexSearch),
+          maxLines: 1,
+          compact: true,
+          submitOnEnter: false,
+          leading: BistreUiIcon.search.glyph(12, theme.inkMuted),
+          trailing: query.isEmpty
+              ? null
+              : BistreSpacing.only(e: 4).pad(
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText.caption(
+                      '${filtered.length} / $total',
+                      key: const Key('composer_att_match_count'),
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                      singleLine: true,
                     ),
-                  )
-                : null,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: () {
-              if (filtered.isNotEmpty) {
-                ctrl.threadTransferController.openAttachmentPreview(
-                  filtered.first,
-                  siblings: ctrl.attachments,
-                );
-              }
-            },
-          ).exp,
-          if (query.isNotEmpty)
-            TapTargetExpander(
-              minSize: target,
-              child: bistreCloseButton(
-                l10n.t(L10nKey.settingsClearSearch),
-                () => setState(_searchCtrl.clear),
-                size: 11,
-                dimension: compact ? 48.0 : 24.0,
-              ),
+                  ),
+                ),
+          onChanged: (_) => setState(() {}),
+          onSubmitted: () {
+            if (filtered.isNotEmpty) {
+              ctrl.threadTransferController.openAttachmentPreview(
+                filtered.first,
+                siblings: ctrl.attachments,
+              );
+            }
+          },
+        ).exp,
+        if (query.isNotEmpty)
+          TapTargetExpander(
+            minSize: compact ? 48.0 : minTapTarget,
+            child: bistreCloseButton(
+              l10n.t(L10nKey.settingsClearSearch),
+              () => setState(_searchCtrl.clear),
+              size: 11,
+              dimension: compact ? 48.0 : 24.0,
             ),
-        ],
-        spacing: 4,
-        max: true,
-      ),
-    );
-  }
+          ),
+      ],
+      spacing: 4,
+      max: true,
+    ),
+  );
 
   Widget _buildTrayHeader(
     BistreThemeData theme,
@@ -287,253 +255,69 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
     required String totalSize,
     required bool compact,
     required bool reduceMotionOverride,
-  }) {
-    final label = totalSize.isEmpty
-        ? '${l10n.t(L10nKey.composerAttachFile)}: $count'
-        : '${l10n.t(L10nKey.composerAttachFile)}: $count ($totalSize)';
-    final target = compact ? 48.0 : minTapTarget;
-    return TapTargetExpander(
-      minSize: target,
-      child: BistreInteractive(
-        key: const Key('composer_att_drawer_toggle'),
-        onTap: () => setState(() => _expanded = !_expanded),
-        expanded: _expanded,
-        semanticsLabel: label,
-        builder: (_, hovered, _) => ColoredBox(
-          color: hovered ? theme.hoverTint : const Color(0x00000000),
-          child: BistreSpacing.steb(14, 6, 10, 6).pad(
-            bistreRow(
-              [
-                bistreRow([
-                  BistreUiIcon.paperclip.glyph(12, theme.accentBrass),
-                  InkText(
-                    l10n.t(L10nKey.settingsStorageFootprintAttachments),
-                    role: InkTextRole.sectionEyebrow,
-                    color: theme.inkMuted,
-                    isHeader: true,
-                    singleLine: true,
-                  ).flexible,
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: bistreRow([
+  }) => TapTargetExpander(
+    minSize: compact ? 48.0 : minTapTarget,
+    child: BistreInteractive(
+      key: const Key('composer_att_drawer_toggle'),
+      onTap: () => setState(() => _expanded = !_expanded),
+      expanded: _expanded,
+      semanticsLabel:
+          '${l10n.t(L10nKey.composerAttachFile)}: $count${totalSize.isEmpty ? '' : ' ($totalSize)'}',
+      builder: (_, hovered, _) => ColoredBox(
+        color: hovered ? theme.hoverTint : const Color(0x00000000),
+        child: BistreSpacing.steb(14, 6, 10, 6).pad(
+          bistreRow(
+            [
+              bistreRow([
+                BistreUiIcon.paperclip.glyph(12, theme.accentBrass),
+                InkText(
+                  l10n.t(L10nKey.settingsStorageFootprintAttachments),
+                  role: InkTextRole.sectionEyebrow,
+                  color: theme.inkMuted,
+                  isHeader: true,
+                  singleLine: true,
+                ).flexible,
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: bistreRow([
+                    InkText.caption(
+                      '$count',
+                      key: const Key('composer_att_count'),
+                      color: theme.inkPrimary,
+                      fontWeight: FontWeight.w600,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
+                    if (totalSize.isNotEmpty) ...[
                       InkText.caption(
-                        '$count',
-                        key: const Key('composer_att_count'),
-                        color: theme.inkPrimary,
-                        fontWeight: FontWeight.w600,
+                        '\u00b7',
+                        color: theme.inkMuted,
+                        singleLine: true,
+                      ),
+                      InkText.caption(
+                        totalSize,
+                        key: const Key('composer_att_total_size'),
+                        color: theme.inkMuted,
                         singleLine: true,
                         tabularFigures: true,
                       ),
-                      if (totalSize.isNotEmpty) ...[
-                        InkText.caption(
-                          '\u00b7',
-                          color: theme.inkMuted,
-                          singleLine: true,
-                        ),
-                        InkText.caption(
-                          totalSize,
-                          key: const Key('composer_att_total_size'),
-                          color: theme.inkMuted,
-                          singleLine: true,
-                          tabularFigures: true,
-                        ),
-                      ],
-                    ], spacing: 5),
-                  ),
-                ], spacing: 8).exp,
-                VSyncDisclosureChevron(
-                  open: _expanded,
-                  vertical: true,
-                  size: 12,
-                  color: theme.inkMuted,
-                  reduceMotionOverride: reduceMotionOverride,
+                    ],
+                  ], spacing: 5),
                 ),
-              ],
-              spacing: 8,
-              max: true,
-            ),
-          ),
-        ).constrain(minHeight: compact ? 48.0 : 32.0),
-      ),
-    );
-  }
-}
-
-/// Hairline-separated attachment row shown inside [ComposerAttachmentsTray].
-/// Pairs a 1 px hairline-framed micro-thumbnail (for local images) or file-type glyph,
-/// middle-ellipsized filename, flat typographic file-type badge, aligned tabular file
-/// size metadata, directional hover/focus rubric bar, and a quiet remove control.
-Widget buildComposerAttachmentRow(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  ComposerAttachment att, {
-  bool compact = false,
-}) {
-  final icon = attachmentIconFor(att.mimeType, att.name);
-  final badge = attachmentTypeBadgeFor(att.mimeType, att.name);
-  final sizeText = att.sizeBytes > 0 ? l10n.fileSize(att.sizeBytes) : '';
-  final showThumb =
-      att.isImage && att.path.isNotEmpty && att.mimeType != 'image/svg+xml';
-  final thumbBorder = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final leading = showThumb
-      ? DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.all(Radius.circular(4)),
-            border: Border.all(color: thumbBorder),
-          ),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.all(1),
-            child: ClipRRect(
-              borderRadius: const BorderRadius.all(Radius.circular(3)),
-              child: SizedBox.square(
-                dimension: 20,
-                child: Image(
-                  image: ResizeImage(
-                    FileImage(File(att.path)),
-                    width: 60,
-                    height: 60,
-                    policy: ResizeImagePolicy.fit,
-                  ),
-                  fit: BoxFit.cover,
-                  excludeFromSemantics: true,
-                  frameBuilder: (_, child, frame, wasSync) =>
-                      wasSync || frame != null
-                      ? child
-                      : icon.glyph(14, theme.accentBrass),
-                  errorBuilder: (_, _, _) => icon.glyph(14, theme.accentBrass),
-                ),
-              ),
-            ),
-          ),
-        )
-      : icon.glyph(14, theme.accentBrass);
-
-  final target = compact ? 48.0 : minTapTarget;
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  void openPreview() => ctrl.threadTransferController.openAttachmentPreview(
-    att,
-    siblings: ctrl.attachments,
-  );
-  return BistreActionRow(
-    builder: (context, hovered, hasFocusWithin) {
-      final active = hovered || hasFocusWithin;
-      final showActions = compact || active;
-      final stackMeta = compact && textScaleOf(context) >= 1.4;
-      final nameText = Directionality(
-        textDirection: TextDirection.ltr,
-        child: InkText(
-          middleEllipsis(att.name, max: 36),
-          role: InkTextRole.codeBlock,
-          color: theme.inkPrimary,
-          singleLine: true,
-        ),
-      );
-      final metaRow = Directionality(
-        textDirection: TextDirection.ltr,
-        child: bistreWrap([
-          InkText.caption(
-            badge,
-            key: ValueKey<String>('composer_att_badge_${att.id}'),
-            color: active ? theme.accentBrass : theme.inkMuted,
-            fontWeight: FontWeight.w600,
-            singleLine: true,
-            tabularFigures: true,
-          ),
-          if (sizeText.isNotEmpty) ...[
-            InkText.caption('\u00b7', color: theme.inkMuted, singleLine: true),
-            InkText.caption(
-              sizeText,
-              color: theme.inkMuted,
-              singleLine: true,
-              tabularFigures: true,
-            ),
-          ],
-        ], spacing: 6),
-      );
-      final actionInk = BistreAccentOption.readableInk(
-        showActions
-            ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
-            : theme.inkMuted,
-        <Color>[theme.bgElevated],
-        theme.inkPrimary,
-      );
-      final actions = bistreRow([
-        if (!compact)
-          BistreIconButton(
-            key: ValueKey<String>('composer_att_inspect_${att.id}'),
-            icon: BistreUiIcon.eye,
-            size: 12,
-            dimension: 24,
-            color: actionInk,
-            deferChrome: true,
-            semanticsLabel: l10n.t(L10nKey.subagentActionInspect),
-            onPressed: openPreview,
-          ),
-        TapTargetExpander(
-          minSize: target,
-          child: bistreCloseButton(
-            l10n.t(L10nKey.shellRemove),
-            () => ctrl.attachmentController.removeAttachment(att.id),
-            size: 11,
-            dimension: compact ? 48.0 : 24.0,
-          ),
-        ),
-      ], spacing: 2);
-      return BistreSpacing.xy(4, 1).pad(
-        DecoratedBox(
-          key: ValueKey<String>('composer_att_row_${att.id}'),
-          decoration: BoxDecoration(
-            color: active ? theme.hoverTint : null,
-            borderRadius: BistreRadius.control,
-            border: Border.all(
-              color: active ? hairline : const Color(0x00000000),
-            ),
-          ),
-          child: bistreRow(
-            [
-              TapTargetExpander(
-                minSize: target,
-                child: PressableArea(
-                  label: att.name,
-                  onPressed: openPreview,
-                  child:
-                      BistreSpacing.steb(
-                        10,
-                        compact ? 4 : 5,
-                        6,
-                        compact ? 4 : 5,
-                      ).pad(
-                        bistreRow(
-                          [
-                            leading,
-                            if (stackMeta)
-                              bistreColumn([nameText, metaRow], spacing: 2).exp
-                            else ...[
-                              nameText.exp,
-                              metaRow,
-                            ],
-                          ],
-                          spacing: 8,
-                          max: true,
-                        ),
-                      ),
-                ),
-              ).constrain(minHeight: compact ? 48.0 : 30.0).exp,
-              Padding(
-                padding: BistreSpacing.only(e: compact ? 4 : 8),
-                child: actions,
+              ], spacing: 8).exp,
+              VSyncDisclosureChevron(
+                open: _expanded,
+                vertical: true,
+                size: 12,
+                color: theme.inkMuted,
+                reduceMotionOverride: reduceMotionOverride,
               ),
             ],
-            spacing: 2,
+            spacing: 8,
             max: true,
           ),
         ),
-      );
-    },
+      ).constrain(minHeight: compact ? 48.0 : 32.0),
+    ),
   );
 }

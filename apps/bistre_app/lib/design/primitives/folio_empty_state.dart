@@ -127,6 +127,12 @@ class FolioEmptyState extends StatelessWidget {
         ? theme.borderControl
         : theme.borderHairline;
 
+    final titleText = InkText(
+      title,
+      role: titleRole,
+      color: titleColor,
+      isHeader: isHeader,
+    );
     final body = DecoratedBox(
       decoration: BoxDecoration(
         color: fill,
@@ -160,19 +166,9 @@ class FolioEmptyState extends StatelessWidget {
                               ? '$title. ${cue!.trim()}'
                               : title,
                           debounce: announceDebounce,
-                          child: InkText(
-                            title,
-                            role: titleRole,
-                            color: titleColor,
-                            isHeader: isHeader,
-                          ),
+                          child: titleText,
                         )
-                      : InkText(
-                          title,
-                          role: titleRole,
-                          color: titleColor,
-                          isHeader: isHeader,
-                        ),
+                      : titleText,
                 ),
               ],
             ),
