@@ -53,35 +53,34 @@ pub(crate) const fn sqlite_cache_size(role: ConnectionRole, is_android: bool) ->
     match (role, is_android) {
         (ConnectionRole::ReadWrite, true) => -1024,
         (ConnectionRole::ReadOnly, true) => -256,
-        (ConnectionRole::ReadWrite, false) => -8000,
-        (ConnectionRole::ReadOnly, false) => -2000,
+        (ConnectionRole::ReadWrite, false) => -2000,
+        (ConnectionRole::ReadOnly, false) => -512,
     }
 }
 
-/// Returns the optional SQLite `PRAGMA mmap_size` override for the target OS.
-/// Android explicitly pins `mmap_size = 0` so DB pages stay out of resident mmap PSS.
+/// Returns the SQLite `PRAGMA mmap_size` value (bytes) for the target OS.
+/// Both Android and desktop pin `mmap_size = 0` so DB pages stay out of resident mmap RSS/PSS.
 #[must_use]
-pub(crate) const fn sqlite_mmap_size(is_android: bool) -> Option<i64> {
-    if is_android { Some(0) } else { None }
+pub(crate) const fn sqlite_mmap_size(_is_android: bool) -> i64 {
+    0
 }
 
 /// Prepared statement cache capacity per connection.
 #[must_use]
 pub(crate) const fn sqlite_stmt_cache_cap(is_android: bool) -> usize {
-    if is_android { 16 } else { 64 }
+    if is_android { 16 } else { 32 }
 }
 
 /// Returns `(slot_size, slot_count)` for `SQLITE_DBCONFIG_LOOKASIDE` by role and target OS.
 ///
-/// Android read-only readers disable lookaside (0 bytes), the Android single writer uses a
-/// compact 8 KiB budget, and desktop connections use a bounded 32 KiB budget instead of
-/// SQLite's untuned ~120 KiB default.
+/// Read-only pooled readers disable lookaside (0 bytes) on both Android and desktop so idle
+/// readers hold zero private lookaside memory. The single writer uses a compact 8 KiB budget
+/// instead of SQLite's untuned ~120 KiB default.
 #[must_use]
-pub(crate) const fn sqlite_lookaside_config(role: ConnectionRole, is_android: bool) -> (i32, i32) {
-    match (role, is_android) {
-        (ConnectionRole::ReadOnly, true) => (0, 0),
-        (ConnectionRole::ReadWrite, true) => (128, 64),
-        (ConnectionRole::ReadWrite | ConnectionRole::ReadOnly, false) => (128, 256),
+pub(crate) const fn sqlite_lookaside_config(role: ConnectionRole, _is_android: bool) -> (i32, i32) {
+    match role {
+        ConnectionRole::ReadOnly => (0, 0),
+        ConnectionRole::ReadWrite => (128, 64),
     }
 }
 
@@ -136,19 +135,16 @@ fn configure_sqlite_connection_with_sync(
 ) -> BistreResult<()> {
     // `synchronous = FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
     let cache = sqlite_cache_size(role, cfg!(target_os = "android"));
-    let mmap_pragma = match sqlite_mmap_size(cfg!(target_os = "android")) {
-        Some(bytes) => format!(" PRAGMA mmap_size = {bytes};"),
-        None => String::new(),
-    };
+    let mmap = sqlite_mmap_size(cfg!(target_os = "android"));
     let sql = match (role, fast_sync) {
         (ConnectionRole::ReadWrite, false) => format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
         (ConnectionRole::ReadWrite, true) => format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
         (ConnectionRole::ReadOnly, _) => format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON; PRAGMA cache_size = {cache};{mmap_pragma}"
+            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
     };
     exec_batch(conn, &sql)
@@ -206,10 +202,11 @@ pub(crate) fn open_fresh_writer_pre_wal(db_path: &Path) -> BistreResult<Connecti
     }
     let conn = open_writer_connection(db_path, true)?;
     let cache = sqlite_cache_size(ConnectionRole::ReadWrite, cfg!(target_os = "android"));
+    let mmap = sqlite_mmap_size(cfg!(target_os = "android"));
     exec_batch(
         &conn,
         &format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA cache_size = {cache};"
+            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
     )?;
     conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
@@ -231,15 +228,9 @@ pub(crate) fn finalize_fresh_writer_wal(conn: &Connection, fast_sync: bool) -> B
 /// zero-schema-load PRAGMAs now in a single `execute_batch` and deferring `synchronous`/`cache_size`
 /// until the first write.
 pub(crate) fn open_configured_writer_clean(db_path: &Path) -> BistreResult<Connection> {
-    const CLEAN_RW_FAST_DESKTOP: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON;";
-    const CLEAN_RW_FAST_ANDROID: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA mmap_size = 0;";
+    const CLEAN_RW_FAST: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA mmap_size = 0;";
     let conn = open_writer_connection(db_path, false)?;
-    let sql = if cfg!(target_os = "android") {
-        CLEAN_RW_FAST_ANDROID
-    } else {
-        CLEAN_RW_FAST_DESKTOP
-    };
-    exec_batch(&conn, sql)?;
+    exec_batch(&conn, CLEAN_RW_FAST)?;
     conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
     Ok(conn)
 }
