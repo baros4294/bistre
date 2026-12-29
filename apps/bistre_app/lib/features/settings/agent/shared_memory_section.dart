@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
@@ -15,6 +14,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerSearchField;
 import '../shared/settings_rows.dart' show buildSettingsLedgerFilter;
 import 'add_memory_dialog.dart';
 import 'memory_ledger_facets.dart';
@@ -23,11 +23,6 @@ import 'memory_ledger_row.dart';
 export 'memory_ledger_row.dart' show MemoryLedgerRow, formatMemoryTimestamp;
 
 /// Shared memory add/edit/pin/delete ledger used by Settings > Agent > Memory.
-///
-/// Scales cleanly to unlimited memory entries in a single continuous vertical
-/// column with instant [FuzzySearchIndex] filtering, an unlimited vertical
-/// searchable scope/tag/entity [BistreDropdown], directional `2.5 px` start-edge
-/// rubric rails, and system-aware 24-hour / ISO date timestamps.
 class SharedMemoryList extends StatefulWidget {
   const SharedMemoryList({
     super.key,
@@ -69,14 +64,12 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   Timer? _savedPulseTimer;
   String _query = '';
   String _filterValue = kLedgerFilterAll;
-  bool _searchFocused = false;
   late List<EngineMemoryEntry> _ordered;
   late FuzzySearchIndex<EngineMemoryEntry> _index;
 
   @override
   void initState() {
     super.initState();
-    _searchFocus.addListener(_onSearchFocusChange);
     _rebuildIndex();
   }
 
@@ -89,20 +82,12 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   @override
   void dispose() {
     _savedPulseTimer?.cancel();
-    _searchFocus
-      ..removeListener(_onSearchFocusChange)
-      ..dispose();
+    _searchFocus.dispose();
     _editCtrl.dispose();
     _searchCtrl.dispose();
     _addBtnFocus.dispose();
     _editFocus.dispose();
     super.dispose();
-  }
-
-  void _onSearchFocusChange() {
-    if (_searchFocused != _searchFocus.hasFocus && mounted) {
-      setState(() => _searchFocused = _searchFocus.hasFocus);
-    }
   }
 
   void _rebuildIndex() {
@@ -174,73 +159,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     });
   }
 
-  Widget _buildSearchField(
-    BistreThemeData t,
-    BistreLocalizationController l, {
-    required int visibleCount,
-    required int totalCount,
-    required bool isFiltering,
-  }) {
-    final searchFill = _searchFocused || t.reducedEffects
-        ? t.bgElevated
-        : t.recessedSurfaceOn(t.bgCanvas, lightDepth: 0.045);
-    final searchBorder = _searchFocused
-        ? t.accentBrass
-        : (t.reducedEffects ? t.borderControl : t.borderHairline);
-    return EaseDecoration(
-      decoration: bistreBox(
-        color: searchFill,
-        radius: BistreRadius.control,
-        borderColor: searchBorder,
-        borderWidth: 1,
-      ),
-      child: BistreSpacing.xy(10, 6).pad(
-        bistreRow([
-          BistreUiIcon.search.glyph(
-            13,
-            _searchFocused ? t.accentBrass : t.inkMuted,
-          ),
-          const SizedBox(width: 8),
-          QuillInput(
-            key: const Key('memory_search_input'),
-            controller: _searchCtrl,
-            focusNode: _searchFocus,
-            placeholder: l.t(L10nKey.memoryTitle),
-            semanticsLabel: l.t(L10nKey.memoryTitle),
-            maxLines: 1,
-            submitOnEnter: false,
-            frameless: true,
-            compact: true,
-            onChanged: (v) => setState(() => _query = v),
-            onSubmitted: () {},
-          ).exp,
-          if (isFiltering) ...[
-            const SizedBox(width: 8),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                '$visibleCount / $totalCount',
-                key: const Key('memory_match_count'),
-                color: t.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-              ),
-            ),
-          ],
-          if (_query.isNotEmpty) ...[
-            const SizedBox(width: 4),
-            bistreCloseButton(
-              l.t(L10nKey.settingsClearSearch),
-              _clearSearch,
-              size: 12,
-              dimension: 24,
-            ),
-          ],
-        ], max: true),
-      ),
-    );
-  }
-
   Widget _buildHeader(
     BistreThemeData t,
     BistreLocalizationController l, {
@@ -250,9 +168,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     required int visibleCount,
     required int totalCount,
   }) {
-    final isFiltering =
-        _query.trim().isNotEmpty || activeFilter != kLedgerFilterAll;
-    final showFilter = filterOptions.length > 1;
     return BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
       bistreColumn([
         bistreWrap(
@@ -270,7 +185,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
             if (widget.entries.isNotEmpty)
               bistreWrap(
                 [
-                  if (showFilter)
+                  if (filterOptions.length > 1)
                     buildSettingsLedgerFilter<String>(
                       key: const Key('memory_filter_dropdown'),
                       options: filterOptions,
@@ -304,38 +219,32 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
           center: true,
         ),
         if (showSearch)
-          _buildSearchField(
-            t,
-            l,
+          SettingsLedgerSearchField(
+            controller: _searchCtrl,
+            focusNode: _searchFocus,
+            query: _query,
+            inputKey: const Key('memory_search_input'),
+            countKey: const Key('memory_match_count'),
+            placeholder: l.t(L10nKey.memoryTitle),
+            semanticsLabel: l.t(L10nKey.memoryTitle),
+            clearSemanticsLabel: l.t(L10nKey.settingsClearSearch),
             visibleCount: visibleCount,
             totalCount: totalCount,
-            isFiltering: isFiltering,
+            onChanged: (v) => setState(() => _query = v),
+            onClear: _clearSearch,
           ),
       ], spacing: 10),
     );
   }
 
-  Widget _buildEmptyState(BistreLocalizationController l) => FolioEmptyState(
-    key: const Key('memory_empty_state'),
-    icon: BistreUiIcon.memory,
-    title: widget.emptyMessage,
-    actionLabel: l.t(L10nKey.memoryAddAction),
-    actionKey: const Key('memory_empty_add_action'),
-    onAction: () => unawaited(_openAddModal()),
-    padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24),
-  );
-
   Widget _buildRow(
     EngineMemoryEntry entry,
     DateTime now,
-    BistreLocalizationController l, {
-    required bool selected,
-    required bool masterDetail,
-  }) => MemoryLedgerRow(
+    BistreLocalizationController l,
+  ) => MemoryLedgerRow(
     entry: entry,
     rowPadding: widget.rowPadding,
     isEditing: _editingId == entry.id,
-    selected: masterDetail && selected,
     recentlySaved: _recentlySavedId == entry.id,
     reduceMotionOverride: widget.controller.reduceMotionOverride,
     editController: _editCtrl,
@@ -356,10 +265,8 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     BistreThemeData t,
     BistreLocalizationController l,
     List<EngineMemoryEntry> visible,
-    DateTime now, {
-    required String? selectedId,
-    required bool masterDetail,
-  }) {
+    DateTime now,
+  ) {
     if (visible.length > _kVirtualizeThreshold) {
       return SizedBox(
         height: 440,
@@ -372,13 +279,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
             separatorBuilder: (_, _) => widget.withDividers
                 ? const FolioDivider()
                 : const SizedBox.shrink(),
-            itemBuilder: (_, i) => _buildRow(
-              visible[i],
-              now,
-              l,
-              selected: visible[i].id == selectedId,
-              masterDetail: masterDetail,
-            ),
+            itemBuilder: (_, i) => _buildRow(visible[i], now, l),
           ),
         ),
       );
@@ -386,13 +287,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     return bistreColumn([
       for (var i = 0; i < visible.length; i++) ...[
         if (widget.withDividers && i > 0) const FolioDivider(),
-        _buildRow(
-          visible[i],
-          now,
-          l,
-          selected: visible[i].id == selectedId,
-          masterDetail: masterDetail,
-        ),
+        _buildRow(visible[i], now, l),
       ],
     ]);
   }
@@ -433,7 +328,15 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
       ),
       if (widget.divideInput || widget.withDividers) const FolioDivider(),
       if (_ordered.isEmpty)
-        _buildEmptyState(l)
+        FolioEmptyState(
+          key: const Key('memory_empty_state'),
+          icon: BistreUiIcon.memory,
+          title: widget.emptyMessage,
+          actionLabel: l.t(L10nKey.memoryAddAction),
+          actionKey: const Key('memory_empty_add_action'),
+          onAction: () => unawaited(_openAddModal()),
+          padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24),
+        )
       else if (visible.isEmpty)
         FolioEmptyState.compact(
           key: const Key('memory_search_empty'),
@@ -446,14 +349,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
           padding: BistreSpacing.xy(BistreSpacing.s16, 20),
         )
       else
-        _buildLedgerList(
-          t,
-          l,
-          visible,
-          now,
-          selectedId: null,
-          masterDetail: false,
-        ),
+        _buildLedgerList(t, l, visible, now),
     ]);
   }
 }

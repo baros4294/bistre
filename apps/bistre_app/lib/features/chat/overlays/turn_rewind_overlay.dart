@@ -75,11 +75,19 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
             ? EngineRewindTarget.turn(_selectedTurnId)
             : null);
 
-  Object _currentKey(FolioController c) => (
-    c.visibleBranchNodes,
+  int _currentKey(FolioController c) => Object.hash(
     c.visibleBranchNodes.length,
-    c.checkpoints,
+    Object.hashAll(
+      c.visibleBranchNodes.map(
+        (n) => Object.hash(n.id, n.parentId, n.role, n.content, n.createdAtMs),
+      ),
+    ),
     c.checkpoints.length,
+    Object.hashAll(
+      c.checkpoints.map(
+        (cp) => Object.hash(cp.id, cp.nodeId, cp.filePath, cp.createdAtMs),
+      ),
+    ),
   );
 
   List<RewindTurnEntry> _ensureTurnCache() {
