@@ -37,14 +37,14 @@ pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/text_checks.rs",
+        "tools/bistre-tool/src/text_checks/mod.rs",
         "SELF_FILES",
         text_checks::SELF_FILES.iter().copied(),
         findings,
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/text_checks.rs",
+        "tools/bistre-tool/src/text_checks/mod.rs",
         "AUDITED_ESCAPED_EM_DASH_FILES",
         text_checks::AUDITED_ESCAPED_EM_DASH_FILES.iter().copied(),
         findings,

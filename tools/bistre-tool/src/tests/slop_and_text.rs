@@ -141,7 +141,7 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
 
     let mut self_findings = Vec::new();
     crate::text_checks::scan_text_file(
-        "tools/bistre-tool/src/text_checks.rs",
+        "tools/bistre-tool/src/text_checks/mod.rs",
         &doc,
         &mut self_findings,
     );
@@ -844,7 +844,7 @@ fn stale_guard_allowlist_reports_missing_paths_with_fix_hint() -> Result<(), Str
     let mut findings = Vec::new();
     crate::check_allowlist_paths(
         &root,
-        "tools/bistre-tool/src/text_checks.rs",
+        "tools/bistre-tool/src/text_checks/mod.rs",
         "SELF_FILES",
         [
             "crates/demo/src/live.rs",
@@ -863,7 +863,7 @@ fn stale_guard_allowlist_reports_missing_paths_with_fix_hint() -> Result<(), Str
         return Err("missing expected stale-guard-allowlist finding".to_owned());
     };
     assert_eq!(first.rule, "stale-guard-allowlist");
-    assert_eq!(first.file, "tools/bistre-tool/src/text_checks.rs");
+    assert_eq!(first.file, "tools/bistre-tool/src/text_checks/mod.rs");
     assert!(
         first.message.contains("SELF_FILES")
             && first.message.contains("tools/bistre-tool/src/tests.rs"),
@@ -874,7 +874,7 @@ fn stale_guard_allowlist_reports_missing_paths_with_fix_hint() -> Result<(), Str
         first.fix_hint.contains("SELF_FILES")
             && first
                 .fix_hint
-                .contains("tools/bistre-tool/src/text_checks.rs"),
+                .contains("tools/bistre-tool/src/text_checks/mod.rs"),
         "expected actionable fix_hint naming list and owner file: {}",
         first.fix_hint
     );
