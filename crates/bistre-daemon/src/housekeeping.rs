@@ -202,6 +202,8 @@ struct HousekeepingLoop {
     initial_delay: Duration,
     #[cfg(test)]
     idle_wait_override: Option<Duration>,
+    #[cfg(test)]
+    reclaim_count: Option<Arc<std::sync::atomic::AtomicUsize>>,
 }
 
 impl HousekeepingLoop {
@@ -243,6 +245,16 @@ impl HousekeepingLoop {
     }
 }
 
+async fn reclaim_quiescent_memory(engine: &InProcessEngine) {
+    if let Err(err) = bistre_core::EngineClient::reclaim_idle_memory(engine).await {
+        tracing::debug!(
+            key = err.key.as_key(),
+            "daemon quiescence memory reclaim skipped"
+        );
+        bistre_crypto::purge_os_allocator();
+    }
+}
+
 async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
     let tray_changed = ctx.engine.tray_config_changed();
     if !ctx.initial_delay.is_zero() {
@@ -254,6 +266,7 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
     let mut wake_epoch = (ctx.cron_epoch)();
     let mut last_cron_poll = tokio::time::Instant::now();
     let mut last_reclaimed_activity_ms: Option<i64> = None;
+    let mut dirty_since_reclaim = true;
     loop {
         let now_ms = unix_now_ms();
         if needs_cron_poll {
@@ -261,19 +274,18 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
             cached_next_cron_ms = run_due_cron_jobs(&ctx.engine, &ctx.data_dir, now_ms).await;
             last_cron_poll = tokio::time::Instant::now();
             needs_cron_poll = false;
+            dirty_since_reclaim = true;
         }
         let activity_ms = ctx.apps.last_activity_ms();
-        let should_reclaim = last_reclaimed_activity_ms != Some(activity_ms);
+        let should_reclaim = dirty_since_reclaim || last_reclaimed_activity_ms != Some(activity_ms);
         let state = ctx.evaluate_state_async(should_reclaim).await;
         if should_reclaim && !state.has_active_work {
-            if let Err(err) =
-                bistre_core::EngineClient::reclaim_idle_memory(ctx.engine.as_ref()).await
-            {
-                tracing::debug!(
-                    key = err.key.as_key(),
-                    "daemon quiescence memory reclaim skipped"
-                );
+            reclaim_quiescent_memory(ctx.engine.as_ref()).await;
+            #[cfg(test)]
+            if let Some(counter) = &ctx.reclaim_count {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
+            dirty_since_reclaim = false;
             last_reclaimed_activity_ms = Some(activity_ms);
         }
         let until_cron = cached_next_cron_ms.map_or(MAX_SCHEDULE_SLEEP, |due| {
@@ -319,7 +331,7 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
                 }
                 break;
             }
-            Wake::Lifecycle => {}
+            Wake::Lifecycle => dirty_since_reclaim = true,
         }
     }
 }
@@ -349,6 +361,8 @@ pub(crate) fn spawn_housekeeping_task(
         initial_delay: Duration::from_millis(500),
         #[cfg(test)]
         idle_wait_override: None,
+        #[cfg(test)]
+        reclaim_count: None,
     }))
 }
 

@@ -101,6 +101,12 @@ impl StopSignal for Option<crate::ShutdownBudget> {
     }
 }
 
+#[inline(never)]
+async fn wait_for_stop<S: StopSignal>(stop_rx: &mut watch::Receiver<S>) {
+    let res = stop_rx.wait_for(StopSignal::is_stopped).await;
+    tracing::debug!(closed = res.is_err(), "daemon stop signaled");
+}
+
 pub(crate) async fn race_stop<S: StopSignal, T>(
     stop_rx: &mut watch::Receiver<S>,
     fut: impl Future<Output = T>,
@@ -110,10 +116,7 @@ pub(crate) async fn race_stop<S: StopSignal, T>(
     }
     tokio::select! {
         biased;
-        res = stop_rx.wait_for(StopSignal::is_stopped) => {
-            tracing::debug!(closed = res.is_err(), "daemon stop signaled");
-            None
-        }
+        () = wait_for_stop(stop_rx) => None,
         val = fut => Some(val),
     }
 }

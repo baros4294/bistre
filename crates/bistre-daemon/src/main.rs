@@ -132,9 +132,13 @@ fn build_daemon_runtime() -> std::io::Result<tokio::runtime::Runtime> {
 
 fn main() -> ExitCode {
     match build_daemon_runtime() {
-        Ok(rt) => match rt.block_on(run_main()) {
-            Ok(code) | Err(code) => code,
-        },
+        Ok(rt) => {
+            let fut: std::pin::Pin<Box<dyn Future<Output = Result<ExitCode, ExitCode>>>> =
+                Box::pin(run_main());
+            match rt.block_on(fut) {
+                Ok(code) | Err(code) => code,
+            }
+        }
         Err(err) => cli_fail(&format!("error: runtime init failed ({err})"), 1),
     }
 }
@@ -154,10 +158,11 @@ async fn run_main() -> Result<ExitCode, ExitCode> {
         let (eng, count) = (Arc::clone(&engine), cli.seed_synthetic);
         let seeded = spawn_blocking_erased(move || seed_synthetic_chats(&eng, count)).await;
         shutdown_unlock(&engine, lock).await;
-        if matches!(seeded, Ok(Ok(()))) {
-            return Ok(ExitCode::SUCCESS);
+        match seeded {
+            Ok(Ok(())) => return Ok(ExitCode::SUCCESS),
+            Ok(Err(err)) => tracing::error!(key = err.key.as_key(), "synthetic seed failed"),
+            Err(err) => tracing::error!(error = %err, "synthetic seed task failed"),
         }
-        tracing::error!(?seeded, "synthetic seed failed");
         return Ok(ExitCode::FAILURE);
     }
     if cli.health_check {

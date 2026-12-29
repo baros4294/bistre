@@ -17,7 +17,7 @@ use crate::dbus_wire::{
     DbusMsg, FLAG_NO_REPLY_EXPECTED, HeaderSpec, MSG_ERROR, MSG_METHOD_CALL, MSG_METHOD_RETURN,
     MSG_SIGNAL, MsgWriter, encode_message,
 };
-use crate::tray_config::{TrayLabels, fallback_argb32_icon_24};
+use crate::tray_config::TrayLabels;
 
 pub(super) const SNI_PATH: &str = "/StatusNotifierItem";
 pub(super) const MENU_PATH: &str = "/MenuBar";
@@ -127,7 +127,7 @@ pub(crate) async fn spawn_sni_tray_on_conn<H: TrayHandler>(
         name
     };
 
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let (cmd_tx, cmd_rx) = mpsc::channel(4);
     let closed = Arc::new(AtomicBool::new(false));
     let closed_task = Arc::clone(&closed);
     let task = bistre_core::task_spawn::spawn_erased(async move {
@@ -136,7 +136,6 @@ pub(crate) async fn spawn_sni_tray_on_conn<H: TrayHandler>(
             handler,
             labels,
             menu_revision: 1,
-            icon: fallback_argb32_icon_24(),
             register_arg,
             pending_register_serial: None,
         };
@@ -157,7 +156,6 @@ pub(super) struct SniService<H: TrayHandler> {
     pub(super) handler: Arc<H>,
     pub(super) labels: TrayLabels,
     pub(super) menu_revision: u32,
-    pub(super) icon: (i32, i32, Vec<u8>),
     register_arg: String,
     pending_register_serial: Option<u32>,
 }
