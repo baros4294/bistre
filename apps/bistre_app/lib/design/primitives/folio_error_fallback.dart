@@ -124,6 +124,15 @@ class FolioErrorFallback extends StatelessWidget {
     final effectiveRetry =
         retryLabel ?? l10n?.t(L10nKey.commonRetry) ?? 'Retry';
     final cleanDetail = detail?.trim();
+    final retryButton = onRetry == null
+        ? null
+        : EngravedButton(
+            key: const Key('folio_error_fallback_retry'),
+            label: effectiveRetry,
+            primary: true,
+            compact: true,
+            onPressed: onRetry,
+          );
 
     final body = DecoratedBox(
       decoration: BoxDecoration(
@@ -183,26 +192,12 @@ class FolioErrorFallback extends StatelessWidget {
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                 ),
-                control: onRetry != null
-                    ? EngravedButton(
-                        key: const Key('folio_error_fallback_retry'),
-                        label: effectiveRetry,
-                        primary: true,
-                        compact: true,
-                        onPressed: onRetry,
-                      )
-                    : const SizedBox.shrink(),
+                control: retryButton ?? const SizedBox.shrink(),
               )
-            else if (onRetry != null)
+            else if (retryButton != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: EngravedButton(
-                  key: const Key('folio_error_fallback_retry'),
-                  label: effectiveRetry,
-                  primary: true,
-                  compact: true,
-                  onPressed: onRetry,
-                ),
+                child: retryButton,
               ),
           ],
         ),

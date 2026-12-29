@@ -44,18 +44,20 @@ const Set<String> _kModifierTokens = <String>{
 final RegExp _kFunctionKeyPattern = RegExp(r'^f([1-9]|1[0-2])$');
 final RegExp _kTrailingParenPattern = RegExp(r'^(.*?)\s*\(([^()]+)\)\s*$');
 
+List<String> _splitShortcutTokens(String raw) => raw
+    .split('+')
+    .map((t) => t.trim())
+    .where((t) => t.isNotEmpty)
+    .toList(growable: false);
+
 /// Formats a `+`-separated keyboard shortcut chord with consistent
 /// platform-aware modifier notation (`Cmd`/`Option` on macOS, `Ctrl`/`Alt`
 /// elsewhere).
 String formatShortcutCombo(String combo, {TargetPlatform? platform}) {
   final isMac = (platform ?? defaultTargetPlatform) == TargetPlatform.macOS;
-  final parts = combo
-      .split('+')
-      .map((t) => t.trim())
-      .where((t) => t.isNotEmpty)
+  return _splitShortcutTokens(combo)
       .map((token) => _normalizeShortcutToken(token, isMac: isMac))
-      .toList(growable: false);
-  return parts.join('+');
+      .join('+');
 }
 
 String _normalizeShortcutToken(String token, {required bool isMac}) {
@@ -78,11 +80,7 @@ String _normalizeShortcutToken(String token, {required bool isMac}) {
 }
 
 bool _looksLikeShortcutChord(String raw) {
-  final tokens = raw
-      .split('+')
-      .map((t) => t.trim())
-      .where((t) => t.isNotEmpty)
-      .toList(growable: false);
+  final tokens = _splitShortcutTokens(raw);
   if (tokens.isEmpty) return false;
   if (tokens.length == 1) {
     final lower = tokens.first.toLowerCase();
@@ -199,8 +197,9 @@ class _BistreKeycapState extends State<BistreKeycap>
         theme.bgElevated,
       );
       border = theme.accentBrass.withValues(alpha: theme.isDark ? 0.72 : 0.55);
-      final ratio = BistreAccentOption.contrastRatio(theme.accentBrass, fill);
-      ink = ratio >= 4.5 ? theme.accentBrass : theme.inkPrimary;
+      ink = BistreAccentOption.readableInk(theme.accentBrass, <Color>[
+        fill,
+      ], theme.inkPrimary);
     } else {
       fill = theme.recessedSurfaceOn(
         theme.bgElevated,
@@ -208,9 +207,9 @@ class _BistreKeycapState extends State<BistreKeycap>
         darkDepth: 0.24,
       );
       border = theme.borderHairline;
-      ink = BistreAccentOption.contrastRatio(theme.inkSecondary, fill) >= 4.5
-          ? theme.inkSecondary
-          : theme.inkPrimary;
+      ink = BistreAccentOption.readableInk(theme.inkSecondary, <Color>[
+        fill,
+      ], theme.inkPrimary);
     }
 
     final pad = widget.compact
@@ -312,12 +311,7 @@ class BistreKeycapGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final formatted = formatShortcutCombo(combo);
-    final tokens = formatted
-        .split('+')
-        .map((t) => t.trim())
-        .where((t) => t.isNotEmpty)
-        .toList(growable: false);
+    final tokens = _splitShortcutTokens(formatShortcutCombo(combo));
     if (tokens.isEmpty) return const SizedBox.shrink();
     final caps = <Widget>[
       for (final token in tokens)

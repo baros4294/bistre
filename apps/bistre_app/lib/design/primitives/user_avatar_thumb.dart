@@ -8,7 +8,7 @@ import 'bistre_icons.dart';
 /// Returns true for Windows UNC shares, mixed-slash network paths, and NT device prefixes
 /// (`\\server\share`, `//server/share`, `/\server\share`, `\??\`, `\\?\`, `\\.\`,
 /// `GLOBALROOT`, `Global\UNC`, case-insensitive) without touching the filesystem.
-bool _isWindowsUncPath(String raw) {
+bool isWindowsUncPath(String raw) {
   final n = raw.trim().replaceAll(r'\', '/').toLowerCase();
   if (n.startsWith('/??/') ||
       n.startsWith('//?/') ||
@@ -54,7 +54,7 @@ class UserAvatarThumb extends StatelessWidget {
     );
 
     final trimmed = path.trim();
-    final blocked = trimmed.isEmpty || _isWindowsUncPath(trimmed);
+    final blocked = trimmed.isEmpty || isWindowsUncPath(trimmed);
     return ClipOval(
       child: Container(
         width: size,
