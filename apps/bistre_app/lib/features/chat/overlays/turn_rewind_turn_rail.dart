@@ -215,11 +215,23 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
       onKeyEvent: (_, event) => _handleKey(visible, event),
       child: bistreColumn([
         BistreSpacing.steb(12, 10, 12, 4).pad(
-          InkText(
-            l.t(L10nKey.rewindTurnsHeading),
-            role: InkTextRole.sectionEyebrow,
-            color: t.inkMuted,
-            isHeader: true,
+          bistreRow(
+            [
+              InkText(
+                l.t(L10nKey.rewindTurnsHeading),
+                role: InkTextRole.sectionEyebrow,
+                color: t.inkMuted,
+                isHeader: true,
+              ).exp,
+              InkText.caption(
+                '${widget.turns.length}',
+                color: t.inkMuted,
+                tabularFigures: true,
+                textDirection: TextDirection.ltr,
+              ),
+            ],
+            spacing: 6,
+            max: true,
           ),
         ),
         if (widget.turns.length > 4) ...[
@@ -277,41 +289,69 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
     final filesLabel = count > 0
         ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
         : null;
-    return BistreInteractive(
-      onTap: widget.submitting ? null : () => widget.onSelectTurn(id),
-      semanticsLabel: joinSemanticsLabel(e.summary, filesLabel),
-      selected: selected,
-      builder: (_, hov, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? BistreHsv.blendOver(
-                  t.accentWax.withValues(alpha: t.isDark ? 0.16 : 0.09),
-                  t.bgSurface,
-                )
-              : (hov ? t.hoverTint : null),
-          borderRadius: BistreRadius.card,
-          border: selected && t.reducedEffects
-              ? Border.all(color: t.accentBrass)
-              : null,
-        ),
-        child: BistreSpacing.xy(10, 7).pad(
-          bistreRow(
-            [
-              InkText.compact(
-                e.summary,
-                color: selected ? t.inkPrimary : t.inkSecondary,
-                fontWeight: selected ? FontWeight.w600 : null,
-                singleLine: true,
-              ).exp,
-              if (filesLabel != null)
-                InkText.caption(
-                  filesLabel,
-                  color: selected ? t.accentBrass : t.inkMuted,
-                  tabularFigures: true,
+    final selBg = BistreHsv.blendOver(
+      t.accentWax.withValues(alpha: t.isDark ? 0.16 : 0.09),
+      t.bgSurface,
+    );
+    final railColor = t.reducedEffects ? t.borderControl : t.accentWax;
+    return BistreSpacing.symV(1).pad(
+      BistreInteractive(
+        onTap: widget.submitting ? null : () => widget.onSelectTurn(id),
+        semanticsLabel: joinSemanticsLabel(e.summary, filesLabel),
+        selected: selected,
+        builder: (_, hov, focused) => ClipRRect(
+          borderRadius: BistreRadius.control,
+          child: Stack(
+            children: [
+              EaseDecoration(
+                decoration: BoxDecoration(
+                  color: selected
+                      ? selBg
+                      : (hov || focused ? t.hoverTint : null),
+                  borderRadius: BistreRadius.control,
+                  border: Border.all(
+                    color: selected
+                        ? (t.reducedEffects
+                              ? t.borderControl
+                              : t.accentWax.withValues(
+                                  alpha: t.isDark ? 0.28 : 0.20,
+                                ))
+                        : focused
+                        ? (t.reducedEffects ? t.borderControl : t.accentBrass)
+                        : const Color(0x00000000),
+                    width: focused && !selected ? 1.5 : 1.0,
+                  ),
+                ),
+                child: BistreSpacing.steb(selected ? 12 : 10, 7, 10, 7).pad(
+                  bistreRow(
+                    [
+                      InkText.compact(
+                        e.summary,
+                        color: selected ? t.inkPrimary : t.inkSecondary,
+                        fontWeight: selected ? FontWeight.w600 : null,
+                        singleLine: true,
+                      ).exp,
+                      if (filesLabel != null)
+                        InkText.caption(
+                          filesLabel,
+                          color: selected ? t.accentBrass : t.inkMuted,
+                          tabularFigures: true,
+                        ),
+                    ],
+                    spacing: 6,
+                    max: true,
+                  ),
+                ),
+              ),
+              if (selected)
+                PositionedDirectional(
+                  start: 0,
+                  top: 5,
+                  bottom: 5,
+                  width: 2.5,
+                  child: ColoredBox(color: railColor),
                 ),
             ],
-            spacing: 6,
-            max: true,
           ),
         ),
       ),

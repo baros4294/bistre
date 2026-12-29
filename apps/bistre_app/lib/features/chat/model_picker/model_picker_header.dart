@@ -14,21 +14,26 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
     required ModelPickerOption? highlightedOption,
   }) {
     final tr = l10n.t;
-    Widget filterBtn(String id, L10nKey labelKey, String name) =>
-        EngravedButton(
-          key: ValueKey('model_picker_${id}_filter'),
-          label: tr(labelKey, {'name': name}),
-          compact: true,
-          expanded: _openFilterMenu == id,
-          trailing: VSyncDisclosureChevron(
-            open: _openFilterMenu == id,
-            vertical: true,
-            color: theme.inkMuted,
-            reduceMotionOverride: _ctrl.reduceMotionOverride,
-          ),
-          onPressed: () =>
-              _mutate(() => _openFilterMenu = _openFilterMenu == id ? '' : id),
-        ).flexible;
+    Widget filterBtn(
+      String id,
+      L10nKey labelKey,
+      String name, {
+      required bool active,
+    }) => EngravedButton(
+      key: ValueKey('model_picker_${id}_filter'),
+      label: tr(labelKey, {'name': name}),
+      compact: true,
+      selected: active,
+      expanded: _openFilterMenu == id,
+      trailing: VSyncDisclosureChevron(
+        open: _openFilterMenu == id,
+        vertical: true,
+        color: active ? theme.accentWax : theme.inkMuted,
+        reduceMotionOverride: _ctrl.reduceMotionOverride,
+      ),
+      onPressed: () =>
+          _mutate(() => _openFilterMenu = _openFilterMenu == id ? '' : id),
+    ).flexible;
 
     Widget drawer(
       String id,
@@ -156,6 +161,7 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
                 L10nKey.modelsFilterProviderLabel,
                 providerNames[_providerFilter] ??
                     tr(L10nKey.chatModelAllProviders),
+                active: _providerFilter.isNotEmpty,
               ),
             if (multiFam)
               filterBtn(
@@ -164,6 +170,7 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
                 _vendorFilter.isEmpty
                     ? tr(L10nKey.chatModelAllFamilies)
                     : _vendorFilter,
+                active: _vendorFilter.isNotEmpty,
               ),
           ], spacing: 6),
           if (multiProv)
@@ -219,7 +226,7 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
     controller: unified ? null : _listScroll,
     shrinkWrap: unified || items.length <= 12,
     physics: unified ? const NeverScrollableScrollPhysics() : null,
-    padding: BistreSpacing.steb(12, 0, 12, 4),
+    padding: BistreSpacing.steb(12, 2, 12, 8),
     itemCount: items.length,
     separatorBuilder: (_, _) => const FolioDivider(),
     itemBuilder: (_, i) => switch (items[i]) {

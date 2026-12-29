@@ -162,19 +162,30 @@ class SettingsEntityTile extends StatelessWidget {
     this.muted = false,
     this.trailing,
     this.cardRow = false,
+    this.tonalHighlight = false,
     this.suppressActiveChrome = false,
   });
 
   final String label, subtitle;
   final Widget leading;
   final Widget? trailing;
-  final bool selected, muted, cardRow, suppressActiveChrome;
+  final bool selected, muted, cardRow, tonalHighlight, suppressActiveChrome;
   final VoidCallback onTap;
 
   BoxDecoration _decoration(BistreThemeData theme, bool hovered) {
     final showCardChrome = !cardRow && selected && !suppressActiveChrome;
     final fill = cardRow
-        ? (hovered ? theme.hoverTint : null)
+        ? (hovered
+              ? theme.hoverTint
+              : (tonalHighlight
+                    ? theme.surfaceWash(
+                        theme.accentWax,
+                        darkAlpha: 0.11,
+                        lightAlpha: 0.06,
+                        blendOver: theme.bgCanvas,
+                        highContrastSurface: theme.bgElevated,
+                      )
+                    : null))
         : (showCardChrome
               ? theme.bgElevated
               : (!selected && hovered ? theme.hoverTint : null));
@@ -276,11 +287,7 @@ class SettingsExpandableSection extends StatelessWidget {
       builder: (_, hovered) => bistrePanel(
         hovered
             ? theme.hoverTint
-            : (expanded
-                  ? theme.accentBrass.withValues(
-                      alpha: theme.isDark ? 0.08 : 0.05,
-                    )
-                  : null),
+            : (expanded ? theme.activeSelectionFill(theme.bgCanvas) : null),
         radius: BistreRadius.control,
         border: expanded && theme.reducedEffects ? theme.borderControl : null,
         padding: BistreSpacing.xy(

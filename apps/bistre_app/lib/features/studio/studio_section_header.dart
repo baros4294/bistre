@@ -162,7 +162,7 @@ class _StudioCollapsibleHeaderState extends State<_StudioCollapsibleHeader> {
                 ),
               VSyncDisclosureChevron(
                 open: widget.open,
-                size: 11,
+                size: 12,
                 color: _hovered || widget.open
                     ? theme.inkSecondary
                     : theme.inkMuted,

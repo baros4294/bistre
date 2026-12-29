@@ -82,6 +82,7 @@ typedef AudioWaveformMetrics = ({
   double maxBarHeight,
   double playheadX,
   double needleWidth,
+  double capRadius,
   double? hoverX,
 });
 
@@ -100,7 +101,7 @@ AudioWaveformMetrics computeAudioWaveformMetrics({
       .floor()
       .clamp(math.min(16, sourceBarCount), sourceBarCount)
       .toInt();
-  final barWidth = (width / (barCount * 2.1 - 1)).clamp(1.6, 2.0);
+  final barWidth = (width / (barCount * 2.0 - 1)).clamp(1.8, 2.4);
   final gap = barCount > 1
       ? (width - barWidth * barCount) / (barCount - 1)
       : 0.0;
@@ -120,6 +121,7 @@ AudioWaveformMetrics computeAudioWaveformMetrics({
     maxBarHeight: math.max(2.0, height - 6.0),
     playheadX: playheadX,
     needleWidth: 1.6 + 0.4 * e,
+    capRadius: 2.2 * e,
     hoverX: hoverX,
   );
 }

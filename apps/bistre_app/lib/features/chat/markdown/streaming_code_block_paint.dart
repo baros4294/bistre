@@ -57,8 +57,6 @@ export 'code_block_interaction.dart'
     canvas
       ..clipRRect(cardRRect)
       ..drawRRect(cardRRect, fillPaint..color = codeSurface);
-    Border.all(color: borderColor)
-        .paint(canvas, cardRect, borderRadius: BistreRadius.surface);
   }
 
   final foldedClosed = config.hasExternalBody || config.foldProgress <= 0.001;
@@ -93,6 +91,10 @@ export 'code_block_interaction.dart'
       maxScrollExtentX: maxScrollExtentX,
       selectionRects: selectionRects,
     );
+  }
+  if (!suppressOuterFrame) {
+    Border.all(color: borderColor)
+        .paint(canvas, cardRect, borderRadius: BistreRadius.surface);
   }
   canvas.restore();
   return painted;

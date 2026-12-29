@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_focus_ring.dart';
+import '../../../design/motion/disclosure_reveal.dart'
+    show CriticallyDampedSpringSimulation;
 import '../../../design/theme/bistre_theme.dart';
 import 'audio_waveform_geometry.dart';
 
@@ -104,10 +106,20 @@ class _AudioWaveformScrubberState extends State<AudioWaveformScrubber>
 
   void _drive(AnimationController ctrl, double target, {bool snap = false}) {
     if (snap || _reduced) {
+      ctrl.stop();
       ctrl.value = target;
-    } else {
-      ctrl.animateTo(target, curve: Curves.easeOutCubic).ignore();
+      return;
     }
+    final desc = BistreMotion.disclosureSpring;
+    final sim = CriticallyDampedSpringSimulation(
+      stiffness: desc.stiffness * 1.35,
+      mass: desc.mass,
+      start: ctrl.value,
+      end: target,
+      velocity: ctrl.velocity,
+      tolerance: BistreMotion.springTolerance,
+    );
+    ctrl.animateWith(sim).ignore();
   }
 
   void _syncProgress({required bool snapImmediate}) {
@@ -336,7 +348,9 @@ class AudioWaveformScrubberPainter extends CustomPainter {
       barPaint.color = center <= progress
           ? playedColor
           : hovered
-          ? playedColor.withValues(alpha: highContrast ? 0.85 : 0.45)
+          ? playedColor.withValues(
+              alpha: highContrast ? 0.88 : (0.42 + 0.24 * emphasis),
+            )
           : unplayedColor;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -351,21 +365,34 @@ class AudioWaveformScrubberPainter extends CustomPainter {
         Offset(hx, 3.0),
         Offset(hx, size.height - 3.0),
         Paint()
-          ..color = playheadColor.withValues(alpha: highContrast ? 0.72 : 0.42),
+          ..color = playheadColor.withValues(
+            alpha: highContrast ? 0.78 : (0.36 + 0.22 * emphasis),
+          )
+          ..strokeWidth = 1.0,
       );
     }
+    final headPaint = Paint()..color = playheadColor;
+    final topInset = m.capRadius > 0.2 ? 2.5 : 1.5;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(
           m.playheadX - m.needleWidth * 0.5,
-          1.5,
+          topInset,
           m.needleWidth,
-          size.height - 3.0,
+          size.height - topInset * 2,
         ),
         Radius.circular(m.needleWidth * 0.5),
       ),
-      Paint()..color = playheadColor,
+      headPaint,
     );
+    if (m.capRadius > 0.2) {
+      canvas.drawCircle(Offset(m.playheadX, topInset), m.capRadius, headPaint);
+      canvas.drawCircle(
+        Offset(m.playheadX, size.height - topInset),
+        m.capRadius,
+        headPaint,
+      );
+    }
   }
 
   @override

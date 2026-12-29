@@ -41,12 +41,17 @@ Widget bistreComposerSheet(
 /// Floating shadow halo wrapping [bistreComposerSheet] so the inner sheet
 /// keeps its crisp hairline border without triggering nested-shadow assertions.
 Widget bistreComposerSheetHalo(
+  BuildContext context,
   BistreThemeData theme, {
   Key? sheetKey,
   required bool focused,
-  required bool reduceMotion,
+  bool reduceMotionOverride = false,
   required Widget child,
 }) {
+  final reduceMotion = BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: reduceMotionOverride,
+  );
   final dec = BoxDecoration(
     borderRadius: const BorderRadius.all(Radius.circular(BistreRadius.r14 + 1)),
     boxShadow: folioFloatingShadows(theme, focused: focused),

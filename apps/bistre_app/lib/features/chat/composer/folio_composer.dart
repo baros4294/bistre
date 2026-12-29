@@ -298,20 +298,17 @@ class _FolioComposerState extends State<FolioComposer> {
     final keyboardOpen =
         ViewportLayoutScope.keyboardOpenOf(context) ||
         MediaQuery.viewInsetsOf(context).bottom > 0;
-    final reduceMotion = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-    );
     final sheet = RepaintBoundary(
       child: ComposerPopoverAnchorScope(
         sheetKey: _sheetKey,
         child: ListenableBuilder(
           listenable: widget.focusNode,
-          builder: (_, child) => bistreComposerSheetHalo(
+          builder: (ctx, child) => bistreComposerSheetHalo(
+            ctx,
             theme,
             sheetKey: _sheetKey,
             focused: widget.focusNode.hasFocus,
-            reduceMotion: reduceMotion,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             child: child!,
           ),
           child: _buildSheetBody(

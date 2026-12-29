@@ -374,11 +374,11 @@ class OnboardingProgressRail extends StatelessWidget {
       shape: shape,
       color: color,
       innerColor: theme.onAccentWax,
-      size: 11,
+      size: 12,
     ),
     InkText.caption(
       label,
-      color: active ? theme.inkPrimary : theme.inkMuted,
+      color: active ? theme.inkPrimary : theme.inkSecondary,
       fontWeight: active ? FontWeight.w600 : FontWeight.w400,
     ).flexible,
   ], spacing: 6);

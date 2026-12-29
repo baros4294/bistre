@@ -227,6 +227,8 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
         ? theme.borderControl
         : _state == AudioPlaybackState.error
         ? theme.statusErr.withValues(alpha: theme.isDark ? 0.46 : 0.36)
+        : _state == AudioPlaybackState.playing
+        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.42 : 0.34)
         : theme.borderHairline;
     final accentInk = readableAudioInk(theme, _railAccent(theme), surfaceFill);
     final mutedInk = readableAudioInk(theme, theme.inkMuted, surfaceFill);
@@ -238,7 +240,7 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
         (errorDetail.isNotEmpty || widget.onRetry != null);
     final cardBody = bistreColumn([
       BistreLiveStatus.announcer(announcement: _announcement),
-      BistreSpacing.steb(16, 10, 12, 10).pad(
+      BistreSpacing.steb(14, 10, 12, 10).pad(
         bistreColumn([
           _buildHeaderRow(theme, l10n, accentInk, mutedInk),
           buildAudioPlaybackTransport(
@@ -252,6 +254,7 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
             bars: _bars,
             positionListenable: _positionNotifier,
             hoverPositionListenable: _hoverPositionNotifier,
+            surfaceFill: surfaceFill,
             accentInk: accentInk,
             mutedInk: mutedInk,
             reduceMotionOverride: widget.reduceMotionOverride,

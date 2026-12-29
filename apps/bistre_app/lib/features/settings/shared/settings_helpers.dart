@@ -428,11 +428,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
       context,
       bottom: bottom,
       children: [
-        InkText(
-          l10n.t(hubTitle),
-          role: InkTextRole.sectionEyebrow,
-          color: BistreTheme.of(context).inkMuted,
-        ),
+        SettingsPageHeader(title: l10n.t(hubTitle)),
         bistreColumn([
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0) const FolioDivider(),

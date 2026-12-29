@@ -90,21 +90,27 @@ void _appendRunSpan(
       unawaited(LazyFontGate.mono.ensureLoaded());
       LazyFontGate.ensureArabicForText(run.text);
       final baseSize = baseStyle.fontSize ?? theme.typography.baseFontSizePx;
+      final chipBg = theme.reducedEffects
+          ? theme.bgSurface
+          : theme.recessedSurfaceOn(
+              theme.bgCanvas,
+              lightDepth: 0.085,
+              darkDepth: 0.44,
+            );
+      final chipInk = BistreAccentOption.readableInk(
+        theme.inkPrimary,
+        <Color>[chipBg],
+        theme.inkPrimary,
+        minRatio: theme.reducedEffects ? 7.0 : 5.5,
+      );
       final codeStyle =
           BistreTypography.codeBlock(
-            theme.inkPrimary,
+            chipInk,
             config: theme.typography,
           ).copyWith(
             fontSize: (baseSize * 0.88).clamp(10.0, 26.0),
             letterSpacing: -0.15,
-            backgroundColor: theme.reducedEffects
-                ? theme.bgSurface
-                : BistreHsv.blendOver(
-                    theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.56 : 0.64,
-                    ),
-                    theme.bgCanvas,
-                  ),
+            backgroundColor: chipBg,
           );
       spans.add(
         TextSpan(

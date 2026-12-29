@@ -75,6 +75,14 @@ bool _isRedundantFileHeader(String text, DiffLineKind kind) =>
     kind == DiffLineKind.header &&
     const ['--- ', '+++ ', 'diff ', 'index '].any(text.startsWith);
 
+typedef _DiffCtx = ({
+  BistreThemeData t,
+  BistreLocalizationController l,
+  double rowExtent,
+  double gutterW,
+  bool reduce,
+});
+
 class _ToolDiffViewerState extends State<ToolDiffViewer> {
   bool _split = false;
   final Set<String> _expandedFolds = <String>{};
@@ -132,35 +140,23 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     required bool split,
     required bool hideFileHeaders,
   }) => split
-      ? buildSplitDiffBlocks(
-          hideFileHeaders
-              ? splitRows
-                    .where(
-                      (r) =>
-                          !(r.isHeader &&
-                              _isRedundantFileHeader(r.left ?? '', r.leftKind)),
-                    )
-                    .toList(growable: false)
-              : splitRows,
-          enableContextFolds: widget.enableContextFolds,
-        )
-      : buildUnifiedDiffBlocks(
-          hideFileHeaders
-              ? lines
-                    .where((l) => !_isRedundantFileHeader(l.text, l.kind))
-                    .toList(growable: false)
-              : lines,
-          enableContextFolds: widget.enableContextFolds,
-        );
+      ? buildSplitDiffBlocks([
+          for (final r in splitRows)
+            if (!hideFileHeaders ||
+                !(r.isHeader &&
+                    _isRedundantFileHeader(r.left ?? '', r.leftKind)))
+              r,
+        ], enableContextFolds: widget.enableContextFolds)
+      : buildUnifiedDiffBlocks([
+          for (final l in lines)
+            if (!hideFileHeaders || !_isRedundantFileHeader(l.text, l.kind)) l,
+        ], enableContextFolds: widget.enableContextFolds);
 
   Widget _buildBlock(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    _DiffCtx d,
     DiffDisplayBlock block,
     List<ProjectedDiffLine> allLines, {
-    required double rowExtent,
     required bool unwrapped,
-    required bool reduce,
   }) {
     Widget diffLine(
       String text,
@@ -171,20 +167,31 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     }) => _wrapHunkKey(
       hunkIdx,
       _buildDiffLineRow(
-        theme,
-        l10n,
+        d.t,
+        d.l,
         line: text,
         kind: kind,
         lineNumber: lineNumber,
+        gutterWidth: d.gutterW,
         unwrapped: unwrap,
         focusedHunk: hunkIdx != null && hunkIdx == widget.focusedHunkIndex,
-        reduceMotion: reduce,
+        reduceMotion: d.reduce,
         hunkIndex: hunkIdx,
         onCopyHunk: hunkIdx == null
             ? null
             : () => _copyText(extractDiffHunkText(allLines, hunkIdx)),
       ),
     );
+    Widget splitRow(ProjectedSplitDiffRow r, int? o, int? n) =>
+        _buildSplitDiffRow(
+          d.t,
+          d.l,
+          r,
+          d.rowExtent,
+          gutterWidth: d.gutterW,
+          oldLine: o,
+          newLine: n,
+        );
     return switch (block) {
       DiffUnifiedLineBlock() => diffLine(
         block.line.text,
@@ -202,14 +209,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
               )
             : _wrapHunkKey(
                 block.hunkIndex,
-                _buildSplitDiffRow(
-                  theme,
-                  l10n,
-                  block.row,
-                  rowExtent,
-                  oldLine: block.oldLine,
-                  newLine: block.newLine,
-                ),
+                splitRow(block.row, block.oldLine, block.newLine),
               ),
       DiffContextFoldBlock() => DiffContextFoldSection(
         foldId: block.id,
@@ -219,55 +219,33 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         onToggle: () => _toggleFold(block.id),
         bodyBuilder: (_) => bistreColumn([
           for (final u in block.unifiedLines)
-            _buildDiffLineRow(
-              theme,
-              l10n,
-              line: u.line.text,
-              kind: u.line.kind,
+            diffLine(
+              u.line.text,
+              u.line.kind,
               lineNumber: u.lineNumber,
-              unwrapped: unwrapped,
+              unwrap: unwrapped,
             ),
           for (final s in block.splitRows)
-            _buildSplitDiffRow(
-              theme,
-              l10n,
-              s.row,
-              rowExtent,
-              oldLine: s.oldLine,
-              newLine: s.newLine,
-            ),
+            splitRow(s.row, s.oldLine, s.newLine),
         ], max: true),
       ),
     };
   }
 
   Widget _buildScrollBody(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
+    _DiffCtx d,
     List<DiffDisplayBlock> blocks,
     List<ProjectedDiffLine> allLines, {
     required bool split,
-    required double rowExtent,
     required double viewportWidth,
-    required bool reduce,
   }) {
     final hPad = widget.frameless ? 0.0 : 6.0;
-    Widget item(DiffDisplayBlock b, {required bool unwrap}) => _buildBlock(
-      theme,
-      l10n,
-      b,
-      allLines,
-      rowExtent: rowExtent,
-      unwrapped: unwrap,
-      reduce: reduce,
-    );
+    Widget item(DiffDisplayBlock b, {required bool unwrap}) =>
+        _buildBlock(d, b, allLines, unwrapped: unwrap);
     if (!split && widget.horizontalScroll) {
-      var maxLen = 0;
-      for (final l in allLines) {
-        if (l.text.length > maxLen) maxLen = l.text.length;
-      }
+      final maxLen = allLines.fold(0, (m, l) => math.max(m, l.text.length));
       final charW =
-          (theme.typography.baseFontSizePx - 1).clamp(11.0, 24.0) *
+          (d.t.typography.baseFontSizePx - 1).clamp(11.0, 24.0) *
           textScaleOf(context);
       final contentW = math.max(
         math.max(0.0, viewportWidth - hPad * 2),
@@ -276,7 +254,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       return SingleChildScrollView(
         padding: widget.frameless ? BistreSpacing.symV(4) : EdgeInsets.zero,
         child: FocusableHorizontalScroller(
-          fadeColor: theme.bgCanvas,
+          fadeColor: d.t.bgCanvas,
           padding: EdgeInsetsDirectional.all(hPad),
           borderRadius: widget.frameless
               ? BorderRadius.zero
@@ -294,7 +272,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     }
     return ListView.builder(
       padding: BistreSpacing.symV(4),
-      itemExtent: widget.enableContextFolds ? null : rowExtent,
+      itemExtent: widget.enableContextFolds ? null : d.rowExtent,
       addAutomaticKeepAlives: false,
       addRepaintBoundaries: false,
       itemCount: blocks.length,
@@ -324,19 +302,22 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       split: split,
       hideFileHeaders: (showHeader || !widget.showHeader) && hasPath,
     ).blocks;
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
+    final d = (
+      t: theme,
+      l: l10n,
+      rowExtent: rowExtent,
+      gutterW: math.max(38.0, (34.0 * textScaleOf(context)).ceilToDouble()),
+      reduce: BistreMotion.shouldReduceMotion(
+        context,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      ),
     );
     final listBody = _buildScrollBody(
-      theme,
-      l10n,
+      d,
       blocks,
       frame.lines,
       split: split,
-      rowExtent: rowExtent,
       viewportWidth: viewportWidth,
-      reduce: reduce,
     );
     final inner = Directionality(
       textDirection: TextDirection.ltr,
@@ -384,9 +365,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         ),
       ),
     ]);
-    final borderColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
+    final borderColor = _diffDivider(theme);
     if (widget.frameless) {
       return DecoratedBox(
         decoration: BoxDecoration(

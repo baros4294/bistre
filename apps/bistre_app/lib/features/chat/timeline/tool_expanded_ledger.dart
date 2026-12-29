@@ -56,6 +56,32 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
     unawaited(Clipboard.setData(ClipboardData(text: text)));
   }
 
+  Widget _withGuideRail(BistreThemeData theme, Widget child) {
+    final railColor = switch (widget.entry.status) {
+      'failed' => theme.statusErr,
+      'running' => theme.accentBrass,
+      _ => theme.reducedEffects ? theme.borderControl : theme.borderHairline,
+    };
+    return Stack(
+      children: [
+        PositionedDirectional(
+          start: 7.25,
+          top: 2,
+          bottom: 4,
+          width: 1.5,
+          child: DecoratedBox(
+            key: const Key('tool_ledger_guide_rail'),
+            decoration: BoxDecoration(
+              color: railColor,
+              borderRadius: BorderRadius.circular(1),
+            ),
+          ),
+        ),
+        BistreSpacing.only(s: 22, t: 4, b: 2).pad(child),
+      ],
+    );
+  }
+
   Widget _buildWebSearchDropdown(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -65,17 +91,35 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
         ? hits
         : hits.sublist(0, 10);
     final remaining = hits.length - shown.length;
-    return BistreSpacing.only(s: 16, t: 2, b: 2).pad(
+    final border = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    return _withGuideRail(
+      theme,
       bistreColumn([
-        for (final hit in shown)
-          if (widget.onOpenLink case final openLink?)
-            PressableArea(
-              label: joinSemanticsLabel(hit.title, hit.host),
-              onPressed: () => openLink(hit.url),
-              child: _buildSearchHitRow(theme, hit),
-            )
-          else
-            _buildSearchHitRow(theme, hit),
+        ClipRRect(
+          borderRadius: BistreRadius.chip,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgSurface,
+              borderRadius: BistreRadius.chip,
+              border: Border.all(color: border),
+            ),
+            child: bistreColumn([
+              for (var i = 0; i < shown.length; i++) ...[
+                if (i > 0) const FolioDivider(),
+                if (widget.onOpenLink case final openLink?)
+                  PressableArea(
+                    label: joinSemanticsLabel(shown[i].title, shown[i].host),
+                    onPressed: () => openLink(shown[i].url),
+                    child: _buildSearchHitRow(theme, shown[i]),
+                  )
+                else
+                  _buildSearchHitRow(theme, shown[i]),
+              ],
+            ]),
+          ),
+        ),
         if (remaining > 0)
           EngravedButton(
             label: l10n.t(L10nKey.chatActivityShowMore, {'count': remaining}),
@@ -88,7 +132,7 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
   }
 
   Widget _buildSearchHitRow(BistreThemeData theme, ParsedWebSearchHit hit) =>
-      BistreSpacing.xy(6, 3).pad(
+      BistreSpacing.xy(10, 6).pad(
         bistreRow(
           [
             BistreUiIcon.globe.glyph(11, theme.inkMuted),
@@ -97,16 +141,18 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
               child: InkText.caption(
                 hit.title,
                 color: theme.inkPrimary,
+                fontWeight: FontWeight.w500,
                 singleLine: true,
               ),
             ).exp,
             InkText.caption(
               hit.host,
+              color: theme.inkMuted,
               singleLine: true,
               textDirection: TextDirection.ltr,
             ),
           ],
-          spacing: 6,
+          spacing: 8,
           max: true,
         ),
       );
@@ -118,7 +164,7 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
     final e = widget.entry, preview = widget.preview;
     if (e.toolName.toLowerCase() == 'web_search' &&
         widget.searchHits.isNotEmpty) {
-      return BistreSpacing.only(t: 4).pad(_buildWebSearchDropdown(theme, l10n));
+      return _buildWebSearchDropdown(theme, l10n);
     }
     final hasDiff = preview.diff != null && preview.diff!.isNotEmpty;
     final fullShellCmd = preview.shellCmd;
@@ -151,7 +197,8 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
       onCopy: () => _copyText(copyPayload),
     );
 
-    return BistreSpacing.only(t: 4).pad(
+    return _withGuideRail(
+      theme,
       bistreColumn([
         if (fullShellCmd.isNotEmpty)
           toolShellCommandBox(

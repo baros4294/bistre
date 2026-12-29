@@ -115,77 +115,98 @@ class GlobalSearchFilterBar extends StatelessWidget {
         : visibleHitCount == 0
         ? '0 / 0'
         : '${clampedIndex + 1} / $visibleHitCount';
-    return BistreSpacing.steb(8, 6, 16, 6).pad(
-      Row(
-        key: const ValueKey('global_search_filter_bar'),
-        spacing: BistreSpacing.s8,
-        children: [
-          bistreWrap(
-            [
-              _filterDropdown<String>(
-                'global_search_role_filter',
-                selectedRole,
-                [
-                  (null, t(L10nKey.searchFilterAllRoles)),
-                  ('user', t(L10nKey.shellRoleUser)),
-                  ('assistant', t(L10nKey.shellRoleAssistant)),
-                ],
-                onRoleChanged,
-              ),
-              _filterDropdown<int>('global_search_date_filter', selectedDays, [
-                (null, t(L10nKey.searchFilterAnyTime)),
-                (7, t(L10nKey.searchFilterLast7Days)),
-                (30, t(L10nKey.searchFilterLast30Days)),
-                (90, t(L10nKey.searchFilterLast90Days)),
-              ], onDaysChanged),
-              if (threadOpts.length > 2)
+    final barBg = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(
+            theme.bgElevated,
+            lightDepth: 0.02,
+            darkDepth: 0.14,
+          );
+    final clearTone = BistreAccentOption.readableInk(
+      theme.accentBrass,
+      <Color>[barBg, theme.bgElevated],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
+    return ColoredBox(
+      color: barBg,
+      child: BistreSpacing.steb(8, 6, 16, 6).pad(
+        Row(
+          key: const ValueKey('global_search_filter_bar'),
+          spacing: BistreSpacing.s8,
+          children: [
+            bistreWrap(
+              [
                 _filterDropdown<String>(
-                  'global_search_thread_filter',
-                  selectedThreadId,
-                  threadOpts,
-                  onThreadChanged,
-                  searchable: true,
-                  searchPlaceholder: t(L10nKey.sidebarFilterPlaceholder),
+                  'global_search_role_filter',
+                  selectedRole,
+                  [
+                    (null, t(L10nKey.searchFilterAllRoles)),
+                    ('user', t(L10nKey.shellRoleUser)),
+                    ('assistant', t(L10nKey.shellRoleAssistant)),
+                  ],
+                  onRoleChanged,
                 ),
-              if (hasActiveFilters)
-                BistreInteractive(
-                  key: const ValueKey('global_search_clear_filters'),
-                  semanticsLabel: t(L10nKey.searchFilterClear),
-                  focusBorderRadius: BistreRadius.r6,
-                  onTap: onClearFilters,
-                  builder: (_, hovered, _) => DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: hovered ? theme.hoverTint : null,
-                      borderRadius: BorderRadius.circular(BistreRadius.r6),
-                    ),
-                    child: BistreSpacing.xy(8, 4).pad(
-                      InkText.caption(
-                        t(L10nKey.searchFilterClear),
-                        color: theme.accentBrass,
-                        fontWeight: FontWeight.w600,
+                _filterDropdown<int>(
+                  'global_search_date_filter',
+                  selectedDays,
+                  [
+                    (null, t(L10nKey.searchFilterAnyTime)),
+                    (7, t(L10nKey.searchFilterLast7Days)),
+                    (30, t(L10nKey.searchFilterLast30Days)),
+                    (90, t(L10nKey.searchFilterLast90Days)),
+                  ],
+                  onDaysChanged,
+                ),
+                if (threadOpts.length > 2)
+                  _filterDropdown<String>(
+                    'global_search_thread_filter',
+                    selectedThreadId,
+                    threadOpts,
+                    onThreadChanged,
+                    searchable: true,
+                    searchPlaceholder: t(L10nKey.sidebarFilterPlaceholder),
+                  ),
+                if (hasActiveFilters)
+                  BistreInteractive(
+                    key: const ValueKey('global_search_clear_filters'),
+                    semanticsLabel: t(L10nKey.searchFilterClear),
+                    focusBorderRadius: BistreRadius.r6,
+                    onTap: onClearFilters,
+                    builder: (_, hovered, _) => DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: hovered ? theme.hoverTint : null,
+                        borderRadius: BorderRadius.circular(BistreRadius.r6),
+                      ),
+                      child: BistreSpacing.xy(8, 4).pad(
+                        InkText.caption(
+                          t(L10nKey.searchFilterClear),
+                          color: clearTone,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
+              ],
+              spacing: 4,
+              runSpacing: 4,
+              center: true,
+            ).exp,
+            if (showCount)
+              BistreLiveStatus(
+                announcement: isRefreshing
+                    ? t(L10nKey.asyncPanelLoading)
+                    : t(L10nKey.shellSearchResults, {'count': visibleHitCount}),
+                debounce: BistreLiveStatus.defaultDebounce,
+                child: InkText.caption(
+                  counterLabel,
+                  color: theme.inkSecondary,
+                  tabularFigures: true,
+                  textDirection: isRefreshing ? null : TextDirection.ltr,
                 ),
-            ],
-            spacing: 4,
-            runSpacing: 4,
-            center: true,
-          ).exp,
-          if (showCount)
-            BistreLiveStatus(
-              announcement: isRefreshing
-                  ? t(L10nKey.asyncPanelLoading)
-                  : t(L10nKey.shellSearchResults, {'count': visibleHitCount}),
-              debounce: BistreLiveStatus.defaultDebounce,
-              child: InkText.caption(
-                counterLabel,
-                color: theme.inkMuted,
-                tabularFigures: true,
-                textDirection: isRefreshing ? null : TextDirection.ltr,
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

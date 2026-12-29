@@ -82,24 +82,34 @@ class PlanApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+    final accentInk = Color(
+      BistreContrast.ensureContrast(
+        t.accentBrass.toARGB32(),
+        <int>[t.bgElevated.toARGB32()],
+        towardArgb: t.inkPrimary.toARGB32(),
+        minRatio: t.reducedEffects ? 7.0 : 4.5,
+        minApcaLc: t.reducedEffects ? 75.0 : 60.0,
+      ),
+    );
     return _stepCard(t, [
       bistreRow(
         [
-          BistreUiIcon.document.glyph(14, t.accentBrass),
+          BistreUiIcon.document.glyph(14, accentInk),
           InkText.label(
             plan.title ?? l.t(L10nKey.planApprovalTitle),
             color: t.inkPrimary,
           ).exp,
           InkText.caption(
             l.t(L10nKey.modePlan),
-            color: t.accentBrass,
-            fontWeight: FontWeight.w500,
+            color: accentInk,
+            fontWeight: FontWeight.w600,
             singleLine: true,
           ),
         ],
         spacing: 8,
         max: true,
       ),
+      const FolioDivider(),
       InkText(plan.summary, color: t.inkPrimary),
       bistreWrap([
         _cardBtn(
