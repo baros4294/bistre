@@ -12,13 +12,10 @@ import 'package:bistre_lints/src/target_path.dart';
 /// views, and dynamic/oversized segmented controls:
 /// 1. `SingleChildScrollView` or `ListView` (including `.builder`/`.separated`/
 ///    `.custom`) with `scrollDirection: Axis.horizontal`, unless on the narrow
-///    non-extensible allowlist (`focusable_horizontal_scroller.dart`,
-///    `global_search_modal.dart`).
+///    non-extensible allowlist (`focusable_horizontal_scroller.dart`).
 /// 2. `Wrap`, `bistreWrap`, `Row`, or `bistreRow` containing `> 3` static
 ///    `InkChip` children, or dynamic `for (...)` / `.map(...)` / `List.generate`
-///    `InkChip` generation (unless on the narrow `media_options_popover.dart`
-///    allowlist as the `else` branch of a `BistreDropdown(searchable: true)` or
-///    `VerticalFuzzyPicker` switch).
+///    `InkChip` generation.
 /// 3. `BistreSegmentedControl` with `> 3` static options, or dynamic
 ///    `for (...)` / `.map(...)` / `List.generate` options (unless on the narrow
 ///    schema-backed `schema_settings_sheet.dart` allowlist).
@@ -52,15 +49,8 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
 
   /// Narrow allowlist for non-extensible `Axis.horizontal` scroll containers:
   /// - `focusable_horizontal_scroller.dart`: shared wide-content viewport scroller (code/tables/math/mermaid).
-  /// - `global_search_modal.dart`: fixed 2-dropdown filter bar (Role + Date).
   static const Set<String> _allowedHorizontalScrollFiles = <String>{
     'apps/bistre_app/lib/design/controls/focusable_horizontal_scroller.dart',
-    'apps/bistre_app/lib/features/shell/chrome/global_search_modal.dart',
-  };
-
-  /// Narrow allowlist for bounded `if (choices.length > 3) BistreDropdown(searchable: true) else bistreWrap(...)`.
-  static const Set<String> _allowedDropdownFallbackFiles = <String>{
-    'apps/bistre_app/lib/features/chat/composer/media_options_popover.dart',
   };
 
   /// Narrow allowlist for Rust-schema-validated fixed 2-3 choice `segmented` controls.
@@ -114,7 +104,7 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     if (_horizontalChipContainers.contains(target.typeName)) {
       final childrenExpr = _extractChildrenExpression(target.typeName, args);
       if (childrenExpr != null &&
-          _isExtensibleChipChildren(node, childrenExpr, prefixes, relPath)) {
+          _isExtensibleChipChildren(childrenExpr, prefixes)) {
         return true;
       }
     }
@@ -162,25 +152,15 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
   }
 
   static bool _isExtensibleChipChildren(
-    AstNode containerNode,
     Expression childrenExpr,
     Set<String> prefixes,
-    String? relPath,
   ) {
     if (childrenExpr is ListLiteral) {
       final counts = _ChipListCounts();
       _inspectElements(childrenExpr.elements, prefixes, counts);
 
-      if (counts.staticChips > _maxFixedHorizontalChoices) return true;
-      if (counts.hasDynamicChips &&
-          !_isAllowedBoundedDropdownFallback(
-            containerNode,
-            prefixes,
-            relPath,
-          )) {
-        return true;
-      }
-      return false;
+      return counts.staticChips > _maxFixedHorizontalChoices ||
+          counts.hasDynamicChips;
     }
     return _containsWidgetCall(childrenExpr, 'InkChip', prefixes);
   }
@@ -234,30 +214,6 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
       return t != null && t.typeName == 'InkChip';
     }
     return false;
-  }
-
-  static bool _isAllowedBoundedDropdownFallback(
-    AstNode containerNode,
-    Set<String> prefixes,
-    String? relPath,
-  ) {
-    if (!_allowedDropdownFallbackFiles.contains(relPath)) return false;
-    final parent = containerNode.parent;
-    if (parent is IfElement && identical(parent.elseElement, containerNode)) {
-      return _containsSearchableDropdown(parent.thenElement, prefixes) ||
-          _containsWidgetCall(
-            parent.thenElement,
-            'VerticalFuzzyPicker',
-            prefixes,
-          );
-    }
-    return false;
-  }
-
-  static bool _containsSearchableDropdown(AstNode root, Set<String> prefixes) {
-    final finder = _SearchableDropdownFinder(prefixes);
-    root.accept(finder);
-    return finder.found;
   }
 
   static bool _hasOversizedOrDynamicSegmentedOptions(
@@ -349,38 +305,6 @@ class _WidgetCallFinder extends RecursiveAstVisitor<void> {
   void visitMethodInvocation(MethodInvocation node) {
     final t = extractCallTarget(node, prefixes);
     if (t != null && t.typeName == typeName) found = true;
-    super.visitMethodInvocation(node);
-  }
-}
-
-class _SearchableDropdownFinder extends RecursiveAstVisitor<void> {
-  _SearchableDropdownFinder(this.prefixes);
-
-  final Set<String> prefixes;
-  bool found = false;
-
-  void _check(AstNode node, ArgumentList args) {
-    final t = extractCallTarget(node, prefixes);
-    if (t == null || t.typeName != 'BistreDropdown') return;
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == 'searchable') {
-        final expr = arg.argumentExpression;
-        if (expr is BooleanLiteral && expr.value) {
-          found = true;
-        }
-      }
-    }
-  }
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    _check(node, node.argumentList);
-    super.visitInstanceCreationExpression(node);
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    _check(node, node.argumentList);
     super.visitMethodInvocation(node);
   }
 }

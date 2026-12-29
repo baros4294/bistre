@@ -220,11 +220,25 @@ Widget buildScroller() => SingleChildScrollView(
   child: Row(children: []),
 );
 ''',
-      filePath: '/repo/apps/bistre_app/lib/features/shell/chrome/global_search_modal.dart',
+      filePath: '/repo/apps/bistre_app/lib/design/controls/focusable_horizontal_scroller.dart',
     );
     expect(allowedScroller.horizontalExtensibleChips, isEmpty);
 
-    final allowedFallback = analyzeLintSource(
+    final rejectedGlobalSearchScroller = analyzeLintSource(
+      '''
+Widget buildScroller() => SingleChildScrollView(
+  scrollDirection: Axis.horizontal,
+  child: Row(children: []),
+);
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/shell/chrome/global_search_modal.dart',
+    );
+    expect(
+      rejectedGlobalSearchScroller.horizontalExtensibleChips,
+      hasLength(1),
+    );
+
+    final rejectedMediaOptionsFallback = analyzeLintSource(
       '''
 Widget buildFallback(List<String> items, bool useDropdown) => Column(
   children: [
@@ -239,24 +253,10 @@ Widget buildFallback(List<String> items, bool useDropdown) => Column(
 ''',
       filePath: '/repo/apps/bistre_app/lib/features/chat/composer/media_options_popover.dart',
     );
-    expect(allowedFallback.horizontalExtensibleChips, isEmpty);
-
-    final unsearchableFallback = analyzeLintSource(
-      '''
-Widget buildFallback(List<String> items, bool useDropdown) => Column(
-  children: [
-    if (useDropdown)
-      BistreDropdown<String>(options: [])
-    else
-      bistreWrap([
-        for (final item in items) InkChip(label: item),
-      ]),
-  ],
-);
-''',
-      filePath: '/repo/apps/bistre_app/lib/features/chat/composer/media_options_popover.dart',
+    expect(
+      rejectedMediaOptionsFallback.horizontalExtensibleChips,
+      hasLength(1),
     );
-    expect(unsearchableFallback.horizontalExtensibleChips, hasLength(1));
 
     final allowedSchemaSegmented = analyzeLintSource(
       '''

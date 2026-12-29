@@ -206,10 +206,7 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
     if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
       aiSlopChrome.add(node);
     }
-    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenLiteral(
-      node.value,
-      filePath: filePath,
-    )) {
+    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenLiteral(node.value)) {
       hardcodedPresetsAndTemplates.add(node);
     }
     super.visitSimpleStringLiteral(node);
@@ -287,7 +284,6 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
   void visitFunctionDeclaration(FunctionDeclaration node) {
     if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
       node.name.lexeme,
-      filePath: filePath,
     )) {
       hardcodedPresetsAndTemplates.add(node);
     }
@@ -298,7 +294,6 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
   void visitMethodDeclaration(MethodDeclaration node) {
     if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
       node.name.lexeme,
-      filePath: filePath,
     )) {
       hardcodedPresetsAndTemplates.add(node);
     }
@@ -309,7 +304,6 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
   void visitVariableDeclaration(VariableDeclaration node) {
     if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
       node.name.lexeme,
-      filePath: filePath,
     )) {
       hardcodedPresetsAndTemplates.add(node);
     }
