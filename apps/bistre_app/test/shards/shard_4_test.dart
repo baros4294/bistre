@@ -45,10 +45,11 @@ import '../shell/thread_controller_sloc_test.dart' as s42;
 import '../shell/wave27_mobile_nav_sheets_test.dart' as s43;
 import '../shell/wave46_export_bookmarks_schedules_test.dart' as s44;
 import '../shell/wave70_assistant_memory_schedules_bookmarks_test.dart' as s45;
+import '../shell_controller_isolation_test.dart' as s48;
 import '../ui_guards/ui_design_spec_guards_test.dart' as s46;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 4 (47 suites (including tagged `ffi` round-trip)).
+/// Balanced Flutter test shard 4 (48 suites (including tagged `ffi` round-trip)).
 const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('bridge/history_bin_test.dart', s01.main),
   ShardSuite('chat/chat_actions_compaction_test.dart', s02.main),
@@ -105,6 +106,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
     'shell/wave70_assistant_memory_schedules_bookmarks_test.dart',
     s45.main,
   ),
+  ShardSuite('shell_controller_isolation_test.dart', s48.main),
   ShardSuite('ui_guards/ui_design_spec_guards_test.dart', s46.main),
 ];
 

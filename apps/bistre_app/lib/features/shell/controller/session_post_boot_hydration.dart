@@ -1,0 +1,225 @@
+part of 'session_lifecycle_controller.dart';
+
+mixin _SessionPostBootHydration on _SessionLifecycleBase {
+  Future<void> _probeLowMemoryHost() async {
+    final low = await detectLowMemoryHost();
+    if (!low || _ses.disposed) return;
+    _folio.setLowMemoryMode(true);
+    IdleMemoryManager.instance.setLowMemoryHost(true);
+    configureImageCacheCap(lowMemory: true);
+    if (!IdleMemoryManager.instance.isGpuIdleTrimmed) {
+      unawaited(configureGpuResourceCacheCap(lowMemory: true));
+    }
+  }
+
+  void _markWorkspaceHydrated() {
+    if (_ses.workspaceConfigHydrated) return;
+    _ses.workspaceConfigHydrated = true;
+    _folio.hostHandoffController.drainHostHandoffs(
+      includeWorkspaceFolders: true,
+    );
+  }
+
+  void evictIdleCaches({
+    bool clearImageCache = false,
+    bool clearLiveImages = false,
+    bool awaitAndroidMaintenance = false,
+    bool notifyMemoryPressure = false,
+    bool trimGpuCache = false,
+    bool trimHost = true,
+  }) {
+    if (_inactive || IdleMemoryManager.instance.isDispatchingMemoryPressure) {
+      return;
+    }
+    unawaited(
+      IdleMemoryManager.instance.runIdleCompaction(
+        isActive: () => !_inactive,
+        clearDartCaches: () {
+          _ts.clearTransientCaches();
+          evictTransientCachesForIdle(
+            clearImageCache: clearImageCache,
+            clearLiveImages: clearLiveImages,
+          );
+        },
+        reclaimEngineMemory: () =>
+            _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
+        awaitAndroidMaintenance: awaitAndroidMaintenance,
+        notifyMemoryPressure: notifyMemoryPressure,
+        trimGpuCache: trimGpuCache,
+        trimHost: trimHost,
+      ),
+    );
+  }
+
+  Future<void> ensureSecondaryPostBootMetadataLoaded() {
+    if (_inactive || _ses.secondaryMetadataLoaded) {
+      return Future<void>.value();
+    }
+    return _ses.secondaryMetadataFuture ??= () async {
+      _ses.secondaryMetadataTimer?.cancel();
+      _ses.secondaryMetadataTimer = null;
+      try {
+        final activeTid = _ts.activeThread?.id;
+        final prevProse = _prefs.loadedProseFontFamily;
+        final prevMono = _prefs.loadedMonoFontFamily;
+        final (power, bg, spend, stats) = await (
+          _gw.powerGuardStatus(),
+          _gw.listBackgroundTasks(threadId: activeTid),
+          _gw.getWalletDailySpendMicros(),
+          _gw.getStorageStats(),
+        ).wait;
+        if (_ses.disposed) return;
+        final bgChanged = bg.isNotEmpty;
+        final spendChanged = spend != _cat.walletDailySpendMicros;
+        _ses.powerStatus = power;
+        _ses.chatState.backgroundTasks = bg;
+        _cat.walletDailySpendMicros = spend;
+        _cat.storageStats = stats;
+        if (_ses.health case final h?) {
+          _ses.health = EngineHealth(
+            coreVersion: h.coreVersion,
+            schemaVersion: stats.schemaVersion,
+            walModeActive: stats.walModeActive,
+            threadCount: stats.threadCount,
+            nodeCount: stats.nodeCount,
+            activeRuns: stats.activeRuns,
+            statusKey: h.statusKey,
+            vaultState: h.vaultState,
+            vaultDetail: h.vaultDetail,
+          );
+        }
+        _syncThreadCount(stats.threadCount);
+        await Future.wait([
+          if (!_ses.workspaceConfigHydrated)
+            _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
+          _folio.settingsController.refreshSettingsProjection(notify: false),
+          _folio.assistantCatalogController.loadAllAssistantTools(),
+          _folio.otaStorageController.loadPendingUpdate(),
+          _folio.settingsController.loadExtendedKvPrefs(),
+          if (!_ses.safeMode) _prefs.hydrateCustomFonts(),
+        ]);
+        if (_ses.disposed) return;
+        _markWorkspaceHydrated();
+        _ses.secondaryMetadataLoaded = true;
+        final fontsChanged =
+            prevProse != _prefs.loadedProseFontFamily ||
+            prevMono != _prefs.loadedMonoFontFamily;
+        if (bgChanged || spendChanged || fontsChanged || _prefs.settingsOpen) {
+          _folio.notify(
+            StoreMask.catalog |
+                (bgChanged ? StoreMask.session : 0) |
+                (fontsChanged ? StoreMask.prefsAppearance : 0),
+          );
+        }
+        if (!_ses.disposed) evictIdleCaches();
+      } catch (e) {
+        _folio.noteNonFatal('post_boot_secondary_metadata', e);
+      } finally {
+        _ses.secondaryMetadataFuture = null;
+      }
+    }();
+  }
+
+  Future<void> _hydratePostBootMetadata({bool deferSecondary = false}) async {
+    try {
+      final activeTid = _ts.activeThread?.id;
+      final snapshotSeq = _ses.nextRunSnapshotSeq();
+      final (active, threadRun) = await (
+        _gw.listAgentRuns(onlyActive: true, limit: 8),
+        activeTid == null
+            ? Future<List<EngineAgentRun>>.value(const <EngineAgentRun>[])
+            : _gw.listAgentRuns(threadId: activeTid, limit: 1),
+      ).wait;
+      if (_ses.disposed) return;
+      final activeChanged = _folio.agentRunController.applyRunsSnapshot(
+        active,
+        threadRun,
+        snapshotSeq: snapshotSeq,
+      );
+      final changed = _ses.agentRuns.isNotEmpty;
+      _ses.fullAgentRunsLoaded = false;
+      if (activeChanged) _folio.notify(StoreMask.run);
+      _folio.agentRunController.maybeEnsureSubagentRunsLoaded();
+      final hydrateWorkspaceNow =
+          !deferSecondary || _ses.pendingHostHandoffs.isNotEmpty;
+      final activeGen = _folio.threadEpoch;
+      await Future.wait([
+        _folio.agentRunController.restoreUnreadDone(),
+        _folio.toolApprovalController.restorePendingApprovals(),
+        if (activeTid != null)
+          _folio.threadBranchController.refreshTodos(generation: activeGen),
+        if (activeTid != null)
+          _folio.nonFatalVoid(
+            'post_boot_steering',
+            () => _folio.sessionOpsController.reloadSteering(activeTid),
+          ),
+        if (hydrateWorkspaceNow)
+          _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
+      ]);
+      if (_ses.disposed) return;
+      if (hydrateWorkspaceNow) _markWorkspaceHydrated();
+      await _finishPostBootHydration(
+        deferSecondary: deferSecondary,
+        changed: changed,
+        activeChanged: activeChanged,
+      );
+    } catch (e) {
+      _folio.noteNonFatal('post_boot_metadata', e);
+    }
+  }
+
+  Future<void> _finishPostBootHydration({
+    required bool deferSecondary,
+    required bool changed,
+    required bool activeChanged,
+  }) async {
+    if (!deferSecondary) {
+      await ensureSecondaryPostBootMetadataLoaded();
+    } else if (!_ses.secondaryMetadataLoaded &&
+        _ses.secondaryMetadataFuture == null) {
+      _ses.secondaryMetadataTimer?.cancel();
+      _ses.secondaryMetadataTimer = Timer(
+        SessionStore.kDeferredSecondaryMetadataDelay,
+        () {
+          _ses.secondaryMetadataTimer = null;
+          if (!_inactive) unawaited(ensureSecondaryPostBootMetadataLoaded());
+        },
+      );
+    }
+    if (_ses.disposed) return;
+    if (_prefs.settings.otaAutoCheck && !_ses.safeMode) {
+      _ses.otaAutoCheckTimer?.cancel();
+      _ses.otaAutoCheckTimer = Timer(SessionStore.kDeferredOtaCheckDelay, () {
+        _ses.otaAutoCheckTimer = null;
+        if (!_inactive && _prefs.settings.otaAutoCheck && !_ses.safeMode) {
+          unawaited(
+            _folio.otaStorageController.checkForUpdates(background: true),
+          );
+        }
+      });
+    }
+    if (BistrePowerGuardHost.isAndroid) {
+      _ses.chatState.androidKeepReadyInBackground =
+          _prefs.settings.androidKeepReady;
+      await _folio.hostHandoffController.refreshAndroidHostStates();
+      if (_ses.chatState.androidKeepReadyInBackground ||
+          _folio.hasAnyActiveRun) {
+        await _folio.hostHandoffController.syncAndroidService();
+      }
+      BistrePowerGuardHost.attachPowerEventListener(
+        (k) => unawaited(_gw.notifyPowerEvent(k)),
+      );
+    }
+    if (!_ses.disposed && changed && !activeChanged) {
+      _folio.notify(StoreMask.session);
+    }
+    if (!_inactive) {
+      final isAndroid = IdleMemoryManager.instance.isAndroid;
+      evictIdleCaches(
+        awaitAndroidMaintenance: true,
+        notifyMemoryPressure: isAndroid,
+        trimGpuCache: isAndroid,
+      );
+    }
+  }
+}
