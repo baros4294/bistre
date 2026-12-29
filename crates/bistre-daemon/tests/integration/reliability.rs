@@ -4,9 +4,11 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+#[cfg(unix)]
 use bistre_core::daemon_launch::{DesktopEngine, open_desktop_engine};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive};
 use bistre_core::process_util::{desktop_host_command, spawn_contained};
+#[cfg(unix)]
 use bistre_protocol::{NodeRole, ThreadMode};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
