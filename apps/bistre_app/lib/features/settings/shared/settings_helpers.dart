@@ -299,7 +299,9 @@ bool shareCodeIncludesApiKey(String raw) {
     final key = decoded['apiKey'];
     return key is String && key.trim().isNotEmpty;
   } on FormatException catch (e) {
-    debugPrint('[bistre] shareCodeIncludesApiKey invalid share code: ${e.message}');
+    debugPrint(
+      '[bistre] shareCodeIncludesApiKey invalid share code: ${e.message}',
+    );
     return false;
   }
 }
