@@ -493,3 +493,61 @@ async fn execute_ready_prefetch_loads_privacy_policy_off_worker() -> TestResult 
     assert_eq!(settled.len(), 2);
     Ok(())
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn prefetch_bounds_concurrency_and_deduplicates_calls() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-bounds", "turn:bounds", false)?;
+    let ctx = env.ctx();
+
+    let many: Vec<StoredToolCall> = (0..(MAX_PREFETCH_CALLS + 4))
+        .map(|i| {
+            test_call(
+                &format!("c_many_{i}"),
+                "read",
+                &format!(r#"{{"path":"f{i}.txt"}}"#),
+            )
+        })
+        .collect();
+    let bounded = collect_prefetch_candidates(&ctx, 0, &env.policy, &many).await;
+    assert_eq!(bounded.len(), MAX_PREFETCH_CALLS);
+
+    let dup_id_calls = vec![
+        test_call("dup_id", "read", r#"{"path":"a.txt"}"#),
+        test_call("dup_id", "read", r#"{"path":"b.txt"}"#),
+        test_call("c_after_dup", "read", r#"{"path":"c.txt"}"#),
+    ];
+    let dup_id_ready = collect_prefetch_candidates(&ctx, 20, &env.policy, &dup_id_calls).await;
+    assert!(dup_id_ready.is_empty());
+
+    let dup_sig_calls = vec![
+        test_call("s1", "read", r#"{"path":"same.txt"}"#),
+        test_call("s2", "read", r#"{"path":"same.txt"}"#),
+        test_call("s3", "read", r#"{"path":"other.txt"}"#),
+    ];
+    let dup_sig_ready = collect_prefetch_candidates(&ctx, 30, &env.policy, &dup_sig_calls).await;
+    assert!(dup_sig_ready.is_empty());
+    Ok(())
+}
+
+#[test]
+fn tool_prefetch_prod_files_stay_within_450_sloc_budget() -> TestResult {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for rel in [
+        "src/agent/tool_prefetch.rs",
+        "src/agent/tool_prefetch/plan.rs",
+    ] {
+        let src = std::fs::read_to_string(manifest.join(rel))?;
+        let sloc = src
+            .lines()
+            .filter(|l| {
+                let t = l.trim();
+                !t.is_empty() && !t.starts_with("//")
+            })
+            .count();
+        assert!(
+            (30..=450).contains(&sloc),
+            "{rel}: {sloc} prod SLOC (expected 30..=450)"
+        );
+    }
+    Ok(())
+}

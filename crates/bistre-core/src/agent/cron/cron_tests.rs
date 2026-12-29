@@ -767,3 +767,39 @@ fn poll_reconciliation_unwedges_non_active_statuses_and_allows_next_tick() -> Te
     }
     Ok(())
 }
+
+#[test]
+fn cron_schedule_fails_closed_on_interval_overflow_extreme_timestamps_and_bad_tz() {
+    assert!(compute_next_run_unix_ms("every 999999999999999d", 1_000).is_err());
+    assert!(compute_next_run_unix_ms("every 10s", i64::MAX - 1_000).is_err());
+    assert!(compute_next_run_unix_ms("* * * * *", i64::MAX).is_err());
+    assert!(compute_next_run_unix_ms("TZ=America/New_York * * * * *", i64::MAX).is_err());
+    assert!(compute_next_run_unix_ms("TZ= * * * * *", 1_700_000_000_000).is_err());
+    assert!(compute_next_run_unix_ms("TZ=Mars/Olympus * * * * *", 1_700_000_000_000).is_err());
+    assert!(compute_next_run_unix_ms("TZ=UTC", 1_700_000_000_000).is_err());
+}
+
+#[test]
+fn cron_prod_files_stay_within_450_sloc_budget() -> TestResult {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for rel in [
+        "src/agent/cron.rs",
+        "src/agent/cron/coordinator.rs",
+        "src/agent/cron/schedule.rs",
+        "src/agent/cron/tz.rs",
+    ] {
+        let src = std::fs::read_to_string(manifest.join(rel))?;
+        let sloc = src
+            .lines()
+            .filter(|l| {
+                let t = l.trim();
+                !t.is_empty() && !t.starts_with("//")
+            })
+            .count();
+        assert!(
+            (30..=450).contains(&sloc),
+            "{rel}: {sloc} prod SLOC (expected 30..=450)"
+        );
+    }
+    Ok(())
+}

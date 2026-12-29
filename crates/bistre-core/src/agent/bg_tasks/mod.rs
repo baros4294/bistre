@@ -10,29 +10,34 @@ mod launch;
 #[cfg(feature = "desktop-host")]
 mod launch_guard;
 pub(crate) mod lifecycle;
+mod state;
 #[cfg(feature = "desktop-host")]
 mod supervisor;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use bistre_protocol::{
-    BackgroundTaskRecord, BistreError, BistreResult, EngineEvent, lock_or_recover,
-};
+use bistre_protocol::{BackgroundTaskRecord, BistreResult, EngineEvent, lock_or_recover};
 use bistre_storage::StorageHandle;
-use tokio::sync::{Notify, broadcast, mpsc, oneshot};
+use tokio::sync::{Notify, broadcast, oneshot};
 
+use self::lifecycle::CancelReason;
 pub(crate) use self::lifecycle::CompletedWakeup;
 #[cfg(any(test, feature = "desktop-host"))]
 pub(crate) use self::lifecycle::WakeupKind;
-use self::lifecycle::{CancelReason, TaskLifecycleMachine};
+#[cfg(feature = "desktop-host")]
+use self::state::LiveTaskEntry;
+use self::state::{
+    MAX_STDIN_BYTES, MAX_TASK_OUTPUT_TAIL_BYTES, ManagerState, send_kills, stdin_too_large_err,
+    task_not_running_err, thread_mismatch_err,
+};
 use crate::{
-    agent::bg_task_io::{MAX_TAIL_BYTES, read_confined_task_log, tail_utf8},
-    events::note_write,
+    agent::bg_task_io::{read_confined_task_log, tail_utf8},
+    events::{note_write, warn_err},
     providers::AtomicStopSignal,
     task_spawn::drain_join_set,
     tools::ToolExecutionOutput,
@@ -52,92 +57,6 @@ pub(crate) const MAX_REACTIVE_WAKEUPS: u32 = 16;
 /// Bounded stdin message queue depth per running task.
 #[cfg(feature = "desktop-host")]
 pub(super) const STDIN_QUEUE_CAP: usize = 16;
-/// Maximum buffered completed wakeups retained per thread.
-#[cfg(feature = "desktop-host")]
-const MAX_QUEUED_WAKEUPS_PER_THREAD: usize = 64;
-
-pub(super) struct LiveTaskEntry {
-    pub(super) thread_id: String,
-    pub(super) is_daemon: bool,
-    pub(super) lifecycle: TaskLifecycleMachine,
-    pub(super) kill_tx: Option<oneshot::Sender<()>>,
-    pub(super) stdin_tx: Option<mpsc::Sender<Vec<u8>>>,
-    pub(super) snapshot: Arc<Mutex<BackgroundTaskRecord>>,
-}
-
-#[derive(Default)]
-pub(super) struct ManagerState {
-    pub(super) tasks: HashMap<String, LiveTaskEntry>,
-    pub(super) wakeups: HashMap<String, VecDeque<CompletedWakeup>>,
-    pub(super) notifiers: HashMap<String, Arc<Notify>>,
-    pub(super) thread_epochs: HashMap<String, u64>,
-}
-
-impl ManagerState {
-    pub(super) fn ensure_notifier(&mut self, thread_id: &str) -> Arc<Notify> {
-        Arc::clone(
-            self.notifiers
-                .entry(thread_id.to_owned())
-                .or_insert_with(|| Arc::new(Notify::new())),
-        )
-    }
-
-    #[cfg(feature = "desktop-host")]
-    pub(super) fn ensure_thread_epoch(&mut self, thread_id: &str) -> u64 {
-        *self.thread_epochs.entry(thread_id.to_owned()).or_insert(0)
-    }
-
-    #[cfg(feature = "desktop-host")]
-    pub(super) fn current_thread_epoch(&self, thread_id: &str) -> u64 {
-        self.thread_epochs.get(thread_id).copied().unwrap_or(0)
-    }
-
-    fn advance_thread_epoch(&mut self, thread_id: &str) {
-        let entry = self.thread_epochs.entry(thread_id.to_owned()).or_insert(0);
-        *entry = entry.saturating_add(1);
-    }
-
-    fn advance_all_thread_epochs(&mut self) {
-        for epoch in self.thread_epochs.values_mut() {
-            *epoch = epoch.saturating_add(1);
-        }
-        for task in self.tasks.values() {
-            self.thread_epochs
-                .entry(task.thread_id.clone())
-                .or_insert(1);
-        }
-    }
-
-    #[cfg(feature = "desktop-host")]
-    pub(super) fn push_wakeup(
-        &mut self,
-        thread_id: &str,
-        wakeup: CompletedWakeup,
-    ) -> Option<Arc<Notify>> {
-        let queue = self.wakeups.entry(thread_id.to_owned()).or_default();
-        if queue.len() >= MAX_QUEUED_WAKEUPS_PER_THREAD {
-            let _dropped = queue.pop_front();
-        }
-        queue.push_back(wakeup);
-        self.notifiers.get(thread_id).cloned()
-    }
-}
-
-fn thread_mismatch_err() -> BistreError {
-    crate::tool_spill::err_tier("task_thread_mismatch")
-}
-
-fn task_not_running_err() -> BistreError {
-    crate::tool_spill::err_not_found("task_not_running")
-}
-
-fn send_kills(killers: Vec<oneshot::Sender<()>>, reason: &str) {
-    for tx in killers {
-        if tx.send(()).is_err() {
-            tracing::debug!("{reason}");
-        }
-    }
-}
 
 /// Process-wide coordinator for contained background shell commands.
 pub struct BackgroundTaskManager {
@@ -145,7 +64,7 @@ pub struct BackgroundTaskManager {
     pub(super) storage: Arc<StorageHandle>,
     #[cfg(feature = "desktop-host")]
     pub(super) events_tx: broadcast::Sender<EngineEvent>,
-    pub(super) state: Arc<Mutex<ManagerState>>,
+    state: Arc<Mutex<ManagerState>>,
     pub(super) supervisors: Mutex<crate::task_spawn::ErasedJoinSet<()>>,
 }
 
@@ -217,10 +136,16 @@ impl BackgroundTaskManager {
             .tasks
             .values()
             .any(|t| t.thread_id == thread_id);
-        live || self
-            .storage
-            .list_background_tasks(Some(thread_id), 1)
-            .is_ok_and(|rows| !rows.is_empty())
+        if live {
+            return true;
+        }
+        match self.storage.list_background_tasks(Some(thread_id), 1) {
+            Ok(rows) => !rows.is_empty(),
+            Err(err) => {
+                warn_err(&err, "checking persisted background tasks failed");
+                false
+            }
+        }
     }
 
     /// Drains all completed background wakeups queued for `thread_id`.
@@ -284,18 +209,25 @@ impl BackgroundTaskManager {
         std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
     }
 
-    /// Sends UTF-8 input only when `task_id` is owned by `thread_id` (fail closed on mismatch).
+    /// Sends bounded UTF-8 input only when `task_id` is owned by `thread_id` (fail closed on
+    /// ownership mismatch, terminal task, or oversized payload).
     pub async fn send_input_for_thread(
         &self,
         thread_id: &str,
         task_id: &str,
         input: &str,
     ) -> BistreResult<()> {
+        if input.len() > MAX_STDIN_BYTES {
+            return Err(stdin_too_large_err());
+        }
         let tx = {
             let guard = lock_or_recover(&self.state, "bg_task_stdin_owned");
             let entry = guard.tasks.get(task_id).ok_or_else(task_not_running_err)?;
             if entry.thread_id != thread_id {
                 return Err(thread_mismatch_err());
+            }
+            if entry.lifecycle.is_terminal() {
+                return Err(task_not_running_err());
             }
             entry.stdin_tx.clone()
         }
@@ -305,41 +237,44 @@ impl BackgroundTaskManager {
             .map_err(|_| crate::tool_spill::err_internal("task_stdin_closed"))
     }
 
-    fn kill_task_inner(
-        &self,
-        thread_id: Option<&str>,
-        task_id: &str,
-        reason: CancelReason,
-    ) -> BistreResult<bool> {
+    fn kill_task_unscoped(&self, task_id: &str, reason: CancelReason) -> bool {
+        let kill_tx = {
+            let mut guard = lock_or_recover(&self.state, "bg_task_kill");
+            let Some(entry) = guard.tasks.get_mut(task_id) else {
+                return false;
+            };
+            entry.lifecycle.request_cancel(reason);
+            entry.stdin_tx.take();
+            entry.kill_tx.take()
+        };
+        kill_tx.is_some_and(|tx| tx.send(()).is_ok())
+    }
+
+    #[cfg(feature = "desktop-host")]
+    pub(super) fn kill_task_with_reason(&self, task_id: &str, reason: CancelReason) -> bool {
+        self.kill_task_unscoped(task_id, reason)
+    }
+
+    /// Terminates one running background task and its entire process tree.
+    pub(crate) fn kill_task(&self, task_id: &str) -> bool {
+        self.kill_task_unscoped(task_id, CancelReason::UserKill)
+    }
+
+    /// Terminates a running task only when owned by `thread_id`.
+    pub fn kill_task_for_thread(&self, thread_id: &str, task_id: &str) -> BistreResult<bool> {
         let kill_tx = {
             let mut guard = lock_or_recover(&self.state, "bg_task_kill");
             let Some(entry) = guard.tasks.get_mut(task_id) else {
                 return Ok(false);
             };
-            if thread_id.is_some_and(|tid| entry.thread_id != tid) {
+            if entry.thread_id != thread_id {
                 return Err(thread_mismatch_err());
             }
-            entry.lifecycle.request_cancel(reason);
+            entry.lifecycle.request_cancel(CancelReason::UserKill);
             entry.stdin_tx.take();
             entry.kill_tx.take()
         };
         Ok(kill_tx.is_some_and(|tx| tx.send(()).is_ok()))
-    }
-
-    #[cfg(feature = "desktop-host")]
-    pub(super) fn kill_task_with_reason(&self, task_id: &str, reason: CancelReason) -> bool {
-        self.kill_task_inner(None, task_id, reason).unwrap_or(false)
-    }
-
-    /// Terminates one running background task and its entire process tree.
-    pub(crate) fn kill_task(&self, task_id: &str) -> bool {
-        self.kill_task_inner(None, task_id, CancelReason::UserKill)
-            .unwrap_or(false)
-    }
-
-    /// Terminates a running task only when owned by `thread_id`.
-    pub fn kill_task_for_thread(&self, thread_id: &str, task_id: &str) -> BistreResult<bool> {
-        self.kill_task_inner(Some(thread_id), task_id, CancelReason::UserKill)
     }
 
     fn kill_matching(&self, thread_id: Option<&str>, reason: CancelReason, log_msg: &str) {
@@ -412,11 +347,14 @@ impl BackgroundTaskManager {
                 rec.output_tail.clone_from(&snap.output_tail);
                 rec.status = snap.status;
             }
+            if rec.output_tail.len() > MAX_TASK_OUTPUT_TAIL_BYTES {
+                rec.output_tail = tail_utf8(&rec.output_tail, MAX_TASK_OUTPUT_TAIL_BYTES);
+            }
         }
         Ok(records)
     }
 
-    /// Reads one task's latest metadata and captured output tail (confined strictly to `task_logs`).
+    /// Reads one task's latest metadata and bounded captured output tail (confined strictly to `task_logs`).
     pub(crate) fn read_task_output(
         &self,
         task_id: &str,
@@ -435,11 +373,19 @@ impl BackgroundTaskManager {
                 None => return Ok(None),
             },
         };
-        if let Some(path) = &rec.output_overflow_path
-            && let Some(bytes) = read_confined_task_log(&self.data_dir, path)
-        {
-            let text = String::from_utf8_lossy(&bytes);
-            rec.output_tail = tail_utf8(&text, MAX_TAIL_BYTES * 4);
+        if let Some(path) = &rec.output_overflow_path {
+            if let Some(bytes) = read_confined_task_log(&self.data_dir, path) {
+                let text = String::from_utf8_lossy(&bytes);
+                rec.output_tail = tail_utf8(&text, MAX_TASK_OUTPUT_TAIL_BYTES);
+            } else {
+                tracing::warn!(
+                    task_id,
+                    "background task overflow log unreadable or outside task_logs confinement"
+                );
+            }
+        }
+        if rec.output_tail.len() > MAX_TASK_OUTPUT_TAIL_BYTES {
+            rec.output_tail = tail_utf8(&rec.output_tail, MAX_TASK_OUTPUT_TAIL_BYTES);
         }
         Ok(Some(rec))
     }

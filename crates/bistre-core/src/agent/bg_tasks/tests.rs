@@ -869,3 +869,52 @@ async fn dropping_run_or_background_shell_during_initial_persist_cleans_up_task_
     storage.shutdown()?;
     Ok(())
 }
+
+#[tokio::test]
+async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_bound() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = Arc::new(StorageHandle::open(dir.path().join("bg-bounds.db"))?);
+    let (events_tx, _) = broadcast::channel(16);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), events_tx);
+    let thread =
+        storage.create_thread(None, "Bounds", bistre_protocol::ThreadMode::Act, None, None)?;
+
+    let oversized = "x".repeat(MAX_STDIN_BYTES + 1);
+    let err = mgr
+        .send_input_for_thread(&thread.id, "any-task", &oversized)
+        .await;
+    assert_eq!(
+        err.as_ref().err().map(|e| e.detail_code.as_deref()),
+        Some(Some("task_stdin_too_large"))
+    );
+
+    let huge_tail = "y".repeat(MAX_TASK_OUTPUT_TAIL_BYTES + 1024);
+    storage.upsert_background_task(BackgroundTaskRecord {
+        id: "task_huge_tail".to_owned(),
+        thread_id: thread.id.clone(),
+        run_id: Some("run_huge".to_owned()),
+        label: "Huge tail".to_owned(),
+        command: "echo".to_owned(),
+        status: BackgroundTaskStatus::Completed,
+        exit_code: Some(0),
+        started_at_ms: 1_000,
+        finished_at_ms: Some(2_000),
+        output_tail: huge_tail,
+        output_overflow_path: Some("/outside/not-allowed.log".to_owned()),
+        is_daemon: false,
+    })?;
+
+    let loaded = mgr
+        .read_task_output_for_thread(&thread.id, "task_huge_tail")?
+        .ok_or("task missing")?;
+    assert!(loaded.output_tail.len() <= MAX_TASK_OUTPUT_TAIL_BYTES);
+    let listed = mgr.list_tasks(Some(&thread.id), 10)?;
+    assert_eq!(listed.len(), 1);
+    assert!(
+        listed
+            .first()
+            .is_some_and(|r| r.output_tail.len() <= MAX_TASK_OUTPUT_TAIL_BYTES)
+    );
+    storage.shutdown()?;
+    Ok(())
+}

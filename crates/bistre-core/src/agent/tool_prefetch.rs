@@ -2,28 +2,33 @@
 //! unattended-run rules, workspace-hook presence, and secondary-root confinement BEFORE
 //! spawning any concurrent future.
 
+mod plan;
+
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
-use bistre_protocol::{BistreResult, ToolRiskTier, TrustPreset, lock_or_recover};
-use bistre_storage::{StorageHandle, ToolIntentState};
-use serde_json::Value;
+#[cfg(any(test, feature = "replay-harness"))]
+use bistre_protocol::ToolRiskTier;
+use bistre_protocol::{BistreResult, TrustPreset};
+use bistre_storage::StorageHandle;
+#[cfg(test)]
+use bistre_storage::ToolIntentState;
 
+#[cfg(test)]
+use crate::tools::classify_tool_risk;
 use crate::{
-    agent::{RunApprovalPolicy, UnattendedApproval},
-    agent_tools::{ActiveToolCatalog, ToolPermission, parse_tool_arguments, permission_key},
-    durability::{
-        ToolPreDispatchInput, ToolPreDispatchOutcome, ToolReplaySafety, begin_tool_pre_dispatch,
-        classify_tool_replay_safety,
-    },
-    engine_runs::StreamServices,
-    off_worker::off_worker,
-    providers::AtomicStopSignal,
-    replay_policy::StoredToolCall,
-    tools::{ToolExecutionOutput, classify_tool_risk},
+    agent::RunApprovalPolicy, agent_tools::ActiveToolCatalog, durability::ToolPreDispatchOutcome,
+    engine_runs::StreamServices, off_worker::off_worker, providers::AtomicStopSignal,
+    replay_policy::StoredToolCall, tools::ToolExecutionOutput,
+};
+#[cfg(test)]
+use plan::MAX_PREFETCH_CALLS;
+use plan::{
+    PrefetchCtx, PrefetchSettlementGuard, ReadyPrefetchCall, collect_prefetch_candidates,
+    elapsed_ms,
 };
 
 /// Result of one prefetched read-only tool call that already claimed its single broker permit
-/// and recorded `Executing` via [`begin_tool_pre_dispatch`] before running.
+/// and recorded `Executing` via `begin_tool_pre_dispatch` before running.
 pub(crate) struct PrefetchedToolCall {
     pub outcome: BistreResult<ToolExecutionOutput>,
     pub duration_ms: i64,
@@ -31,26 +36,13 @@ pub(crate) struct PrefetchedToolCall {
     pub step_seq: u32,
 }
 
-type ReadyPrefetchCall = (usize, StoredToolCall, Value, u32, ToolPreDispatchOutcome);
 type PrefetchTaskResult = (usize, BistreResult<ToolExecutionOutput>, i64);
-
-struct PrefetchCtx<'a> {
-    storage: &'a Arc<StorageHandle>,
-    services: &'a StreamServices,
-    catalog: &'a ActiveToolCatalog,
-    thread_id: &'a str,
-    run_id: &'a str,
-}
-
-fn elapsed_ms(started: Instant) -> i64 {
-    i64::try_from(started.elapsed().as_millis()).unwrap_or(0)
-}
 
 /// Pre-executes the leading contiguous run of auto-approved, replay-safe read-only calls
 /// (`read`, `grep`, `glob`) concurrently when `calls.len() >= 2` and no pre-tool
 /// workspace hooks are active across any workspace root.
 /// Each prefetched call claims exactly one broker permit and journals `Executing` via
-/// [`begin_tool_pre_dispatch`] BEFORE spawning execution.
+/// `begin_tool_pre_dispatch` BEFORE spawning execution.
 /// Non-idempotent network tools (`web_fetch`, `web_search`) are excluded so they never
 /// execute before `begin_tool_pre_dispatch` persists `tool_execution_intents`.
 #[expect(
@@ -118,115 +110,6 @@ pub(crate) async fn prefetch_parallel_reads(
     execute_ready_prefetch(&ctx, cancel_flag, ready).await
 }
 
-struct PendingPrefetch {
-    call_id: String,
-    step_seq: u32,
-    pre_dispatch: ToolPreDispatchOutcome,
-}
-
-impl PendingPrefetch {
-    fn into_prefetched(
-        self,
-        outcome: BistreResult<ToolExecutionOutput>,
-        duration_ms: i64,
-    ) -> PrefetchedToolCall {
-        PrefetchedToolCall {
-            outcome,
-            duration_ms,
-            pre_dispatch: self.pre_dispatch,
-            step_seq: self.step_seq,
-        }
-    }
-}
-
-/// Scoped RAII guard owning every pre-dispatched prefetch handle outside `JoinSet` tasks.
-/// On normal return (including cancel or `JoinError`), callers drain `pending` for atomic
-/// commit in `tool_batch/`. If the prefetch future is dropped before returning, `Drop` settles
-/// every remaining SQLite step and intent row (offloaded via `spawn_blocking` inside Tokio).
-struct PrefetchSettlementGuard {
-    storage: Arc<StorageHandle>,
-    run_id: String,
-    started: Instant,
-    pending: HashMap<usize, PendingPrefetch>,
-    #[cfg(test)]
-    on_settled: Option<Arc<tokio::sync::Notify>>,
-}
-
-impl PrefetchSettlementGuard {
-    fn new(storage: &Arc<StorageHandle>, run_id: &str, capacity: usize) -> Self {
-        Self {
-            storage: Arc::clone(storage),
-            run_id: run_id.to_owned(),
-            started: Instant::now(),
-            pending: HashMap::with_capacity(capacity),
-            #[cfg(test)]
-            on_settled: None,
-        }
-    }
-
-    fn register(
-        &mut self,
-        idx: usize,
-        call_id: String,
-        step_seq: u32,
-        pre_dispatch: ToolPreDispatchOutcome,
-    ) {
-        self.pending.insert(
-            idx,
-            PendingPrefetch {
-                call_id,
-                step_seq,
-                pre_dispatch,
-            },
-        );
-    }
-}
-
-impl Drop for PrefetchSettlementGuard {
-    fn drop(&mut self) {
-        if self.pending.is_empty() {
-            return;
-        }
-        let pending = std::mem::take(&mut self.pending);
-        let duration_ms = elapsed_ms(self.started);
-        let storage = Arc::clone(&self.storage);
-        let run_id = self.run_id.clone();
-        #[cfg(test)]
-        let on_settled = self.on_settled.take();
-        let finish = move || {
-            let now_ms = crate::turn_context::utc_now_unix_ms();
-            let output_json = r#"{"error":"prefetch_dropped"}"#.to_owned();
-            for (_, item) in pending {
-                if let Some(step_id) = item.pre_dispatch.step_id {
-                    let res = storage.complete_run_step(
-                        step_id,
-                        bistre_protocol::RunStepStatus::Cancelled,
-                        output_json.clone(),
-                        duration_ms,
-                    );
-                    crate::events::note_write("prefetch_drop_step_settle", res);
-                }
-                let res = storage.transition_tool_execution_intent(
-                    run_id.clone(),
-                    item.call_id,
-                    ToolIntentState::Failed,
-                    now_ms,
-                );
-                crate::events::note_write("prefetch_drop_intent_settle", res);
-            }
-            #[cfg(test)]
-            if let Some(notify) = on_settled {
-                notify.notify_one();
-            }
-        };
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            drop(crate::task_spawn::spawn_blocking_on_erased(&handle, finish));
-        } else {
-            finish();
-        }
-    }
-}
-
 async fn execute_ready_prefetch(
     ctx: &PrefetchCtx<'_>,
     cancel_flag: &Arc<AtomicStopSignal>,
@@ -292,6 +175,9 @@ async fn execute_prefetch_via_transport(
         guard.register(idx, call.call_id.clone(), step_seq, pre_dispatch);
         ordered.push((idx, call, args));
     }
+    if cancel_flag.is_stopped() {
+        return guard.drain_cancelled();
+    }
     let mut out = HashMap::with_capacity(ordered.len());
     for (idx, call, args) in ordered {
         let started = Instant::now();
@@ -315,9 +201,16 @@ async fn execute_prefetch_concurrent(
     ready: Vec<ReadyPrefetchCall>,
 ) -> HashMap<usize, PrefetchedToolCall> {
     let mut guard = PrefetchSettlementGuard::new(ctx.storage, ctx.run_id, ready.len());
-    let mut join_set = crate::task_spawn::ErasedJoinSet::new();
+    let mut to_spawn = Vec::with_capacity(ready.len());
     for (idx, call, args, step_seq, pre_dispatch) in ready {
         guard.register(idx, call.call_id.clone(), step_seq, pre_dispatch);
+        to_spawn.push((idx, call, args));
+    }
+    if cancel_flag.is_stopped() {
+        return guard.drain_cancelled();
+    }
+    let mut join_set = crate::task_spawn::ErasedJoinSet::new();
+    for (idx, call, args) in to_spawn {
         let storage_c = Arc::clone(ctx.storage);
         let services_c = ctx.services.clone();
         let catalog_c = ctx.catalog.clone();
@@ -360,6 +253,7 @@ async fn drive_prefetch_join_set(
             () = crate::providers::until_cancelled(cancel_flag) => {
                 aborted_for_cancel = true;
                 join_set.abort_all();
+                while join_set.join_next().await.is_some() {}
                 break;
             }
             next = join_set.join_next() => match next {
@@ -386,112 +280,6 @@ async fn drive_prefetch_join_set(
         out.insert(idx, item.into_prefetched(outcome, fallback_dur));
     }
     out
-}
-
-fn select_eligible_prefetch_calls(
-    ctx: &PrefetchCtx<'_>,
-    run_policy: &RunApprovalPolicy,
-    calls: &[StoredToolCall],
-    now_ms: i64,
-) -> Vec<(usize, StoredToolCall, Value)> {
-    let mut eligible = Vec::new();
-    for (idx, call) in calls.iter().enumerate() {
-        if classify_tool_replay_safety(&call.name) != ToolReplaySafety::ReplaySafe
-            || !matches!(call.name.as_str(), "read" | "grep" | "glob")
-            || run_policy.decide(&call.name) == UnattendedApproval::Skip
-        {
-            break;
-        }
-        let Some(args) = parse_tool_arguments(&call.arguments_json) else {
-            break;
-        };
-        let tier = ToolRiskTier::Tier0ReadOnly;
-        if classify_tool_risk(&call.name, &args) != tier
-            || ctx
-                .services
-                .broker
-                .verify_tool_capability(
-                    ctx.catalog,
-                    ctx.thread_id,
-                    ctx.run_id,
-                    &call.name,
-                    tier,
-                    &args,
-                    now_ms,
-                )
-                .is_err()
-            || matches!(
-                ctx.catalog
-                    .permissions
-                    .get(permission_key(&call.name))
-                    .copied(),
-                Some(ToolPermission::Off | ToolPermission::Ask)
-            )
-            || lock_or_recover(&ctx.services.thread_auto_approvals, "approval_memory")
-                .was_denied(ctx.run_id, &call.name, &args)
-        {
-            break;
-        }
-        eligible.push((idx, call.clone(), args));
-    }
-    eligible
-}
-
-async fn collect_prefetch_candidates(
-    ctx: &PrefetchCtx<'_>,
-    base_step_seq: u32,
-    run_policy: &RunApprovalPolicy,
-    calls: &[StoredToolCall],
-) -> Vec<ReadyPrefetchCall> {
-    let now_ms = ctx.services.now_unix_ms();
-    let eligible = select_eligible_prefetch_calls(ctx, run_policy, calls, now_ms);
-    if eligible.len() < 2 {
-        return Vec::new();
-    }
-    let mut claimed = Vec::with_capacity(eligible.len());
-    for (idx, call, args) in eligible {
-        let permit = ctx.services.broker.issue(ctx.thread_id, &call.name, &args);
-        if ctx
-            .services
-            .broker
-            .claim(&permit, ctx.thread_id, &call.name, &args)
-            .is_err()
-        {
-            break;
-        }
-        let step_seq = base_step_seq.saturating_add(u32::try_from(idx + 1).unwrap_or(u32::MAX));
-        claimed.push((idx, call, args, step_seq));
-    }
-    if claimed.is_empty() {
-        return Vec::new();
-    }
-    let rid = ctx.run_id.to_owned();
-    let journal = off_worker(ctx.storage, move |s| {
-        let mut ready = Vec::with_capacity(claimed.len());
-        for (idx, call, args, step_seq) in claimed {
-            let input = ToolPreDispatchInput {
-                run_id: &rid,
-                step_index: step_seq,
-                call_id: &call.call_id,
-                tool_name: &call.name,
-                risk_tier: ToolRiskTier::Tier0ReadOnly,
-                arguments_json: &call.arguments_json,
-                now_ms,
-            };
-            let Ok(pre_dispatch) = begin_tool_pre_dispatch(s, &input) else {
-                break;
-            };
-            ready.push((idx, call, args, step_seq, pre_dispatch));
-        }
-        Ok(ready)
-    });
-    match journal.await {
-        Ok(ready) => ready,
-        Err(err) => {
-            tracing::warn!(%err, "prefetch pre-dispatch journaling failed; skipping prefetch");
-            Vec::new()
-        }
-    }
 }
 
 #[cfg(test)]
