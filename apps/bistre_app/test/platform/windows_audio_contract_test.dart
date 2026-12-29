@@ -368,6 +368,19 @@ void main() {
     expect(winMain, contains('BISTRE_IMPELLER'));
     expect(winMain, contains('flutter::ImpellerSwitch::Disabled'));
   });
+
+  test('Windows runner guards Destroy/OnDestroy on window_handle_ and resets shutting_down_ on Create', () {
+    final win32 = File('windows/runner/win32_window.cpp').readAsStringSync();
+    final flutterWin = File('windows/runner/flutter_window.cpp')
+        .readAsStringSync();
+    expect(win32, contains('if (window_handle_ != nullptr) {\n    Destroy();'));
+    expect(
+      win32,
+      contains('if (window_handle_ != nullptr && !on_destroy_called_)'),
+    );
+    expect(flutterWin, contains('shutting_down_ = false;'));
+    expect(flutterWin, contains('"wasapi_window_shutdown"'));
+  });
 }
 
 Future<FolioController> pumpAppearancePreview(

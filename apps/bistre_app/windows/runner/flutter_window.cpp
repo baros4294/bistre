@@ -205,6 +205,8 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+  shutting_down_ = false;
+  quitting_ = false;
 
   RECT frame = GetClientArea();
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
@@ -716,6 +718,9 @@ void FlutterWindow::HandleDesktopHostCall(
         audio->TryHandleMethodCall(host_channel_.get(), call, result)) {
       return;
     }
+    result->Error("wasapi_window_shutdown",
+                  "Host window is shutting down");
+    return;
   }
 
   if (method == "setTrayLabels" && args != nullptr) {

@@ -141,7 +141,11 @@ Win32Window::~Win32Window() {
 bool Win32Window::Create(const std::wstring& title,
                          const Point& origin,
                          const Size& size) {
-  Destroy();
+  if (window_handle_ != nullptr) {
+    Destroy();
+  }
+  on_destroy_called_ = false;
+  window_visible_ = false;
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
@@ -308,7 +312,7 @@ Win32Window::MessageHandler(HWND hwnd,
 }
 
 void Win32Window::Destroy() {
-  if (!on_destroy_called_) {
+  if (window_handle_ != nullptr && !on_destroy_called_) {
     on_destroy_called_ = true;
     OnDestroy();
   }

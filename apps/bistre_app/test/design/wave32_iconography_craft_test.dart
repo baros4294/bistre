@@ -221,4 +221,65 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Wave 32: settings.vec gear and inner circle are centered at viewBox center',
+    (tester) async {
+      final info = await tester.runAsync(
+        () => EngravedIcon.loadPicture(BistreUiIcon.settings.assetPath),
+      );
+      expect(info, isNotNull);
+      expect(info!.size, const Size(24, 24));
+
+      const side = 96;
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder)
+        ..scale(side / info.size.width, side / info.size.height)
+        ..drawPicture(info.picture);
+      final scaled = recorder.endRecording();
+      addTearDown(scaled.dispose);
+
+      final rgba = await tester.runAsync(() async {
+        final image = await scaled.toImage(side, side);
+        try {
+          return await image.toByteData();
+        } finally {
+          image.dispose();
+        }
+      });
+      expect(rgba, isNotNull);
+
+      var sumX = 0.0;
+      var sumY = 0.0;
+      var weight = 0.0;
+      var minX = side;
+      var maxX = -1;
+      var minY = side;
+      var maxY = -1;
+      for (var y = 0; y < side; y++) {
+        for (var x = 0; x < side; x++) {
+          final alpha = rgba!.getUint8((y * side + x) * 4 + 3);
+          if (alpha > 16) {
+            final w = alpha / 255.0;
+            sumX += (x + 0.5) * w;
+            sumY += (y + 0.5) * w;
+            weight += w;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      expect(weight, greaterThan(100));
+      final centroidX = sumX / weight;
+      final centroidY = sumY / weight;
+      final bboxCenterX = (minX + maxX + 1) / 2.0;
+      final bboxCenterY = (minY + maxY + 1) / 2.0;
+      expect((centroidX - side / 2).abs(), lessThan(0.5));
+      expect((centroidY - side / 2).abs(), lessThan(0.5));
+      expect((bboxCenterX - side / 2).abs(), lessThan(0.6));
+      expect((bboxCenterY - side / 2).abs(), lessThan(0.6));
+    },
+  );
 }
