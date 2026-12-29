@@ -196,49 +196,49 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
           borderWidth: 1,
         ),
         child: BistreSpacing.xy(10, 6).pad(
-          bistreRow(
-            [
-              BistreUiIcon.search.glyph(
-                13,
-                _searchFocused ? theme.accentBrass : theme.inkSecondary,
+          bistreRow([
+            BistreUiIcon.search.glyph(
+              13,
+              _searchFocused ? theme.accentBrass : theme.inkSecondary,
+            ),
+            const SizedBox(width: 8),
+            QuillInput(
+              key: const Key('assistant_capabilities_search_input'),
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              placeholder: placeholder,
+              semanticsLabel: placeholder,
+              maxLines: 1,
+              submitOnEnter: false,
+              frameless: true,
+              showFocusBorder: false,
+              onSubmitted: () {},
+              onChanged: (v) => setState(() {
+                _query = v;
+                _highlightedIndex = 0;
+              }),
+            ).exp,
+            const SizedBox(width: 6),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                countText,
+                key: const Key('assistant_capabilities_match_count'),
+                color: theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
               ),
-              QuillInput(
-                key: const Key('assistant_capabilities_search_input'),
-                controller: _searchCtrl,
-                focusNode: _searchFocus,
-                placeholder: placeholder,
-                semanticsLabel: placeholder,
-                maxLines: 1,
-                submitOnEnter: false,
-                frameless: true,
-                showFocusBorder: false,
-                onSubmitted: () {},
-                onChanged: (v) => setState(() {
-                  _query = v;
-                  _highlightedIndex = 0;
-                }),
-              ).exp,
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: InkText.caption(
-                  countText,
-                  key: const Key('assistant_capabilities_match_count'),
-                  color: theme.inkMuted,
-                  tabularFigures: true,
-                  singleLine: true,
-                ),
+            ),
+            if (_query.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              bistreCloseButton(
+                l10n.t(L10nKey.settingsClearSearch),
+                _clearSearch,
+                size: 12,
+                dimension: 24,
               ),
-              if (_query.isNotEmpty)
-                bistreCloseButton(
-                  l10n.t(L10nKey.settingsClearSearch),
-                  _clearSearch,
-                  size: 12,
-                  dimension: 24,
-                ),
             ],
-            spacing: 6,
-            max: true,
-          ),
+          ], max: true),
         ),
       ),
     );
