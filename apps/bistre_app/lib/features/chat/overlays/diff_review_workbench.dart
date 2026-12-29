@@ -120,7 +120,11 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
   }
 
   bool _handleHardwareKey(KeyEvent event) {
-    if (!mounted || widget.stageOverlay != null) return false;
+    if (!mounted ||
+        widget.stageOverlay != null ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return false;
+    }
     final selected = resolveSelectedDiffFile(
       widget.files,
       widget.selectedFilePath,
