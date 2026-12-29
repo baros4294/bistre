@@ -63,7 +63,7 @@ class FolioTopBanner extends StatelessWidget {
     final stripFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.04 : 0.035),
+            accent.withValues(alpha: theme.isDark ? 0.09 : 0.065),
             theme.isDark ? theme.bgSurface : theme.bgElevated,
           );
     final readableAccent = BistreAccentOption.readableInk(
@@ -74,7 +74,10 @@ class FolioTopBanner extends StatelessWidget {
     );
     final stripBorder = theme.reducedEffects
         ? theme.borderControl
-        : theme.borderHairline;
+        : BistreHsv.blendOver(
+            accent.withValues(alpha: theme.isDark ? 0.30 : 0.24),
+            theme.borderHairline,
+          );
     final hasAction =
         actionLabel != null && (onAction != null || !actionEnabled);
     final hasStamp = timestamp != null && timestamp!.trim().isNotEmpty;

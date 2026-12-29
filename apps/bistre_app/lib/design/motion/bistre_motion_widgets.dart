@@ -371,12 +371,15 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
           )
         : active;
     if (_reduce) return content;
-    return RepaintBoundary(
-      child: _wrapMotionLayer(
-        context,
-        child: content,
-        slide: _slide,
-        opacity: _driver.animation,
+    return IgnorePointer(
+      ignoring: !widget.visible,
+      child: RepaintBoundary(
+        child: _wrapMotionLayer(
+          context,
+          child: content,
+          slide: _slide,
+          opacity: _driver.animation,
+        ),
       ),
     );
   }

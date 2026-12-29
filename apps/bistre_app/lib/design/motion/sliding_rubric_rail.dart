@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../primitives/bistre_icons.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_motion_widgets.dart' show CriticallyDampedSpringCurve;
 import 'disclosure_reveal.dart';
 
 /// GPU-composited VSYNC chevron rotation for collapsible disclosures and pickers.
@@ -46,7 +47,7 @@ class VSyncDisclosureChevron extends StatelessWidget {
       child: AnimatedRotation(
         turns: turns,
         duration: duration,
-        curve: BistreMotion.easeOut,
+        curve: CriticallyDampedSpringCurve.open,
         child: glyph,
       ),
     );
