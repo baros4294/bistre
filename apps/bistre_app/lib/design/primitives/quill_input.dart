@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_focus_ring.dart';
 import '../controls/press_feedback.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../overlays/bistre_selection_controls.dart';
@@ -79,7 +80,7 @@ class _QuillInputState extends State<QuillInput>
     delegate: this,
     focusNode: () => widget.focusNode,
   );
-  bool _focused = false, _wasEmpty = true;
+  bool _focused = false, _hovered = false, _wasEmpty = true;
   ScrollController? _scrollController;
   late final IdleCursorController _idleCursor = IdleCursorController(
     onChanged: _refreshIfMounted,
@@ -191,44 +192,49 @@ class _QuillInputState extends State<QuillInput>
     required bool hasTrailing,
   }) {
     final softInset = widget.inset && !theme.reducedEffects;
-    final Color fill;
+    final Color baseFill;
     if (!_focused && (softInset || (widget.tonal && !theme.reducedEffects))) {
       final alpha = softInset
           ? (widget.tonal
                 ? (theme.isDark ? 0.58 : 0.72)
                 : (theme.isDark ? 0.55 : 0.65))
           : (theme.isDark ? 0.68 : 0.78);
-      fill = BistreHsv.blendOver(
+      baseFill = BistreHsv.blendOver(
         theme.bgCanvas.withValues(alpha: alpha),
         widget.tonal ? theme.bgSurface : theme.bgElevated,
       );
     } else {
-      fill = theme.bgElevated;
+      baseFill = theme.bgElevated;
     }
-    final ringColor = hasError ? theme.statusErr : theme.accentBrass;
+    final fill = !_focused && _hovered
+        ? oklchSurfaceState(baseFill, theme, hovered: true)
+        : baseFill;
+    final ringColor = hasError
+        ? theme.statusErr
+        : calibratedFocusRingColor(theme);
     final focusShadow = _focused && !theme.reducedEffects
         ? <BoxShadow>[
             BoxShadow(
               color: ringColor.withValues(
                 alpha: softInset
-                    ? (theme.isDark ? 0.26 : 0.18)
-                    : (theme.isDark ? 0.16 : 0.10),
+                    ? (theme.isDark ? 0.30 : 0.22)
+                    : (theme.isDark ? 0.24 : 0.16),
               ),
-              blurRadius: softInset ? 6 : 8,
-              spreadRadius: softInset ? 1.5 : 0,
+              spreadRadius: 1.5,
             ),
           ]
         : null;
-    final restingBorder = softInset
-        ? theme.borderHairline
-        : theme.borderControl;
+    final restingBorder = _hovered
+        ? theme.borderControl
+        : (softInset ? theme.borderHairline : theme.borderControl);
+    final focusBorder = theme.reducedEffects ? ringColor : theme.accentBrass;
     final decoration = bistreBox(
       color: fill,
       radius: BistreRadius.card,
       borderColor: hasError
           ? theme.statusErr
-          : (_focused ? theme.accentBrass : restingBorder),
-      borderWidth: _focused ? 1.5 : 1,
+          : (_focused ? focusBorder : restingBorder),
+      borderWidth: _focused ? 2.0 : 1.0,
       boxShadow: focusShadow,
     );
     final padded = BistreSpacing.only(
@@ -237,9 +243,18 @@ class _QuillInputState extends State<QuillInput>
       t: vPad,
       b: vPad,
     ).pad(surface);
-    return widget.inset
-        ? EaseDecoration(decoration: decoration, child: padded)
-        : DecoratedBox(decoration: decoration, child: padded);
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
+      child: widget.inset
+          ? EaseDecoration(decoration: decoration, child: padded)
+          : DecoratedBox(decoration: decoration, child: padded),
+    );
   }
 
   Widget _buildEditorStack(BistreThemeData theme, {required bool isEmpty}) {

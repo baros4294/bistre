@@ -7,13 +7,28 @@ import '../layout/fuzzy_search.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
-import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
-import 'bistre_dropdown.dart';
 import 'bistre_focus_ring.dart';
 import 'bistre_interactive.dart';
 import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
+
+/// One choice inside a [BistreDropdown].
+class BistreDropdownOption<T> {
+  const BistreDropdownOption({
+    required this.value,
+    required this.label,
+    this.leading,
+    this.badge,
+    this.searchTerms = const <String>[],
+  });
+
+  final T value;
+  final String label;
+  final Widget? leading;
+  final String? badge;
+  final List<String> searchTerms;
+}
 
 /// Search fields indexed for a [BistreDropdownOption] during fuzzy filtering.
 List<String> dropdownOptionSearchFields<T>(BistreDropdownOption<T> option) =>
@@ -88,6 +103,7 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
     this.showKeyCue = false,
     this.useFocusBorder = false,
     this.includeBadgeInSemantics = false,
+    this.searchQuery = '',
   });
 
   final BistreDropdownOption<T> option;
@@ -97,6 +113,7 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
       showKeyCue,
       useFocusBorder,
       includeBadgeInSemantics;
+  final String searchQuery;
   final VoidCallback onTap;
   final ValueChanged<bool> onHoverChanged;
   final FocusNode? focusNode;
@@ -111,7 +128,10 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
         : option.label;
     final selectedFill = theme.reducedEffects
         ? theme.hoverTint
-        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08);
+        : BistreHsv.blendOver(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.09),
+            theme.bgElevated,
+          );
     return BistreInteractive(
       focusNode: focusNode,
       autofocus: autofocus,
@@ -121,34 +141,66 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
       semanticsLabel: semantics,
       onHoverChanged: onHoverChanged,
       showDefaultFocusRing: false,
-      builder: (_, hovered, focused) {
+      builder: (context, hovered, focused) {
+        final isActive = highlighted || hovered || focused;
+        final rowFill = selected
+            ? (isActive
+                  ? oklchSurfaceState(selectedFill, theme, hovered: true)
+                  : selectedFill)
+            : (isActive ? theme.hoverTint : null);
+        final indicatorColor = selected
+            ? theme.accentBrass
+            : (isActive
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderControl.withValues(
+                            alpha: theme.isDark ? 0.72 : 0.62,
+                          ))
+                  : const Color(0x00000000));
+        final labelWidget = searchQuery.isNotEmpty
+            ? buildFuzzyHighlightedLabel(
+                context: context,
+                theme: theme,
+                text: option.label,
+                query: searchQuery,
+                isSelected: selected,
+              )
+            : InkText(
+                option.label,
+                role: selected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: selected ? theme.accentBrass : theme.inkPrimary,
+                singleLine: true,
+              );
         final content = EaseDecoration(
           decoration: BoxDecoration(
-            color: selected
-                ? selectedFill
-                : (highlighted || hovered || focused ? theme.hoverTint : null),
+            color: rowFill,
             borderRadius: BistreRadius.chip,
             border: useFocusBorder
                 ? Border.all(
                     color: focused && showKeyCue
-                        ? focusRingColor(theme)
+                        ? calibratedFocusRingColor(theme)
                         : const Color(0x00000000),
                     width: 2,
                   )
                 : null,
           ),
-          child: BistreSpacing.xy(10, 7).pad(
+          child: BistreSpacing.steb(6, 8, 10, 8).pad(
             bistreRow(
               [
+                SizedBox(
+                  width: 2.5,
+                  height: 14,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: indicatorColor,
+                      borderRadius: BistreRadius.full,
+                    ),
+                  ),
+                ),
                 if (option.leading != null) option.leading!,
-                InkText(
-                  option.label,
-                  role: selected
-                      ? InkTextRole.labelStrong
-                      : InkTextRole.bodyCompact,
-                  color: selected ? theme.accentBrass : theme.inkPrimary,
-                  singleLine: true,
-                ).exp,
+                labelWidget.exp,
                 if (hasBadge)
                   InkText.caption(
                     badge,
@@ -383,6 +435,7 @@ class _BistreSearchableDropdownBodyState<T>
                   showKeyCue:
                       highlighted && (_keyboardFocus || query.isNotEmpty),
                   includeBadgeInSemantics: true,
+                  searchQuery: query,
                   onTap: () => widget.onSelected(opt),
                   onHoverChanged: (inside) {
                     if (inside && _highlightedIndex != i) {
