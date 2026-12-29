@@ -1,6 +1,8 @@
 #[cfg(feature = "daemon-server")]
 pub(crate) mod daemon_events;
 #[cfg(feature = "daemon-server")]
+mod daemon_handshake;
+#[cfg(feature = "daemon-server")]
 pub mod daemon_launch;
 #[cfg(feature = "daemon-server")]
 pub mod daemon_serve;

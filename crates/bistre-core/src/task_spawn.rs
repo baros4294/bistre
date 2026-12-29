@@ -166,7 +166,18 @@ pub(crate) async fn drain_join_set(
     timeout: std::time::Duration,
     label: &'static str,
 ) -> bool {
-    let drain = async { while set.join_next().await.is_some() {} };
+    if set.is_empty() {
+        return true;
+    }
+    let drain = async {
+        while let Some(res) = set.join_next().await {
+            if let Err(err) = res
+                && err.is_panic()
+            {
+                tracing::warn!(%err, "{label} task panicked during drain");
+            }
+        }
+    };
     if tokio::time::timeout(timeout, drain).await.is_ok() {
         return true;
     }
@@ -427,6 +438,96 @@ mod tests {
             .ok_or("aborted JoinSet task must yield an error")?;
         let err = aborted.err().ok_or("expected cancelled JoinError")?;
         assert!(err.is_cancelled());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn panic_in_erased_tasks_and_join_set_is_reported_without_poisoning_siblings()
+    -> TestResult {
+        let async_panic = spawn_erased_value::<u32, _>(async {
+            std::panic::resume_unwind(Box::new("async task panic"));
+        });
+        let err = async_panic
+            .await
+            .err()
+            .ok_or("panicking async task must return Err")?;
+        assert!(err.is_panic());
+        assert!(!err.is_cancelled());
+
+        let blk_panic = spawn_blocking_erased::<u32, _>(|| {
+            std::panic::resume_unwind(Box::new("blocking task panic"));
+        });
+        let blk_err = blk_panic
+            .await
+            .err()
+            .ok_or("panicking blocking task must return Err")?;
+        assert!(blk_err.is_panic());
+
+        let mut set = ErasedJoinSet::<u32>::new();
+        set.spawn(async {
+            std::panic::resume_unwind(Box::new("join_set task panic"));
+        });
+        set.spawn(async { 99 });
+
+        let mut saw_panic = false;
+        let mut saw_value = None;
+        while let Some(res) = set.join_next().await {
+            match res {
+                Ok(val) => saw_value = Some(val),
+                Err(join_err) => {
+                    assert!(join_err.is_panic());
+                    saw_panic = true;
+                }
+            }
+        }
+        assert!(saw_panic);
+        assert_eq!(saw_value, Some(99));
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn dropping_join_set_and_drain_timeout_abort_orphaned_tasks() -> TestResult {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        // 1. Dropping ErasedJoinSet aborts pending tasks and runs their drop guards.
+        let dropped_on_drop = Arc::new(AtomicBool::new(false));
+        {
+            let mut set = ErasedJoinSet::<()>::new();
+            let flag = Arc::clone(&dropped_on_drop);
+            set.spawn(async move {
+                let _guard = DropFlag(flag);
+                std::future::pending::<()>().await;
+            });
+            tokio::task::yield_now().await;
+            assert!(!dropped_on_drop.load(Ordering::SeqCst));
+        }
+        tokio::task::yield_now().await;
+        assert!(dropped_on_drop.load(Ordering::SeqCst));
+
+        // 2. drain_join_set returns true on clean/empty sets and false + aborts stragglers on timeout.
+        let mut drain_set = ErasedJoinSet::<()>::new();
+        assert!(drain_join_set(&mut drain_set, Duration::from_millis(50), "empty").await);
+
+        let dropped_on_timeout = Arc::new(AtomicBool::new(false));
+        let flag2 = Arc::clone(&dropped_on_timeout);
+        drain_set.spawn(async move {
+            let _guard = DropFlag(flag2);
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        let clean = drain_join_set(&mut drain_set, Duration::from_millis(20), "straggler").await;
+        assert!(!clean);
+        assert!(drain_set.is_empty());
+        assert!(dropped_on_timeout.load(Ordering::SeqCst));
         Ok(())
     }
 }

@@ -16,9 +16,17 @@ use bistre_storage::StorageHandle;
 use crate::task_spawn::{ErasedBlockingJob, spawn_blocking_raw};
 
 /// Future returned by [`off_worker`] and [`blocking`], avoiding per-closure async state machines.
+/// Dropping the future aborts the underlying handle so queued blocking jobs that have not started
+/// yet do not run orphaned work after caller cancellation.
 pub(crate) struct OffWorkerFuture<T> {
     inner: tokio::task::JoinHandle<Box<dyn Any + Send>>,
     _marker: PhantomData<fn() -> T>,
+}
+
+impl<T> Drop for OffWorkerFuture<T> {
+    fn drop(&mut self) {
+        self.inner.abort();
+    }
 }
 
 impl<T: Send + 'static> Future for OffWorkerFuture<T> {
@@ -417,6 +425,42 @@ mod tests {
             assert!(exact.is_none());
 
             engine.shutdown().await?;
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn blocking_panic_maps_to_internal_error_and_drop_cancels_queued_job() -> TestResult {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        run_with_single_blocking_thread(|| async {
+            let panicked: BistreResult<()> = blocking(|| {
+                std::panic::resume_unwind(Box::new("simulated blocking panic"));
+            })
+            .await;
+            let err = panicked.err().ok_or("panicking blocking job must fail")?;
+            assert_eq!(err.key, DiagnosticKey::InternalError);
+            assert!(
+                err.detail_code
+                    .as_deref()
+                    .is_some_and(|code| code.starts_with("blocking_task:"))
+            );
+
+            // Occupy the sole blocking thread, enqueue a second job, then drop its future before
+            // the pool becomes free. The queued closure must never execute.
+            let gate = test_util::BlockingPoolGate::acquire()?;
+            let ran = Arc::new(AtomicBool::new(false));
+            let ran_flag = Arc::clone(&ran);
+            let queued = blocking(move || {
+                ran_flag.store(true, Ordering::SeqCst);
+                Ok(())
+            });
+            drop(queued);
+            gate.release().await?;
+            // Confirm the blocking pool is still healthy and flushed.
+            let ok = blocking(|| Ok(7_u32)).await?;
+            assert_eq!(ok, 7);
+            assert!(!ran.load(Ordering::SeqCst));
             Ok(())
         })
     }

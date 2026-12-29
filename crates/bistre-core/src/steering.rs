@@ -54,7 +54,10 @@ pub(crate) fn encode_steering_payload(
     if context_attachments.is_empty() {
         return match serde_json::to_string(stored_attachments) {
             Ok(json) => json,
-            Err(_) => "[]".to_owned(),
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to serialize steering attachments");
+                "[]".to_owned()
+            }
         };
     }
     let payload = EncodedSteeringPayload {
@@ -63,7 +66,10 @@ pub(crate) fn encode_steering_payload(
     };
     match serde_json::to_string(&payload) {
         Ok(json) => json,
-        Err(_) => "{}".to_owned(),
+        Err(err) => {
+            tracing::warn!(error = %err, "failed to serialize steering payload");
+            "{}".to_owned()
+        }
     }
 }
 
@@ -199,7 +205,10 @@ pub(crate) fn parse_steering_payload(
     }
     match serde_json::from_str::<DecodedSteeringPayload>(trimmed) {
         Ok(decoded) => (decoded.attachments, decoded.context_attachments),
-        Err(_) => (Vec::new(), Vec::new()),
+        Err(err) => {
+            tracing::debug!(error = %err, "ignored malformed steering payload");
+            (Vec::new(), Vec::new())
+        }
     }
 }
 
@@ -215,7 +224,7 @@ impl RunTurn<'_> {
             Some(l) => self.storage.drain_pending_steering_in_lane(tid, l),
             None => self.storage.drain_pending_steering(tid),
         };
-        let pending = match res {
+        let mut pending = match res {
             Ok(pending) if pending.is_empty() => return None,
             Ok(pending) => pending,
             Err(err) => {
@@ -223,9 +232,23 @@ impl RunTurn<'_> {
                 return Some(Steering::Failed(None));
             }
         };
+        if lane.is_none() {
+            // Preserve strict FIFO within each lane while prioritizing Steer over FollowUp.
+            pending.sort_by_key(|msg| match msg.lane {
+                SteeringLane::Steer => 0_u8,
+                SteeringLane::FollowUp => 1_u8,
+            });
+        }
         let pending_count = if lane.is_some() {
             self.storage
                 .list_pending_steering(self.thread_id)
+                .inspect_err(|err| {
+                    tracing::warn!(
+                        key = err.key.as_key(),
+                        thread_id = self.thread_id,
+                        "steering pending count lookup failed"
+                    );
+                })
                 .map_or(0, |v| u32::try_from(v.len()).unwrap_or(u32::MAX))
         } else {
             0
@@ -249,6 +272,13 @@ impl RunTurn<'_> {
             all_attachments.extend(atts);
             all_context.extend(ctx);
         }
+        if parts.is_empty() && all_attachments.is_empty() && all_context.is_empty() {
+            tracing::debug!(
+                thread_id = self.thread_id,
+                "drained steering messages had no usable content or attachments"
+            );
+            return None;
+        }
         let steer_text = if parts.is_empty() {
             fallback_attachment_text(&all_attachments)
         } else {
@@ -264,7 +294,10 @@ impl RunTurn<'_> {
         };
         let meta_json = match serde_json::to_string(&meta) {
             Ok(json) => json,
-            Err(_) => "{}".to_owned(),
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to serialize steering turn metadata");
+                "{}".to_owned()
+            }
         };
         Some(self.continue_with(
             parent_id.to_owned(),
@@ -394,6 +427,144 @@ mod tests {
         assert_eq!(atts.len(), 1);
         assert_eq!(ctx.len(), 0);
         assert_eq!(crate::goal::TURN_ORIGIN_KEY, "origin");
+        Ok(())
+    }
+
+    #[test]
+    fn steering_drain_prioritizes_steer_lane_preserves_fifo_and_excludes_cancelled()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+        let thread = storage.create_thread(
+            None,
+            "Steering Ordering",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let root = storage.append_node(
+            thread.id.clone(),
+            None,
+            bistre_protocol::NodeRole::User,
+            "initial".to_owned(),
+            None,
+        )?;
+        let _f1 = storage.enqueue_steering_message(
+            thread.id.clone(),
+            None,
+            "follow-1",
+            "[]".to_owned(),
+            SteeringLane::FollowUp,
+        )?;
+        let cancelled = storage.enqueue_steering_message(
+            thread.id.clone(),
+            None,
+            "cancel-me",
+            "[]".to_owned(),
+            SteeringLane::Steer,
+        )?;
+        let _s1 = storage.enqueue_steering_message(
+            thread.id.clone(),
+            None,
+            "steer-1",
+            "[]".to_owned(),
+            SteeringLane::Steer,
+        )?;
+        let _s2 = storage.enqueue_steering_message(
+            thread.id.clone(),
+            None,
+            "steer-2",
+            "[]".to_owned(),
+            SteeringLane::Steer,
+        )?;
+        storage.delete_steering_message(cancelled.id)?;
+
+        let (events_tx, mut rx) = broadcast::channel(16);
+        let run = RunTurn {
+            storage: &storage,
+            events_tx: &events_tx,
+            thread_id: &thread.id,
+            run_id: "run-1",
+            total_cost: MoneyMicros(0),
+        };
+        let mut step_index = 1_u32;
+        let outcome = run.take_steering_in_lane(&root.id, &mut step_index, None);
+        assert!(matches!(outcome, Some(Steering::Continue { .. })));
+
+        let ev = rx.try_recv()?;
+        assert!(matches!(
+            ev,
+            EngineEvent::SteeringQueueChanged {
+                pending_count: 0,
+                ..
+            }
+        ));
+        let nodes = storage.list_nodes(&thread.id)?;
+        let injected = nodes
+            .iter()
+            .find(|n| n.parent_id.as_deref() == Some(root.id.as_str()))
+            .ok_or("expected injected steering node")?;
+        assert_eq!(injected.content, "steer-1\n\nsteer-2\n\nfollow-1");
+        assert_eq!(storage.list_pending_steering(&thread.id)?.len(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn steering_lane_drain_reports_remaining_and_skips_malformed_empty_payload()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+        let thread = storage.create_thread(
+            None,
+            "Lane Count",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let root = storage.append_node(
+            thread.id.clone(),
+            None,
+            bistre_protocol::NodeRole::User,
+            "initial".to_owned(),
+            None,
+        )?;
+        let _fu = storage.enqueue_steering_message(
+            thread.id.clone(),
+            None,
+            "later",
+            "[]".to_owned(),
+            SteeringLane::FollowUp,
+        )?;
+        let _bad = storage.enqueue_steering_message(
+            thread.id.clone(),
+            None,
+            "   ",
+            "not-json".to_owned(),
+            SteeringLane::Steer,
+        )?;
+
+        let (events_tx, mut rx) = broadcast::channel(16);
+        let run = RunTurn {
+            storage: &storage,
+            events_tx: &events_tx,
+            thread_id: &thread.id,
+            run_id: "run-2",
+            total_cost: MoneyMicros(0),
+        };
+        let mut step_index = 1_u32;
+        let outcome =
+            run.take_steering_in_lane(&root.id, &mut step_index, Some(SteeringLane::Steer));
+        assert!(outcome.is_none());
+        let ev = rx.try_recv()?;
+        assert!(matches!(
+            ev,
+            EngineEvent::SteeringQueueChanged {
+                pending_count: 1,
+                ..
+            }
+        ));
+        assert_eq!(storage.list_nodes(&thread.id)?.len(), 1);
+        assert_eq!(storage.list_pending_steering(&thread.id)?.len(), 1);
         Ok(())
     }
 }
