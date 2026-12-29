@@ -85,23 +85,42 @@ class CompactionSummaryCard extends StatelessWidget {
 /// Shared keep-alive inline-edit state for message cards.
 mixin InlineEditCardMixin<T extends StatefulWidget>
     on State<T>, AutomaticKeepAliveClientMixin<T> {
-  final TextEditingController editCtrl = TextEditingController();
-  final FocusNode editFocus = FocusNode();
+  TextEditingController? _editCtrl;
+  FocusNode? _editFocus;
   bool editing = false, saving = false;
+
+  TextEditingController get editCtrl => _editCtrl ??= TextEditingController();
+  FocusNode get editFocus => _editFocus ??= FocusNode();
+
+  @visibleForTesting
+  bool get debugHasEditControllers => _editCtrl != null || _editFocus != null;
 
   @override
   bool get wantKeepAlive => editing;
 
+  void _releaseEditControllers() {
+    _editCtrl?.dispose();
+    _editCtrl = null;
+    _editFocus?.dispose();
+    _editFocus = null;
+  }
+
   void setEditing(bool value) {
     setState(() => editing = value);
     updateKeepAlive();
+    if (!value && (_editCtrl != null || _editFocus != null)) {
+      _editCtrl?.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !editing) _releaseEditControllers();
+      });
+    }
   }
 
   void beginEdit(String initial) {
     editCtrl.text = initial;
     setEditing(true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) editFocus.requestFocus();
+      if (mounted && editing) _editFocus?.requestFocus();
     });
   }
 
@@ -117,8 +136,7 @@ mixin InlineEditCardMixin<T extends StatefulWidget>
 
   @override
   void dispose() {
-    editCtrl.dispose();
-    editFocus.dispose();
+    _releaseEditControllers();
     super.dispose();
   }
 }

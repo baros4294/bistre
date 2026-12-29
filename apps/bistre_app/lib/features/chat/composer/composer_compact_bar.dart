@@ -18,6 +18,7 @@ extension _FolioComposerBars on _FolioComposerState {
         valueListenable: ctrl.voiceControlsState,
         builder: (context, _, _) => ComposerDesktopTrailingActions(
           textController: _session.textController,
+          hasTextListenable: _session.hasNonEmptyText,
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
           dictating: ctrl.voiceController.dictatingActive,
@@ -129,13 +130,12 @@ extension _FolioComposerBars on _FolioComposerState {
     ).align(AlignmentDirectional.centerStart).constrain(minHeight: rowH);
     return ListenableBuilder(
       listenable: Listenable.merge([
-        _session.textController,
+        _session.hasNonEmptyText,
         ctrl.voiceControlsState,
       ]),
       builder: (context, _) {
         final hasText =
-            _session.textController.text.trim().isNotEmpty ||
-            ctrl.attachments.isNotEmpty;
+            _session.hasNonEmptyText.value || ctrl.attachments.isNotEmpty;
         final actions = buildComposerSendActions(
           context,
           ctrl,
@@ -196,7 +196,7 @@ extension _FolioComposerBars on _FolioComposerState {
     return DisclosureReveal(
       open: _trayOpen,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      child: bistrePanel(
+      childBuilder: (_) => bistrePanel(
         theme.bgSurface.withValues(alpha: theme.isDark ? 0.45 : 0.50),
         radius: const BorderRadius.vertical(bottom: Radius.circular(13)),
         child: BistreSpacing.sym(10, 7).pad(

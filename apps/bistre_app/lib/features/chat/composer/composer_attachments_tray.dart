@@ -37,16 +37,28 @@ class ComposerAttachmentsTray extends StatefulWidget {
 }
 
 class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
-  final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode(debugLabel: 'composer_att_search');
+  TextEditingController? _searchCtrl;
+  FocusNode? _searchFocus;
   bool _expanded = true;
   String _cachedIndexSig = '';
   FuzzySearchIndex<ComposerAttachment>? _cachedIndex;
 
+  void _ensureSearchControllers() {
+    _searchCtrl ??= TextEditingController();
+    _searchFocus ??= FocusNode(debugLabel: 'composer_att_search');
+  }
+
+  void _clearSearchCache() {
+    _cachedIndex = null;
+    _cachedIndexSig = '';
+    if (_searchCtrl?.text.isNotEmpty ?? false) _searchCtrl!.clear();
+  }
+
   @override
   void dispose() {
-    _searchCtrl.dispose();
-    _searchFocus.dispose();
+    _searchCtrl?.dispose();
+    _searchFocus?.dispose();
+    _cachedIndex = null;
     super.dispose();
   }
 
@@ -77,14 +89,16 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
     final ctrl = widget.controller;
     final items = ctrl.attachments;
     if (items.isEmpty) {
-      if (_searchCtrl.text.isNotEmpty) _searchCtrl.clear();
+      _clearSearchCache();
       return const SizedBox.shrink();
     }
     final showSearch = items.length >= kComposerAttachmentSearchThreshold;
-    if (!showSearch && _searchCtrl.text.isNotEmpty) {
-      _searchCtrl.clear();
+    if (!showSearch) {
+      _clearSearchCache();
+    } else {
+      _ensureSearchControllers();
     }
-    final query = showSearch ? _searchCtrl.text.trim() : '';
+    final query = showSearch ? (_searchCtrl?.text.trim() ?? '') : '';
     final filtered = _filterItems(items, query);
 
     final theme = BistreTheme.of(context);
@@ -104,55 +118,56 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
       alpha: theme.isDark ? 0.36 : 0.42,
     );
 
-    final Widget listBody = filtered.isEmpty
-        ? FolioEmptyState.compact(
-            icon: BistreUiIcon.search,
-            title: l10n.t(L10nKey.commonNoMatches),
-            padding: BistreSpacing.xy(14, 10),
-          )
-        : ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: ListView.separated(
-              key: const Key('composer_att_list'),
-              shrinkWrap: filtered.length <= 3,
-              padding: EdgeInsetsDirectional.zero,
-              itemCount: filtered.length,
-              separatorBuilder: (_, _) => const FolioDivider(),
-              itemBuilder: (_, index) {
-                final att = filtered[index];
-                return FolioFadeSlide(
-                  key: ValueKey<String>('composer_att_${att.id}'),
-                  beginOffset: const Offset(0, 0.06),
-                  fade: true,
-                  duration: BistreMotion.micro,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  child: buildComposerAttachmentRow(
-                    theme,
-                    l10n,
-                    ctrl,
-                    att,
-                    compact: compact,
-                  ),
-                );
-              },
-            ),
-          ).constrain(maxHeight: metrics.listMaxHeight);
-
-    final Widget drawerContent = bistreColumn([
-      if (showSearch) ...[
-        _buildSearchBar(
-          theme,
-          l10n,
-          ctrl: ctrl,
-          filtered: filtered,
-          total: items.length,
-          query: query,
-          compact: compact,
-        ),
-        const FolioDivider(),
-      ],
-      listBody,
-    ]);
+    Widget buildDrawerContent() {
+      final Widget listBody = filtered.isEmpty
+          ? FolioEmptyState.compact(
+              icon: BistreUiIcon.search,
+              title: l10n.t(L10nKey.commonNoMatches),
+              padding: BistreSpacing.xy(14, 10),
+            )
+          : ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: ListView.separated(
+                key: const Key('composer_att_list'),
+                shrinkWrap: filtered.length <= 3,
+                padding: EdgeInsetsDirectional.zero,
+                itemCount: filtered.length,
+                separatorBuilder: (_, _) => const FolioDivider(),
+                itemBuilder: (_, index) {
+                  final att = filtered[index];
+                  return FolioFadeSlide(
+                    key: ValueKey<String>('composer_att_${att.id}'),
+                    beginOffset: const Offset(0, 0.06),
+                    fade: true,
+                    duration: BistreMotion.micro,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    child: buildComposerAttachmentRow(
+                      theme,
+                      l10n,
+                      ctrl,
+                      att,
+                      compact: compact,
+                    ),
+                  );
+                },
+              ),
+            ).constrain(maxHeight: metrics.listMaxHeight);
+      return bistreColumn([
+        if (showSearch) ...[
+          _buildSearchBar(
+            theme,
+            l10n,
+            ctrl: ctrl,
+            filtered: filtered,
+            total: items.length,
+            query: query,
+            compact: compact,
+          ),
+          const FolioDivider(),
+        ],
+        listBody,
+      ]);
+    }
 
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(2, 2, 2, 0),
@@ -176,10 +191,10 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
               DisclosureReveal(
                 open: _expanded,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: drawerContent,
+                childBuilder: (_) => buildDrawerContent(),
               )
             else
-              drawerContent,
+              buildDrawerContent(),
             const FolioDivider(),
           ]),
         ),
@@ -200,8 +215,8 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
       [
         QuillInput(
           key: const Key('composer_att_search'),
-          controller: _searchCtrl,
-          focusNode: _searchFocus,
+          controller: _searchCtrl!,
+          focusNode: _searchFocus!,
           placeholder: l10n.t(L10nKey.viewerIndexSearch),
           semanticsLabel: l10n.t(L10nKey.viewerIndexSearch),
           maxLines: 1,
@@ -237,7 +252,7 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
             minSize: compact ? 48.0 : minTapTarget,
             child: bistreCloseButton(
               l10n.t(L10nKey.settingsClearSearch),
-              () => setState(_searchCtrl.clear),
+              () => setState(() => _searchCtrl?.clear()),
               size: 11,
               dimension: compact ? 48.0 : 24.0,
             ),

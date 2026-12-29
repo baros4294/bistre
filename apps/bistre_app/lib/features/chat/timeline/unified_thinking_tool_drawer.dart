@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
@@ -20,8 +20,7 @@ import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart' show ToolResultImages;
-import 'tool_approval_preview.dart'
-    show ToolApprovalRiskLevel, classifyToolApprovalRisk;
+import 'tool_approval_preview.dart' show ToolApprovalRiskLevel;
 import 'turn_timeline.dart';
 import 'unified_thinking_tool_drawer_body.dart';
 
@@ -84,12 +83,20 @@ class UnifiedThinkingToolDrawer extends StatefulWidget {
   @visibleForTesting
   static int debugBodyBuildCount = 0;
 
+  @visibleForTesting
+  static int debugHeaderComputeCount = 0;
+
+  @visibleForTesting
+  static int debugPeekComputeCount = 0;
+
   @override
   State<UnifiedThinkingToolDrawer> createState() =>
       _UnifiedThinkingToolDrawerState();
 }
 
 class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
+  static const Duration _kCollapsedPeekInterval = Duration(milliseconds: 96);
+
   late BistreThemeData _t;
   late BistreLocalizationController _l;
   late bool _expanded = widget.isStreaming
@@ -101,27 +108,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   String? _cachedHeader;
   LiveAgentPeekInfo? _cachedPeek;
   Widget? _cachedPeekView;
+  Duration? _lastPeekFrameStamp;
 
   bool get _hasLiveThinking =>
       (widget.liveThinkingRope?.isNotEmpty ?? false) ||
       widget.liveThinking.trim().isNotEmpty;
-
-  ToolApprovalRiskLevel? get _pendingApprovalRisk {
-    ToolApprovalRiskLevel? highest;
-    for (final s in widget.steps) {
-      if (s is! ToolTimelineStep || s.entry.status != 'awaiting_approval') {
-        continue;
-      }
-      final risk = classifyToolApprovalRisk(s.entry);
-      if (risk == ToolApprovalRiskLevel.destructive) return risk;
-      if (risk == ToolApprovalRiskLevel.workspaceWrite || highest == null) {
-        highest = risk;
-      }
-    }
-    return highest;
-  }
-
-  bool get _hasPendingApproval => _pendingApprovalRisk != null;
 
   Widget _resolvePeekMarkdownView(String bodyMarkdown) {
     final key = (bodyMarkdown, widget.renderMath, widget.onOpenLink != null);
@@ -151,11 +142,12 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
     if (_cachedHeader != null &&
         _headerKey == key &&
-        listEquals(_headerSteps, widget.steps)) {
+        timelineStepsEquivalent(_headerSteps, widget.steps)) {
       return _cachedHeader!;
     }
     _headerSteps = widget.steps;
     _headerKey = key;
+    UnifiedThinkingToolDrawer.debugHeaderComputeCount++;
     return _cachedHeader = consequenceHeaderLabel(
       steps: widget.steps,
       totalDurationMs: durMs,
@@ -164,18 +156,30 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     );
   }
 
-  LiveAgentPeekInfo _resolvePeek() {
+  LiveAgentPeekInfo _resolvePeek({required bool hasActiveTool}) {
     final rope = widget.liveThinkingRope;
     final key = rope != null
         ? (widget.liveThinkingStreamId, widget.liveThinkingVersion, rope.length)
         : widget.liveThinking;
-    if (_cachedPeek != null &&
-        _peekKey == key &&
-        listEquals(_peekSteps, widget.steps)) {
+    final stepsSame = timelineStepsEquivalent(_peekSteps, widget.steps);
+    if (_cachedPeek != null && _peekKey == key && stepsSame) {
+      return _cachedPeek!;
+    }
+    final frameStamp = SchedulerBinding.instance.currentFrameTimeStamp;
+    if (widget.isStreaming &&
+        !hasActiveTool &&
+        stepsSame &&
+        _cachedPeek != null &&
+        (_cachedPeek!.headline.isNotEmpty || _cachedPeek!.preview.isNotEmpty) &&
+        _lastPeekFrameStamp != null &&
+        frameStamp > _lastPeekFrameStamp! &&
+        frameStamp - _lastPeekFrameStamp! < _kCollapsedPeekInterval) {
       return _cachedPeek!;
     }
     _peekSteps = widget.steps;
     _peekKey = key;
+    _lastPeekFrameStamp = frameStamp;
+    UnifiedThinkingToolDrawer.debugPeekComputeCount++;
     return _cachedPeek = extractLatestAgentPeek(
       steps: widget.steps,
       liveThinking: widget.liveThinking,
@@ -222,16 +226,15 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     }
     _t = BistreTheme.of(context);
     _l = BistreLocalizations.of(context);
-    final pendingRisk = _pendingApprovalRisk;
+    final scan = scanTimelineSteps(
+      widget.steps,
+      isStreaming: widget.isStreaming,
+    );
+    final pendingRisk = scan.pendingRisk;
     final hasPendingApproval = pendingRisk != null;
     final effectiveOpen = _expanded || hasPendingApproval;
-    final toolSteps = widget.steps.whereType<ToolTimelineStep>();
-    final toolCount = toolSteps.length, hasTools = toolCount > 0;
-    final images = [
-      for (final s in toolSteps)
-        for (final att in s.entry.attachments)
-          if (att.mimeType.startsWith('image/')) att,
-    ];
+    final toolCount = scan.toolCount, hasTools = toolCount > 0;
+    final images = scan.images;
     final durMs = _effectiveDurationMs;
     final headerLabel = _resolveHeaderLabel(toolCount, durMs);
     final durLabel = _l.joinMeta([
@@ -240,20 +243,18 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
       if ((hasTools || widget.isStreaming) && durMs >= 100)
         _l.formatDuration(durMs, subSecondDecimals: true),
     ]);
-    final peek = widget.isStreaming && !effectiveOpen ? _resolvePeek() : null;
-    final hasRunningTool =
-        widget.isStreaming &&
-        !_hasPendingApproval &&
-        toolSteps.any((s) => s.entry.status == 'running');
-    final hasFailedTool =
-        !_hasPendingApproval &&
-        toolSteps.any((s) => s.entry.status == 'failed');
+    final hasRunningTool = scan.hasRunningTool;
+    final hasFailedTool = scan.hasFailedTool;
+    final peek = widget.isStreaming && !effectiveOpen
+        ? _resolvePeek(hasActiveTool: hasRunningTool || hasPendingApproval)
+        : null;
 
     final bodyCol = bistreColumn([
       _buildTrigger(
         headerLabel,
         durLabel,
         effectiveOpen,
+        pendingRisk: pendingRisk,
         hasTools: hasTools,
         hasFailedTool: hasFailedTool,
         isLiveToolCard: hasRunningTool,
@@ -280,7 +281,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         reduceMotionOverride: widget.reduceMotionOverride,
         childBuilder: (ctx) {
           UnifiedThinkingToolDrawer.debugBodyBuildCount++;
-          final pad = _hasPendingApproval
+          final pad = hasPendingApproval
               ? BistreSpacing.only(t: 8, b: 2)
               : BistreSpacing.only(s: 6, t: 4, b: 4);
           return pad.pad(
@@ -292,7 +293,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                     _l,
                     _allSteps(),
                     showAllSteps: _showAllSteps,
-                    hasPendingApproval: _hasPendingApproval,
+                    hasPendingApproval: hasPendingApproval,
                     isLiveToolCard: hasRunningTool,
                     onShowAllSteps: () => setState(() => _showAllSteps = true),
                     onCollapse: () => _setExpanded(false),
@@ -324,6 +325,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     String label,
     String durationLabel,
     bool open, {
+    required ToolApprovalRiskLevel? pendingRisk,
     required bool hasTools,
     required bool hasFailedTool,
     bool isLiveToolCard = false,
@@ -338,7 +340,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         tabularFigures: true,
       ),
     );
-    final pendingRisk = _pendingApprovalRisk;
     final approvalAccent = switch (pendingRisk) {
       ToolApprovalRiskLevel.destructive => _t.statusErr,
       ToolApprovalRiskLevel.workspaceWrite => _t.statusWarn,
@@ -422,7 +423,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ),
       ),
     );
-    if (!_hasPendingApproval || hasLiveStatus) return row;
+    if (pendingRisk == null || hasLiveStatus) return row;
     return Semantics(
       liveRegion: true,
       label: _l.t(L10nKey.studioRunStatusWaitingApproval),

@@ -118,10 +118,17 @@ class FolioFeedNavRail extends StatelessWidget {
   }) {
     if (visibleNodes.length < 2) return false;
     final rows = coordinator.matchingProjection.rows;
-    final hasTwoTurns = rows.isNotEmpty
-        ? rows.where((r) => r.isNavigableTurn).take(2).length == 2
-        : visibleNodes.where((n) => n.role != 'tool').take(2).length == 2;
-    if (!hasTwoTurns) return false;
+    var navigable = 0;
+    if (rows.isNotEmpty) {
+      for (final r in rows) {
+        if (r.isNavigableTurn && ++navigable >= 2) break;
+      }
+    } else {
+      for (final n in visibleNodes) {
+        if (n.role != 'tool' && ++navigable >= 2) break;
+      }
+    }
+    if (navigable < 2) return false;
     final vis = controller.messageNavVisibility;
     if (vis == 'always') return true;
     final hasRoom = availableWidth != null

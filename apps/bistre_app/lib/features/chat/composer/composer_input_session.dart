@@ -25,6 +25,7 @@ class ComposerInputSession {
   final bool Function() isMounted;
 
   final TextEditingController textController = TextEditingController();
+  final ValueNotifier<bool> hasNonEmptyText = ValueNotifier<bool>(false);
   final ValueNotifier<ComposerTriggerState> triggerState =
       ValueNotifier<ComposerTriggerState>(kEmptyComposerTrigger);
   final ValueNotifier<bool> restoredDraftBannerVisible = ValueNotifier<bool>(
@@ -49,12 +50,20 @@ class ComposerInputSession {
   void dispose() {
     _draftBreakdown.dispose();
     _imeGuard.reset();
+    _sentWhileComposing = null;
+    _lastDraftText = '';
     controller.threadStore.removeListener(syncDraftIfEpochChanged);
     textController.removeListener(_onComposerTextChanged);
     unawaited(controller.flushPendingDraft());
     textController.dispose();
+    hasNonEmptyText.dispose();
     triggerState.dispose();
     restoredDraftBannerVisible.dispose();
+  }
+
+  void _syncHasNonEmptyText(String text) {
+    final nonEmpty = text.trim().isNotEmpty;
+    if (hasNonEmptyText.value != nonEmpty) hasNonEmptyText.value = nonEmpty;
   }
 
   void _setTrigger(String prefix, String query, int selected) {
@@ -83,6 +92,7 @@ class ComposerInputSession {
     if (_imeGuard.consumeStaleClearedText(val.text)) {
       textController.value = TextEditingValue.empty;
       _lastDraftText = '';
+      _syncHasNonEmptyText('');
       return;
     }
     if (!composing) {
@@ -94,6 +104,7 @@ class ComposerInputSession {
       syncDraftIfEpochChanged();
     }
     final text = textController.text;
+    _syncHasNonEmptyText(text);
     if (text.isEmpty && isMounted()) restoredDraftBannerVisible.value = false;
     if (text == _lastDraftText) return;
     _lastDraftText = text;
@@ -177,6 +188,7 @@ class ComposerInputSession {
     _syncedInsertEpoch = insert?.epoch ?? 0;
     final restored = _lastDraftText = controller.restoredDraft;
     restoredDraftBannerVisible.value = restored.trim().isNotEmpty;
+    _syncHasNonEmptyText(restored);
     if (textController.text != restored) {
       textController.setTextCollapsed(restored);
     }
@@ -184,8 +196,10 @@ class ComposerInputSession {
 
   void discardRestoredDraft() {
     clearTriggerMenu();
+    _sentWhileComposing = null;
     _lastDraftText = '';
     textController.value = TextEditingValue.empty;
+    _syncHasNonEmptyText('');
     controller.composerDraftController.scheduleDraftSave('');
     if (isMounted()) restoredDraftBannerVisible.value = false;
     focusNode.requestFocus();

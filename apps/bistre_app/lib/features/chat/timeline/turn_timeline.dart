@@ -1,6 +1,8 @@
 import '../../../bridge/bistre_engine.dart';
 import '../feed/plain_preview.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
+import 'tool_approval_preview.dart'
+    show ToolApprovalRiskLevel, classifyToolApprovalRisk;
 import 'tool_timeline_view.dart';
 
 /// One ordered item inside a unified assistant turn's thinking + tool drawer.
@@ -28,6 +30,96 @@ final class ToolTimelineStep extends TurnTimelineStep {
   const ToolTimelineStep({required this.entry});
 
   final ToolActivityEntry entry;
+}
+
+/// Structural equivalence for [TurnTimelineStep] lists so drawer memo caches
+/// hit across rebuilt `combinedSteps` lists during streaming.
+bool timelineStepsEquivalent(
+  List<TurnTimelineStep>? a,
+  List<TurnTimelineStep> b,
+) {
+  if (identical(a, b)) return true;
+  if (a == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final x = a[i], y = b[i];
+    if (identical(x, y)) continue;
+    switch (x) {
+      case ThoughtTimelineStep():
+        if (y is! ThoughtTimelineStep ||
+            x.id != y.id ||
+            x.index != y.index ||
+            x.text != y.text ||
+            x.durationMs != y.durationMs ||
+            x.hasSignature != y.hasSignature) {
+          return false;
+        }
+      case ToolTimelineStep():
+        if (y is! ToolTimelineStep) return false;
+        final xe = x.entry, ye = y.entry;
+        if (!identical(xe, ye) &&
+            (xe.id != ye.id ||
+                xe.toolName != ye.toolName ||
+                xe.summary != ye.summary ||
+                xe.status != ye.status ||
+                xe.outputText != ye.outputText ||
+                xe.argumentsJson != ye.argumentsJson ||
+                xe.riskTier != ye.riskTier ||
+                xe.durationMs != ye.durationMs ||
+                xe.attachments.length != ye.attachments.length)) {
+          return false;
+        }
+    }
+  }
+  return true;
+}
+
+/// Single-pass summary of tool counts, image attachments, and approval/run state.
+({
+  int toolCount,
+  List<EngineNodeAttachment> images,
+  ToolApprovalRiskLevel? pendingRisk,
+  bool hasRunningTool,
+  bool hasFailedTool,
+})
+scanTimelineSteps(List<TurnTimelineStep> steps, {required bool isStreaming}) {
+  var toolCount = 0;
+  var hasRunning = false;
+  var hasFailed = false;
+  ToolApprovalRiskLevel? highestRisk;
+  List<EngineNodeAttachment>? images;
+  for (final s in steps) {
+    if (s is! ToolTimelineStep) continue;
+    toolCount++;
+    final e = s.entry;
+    final st = e.status;
+    if (st == 'awaiting_approval') {
+      if (highestRisk != ToolApprovalRiskLevel.destructive) {
+        final risk = classifyToolApprovalRisk(e);
+        if (risk == ToolApprovalRiskLevel.destructive ||
+            risk == ToolApprovalRiskLevel.workspaceWrite ||
+            highestRisk == null) {
+          highestRisk = risk;
+        }
+      }
+    } else if (st == 'running') {
+      hasRunning = true;
+    } else if (st == 'failed') {
+      hasFailed = true;
+    }
+    for (final att in e.attachments) {
+      if (att.mimeType.startsWith('image/')) {
+        (images ??= <EngineNodeAttachment>[]).add(att);
+      }
+    }
+  }
+  final hasPending = highestRisk != null;
+  return (
+    toolCount: toolCount,
+    images: images ?? const <EngineNodeAttachment>[],
+    pendingRisk: highestRisk,
+    hasRunningTool: isStreaming && !hasPending && hasRunning,
+    hasFailedTool: !hasPending && hasFailed,
+  );
 }
 
 /// Converts Rust-projected [EngineRenderStep] items into UI drawer steps without parsing.

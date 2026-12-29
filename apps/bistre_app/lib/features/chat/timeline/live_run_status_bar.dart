@@ -44,6 +44,29 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
   int _shownWords = -1;
   Widget? _cachedBody;
   Object? _cachedBodyKey, _fastKey;
+  BistreThemeData? _inkTheme;
+  late Color _inkAwaiting, _inkRunning, _inkIdle;
+
+  void _ensurePhaseInks(BistreThemeData theme) {
+    if (identical(_inkTheme, theme)) return;
+    _inkTheme = theme;
+    final bg = <int>[theme.bgCanvas.toARGB32()];
+    final toward = theme.inkPrimary.toARGB32();
+    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+    final minApcaLc = theme.reducedEffects ? 75.0 : 60.0;
+    Color resolve(Color fg) => Color(
+      BistreContrast.ensureContrast(
+        fg.toARGB32(),
+        bg,
+        towardArgb: toward,
+        minRatio: minRatio,
+        minApcaLc: minApcaLc,
+      ),
+    );
+    _inkAwaiting = resolve(theme.accentWax);
+    _inkRunning = resolve(theme.accentBrass);
+    _inkIdle = resolve(theme.inkSecondary);
+  }
 
   @override
   void initState() {
@@ -200,40 +223,17 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               dotColor = theme.accentBrass;
             }
 
+            _ensurePhaseInks(theme);
             final Color resolvedInk;
             final FontWeight labelWeight;
             if (awaiting != null) {
-              resolvedInk = Color(
-                BistreContrast.ensureContrast(
-                  theme.accentWax.toARGB32(),
-                  <int>[theme.bgCanvas.toARGB32()],
-                  towardArgb: theme.inkPrimary.toARGB32(),
-                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
-                  minApcaLc: theme.reducedEffects ? 75.0 : 60.0,
-                ),
-              );
+              resolvedInk = _inkAwaiting;
               labelWeight = FontWeight.w600;
             } else if (runningTool != null) {
-              resolvedInk = Color(
-                BistreContrast.ensureContrast(
-                  theme.accentBrass.toARGB32(),
-                  <int>[theme.bgCanvas.toARGB32()],
-                  towardArgb: theme.inkPrimary.toARGB32(),
-                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
-                  minApcaLc: theme.reducedEffects ? 75.0 : 60.0,
-                ),
-              );
+              resolvedInk = _inkRunning;
               labelWeight = FontWeight.w500;
             } else {
-              resolvedInk = Color(
-                BistreContrast.ensureContrast(
-                  theme.inkSecondary.toARGB32(),
-                  <int>[theme.bgCanvas.toARGB32()],
-                  towardArgb: theme.inkPrimary.toARGB32(),
-                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
-                  minApcaLc: theme.reducedEffects ? 75.0 : 60.0,
-                ),
-              );
+              resolvedInk = _inkIdle;
               labelWeight = FontWeight.w500;
             }
             final bodyKey = (

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/press_feedback.dart';
@@ -233,6 +234,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
   const ComposerDesktopTrailingActions({
     super.key,
     required this.textController,
+    this.hasTextListenable,
     required this.hasAttachments,
     required this.streaming,
     required this.dictating,
@@ -249,6 +251,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
   });
 
   final TextEditingController textController;
+  final ValueListenable<bool>? hasTextListenable;
   final bool hasAttachments,
       streaming,
       dictating,
@@ -262,92 +265,105 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
-    return ValueListenableBuilder(
+    if (hasTextListenable case final listenable?) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: listenable,
+        builder: (context, hasText, _) => _buildActions(context, l10n, hasText),
+      );
+    }
+    return ValueListenableBuilder<TextEditingValue>(
       valueListenable: textController,
-      builder: (context, value, _) {
-        final ready = value.text.trim().isNotEmpty || hasAttachments;
-        final cta = _ComposerActionMorph(
-          stateToken: streaming ? 'stop' : (ready ? 'ready' : 'idle'),
-          reduceMotionOverride: reduceMotionOverride,
-          child: ComposerCircleAction(
-            key: ValueKey(streaming ? 'composer_stop' : 'composer_send'),
-            icon: streaming ? BistreUiIcon.stop : BistreUiIcon.send,
-            primary: !streaming && ready,
-            muted: !streaming && !ready,
-            danger: streaming,
-            reduceMotionOverride: reduceMotionOverride,
-            size: 34,
-            iconSize: streaming ? 13 : 15,
-            semanticsLabel: l10n.t(
-              streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
-            ),
-            onPressed: streaming ? onStop : onSend,
-          ),
-        );
-        if (streaming) {
-          return bistreWrap(
-            [
-              if (ready)
-                _ComposerActionMorph(
-                  stateToken: 'queue_group_ready',
-                  animateOnMount: true,
-                  reduceMotionOverride: reduceMotionOverride,
-                  child: bistreWrap(
-                    [
-                      ComposerCircleAction(
-                        key: const ValueKey('composer_queue'),
-                        icon: BistreUiIcon.queue,
-                        reduceMotionOverride: reduceMotionOverride,
-                        size: 34,
-                        iconSize: 15,
-                        semanticsLabel: l10n.t(L10nKey.composerQueueAction),
-                        onPressed: onSend,
-                      ),
-                      EngravedButton(
-                        key: const ValueKey('composer_steer_now'),
-                        label: l10n.t(L10nKey.composerSteerNowAction),
-                        primary: true,
-                        compact: true,
-                        onPressed: onSteerNow,
-                      ),
-                    ],
-                    spacing: 6,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.end,
-                    center: true,
+      builder: (context, value, _) =>
+          _buildActions(context, l10n, value.text.trim().isNotEmpty),
+    );
+  }
+
+  Widget _buildActions(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    bool hasText,
+  ) {
+    final ready = hasText || hasAttachments;
+    final cta = _ComposerActionMorph(
+      stateToken: streaming ? 'stop' : (ready ? 'ready' : 'idle'),
+      reduceMotionOverride: reduceMotionOverride,
+      child: ComposerCircleAction(
+        key: ValueKey(streaming ? 'composer_stop' : 'composer_send'),
+        icon: streaming ? BistreUiIcon.stop : BistreUiIcon.send,
+        primary: !streaming && ready,
+        muted: !streaming && !ready,
+        danger: streaming,
+        reduceMotionOverride: reduceMotionOverride,
+        size: 34,
+        iconSize: streaming ? 13 : 15,
+        semanticsLabel: l10n.t(
+          streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
+        ),
+        onPressed: streaming ? onStop : onSend,
+      ),
+    );
+    if (streaming) {
+      return bistreWrap(
+        [
+          if (ready)
+            _ComposerActionMorph(
+              stateToken: 'queue_group_ready',
+              animateOnMount: true,
+              reduceMotionOverride: reduceMotionOverride,
+              child: bistreWrap(
+                [
+                  ComposerCircleAction(
+                    key: const ValueKey('composer_queue'),
+                    icon: BistreUiIcon.queue,
+                    reduceMotionOverride: reduceMotionOverride,
+                    size: 34,
+                    iconSize: 15,
+                    semanticsLabel: l10n.t(L10nKey.composerQueueAction),
+                    onPressed: onSend,
                   ),
-                ),
-              cta,
-            ],
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.end,
-            center: true,
-          );
-        }
-        return bistreRow([
-          if (canDictate)
-            composerVoiceIconButton(
-              context,
-              BistreUiIcon.mic,
-              dictating,
-              L10nKey.composerVoiceDictate,
-              onDictate,
-              compact: compact,
-            ),
-          if (canCaptureMic)
-            composerVoiceIconButton(
-              context,
-              BistreUiIcon.audioLines,
-              liveVoiceActive,
-              L10nKey.composerLiveVoicePill,
-              onToggleLive,
-              compact: compact,
+                  EngravedButton(
+                    key: const ValueKey('composer_steer_now'),
+                    label: l10n.t(L10nKey.composerSteerNowAction),
+                    primary: true,
+                    compact: true,
+                    onPressed: onSteerNow,
+                  ),
+                ],
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.end,
+                center: true,
+              ),
             ),
           cta,
-        ], spacing: compact ? 2 : 4);
-      },
-    );
+        ],
+        spacing: 6,
+        runSpacing: 6,
+        alignment: WrapAlignment.end,
+        center: true,
+      );
+    }
+    return bistreRow([
+      if (canDictate)
+        composerVoiceIconButton(
+          context,
+          BistreUiIcon.mic,
+          dictating,
+          L10nKey.composerVoiceDictate,
+          onDictate,
+          compact: compact,
+        ),
+      if (canCaptureMic)
+        composerVoiceIconButton(
+          context,
+          BistreUiIcon.audioLines,
+          liveVoiceActive,
+          L10nKey.composerLiveVoicePill,
+          onToggleLive,
+          compact: compact,
+        ),
+      cta,
+    ], spacing: compact ? 2 : 4);
   }
 }
 
