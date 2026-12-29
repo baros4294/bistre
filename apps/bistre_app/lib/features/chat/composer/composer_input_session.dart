@@ -50,8 +50,6 @@ class ComposerInputSession {
   void dispose() {
     _draftBreakdown.dispose();
     _imeGuard.reset();
-    _sentWhileComposing = null;
-    _lastDraftText = '';
     controller.threadStore.removeListener(syncDraftIfEpochChanged);
     textController.removeListener(_onComposerTextChanged);
     unawaited(controller.flushPendingDraft());
@@ -61,28 +59,16 @@ class ComposerInputSession {
     restoredDraftBannerVisible.dispose();
   }
 
-  void _syncHasNonEmptyText(String text) {
-    final nonEmpty = text.trim().isNotEmpty;
-    if (hasNonEmptyText.value != nonEmpty) hasNonEmptyText.value = nonEmpty;
-  }
-
   void _setTrigger(String prefix, String query, int selected) {
     if (isMounted()) {
       triggerState.value = (prefix: prefix, query: query, selected: selected);
     }
   }
 
-  void setTriggerSelectedIndex(int index) {
-    final cur = triggerState.value;
-    if (cur.selected != index) _setTrigger(cur.prefix, cur.query, index);
-  }
+  void setTriggerSelectedIndex(int index) =>
+      _setTrigger(triggerState.value.prefix, triggerState.value.query, index);
 
-  void clearTriggerMenu() {
-    if (triggerState.value.prefix.isNotEmpty ||
-        triggerState.value.query.isNotEmpty) {
-      _setTrigger('', '', 0);
-    }
-  }
+  void clearTriggerMenu() => _setTrigger('', '', 0);
 
   void _onComposerTextChanged() {
     _escTracker.reset();
@@ -92,7 +78,7 @@ class ComposerInputSession {
     if (_imeGuard.consumeStaleClearedText(val.text)) {
       textController.value = TextEditingValue.empty;
       _lastDraftText = '';
-      _syncHasNonEmptyText('');
+      hasNonEmptyText.value = false;
       return;
     }
     if (!composing) {
@@ -104,7 +90,7 @@ class ComposerInputSession {
       syncDraftIfEpochChanged();
     }
     final text = textController.text;
-    _syncHasNonEmptyText(text);
+    hasNonEmptyText.value = text.trim().isNotEmpty;
     if (text.isEmpty && isMounted()) restoredDraftBannerVisible.value = false;
     if (text == _lastDraftText) return;
     _lastDraftText = text;
@@ -187,8 +173,8 @@ class ComposerInputSession {
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = insert?.epoch ?? 0;
     final restored = _lastDraftText = controller.restoredDraft;
-    restoredDraftBannerVisible.value = restored.trim().isNotEmpty;
-    _syncHasNonEmptyText(restored);
+    final nonEmpty = restored.trim().isNotEmpty;
+    restoredDraftBannerVisible.value = hasNonEmptyText.value = nonEmpty;
     if (textController.text != restored) {
       textController.setTextCollapsed(restored);
     }
@@ -199,7 +185,7 @@ class ComposerInputSession {
     _sentWhileComposing = null;
     _lastDraftText = '';
     textController.value = TextEditingValue.empty;
-    _syncHasNonEmptyText('');
+    hasNonEmptyText.value = false;
     controller.composerDraftController.scheduleDraftSave('');
     if (isMounted()) restoredDraftBannerVisible.value = false;
     focusNode.requestFocus();
@@ -329,9 +315,7 @@ class ComposerInputSession {
     if (isDown && _escTracker.onKeyDown(event.logicalKey, empty, controller)) {
       return KeyEventResult.handled;
     }
-    if (cur.prefix.isEmpty) {
-      return _handleIdleKeyDown(event, isDown, l10n);
-    }
+    if (cur.prefix.isEmpty) return _handleIdleKeyDown(event, isDown, l10n);
     final items = buildTriggerResult(l10n).items;
     if (items.isEmpty) return KeyEventResult.ignored;
     if (isDown && event.logicalKey == LogicalKeyboardKey.escape) {
