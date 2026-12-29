@@ -129,7 +129,14 @@ class SettingsLedgerSearchField extends StatelessWidget {
               ),
           ], max: true).exp,
         ).exp,
-        SettingsLtrMetricText(countText, key: countKey, color: theme.inkMuted),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SettingsLtrMetricText(
+            countText,
+            key: countKey,
+            color: theme.inkMuted,
+          ),
+        ),
       ],
       spacing: compact ? BistreSpacing.s8 : BistreSpacing.s12,
       max: true,

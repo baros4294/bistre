@@ -96,23 +96,22 @@ class _McpToolsDisclosureSectionState extends State<McpToolsDisclosureSection> {
                   : (theme.reducedEffects ? theme.borderControl : null),
               borderWidth: focused ? 1.5 : 1,
             ),
-            child: BistreSpacing.xy(4, 6).pad(
+            child: BistreSpacing.xy(0, 6).pad(
               bistreRow(
                 [
+                  VSyncDisclosureChevron(
+                    key: ValueKey<String>('mcp_tools_chevron_$sid'),
+                    open: _expanded,
+                    size: 11,
+                    color: _expanded ? theme.accentBrass : theme.inkSecondary,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                  ),
                   InkText.label(
                     label,
                     color: theme.inkPrimary,
                     tabularFigures: true,
                     singleLine: true,
                   ).exp,
-                  VSyncDisclosureChevron(
-                    key: ValueKey<String>('mcp_tools_chevron_$sid'),
-                    open: _expanded,
-                    vertical: true,
-                    size: 11,
-                    color: _expanded ? theme.accentBrass : theme.inkSecondary,
-                    reduceMotionOverride: widget.reduceMotionOverride,
-                  ),
                 ],
                 spacing: 6,
                 max: true,
