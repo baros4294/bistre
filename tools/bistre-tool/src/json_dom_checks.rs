@@ -20,11 +20,14 @@ pub(crate) const GUARDED_HOT_PATH_PREFIXES: &[&str] = &[
     "crates/bistre-core/src/providers/wire_decode_gemini/",
     "crates/bistre-core/src/providers/wire_decode_openai/",
     "crates/bistre-core/src/providers/wire_decode_anthropic/",
+    "crates/bistre-protocol/src/stage_handoff/",
+    "crates/bistre-protocol/src/export/",
 ];
 
 pub(crate) const GUARDED_HOT_PATH_FILES: &[&str] = &[
     "crates/bistre-core/src/providers/capability_cache.rs",
     "crates/bistre-core/src/mcp/mcp_listen.rs",
+    "crates/bistre-core/src/mcp/mcp_listen_wire.rs",
     "crates/bistre-core/src/mcp/http_transport.rs",
     "crates/bistre-core/src/mcp/stdio_io.rs",
     "crates/bistre-core/src/media/attachment_storage.rs",
@@ -41,8 +44,10 @@ pub(crate) const GUARDED_HOT_PATH_FILES: &[&str] = &[
     "crates/bistre-core/src/agent/tool_batch/parent.rs",
     "crates/bistre-core/src/agent/tool_batch/parent_commit.rs",
     "crates/bistre-core/src/catalog/registry_parse.rs",
+    "crates/bistre-core/src/catalog/registry_parse_lenient.rs",
     "crates/bistre-core/src/mcp/mcp_tasks.rs",
     "crates/bistre-core/src/mcp/sanitize.rs",
+    "crates/bistre-core/src/mcp/sanitize_output.rs",
     "crates/bistre-core/src/daemon/host_rpc.rs",
     "crates/bistre-core/src/tools/tool_call_ids.rs",
     "crates/bistre-protocol/src/stage_handoff.rs",

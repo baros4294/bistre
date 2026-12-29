@@ -1,6 +1,6 @@
 //! Guard verifying every `pub` field on `AppSettings` in `crates/bistre-protocol/src/settings.rs`
-//! has at least one reference in production Rust (`crates/`) or camelCase reference in production
-//! Dart (`apps/bistre_app/lib/`).
+//! has at least one reference in production Rust (`crates/` excluding `settings.rs` and
+//! `settings/`) or camelCase reference in production Dart (`apps/bistre_app/lib/`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -13,12 +13,13 @@ use crate::checks;
 use crate::io_util::{collect_files, path_is_dir, read_string_opt};
 
 const SETTINGS_RS_REL: &str = "crates/bistre-protocol/src/settings.rs";
+const SETTINGS_DIR_PREFIX: &str = "crates/bistre-protocol/src/settings/";
 const ENGINE_SETTINGS_DART_REL: &str = "apps/bistre_app/lib/bridge/engine_settings_record.dart";
 
 /// Parses `pub struct AppSettings` in `crates/bistre-protocol/src/settings.rs` and reports any
-/// `pub` field with zero references across production Rust (`crates/` excluding `settings.rs` and
-/// tests) and zero camelCase references across production Dart (`apps/bistre_app/lib/` excluding
-/// `engine_settings_record.dart`).
+/// `pub` field with zero references across production Rust (`crates/` excluding `settings.rs`,
+/// `settings/`, and tests) and zero camelCase references across production Dart
+/// (`apps/bistre_app/lib/` excluding `engine_settings_record.dart`).
 pub fn check_dead_app_settings_fields(repo_root: &Path, findings: &mut Vec<Finding>) {
     let Some(settings_src) = read_string_opt(&repo_root.join(SETTINGS_RS_REL)) else {
         return;
@@ -223,6 +224,7 @@ fn collect_prod_rust_idents(repo_root: &Path) -> BTreeSet<String> {
     let mut idents = BTreeSet::new();
     for (rel, ast) in &parsed {
         if rel == SETTINGS_RS_REL
+            || rel.starts_with(SETTINGS_DIR_PREFIX)
             || crate::is_integration_test_path(rel)
             || test_modules.contains(rel)
             || is_rust_test_filename(rel)
