@@ -37,6 +37,10 @@ class BistreOverflowDotsGlyph extends StatelessWidget {
 class _OverflowDotsPainter extends CustomPainter {
   const _OverflowDotsPainter(this.color, this.scale, this.large, this.open);
 
+  static final Paint _dotPaint = Paint()
+    ..isAntiAlias = true
+    ..style = PaintingStyle.fill;
+
   final Color color;
   final double scale;
   final bool large, open;
@@ -48,10 +52,7 @@ class _OverflowDotsPainter extends CustomPainter {
     final pitch = ((large ? 5.0 : 4.4) - (open ? 0.65 : 0.0)) * scale;
     final cy = (size.height * 0.5).roundToDouble();
     final cx = (size.width * 0.5).roundToDouble();
-    final paint = Paint()
-      ..color = color
-      ..isAntiAlias = true
-      ..style = PaintingStyle.fill;
+    final paint = _dotPaint..color = color;
     canvas
       ..drawCircle(Offset((cx - pitch).roundToDouble(), cy), r, paint)
       ..drawCircle(Offset(cx, cy), r, paint)

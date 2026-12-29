@@ -43,6 +43,7 @@ final BoundedByteLruCache<_CodeSpanKey, TextSpan> _codeSpanCache =
 void clearSyntaxHighlightCaches() {
   _codeStyleCache.clear();
   _codeSpanCache.clear();
+  BistreTypography.clearCache();
 }
 
 @visibleForTesting

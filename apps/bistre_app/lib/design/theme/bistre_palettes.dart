@@ -85,6 +85,21 @@ BistreSolvedThemeTokens? _solveThemeIfNeeded(
   );
 }
 
+typedef _ThemeResolveKey = (
+  bool,
+  String,
+  String,
+  String,
+  BistreTypographyConfig,
+  bool,
+  String,
+  BistreCustomThemeOverrides,
+  bool,
+);
+
+final Map<_ThemeResolveKey, BistreThemeData> _resolvedThemeCache =
+    <_ThemeResolveKey, BistreThemeData>{};
+
 /// Resolves a complete [BistreThemeData] from preset, accent, typography, and overrides.
 BistreThemeData resolveBistreThemeData({
   required bool isDark,
@@ -97,6 +112,19 @@ BistreThemeData resolveBistreThemeData({
   required BistreCustomThemeOverrides customTheme,
   required bool highContrast,
 }) {
+  final cacheKey = (
+    isDark,
+    themeId,
+    accentPreset,
+    customAccentHex,
+    typography,
+    reducedEffects,
+    syntaxThemeId,
+    customTheme,
+    highContrast,
+  );
+  if (_resolvedThemeCache[cacheKey] case final cached?) return cached;
+  if (_resolvedThemeCache.length >= 4) _resolvedThemeCache.clear();
   final base = BistreThemePreset.resolvePreset(themeId, isDark: isDark).theme;
   final ct = customTheme;
   final customCanvas = _optHex(ct.bgCanvas);
@@ -143,7 +171,7 @@ BistreThemeData resolveBistreThemeData({
     base.inkPrimary,
   );
   final accentBrass = tok(solved?.accentBrass, brassAccent);
-  return BistreThemeData(
+  return _resolvedThemeCache[cacheKey] = BistreThemeData(
     isDark: effectiveDark,
     bgCanvas: bgCanvas,
     bgSurface: bgSurface,
@@ -320,17 +348,29 @@ class BistreSyntaxPalette {
       typeOrNumber,
       function;
 
-  static final BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette._p(
-    'sepia_warm',
-    'FFF0EDE8,FF1C1814,FF59524C,FF1F5D3C,FF74421B,FF6F430C,FF23497C',
+  static const BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette(
+    id: 'sepia_warm',
+    background: Color(0xFFF0EDE8),
+    base: Color(0xFF1C1814),
+    comment: Color(0xFF59524C),
+    string: Color(0xFF1F5D3C),
+    keyword: Color(0xFF74421B),
+    typeOrNumber: Color(0xFF6F430C),
+    function: Color(0xFF23497C),
   );
   static final BistreSyntaxPalette githubLight = BistreSyntaxPalette._p(
     'github_light',
     'FFF6F8FA,FF1F2328,FF57606A,FF0A3069,FFCF222E,FF0550AE,FF6639BA',
   );
-  static final BistreSyntaxPalette espressoAmber = BistreSyntaxPalette._p(
-    'espresso_amber',
-    'FF141312,FFE6E1DB,FF9C968F,FF86C49D,FFD6A675,FFE5BC80,FF88B8E6',
+  static const BistreSyntaxPalette espressoAmber = BistreSyntaxPalette(
+    id: 'espresso_amber',
+    background: Color(0xFF141312),
+    base: Color(0xFFE6E1DB),
+    comment: Color(0xFF9C968F),
+    string: Color(0xFF86C49D),
+    keyword: Color(0xFFD6A675),
+    typeOrNumber: Color(0xFFE5BC80),
+    function: Color(0xFF88B8E6),
   );
   static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
     'slate_dark',
@@ -346,9 +386,15 @@ class BistreSyntaxPalette {
         _ => isDark ? espressoAmber : sepiaWarm,
       };
 
+  static final Map<(String, int, double), BistreSyntaxPalette> _resolvedCache =
+      <(String, int, double), BistreSyntaxPalette>{};
+
   /// Returns a palette whose tokens all satisfy WCAG >= [minRatio] on [surface].
   BistreSyntaxPalette resolvedOn(Color surface, {double minRatio = 4.5}) {
     final bg = surface.toARGB32();
+    final key = (id, bg, minRatio);
+    if (_resolvedCache[key] case final cached?) return cached;
+    if (_resolvedCache.length >= 8) _resolvedCache.clear();
     final solved = BistreContrast.solveSyntaxTokens(
       bg,
       base.toARGB32(),
@@ -363,7 +409,7 @@ class BistreSyntaxPalette {
       function.toARGB32(),
       minRatio: minRatio,
     );
-    return BistreSyntaxPalette(
+    return _resolvedCache[key] = BistreSyntaxPalette(
       id: id,
       background: surface,
       base: Color(solved.$1),

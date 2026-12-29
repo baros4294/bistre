@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'bistre_contrast.dart';
@@ -21,31 +20,67 @@ class BistreAccentOption {
     required this.nightBrass,
   });
 
-  factory BistreAccentOption._p(String id, String hex) {
-    final c = parseHexColorCsv(hex);
-    return BistreAccentOption(
-      id: id,
-      dayPrimary: c[0],
-      dayBrass: c[1],
-      nightPrimary: c[2],
-      nightBrass: c[3],
-    );
-  }
-
   final String id;
   final Color dayPrimary, dayBrass, nightPrimary, nightBrass;
 
-  static final List<BistreAccentOption> presets =
-      List<BistreAccentOption>.unmodifiable(<BistreAccentOption>[
-        BistreAccentOption._p('brass', 'FF764A0E,FF6F400F,FFD8A875,FFE5BC80'),
-        BistreAccentOption._p('wax', 'FF57351C,FF794B0B,FFD6A675,FFE5BC80'),
-        BistreAccentOption._p('umber', 'FF643B21,FF74491A,FFD29F7B,FFE1B382'),
-        BistreAccentOption._p('ochre', 'FF795001,FF714415,FFE0B675,FFE4C586'),
-        BistreAccentOption._p('pine', 'FF22583C,FF245D48,FF87C49D,FF93D2B4'),
-        BistreAccentOption._p('cobalt', 'FF214A7C,FF21557E,FF81B4E9,FF8EC6F0'),
-        BistreAccentOption._p('slate', 'FF3D4C5A,FF415966,FFA0B5C6,FFA8C5D4'),
-        BistreAccentOption._p('plum', 'FF62355C,FF644169,FFD09DCB,FFD7AFDD'),
-      ]);
+  static const List<BistreAccentOption> presets = <BistreAccentOption>[
+    BistreAccentOption(
+      id: 'brass',
+      dayPrimary: Color(0xFF764A0E),
+      dayBrass: Color(0xFF6F400F),
+      nightPrimary: Color(0xFFD8A875),
+      nightBrass: Color(0xFFE5BC80),
+    ),
+    BistreAccentOption(
+      id: 'wax',
+      dayPrimary: Color(0xFF57351C),
+      dayBrass: Color(0xFF794B0B),
+      nightPrimary: Color(0xFFD6A675),
+      nightBrass: Color(0xFFE5BC80),
+    ),
+    BistreAccentOption(
+      id: 'umber',
+      dayPrimary: Color(0xFF643B21),
+      dayBrass: Color(0xFF74491A),
+      nightPrimary: Color(0xFFD29F7B),
+      nightBrass: Color(0xFFE1B382),
+    ),
+    BistreAccentOption(
+      id: 'ochre',
+      dayPrimary: Color(0xFF795001),
+      dayBrass: Color(0xFF714415),
+      nightPrimary: Color(0xFFE0B675),
+      nightBrass: Color(0xFFE4C586),
+    ),
+    BistreAccentOption(
+      id: 'pine',
+      dayPrimary: Color(0xFF22583C),
+      dayBrass: Color(0xFF245D48),
+      nightPrimary: Color(0xFF87C49D),
+      nightBrass: Color(0xFF93D2B4),
+    ),
+    BistreAccentOption(
+      id: 'cobalt',
+      dayPrimary: Color(0xFF214A7C),
+      dayBrass: Color(0xFF21557E),
+      nightPrimary: Color(0xFF81B4E9),
+      nightBrass: Color(0xFF8EC6F0),
+    ),
+    BistreAccentOption(
+      id: 'slate',
+      dayPrimary: Color(0xFF3D4C5A),
+      dayBrass: Color(0xFF415966),
+      nightPrimary: Color(0xFFA0B5C6),
+      nightBrass: Color(0xFFA8C5D4),
+    ),
+    BistreAccentOption(
+      id: 'plum',
+      dayPrimary: Color(0xFF62355C),
+      dayBrass: Color(0xFF644169),
+      nightPrimary: Color(0xFFD09DCB),
+      nightBrass: Color(0xFFD7AFDD),
+    ),
+  ];
 
   static BistreAccentOption byId(String id) =>
       presets.firstWhere((p) => p.id == id, orElse: () => presets.first);
@@ -122,32 +157,6 @@ class BistreThemeData {
     this.syntaxThemeId = '',
     this.codeBg,
   }) : _borderControl = borderControl;
-
-  factory BistreThemeData._p(bool isDark, String hex) {
-    final c = parseHexColorCsv(hex);
-    return BistreThemeData(
-      isDark: isDark,
-      bgCanvas: c[0],
-      bgSurface: c[1],
-      bgElevated: c[2],
-      inkPrimary: c[3],
-      inkSecondary: c[4],
-      inkMuted: c[5],
-      accentWax: c[6],
-      onAccentWax: c[7],
-      accentBrass: c[8],
-      statusOk: c[9],
-      statusWarn: c[10],
-      statusErr: c[11],
-      borderHairline: c[12],
-      borderControl: c[13],
-      selectionFill: c[14],
-      hoverTint: c[15],
-      scrim: c[16],
-      windowBorder: c[17],
-      codeBg: c[18],
-    );
-  }
 
   final bool isDark, reducedEffects;
   final Color bgCanvas, bgSurface, bgElevated, inkPrimary, inkSecondary;
@@ -310,23 +319,54 @@ class BistreThemeData {
                 : BistreSyntaxPalette.sepiaWarm.background))
       : BistreSyntaxPalette.forId(syntaxThemeId, isDark: isDark).background;
 
-  List<Object?> get _props => <Object?>[
-    isDark,
-    bgCanvas,
-    bgSurface,
-    bgElevated,
-    inkPrimary,
-    inkSecondary,
-    inkMuted,
-    accentWax,
-    onAccentWax,
-    accentBrass,
-    statusOk,
-    statusWarn,
-    statusErr,
-    borderHairline,
-    borderControl,
-    selectionFill,
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BistreThemeData &&
+          other.isDark == isDark &&
+          other.bgCanvas == bgCanvas &&
+          other.bgSurface == bgSurface &&
+          other.bgElevated == bgElevated &&
+          other.inkPrimary == inkPrimary &&
+          other.inkSecondary == inkSecondary &&
+          other.inkMuted == inkMuted &&
+          other.accentWax == accentWax &&
+          other.onAccentWax == onAccentWax &&
+          other.accentBrass == accentBrass &&
+          other.statusOk == statusOk &&
+          other.statusWarn == statusWarn &&
+          other.statusErr == statusErr &&
+          other.borderHairline == borderHairline &&
+          other.borderControl == borderControl &&
+          other.selectionFill == selectionFill &&
+          other.hoverTint == hoverTint &&
+          other.scrim == scrim &&
+          other.windowBorder == windowBorder &&
+          other.typography == typography &&
+          other.reducedEffects == reducedEffects &&
+          other.syntaxThemeId == syntaxThemeId &&
+          other.codeBg == codeBg);
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hash(
+      isDark,
+      bgCanvas,
+      bgSurface,
+      bgElevated,
+      inkPrimary,
+      inkSecondary,
+      inkMuted,
+      accentWax,
+      onAccentWax,
+      accentBrass,
+      statusOk,
+      statusWarn,
+      statusErr,
+      borderHairline,
+      borderControl,
+      selectionFill,
+    ),
     hoverTint,
     scrim,
     windowBorder,
@@ -334,15 +374,7 @@ class BistreThemeData {
     reducedEffects,
     syntaxThemeId,
     codeBg,
-  ];
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is BistreThemeData && listEquals(_props, other._props));
-
-  @override
-  int get hashCode => Object.hashAll(_props);
+  );
 }
 
 /// Curated color themes with plain everyday names and WCAG-verified contrast ratios.
@@ -353,24 +385,58 @@ class BistreThemePreset {
   final String id;
   final BistreThemeData theme;
 
-  static BistreThemePreset _p(String id, bool dark, String hex) =>
-      BistreThemePreset(id: id, theme: BistreThemeData._p(dark, hex));
+  static const BistreThemeData _sepiaTheme = BistreThemeData(
+    isDark: false,
+    bgCanvas: Color(0xFFF3E8DA),
+    bgSurface: Color(0xFFECDFD1),
+    bgElevated: Color(0xFFF9EFE4),
+    inkPrimary: Color(0xFF201712),
+    inkSecondary: Color(0xFF493B31),
+    inkMuted: Color(0xFF5D5046),
+    accentWax: Color(0xFF532F16),
+    onAccentWax: Color(0xFFFCF7EF),
+    accentBrass: Color(0xFF704205),
+    statusOk: Color(0xFF235438),
+    statusWarn: Color(0xFF73450B),
+    statusErr: Color(0xFF7C2425),
+    borderHairline: Color(0x30523D2B),
+    borderControl: Color(0xFF67594E),
+    selectionFill: Color(0x3DA87028),
+    hoverTint: Color(0x14201712),
+    scrim: Color(0x52201712),
+    windowBorder: Color(0xFFCFC0B0),
+    codeBg: Color(0xFFE8DCCF),
+  );
 
-  static final List<BistreThemePreset> presets =
-      List<BistreThemePreset>.unmodifiable(<BistreThemePreset>[
-        const BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
-        _p(
-          'sepia',
-          false,
-          'FFF3E8DA,FFECDFD1,FFF9EFE4,FF201712,FF493B31,FF5D5046,FF532F16,FFFCF7EF,FF704205,FF235438,FF73450B,FF7C2425,30523D2B,FF67594E,3DA87028,14201712,52201712,FFCFC0B0,FFE8DCCF',
-        ),
-        const BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
-        _p(
-          'pure_black',
-          true,
-          'FF060606,FF141311,FF201E1C,FFDEDAD4,FFB7B3AD,FF98938D,FFD4A371,FF0A0908,FFE5BC80,FF85C39C,FFDFB070,FFDB847E,2EDEDAD4,FF8A857F,42E5BC80,1ADEDAD4,AD000000,FF2F2D2A,FF0E0E0D',
-        ),
-      ]);
+  static const BistreThemeData _pureBlackTheme = BistreThemeData(
+    isDark: true,
+    bgCanvas: Color(0xFF060606),
+    bgSurface: Color(0xFF141311),
+    bgElevated: Color(0xFF201E1C),
+    inkPrimary: Color(0xFFDEDAD4),
+    inkSecondary: Color(0xFFB7B3AD),
+    inkMuted: Color(0xFF98938D),
+    accentWax: Color(0xFFD4A371),
+    onAccentWax: Color(0xFF0A0908),
+    accentBrass: Color(0xFFE5BC80),
+    statusOk: Color(0xFF85C39C),
+    statusWarn: Color(0xFFDFB070),
+    statusErr: Color(0xFFDB847E),
+    borderHairline: Color(0x2EDEDAD4),
+    borderControl: Color(0xFF8A857F),
+    selectionFill: Color(0x42E5BC80),
+    hoverTint: Color(0x1ADEDAD4),
+    scrim: Color(0xAD000000),
+    windowBorder: Color(0xFF2F2D2A),
+    codeBg: Color(0xFF0E0E0D),
+  );
+
+  static const List<BistreThemePreset> presets = <BistreThemePreset>[
+    BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
+    BistreThemePreset(id: 'sepia', theme: _sepiaTheme),
+    BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
+    BistreThemePreset(id: 'pure_black', theme: _pureBlackTheme),
+  ];
 
   static String migratePresetId(String id) => switch (id) {
     'day' || 'sepia' || 'night' || 'pure_black' => id,

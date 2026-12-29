@@ -2,6 +2,10 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
 
+final Paint _pickerGradientPaint = Paint();
+final Paint _pickerFillPaint = Paint();
+final Paint _pickerStrokePaint = Paint()..style = PaintingStyle.stroke;
+
 void _drawDirectionalGradient(
   Canvas canvas,
   Rect rect,
@@ -9,7 +13,7 @@ void _drawDirectionalGradient(
   TextDirection textDirection,
 ) => canvas.drawRect(
   rect,
-  Paint()
+  _pickerGradientPaint
     ..shader = LinearGradient(
       begin: AlignmentDirectional.centerStart,
       end: AlignmentDirectional.centerEnd,
@@ -35,7 +39,7 @@ class SvGradientPainter extends CustomPainter {
     );
     canvas.drawRect(
       rect,
-      Paint()
+      _pickerGradientPaint
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -77,17 +81,15 @@ class SvThumbPainter extends CustomPainter {
     canvas.drawCircle(
       center,
       7.5,
-      Paint()
+      _pickerStrokePaint
         ..color = thumbOuter
-        ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
     canvas.drawCircle(
       center,
       6.0,
-      Paint()
+      _pickerStrokePaint
         ..color = thumbStroke
-        ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0,
     );
   }
@@ -169,8 +171,8 @@ class LinearThumbPainter extends CustomPainter {
     final t = fraction.clamp(0.0, 1.0);
     final x = (textDirection == TextDirection.rtl ? 1.0 - t : t) * size.width;
     final center = Offset(x.clamp(8.0, size.width - 8.0), size.height / 2.0);
-    canvas.drawCircle(center, 7.5, Paint()..color = thumbOuter);
-    canvas.drawCircle(center, 5.5, Paint()..color = thumbStroke);
+    canvas.drawCircle(center, 7.5, _pickerFillPaint..color = thumbOuter);
+    canvas.drawCircle(center, 5.5, _pickerFillPaint..color = thumbStroke);
   }
 
   @override

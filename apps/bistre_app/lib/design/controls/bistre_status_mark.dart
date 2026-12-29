@@ -89,47 +89,53 @@ class BistreStatusMarkPainter extends CustomPainter {
   final BistreStatusShape shape;
   final Color color, innerColor;
 
-  static Paint _stroke(Color c, double w) => Paint()
-    ..color = c
+  static final Paint _fillPaint = Paint();
+  static final Paint _strokePaint = Paint()
     ..style = PaintingStyle.stroke
-    ..strokeWidth = w
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
+  static final Path _path = Path();
+
+  static Paint _stroke(Color c, double w) => _strokePaint
+    ..color = c
+    ..strokeWidth = w;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.width.isFinite || !size.height.isFinite || size.isEmpty) return;
     final s = size.shortestSide;
     final c = Offset(size.width / 2, size.height / 2);
-    final fill = Paint()..color = color;
     switch (shape) {
       case BistreStatusShape.ring:
         final w = (s * 0.20).clamp(1.35, 2.1);
         canvas.drawCircle(c, (s - w) / 2, _stroke(color, w));
       case BistreStatusShape.triangle:
         final strokeW = (s * 0.14).clamp(1.0, 1.8);
-        final tri = Path()
+        _path
+          ..reset()
           ..moveTo(c.dx, s * 0.16)
           ..lineTo(s * 0.88, s * 0.84)
           ..lineTo(s * 0.12, s * 0.84)
           ..close();
         canvas
-          ..drawPath(tri, fill)
-          ..drawPath(tri, _stroke(color, strokeW));
+          ..drawPath(_path, _fillPaint..color = color)
+          ..drawPath(_path, _stroke(color, strokeW));
       case BistreStatusShape.dot:
-        canvas.drawCircle(c, s * 0.39, fill);
+        canvas.drawCircle(c, s * 0.39, _fillPaint..color = color);
       case BistreStatusShape.cross:
         final inset = s * 0.20;
         final p = _stroke(color, (s * 0.19).clamp(1.35, 2.1));
         canvas.drawLine(Offset(inset, inset), Offset(s - inset, s - inset), p);
         canvas.drawLine(Offset(s - inset, inset), Offset(inset, s - inset), p);
       case BistreStatusShape.filledCheck:
-        canvas.drawCircle(c, s * 0.47, fill);
+        canvas.drawCircle(c, s * 0.47, _fillPaint..color = color);
+        _path
+          ..reset()
+          ..moveTo(s * 0.28, s * 0.52)
+          ..lineTo(s * 0.44, s * 0.67)
+          ..lineTo(s * 0.73, s * 0.35);
         canvas.drawPath(
-          Path()
-            ..moveTo(s * 0.28, s * 0.52)
-            ..lineTo(s * 0.44, s * 0.67)
-            ..lineTo(s * 0.73, s * 0.35),
+          _path,
           _stroke(innerColor, (s * 0.155).clamp(1.2, 1.8)),
         );
       case BistreStatusShape.dash:

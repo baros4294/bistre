@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import '../theme/lazy_font_gate.dart';
 
 enum InkTextRole {
   displayHero,
@@ -14,6 +15,21 @@ enum InkTextRole {
   codeBlock,
   kbdKey,
 }
+
+typedef _InkTextStyleKey = (
+  InkTextRole,
+  int,
+  BistreTypographyConfig,
+  bool,
+  FontWeight?,
+  bool,
+  bool,
+  bool,
+  bool,
+);
+
+final Map<_InkTextStyleKey, TextStyle> _inkTextStyleCache =
+    <_InkTextStyleKey, TextStyle>{};
 
 /// Resolves the effective [TextStyle] for [InkTextRole], applying accessible bold text scaling
 /// and RTL cursive-safe letter-spacing suppression.
@@ -39,6 +55,19 @@ TextStyle resolveInkTextStyle(
         InkTextRole.codeBlock ||
         InkTextRole.kbdKey => theme.inkPrimary,
       };
+  final cacheKey = (
+    role,
+    baseColor.toARGB32(),
+    theme.typography,
+    boldText,
+    fontWeight,
+    tabularFigures,
+    isRtl,
+    LazyFontGate.mono.isLoaded,
+    LazyFontGate.arabic.isLoaded,
+  );
+  if (_inkTextStyleCache[cacheKey] case final cached?) return cached;
+  if (_inkTextStyleCache.length >= 64) _inkTextStyleCache.clear();
   final style = switch (role) {
     InkTextRole.displayHero =>
       BistreTypography.titleLarge(
@@ -125,11 +154,11 @@ TextStyle resolveInkTextStyle(
       role != InkTextRole.codeBlock &&
       role != InkTextRole.kbdKey &&
       style.letterSpacing != 0.0;
-  if (effectiveWeight == style.fontWeight && !zeroRtlTracking) {
-    return style;
-  }
-  return style.copyWith(
-    fontWeight: effectiveWeight,
-    letterSpacing: zeroRtlTracking ? 0.0 : style.letterSpacing,
-  );
+  final resolved = (effectiveWeight == style.fontWeight && !zeroRtlTracking)
+      ? style
+      : style.copyWith(
+          fontWeight: effectiveWeight,
+          letterSpacing: zeroRtlTracking ? 0.0 : style.letterSpacing,
+        );
+  return _inkTextStyleCache[cacheKey] = resolved;
 }

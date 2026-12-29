@@ -74,96 +74,95 @@ class _EngravedButtonState extends State<EngravedButton> {
     if (_pressed != v) setState(() => _pressed = v);
   }
 
+  Color _destructiveTint(BistreThemeData theme, {required bool hovered}) =>
+      BistreHsv.blendOver(
+        theme.statusErr.withValues(
+          alpha: _pressed
+              ? (theme.isDark ? 0.22 : 0.14)
+              : hovered
+              ? (theme.isDark ? 0.16 : 0.10)
+              : (theme.isDark ? 0.10 : 0.05),
+        ),
+        theme.bgElevated,
+      );
+
+  Color _dangerHintBg(BistreThemeData theme, {required bool hovered}) =>
+      hovered || _pressed
+      ? BistreHsv.blendOver(
+          theme.statusErr.withValues(
+            alpha: _pressed
+                ? (theme.isDark ? 0.16 : 0.10)
+                : (theme.isDark ? 0.10 : 0.05),
+          ),
+          theme.bgElevated,
+        )
+      : theme.bgElevated;
+
   _ButtonPalette _resolvePalette(
     BistreThemeData theme, {
     required bool enabled,
     required bool hovered,
   }) {
     // Disabled buttons stay legible with distinct tonal fills and zero saveLayer.
-    final disabledPrimaryBg = BistreHsv.blendOver(
-      theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.14),
-      theme.bgElevated,
-    );
-    final disabledPrimaryOutline = BistreHsv.blendOver(
-      theme.accentWax.withValues(alpha: theme.isDark ? 0.36 : 0.28),
-      theme.bgElevated,
-    );
-    final disabledSecondaryBg = BistreHsv.blendOver(
-      theme.bgCanvas.withValues(alpha: theme.isDark ? 0.72 : 0.78),
-      theme.bgSurface,
-    );
-    final dangerHintBg = hovered || _pressed
-        ? BistreHsv.blendOver(
-            theme.statusErr.withValues(
-              alpha: _pressed
-                  ? (theme.isDark ? 0.16 : 0.10)
-                  : (theme.isDark ? 0.10 : 0.05),
-            ),
-            theme.bgElevated,
-          )
-        : theme.bgElevated;
-    final dangerHintOutline = theme.reducedEffects || hovered || _pressed
-        ? theme.statusErr
-        : BistreHsv.blendOver(
-            theme.statusErr.withValues(alpha: theme.isDark ? 0.42 : 0.34),
-            theme.bgElevated,
-          );
-    final destructiveTint = BistreHsv.blendOver(
-      theme.statusErr.withValues(
-        alpha: _pressed
-            ? (theme.isDark ? 0.22 : 0.14)
-            : hovered
-            ? (theme.isDark ? 0.16 : 0.10)
-            : (theme.isDark ? 0.10 : 0.05),
-      ),
-      theme.bgElevated,
-    );
-    final pressTint = hoverPressTint(theme, pressed: _pressed);
-    final tonalBase = BistreHsv.blendOver(
-      theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-      theme.bgSurface,
-    );
-    final bg = !enabled
-        ? (widget.borderless
-              ? const Color(0x00000000)
-              : widget.primary
-              ? disabledPrimaryBg
-              : disabledSecondaryBg)
-        : widget.borderless
-        ? (hovered || _pressed ? pressTint : const Color(0x00000000))
-        : widget.primary
-        ? (_pressed || hovered
-              ? opaqueStateFill(
-                  theme.accentWax,
-                  onFill: theme.onAccentWax,
-                  amount: _pressed ? 0.17 : 0.09,
-                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
-                )
-              : theme.accentWax)
-        : widget.destructive
-        ? destructiveTint
-        : widget.dangerHint
-        ? dangerHintBg
-        : widget.quiet
-        ? (hovered || _pressed ? pressTint : const Color(0x00000000))
-        : widget.tonal
-        ? oklchSurfaceState(
-            tonalBase,
-            theme,
-            hovered: hovered,
-            pressed: _pressed,
-          )
-        : oklchSurfaceState(
-            theme.bgElevated,
-            theme,
-            hovered: hovered,
-            pressed: _pressed,
-          );
-    final destructiveFg = BistreAccentOption.readableInk(
-      theme.statusErr,
-      <Color>[destructiveTint],
-      theme.inkPrimary,
-    );
+    Color? cachedDestructiveTint;
+    Color destructiveTint() =>
+        cachedDestructiveTint ??= _destructiveTint(theme, hovered: hovered);
+    Color? cachedDangerHintBg;
+    Color dangerHintBg() =>
+        cachedDangerHintBg ??= _dangerHintBg(theme, hovered: hovered);
+
+    final Color bg;
+    if (!enabled) {
+      if (widget.borderless) {
+        bg = const Color(0x00000000);
+      } else if (widget.primary) {
+        bg = BistreHsv.blendOver(
+          theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.14),
+          theme.bgElevated,
+        );
+      } else {
+        bg = BistreHsv.blendOver(
+          theme.bgCanvas.withValues(alpha: theme.isDark ? 0.72 : 0.78),
+          theme.bgSurface,
+        );
+      }
+    } else if (widget.borderless || widget.quiet) {
+      bg = hovered || _pressed
+          ? hoverPressTint(theme, pressed: _pressed)
+          : const Color(0x00000000);
+    } else if (widget.primary) {
+      bg = _pressed || hovered
+          ? opaqueStateFill(
+              theme.accentWax,
+              onFill: theme.onAccentWax,
+              amount: _pressed ? 0.17 : 0.09,
+              minRatio: theme.reducedEffects ? 7.0 : 4.5,
+            )
+          : theme.accentWax;
+    } else if (widget.destructive) {
+      bg = destructiveTint();
+    } else if (widget.dangerHint) {
+      bg = dangerHintBg();
+    } else if (widget.tonal) {
+      final tonalBase = BistreHsv.blendOver(
+        theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+        theme.bgSurface,
+      );
+      bg = oklchSurfaceState(
+        tonalBase,
+        theme,
+        hovered: hovered,
+        pressed: _pressed,
+      );
+    } else {
+      bg = oklchSurfaceState(
+        theme.bgElevated,
+        theme,
+        hovered: hovered,
+        pressed: _pressed,
+      );
+    }
+
     final fg = !enabled
         ? (widget.primary
               ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
@@ -171,19 +170,25 @@ class _EngravedButtonState extends State<EngravedButton> {
         : widget.primary
         ? theme.onAccentWax
         : widget.destructive
-        ? destructiveFg
+        ? BistreAccentOption.readableInk(theme.statusErr, <Color>[
+            destructiveTint(),
+          ], theme.inkPrimary)
         : widget.dangerHint && (hovered || _pressed)
         ? BistreAccentOption.readableInk(theme.statusErr, <Color>[
-            dangerHintBg,
+            dangerHintBg(),
           ], theme.inkPrimary)
         : widget.quiet && !hovered && !_pressed
         ? theme.inkSecondary
         : theme.inkPrimary;
+
     final outline = widget.borderless && !theme.reducedEffects
         ? const Color(0x00000000)
         : !enabled
         ? (widget.primary
-              ? disabledPrimaryOutline
+              ? BistreHsv.blendOver(
+                  theme.accentWax.withValues(alpha: theme.isDark ? 0.36 : 0.28),
+                  theme.bgElevated,
+                )
               : (theme.reducedEffects
                     ? theme.borderControl
                     : theme.borderHairline))
@@ -192,7 +197,12 @@ class _EngravedButtonState extends State<EngravedButton> {
         : widget.destructive
         ? theme.statusErr
         : widget.dangerHint
-        ? dangerHintOutline
+        ? (theme.reducedEffects || hovered || _pressed
+              ? theme.statusErr
+              : BistreHsv.blendOver(
+                  theme.statusErr.withValues(alpha: theme.isDark ? 0.42 : 0.34),
+                  theme.bgElevated,
+                ))
         : widget.quiet
         ? (theme.reducedEffects
               ? (hovered || _pressed
