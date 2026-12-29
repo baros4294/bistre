@@ -2427,11 +2427,12 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     assert_eq!(by_name("desktop_first_frame_ms")?.hard_fail, Some(60));
     assert_eq!(by_name("desktop_chat_ready_ms")?.value, 26);
     assert_eq!(by_name("desktop_chat_ready_ms")?.budget, Some(30));
-    assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, Some(60));
+    assert_eq!(by_name("desktop_chat_ready_ms")?.hard_fail, Some(180));
     assert_eq!(by_name("desktop_idle_rss_mib")?.value, 90);
     assert_eq!(by_name("desktop_idle_rss_mib")?.hard_fail, None);
     assert_eq!(by_name("desktop_idle_private_mib")?.value, 44);
-    assert!(by_name("desktop_idle_private_mib")?.hard_fail.is_some());
+    assert_eq!(by_name("desktop_idle_private_mib")?.budget, Some(75));
+    assert_eq!(by_name("desktop_idle_private_mib")?.hard_fail, Some(110));
     assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
     assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
     assert!(metrics.iter().all(|m| m.status == MetricStatus::Ok));
@@ -2439,7 +2440,7 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     let over_boot = evaluate_release_metrics(
         TargetPlatform::Linux,
         &[31],
-        &[31],
+        &[180],
         Some(app_mem),
         Some(daemon_mem),
     )?;
@@ -2455,10 +2456,18 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
     let fail_boot = evaluate_release_metrics(
         TargetPlatform::Linux,
         &[61],
-        &[61],
+        &[181],
         Some(app_mem),
         Some(daemon_mem),
     )?;
+    assert_eq!(
+        fail_boot
+            .iter()
+            .find(|m| m.name == "desktop_first_frame_ms")
+            .ok_or_else(|| "missing desktop_first_frame_ms".to_owned())?
+            .status,
+        MetricStatus::Fail
+    );
     assert_eq!(
         fail_boot
             .iter()
@@ -2485,11 +2494,14 @@ fn perf_parses_chat_ready_markers_and_emits_private_memory_metrics() -> Result<(
         .iter()
         .find(|m| m.name == "desktop_idle_rss_mib")
         .ok_or_else(|| "missing desktop_idle_rss_mib".to_owned())?;
-    assert!(win_rss.hard_fail.is_some());
+    assert_eq!(win_rss.budget, Some(120));
+    assert_eq!(win_rss.hard_fail, Some(160));
     let win_priv = win_metrics
         .iter()
         .find(|m| m.name == "desktop_idle_private_mib")
         .ok_or_else(|| "missing desktop_idle_private_mib".to_owned())?;
+    assert_eq!(win_priv.budget, Some(75));
+    assert_eq!(win_priv.hard_fail, Some(110));
     assert_eq!(win_priv.status, MetricStatus::Fail);
     Ok(())
 }
@@ -3432,7 +3444,7 @@ fn perf_windows_cim_prefers_resident_private_working_set_over_commit() -> Result
         .ok_or_else(|| "expected fallback parse".to_owned())?;
     assert_eq!(fallback_mem.private_bytes, Some(30 * 1024 * 1024));
 
-    // Resident private working set over 120 MiB hard-fail still fails.
+    // Resident private working set over 110 MiB hard-fail still fails.
     let bloated_json = r#"{
         "WorkingSet": 146800640,
         "WorkingSetPrivate": 136314880,
