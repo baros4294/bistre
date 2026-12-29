@@ -10,13 +10,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bistre_protocol::lock_or_recover;
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use tokio::sync::watch;
 
 use super::{
     CatalogScope, MAX_CATALOG_BYTES, ModelExtras, ModelRates, OPENROUTER_CATALOG_URL,
-    PRICE_CACHE_FORMAT, REGISTRY_FAILURE_COOLDOWN, REGISTRY_MODEL_WAIT, REGISTRY_TTL, RateTable,
-    parse_openrouter_catalog,
+    PRICE_CACHE_FORMAT, REGISTRY_FAILURE_COOLDOWN, REGISTRY_MODEL_WAIT, REGISTRY_REFRESH_WAIT,
+    REGISTRY_TTL, RateTable, parse_openrouter_catalog,
 };
 use crate::catalog::registry_cache_codec::{decode_price_cache, encode_price_cache};
 use crate::ssrf::PublicWebTransport;
@@ -27,10 +27,17 @@ struct SyncClock {
     last_empty: Option<Instant>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub(super) struct SyncState {
+    in_flight: bool,
+    last_error: Option<BistreError>,
+}
+
 /// Process-wide single-flight pricing registry.
 #[derive(Debug)]
 pub(crate) struct PricingRegistry {
     table_tx: watch::Sender<Arc<RateTable>>,
+    sync_tx: watch::Sender<SyncState>,
     syncing: AtomicBool,
     clock: Mutex<SyncClock>,
     /// Where the merged table is cached between launches (`None` in tests).
@@ -76,8 +83,10 @@ impl Default for PricingRegistry {
 impl PricingRegistry {
     pub(crate) fn new() -> Self {
         let (table_tx, _) = watch::channel(Arc::new(RateTable::default()));
+        let (sync_tx, _) = watch::channel(SyncState::default());
         Self {
             table_tx,
+            sync_tx,
             syncing: AtomicBool::new(false),
             clock: Mutex::new(SyncClock::default()),
             cache_path: None,
@@ -171,35 +180,95 @@ impl PricingRegistry {
         }
     }
 
-    /// Starts a sync now regardless of age (the user's "Update prices now").
-    pub(crate) fn force_refresh(self: &Arc<Self>, web: &PublicWebTransport) {
+    /// Starts a single-flight refresh (or joins an in-flight one) and waits until it completes.
+    pub(crate) async fn refresh_and_wait(
+        self: &Arc<Self>,
+        web: &PublicWebTransport,
+    ) -> BistreResult<()> {
+        let rx = self.sync_tx.subscribe();
         self.start_sync(web);
+        self.wait_for_sync(rx).await
     }
 
-    pub(super) async fn complete_sync_with_body(&self, body: Option<Vec<u8>>) {
-        let mut any = false;
-        if let Some(body) = body {
-            let base = self.snapshot();
-            let updated = match crate::off_worker::blocking(move || {
-                let entries = parse_openrouter_catalog(&body);
-                if entries.is_empty() {
-                    return Ok(None);
+    pub(super) async fn wait_for_sync(
+        &self,
+        mut rx: watch::Receiver<SyncState>,
+    ) -> BistreResult<()> {
+        let wait = async {
+            loop {
+                let state = rx.borrow_and_update().clone();
+                if !state.in_flight {
+                    return match state.last_error {
+                        Some(err) => Err(err),
+                        None => Ok(()),
+                    };
                 }
-                let mut fresh = RateTable::default();
-                fresh.merge_gaps(entries);
-                Ok(Some(Arc::new(base.refreshed_from(&fresh))))
-            })
+                if rx.changed().await.is_err() {
+                    return Ok(());
+                }
+            }
+        };
+        tokio::time::timeout(REGISTRY_REFRESH_WAIT, wait)
             .await
-            {
-                Ok(table) => table,
-                Err(err) => {
-                    tracing::warn!(%err, "price catalog parse task failed");
-                    None
+            .map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "catalog_timeout")
+            })?
+    }
+
+    #[cfg(test)]
+    pub(super) fn begin_sync_for_test(&self) -> watch::Receiver<SyncState> {
+        self.syncing.store(true, Ordering::Release);
+        self.sync_tx.send_replace(SyncState {
+            in_flight: true,
+            last_error: None,
+        });
+        self.sync_tx.subscribe()
+    }
+
+    #[cfg(test)]
+    pub(super) async fn complete_sync_with_body(&self, body: Option<Vec<u8>>) {
+        let result = body.ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "catalog_fetch")
+        });
+        self.complete_sync_with_result(result).await;
+    }
+
+    pub(super) async fn complete_sync_with_result(&self, result: BistreResult<Vec<u8>>) {
+        let mut any = false;
+        let mut last_error = None;
+        match result {
+            Ok(body) => {
+                let base = self.snapshot();
+                let updated = match crate::off_worker::blocking(move || {
+                    let entries = parse_openrouter_catalog(&body);
+                    if entries.is_empty() {
+                        return Ok(None);
+                    }
+                    let mut fresh = RateTable::default();
+                    fresh.merge_gaps(entries);
+                    Ok(Some(Arc::new(base.refreshed_from(&fresh))))
+                })
+                .await
+                {
+                    Ok(table) => table,
+                    Err(err) => {
+                        tracing::warn!(%err, "price catalog parse task failed");
+                        last_error = Some(err);
+                        None
+                    }
+                };
+                if let Some(updated) = updated {
+                    any = true;
+                    self.table_tx.send_replace(updated);
+                } else if last_error.is_none() {
+                    last_error = Some(BistreError::with_detail(
+                        DiagnosticKey::ProviderRequestFailed,
+                        "catalog_empty",
+                    ));
                 }
-            };
-            if let Some(updated) = updated {
-                any = true;
-                self.table_tx.send_replace(updated);
+            }
+            Err(err) => {
+                last_error = Some(err);
             }
         }
         {
@@ -214,6 +283,10 @@ impl PricingRegistry {
             self.save_cache_async().await;
         }
         self.syncing.store(false, Ordering::Release);
+        self.sync_tx.send_replace(SyncState {
+            in_flight: false,
+            last_error,
+        });
         // Wake any `rates_for` waiters so unknown models return immediately instead of
         // sitting until `REGISTRY_MODEL_WAIT` expires.
         self.table_tx.send_modify(|_| {});
@@ -232,16 +305,24 @@ impl PricingRegistry {
         {
             return;
         }
+        self.sync_tx.send_replace(SyncState {
+            in_flight: true,
+            last_error: None,
+        });
         let registry = Arc::clone(self);
         let web = web.clone();
         let task = crate::task_spawn::spawn_on_erased(&runtime, async move {
-            let body = match web.get(OPENROUTER_CATALOG_URL, MAX_CATALOG_BYTES).await {
+            let result = match web.get(OPENROUTER_CATALOG_URL, MAX_CATALOG_BYTES).await {
                 Ok(fetched) if !fetched.truncated && (200..300).contains(&fetched.status) => {
-                    Some(fetched.body)
+                    Ok(fetched.body)
                 }
-                Ok(_) | Err(_) => None,
+                Ok(_) => Err(BistreError::with_detail(
+                    DiagnosticKey::ProviderRequestFailed,
+                    "catalog_fetch",
+                )),
+                Err(err) => Err(err),
             };
-            registry.complete_sync_with_body(body).await;
+            registry.complete_sync_with_result(result).await;
         });
         *lock_or_recover(&self.sync_task, "sync_task") = Some(task);
     }
@@ -259,6 +340,10 @@ impl PricingRegistry {
             }
         }
         self.syncing.store(false, Ordering::Release);
+        self.sync_tx.send_replace(SyncState {
+            in_flight: false,
+            last_error: None,
+        });
         self.table_tx.send_modify(|_| {});
     }
 
@@ -270,18 +355,20 @@ impl PricingRegistry {
             return Some(r);
         }
         if !self.syncing.load(Ordering::Acquire) {
-            return None;
+            return rx.borrow().lookup(scope, model);
         }
         let wait = async {
-            while rx.changed().await.is_ok() {
-                if let Some(r) = rx.borrow().lookup(scope, model) {
+            loop {
+                if let Some(r) = rx.borrow_and_update().lookup(scope, model) {
                     return Some(r);
                 }
                 if !self.syncing.load(Ordering::Acquire) {
-                    return None;
+                    return rx.borrow().lookup(scope, model);
+                }
+                if rx.changed().await.is_err() {
+                    return rx.borrow().lookup(scope, model);
                 }
             }
-            None
         };
         let Ok(rates) = tokio::time::timeout(REGISTRY_MODEL_WAIT, wait).await else {
             return None;

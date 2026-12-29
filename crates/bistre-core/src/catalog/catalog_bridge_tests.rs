@@ -257,3 +257,111 @@ fn fetch_and_lookup_model_catalog_offload_to_blocking_pool() -> TestResult {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn lookup_model_catalog_info_exposes_modalities_tools_and_embeddings() -> TestResult {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
+    engine.pricing().publish(vec![
+        CatalogEntry {
+            namespace: Some("openrouter".to_owned()),
+            id: "vendor/omni-chat".to_owned(),
+            rates: ModelRates {
+                input_per_mtok: 2_000_000,
+                output_per_mtok: 8_000_000,
+                reasoning_per_mtok: Some(12_000_000),
+                context_tokens: Some(200_000),
+                max_output_tokens: Some(32_768),
+                reasoning: Some(true),
+                supports_tools: Some(true),
+                input_modalities: Some(ModalitySet::of(&[
+                    Modality::Text,
+                    Modality::Image,
+                    Modality::Audio,
+                    Modality::Video,
+                    Modality::File,
+                ])),
+                output_modalities: Some(ModalitySet::of(&[Modality::Text])),
+                ..ModelRates::default()
+            },
+            extras: ModelExtras::default(),
+        },
+        CatalogEntry {
+            namespace: Some("openrouter".to_owned()),
+            id: "vendor/embed-v1".to_owned(),
+            rates: ModelRates {
+                input_per_mtok: 100_000,
+                output_per_mtok: 0,
+                context_tokens: Some(8_192),
+                input_modalities: Some(ModalitySet::of(&[Modality::Text])),
+                output_modalities: Some(ModalitySet::of(&[Modality::Embedding])),
+                ..ModelRates::default()
+            },
+            extras: ModelExtras::default(),
+        },
+        CatalogEntry {
+            namespace: Some("openrouter".to_owned()),
+            id: "vendor/tts-v1".to_owned(),
+            rates: ModelRates {
+                input_modalities: Some(ModalitySet::of(&[Modality::Text])),
+                output_modalities: Some(ModalitySet::of(&[Modality::Audio])),
+                ..ModelRates::default()
+            },
+            extras: ModelExtras {
+                voice: Some("alloy".to_owned()),
+                ..ModelExtras::default()
+            },
+        },
+        CatalogEntry {
+            namespace: Some("openrouter".to_owned()),
+            id: "vendor/video-v1".to_owned(),
+            rates: ModelRates {
+                input_modalities: Some(ModalitySet::of(&[Modality::Text, Modality::Image])),
+                output_modalities: Some(ModalitySet::of(&[Modality::Video])),
+                ..ModelRates::default()
+            },
+            extras: ModelExtras::default(),
+        },
+    ]);
+
+    let omni = engine
+        .lookup_model_catalog_info_inner("openai", "vendor/omni-chat")
+        .await?
+        .ok_or("missing omni-chat")?;
+    assert_eq!(omni.reasoning, Some(true));
+    assert_eq!(omni.supports_tools, Some(true));
+    assert_eq!(omni.reasoning_per_mtok_micros, Some(12_000_000));
+    assert_eq!(omni.reads_images, Some(true));
+    assert_eq!(omni.reads_audio, Some(true));
+    assert_eq!(omni.reads_video, Some(true));
+    assert_eq!(omni.reads_pdf, Some(true));
+    assert!(omni.writes_text);
+
+    let embed = engine
+        .lookup_model_catalog_info_inner("openai", "vendor/embed-v1")
+        .await?
+        .ok_or("missing embed-v1")?;
+    assert!(embed.writes_embeddings);
+    assert!(!embed.writes_text);
+    assert_eq!(embed.context_window, Some(8_192));
+    assert_eq!(embed.input_per_mtok_micros, Some(100_000));
+    assert_eq!(embed.output_per_mtok_micros, None);
+
+    let tts = engine
+        .lookup_model_catalog_info_inner("openai", "vendor/tts-v1")
+        .await?
+        .ok_or("missing tts-v1")?;
+    assert!(tts.writes_audio);
+    assert!(!tts.writes_text);
+    assert_eq!(tts.default_voice.as_deref(), Some("alloy"));
+
+    let vid = engine
+        .lookup_model_catalog_info_inner("openai", "vendor/video-v1")
+        .await?
+        .ok_or("missing video-v1")?;
+    assert!(vid.writes_video);
+    assert!(!vid.writes_text);
+
+    engine.shutdown().await?;
+    Ok(())
+}

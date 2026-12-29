@@ -110,6 +110,7 @@ enum PricingKey {
     InputCacheWrite,
     #[serde(rename = "input_cache_write_1h")]
     InputCacheWrite1h,
+    InternalReasoning,
     #[serde(other)]
     Other,
 }
@@ -117,6 +118,7 @@ enum PricingKey {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum ArchitectureKey {
+    Modality,
     InputModalities,
     OutputModalities,
     #[serde(other)]
@@ -126,6 +128,7 @@ enum ArchitectureKey {
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum TopProviderKey {
+    ContextLength,
     MaxCompletionTokens,
     #[serde(other)]
     Other,
@@ -233,16 +236,23 @@ impl_lenient!(
 );
 
 #[derive(Default)]
-struct LenientReasoning(Option<bool>);
+struct LenientSupportedParams(Option<(bool, bool)>);
 
 impl_lenient!(
-    LenientReasoning,
+    LenientSupportedParams,
     skip(bool, i64, u64, f64, str, unit, map),
     {
         fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
             let mut has_reasoning = false;
-            let valid = read_str_seq(seq, |s| has_reasoning |= s == "reasoning")?;
-            Ok(LenientReasoning(valid.then_some(has_reasoning)))
+            let mut has_tools = false;
+            let valid = read_str_seq(seq, |s| {
+                has_reasoning |=
+                    matches!(s, "reasoning" | "include_reasoning" | "reasoning_effort");
+                has_tools |= matches!(s, "tools" | "tool_choice" | "parallel_tool_calls");
+            })?;
+            Ok(LenientSupportedParams(
+                valid.then_some((has_reasoning, has_tools)),
+            ))
         }
     }
 );
@@ -273,6 +283,7 @@ struct ParsedPricing {
     input_cache_read: Option<i64>,
     input_cache_write: Option<i64>,
     input_cache_write_1h: Option<i64>,
+    internal_reasoning: Option<i64>,
 }
 
 #[derive(Default)]
@@ -296,6 +307,9 @@ impl_lenient!(LenientPricing, skip(bool, i64, u64, f64, str, unit, seq), {
                 PricingKey::InputCacheWrite1h => {
                     out.input_cache_write_1h = map.next_value::<LenientPerMillion>()?.0;
                 }
+                PricingKey::InternalReasoning => {
+                    out.internal_reasoning = map.next_value::<LenientPerMillion>()?.0;
+                }
                 PricingKey::Other => {
                     map.next_value::<IgnoredAny>()?;
                 }
@@ -307,8 +321,28 @@ impl_lenient!(LenientPricing, skip(bool, i64, u64, f64, str, unit, seq), {
 
 #[derive(Default)]
 struct ParsedArchitecture {
+    modality: Option<String>,
     input_modalities: Option<ModalitySet>,
     output_modalities: Option<ModalitySet>,
+}
+
+impl ParsedArchitecture {
+    fn into_modalities(self) -> (Option<ModalitySet>, Option<ModalitySet>) {
+        let (fallback_in, fallback_out) = self
+            .modality
+            .as_deref()
+            .and_then(|s| s.split_once("->"))
+            .map_or((None, None), |(lhs, rhs)| {
+                (
+                    Some(lhs.split('+').collect::<ModalitySet>()),
+                    Some(rhs.split('+').collect::<ModalitySet>()),
+                )
+            });
+        (
+            self.input_modalities.or(fallback_in),
+            self.output_modalities.or(fallback_out),
+        )
+    }
 }
 
 #[derive(Default)]
@@ -322,6 +356,9 @@ impl_lenient!(
             let mut out = ParsedArchitecture::default();
             while let Some(key) = map.next_key::<ArchitectureKey>()? {
                 match key {
+                    ArchitectureKey::Modality => {
+                        out.modality = map.next_value::<LenientString>()?.0;
+                    }
                     ArchitectureKey::InputModalities => {
                         out.input_modalities = map.next_value::<LenientModalities>()?.0;
                     }
@@ -339,25 +376,34 @@ impl_lenient!(
 );
 
 #[derive(Default)]
-struct LenientTopProvider(Option<u32>);
+struct ParsedTopProvider {
+    context_length: Option<u32>,
+    max_completion_tokens: Option<u32>,
+}
+
+#[derive(Default)]
+struct LenientTopProvider(ParsedTopProvider);
 
 impl_lenient!(
     LenientTopProvider,
     skip(bool, i64, u64, f64, str, unit, seq),
     {
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut max_tokens = None;
+            let mut out = ParsedTopProvider::default();
             while let Some(key) = map.next_key::<TopProviderKey>()? {
                 match key {
+                    TopProviderKey::ContextLength => {
+                        out.context_length = map.next_value::<LenientCount>()?.0;
+                    }
                     TopProviderKey::MaxCompletionTokens => {
-                        max_tokens = map.next_value::<LenientCount>()?.0;
+                        out.max_completion_tokens = map.next_value::<LenientCount>()?.0;
                     }
                     TopProviderKey::Other => {
                         map.next_value::<IgnoredAny>()?;
                     }
                 }
             }
-            Ok(LenientTopProvider(max_tokens))
+            Ok(LenientTopProvider(out))
         }
     }
 );
@@ -386,9 +432,9 @@ impl_lenient!(LenientEntry, skip(bool, i64, u64, f64, str, unit, seq), {
         let mut id = None;
         let mut pricing = None;
         let mut architecture = None;
-        let mut reasoning = None;
+        let mut supported_params = None;
         let mut context_length = None;
-        let mut max_completion_tokens = None;
+        let mut top_provider = ParsedTopProvider::default();
         let mut voice = None;
 
         while let Some(key) = map.next_key::<EntryKey>()? {
@@ -399,11 +445,11 @@ impl_lenient!(LenientEntry, skip(bool, i64, u64, f64, str, unit, seq), {
                     architecture = map.next_value::<LenientArchitecture>()?.0;
                 }
                 EntryKey::SupportedParameters => {
-                    reasoning = map.next_value::<LenientReasoning>()?.0;
+                    supported_params = map.next_value::<LenientSupportedParams>()?.0;
                 }
                 EntryKey::ContextLength => context_length = map.next_value::<LenientCount>()?.0,
                 EntryKey::TopProvider => {
-                    max_completion_tokens = map.next_value::<LenientTopProvider>()?.0;
+                    top_provider = map.next_value::<LenientTopProvider>()?.0;
                 }
                 EntryKey::SupportedVoices => voice = map.next_value::<LenientFirstVoice>()?.0,
                 EntryKey::Other => {
@@ -416,19 +462,25 @@ impl_lenient!(LenientEntry, skip(bool, i64, u64, f64, str, unit, seq), {
             return Ok(LenientEntry(None));
         };
         let (input_mods, output_mods) =
-            architecture.map_or((None, None), |a| (a.input_modalities, a.output_modalities));
+            architecture.map_or((None, None), ParsedArchitecture::into_modalities);
         let Some((input, output)) = token_rates(output_mods, p.prompt, p.completion) else {
             return Ok(LenientEntry(None));
         };
+        let (reasoning, supports_tools) =
+            supported_params.map_or((None, None), |(r, t)| (Some(r), Some(t)));
         let rates = ModelRates {
             input_per_mtok: input,
             output_per_mtok: output,
             cached_input_per_mtok: p.input_cache_read,
             cache_write_per_mtok: p.input_cache_write,
             cache_write_1h_per_mtok: p.input_cache_write_1h,
-            context_tokens: context_length.filter(|&c| c > 0),
+            reasoning_per_mtok: p.internal_reasoning,
+            context_tokens: context_length
+                .filter(|&c| c > 0)
+                .or_else(|| top_provider.context_length.filter(|&c| c > 0)),
             reasoning,
-            max_output_tokens: max_completion_tokens.filter(|&c| c > 0),
+            supports_tools,
+            max_output_tokens: top_provider.max_completion_tokens.filter(|&c| c > 0),
             input_modalities: input_mods,
             output_modalities: output_mods,
             ..ModelRates::default()

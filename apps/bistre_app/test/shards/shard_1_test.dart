@@ -31,6 +31,7 @@ import '../markdown/wave69_code_blocks_tables_terminal_test.dart' as s30;
 import '../perf/widget_perf_defects_test.dart' as s31;
 import '../search/inline_find_global_test.dart' as s32;
 import '../search/wave71_editorial_search_pins_taxonomy_test.dart' as s33;
+import '../settings/model_catalog_fill_test.dart' as s46;
 import '../settings/settings_editorial_surfaces_test.dart' as s34;
 import '../settings/settings_providers_status_test.dart' as s35;
 import '../settings/settings_ui_parity_test.dart' as s36;
@@ -89,6 +90,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
     'search/wave71_editorial_search_pins_taxonomy_test.dart',
     s33.main,
   ),
+  ShardSuite('settings/model_catalog_fill_test.dart', s46.main),
   ShardSuite('settings/settings_editorial_surfaces_test.dart', s34.main),
   ShardSuite('settings/settings_providers_status_test.dart', s35.main),
   ShardSuite('settings/settings_ui_parity_test.dart', s36.main),

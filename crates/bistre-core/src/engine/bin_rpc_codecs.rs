@@ -128,12 +128,15 @@ pub(super) fn write_model_catalog_info(
     w.write_opt_i64(c.cached_input_per_mtok_micros);
     w.write_opt_i64(c.cache_write_per_mtok_micros);
     w.write_opt_i64(c.cache_write_1h_per_mtok_micros);
+    w.write_opt_i64(c.reasoning_per_mtok_micros);
     w.write_opt_bool(c.reasoning);
+    w.write_opt_bool(c.supports_tools);
     w.write_strings(&c.effort_levels)?;
     w.write_bool(c.writes_text);
     w.write_bool(c.writes_images);
     w.write_bool(c.writes_video);
     w.write_bool(c.writes_audio);
+    w.write_bool(c.writes_embeddings);
     w.write_opt_str(c.default_voice.as_deref())?;
     w.write_strings(&c.aspect_ratios)?;
     w.write_strings(&c.resolutions)?;

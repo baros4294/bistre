@@ -81,6 +81,7 @@ List<String> capabilitySearchTokens(EngineModelCatalogInfo? c) => c == null
     : <String>[
         if (c.readsImages == true) ...const ['vision', 'image'],
         if (c.reasoning == true) ...const ['reasoning', 'thinking'],
+        if (c.supportsTools == true) ...const ['tools', 'function-calling'],
         if (c.readsPdf == true) ...const ['pdf', 'document'],
         if (c.writesImages) ...const ['image', 'image-output'],
         if (c.writesAudio || c.readsAudio == true) ...const [
@@ -89,6 +90,7 @@ List<String> capabilitySearchTokens(EngineModelCatalogInfo? c) => c == null
           'voice',
         ],
         if (c.writesVideo || c.readsVideo == true) 'video',
+        if (c.writesEmbeddings) ...const ['embedding', 'embeddings'],
       ];
 
 /// Quiet, unboxed optical icon + typographic micro-indicator (zero pill borders or fills).
@@ -125,6 +127,12 @@ List<Widget> buildModelCapabilityIndicators(
                 theme.accentBrass,
               ),
               (
+                c.supportsTools == true,
+                BistreUiIcon.mcpPlug,
+                L10nKey.chatModelCapTools,
+                theme.inkMuted,
+              ),
+              (
                 c.readsPdf == true,
                 BistreUiIcon.document,
                 L10nKey.chatModelCapPdf,
@@ -146,6 +154,12 @@ List<Widget> buildModelCapabilityIndicators(
                 c.writesVideo || c.readsVideo == true,
                 BistreUiIcon.diagram,
                 L10nKey.chatModelCapVideo,
+                theme.inkMuted,
+              ),
+              (
+                c.writesEmbeddings,
+                BistreUiIcon.memory,
+                L10nKey.chatModelCapEmbeddings,
                 theme.inkMuted,
               ),
             ])
@@ -243,8 +257,10 @@ String modelCatalogSignature(EngineModelCatalogInfo? c) => c == null
     ? '-'
     : '${c.contextWindow ?? ''}:${c.inputPerMtokMicros ?? ''}:'
           '${c.outputPerMtokMicros ?? ''}:${c.reasoning ?? ''}:'
-          '${c.readsImages ?? ''}:${c.readsPdf ?? ''}:'
-          '${c.writesImages}:${c.writesAudio}:${c.writesVideo}';
+          '${c.supportsTools ?? ''}:${c.readsImages ?? ''}:'
+          '${c.readsAudio ?? ''}:${c.readsVideo ?? ''}:${c.readsPdf ?? ''}:'
+          '${c.writesImages}:${c.writesAudio}:${c.writesVideo}:'
+          '${c.writesEmbeddings}';
 
 /// Groups [matched] options into `Favorites`, `Recent` (up to [kMaxRecentModels]
 /// non-favorite models in MRU order), and `All models` when [query] is empty.

@@ -233,15 +233,40 @@ class ModelCatalogController {
     );
   }
 
-  Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
+  Future<CatalogLookupResult> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) => _folio.runNonFatal('lookup_model_catalog_info', () async {
-    var info = await _gw.lookupModelCatalogInfo(providerId, modelId);
-    if (info == null) {
-      await _gw.refreshPrices();
-      info = await _gw.lookupModelCatalogInfo(providerId, modelId);
+  ) async {
+    try {
+      var info = await _gw.lookupModelCatalogInfo(providerId, modelId);
+      if (info == null) {
+        await _gw.refreshPrices();
+        info = await _gw.lookupModelCatalogInfo(providerId, modelId);
+      }
+      return info == null
+          ? const CatalogLookupNotFound()
+          : CatalogLookupFound(info);
+    } catch (e) {
+      _folio.fail(e);
+      return const CatalogLookupFailed();
     }
-    return info;
-  }, null);
+  }
+}
+
+/// Outcome of a user-triggered catalog lookup in model configuration.
+sealed class CatalogLookupResult {
+  const CatalogLookupResult();
+}
+
+final class CatalogLookupFound extends CatalogLookupResult {
+  const CatalogLookupFound(this.info);
+  final EngineModelCatalogInfo info;
+}
+
+final class CatalogLookupNotFound extends CatalogLookupResult {
+  const CatalogLookupNotFound();
+}
+
+final class CatalogLookupFailed extends CatalogLookupResult {
+  const CatalogLookupFailed();
 }

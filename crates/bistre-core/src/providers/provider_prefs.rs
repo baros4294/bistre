@@ -29,7 +29,8 @@ pub(crate) struct ModelOverride {
     pub cache_write_1h_per_mtok: Option<i64>,
     pub reasoning_per_mtok: Option<i64>,
     /// Optional explicit output modality override (`"text"`, `"image"`, `"video"`, `"audio"`,
-    /// `"text_image"`, `"text_audio"`) for uncataloged or misclassified custom models.
+    /// `"text_image"`, `"text_audio"`, `"text_video"`, `"embeddings"`) for uncataloged or
+    /// misclassified custom models.
     pub output_modalities: Option<ModalitySet>,
 }
 
@@ -41,6 +42,8 @@ fn parse_output_kind(raw: &str) -> Option<ModalitySet> {
         "audio" => Some(ModalitySet::of(&[Modality::Audio])),
         "text_image" => Some(ModalitySet::of(&[Modality::Text, Modality::Image])),
         "text_audio" => Some(ModalitySet::of(&[Modality::Text, Modality::Audio])),
+        "text_video" => Some(ModalitySet::of(&[Modality::Text, Modality::Video])),
+        "embeddings" => Some(ModalitySet::of(&[Modality::Embedding])),
         _ => None,
     }
 }

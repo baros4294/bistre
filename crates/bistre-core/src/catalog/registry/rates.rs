@@ -68,6 +68,8 @@ pub(crate) struct ModelRates {
     pub context_tokens: Option<u32>,
     /// Whether the model accepts a reasoning/thinking effort, when the source reports it.
     pub reasoning: Option<bool>,
+    /// Whether the model accepts tool/function calling, when the source reports it.
+    pub supports_tools: Option<bool>,
     /// The thinking-effort levels the model accepts, when the source lists them.
     pub effort_levels: Option<crate::effort_levels::EffortSet>,
     /// The most tokens one reply may have, when the source reports it (Anthropic's
@@ -110,6 +112,7 @@ impl ModelRates {
             context_tokens,
             max_output_tokens,
             reasoning,
+            supports_tools,
             effort_levels,
             input_modalities,
             output_modalities,

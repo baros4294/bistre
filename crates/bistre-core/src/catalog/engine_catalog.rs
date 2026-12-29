@@ -152,16 +152,22 @@ fn build_model_catalog_info(
     let writes_images = out.is_some_and(|m| m.contains(Modality::Image));
     let writes_video = out.is_some_and(|m| m.contains(Modality::Video));
     let writes_audio = out.is_some_and(|m| m.contains(Modality::Audio));
-    // A model that writes no text has no token prices to fill in.
+    let writes_embeddings = out.is_some_and(|m| m.contains(Modality::Embedding));
+    // Pure media models have no token prices; text and embedding models report input token prices.
     Some(ModelCatalogInfo {
         context_window: has_rates.then_some(r.context_tokens).flatten(),
         max_output_tokens: has_rates.then_some(r.max_output_tokens).flatten(),
-        input_per_mtok_micros: (has_rates && writes_text).then_some(r.input_per_mtok),
+        input_per_mtok_micros: (has_rates && (writes_text || writes_embeddings))
+            .then_some(r.input_per_mtok),
         output_per_mtok_micros: (has_rates && writes_text).then_some(r.output_per_mtok),
         cached_input_per_mtok_micros: has_rates.then_some(r.cached_input_per_mtok).flatten(),
         cache_write_per_mtok_micros: has_rates.then_some(r.cache_write_per_mtok).flatten(),
         cache_write_1h_per_mtok_micros: has_rates.then_some(r.cache_write_1h_per_mtok).flatten(),
+        reasoning_per_mtok_micros: (has_rates && writes_text)
+            .then_some(r.reasoning_per_mtok)
+            .flatten(),
         reasoning: has_rates.then_some(r.reasoning).flatten(),
+        supports_tools: has_rates.then_some(r.supports_tools).flatten(),
         effort_levels: r.effort_levels.map_or_else(Vec::new, |set| {
             set.levels().map(|l| l.as_str().to_owned()).collect()
         }),
@@ -169,6 +175,7 @@ fn build_model_catalog_info(
         writes_images,
         writes_video,
         writes_audio,
+        writes_embeddings,
         default_voice,
         aspect_ratios: extras.aspect_ratios,
         resolutions: extras.resolutions,
