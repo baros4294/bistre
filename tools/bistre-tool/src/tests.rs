@@ -6553,4 +6553,198 @@ fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_ro
             .any(|f| f.rule == "no-instant-transition-bypass"),
         "bistre_root_app_shell.dart must not bypass no-instant-transition-bypass: {root_shell_findings:?}"
     );
+
+    let mut workbench_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart",
+        "const starterTemplates = <String>['Hello'];\n",
+        &mut workbench_findings,
+    );
+    assert!(
+        workbench_findings
+            .iter()
+            .any(|f| f.rule == "no-canned-prompt-templates"),
+        "system_prompt_workbench.dart must not bypass no-canned-prompt-templates: {workbench_findings:?}"
+    );
+}
+
+#[test]
+fn working_set_purge_guard_flags_prod_rust_and_desktop_runners_and_allows_tests() {
+    let bad_rust = concat!(
+        "fn trim() { unsafe { SetProcessWorkingSetSize(h, usize::MAX, usize::MAX); } }\n",
+        "fn trim_ex() { unsafe { SetProcessWorkingSetSizeEx(h, 0, 0, 0); } }\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    fn ok_in_test() { let _ = EmptyWorkingSet(0); }\n",
+        "}\n",
+    );
+    let mut rust_findings = Vec::new();
+    crate::host_guards::scan_working_set_purge(
+        "crates/bistre-ffi/src/lib.rs",
+        bad_rust,
+        &mut rust_findings,
+    );
+    assert_eq!(rust_findings.len(), 2, "unexpected: {rust_findings:?}");
+    assert!(
+        rust_findings
+            .iter()
+            .all(|f| f.rule == "no-working-set-purge")
+    );
+
+    let mut win_findings = Vec::new();
+    crate::host_guards::scan_working_set_purge(
+        "apps/bistre_app/windows/runner/flutter_window.cpp",
+        "// EmptyWorkingSet is banned\nEmptyWorkingSet(GetCurrentProcess());\n",
+        &mut win_findings,
+    );
+    assert_eq!(win_findings.len(), 1, "unexpected: {win_findings:?}");
+    assert_eq!(win_findings.first().map(|f| f.line), Some(2));
+
+    let mut linux_findings = Vec::new();
+    crate::host_guards::scan_working_set_purge(
+        "apps/bistre_app/linux/runner/my_application.cc",
+        "fl_engine_notify_low_memory_warning(engine);\n",
+        &mut linux_findings,
+    );
+    assert_eq!(linux_findings.len(), 1, "unexpected: {linux_findings:?}");
+
+    let mut clean_findings = Vec::new();
+    crate::host_guards::scan_working_set_purge(
+        "crates/bistre-ffi/src/lib_tests.rs",
+        "fn test_fn() { SetProcessWorkingSetSize(0, 0, 0); }\n",
+        &mut clean_findings,
+    );
+    crate::host_guards::scan_working_set_purge(
+        "apps/bistre_app/windows/runner/host_audio_test.cpp",
+        "EmptyWorkingSet(GetCurrentProcess());\n",
+        &mut clean_findings,
+    );
+    crate::host_guards::scan_working_set_purge(
+        "apps/bistre_app/linux/runner/my_application.cc",
+        "malloc_trim(0);\n",
+        &mut clean_findings,
+    );
+    assert!(
+        clean_findings.is_empty(),
+        "expected clean pass: {clean_findings:?}"
+    );
+}
+
+#[test]
+fn host_channel_method_parity_detects_missing_handlers_and_accepts_clean_parity()
+-> Result<(), String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-channel-parity-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dart_dir = dir.join("apps/bistre_app/lib/platform");
+    let win_dir = dir.join("apps/bistre_app/windows/runner");
+    let linux_dir = dir.join("apps/bistre_app/linux/runner");
+    let kt_dir = dir.join("apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app");
+    std::fs::create_dir_all(&dart_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&win_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&linux_dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&kt_dir).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(
+        &dart_dir.join("host_bridge.dart"),
+        concat!(
+            "const ch = MethodChannel('bistre/desktop_host');\n",
+            "Future<void> f() async {\n",
+            "  await invokeBool('trimHostMemory');\n",
+            "  await invokeBool('setTrayEnabled');\n",
+            "  await invokeBool('installUpdate');\n",
+            "  await invokeBool('missingEverywhere');\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &dart_dir.join("vault_key_host.dart"),
+        concat!(
+            "Future<void> v() async {\n",
+            "  const channel = MethodChannel('dev.bistre.app/vault_key');\n",
+            "  await channel.invokeMethod<bool>('obtainDataKey');\n",
+            "  await channel.invokeMethod<bool>('missingVaultOp');\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &win_dir.join("flutter_window.cpp"),
+        "if (method == \"trimHostMemory\") {}\nif (method == \"setTrayEnabled\") {}\n",
+    )?;
+    crate::io_util::write_string(
+        &linux_dir.join("my_application.cc"),
+        "if (g_strcmp0(method, \"trimHostMemory\") == 0) {}\n",
+    )?;
+    crate::io_util::write_string(
+        &kt_dir.join("MainActivity.kt"),
+        concat!(
+            "private const val HOST_CHANNEL = \"bistre/desktop_host\"\n",
+            "private const val VAULT_CHANNEL = \"dev.bistre.app/vault_key\"\n",
+            "fun reg(m: BinaryMessenger) {\n",
+            "  regCh(MethodChannel(m, HOST_CHANNEL)) { call, result ->\n",
+            "    when (call.method) {\n",
+            "      \"trimHostMemory\" -> result.success(true)\n",
+            "      \"installUpdate\" -> result.success(true)\n",
+            "      else -> result.notImplemented()\n",
+            "    }\n",
+            "  }\n",
+            "  regCh(MethodChannel(m, VAULT_CHANNEL)) { call, result ->\n",
+            "    when (call.method) {\n",
+            "      \"obtainDataKey\" -> result.success(null)\n",
+            "      else -> result.notImplemented()\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::host_guards::check_host_channel_method_parity(&dir, &mut findings);
+    assert_eq!(
+        findings.len(),
+        4,
+        "expected 3 desktop_host + 1 vault_key missing: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.rule == "host-channel-method-parity")
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("missingEverywhere") && f.message.contains("Windows"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("missingEverywhere") && f.message.contains("Linux"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("missingEverywhere") && f.message.contains("Android"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("missingVaultOp") && f.message.contains("Android"))
+    );
+
+    crate::io_util::write_string(
+        &dart_dir.join("host_bridge.dart"),
+        "Future<void> f() async { await invokeBool('trimHostMemory'); await invokeBool('setTrayEnabled'); await invokeBool('installUpdate'); }\n",
+    )?;
+    crate::io_util::write_string(
+        &dart_dir.join("vault_key_host.dart"),
+        "Future<void> v() async { const c = MethodChannel('dev.bistre.app/vault_key'); await c.invokeMethod<bool>('obtainDataKey'); }\n",
+    )?;
+    let mut clean = Vec::new();
+    crate::host_guards::check_host_channel_method_parity(&dir, &mut clean);
+    assert!(clean.is_empty(), "expected clean parity: {clean:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
 }

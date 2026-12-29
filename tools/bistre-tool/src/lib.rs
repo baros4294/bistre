@@ -14,6 +14,9 @@ pub mod doc_checks;
 pub mod elf;
 mod fs_read_checks;
 pub mod hardcode_checks;
+pub mod host_guards;
+mod host_guards_dart;
+mod host_guards_native;
 pub mod i18n;
 pub mod io_util;
 mod json_dom_checks;
@@ -160,6 +163,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         orphan_checks::check_dead_c_abi_exports(repo_root, &mut findings);
         settings_checks::check_dead_app_settings_fields(repo_root, &mut findings);
         settings_checks::check_settings_ui_parity(repo_root, &mut findings);
+        host_guards::check_host_channel_method_parity(repo_root, &mut findings);
         findings.extend(i18n::check_i18n(repo_root));
     }
 

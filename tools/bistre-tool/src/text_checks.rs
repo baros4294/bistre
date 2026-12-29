@@ -95,6 +95,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
     scan_banned_phrasing(rel, text, findings);
     scan_forbidden_pretty_json(rel, text, findings);
+    crate::host_guards::scan_working_set_purge(rel, text, findings);
     crate::hardcode_checks::scan_hardcode_and_motion_guards(rel, text, findings);
     crate::slop_checks::scan_slop_file(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);

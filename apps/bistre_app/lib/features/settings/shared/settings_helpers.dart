@@ -298,7 +298,10 @@ bool shareCodeIncludesApiKey(String raw) {
     if (decoded is! Map) return false;
     final key = decoded['apiKey'];
     return key is String && key.trim().isNotEmpty;
-  } on FormatException catch (_) {
+  } on FormatException catch (e) {
+    debugPrint(
+      '[bistre] shareCodeIncludesApiKey invalid share code: ${e.message}',
+    );
     return false;
   }
 }

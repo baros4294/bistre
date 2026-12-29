@@ -234,7 +234,8 @@ Future<bool> copyPictureImpl(
   try {
     try {
       descriptor = await ui.ImageDescriptor.encoded(buffer);
-    } on Exception {
+    } on Exception catch (e) {
+      debugPrint('[bistre] copyPicture decode failed: $e');
       return false;
     }
     final w = descriptor.width, h = descriptor.height;
