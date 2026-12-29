@@ -1047,7 +1047,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let ok = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        10,
+        30,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1057,7 +1057,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let over = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        11,
+        31,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1067,7 +1067,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let fail = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        13,
+        41,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1703,6 +1703,71 @@ fn flutter_test_shards_normalizes_windows_separators() {
         r"chat\missing_test.dart",
         &shards
     ));
+}
+
+#[test]
+fn flutter_test_shards_rejects_duplicate_import_aliases() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "target/tmp_shard_duplicate_alias_{}",
+        std::process::id()
+    ));
+    let _cleanup_prev = std::fs::remove_dir_all(&root);
+    let test_root = root.join("apps/bistre_app/test");
+
+    crate::io_util::write_string(
+        &test_root.join("shards/shard_1_test.dart"),
+        concat!(
+            "import '../a_test.dart' as s01;\n",
+            "import 'shard_harness.dart';\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("shards/shard_2_test.dart"),
+        concat!(
+            "// import '../commented_test.dart' as s47;\n",
+            "import '../b_test.dart' as s01;\n",
+            "import '../audio_voice_ui_alignment_test.dart' as s47;\n",
+            "import \"../settings_studio_alignment_test.dart\" as s47;\n",
+            "import '../multiline_test.dart'\n",
+            "    deferred as s01;\n",
+        ),
+    )?;
+    for rel in [
+        "a_test.dart",
+        "b_test.dart",
+        "audio_voice_ui_alignment_test.dart",
+        "settings_studio_alignment_test.dart",
+        "multiline_test.dart",
+    ] {
+        crate::io_util::write_string(&test_root.join(rel), "void main() {}\n")?;
+    }
+
+    let mut findings = Vec::new();
+    crate::check_flutter_test_shards(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/shards/shard_2_test.dart"
+                && f.line == 4
+                && f.rule == "flutter-test-shard-duplicate-alias"
+                && f.message.contains("`s47`")
+                && f.message.contains("line 3")
+        }),
+        "expected duplicate s47 finding on line 4, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/shards/shard_2_test.dart"
+                && f.line == 5
+                && f.rule == "flutter-test-shard-duplicate-alias"
+                && f.message.contains("`s01`")
+                && f.message.contains("line 2")
+        }),
+        "expected duplicate s01 finding on line 5, got: {findings:?}"
+    );
+    Ok(())
 }
 
 #[test]
@@ -6964,5 +7029,102 @@ fn desktop_self_test_gate_sync_passes_on_current_repo_and_catches_missing_gates(
     );
     assert!(bad.iter().any(|f| f.file == ".github/workflows/release.yml"
         && f.message.contains("packaging-smoke-linux")));
+    Ok(())
+}
+
+#[test]
+fn perf_budget_doc_sync_passes_on_current_repo() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut findings = Vec::new();
+    crate::doc_checks::check_perf_budget_doc_sync(&repo_root, &mut findings);
+    assert!(
+        findings.is_empty(),
+        "expected current repo docs/CI_AND_RELEASE.md to match perf/report.rs budgets: {findings:?}"
+    );
+}
+
+#[test]
+fn perf_budget_doc_sync_catches_stale_numbers_in_mutated_copy() -> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let original = std::fs::read_to_string(repo_root.join("docs/CI_AND_RELEASE.md"))
+        .map_err(|err| format!("failed to read docs/CI_AND_RELEASE.md: {err}"))?;
+
+    let stale_all = original
+        .replacen(
+            "`30 ms` budget reporting `OVER`, `60 ms` hard-fail",
+            "`45 ms` budget reporting `OVER`, `90 ms` hard-fail",
+            1,
+        )
+        .replacen(
+            "`30 ms` budget reporting `OVER`, `180 ms` hard-fail",
+            "`50 ms` budget reporting `OVER`, `220 ms` hard-fail",
+            1,
+        )
+        .replacen("fallback at `75/110 MiB`", "fallback at `80/120 MiB`", 1)
+        .replacen(
+            "`desktop_idle_rss_mib` at `120/160 MiB`",
+            "`desktop_idle_rss_mib` at `130/170 MiB`",
+            1,
+        )
+        .replacen(
+            "`desktop_idle_private_mib` at `75/110 MiB`",
+            "`desktop_idle_private_mib` at `85/125 MiB`",
+            1,
+        );
+
+    let root = crate::io_util::create_scratch_dir("bistre_perf_budget_doc_sync")?;
+    crate::io_util::write_string(&root.join("docs/CI_AND_RELEASE.md"), &stale_all)?;
+
+    let mut bad = Vec::new();
+    crate::doc_checks::check_perf_budget_doc_sync(&root, &mut bad);
+    assert_eq!(
+        bad.len(),
+        5,
+        "expected findings for all 5 mutated desktop perf metrics: {bad:?}"
+    );
+    assert!(
+        bad.iter()
+            .all(|f| f.rule == "perf-budget-doc-sync" && f.file == "docs/CI_AND_RELEASE.md")
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("desktop_first_frame_ms"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("desktop_chat_ready_ms"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("Linux `desktop_idle_private_mib`"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("Windows `desktop_idle_rss_mib`"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("Windows `desktop_idle_private_mib`"))
+    );
+
+    // Mutate only Linux idle private MiB while Windows keeps the matching 75/110 MiB.
+    let stale_linux_only =
+        original.replacen("fallback at `75/110 MiB`", "fallback at `95/140 MiB`", 1);
+    crate::io_util::write_string(&root.join("docs/CI_AND_RELEASE.md"), &stale_linux_only)?;
+    let mut linux_only_findings = Vec::new();
+    crate::doc_checks::check_perf_budget_doc_sync(&root, &mut linux_only_findings);
+
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        linux_only_findings.len(),
+        1,
+        "expected isolated Linux idle private drift finding: {linux_only_findings:?}"
+    );
+    assert!(
+        linux_only_findings
+            .first()
+            .is_some_and(|f| f.message.contains("Linux `desktop_idle_private_mib`"))
+    );
     Ok(())
 }

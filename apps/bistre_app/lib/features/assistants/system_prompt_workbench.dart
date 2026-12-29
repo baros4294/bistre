@@ -1,7 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../../design/controls/bistre_interactive.dart';
-import '../../design/controls/press_feedback.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -73,44 +71,6 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
     widget.onChanged();
   }
 
-  Widget _quietAction(
-    BistreThemeData theme, {
-    required Key key,
-    required String label,
-    required BistreUiIcon icon,
-    required VoidCallback onTap,
-  }) => AdaptiveTapTarget(
-    key: key,
-    child: BistreInteractive(
-      onTap: onTap,
-      semanticsLabel: label,
-      builder: (_, hovered, focused) {
-        final dec = bistreBox(
-          color: hovered ? theme.hoverTint : null,
-          radius: BistreRadius.chip,
-          borderColor: focused
-              ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-              : (theme.reducedEffects ? theme.borderControl : null),
-          borderWidth: focused ? 1.5 : 1,
-        );
-        final inner = BistreSpacing.xy(6, 3).pad(
-          bistreRow([
-            icon.glyph(11, theme.inkSecondary),
-            InkText.caption(
-              label,
-              color: theme.inkSecondary,
-              fontWeight: FontWeight.w500,
-              singleLine: true,
-            ),
-          ], spacing: 4),
-        );
-        return widget.reduceMotionOverride
-            ? DecoratedBox(decoration: dec, child: inner)
-            : EaseDecoration(decoration: dec, child: inner);
-      },
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -144,19 +104,23 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
               bistreWrap(
                 [
                   if (canRevert)
-                    _quietAction(
+                    buildAssistantQuietAction(
                       theme,
                       key: const Key('assistant_prompt_revert_btn'),
                       label: l10n.t(L10nKey.settingsAssistantsPromptRevert),
                       icon: BistreUiIcon.rewind,
+                      compactTarget: false,
+                      reduceMotionOverride: widget.reduceMotionOverride,
                       onTap: () => _applyText(widget.initialPrompt),
                     ),
                   if (hasContent)
-                    _quietAction(
+                    buildAssistantQuietAction(
                       theme,
                       key: const Key('assistant_prompt_clear_btn'),
                       label: l10n.t(L10nKey.settingsAssistantsPromptClear),
                       icon: BistreUiIcon.close,
+                      compactTarget: false,
+                      reduceMotionOverride: widget.reduceMotionOverride,
                       onTap: () => _applyText(''),
                     ),
                 ],

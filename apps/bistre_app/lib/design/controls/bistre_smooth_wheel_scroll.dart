@@ -9,10 +9,49 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
 
+/// Pure-core critically damped spring integrator for discrete desktop wheel scroll.
+abstract final class SmoothWheelSpring {
+  static const double stiffness = 260.0;
+  static final double omega = math.sqrt(stiffness);
+  static const double maxStepSec = 0.05;
+  static const double distanceTolerance = 0.5;
+  static const double velocityTolerance = 15.0;
+
+  /// Advances `(position, velocity)` toward [target] over [dtSec] with zero overshoot.
+  static ({double position, double velocity, bool settled}) step({
+    required double position,
+    required double velocity,
+    required double target,
+    required double dtSec,
+  }) {
+    final remaining = target - position;
+    if (remaining.abs() <= distanceTolerance &&
+        velocity.abs() <= velocityTolerance) {
+      return (position: target, velocity: 0.0, settled: true);
+    }
+    final dt = dtSec.clamp(0.0, maxStepSec);
+    final y0 = position - target;
+    final b = velocity + omega * y0;
+    final yTerm = y0 + b * dt;
+    final decay = math.exp(-omega * dt);
+    var next = target + yTerm * decay;
+    var nextVel = (b - omega * yTerm) * decay;
+    final dir = remaining.sign;
+    if (dir != 0.0 && (next - target).sign == dir) {
+      next = target;
+      nextVel = 0.0;
+    }
+    final settled =
+        (target - next).abs() <= distanceTolerance &&
+        nextVel.abs() <= velocityTolerance;
+    return settled
+        ? (position: target, velocity: 0.0, settled: true)
+        : (position: next, velocity: nextVel, settled: false);
+  }
+}
+
 /// Smoothly interpolates discrete desktop mouse-wheel notches using a persistent
-/// VSYNC [ScrollActivity] backed by a critically damped spring (zero overshoot,
-/// `0 ms` snap under reduced motion), while passing trackpad events and fine
-/// deltas through 1:1.
+/// VSYNC [ScrollActivity] backed by a critically damped spring (`0 ms` under reduced motion).
 class BistreSmoothWheelScroll extends StatefulWidget {
   const BistreSmoothWheelScroll({
     super.key,
@@ -46,12 +85,11 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
 
   _SmoothWheelScrollActivity? _liveActivityFor(ScrollPosition pos) {
     final activity = _activeActivity;
-    if (activity == null ||
-        activity.isDisposed ||
-        !identical(activity.position, pos)) {
-      return null;
-    }
-    return activity;
+    return activity != null &&
+            !activity.isDisposed &&
+            identical(activity.position, pos)
+        ? activity
+        : null;
   }
 
   double _deltaForEvent(PointerScrollEvent event) {
@@ -78,8 +116,9 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
       return pos.pixels;
     }
     final remaining = live.targetOffset - pos.pixels;
-    final reversing = remaining != 0.0 && remaining.sign != delta.sign;
-    return reversing ? pos.pixels : live.targetOffset;
+    return (remaining != 0.0 && remaining.sign != delta.sign)
+        ? pos.pixels
+        : live.targetOffset;
   }
 
   static double _resolveFrameStepSec(BuildContext context) {
@@ -94,8 +133,7 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
     if (!pos.physics.shouldAcceptUserOffset(pos)) return null;
     final delta = _deltaForEvent(event);
     if (delta == 0.0) return null;
-    final base = _baseOffsetFor(pos, event, delta);
-    final target = (base + delta).clamp(
+    final target = (_baseOffsetFor(pos, event, delta) + delta).clamp(
       pos.minScrollExtent,
       pos.maxScrollExtent,
     );
@@ -110,8 +148,7 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
   void _cancelActivity() {
     final activity = _activeActivity;
     _activeActivity = null;
-    if (activity == null || activity.isDisposed) return;
-    activity.delegate.goIdle();
+    if (activity != null && !activity.isDisposed) activity.delegate.goIdle();
   }
 
   bool _handleScroll(PointerScrollEvent event) {
@@ -119,43 +156,35 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
     if (pos == null) return false;
     final delta = _acceptedDelta(pos, event);
     if (delta == null) return false;
-    final reduce = BistreMotion.shouldReduceMotion(context);
-    if (reduce ||
+    if (BistreMotion.shouldReduceMotion(context) ||
         event.kind == PointerDeviceKind.trackpad ||
         delta.abs() < _discreteWheelThreshold) {
       _cancelActivity();
       pos.pointerScroll(delta);
       return true;
     }
-
-    final live = _liveActivityFor(pos);
-    if (live != null) {
+    if (_liveActivityFor(pos) case final live?) {
       live.addDelta(delta);
       return true;
     }
-
     if (pos is! ScrollActivityDelegate) {
       pos.pointerScroll(delta);
       return true;
     }
-
     final target = (pos.pixels + delta).clamp(
       pos.minScrollExtent,
       pos.maxScrollExtent,
     );
     if ((target - pos.pixels).abs() < 0.5) return false;
 
-    final frameStepSec = _resolveFrameStepSec(context);
     late final _SmoothWheelScrollActivity activity;
     activity = _SmoothWheelScrollActivity(
       delegate: pos as ScrollActivityDelegate,
       position: pos,
       initialTarget: target,
-      nominalFrameStepSec: frameStepSec,
+      nominalFrameStepSec: _resolveFrameStepSec(context),
       onDisposed: () {
-        if (identical(_activeActivity, activity)) {
-          _activeActivity = null;
-        }
+        if (identical(_activeActivity, activity)) _activeActivity = null;
       },
     );
     _activeActivity = activity;
@@ -172,8 +201,7 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
         BistreMotion.shouldReduceMotion(context)) {
       activity.requestImmediateSnap();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || activity.isDisposed) return;
-        activity.snapToTarget();
+        if (mounted && !activity.isDisposed) activity.snapToTarget();
       });
     }
   }
@@ -204,12 +232,6 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
   );
 }
 
-/// Persistent-ticker [ScrollActivity] that integrates discrete desktop wheel
-/// targets with an analytical critically damped spring on every VSYNC frame.
-///
-/// Subsequent wheel notches update [_target] in place without restarting the
-/// [Ticker] or calling `jumpTo`, keeping a single scroll lifecycle with zero
-/// dropped VSYNC frames and zero overshoot.
 class _SmoothWheelScrollActivity extends ScrollActivity {
   _SmoothWheelScrollActivity({
     required ScrollActivityDelegate delegate,
@@ -224,14 +246,6 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
     _ticker = position.context.vsync.createTicker(_onTick)..start();
   }
 
-  static const double _wheelSpringStiffness = 260.0;
-  static final double _wheelSpringOmega = math.sqrt(_wheelSpringStiffness);
-  static const double _maxStepSec = 0.05;
-  static const Tolerance _wheelTolerance = Tolerance(
-    distance: 0.5,
-    velocity: 15.0,
-  );
-
   final ScrollPosition position;
   final double _nominalFrameStepSec;
   final VoidCallback _onDisposed;
@@ -244,20 +258,16 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
   bool _snapPending = false;
 
   double get targetOffset => _target;
-
   bool get isDisposed => _disposed;
 
-  void requestImmediateSnap() {
-    _snapPending = true;
-  }
+  void requestImmediateSnap() => _snapPending = true;
 
   void addDelta(double delta) {
     if (_disposed) return;
     final current = position.pixels;
     final remaining = _target - current;
     final reversing = remaining != 0.0 && remaining.sign != delta.sign;
-    final base = reversing ? current : _target;
-    _target = (base + delta).clamp(
+    _target = ((reversing ? current : _target) + delta).clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
     );
@@ -274,9 +284,7 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
     if ((position.pixels - clamped).abs() > precisionErrorTolerance) {
       delegate.setPixels(clamped);
     }
-    if (!_disposed) {
-      delegate.goIdle();
-    }
+    if (!_disposed) delegate.goIdle();
   }
 
   void cancelSilently() {
@@ -292,52 +300,38 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
       snapToTarget();
       return;
     }
-    final double dt;
     final prev = _lastElapsed;
+    final double dt;
     if (prev == null) {
       dt = elapsed == Duration.zero
           ? _nominalFrameStepSec
-          : math.min(elapsed.inMicroseconds / 1e6, _maxStepSec);
+          : math.min(
+              elapsed.inMicroseconds / 1e6,
+              SmoothWheelSpring.maxStepSec,
+            );
     } else {
       final deltaUs = (elapsed - prev).inMicroseconds;
       if (deltaUs <= 0) return;
-      dt = math.min(deltaUs / 1e6, _maxStepSec);
+      dt = math.min(deltaUs / 1e6, SmoothWheelSpring.maxStepSec);
     }
     _lastElapsed = elapsed;
 
     final minExt = position.minScrollExtent;
     final maxExt = position.maxScrollExtent;
     _target = _target.clamp(minExt, maxExt);
-    final current = position.pixels;
-    final remaining = _target - current;
-    if (remaining.abs() <= _wheelTolerance.distance &&
-        _velocity.abs() <= _wheelTolerance.velocity) {
+    final res = SmoothWheelSpring.step(
+      position: position.pixels,
+      velocity: _velocity,
+      target: _target,
+      dtSec: dt,
+    );
+    if (res.settled) {
       snapToTarget();
       return;
     }
-
-    final y0 = current - _target;
-    final b = _velocity + _wheelSpringOmega * y0;
-    final yTerm = y0 + b * dt;
-    final decay = math.exp(-_wheelSpringOmega * dt);
-    var next = _target + yTerm * decay;
-    var nextVel = (b - _wheelSpringOmega * yTerm) * decay;
-    final dir = remaining.sign;
-    if (dir != 0.0 && (next - _target).sign == dir) {
-      next = _target;
-      nextVel = 0.0;
-    }
-
-    if ((_target - next).abs() <= _wheelTolerance.distance &&
-        nextVel.abs() <= _wheelTolerance.velocity) {
-      snapToTarget();
-      return;
-    }
-
-    _velocity = nextVel;
-    final overscroll = delegate.setPixels(next.clamp(minExt, maxExt));
-    if (_disposed) return;
-    if (overscroll.abs() > precisionErrorTolerance) {
+    _velocity = res.velocity;
+    final overscroll = delegate.setPixels(res.position.clamp(minExt, maxExt));
+    if (!_disposed && overscroll.abs() > precisionErrorTolerance) {
       _velocity = 0.0;
       delegate.goIdle();
     }
@@ -353,17 +347,14 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
   double get velocity => _velocity;
 
   @override
-  void applyNewDimensions() {
-    _target = _target.clamp(position.minScrollExtent, position.maxScrollExtent);
-  }
+  void applyNewDimensions() => _target = _target.clamp(
+    position.minScrollExtent,
+    position.maxScrollExtent,
+  );
 
   @override
   void dispose() {
-    if (!_disposed) {
-      _disposed = true;
-      _ticker.dispose();
-      _onDisposed();
-    }
+    cancelSilently();
     super.dispose();
   }
 }
@@ -406,9 +397,8 @@ class _SmoothWheelSignalTarget implements HitTestTarget {
   final _RenderSmoothWheelBox box;
 
   @override
-  void handleEvent(PointerEvent event, HitTestEntry<HitTestTarget> entry) {
-    box._handleSignalEvent(event);
-  }
+  void handleEvent(PointerEvent event, HitTestEntry<HitTestTarget> entry) =>
+      box._handleSignalEvent(event);
 }
 
 class _RenderSmoothWheelBox extends RenderProxyBox {
@@ -430,28 +420,13 @@ class _RenderSmoothWheelBox extends RenderProxyBox {
       <_RenderSmoothWheelBox>[];
 
   static void _resolve(PointerEvent event) {
-    final count = _candidates.length;
-    if (count == 0) {
-      _activeEvent = null;
-      return;
-    }
-    if (count == 1) {
-      final box = _candidates[0];
-      _candidates.clear();
-      _activeEvent = null;
-      if (event is PointerScrollEvent && box.attached && box.onHandle(event)) {
-        event.respond(allowPlatformDefault: false);
-      }
-      return;
-    }
     final candidates = List<_RenderSmoothWheelBox>.of(_candidates);
     _candidates.clear();
     _activeEvent = null;
     if (event is! PointerScrollEvent) return;
     for (var i = candidates.length - 1; i >= 0; i--) {
       final box = candidates[i];
-      if (!box.attached) continue;
-      if (box.onHandle(event)) {
+      if (box.attached && box.onHandle(event)) {
         event.respond(allowPlatformDefault: false);
         return;
       }
@@ -461,8 +436,6 @@ class _RenderSmoothWheelBox extends RenderProxyBox {
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     if (!size.contains(position)) return false;
-    // Register a non-RenderObject signal target before children so wheel smoothing
-    // runs before Scrollable's inner Listener without altering RenderBox hitTest order.
     result.add(HitTestEntry<HitTestTarget>(_signalTarget));
     return super.hitTest(result, position: position);
   }
