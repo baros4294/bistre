@@ -123,6 +123,7 @@ DESKTOP_SHARED_TRIGGER_PREFIXES = (
 
 ANDROID_PERF_TRIGGER_FILES: Set[str] = {
     "apps/bistre_app/lib/main.dart",
+    "apps/bistre_app/lib/main_android.dart",
     "apps/bistre_app/lib/platform/android_host_contract.dart",
     "rust-toolchain.toml",
     ".github/scripts/build-android-ffi.sh",
@@ -331,19 +332,25 @@ def is_guarded_doc(path: str) -> bool:
     return path in (
         "README.md",
         "AGENTS.md",
+        "SOUL.md",
         "CONTRIBUTING.md",
+        "SECURITY.md",
+        "THIRD_PARTY_NOTICES.md",
         "docs/ARCHITECTURE.md",
         "docs/PROVIDERS_AND_AGENT.md",
         "docs/UI_DESIGN.md",
         "docs/CI_AND_RELEASE.md",
-    )
+    ) or (path.startswith(".agents/skills/") and path.endswith("/SKILL.md"))
 
 
 def is_non_guarded_doc(path: str) -> bool:
+    is_txt_doc = path.endswith(".txt") and not path.startswith(
+        ("apps/", "crates/", "packaging/", "tools/")
+    )
     return (
         (
             path.endswith(".md")
-            or path.endswith(".txt")
+            or is_txt_doc
             or path in ("LICENSE", "NOTICE", "AUTHORS")
         )
         and not is_guarded_doc(path)
