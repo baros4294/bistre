@@ -6,7 +6,7 @@ use bistre_protocol::ReasoningEffort;
 use serde_json::json;
 
 use super::*;
-use crate::catalog::registry::Modality;
+use crate::catalog::registry::{Modality, PRICE_CACHE_FORMAT};
 
 fn full_model_rates() -> ModelRates {
     let all_modalities = ModalitySet::of(&[
@@ -312,4 +312,58 @@ fn binary_encoding_is_substantially_smaller_than_json() -> Result<(), Box<dyn st
         json_bytes.len()
     );
     Ok(())
+}
+
+#[test]
+fn rejects_duplicate_keys_empty_keys_and_negative_rates() {
+    let mut header = Vec::new();
+    header.extend_from_slice(&MAGIC);
+    header.extend_from_slice(&PRICE_CACHE_FORMAT.to_le_bytes());
+    header.extend_from_slice(&1_700_000_000_000i64.to_le_bytes());
+
+    // Duplicate rate key must be rejected instead of silently overwriting.
+    let mut dup_rate = header.clone();
+    dup_rate.push(2);
+    for _ in 0..2 {
+        dup_rate.extend_from_slice(&[1, b'a']);
+        dup_rate.extend_from_slice(&0u32.to_le_bytes());
+        dup_rate.extend_from_slice(&100i64.to_le_bytes());
+        dup_rate.extend_from_slice(&200i64.to_le_bytes());
+    }
+    dup_rate.extend_from_slice(&[0, 0]);
+    assert!(decode_price_cache(&dup_rate).is_none());
+
+    // Duplicate namespace must be rejected.
+    let mut dup_ns = header.clone();
+    dup_ns.extend_from_slice(&[0, 0, 2, 1, b'x', 1, b'x']);
+    assert!(decode_price_cache(&dup_ns).is_none());
+
+    // Empty rate key must be rejected.
+    let mut empty_key = header.clone();
+    empty_key.extend_from_slice(&[1, 0]);
+    empty_key.extend_from_slice(&0u32.to_le_bytes());
+    empty_key.extend_from_slice(&0i64.to_le_bytes());
+    empty_key.extend_from_slice(&0i64.to_le_bytes());
+    empty_key.extend_from_slice(&[0, 0]);
+    assert!(decode_price_cache(&empty_key).is_none());
+
+    // Negative input_per_mtok must be rejected.
+    let mut neg_rate = header.clone();
+    neg_rate.extend_from_slice(&[1, 1, b'a']);
+    neg_rate.extend_from_slice(&0u32.to_le_bytes());
+    neg_rate.extend_from_slice(&(-1i64).to_le_bytes());
+    neg_rate.extend_from_slice(&100i64.to_le_bytes());
+    neg_rate.extend_from_slice(&[0, 0]);
+    assert!(decode_price_cache(&neg_rate).is_none());
+
+    // Negative tier rate must be rejected.
+    let mut neg_tier = header;
+    neg_tier.extend_from_slice(&[1, 1, b'a']);
+    neg_tier.extend_from_slice(&RATE_TIERS.to_le_bytes());
+    neg_tier.extend_from_slice(&100i64.to_le_bytes());
+    neg_tier.extend_from_slice(&200i64.to_le_bytes());
+    neg_tier.extend_from_slice(&TIER_PRIORITY_IN.to_le_bytes());
+    neg_tier.extend_from_slice(&(-50i64).to_le_bytes());
+    neg_tier.extend_from_slice(&[0, 0]);
+    assert!(decode_price_cache(&neg_tier).is_none());
 }

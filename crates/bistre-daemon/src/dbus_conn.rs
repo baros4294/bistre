@@ -71,8 +71,19 @@ impl DbusConn {
     ) -> Result<Self, String> {
         let mut last_err = "no D-Bus Unix socket address available".to_owned();
         for addr in candidates {
-            match connect_unix_addr(addr) {
-                Ok(stream) => return Self::connect_stream(stream, negotiate_unix_fd).await,
+            let owned_addr = addr.clone();
+            let connected = bistre_core::task_spawn::spawn_blocking_erased(move || {
+                connect_unix_addr_std(&owned_addr)
+            })
+            .await
+            .map_err(|err| format!("D-Bus connect blocking task failed: {err}"))?;
+            match connected {
+                Ok(std_stream) => {
+                    let stream = UnixStream::from_std(std_stream).map_err(|err| {
+                        format!("wrap D-Bus socket in Tokio UnixStream failed: {err}")
+                    })?;
+                    return Self::connect_stream(stream, negotiate_unix_fd).await;
+                }
                 Err(err) => last_err = err,
             }
         }
@@ -302,7 +313,7 @@ impl DbusConn {
     }
 }
 
-fn connect_unix_addr(addr: &DbusUnixAddr) -> Result<UnixStream, String> {
+fn connect_unix_addr_std(addr: &DbusUnixAddr) -> Result<StdUnixStream, String> {
     let std_stream = match addr {
         DbusUnixAddr::Path(path) => StdUnixStream::connect(path)
             .map_err(|err| format!("connect D-Bus path `{}` failed: {err}", path.display()))?,
@@ -316,6 +327,5 @@ fn connect_unix_addr(addr: &DbusUnixAddr) -> Result<UnixStream, String> {
     std_stream
         .set_nonblocking(true)
         .map_err(|err| format!("set_nonblocking on D-Bus socket failed: {err}"))?;
-    UnixStream::from_std(std_stream)
-        .map_err(|err| format!("wrap D-Bus socket in Tokio UnixStream failed: {err}"))
+    Ok(std_stream)
 }

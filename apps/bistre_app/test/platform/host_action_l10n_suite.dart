@@ -480,9 +480,16 @@ void main() {
     final contractSrc = _resolveRepoFile(
       'android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidHostContract.kt',
     ).readAsStringSync();
-    final mainActivitySrc = _resolveRepoFile(
+    const hostKotlinFiles = <String>[
       'android/app/src/main/kotlin/dev/bistre/bistre_app/MainActivity.kt',
-    ).readAsStringSync();
+      'android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidHostChannelRouter.kt',
+      'android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidFilePickerHost.kt',
+      'android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidStartupCoordinator.kt',
+      'android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidPowerBridge.kt',
+    ];
+    final hostBridgeSrc = hostKotlinFiles
+        .map((path) => _resolveRepoFile(path).readAsStringSync())
+        .join('\n');
 
     final requiredLiterals = <String>[
       AndroidHostContract.desktopHostChannel,
@@ -513,7 +520,7 @@ void main() {
     // contract constant and never emit raw uncontracted callback strings.
     final invokeMatches = RegExp(
       r'\b(?:hostChannel\??|ch)\.invokeMethod\(\s*([^,\)]+)',
-    ).allMatches(mainActivitySrc);
+    ).allMatches(hostBridgeSrc);
     expect(invokeMatches, isNotEmpty);
     for (final m in invokeMatches) {
       final target = m.group(1)!.trim();
@@ -524,7 +531,7 @@ void main() {
       );
     }
     expect(
-      mainActivitySrc.contains(
+      hostBridgeSrc.contains(
         'AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT',
       ),
       isTrue,

@@ -606,3 +606,168 @@ fn subagent_transcript_index_row_target_summary_round_trip() -> TestResult {
     assert_eq!(explicit_null.target_summary, None);
     Ok(())
 }
+
+#[test]
+fn strict_protocol_enum_parsers_roundtrip_and_reject_invalid_values() -> TestResult {
+    use bistre_protocol::{
+        ContextMentionKind, GoalStatus, NodeKind, ServiceTier, StorageFileCategory,
+        SubagentControlAction, SubagentInspectMode, TodoStatus, ToolApprovalDecision,
+    };
+
+    for preset in [
+        TrustPreset::Off,
+        TrustPreset::Strict,
+        TrustPreset::GuidedCraft,
+        TrustPreset::UnchainedSandbox,
+    ] {
+        assert_eq!(TrustPreset::try_parse(preset.as_str()), Some(preset));
+        assert_eq!(TrustPreset::try_from(preset.as_str())?, preset);
+    }
+    assert_eq!(TrustPreset::try_parse("unknown_preset"), None);
+    assert!(TrustPreset::try_from("unknown_preset").is_err());
+
+    for policy in [
+        UnattendedPolicy::PauseAndNotify,
+        UnattendedPolicy::DenyTier2AndContinue,
+        UnattendedPolicy::SandboxWorktreeAuto,
+    ] {
+        assert_eq!(UnattendedPolicy::try_parse(policy.as_str()), Some(policy));
+        assert_eq!(UnattendedPolicy::try_from(policy.as_str())?, policy);
+    }
+    assert_eq!(UnattendedPolicy::try_parse("yolo"), None);
+    assert!(UnattendedPolicy::try_from("yolo").is_err());
+
+    for tier in [
+        ServiceTier::Auto,
+        ServiceTier::Standard,
+        ServiceTier::Flex,
+        ServiceTier::Priority,
+        ServiceTier::Fast,
+    ] {
+        assert_eq!(ServiceTier::try_parse(tier.as_str()), Some(tier));
+        assert_eq!(ServiceTier::try_from(tier.as_str())?, tier);
+    }
+    assert_eq!(ServiceTier::try_parse("turbo_max"), None);
+    assert!(ServiceTier::try_from("turbo_max").is_err());
+
+    for cat in [
+        StorageFileCategory::Database,
+        StorageFileCategory::Attachments,
+        StorageFileCategory::Media,
+        StorageFileCategory::Updates,
+        StorageFileCategory::Cache,
+        StorageFileCategory::Other,
+    ] {
+        assert_eq!(StorageFileCategory::try_parse(cat.as_str()), Some(cat));
+        assert_eq!(StorageFileCategory::try_from(cat.as_str())?, cat);
+    }
+    assert_eq!(StorageFileCategory::try_parse("bogus"), None);
+    assert!(StorageFileCategory::try_from("bogus").is_err());
+
+    for risk in [
+        ToolRiskTier::Tier0ReadOnly,
+        ToolRiskTier::Tier1ReversibleEdit,
+        ToolRiskTier::Tier2ExternalSideEffect,
+        ToolRiskTier::Tier3Blocked,
+    ] {
+        let byte = risk.as_u8();
+        assert_eq!(ToolRiskTier::try_from_u8(byte), Some(risk));
+        assert_eq!(ToolRiskTier::try_from(byte)?, risk);
+    }
+    assert_eq!(ToolRiskTier::try_from_u8(4), None);
+    assert!(ToolRiskTier::try_from(99_u8).is_err());
+
+    for dialect in ProviderDialect::ALL {
+        assert_eq!(ProviderDialect::try_parse(dialect.as_str()), Some(dialect));
+        assert_eq!(ProviderDialect::try_from(dialect.as_str())?, dialect);
+    }
+    assert_eq!(ProviderDialect::try_parse("unknown_vendor"), None);
+    assert!(ProviderDialect::try_from("unknown_vendor").is_err());
+
+    for (raw, expected) in [
+        ("approve_once", ToolApprovalDecision::ApproveOnce),
+        ("approve_for_thread", ToolApprovalDecision::ApproveForThread),
+        ("stop", ToolApprovalDecision::Stop),
+        ("deny", ToolApprovalDecision::Deny),
+    ] {
+        assert_eq!(ToolApprovalDecision::try_parse(raw), Some(expected));
+        assert_eq!(ToolApprovalDecision::try_from(raw)?, expected);
+    }
+    assert_eq!(ToolApprovalDecision::try_parse("maybe"), None);
+    assert!(ToolApprovalDecision::try_from("maybe").is_err());
+
+    for status in [
+        GoalStatus::Active,
+        GoalStatus::WaitingTasks,
+        GoalStatus::Checking,
+        GoalStatus::Completed,
+        GoalStatus::Stopped,
+    ] {
+        assert_eq!(GoalStatus::try_parse(status.as_str()), Some(status));
+        assert_eq!(GoalStatus::try_from(status.as_str())?, status);
+    }
+    assert_eq!(GoalStatus::try_parse("stalled"), None);
+    assert!(GoalStatus::try_from("stalled").is_err());
+
+    for kind in [
+        ContextMentionKind::File,
+        ContextMentionKind::Diff,
+        ContextMentionKind::Memory,
+        ContextMentionKind::Thread,
+        ContextMentionKind::Mcp,
+    ] {
+        assert_eq!(ContextMentionKind::try_parse(kind.as_str()), Some(kind));
+        assert_eq!(ContextMentionKind::try_from(kind.as_str())?, kind);
+    }
+    assert_eq!(ContextMentionKind::try_parse("unknown_kind"), None);
+    assert!(ContextMentionKind::try_from("unknown_kind").is_err());
+
+    for status in [
+        TodoStatus::Pending,
+        TodoStatus::InProgress,
+        TodoStatus::Completed,
+        TodoStatus::Cancelled,
+    ] {
+        assert_eq!(TodoStatus::try_parse(status.as_str()), Some(status));
+        assert_eq!(TodoStatus::try_from(status.as_str())?, status);
+    }
+    assert_eq!(TodoStatus::try_parse("deferred"), None);
+    assert!(TodoStatus::try_from("deferred").is_err());
+
+    for kind in [
+        NodeKind::Message,
+        NodeKind::Plan,
+        NodeKind::Diff,
+        NodeKind::ToolCall,
+        NodeKind::Artifact,
+        NodeKind::SessionMeta,
+        NodeKind::BranchFold,
+    ] {
+        assert_eq!(NodeKind::try_parse(kind.as_str()), Some(kind));
+        assert_eq!(NodeKind::try_from(kind.as_str())?, kind);
+    }
+    assert_eq!(NodeKind::try_parse("corrupt_kind"), None);
+    assert!(NodeKind::try_from("corrupt_kind").is_err());
+
+    for action in [
+        SubagentControlAction::Stop,
+        SubagentControlAction::Continue,
+        SubagentControlAction::Steer,
+        SubagentControlAction::Inspect,
+    ] {
+        assert_eq!(SubagentControlAction::try_from(action.as_str())?, action);
+    }
+    assert!(SubagentControlAction::try_from("explode").is_err());
+
+    assert_eq!(
+        SubagentInspectMode::try_from("slice")?,
+        SubagentInspectMode::Slice
+    );
+    assert_eq!(
+        SubagentInspectMode::try_from("index")?,
+        SubagentInspectMode::Index
+    );
+    assert!(SubagentInspectMode::try_from("dump_all").is_err());
+
+    Ok(())
+}

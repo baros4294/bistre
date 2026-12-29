@@ -19,13 +19,33 @@ pub enum ToolApprovalDecision {
 }
 
 impl ToolApprovalDecision {
-    pub fn parse(raw: &str) -> Self {
+    /// Strict parse returning `None` for unrecognized approval decisions.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "approve_once" | "once" | "allow" => Self::ApproveOnce,
-            "approve_for_thread" | "thread" | "chat" | "allow_chat" => Self::ApproveForThread,
-            "stop" => Self::Stop,
-            _ => Self::Deny,
+            "approve_once" | "once" | "allow" => Some(Self::ApproveOnce),
+            "approve_for_thread" | "thread" | "chat" | "allow_chat" => Some(Self::ApproveForThread),
+            "stop" => Some(Self::Stop),
+            "deny" => Some(Self::Deny),
+            _ => None,
         }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        Self::try_parse(raw).unwrap_or(Self::Deny)
+    }
+}
+
+impl TryFrom<&str> for ToolApprovalDecision {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_tool_approval_decision",
+            )
+        })
     }
 }
 
@@ -92,14 +112,34 @@ impl GoalStatus {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "waiting_tasks" => Self::WaitingTasks,
-            "checking" => Self::Checking,
-            "completed" => Self::Completed,
-            "stopped" => Self::Stopped,
-            _ => Self::Active,
+    /// Strict parse returning `None` for unrecognized goal statuses.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "active" => Some(Self::Active),
+            "waiting_tasks" => Some(Self::WaitingTasks),
+            "checking" => Some(Self::Checking),
+            "completed" => Some(Self::Completed),
+            "stopped" => Some(Self::Stopped),
+            _ => None,
         }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        Self::try_parse(raw).unwrap_or(Self::Active)
+    }
+}
+
+impl TryFrom<&str> for GoalStatus {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_goal_status",
+            )
+        })
     }
 }
 

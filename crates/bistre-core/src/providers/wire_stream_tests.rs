@@ -1322,8 +1322,16 @@ fn server_tool_ledger_structural_guard() {
             include_str!("wire_decode_openai/chat.rs"),
         ),
         (
-            "wire_decode_anthropic.rs",
-            include_str!("wire_decode_anthropic.rs"),
+            "wire_decode_anthropic/mod.rs",
+            include_str!("wire_decode_anthropic/mod.rs"),
+        ),
+        (
+            "wire_decode_anthropic/wire.rs",
+            include_str!("wire_decode_anthropic/wire.rs"),
+        ),
+        (
+            "wire_decode_anthropic/blocks.rs",
+            include_str!("wire_decode_anthropic/blocks.rs"),
         ),
         (
             "wire_decode_gemini/mod.rs",
@@ -1345,7 +1353,9 @@ fn server_tool_ledger_structural_guard() {
             "wire_decode_gemini/classic.rs",
             include_str!("wire_decode_gemini/classic.rs"),
         ),
-        ("wire_parse.rs", include_str!("wire_parse.rs")),
+        ("wire_parse/mod.rs", include_str!("wire_parse/mod.rs")),
+        ("wire_parse/models.rs", include_str!("wire_parse/models.rs")),
+        ("wire_parse/usage.rs", include_str!("wire_parse/usage.rs")),
         ("idle_timeout.rs", include_str!("idle_timeout.rs")),
     ];
     for (name, src) in sources {
@@ -1815,4 +1825,242 @@ fn gemini_event_id_ring_window_evicts_oldest_and_deduplicates_latest_8192() {
     assert!(st.record_gemini_event_id("ev_8192"));
     // Evicted oldest ID is no longer considered a duplicate.
     assert!(!st.record_gemini_event_id("ev_0"));
+}
+
+#[test]
+fn anthropic_truncated_tool_only_stream_marks_interrupted_and_drops_incomplete_tool() {
+    let mut st = StreamState::for_dialect(ProviderDialect::Anthropic);
+    let frames = [
+        r#"{"type":"message_start","message":{"id":"msg_trunc_1"}}"#,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_trunc","name":"read"}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"src/"}}"#,
+        r#"{"type":"message_stop"}"#,
+    ];
+    for f in frames {
+        st.handle_payload(ProviderDialect::Anthropic, f, &mut |_| {}, &mut |_| {});
+    }
+    st.finalize(ProviderDialect::Anthropic);
+
+    assert!(st.out.is_interrupted());
+    assert!(st.out.dropped_incomplete_tool_calls);
+    assert_eq!(st.out.tool_calls, Vec::new());
+}
+
+#[test]
+fn cancelled_streams_flush_signed_reasoning_and_drop_unclosed_tool_calls_across_dialects() {
+    let mut anth = StreamState::for_dialect(ProviderDialect::Anthropic);
+    for f in [
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"plan"}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_cancel"}}"#,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_c","name":"shell"}}"#,
+        r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"cmd\":\"ls"}}"#,
+    ] {
+        anth.handle_payload(ProviderDialect::Anthropic, f, &mut |_| {}, &mut |_| {});
+    }
+    anth.out.disposition = StreamDisposition::Cancelled;
+    anth.finalize(ProviderDialect::Anthropic);
+    assert!(anth.out.is_cancelled());
+    assert!(anth.out.dropped_incomplete_tool_calls);
+    assert_eq!(anth.out.tool_calls, Vec::new());
+    assert_eq!(
+        anth.out.reasoning_blocks,
+        [ReasoningBlock::AnthropicThinking {
+            thinking: "plan".to_owned(),
+            signature: "sig_cancel".to_owned(),
+        }]
+    );
+
+    let mut gem = StreamState::for_dialect(ProviderDialect::GoogleGemini);
+    for f in [
+        r#"{"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"thinking"}}}"#,
+        r#"{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"gsig_c"}}"#,
+        r#"{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"fc_c","name":"read"}}"#,
+        r#"{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"{\"path\":\"a"}}"#,
+    ] {
+        gem.handle_payload(ProviderDialect::GoogleGemini, f, &mut |_| {}, &mut |_| {});
+    }
+    gem.out.disposition = StreamDisposition::Cancelled;
+    gem.finalize(ProviderDialect::GoogleGemini);
+    assert!(gem.out.is_cancelled());
+    assert!(gem.out.dropped_incomplete_tool_calls);
+    assert_eq!(gem.out.tool_calls, Vec::new());
+    assert_eq!(
+        gem.out.reasoning_blocks,
+        [ReasoningBlock::GeminiThought {
+            text: "thinking".to_owned(),
+            signature: Some("gsig_c".to_owned()),
+        }]
+    );
+
+    let mut oai = StreamState::for_dialect(ProviderDialect::OpenAi);
+    for f in [
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call_c","name":"read"}}"#,
+        r#"{"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"path\":\"b"}"#,
+    ] {
+        oai.handle_payload(ProviderDialect::OpenAi, f, &mut |_| {}, &mut |_| {});
+    }
+    oai.out.disposition = StreamDisposition::Cancelled;
+    oai.finalize(ProviderDialect::OpenAi);
+    assert!(oai.out.is_cancelled());
+    assert!(oai.out.dropped_incomplete_tool_calls);
+    assert_eq!(oai.out.tool_calls, Vec::new());
+}
+
+#[test]
+fn gemini_preserves_camelcase_thought_signature_and_function_call_signature() {
+    let mut summary = StreamState::for_dialect(ProviderDialect::GoogleGemini);
+    let plain = r#"{
+        "id": "int_camel",
+        "status": "requires_action",
+        "outputs": [
+            {"type": "thought", "summary": [{"type": "text", "text": "camel summary"}], "thoughtSignature": "sig_camel"},
+            {"type": "function_call", "id": "fc_sig", "name": "read", "arguments": {"path": "a.rs"}, "signature": "sig_fc"}
+        ]
+    }"#;
+    summary.handle_payload(
+        ProviderDialect::GoogleGemini,
+        plain,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    summary.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(
+        summary.out.reasoning_blocks,
+        [ReasoningBlock::GeminiThought {
+            text: "camel summary".to_owned(),
+            signature: Some("sig_camel".to_owned()),
+        }]
+    );
+    assert_eq!(
+        summary
+            .out
+            .tool_calls
+            .first()
+            .and_then(|c| c.thought_signature.as_deref()),
+        Some("sig_fc")
+    );
+
+    let mut streamed = StreamState::for_dialect(ProviderDialect::GoogleGemini);
+    for f in [
+        r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"fc_delta","name":"grep"}}"#,
+        r#"{"event_type":"step.delta","index":0,"delta":{"type":"function_call","signature":"sig_delta","arguments":{"pattern":"x"}}}"#,
+        r#"{"event_type":"interaction.requires_action","interaction":{"id":"int_delta","status":"requires_action"}}"#,
+    ] {
+        streamed.handle_payload(ProviderDialect::GoogleGemini, f, &mut |_| {}, &mut |_| {});
+    }
+    streamed.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(
+        streamed
+            .out
+            .tool_calls
+            .first()
+            .and_then(|c| c.thought_signature.as_deref()),
+        Some("sig_delta")
+    );
+}
+
+#[test]
+fn gemini_media_output_tokens_case_insensitive_and_preserved_across_trailing_text_usage() {
+    let mut st = StreamState::for_dialect(ProviderDialect::GoogleGemini);
+    let media_chunk = r#"{
+        "candidates": [{"content": {"parts": [{"text": "img"}]}}],
+        "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 165,
+            "candidatesTokensDetails": [
+                {"modality": "image", "tokenCount": 120},
+                {"modality": "Audio", "tokenCount": 45}
+            ]
+        }
+    }"#;
+    let trailing_text_usage = r#"{
+        "candidates": [{"content": {"parts": [{"text": " done"}]}, "finishReason": "STOP"}],
+        "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 195,
+            "candidatesTokensDetails": [
+                {"modality": "TEXT", "tokenCount": 30}
+            ]
+        }
+    }"#;
+    st.handle_payload(
+        ProviderDialect::GoogleGemini,
+        media_chunk,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::GoogleGemini,
+        trailing_text_usage,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(st.out.usage.output_image_tokens, 120);
+    assert_eq!(st.out.usage.output_audio_tokens, 45);
+    assert_eq!(st.out.usage.output_tokens, 195);
+}
+
+#[test]
+fn malformed_sse_frames_and_terminal_failures_clear_server_tools_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut framer = crate::sse::SseFramer::default();
+    let mut out_frames = Vec::new();
+    // Split UTF-8 BOM across chunks, followed by non-JSON error frame and truncated EOF frame.
+    out_frames.extend(framer.push_frames(&[0xEF, 0xBB])?);
+    out_frames.extend(framer.push_frames(&[0xBF])?);
+    out_frames.extend(framer.push_frames(b"event: error\ndata: upstream gateway timeout\n\n")?);
+    out_frames.extend(
+        framer.push_frames(b"data: {\"type\":\"content_block_delta\",\ndata: \"index\":0}")?,
+    );
+    out_frames.extend(framer.finish_frames());
+    assert_eq!(out_frames.len(), 2);
+
+    let mut err_state = StreamState::for_dialect(ProviderDialect::Anthropic);
+    if let Some(err_frame) = out_frames.first() {
+        err_state.handle_frame(
+            ProviderDialect::Anthropic,
+            err_frame,
+            &mut |_| {},
+            &mut |_| {},
+        );
+    }
+    assert_eq!(
+        err_state.out.error_reason.as_deref(),
+        Some("upstream gateway timeout")
+    );
+
+    // OpenAI response.failed and Gemini interaction.failed must clear active server tools.
+    let mut oai = StreamState::for_dialect(ProviderDialect::OpenAi);
+    oai.handle_payload(
+        ProviderDialect::OpenAi,
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_f"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    assert!(oai.has_active_server_tools());
+    oai.handle_payload(
+        ProviderDialect::OpenAi,
+        r#"{"type":"response.failed","response":{"id":"resp_f","status":"failed","error":{"message":"boom"}}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    assert!(!oai.has_active_server_tools());
+
+    let mut gem = StreamState::for_dialect(ProviderDialect::GoogleGemini);
+    gem.handle_payload(
+        ProviderDialect::GoogleGemini,
+        r#"{"event_type":"step.start","index":0,"step":{"type":"google_search_call","id":"gs_f"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    assert!(gem.has_active_server_tools());
+    gem.handle_payload(
+        ProviderDialect::GoogleGemini,
+        r#"{"event_type":"interaction.failed","interaction":{"id":"int_f","status":"failed"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    assert!(!gem.has_active_server_tools());
+    Ok(())
 }

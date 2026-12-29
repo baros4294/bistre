@@ -164,13 +164,20 @@ impl ProviderDialect {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "openai" => Self::OpenAi,
-            "google_gemini" | "gemini" => Self::GoogleGemini,
-            "anthropic" => Self::Anthropic,
-            _ => Self::CustomOpenAi,
+    /// Strict parse returning `None` for unrecognized provider dialects.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "openai" => Some(Self::OpenAi),
+            "google_gemini" | "gemini" => Some(Self::GoogleGemini),
+            "anthropic" => Some(Self::Anthropic),
+            "custom_openai" => Some(Self::CustomOpenAi),
+            _ => None,
         }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        Self::try_parse(raw).unwrap_or(Self::CustomOpenAi)
     }
 
     /// Official default API root URL for built-in dialects.
@@ -232,6 +239,19 @@ impl ProviderDialect {
     /// Big 3 cloud providers always require an API key; custom endpoints may run locally without one.
     pub const fn requires_api_key(self) -> bool {
         !matches!(self, Self::CustomOpenAi)
+    }
+}
+
+impl TryFrom<&str> for ProviderDialect {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_provider_dialect",
+            )
+        })
     }
 }
 

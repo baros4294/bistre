@@ -9,6 +9,11 @@ use bytes::Bytes;
 use flate2::{Crc, Decompress, FlushDecompress, Status};
 
 const MAX_OUTPUT_CHUNK: usize = 8 * 1024;
+const MAX_GZIP_HEADER_FIELD_BYTES: usize = 64 * 1024;
+const MAX_GZIP_MEMBERS: usize = 64;
+const MIN_RATIO_CHECK_BYTES: u64 = 1024 * 1024;
+const MAX_GZIP_DECOMPRESSION_RATIO: u64 = 100;
+
 const GZIP_MAGIC_0: u8 = 0x1F;
 const GZIP_MAGIC_1: u8 = 0x8B;
 const GZIP_METHOD_DEFLATE: u8 = 8;
@@ -16,6 +21,7 @@ const FLAG_FHCRC: u8 = 0x02;
 const FLAG_FEXTRA: u8 = 0x04;
 const FLAG_FNAME: u8 = 0x08;
 const FLAG_FCOMMENT: u8 = 0x10;
+const FLAG_RESERVED_MASK: u8 = 0xE0;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum HeaderField {
@@ -30,8 +36,8 @@ enum Stage {
     HeaderFixed(Vec<u8>),
     HeaderExtraLen { flags: u8, buf: Vec<u8> },
     HeaderExtraData { flags: u8, remaining: usize },
-    HeaderName { flags: u8 },
-    HeaderComment { flags: u8 },
+    HeaderName { flags: u8, skipped: usize },
+    HeaderComment { flags: u8, skipped: usize },
     HeaderCrc { remaining: usize },
     Deflate,
     Trailer(Vec<u8>),
@@ -44,6 +50,9 @@ pub(crate) struct GzipStreamDecoder {
     decompress: Decompress,
     crc: Crc,
     pending: VecDeque<u8>,
+    members_seen: usize,
+    total_compressed_in: u64,
+    total_decompressed_out: u64,
 }
 
 impl std::fmt::Debug for GzipStreamDecoder {
@@ -62,6 +71,9 @@ impl GzipStreamDecoder {
             decompress: Decompress::new(false),
             crc: Crc::new(),
             pending: VecDeque::new(),
+            members_seen: 0,
+            total_compressed_in: 0,
+            total_decompressed_out: 0,
         }
     }
 
@@ -147,8 +159,16 @@ impl GzipStreamDecoder {
         let b1 = buf.get(1).copied().unwrap_or(0);
         let cm = buf.get(2).copied().unwrap_or(0);
         let flags = buf.get(3).copied().unwrap_or(0);
-        if b0 != GZIP_MAGIC_0 || b1 != GZIP_MAGIC_1 || cm != GZIP_METHOD_DEFLATE {
+        if b0 != GZIP_MAGIC_0
+            || b1 != GZIP_MAGIC_1
+            || cm != GZIP_METHOD_DEFLATE
+            || (flags & FLAG_RESERVED_MASK) != 0
+        {
             return Err("invalid_gzip_header");
+        }
+        self.members_seen = self.members_seen.saturating_add(1);
+        if self.members_seen > MAX_GZIP_MEMBERS {
+            return Err("gzip_too_many_members");
         }
         self.stage = next_header_stage(flags, HeaderField::Extra);
         Ok(true)
@@ -190,10 +210,13 @@ impl GzipStreamDecoder {
         eof: bool,
         next_field: HeaderField,
     ) -> Result<bool, &'static str> {
-        let (Stage::HeaderName { flags } | Stage::HeaderComment { flags }) = self.stage else {
+        let (Stage::HeaderName { flags, skipped } | Stage::HeaderComment { flags, skipped }) =
+            &mut self.stage
+        else {
             return Ok(false);
         };
-        if !skip_cstr(&mut self.pending, eof)? {
+        let flags = *flags;
+        if !skip_cstr(&mut self.pending, skipped, eof)? {
             return Ok(false);
         }
         self.stage = next_header_stage(flags, next_field);
@@ -256,12 +279,25 @@ impl GzipStreamDecoder {
             .decompress
             .decompress(input_slice, &mut out, flush)
             .map_err(|_| "gzip_corrupt_stream")?;
-        let consumed = usize::try_from(self.decompress.total_in().saturating_sub(before_in))
-            .unwrap_or(input_slice.len());
-        let produced =
-            usize::try_from(self.decompress.total_out().saturating_sub(before_out)).unwrap_or(0);
+        let consumed_u64 = self.decompress.total_in().saturating_sub(before_in);
+        let produced_u64 = self.decompress.total_out().saturating_sub(before_out);
+        let consumed = usize::try_from(consumed_u64)
+            .unwrap_or(input_slice.len())
+            .min(self.pending.len());
+        let produced = usize::try_from(produced_u64).unwrap_or(0).min(out.len());
         self.pending.drain(..consumed);
         out.truncate(produced);
+        self.total_compressed_in = self.total_compressed_in.saturating_add(consumed_u64);
+        self.total_decompressed_out = self.total_decompressed_out.saturating_add(produced_u64);
+        if self.total_decompressed_out > MIN_RATIO_CHECK_BYTES
+            && self.total_decompressed_out
+                > self
+                    .total_compressed_in
+                    .max(1)
+                    .saturating_mul(MAX_GZIP_DECOMPRESSION_RATIO)
+        {
+            return Err("gzip_ratio_exceeded");
+        }
         if produced > 0 {
             self.crc.update(&out);
         }
@@ -312,7 +348,11 @@ fn skip_bytes(
     Ok(true)
 }
 
-fn skip_cstr(pending: &mut VecDeque<u8>, eof: bool) -> Result<bool, &'static str> {
+fn skip_cstr(
+    pending: &mut VecDeque<u8>,
+    skipped: &mut usize,
+    eof: bool,
+) -> Result<bool, &'static str> {
     loop {
         let Some(b) = pending.pop_front() else {
             return if eof {
@@ -323,6 +363,10 @@ fn skip_cstr(pending: &mut VecDeque<u8>, eof: bool) -> Result<bool, &'static str
         };
         if b == 0 {
             return Ok(true);
+        }
+        *skipped = skipped.saturating_add(1);
+        if *skipped > MAX_GZIP_HEADER_FIELD_BYTES {
+            return Err("gzip_header_too_large");
         }
     }
 }
@@ -335,10 +379,10 @@ fn next_header_stage(flags: u8, from: HeaderField) -> Stage {
         };
     }
     if from <= HeaderField::Name && (flags & FLAG_FNAME) != 0 {
-        return Stage::HeaderName { flags };
+        return Stage::HeaderName { flags, skipped: 0 };
     }
     if from <= HeaderField::Comment && (flags & FLAG_FCOMMENT) != 0 {
-        return Stage::HeaderComment { flags };
+        return Stage::HeaderComment { flags, skipped: 0 };
     }
     if from <= HeaderField::Crc && (flags & FLAG_FHCRC) != 0 {
         return Stage::HeaderCrc { remaining: 2 };
@@ -347,283 +391,5 @@ fn next_header_stage(flags: u8, from: HeaderField) -> Stage {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::io::Write;
-
-    use flate2::Compression;
-    use flate2::write::DeflateEncoder;
-
-    use super::*;
-
-    fn build_gzip_frame(
-        payload: &[u8],
-        extra: Option<&[u8]>,
-        name: Option<&[u8]>,
-        comment: Option<&[u8]>,
-        with_hcrc: bool,
-    ) -> Result<Vec<u8>, std::io::Error> {
-        let mut flags = 0_u8;
-        if extra.is_some() {
-            flags |= FLAG_FEXTRA;
-        }
-        if name.is_some() {
-            flags |= FLAG_FNAME;
-        }
-        if comment.is_some() {
-            flags |= FLAG_FCOMMENT;
-        }
-        if with_hcrc {
-            flags |= FLAG_FHCRC;
-        }
-
-        let mut out = vec![
-            GZIP_MAGIC_0,
-            GZIP_MAGIC_1,
-            GZIP_METHOD_DEFLATE,
-            flags,
-            0,
-            0,
-            0,
-            0,
-            0,
-            255,
-        ];
-        if let Some(ex) = extra {
-            let len = u16::try_from(ex.len()).unwrap_or(u16::MAX);
-            out.extend_from_slice(&len.to_le_bytes());
-            out.extend_from_slice(ex);
-        }
-        if let Some(n) = name {
-            out.extend_from_slice(n);
-            out.push(0);
-        }
-        if let Some(c) = comment {
-            out.extend_from_slice(c);
-            out.push(0);
-        }
-        if with_hcrc {
-            out.extend_from_slice(&[0x12, 0x34]);
-        }
-
-        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
-        enc.write_all(payload)?;
-        let deflated = enc.finish()?;
-        out.extend_from_slice(&deflated);
-
-        let mut crc = Crc::new();
-        crc.update(payload);
-        out.extend_from_slice(&crc.sum().to_le_bytes());
-        out.extend_from_slice(&crc.amount().to_le_bytes());
-        Ok(out)
-    }
-
-    fn decode_in_steps(input: &[u8], step: usize) -> Result<(Vec<u8>, Vec<usize>), &'static str> {
-        let mut dec = GzipStreamDecoder::new();
-        let mut out = Vec::new();
-        let mut chunk_sizes = Vec::new();
-        for piece in input.chunks(step.max(1)) {
-            dec.push_input(piece);
-            while let Some(chunk) = dec.next_output_chunk(false)? {
-                chunk_sizes.push(chunk.len());
-                out.extend_from_slice(&chunk);
-            }
-        }
-        while let Some(chunk) = dec.next_output_chunk(true)? {
-            chunk_sizes.push(chunk.len());
-            out.extend_from_slice(&chunk);
-        }
-        assert!(dec.is_done(), "decoder must reach Done after valid EOF");
-        Ok((out, chunk_sizes))
-    }
-
-    #[test]
-    fn gzip_decoder_handles_all_optional_header_flags_incrementally()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let payload = b"hello from rfc1952 with optional header fields";
-        let full = build_gzip_frame(
-            payload,
-            Some(b"EX\x01\x02"),
-            Some(b"sample.txt"),
-            Some(b"gzip header comment"),
-            true,
-        )?;
-        let (decoded_bytewise, _) = decode_in_steps(&full, 1)?;
-        assert_eq!(decoded_bytewise, payload);
-
-        let extra_only = build_gzip_frame(payload, Some(b"ab"), None, None, false)?;
-        let (decoded_extra, _) = decode_in_steps(&extra_only, 3)?;
-        assert_eq!(decoded_extra, payload);
-
-        let name_and_hcrc = build_gzip_frame(payload, None, Some(b"a.bin"), None, true)?;
-        let (decoded_name, _) = decode_in_steps(&name_and_hcrc, 2)?;
-        assert_eq!(decoded_name, payload);
-
-        let comment_only = build_gzip_frame(payload, None, None, Some(b"note"), false)?;
-        let (decoded_comment, _) = decode_in_steps(&comment_only, 4)?;
-        assert_eq!(decoded_comment, payload);
-        Ok(())
-    }
-
-    #[test]
-    fn gzip_decoder_rejects_truncated_headers_and_trailers()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let full = build_gzip_frame(
-            b"truncated test body",
-            Some(b"1234"),
-            Some(b"file.txt"),
-            Some(b"comment"),
-            true,
-        )?;
-        let header_cuts = [3, 9, 11, 13, 18, 28, 34];
-        for cut in header_cuts {
-            let mut dec = GzipStreamDecoder::new();
-            let slice = full.get(..cut).ok_or("cut within frame")?;
-            dec.push_input(slice);
-            let err = dec
-                .next_output_chunk(true)
-                .err()
-                .ok_or("truncated header must fail")?;
-            assert_eq!(err, "truncated_gzip_header", "cut at {cut} bytes");
-        }
-
-        let trailer_slice = full
-            .get(..full.len().saturating_sub(3))
-            .ok_or("trailer cut within frame")?;
-        let mut dec = GzipStreamDecoder::new();
-        dec.push_input(trailer_slice);
-        let mut got_err = None;
-        loop {
-            match dec.next_output_chunk(true) {
-                Ok(Some(_)) => {}
-                Ok(None) => break,
-                Err(e) => {
-                    got_err = Some(e);
-                    break;
-                }
-            }
-        }
-        assert_eq!(got_err, Some("truncated_gzip_trailer"));
-        Ok(())
-    }
-
-    #[test]
-    fn gzip_decoder_rejects_invalid_magic_and_crc_or_isize_mismatch()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut bad_magic = build_gzip_frame(b"data", None, None, None, false)?;
-        if let Some(first) = bad_magic.first_mut() {
-            *first = 0x00;
-        }
-        let mut dec_magic = GzipStreamDecoder::new();
-        dec_magic.push_input(&bad_magic);
-        assert_eq!(
-            dec_magic.next_output_chunk(true),
-            Err("invalid_gzip_header")
-        );
-
-        let mut bad_crc = build_gzip_frame(b"verify crc check", None, None, None, false)?;
-        let crc_idx = bad_crc.len().saturating_sub(8);
-        if let Some(byte) = bad_crc.get_mut(crc_idx) {
-            *byte ^= 0xFF;
-        }
-        let err_crc = decode_in_steps(&bad_crc, 64)
-            .err()
-            .ok_or("corrupt CRC must fail")?;
-        assert_eq!(err_crc, "gzip_crc_mismatch");
-
-        let mut bad_isize = build_gzip_frame(b"verify isize check", None, None, None, false)?;
-        if let Some(last) = bad_isize.last_mut() {
-            *last ^= 0x01;
-        }
-        let err_isize = decode_in_steps(&bad_isize, 64)
-            .err()
-            .ok_or("corrupt ISIZE must fail")?;
-        assert_eq!(err_isize, "gzip_crc_mismatch");
-        Ok(())
-    }
-
-    #[test]
-    fn gzip_decoder_emits_bounded_8kib_chunks() -> Result<(), Box<dyn std::error::Error>> {
-        let payload = vec![b'z'; MAX_OUTPUT_CHUNK * 3 + 513];
-        let frame = build_gzip_frame(&payload, None, None, None, false)?;
-        let (decoded, chunk_sizes) = decode_in_steps(&frame, frame.len())?;
-
-        assert_eq!(decoded, payload);
-        assert!(chunk_sizes.len() >= 4, "expected multiple bounded chunks");
-        assert!(
-            chunk_sizes.iter().all(|&n| n > 0 && n <= MAX_OUTPUT_CHUNK),
-            "every chunk must stay within 1..={MAX_OUTPUT_CHUNK}: {chunk_sizes:?}"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn gzip_decoder_decodes_concatenated_multi_member_streams_incrementally()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let m1 = build_gzip_frame(b"first-member-", Some(b"ex"), Some(b"a.txt"), None, true)?;
-        let m2 = build_gzip_frame(b"", None, None, Some(b"empty"), false)?;
-        let part3 = vec![b'q'; MAX_OUTPUT_CHUNK + 123];
-        let m3 = build_gzip_frame(&part3, None, None, None, false)?;
-
-        let mut combined = Vec::with_capacity(m1.len() + m2.len() + m3.len());
-        combined.extend_from_slice(&m1);
-        combined.extend_from_slice(&m2);
-        combined.extend_from_slice(&m3);
-
-        let mut expected = Vec::with_capacity(13 + part3.len());
-        expected.extend_from_slice(b"first-member-");
-        expected.extend_from_slice(&part3);
-
-        let (decoded_bytewise, sizes_bytewise) = decode_in_steps(&combined, 1)?;
-        assert_eq!(decoded_bytewise, expected);
-        assert!(
-            sizes_bytewise
-                .iter()
-                .all(|&n| n > 0 && n <= MAX_OUTPUT_CHUNK)
-        );
-
-        let (decoded_all, sizes_all) = decode_in_steps(&combined, combined.len())?;
-        assert_eq!(decoded_all, expected);
-        assert!(sizes_all.iter().all(|&n| n > 0 && n <= MAX_OUTPUT_CHUNK));
-        Ok(())
-    }
-
-    #[test]
-    fn gzip_decoder_rejects_corrupt_or_truncated_second_member()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let m1 = build_gzip_frame(b"member-one", None, None, None, false)?;
-        let m2 = build_gzip_frame(b"member-two", None, None, None, false)?;
-
-        let mut bad_magic = m1.clone();
-        bad_magic.extend_from_slice(&[0x00; 10]);
-        assert_eq!(
-            decode_in_steps(&bad_magic, 7).err(),
-            Some("invalid_gzip_header")
-        );
-
-        let mut trunc_hdr = m1.clone();
-        trunc_hdr.extend_from_slice(m2.get(..5).ok_or("header prefix")?);
-        assert_eq!(
-            decode_in_steps(&trunc_hdr, 7).err(),
-            Some("truncated_gzip_header")
-        );
-
-        let mut trunc_trailer = m1.clone();
-        trunc_trailer.extend_from_slice(m2.get(..m2.len().saturating_sub(3)).ok_or("trailer cut")?);
-        assert_eq!(
-            decode_in_steps(&trunc_trailer, 7).err(),
-            Some("truncated_gzip_trailer")
-        );
-
-        let mut bad_crc = m1;
-        let mut m2_bad = m2;
-        if let Some(last) = m2_bad.last_mut() {
-            *last ^= 0x01;
-        }
-        bad_crc.extend_from_slice(&m2_bad);
-        assert_eq!(
-            decode_in_steps(&bad_crc, 7).err(),
-            Some("gzip_crc_mismatch")
-        );
-        Ok(())
-    }
-}
+#[path = "http_gzip_tests.rs"]
+mod tests;

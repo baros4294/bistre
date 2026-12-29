@@ -1202,3 +1202,35 @@ async fn cold_cache_refresh_waits_beyond_turn_timeout_and_propagates_errors() {
         Some("catalog_fetch".to_owned())
     );
 }
+
+#[test]
+fn openrouter_parser_skips_blank_ids_negative_prices_and_recovers_from_malformed_docs() {
+    let mixed = json!({
+        "data": [
+            {"id": "", "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
+            {"id": "   \t\n ", "pricing": {"prompt": "0.000001", "completion": "0.000002"}},
+            {"id": "vendor/neg", "pricing": {"prompt": "-0.000001", "completion": "0.000002"}},
+            {"id": "vendor/neg-int", "pricing": {"prompt": -5, "completion": 10}},
+            "not-an-object",
+            42,
+            null,
+            ["nested", "array"],
+            {"id": "vendor/good", "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
+        ]
+    });
+    let entries = parse(&mixed);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries.first().map(|e| e.id.as_str()), Some("vendor/good"));
+
+    // Truncated JSON, non-object root, non-array data, and trailing garbage return empty.
+    assert_eq!(parse_openrouter_catalog(br#"{"data":[{"id":"a""#).len(), 0);
+    assert_eq!(parse_openrouter_catalog(b"[]").len(), 0);
+    assert_eq!(
+        parse_openrouter_catalog(br#"{"data":"not-a-list"}"#).len(),
+        0
+    );
+    assert_eq!(
+        parse_openrouter_catalog(br#"{"data":[]} trailing"#).len(),
+        0
+    );
+}

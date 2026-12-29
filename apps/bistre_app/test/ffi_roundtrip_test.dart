@@ -513,6 +513,33 @@ void main() {
     expect(report.playback, isNotEmpty);
     expect(report.capture, isNotEmpty);
   });
+
+  test('FRB round-trip: daemon background run continuity across client disconnect and daemon restart', () async {
+    final tmpDir = _openIsolatedTempDir(gateway);
+    await gateway.init(tmpDir.path);
+    final server = await _startLoopbackProviderServer();
+    final (_, thread, _, _) = await _streamOneLoopbackTurn(gateway, server);
+
+    // Disconnect client while leaving bistre-daemon running, then reattach.
+    await gateway.shutdown();
+    final reattached = await gateway.init(tmpDir.path);
+    expect((reattached.statusKey, reattached.walModeActive), ('diag.ok', true));
+    expect((await gateway.listNodes(thread.id)).length, 2);
+
+    // Stop daemon process and verify auto-restart preserves SQLite WAL state.
+    await gateway.shutdown();
+    final daemonExe = _locateDaemonExe();
+    if (daemonExe != null) {
+      await Process.run(daemonExe, <String>[
+        '--stop',
+        '--data-dir',
+        tmpDir.path,
+      ]);
+    }
+    final restarted = await gateway.init(tmpDir.path);
+    expect((restarted.statusKey, restarted.threadCount), ('diag.ok', 1));
+    expect((await gateway.listNodes(thread.id)).length, 2);
+  });
 }
 
 Uint8List _buildSilentPcm16Wav({int durationMs = 5}) {

@@ -257,19 +257,35 @@ impl NodeKind {
         }
     }
 
+    /// Strict parse returning `None` for unrecognized node kinds.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "message" => Some(Self::Message),
+            "plan" => Some(Self::Plan),
+            "diff" => Some(Self::Diff),
+            "tool_call" => Some(Self::ToolCall),
+            "artifact" => Some(Self::Artifact),
+            "session_meta" => Some(Self::SessionMeta),
+            "branch_fold" => Some(Self::BranchFold),
+            _ => None,
+        }
+    }
+
     /// Parses a persisted `snake_case` kind string, mapping unrecognized values to `Unknown`.
     #[must_use]
     pub fn parse(raw: &str) -> Self {
-        match raw {
-            "message" => Self::Message,
-            "plan" => Self::Plan,
-            "diff" => Self::Diff,
-            "tool_call" => Self::ToolCall,
-            "artifact" => Self::Artifact,
-            "session_meta" => Self::SessionMeta,
-            "branch_fold" => Self::BranchFold,
-            _ => Self::Unknown,
-        }
+        Self::try_parse(raw).unwrap_or(Self::Unknown)
+    }
+}
+
+impl TryFrom<&str> for NodeKind {
+    type Error = BistreError;
+
+    fn try_from(raw: &str) -> BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_node_kind")
+        })
     }
 }
 

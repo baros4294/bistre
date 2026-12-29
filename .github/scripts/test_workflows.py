@@ -1628,6 +1628,37 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("tools/assemble_demo_mp4.py", watched_paths)
         self.assertIn("tools/_demo_mp4_*.py", watched_paths)
 
+    def test_ci_workflow_omits_analyze_size_and_enables_pub_cache(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--analyze-size", ci_text)
+        self.assertIn(
+            "flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            ci_text,
+        )
+        self.assertIn(
+            "flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            ci_text,
+        )
+        self.assertIn(
+            "flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info",
+            ci_text,
+        )
+
+        ffi_job = ci_text.split("  ffi-roundtrip:\n", 1)[1].split("  build-ffi-debug:\n", 1)[0]
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        for job_name, job_block in (("ffi-roundtrip", ffi_job), ("flutter-desktop", desktop_job)):
+            setup_block = job_block.split("uses: ./.github/actions/setup-flutter", 1)[1].split("\n      - ", 1)[0]
+            self.assertRegex(
+                setup_block,
+                r"(?m)^\s+pub-cache:\s+true\s*$",
+                f"{job_name} must set pub-cache: true unconditionally on setup-flutter",
+            )
+            self.assertNotIn(
+                "runner.os == 'Linux'",
+                setup_block,
+                f"{job_name} must not conditionally disable pub-cache on Windows PRs",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

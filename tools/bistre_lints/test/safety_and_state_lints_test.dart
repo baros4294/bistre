@@ -281,12 +281,12 @@ const List<String> builtInProviders = <String>[
     );
     expect(good.hardcodedPresetsAndTemplates, isEmpty);
 
-    final allowlisted = analyzeLintSource(
+    final enforcedWorkbench = analyzeLintSource(
       '''
 List<String> _templateOptions() => const <String>[];
 ''',
       filePath: '/repo/apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart',
     );
-    expect(allowlisted.hardcodedPresetsAndTemplates, isEmpty);
+    expect(enforcedWorkbench.hardcodedPresetsAndTemplates, hasLength(1));
   });
 }

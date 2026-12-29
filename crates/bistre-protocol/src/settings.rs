@@ -45,14 +45,34 @@ impl TrustPreset {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
+    /// Strict parse returning `None` for unrecognized trust presets.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "off" => Self::Off,
-            "unchained_sandbox" | "sandbox" => Self::UnchainedSandbox,
-            "guided_craft" | "guided" => Self::GuidedCraft,
-            // "strict" and any unknown text: unknown text never loosens trust.
-            _ => Self::Strict,
+            "off" => Some(Self::Off),
+            "strict" => Some(Self::Strict),
+            "guided_craft" | "guided" => Some(Self::GuidedCraft),
+            "unchained_sandbox" | "sandbox" => Some(Self::UnchainedSandbox),
+            _ => None,
         }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        // Unknown text never loosens trust.
+        Self::try_parse(raw).unwrap_or(Self::Strict)
+    }
+}
+
+impl TryFrom<&str> for TrustPreset {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_trust_preset",
+            )
+        })
     }
 }
 
@@ -171,12 +191,32 @@ impl UnattendedPolicy {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "deny_tier2_and_continue" => Self::DenyTier2AndContinue,
-            "sandbox_worktree_auto" => Self::SandboxWorktreeAuto,
-            _ => Self::PauseAndNotify,
+    /// Strict parse returning `None` for unrecognized unattended policies.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "pause_and_notify" => Some(Self::PauseAndNotify),
+            "deny_tier2_and_continue" => Some(Self::DenyTier2AndContinue),
+            "sandbox_worktree_auto" => Some(Self::SandboxWorktreeAuto),
+            _ => None,
         }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        Self::try_parse(raw).unwrap_or(Self::PauseAndNotify)
+    }
+}
+
+impl TryFrom<&str> for UnattendedPolicy {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_unattended_policy",
+            )
+        })
     }
 }
 
@@ -428,16 +468,23 @@ impl ServiceTier {
         }
     }
 
+    /// Strict parse returning `None` for unrecognized service tiers.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "standard" | "default" | "standard_only" => Some(Self::Standard),
+            "flex" => Some(Self::Flex),
+            "priority" => Some(Self::Priority),
+            "fast" => Some(Self::Fast),
+            _ => None,
+        }
+    }
+
     /// Lenient parse; unknown text defaults to `Auto`.
     #[must_use]
     pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "standard" | "default" | "standard_only" => Self::Standard,
-            "flex" => Self::Flex,
-            "priority" => Self::Priority,
-            "fast" => Self::Fast,
-            _ => Self::Auto,
-        }
+        Self::try_parse(raw).unwrap_or(Self::Auto)
     }
 
     /// Conservative cost multiplier in permille (`1000` = 1.0x) for Wallet Shield pre-flight
@@ -449,6 +496,19 @@ impl ServiceTier {
             Self::Priority | Self::Fast => 2_000,
             Self::Auto | Self::Standard => 1_000,
         }
+    }
+}
+
+impl TryFrom<&str> for ServiceTier {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_service_tier",
+            )
+        })
     }
 }
 
