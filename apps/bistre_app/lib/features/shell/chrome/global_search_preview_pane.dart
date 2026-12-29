@@ -52,7 +52,7 @@ class GlobalSearchPreviewPane extends StatelessWidget {
       theme.inkPrimary,
       config: theme.typography,
       isRtl: dir == TextDirection.rtl,
-    ).copyWith(height: 1.56);
+    ).copyWith(height: 1.62);
     final Widget body;
     if (ranges.isEmpty) {
       body = RichText(
@@ -88,14 +88,9 @@ class GlobalSearchPreviewPane extends StatelessWidget {
     }
     return DirectionalBlock(
       text: snippet,
-      child: bistrePanel(
-        theme.bgElevated,
+      child: Padding(
         key: const ValueKey<String>('global_search_preview_rail'),
-        radius: BistreRadius.card,
-        border: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
-        padding: BistreSpacing.xy(14, 12),
+        padding: const EdgeInsetsDirectional.fromSTEB(15, 2, 15, 2),
         child: body,
       ),
     );
@@ -122,6 +117,12 @@ class GlobalSearchPreviewPane extends StatelessWidget {
             theme.bgSurface.withValues(alpha: theme.isDark ? 0.44 : 0.56),
             theme.bgElevated,
           );
+    final roleTone = BistreAccentOption.readableInk(
+      theme.accentBrass,
+      <Color>[paneBg],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
     return ColoredBox(
       key: const ValueKey<String>('global_search_preview_pane'),
       color: paneBg,
@@ -153,7 +154,7 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                         Flexible(
                           child: InkText.caption(
                             roleLabel,
-                            color: theme.accentBrass,
+                            color: roleTone,
                             fontWeight: FontWeight.w600,
                             singleLine: true,
                           ),
@@ -166,7 +167,7 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                               key: const ValueKey<String>(
                                 'global_search_preview_colophon',
                               ),
-                              color: theme.inkMuted,
+                              color: theme.inkSecondary,
                               tabularFigures: true,
                               textDirection: TextDirection.ltr,
                               singleLine: true,
@@ -182,7 +183,7 @@ class GlobalSearchPreviewPane extends StatelessWidget {
               Expanded(
                 child: ScrollEdgeFade.singleChild(
                   fadeColor: paneBg,
-                  padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 14),
+                  padding: const EdgeInsetsDirectional.fromSTEB(3, 14, 3, 14),
                   child: _buildFullSnippet(
                     context,
                     theme,
@@ -222,10 +223,15 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               spacing: 6,
                               children: [
-                                buildPaletteKeycaps(theme, 'Enter'),
+                                BistreKeycapGroup(
+                                  combo: 'Enter',
+                                  reduceMotionOverride:
+                                      reduceMotionOverride ||
+                                      theme.reducedEffects,
+                                ),
                                 BistreUiIcon.chevronEnd.glyph(
                                   12,
-                                  hovered ? theme.accentBrass : theme.inkMuted,
+                                  hovered ? roleTone : theme.inkSecondary,
                                 ),
                               ],
                             ),

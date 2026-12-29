@@ -234,7 +234,14 @@ class _CommandPaletteState extends State<CommandPalette>
                                   ),
                                   icon: entries[i].icon,
                                   iconColor: i == clampedIndex
-                                      ? theme.accentWax
+                                      ? BistreAccentOption.readableInk(
+                                          theme.accentWax,
+                                          <Color>[theme.bgElevated],
+                                          theme.inkPrimary,
+                                          minRatio: theme.reducedEffects
+                                              ? 7.0
+                                              : 4.5,
+                                        )
                                       : theme.inkSecondary,
                                   label: entries[i].label,
                                   semanticsLabel: joinSemanticsLabel(

@@ -345,6 +345,7 @@ class _HoverHintState extends State<HoverHint>
         box = _sizedBox(context),
         overlayBox = _sizedBox(overlay?.context);
     if (overlay == null || box == null || overlayBox == null) return;
+    HoverHintOverlayRegistry.dismissOthers(this);
     _targetRect =
         box.localToGlobal(Offset.zero, ancestor: overlayBox) & box.size;
     _preferAbove = preferAbove;
@@ -424,7 +425,8 @@ class _HoverHintState extends State<HoverHint>
             child: FolioSurface(
               key: _surfaceKey,
               tone: FolioTone.elevated,
-              padding: BistreSpacing.xy(8, 4),
+              borderColor: BistreTheme.of(context).borderControl,
+              padding: BistreSpacing.xy(10, 5),
               borderRadius: BistreRadius.r6,
               child: content,
             ),
