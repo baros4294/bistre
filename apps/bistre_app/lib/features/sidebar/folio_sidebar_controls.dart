@@ -440,7 +440,12 @@ Widget buildSidebarInlineRenameRow(
         semanticsLabel: l10n.t(L10nKey.threadSave),
         onPressed: onCommit,
       ),
-      bistreCloseButton(l10n.t(L10nKey.threadCancel), onCancel, size: 14),
+      bistreCloseButton(
+        l10n.t(L10nKey.threadCancel),
+        onCancel,
+        size: 14,
+        dimension: 28,
+      ),
     ], max: true),
   ),
 );

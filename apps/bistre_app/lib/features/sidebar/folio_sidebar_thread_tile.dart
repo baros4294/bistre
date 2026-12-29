@@ -171,19 +171,22 @@ class _ThreadListTileState extends State<ThreadListTile> {
     final showPin = widget.thread.isPinned && !widget.inPinnedGroup;
     final ts = widget.timestampLabel;
     if (!showPin && (ts == null || ts.isEmpty)) return null;
+    final tsColor = widget.isSelected || widget.isBulkSelected
+        ? theme.inkSecondary
+        : theme.inkMuted;
     return BistreSpacing.only(s: 6, e: 4).pad(
       bistreRow([
         if (showPin)
           SidebarPinMark(
             pinned: true,
             size: 10,
-            color: theme.accentBrass.withValues(alpha: 0.88),
+            color: theme.accentBrass,
             reduceMotionOverride: widget.reduceMotionOverride,
           ),
         if (ts != null && ts.isNotEmpty)
           InkText.caption(
             ts,
-            color: theme.inkMuted,
+            color: tsColor,
             tabularFigures: true,
             singleLine: true,
           ),
@@ -216,7 +219,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
       controller: _menuCtrl,
       focusNode: _menuFocus,
       semanticsLabel: actionsLabel,
-      idleColor: theme.inkMuted,
+      idleColor: theme.inkSecondary,
       reduceMotionOverride: widget.reduceMotionOverride,
       onDismiss: widget.onCancelDelete,
       onOpenChanged: (open) {
@@ -234,7 +237,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
     );
     if (isTouchPlatform) return overflowBtn;
     final isPinned = widget.thread.isPinned;
-    final pinColor = isPinned ? theme.accentBrass : theme.inkMuted;
+    final pinColor = isPinned ? theme.accentBrass : theme.inkSecondary;
     return bistreRow([
       BistreInteractive(
         semanticsLabel: l10n.t(
@@ -294,13 +297,18 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   ? theme.bgElevated
                   : (theme.isDark
                         ? BistreHsv.blendOver(
-                            theme.accentBrass.withValues(alpha: 0.05),
+                            theme.accentBrass.withValues(alpha: 0.11),
                             theme.bgElevated,
                           )
                         : BistreHsv.blendOver(
-                            theme.accentBrass.withValues(alpha: 0.09),
+                            theme.accentBrass.withValues(alpha: 0.12),
                             theme.bgSurface,
                           ));
+              final activeBorder = theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.accentBrass.withValues(
+                      alpha: theme.isDark ? 0.28 : 0.24,
+                    );
               final bulkFill = theme.reducedEffects
                   ? theme.bgElevated
                   : BistreHsv.blendOver(
@@ -310,6 +318,11 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       theme.bgSurface,
                     );
               final rowHighlighted = widget.isBulkSelected || widget.isSelected;
+              final railColor = widget.isBulkSelected
+                  ? (theme.reducedEffects ? theme.inkPrimary : theme.accentWax)
+                  : (theme.reducedEffects
+                        ? theme.inkPrimary
+                        : theme.accentBrass);
               return BistreFocusWithinRing(
                 hasFocusWithin: hasFocusWithin,
                 borderRadius: BistreRadius.control,
@@ -322,56 +335,85 @@ class _ThreadListTileState extends State<ThreadListTile> {
                         ? activeFill
                         : (hovered ? theme.hoverTint : null),
                     radius: BistreRadius.control,
-                    borderColor: rowHighlighted && theme.reducedEffects
-                        ? theme.borderControl
+                    borderColor: widget.isBulkSelected
+                        ? (theme.reducedEffects
+                              ? theme.borderControl
+                              : theme.accentWax.withValues(alpha: 0.30))
+                        : widget.isSelected
+                        ? activeBorder
                         : null,
                   ),
-                  child: BistreSpacing.steb(10, 5, 6, 5).pad(
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 24),
-                      child: bistreRow([
-                        if (widget.selectionMode)
-                          SidebarBulkCheckbox(
-                            visible: true,
-                            checked: widget.isBulkSelected,
-                            semanticsLabel: joinSemanticsLabel(
-                              l10n.t(L10nKey.threadSelect),
-                              title,
+                  child: Stack(
+                    children: [
+                      BistreSpacing.steb(10, 5, 6, 5).pad(
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 24),
+                          child: bistreRow([
+                            if (widget.selectionMode)
+                              SidebarBulkCheckbox(
+                                visible: true,
+                                checked: widget.isBulkSelected,
+                                semanticsLabel: joinSemanticsLabel(
+                                  l10n.t(L10nKey.threadSelect),
+                                  title,
+                                ),
+                                reduceMotionOverride:
+                                    widget.reduceMotionOverride,
+                                onTap:
+                                    widget.onToggleBulkSelect ?? widget.onTap,
+                              ),
+                            BistreInteractive(
+                              focusNode: widget.focusNode,
+                              selected: rowHighlighted,
+                              showDefaultFocusRing: false,
+                              semanticsLabel: joinSemanticsLabel(
+                                title,
+                                widget.subtitle,
+                              ),
+                              shortcuts: _kThreadEnterShortcut,
+                              onTap: widget.onTap,
+                              builder: (_, _, _) => _buildLeading(theme),
+                            ).exp,
+                            if (widget.runState != ThreadRunState.idle)
+                              _ThreadRunMark(state: widget.runState),
+                            if (!widget.selectionMode)
+                              RestAccessibleActions(
+                                visible: showActions,
+                                child: showActions
+                                    ? FolioFadeSlide(
+                                        fade: true,
+                                        beginOffset: const Offset(0.06, 0),
+                                        duration: BistreMotion.micro,
+                                        reduceMotionOverride:
+                                            widget.reduceMotionOverride,
+                                        child: _buildActions(theme, l10n, true),
+                                      )
+                                    : _buildActions(theme, l10n, false),
+                              ),
+                            if (!showActions && restingMeta != null)
+                              restingMeta,
+                          ], max: true),
+                        ),
+                      ),
+                      if (rowHighlighted)
+                        PositionedDirectional(
+                          key: ValueKey<String>(
+                            'sidebar_thread_rail_${widget.thread.id}',
+                          ),
+                          start: 1,
+                          top: 6,
+                          bottom: 6,
+                          width: 2.5,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: railColor,
+                              borderRadius: const BorderRadius.all(
+                                Radius.circular(2),
+                              ),
                             ),
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                            onTap: widget.onToggleBulkSelect ?? widget.onTap,
                           ),
-                        BistreInteractive(
-                          focusNode: widget.focusNode,
-                          selected: rowHighlighted,
-                          showDefaultFocusRing: false,
-                          semanticsLabel: joinSemanticsLabel(
-                            title,
-                            widget.subtitle,
-                          ),
-                          shortcuts: _kThreadEnterShortcut,
-                          onTap: widget.onTap,
-                          builder: (_, _, _) => _buildLeading(theme),
-                        ).exp,
-                        if (widget.runState != ThreadRunState.idle)
-                          _ThreadRunMark(state: widget.runState),
-                        if (!widget.selectionMode)
-                          RestAccessibleActions(
-                            visible: showActions,
-                            child: showActions
-                                ? FolioFadeSlide(
-                                    fade: true,
-                                    beginOffset: Offset.zero,
-                                    duration: BistreMotion.micro,
-                                    reduceMotionOverride:
-                                        widget.reduceMotionOverride,
-                                    child: _buildActions(theme, l10n, true),
-                                  )
-                                : _buildActions(theme, l10n, false),
-                          ),
-                        if (!showActions && restingMeta != null) restingMeta,
-                      ], max: true),
-                    ),
+                        ),
+                    ],
                   ),
                 ),
               );

@@ -2,10 +2,11 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_motion_widgets.dart' show CriticallyDampedMotionDriver;
 
 /// Fades the leading or trailing edge of a scrolling [child] where more content lies beyond
 /// it, using lightweight edge-gradient overlays (zero `ShaderMask` / `saveLayer` passes).
-/// The overlays appear only when content extends beyond each edge; nothing moves or resizes.
+/// The overlays glide in and out with critically damped motion (`0 ms` under reduced motion).
 class ScrollEdgeFade extends StatefulWidget {
   const ScrollEdgeFade({
     super.key,
@@ -13,6 +14,7 @@ class ScrollEdgeFade extends StatefulWidget {
     this.axis = Axis.vertical,
     this.fadeColor,
     this.controller,
+    this.reduceMotionOverride = false,
   });
 
   /// Wraps [child] in a `SingleChildScrollView` with matching [axis] and edge fades.
@@ -22,12 +24,14 @@ class ScrollEdgeFade extends StatefulWidget {
     Color? fadeColor,
     ScrollController? controller,
     EdgeInsetsGeometry? padding,
+    bool reduceMotionOverride = false,
     required Widget child,
   }) => ScrollEdgeFade(
     key: key,
     axis: axis,
     fadeColor: fadeColor,
     controller: controller,
+    reduceMotionOverride: reduceMotionOverride,
     child: SingleChildScrollView(
       scrollDirection: axis,
       controller: controller,
@@ -44,21 +48,54 @@ class ScrollEdgeFade extends StatefulWidget {
 
   /// Optional controller used to seed edge-fade visibility when mounted after initial layout.
   final ScrollController? controller;
+  final bool reduceMotionOverride;
 
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
 }
 
-class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
+class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
+    with TickerProviderStateMixin {
   /// How far into the view the fade reaches, in logical pixels.
   static const double _extentPx = 22;
 
+  late final CriticallyDampedMotionDriver _beforeDriver =
+      CriticallyDampedMotionDriver(
+        vsync: this,
+        onSettled: (_) {
+          if (mounted) setState(() {});
+        },
+      );
+  late final CriticallyDampedMotionDriver _afterDriver =
+      CriticallyDampedMotionDriver(
+        vsync: this,
+        onSettled: (_) {
+          if (mounted) setState(() {});
+        },
+      );
+
   bool _moreBefore = false, _moreAfter = false;
+
+  bool _reduce(BuildContext ctx) => BistreMotion.shouldReduceMotion(
+    ctx,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
 
   @override
   void initState() {
     super.initState();
     _syncFromController();
+    _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
+    _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_reduce(context)) {
+      _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
+      _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
+    }
   }
 
   @override
@@ -67,7 +104,20 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     if (oldWidget.controller != widget.controller ||
         oldWidget.axis != widget.axis) {
       _syncFromController();
+      _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
+      _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
+    } else if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _reduce(context)) {
+      _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
+      _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
     }
+  }
+
+  @override
+  void dispose() {
+    _beforeDriver.dispose();
+    _afterDriver.dispose();
+    super.dispose();
   }
 
   void _syncFromController() {
@@ -87,10 +137,20 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
       // Metrics arrive during layout; the fade changes on the next frame.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        final reduced = _reduce(context);
+        final beforeChanged = before != _moreBefore;
+        final afterChanged = after != _moreAfter;
+        if (!beforeChanged && !afterChanged) return;
         setState(() {
           _moreBefore = before;
           _moreAfter = after;
         });
+        if (beforeChanged) {
+          _beforeDriver.animateTo(before ? 1.0 : 0.0, reduced: reduced);
+        }
+        if (afterChanged) {
+          _afterDriver.animateTo(after ? 1.0 : 0.0, reduced: reduced);
+        }
       });
     }
     return false;
@@ -99,6 +159,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final reduced = _reduce(context);
     final extent = (_extentPx * textScaleOf(context)).clamp(_extentPx, 48.0);
     final horizontal = widget.axis == Axis.horizontal;
     final solid = (widget.fadeColor ?? theme.bgSurface).withValues(alpha: 1);
@@ -112,14 +173,13 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
       ),
     );
 
-    Widget fadeEdge({required bool before}) => PositionedDirectional(
-      top: horizontal || before ? 0 : null,
-      bottom: horizontal || !before ? 0 : null,
-      start: !horizontal || before ? 0 : null,
-      end: !horizontal || !before ? 0 : null,
-      width: horizontal ? extent : null,
-      height: horizontal ? null : extent,
-      child: IgnorePointer(
+    Widget? buildEdge({
+      required bool before,
+      required bool visible,
+      required CriticallyDampedMotionDriver driver,
+    }) {
+      if (!visible && (reduced || driver.isDismissed)) return null;
+      final gradient = IgnorePointer(
         child: DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -133,16 +193,35 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
             ),
           ),
         ),
-      ),
+      );
+      final child = reduced || (!driver.isAnimating && driver.value >= 0.999)
+          ? gradient
+          : FadeTransition(opacity: driver.animation, child: gradient);
+      return PositionedDirectional(
+        top: horizontal || before ? 0 : null,
+        bottom: horizontal || !before ? 0 : null,
+        start: !horizontal || before ? 0 : null,
+        end: !horizontal || !before ? 0 : null,
+        width: horizontal ? extent : null,
+        height: horizontal ? null : extent,
+        child: child,
+      );
+    }
+
+    final leadingEdge = buildEdge(
+      before: true,
+      visible: _moreBefore,
+      driver: _beforeDriver,
+    );
+    final trailingEdge = buildEdge(
+      before: false,
+      visible: _moreAfter,
+      driver: _afterDriver,
     );
 
     return Stack(
       fit: StackFit.passthrough,
-      children: [
-        listener,
-        if (_moreBefore) fadeEdge(before: true),
-        if (_moreAfter) fadeEdge(before: false),
-      ],
+      children: [listener, ?leadingEdge, ?trailingEdge],
     );
   }
 }

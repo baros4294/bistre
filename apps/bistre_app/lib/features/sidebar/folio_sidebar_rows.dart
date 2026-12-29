@@ -125,9 +125,15 @@ Widget _sidebarRowFrame(
     final selectedFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.10),
             theme.bgSurface,
           );
+    final selectedBorder = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.28 : 0.24);
+    final railColor = theme.reducedEffects
+        ? theme.inkPrimary
+        : theme.accentBrass;
     return BistreFocusWithinRing(
       hasFocusWithin: hasFocusWithin,
       borderRadius: BistreRadius.chip,
@@ -137,26 +143,41 @@ Widget _sidebarRowFrame(
               ? selectedFill
               : (!isSelected && hovered ? theme.hoverTint : null),
           radius: BistreRadius.chip,
-          borderColor: showSelectedChrome && theme.reducedEffects
-              ? theme.borderControl
-              : null,
+          borderColor: showSelectedChrome ? selectedBorder : null,
         ),
-        child: padding.pad(
-          bistreRow([
-            BistreInteractive(
-              selected: isSelected,
-              showDefaultFocusRing: false,
-              semanticsLabel: semanticsLabel,
-              shortcuts: _kEnterOnlyShortcut,
-              onTap: onTap,
-              builder: (_, _, _) => leading,
-            ).exp,
-            if (!hideActions)
-              RestAccessibleActions(
-                visible: showActions,
-                child: bistreRow(actions),
+        child: Stack(
+          children: [
+            padding.pad(
+              bistreRow([
+                BistreInteractive(
+                  selected: isSelected,
+                  showDefaultFocusRing: false,
+                  semanticsLabel: semanticsLabel,
+                  shortcuts: _kEnterOnlyShortcut,
+                  onTap: onTap,
+                  builder: (_, _, _) => leading,
+                ).exp,
+                if (!hideActions)
+                  RestAccessibleActions(
+                    visible: showActions,
+                    child: bistreRow(actions),
+                  ),
+              ], max: true),
+            ),
+            if (showSelectedChrome)
+              PositionedDirectional(
+                start: 1,
+                top: 6,
+                bottom: 6,
+                width: 2.5,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: railColor,
+                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                  ),
+                ),
               ),
-          ], max: true),
+          ],
         ),
       ),
     );
@@ -290,7 +311,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
                             widget.assistant.name,
                             l10n.t(L10nKey.chatActionMore),
                           ),
-                          idleColor: theme.inkMuted,
+                          idleColor: theme.inkSecondary,
                           reduceMotionOverride: widget.reduceMotionOverride,
                           menuBuilder: (_, close) =>
                               contextMenuEntryList(_buildEntries(l10n), (e) {
