@@ -168,6 +168,7 @@ impl StreamState {
                 self.handle_openai_completed(&frame);
             }
             "response.incomplete" | "response.failed" | "error" => {
+                self.clear_server_tools();
                 out.mark_hard();
                 if let Some(outputs) = frame.response.as_ref().and_then(|r| r.output.as_deref()) {
                     self.observe_openai_hosted_outputs(outputs);

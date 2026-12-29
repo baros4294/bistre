@@ -10,7 +10,7 @@ use bistre_protocol::finish::{
 use serde::Deserialize;
 
 use super::super::wire_decode_gemini::dedup_gemini_delta;
-use super::{AnthropicBlockAcc, DecodedFrame, StreamState};
+use super::{DecodedFrame, StreamState};
 use crate::finish::FinishKind;
 
 #[derive(Deserialize)]
@@ -132,28 +132,9 @@ impl StreamState {
                     return true;
                 }
                 if let Some(idx) = fast.anthropic_block_index {
-                    let blocks = &mut self.dialect.anthropic_mut().blocks;
-                    match blocks.get_mut(&idx) {
-                        Some(AnthropicBlockAcc::Thinking { text, .. }) => {
-                            text.push_str(&fast.text);
-                        }
-                        Some(
-                            AnthropicBlockAcc::RedactedThinking { .. }
-                            | AnthropicBlockAcc::Compaction { .. }
-                            | AnthropicBlockAcc::ToolUse { .. }
-                            | AnthropicBlockAcc::ServerToolUse
-                            | AnthropicBlockAcc::Ignored,
-                        ) => {}
-                        None => {
-                            blocks.insert(
-                                idx,
-                                AnthropicBlockAcc::Thinking {
-                                    text: String::from(&*fast.text),
-                                    signature: String::new(),
-                                },
-                            );
-                        }
-                    }
+                    self.dialect
+                        .anthropic_mut()
+                        .append_thinking_delta(idx, &fast.text);
                 }
                 if dialect == ProviderDialect::GoogleGemini {
                     let gemini = self.dialect.gemini_mut();

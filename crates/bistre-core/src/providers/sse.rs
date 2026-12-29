@@ -143,15 +143,29 @@ fn is_complete_single_line_payload(text: &str) -> bool {
     !in_string && depth == 0
 }
 
-fn parse_sse_field(line: &str) -> Option<(&str, &str)> {
+enum SseField<'a> {
+    Comment,
+    Data(&'a str),
+    Event(&'a str),
+    Id(&'a str),
+    Retry,
+}
+
+fn parse_sse_field(line: &str) -> Option<SseField<'_>> {
     if line.starts_with(':') {
-        return Some((":", ""));
+        return Some(SseField::Comment);
     }
     let (name, rest) = match line.split_once(':') {
         Some((name, raw)) => (name, raw.strip_prefix(' ').unwrap_or(raw)),
         None => (line, ""),
     };
-    matches!(name, "data" | "event" | "id" | "retry").then_some((name, rest))
+    match name {
+        "data" => Some(SseField::Data(rest)),
+        "event" => Some(SseField::Event(rest)),
+        "id" => Some(SseField::Id(rest)),
+        "retry" => Some(SseField::Retry),
+        _ => None,
+    }
 }
 
 impl SseFramer {
@@ -328,7 +342,7 @@ impl SseFramer {
             self.active.dispatch(out);
             return;
         }
-        let Some((field, value)) = parse_sse_field(line) else {
+        let Some(field) = parse_sse_field(line) else {
             if !self.saw_sse_field {
                 self.plain_body.push_str(line);
                 self.plain_body.push('\n');
@@ -337,7 +351,7 @@ impl SseFramer {
         };
         self.saw_sse_field = true;
         match field {
-            "data" => {
+            SseField::Data(value) => {
                 // Proxy-coalesced single-line JSON frames without blank separators cannot be
                 // part of one JSON value, so flush the completed frame before starting the next.
                 if self.active.has_single_complete_json() {
@@ -345,16 +359,16 @@ impl SseFramer {
                 }
                 self.active.push_data(value);
             }
-            "event" => {
+            SseField::Event(value) => {
                 let trimmed = value.trim();
                 self.active.event = (!trimmed.is_empty()).then(|| trimmed.to_owned());
             }
-            "id" if !value.contains('\0') && value.len() <= MAX_EVENT_ID_BYTES => {
+            SseField::Id(value) if !value.contains('\0') && value.len() <= MAX_EVENT_ID_BYTES => {
                 self.last_event_id = Some(value.to_owned());
                 let trimmed = value.trim();
                 self.active.id = (!trimmed.is_empty()).then(|| trimmed.to_owned());
             }
-            _ => {}
+            SseField::Id(_) | SseField::Comment | SseField::Retry => {}
         }
     }
 }

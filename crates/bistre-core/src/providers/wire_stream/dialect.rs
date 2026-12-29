@@ -56,6 +56,113 @@ pub(crate) struct AnthropicAcc {
     pub(crate) message_stop_seen: bool,
 }
 
+impl AnthropicAcc {
+    /// Appends a streamed `thinking_delta` to block `idx`, creating a thinking slot if absent.
+    pub(crate) fn append_thinking_delta(&mut self, idx: usize, delta: &str) {
+        match self.blocks.get_mut(&idx) {
+            Some(AnthropicBlockAcc::Thinking { text, .. }) => text.push_str(delta),
+            Some(
+                AnthropicBlockAcc::RedactedThinking { .. }
+                | AnthropicBlockAcc::Compaction { .. }
+                | AnthropicBlockAcc::ToolUse { .. }
+                | AnthropicBlockAcc::ServerToolUse
+                | AnthropicBlockAcc::Ignored,
+            ) => {}
+            None => {
+                self.blocks.insert(
+                    idx,
+                    AnthropicBlockAcc::Thinking {
+                        text: delta.to_owned(),
+                        signature: String::new(),
+                    },
+                );
+            }
+        }
+    }
+
+    /// Appends a streamed `signature_delta` to block `idx`, creating a thinking slot if absent.
+    pub(crate) fn append_signature_delta(&mut self, idx: usize, delta: &str) {
+        match self.blocks.get_mut(&idx) {
+            Some(AnthropicBlockAcc::Thinking { signature, .. }) => signature.push_str(delta),
+            Some(
+                AnthropicBlockAcc::RedactedThinking { .. }
+                | AnthropicBlockAcc::Compaction { .. }
+                | AnthropicBlockAcc::ToolUse { .. }
+                | AnthropicBlockAcc::ServerToolUse
+                | AnthropicBlockAcc::Ignored,
+            ) => {}
+            None => {
+                self.blocks.insert(
+                    idx,
+                    AnthropicBlockAcc::Thinking {
+                        text: String::new(),
+                        signature: delta.to_owned(),
+                    },
+                );
+            }
+        }
+    }
+
+    /// Appends a streamed `input_json_delta` to a `ToolUse` block and returns `true` when
+    /// a non-empty tool-argument delta was recorded.
+    pub(crate) fn append_tool_input_delta(&mut self, idx: usize, delta: &str) -> bool {
+        match self.blocks.get_mut(&idx) {
+            Some(AnthropicBlockAcc::ToolUse { input_json, .. }) => {
+                input_json.push_str(delta);
+                !delta.is_empty()
+            }
+            Some(
+                AnthropicBlockAcc::ServerToolUse
+                | AnthropicBlockAcc::Thinking { .. }
+                | AnthropicBlockAcc::RedactedThinking { .. }
+                | AnthropicBlockAcc::Compaction { .. }
+                | AnthropicBlockAcc::Ignored,
+            ) => false,
+            None => {
+                self.blocks.insert(
+                    idx,
+                    AnthropicBlockAcc::ToolUse {
+                        id: String::new(),
+                        name: String::new(),
+                        input_json: delta.to_owned(),
+                    },
+                );
+                !delta.is_empty()
+            }
+        }
+    }
+
+    /// Appends a streamed `compaction_delta` to block `idx`, creating a compaction slot if absent.
+    pub(crate) fn append_compaction_delta(&mut self, idx: usize, delta: &str) {
+        match self.blocks.get_mut(&idx) {
+            Some(AnthropicBlockAcc::Compaction { text }) => text.push_str(delta),
+            Some(
+                AnthropicBlockAcc::Thinking { .. }
+                | AnthropicBlockAcc::RedactedThinking { .. }
+                | AnthropicBlockAcc::ToolUse { .. }
+                | AnthropicBlockAcc::ServerToolUse
+                | AnthropicBlockAcc::Ignored,
+            ) => {}
+            None => {
+                self.blocks.insert(
+                    idx,
+                    AnthropicBlockAcc::Compaction {
+                        text: delta.to_owned(),
+                    },
+                );
+            }
+        }
+    }
+
+    /// Returns `true` when any pending block holds non-ignored content (thinking, compaction, or tool use).
+    #[must_use]
+    pub(crate) fn has_pending_content(&self) -> bool {
+        self.blocks
+            .values()
+            .any(|b| !matches!(b, AnthropicBlockAcc::Ignored))
+    }
+}
+
 /// Google Gemini Interactions and classic `generateContent` accumulator state.
 #[derive(Debug, Default)]
 pub(crate) struct GeminiAcc {

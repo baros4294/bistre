@@ -316,7 +316,7 @@ impl StreamState {
         let sig = first_non_empty([
             delta.thought_signature.as_deref(),
             delta.thought_signature_camel.as_deref(),
-            None,
+            delta.signature.as_deref(),
         ])
         .map(ToOwned::to_owned)
         .or_else(|| prior.as_ref().and_then(|a| a.thought_signature.clone()))
