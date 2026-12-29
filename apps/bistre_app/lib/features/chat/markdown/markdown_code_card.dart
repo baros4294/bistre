@@ -132,15 +132,21 @@ Widget buildMarkdownCardFrame(
   BistreThemeData theme, {
   required List<Widget> children,
   Color? surfaceColor,
+  Color? borderColor,
 }) {
   final bg = surfaceColor ?? (theme.isDark ? theme.bgCanvas : theme.bgElevated);
+  final stroke =
+      borderColor ??
+      (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
   return ClipRRect(
     borderRadius: BistreRadius.surface,
-    child: bistrePanel(
-      bg,
-      radius: BistreRadius.surface,
-      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      child: bistreColumn(children, max: true),
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.surface,
+        border: Border.all(color: stroke),
+      ),
+      child: ColoredBox(color: bg, child: bistreColumn(children, max: true)),
     ),
   );
 }
@@ -158,8 +164,8 @@ Widget buildArtifactHeaderStrip(
       ? theme.bgSurface
       : theme.recessedSurfaceOn(
           sheetSurface,
-          lightDepth: 0.045,
-          darkDepth: 0.28,
+          lightDepth: 0.065,
+          darkDepth: 0.34,
         );
   return SelectionContainer.disabled(
     child: bistrePanel(
