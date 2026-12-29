@@ -78,15 +78,21 @@ pub(crate) fn with_deferred_snapshot<T>(
     f: impl FnOnce(SnapshotConn<'_>) -> BistreResult<T>,
 ) -> BistreResult<T> {
     let conn = storage.open_reader()?;
-    conn.execute_batch("BEGIN DEFERRED;")
+    conn.prepare_cached("BEGIN DEFERRED;")
+        .and_then(|mut stmt| stmt.execute([]))
         .map_err(map_sqlite_err)?;
     let result = f(SnapshotConn(&conn));
-    let end_sql = match (cfg!(target_os = "android"), label) {
-        (true, "boot_snapshot") => "COMMIT; PRAGMA shrink_memory;",
-        _ => "COMMIT;",
-    };
-    if let Err(err) = conn.execute_batch(end_sql) {
+    let commit_res = conn
+        .prepare_cached("COMMIT;")
+        .and_then(|mut stmt| stmt.execute([]));
+    if let Err(err) = commit_res {
         tracing::warn!(error = %err, snapshot = label, "failed to end read snapshot");
+    }
+    if cfg!(target_os = "android")
+        && label == "boot_snapshot"
+        && let Err(err) = conn.execute_batch("PRAGMA shrink_memory;")
+    {
+        tracing::warn!(error = %err, snapshot = label, "failed to shrink reader memory");
     }
     result
 }
@@ -186,9 +192,15 @@ pub(crate) fn load_active_branch_folds_on(
     if all_folds.is_empty() {
         return Ok(Vec::new());
     }
-    let fold_map: HashMap<bistre_protocol::NodeId, &DagNode> =
-        all_folds.iter().map(|f| (f.id, f)).collect();
-    let branch_head: Option<String> = if before_node_id.is_none() {
+    let mut fold_slots: Vec<Option<DagNode>> = Vec::with_capacity(all_folds.len());
+    let mut fold_map: HashMap<bistre_protocol::NodeId, usize> =
+        HashMap::with_capacity(all_folds.len());
+    for fold in all_folds {
+        let idx = fold_slots.len();
+        fold_map.insert(fold.id, idx);
+        fold_slots.push(Some(fold));
+    }
+    let db_head: Option<String> = if before_node_id.is_none() {
         crate::query_opt(
             &snap,
             "SELECT active_head_node_id FROM threads WHERE id = ?1",
@@ -196,22 +208,22 @@ pub(crate) fn load_active_branch_folds_on(
             |row| row.get::<_, Option<String>>(0),
         )?
         .flatten()
-        .or_else(|| nodes.last().map(|n| n.id.clone()))
     } else {
-        nodes.last().map(|n| n.id.clone())
+        None
     };
-    let mut selected_ids: HashSet<bistre_protocol::NodeId> = HashSet::new();
-    let mut out = Vec::new();
-    if let Some(ref head) = branch_head {
+    let branch_head: Option<&str> = db_head
+        .as_deref()
+        .or_else(|| nodes.last().map(|n| n.id.as_str()));
+    let mut out = Vec::with_capacity(fold_slots.len());
+    if let Some(head) = branch_head {
         let branch_ids =
             crate::thread_queries::list_branch_node_ids_ordered_on(&snap, thread_id, head)?;
         for id in &branch_ids {
             if let Ok(nid) = bistre_protocol::NodeId::parse(id)
-                && let Some(&fold) = fold_map.get(&nid)
+                && let Some(&slot_idx) = fold_map.get(&nid)
+                && let Some(slot) = fold_slots.get_mut(slot_idx)
+                && let Some(fold) = slot.take()
             {
-                if selected_ids.insert(fold.id) {
-                    out.push(fold.clone());
-                }
                 let is_root_fold = matches!(
                     fold.payload.as_ref(),
                     bistre_protocol::NodePayload::BranchFold {
@@ -219,6 +231,7 @@ pub(crate) fn load_active_branch_folds_on(
                         ..
                     } if fold.parents.first() == Some(folded_branch_head)
                 );
+                out.push(fold);
                 if is_root_fold {
                     break;
                 }
@@ -227,10 +240,11 @@ pub(crate) fn load_active_branch_folds_on(
     }
     for node in nodes {
         if let Ok(nid) = bistre_protocol::NodeId::parse(&node.id)
-            && let Some(&fold) = fold_map.get(&nid)
-            && selected_ids.insert(fold.id)
+            && let Some(&slot_idx) = fold_map.get(&nid)
+            && let Some(slot) = fold_slots.get_mut(slot_idx)
+            && let Some(fold) = slot.take()
         {
-            out.push(fold.clone());
+            out.push(fold);
         }
     }
     bistre_protocol::sort_by_thin(&mut out, &mut |a, b| {
@@ -266,21 +280,26 @@ fn load_render_projection_snapshot_on(
     let excluded_key = format!("thread_excluded:{thread_id}");
     let context_pin_key = format!("thread_context_start:{thread_id}");
     let pinned_nodes_key = format!("thread_pinned_nodes:{thread_id}");
-    let kv_rows = crate::query_all(
-        &snap,
-        "SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3)",
-        params![&excluded_key, &context_pin_key, &pinned_nodes_key],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-    )?;
     let (mut excluded_json, mut pinned_context_node_id, mut pinned_reply_ids_json) =
         (None, None, None);
-    for (k, v) in kv_rows {
-        if k == excluded_key {
-            excluded_json = Some(v);
-        } else if k == context_pin_key {
-            pinned_context_node_id = Some(v);
-        } else if k == pinned_nodes_key {
-            pinned_reply_ids_json = Some(v);
+    let mut stmt = snap
+        .prepare_cached("SELECT key, value FROM kv_meta WHERE key IN (?1, ?2, ?3)")
+        .map_err(map_sqlite_err)?;
+    let mut rows = stmt
+        .query(params![&excluded_key, &context_pin_key, &pinned_nodes_key])
+        .map_err(map_sqlite_err)?;
+    while let Some(row) = rows.next().map_err(map_sqlite_err)? {
+        let key = row
+            .get_ref(0)
+            .and_then(|v| v.as_str().map_err(rusqlite::Error::from))
+            .map_err(map_sqlite_err)?;
+        let val: String = row.get(1).map_err(map_sqlite_err)?;
+        if key == excluded_key {
+            excluded_json = Some(val);
+        } else if key == context_pin_key {
+            pinned_context_node_id = Some(val);
+        } else if key == pinned_nodes_key {
+            pinned_reply_ids_json = Some(val);
         }
     }
     Ok(RenderProjectionSnapshot {
@@ -322,24 +341,26 @@ impl StorageHandle {
             return Ok(HashMap::new());
         }
         let sql = node_roles_lookup_sql(unique_ids.len());
+        let expected_len = unique_ids.len();
         let bind_vals = std::iter::once(thread_id).chain(unique_ids);
-        let pairs = crate::query_all(
-            &*self.open_reader()?,
-            &sql,
-            params_from_iter(bind_vals),
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    crate::query_util::parse_sql_enum(
-                        1,
-                        &row.get::<_, String>(1)?,
-                        NodeRole::try_parse,
-                        "node_role",
-                    )?,
-                ))
-            },
-        )?;
-        Ok(pairs.into_iter().collect())
+        let reader = self.open_reader()?;
+        let mut stmt = reader.prepare_cached(&sql).map_err(map_sqlite_err)?;
+        let mut rows = stmt
+            .query(params_from_iter(bind_vals))
+            .map_err(map_sqlite_err)?;
+        let mut out = HashMap::with_capacity(expected_len);
+        while let Some(row) = rows.next().map_err(map_sqlite_err)? {
+            let id: String = row.get(0).map_err(map_sqlite_err)?;
+            let role_raw = row
+                .get_ref(1)
+                .and_then(|v| v.as_str().map_err(rusqlite::Error::from))
+                .map_err(map_sqlite_err)?;
+            let role =
+                crate::query_util::parse_sql_enum(1, role_raw, NodeRole::try_parse, "node_role")
+                    .map_err(map_sqlite_err)?;
+            out.insert(id, role);
+        }
+        Ok(out)
     }
 
     /// Lists raw `provider_meta_json` strings for nodes in `thread_id` that carry attachments,

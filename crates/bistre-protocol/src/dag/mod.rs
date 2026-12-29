@@ -16,7 +16,7 @@ mod tests;
 use core::fmt;
 use core::hash::{BuildHasherDefault, Hash, Hasher};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole, ToolRiskTier};
@@ -222,7 +222,6 @@ impl Hasher for NodeIdHasher {
 }
 
 pub(super) type NodeIdBuildHasher = BuildHasherDefault<NodeIdHasher>;
-pub(super) type NodeIdMap<V> = HashMap<NodeId, V, NodeIdBuildHasher>;
 pub(super) type NodeIdSet = HashSet<NodeId, NodeIdBuildHasher>;
 pub(super) type NodeIdRefSet<'a> = HashSet<&'a NodeId, NodeIdBuildHasher>;
 

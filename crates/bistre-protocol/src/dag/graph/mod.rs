@@ -4,14 +4,14 @@ mod refs;
 mod slot;
 
 use std::collections::VecDeque;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
 use super::encoding::{compute_node_id_from_digest, compute_payload_digest};
-use super::{DagNode, NodeId, NodeIdBuildHasher, NodeIdMap, NodeIdRefSet, NodeIdSet};
+use super::{DagNode, NodeId, NodeIdBuildHasher, NodeIdRefSet, NodeIdSet};
 use refs::ThreadRefsMap;
+use slot::SlotIndex;
 pub(super) use slot::{
     NO_PARENT_IDX, SLOT_TOKENS_MASK, SlotMeta, SummaryLine32, slot_meta_and_summary_for,
 };
@@ -26,7 +26,7 @@ pub struct InMemoryDag {
     meta: Vec<SlotMeta>,
     summary_lines: Vec<SummaryLine32>,
     payload_digests: Vec<[u8; 32]>,
-    index: NodeIdMap<u32>,
+    index: SlotIndex,
     refs: ThreadRefsMap,
 }
 
@@ -38,7 +38,7 @@ impl InMemoryDag {
     }
 
     fn validate_parent_ref(&self, node: &DagNode, parent_id: &NodeId) -> BistreResult<u32> {
-        let &parent_idx = self.index.get(parent_id).ok_or_else(|| {
+        let parent_idx = self.index.get(parent_id, &self.nodes).ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_parent_missing")
         })?;
         let parent = self.nodes.get(parent_idx as usize).ok_or_else(|| {
@@ -122,23 +122,22 @@ impl InMemoryDag {
         summary_line: SummaryLine32,
         payload_digest: [u8; 32],
     ) -> BistreResult<(u32, bool)> {
-        match self.index.entry(node.id) {
-            Entry::Occupied(existing) => Ok((*existing.get(), false)),
-            Entry::Vacant(slot) => {
-                let idx = u32::try_from(self.nodes.len()).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "dag_traversal_limit")
-                })?;
-                if idx == NO_PARENT_IDX {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "dag_traversal_limit",
-                    ));
-                }
+        let next_idx = u32::try_from(self.nodes.len()).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "dag_traversal_limit")
+        })?;
+        if next_idx == NO_PARENT_IDX {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "dag_traversal_limit",
+            ));
+        }
+        match self.index.insert_if_absent(&node.id, &self.nodes, next_idx) {
+            Err(existing) => Ok((existing, false)),
+            Ok(idx) => {
                 self.nodes.push(node);
                 self.meta.push(meta);
                 self.summary_lines.push(summary_line);
                 self.payload_digests.push(payload_digest);
-                slot.insert(idx);
                 Ok((idx, true))
             }
         }
@@ -186,7 +185,7 @@ impl InMemoryDag {
         self.meta.reserve(additional);
         self.summary_lines.reserve(additional);
         self.payload_digests.reserve(additional);
-        self.index.reserve(additional);
+        self.index.reserve(additional, &self.nodes);
     }
 
     fn validate_parent_slot(
@@ -268,31 +267,98 @@ impl InMemoryDag {
     }
 
     #[inline]
-    pub(super) fn insert_reanchored_tail_at_slot(
+    pub(super) fn reanchor_kept_slot(
         &mut self,
-        node: DagNode,
+        kept_slot: u32,
         parent_slot_idx: u32,
         parent_id: NodeId,
-        old_meta: SlotMeta,
-        old_summary_line: SummaryLine32,
-        payload_digest: [u8; 32],
-    ) -> BistreResult<u32> {
-        if parent_id == node.id {
+        thread_id: &Arc<str>,
+        buf: &mut Vec<u8>,
+        thread_prefix_len: usize,
+        cached_kind: &mut Option<(super::NodeKind, usize)>,
+    ) -> BistreResult<(u32, NodeId, NodeId)> {
+        let idx = kept_slot as usize;
+        let old = self
+            .nodes
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let old_meta = *self
+            .meta
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let payload_digest = *self
+            .payload_digests
+            .get(idx)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        let old_id = old.id;
+        let kind = old.kind;
+        let ts = old.created_at_ms;
+        let kind_prefix_len = match *cached_kind {
+            Some((prev_kind, len)) if prev_kind == kind => len,
+            _ => {
+                let len =
+                    super::encoding::write_single_parent_kind_prefix(buf, thread_prefix_len, kind);
+                *cached_kind = Some((kind, len));
+                len
+            }
+        };
+        let new_id = super::encoding::compute_single_parent_node_id_with_kind_prefix(
+            buf,
+            kind_prefix_len,
+            &parent_id,
+            &payload_digest,
+        );
+        if parent_id == new_id {
             return Err(BistreError::with_detail(
                 DiagnosticKey::InvalidInput,
                 "dag_self_parent",
             ));
         }
-        let (meta, summary_line) = if old_meta.is_branch_fold() {
-            slot_meta_and_summary_for(&node, parent_slot_idx)
-        } else {
-            (
-                old_meta.with_linear_parent(parent_slot_idx),
-                old_summary_line,
-            )
-        };
-        let (idx, _) = self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
-        Ok(idx)
+        let new_idx = u32::try_from(self.nodes.len()).map_err(|_| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "dag_traversal_limit")
+        })?;
+        if new_idx == NO_PARENT_IDX {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "dag_traversal_limit",
+            ));
+        }
+        match self.index.insert_if_absent(&new_id, &self.nodes, new_idx) {
+            Err(existing) => Ok((existing, old_id, new_id)),
+            Ok(inserted_idx) => {
+                let payload = self
+                    .nodes
+                    .get(idx)
+                    .map(|n| Arc::clone(&n.payload))
+                    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+                let old_summary_line = self
+                    .summary_lines
+                    .get(idx)
+                    .copied()
+                    .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+                let node = DagNode {
+                    id: new_id,
+                    thread_id: Arc::clone(thread_id),
+                    parents: super::NodeParents::one(parent_id),
+                    kind,
+                    payload,
+                    created_at_ms: ts,
+                };
+                let (meta, summary_line) = if old_meta.is_branch_fold() {
+                    slot_meta_and_summary_for(&node, parent_slot_idx)
+                } else {
+                    (
+                        old_meta.with_linear_parent(parent_slot_idx),
+                        old_summary_line,
+                    )
+                };
+                self.nodes.push(node);
+                self.meta.push(meta);
+                self.summary_lines.push(summary_line);
+                self.payload_digests.push(payload_digest);
+                Ok((inserted_idx, old_id, new_id))
+            }
+        }
     }
 
     /// Returns a node by its content-addressed [`NodeId`].
@@ -310,7 +376,7 @@ impl InMemoryDag {
         {
             return Some(idx);
         }
-        self.index.get(id).copied()
+        self.index.get(id, &self.nodes)
     }
 
     #[inline]
@@ -321,16 +387,6 @@ impl InMemoryDag {
     #[inline]
     pub(super) fn get_meta_ref_by_index(&self, idx: u32) -> Option<&SlotMeta> {
         self.meta.get(idx as usize)
-    }
-
-    #[inline]
-    pub(super) fn get_summary_line_by_index(&self, idx: u32) -> Option<SummaryLine32> {
-        self.summary_lines.get(idx as usize).copied()
-    }
-
-    #[inline]
-    pub(super) fn get_payload_digest_by_index(&self, idx: u32) -> Option<&[u8; 32]> {
-        self.payload_digests.get(idx as usize)
     }
 
     #[inline]

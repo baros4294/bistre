@@ -161,6 +161,7 @@ pub fn build_branch_fold_node(
     )
 }
 
+#[inline]
 fn build_fold_node_from_prehashed_payload(
     buf: &mut Vec<u8>,
     req: &FoldBranchRequest<'_>,

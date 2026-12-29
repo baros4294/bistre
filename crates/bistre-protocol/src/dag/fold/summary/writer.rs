@@ -24,12 +24,7 @@ impl<'j> BoundedSummaryWriter<'j> {
         estimated_bytes: usize,
         json_buf: Option<&'j mut Vec<u8>>,
     ) -> Self {
-        let base_cap = max_chars.min(estimated_bytes).min(MAX_SUMMARY_PREALLOC);
-        let initial_cap = if json_buf.is_some() {
-            base_cap.saturating_add(48)
-        } else {
-            base_cap
-        };
+        let initial_cap = max_chars.min(estimated_bytes).min(MAX_SUMMARY_PREALLOC);
         let json_summary_start = json_buf.as_ref().map_or(0, |b| b.len());
         Self {
             buf: Vec::with_capacity(initial_cap),
@@ -196,41 +191,8 @@ impl<'j> BoundedSummaryWriter<'j> {
         }
     }
 
-    #[inline]
-    pub(super) fn push_preformatted_json_line(&mut self, json_line: &[u8]) {
-        let Some(summary_tail) = json_line.get(2..) else {
-            return;
-        };
-        let char_len = summary_tail.len().saturating_add(1);
-        let rem = self.max_chars.saturating_sub(self.chars_written);
-        if char_len <= rem {
-            self.buf.push(b'\n');
-            self.buf.extend_from_slice(summary_tail);
-            self.chars_written = self.chars_written.saturating_add(char_len);
-            if let Some(jb) = self.json_buf.as_deref_mut() {
-                jb.extend_from_slice(json_line);
-            }
-            return;
-        }
-        self.truncated = true;
-        if rem == 0 {
-            return;
-        }
-        self.buf.push(b'\n');
-        let tail_take = rem - 1;
-        if let Some(prefix) = summary_tail.get(..tail_take) {
-            self.buf.extend_from_slice(prefix);
-            if let Some(jb) = self.json_buf.as_deref_mut() {
-                jb.extend_from_slice(br"\n");
-                jb.extend_from_slice(prefix);
-            }
-        }
-        self.chars_written = self.max_chars;
-    }
-
-    /// Streams consecutive preformatted `SummaryLine32` entries using fixed-size 47-byte copies
-    /// into pre-sized byte slices (avoiding per-line dynamic `memcpy` calls), returning the
-    /// number of slots consumed from `slots`.
+    /// Streams consecutive preformatted `SummaryLine32` entries directly into `self.buf` and
+    /// `self.json_buf` without zero-filling scratch space, returning the number of slots consumed.
     pub(super) fn push_preformatted_batch(
         &mut self,
         slots: &[u32],
@@ -239,21 +201,13 @@ impl<'j> BoundedSummaryWriter<'j> {
         let Some(jb) = self.json_buf.as_deref_mut() else {
             return 0;
         };
-        let rem_chars = self.max_chars.saturating_sub(self.chars_written);
-        if rem_chars == 0 {
+        let mut rem = self.max_chars.saturating_sub(self.chars_written);
+        if rem == 0 {
             self.truncated = true;
             return slots.len();
         }
-        let mut spos = self.buf.len();
-        let mut jpos = jb.len();
-        let sum_target = spos.saturating_add(rem_chars).saturating_add(48);
-        let json_extra = rem_chars.saturating_add(rem_chars / 32).saturating_add(64);
-        let json_target = jpos.saturating_add(json_extra);
-        self.buf.resize(sum_target, 0);
-        jb.resize(json_target, 0);
-
-        let sum_slice = self.buf.as_mut_slice();
-        let json_slice = jb.as_mut_slice();
+        self.buf.reserve(rem);
+        jb.reserve(rem.saturating_add(rem / 32).saturating_add(16));
         let mut consumed = 0_usize;
 
         for &slot in slots {
@@ -264,52 +218,34 @@ impl<'j> BoundedSummaryWriter<'j> {
                 break;
             };
             let char_len = json_len - 1;
-            let rem = self.max_chars.saturating_sub(self.chars_written);
             if char_len > rem {
                 self.truncated = true;
-                if rem > 0 {
-                    if let Some(slot_byte) = sum_slice.get_mut(spos) {
-                        *slot_byte = b'\n';
-                    }
-                    spos += 1;
-                    let tail_take = rem - 1;
-                    if let Some(prefix) = raw.get(2..2 + tail_take) {
-                        if let Some(dst) = sum_slice.get_mut(spos..spos + tail_take) {
-                            dst.copy_from_slice(prefix);
-                            spos += tail_take;
-                        }
-                        if let Some(dst) = json_slice.get_mut(jpos..jpos + 2) {
-                            dst.copy_from_slice(br"\n");
-                            jpos += 2;
-                        }
-                        if let Some(dst) = json_slice.get_mut(jpos..jpos + tail_take) {
-                            dst.copy_from_slice(prefix);
-                            jpos += tail_take;
-                        }
-                    }
-                    self.chars_written = self.max_chars;
+                self.buf.push(b'\n');
+                let tail_take = rem - 1;
+                if let Some(prefix) = raw.get(2..2 + tail_take) {
+                    self.buf.extend_from_slice(prefix);
+                    jb.extend_from_slice(br"\n");
+                    jb.extend_from_slice(prefix);
                 }
+                self.chars_written = self.max_chars;
                 consumed += 1;
                 break;
             }
-            let [_, _, ref tail @ ..] = *raw;
-            let Some([first, rest @ ..]) = sum_slice.get_mut(spos..spos + 46) else {
-                break;
-            };
-            let Some(dst_json) = json_slice.get_mut(jpos..jpos + 47) else {
-                break;
-            };
-            *first = b'\n';
-            rest.copy_from_slice(tail);
-            dst_json.copy_from_slice(raw);
-            spos += char_len;
-            jpos += json_len;
+            if let Some(tail) = raw.get(2..json_len) {
+                self.buf.push(b'\n');
+                self.buf.extend_from_slice(tail);
+            }
+            if let Some(json_line) = raw.get(..json_len) {
+                jb.extend_from_slice(json_line);
+            }
+            rem -= char_len;
             self.chars_written = self.chars_written.saturating_add(char_len);
             consumed += 1;
+            if rem == 0 {
+                break;
+            }
         }
 
-        self.buf.truncate(spos);
-        jb.truncate(jpos);
         consumed
     }
 

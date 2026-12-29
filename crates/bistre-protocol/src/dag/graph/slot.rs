@@ -4,12 +4,151 @@ use crate::NodeRole;
 
 use super::super::encoding::is_clean_json_ascii;
 use super::super::fold::default_dag_node_tokens;
-use super::super::{DagNode, NodeKind, NodePayload};
+use super::super::{DagNode, NodeId, NodeKind, NodePayload};
 
 pub(in super::super) const NO_PARENT_IDX: u32 = u32::MAX;
+const EMPTY_INDEX_ENTRY: u64 = u32::MAX as u64;
 const SLOT_FLAG_TOOL_RESULT: u32 = 1 << 31;
 const SLOT_FLAG_BRANCH_FOLD: u32 = 1 << 30;
 pub(in super::super) const SLOT_TOKENS_MASK: u32 = (1 << 30) - 1;
+
+#[inline]
+fn node_id_bucket_hash(id: &NodeId) -> usize {
+    let &[b0, b1, b2, b3, b4, b5, b6, b7, ..] = id.as_bytes();
+    let raw = u64::from_ne_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "bucket index is masked to power-of-two table length"
+    )]
+    {
+        raw as usize
+    }
+}
+
+#[inline]
+const fn node_id_tag(id: &NodeId) -> u32 {
+    let &[_, _, _, _, _, _, _, _, b8, b9, b10, b11, ..] = id.as_bytes();
+    u32::from_ne_bytes([b8, b9, b10, b11])
+}
+
+#[inline]
+fn pack_index_entry(tag: u32, slot: u32) -> u64 {
+    (u64::from(tag) << 32) | u64::from(slot)
+}
+
+#[inline]
+const fn unpack_index_entry(entry: u64) -> (u32, u32) {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "high and low 32-bit halves are explicitly separated"
+    )]
+    ((entry >> 32) as u32, entry as u32)
+}
+
+/// Compact 8-byte/entry open-addressed `NodeId -> slot_idx` index (5x smaller than
+/// `HashMap<NodeId, u32>`), keeping 2,000-node DAG indices inside 32 KiB L1 data cache.
+#[derive(Debug, Default, Clone)]
+pub(super) struct SlotIndex {
+    entries: Vec<u64>,
+    len: usize,
+}
+
+impl SlotIndex {
+    #[inline]
+    pub(super) fn get(&self, id: &NodeId, nodes: &[DagNode]) -> Option<u32> {
+        let cap = self.entries.len();
+        if cap == 0 {
+            return None;
+        }
+        let mask = cap - 1;
+        let tag = node_id_tag(id);
+        let mut pos = node_id_bucket_hash(id) & mask;
+        for _ in 0..cap {
+            let entry = *self.entries.get(pos)?;
+            let (entry_tag, slot) = unpack_index_entry(entry);
+            if slot == NO_PARENT_IDX {
+                return None;
+            }
+            if entry_tag == tag && nodes.get(slot as usize).is_some_and(|n| n.id == *id) {
+                return Some(slot);
+            }
+            pos = (pos + 1) & mask;
+        }
+        None
+    }
+
+    #[inline]
+    pub(super) fn reserve(&mut self, additional: usize, nodes: &[DagNode]) {
+        let needed = self.len.saturating_add(additional).saturating_mul(2);
+        if needed > self.entries.len() {
+            let new_cap = needed.max(16).next_power_of_two();
+            self.rehash(new_cap, nodes);
+        }
+    }
+
+    fn rehash(&mut self, new_cap: usize, nodes: &[DagNode]) {
+        let mut new_entries = vec![EMPTY_INDEX_ENTRY; new_cap];
+        let mask = new_cap - 1;
+        for &entry in &self.entries {
+            let (tag, slot) = unpack_index_entry(entry);
+            if slot == NO_PARENT_IDX {
+                continue;
+            }
+            let Some(node) = nodes.get(slot as usize) else {
+                continue;
+            };
+            let mut pos = node_id_bucket_hash(&node.id) & mask;
+            while let Some(dst) = new_entries.get_mut(pos) {
+                if *dst == EMPTY_INDEX_ENTRY {
+                    *dst = pack_index_entry(tag, slot);
+                    break;
+                }
+                pos = (pos + 1) & mask;
+            }
+        }
+        self.entries = new_entries;
+    }
+
+    /// Looks up `id`; if absent, inserts `new_slot` and returns `Ok(new_slot)`.
+    /// If already present, returns `Err(existing_slot)` without modifying the table.
+    #[inline]
+    pub(super) fn insert_if_absent(
+        &mut self,
+        id: &NodeId,
+        nodes: &[DagNode],
+        new_slot: u32,
+    ) -> Result<u32, u32> {
+        if self.len.saturating_add(1).saturating_mul(2) > self.entries.len() {
+            let new_cap = self
+                .len
+                .saturating_add(1)
+                .saturating_mul(2)
+                .max(16)
+                .next_power_of_two();
+            self.rehash(new_cap, nodes);
+        }
+        let cap = self.entries.len();
+        let mask = cap - 1;
+        let tag = node_id_tag(id);
+        let mut pos = node_id_bucket_hash(id) & mask;
+        for _ in 0..cap {
+            let Some(entry_ref) = self.entries.get_mut(pos) else {
+                break;
+            };
+            let (entry_tag, slot) = unpack_index_entry(*entry_ref);
+            if slot == NO_PARENT_IDX {
+                *entry_ref = pack_index_entry(tag, new_slot);
+                self.len += 1;
+                return Ok(new_slot);
+            }
+            if entry_tag == tag && nodes.get(slot as usize).is_some_and(|n| n.id == *id) {
+                return Err(slot);
+            }
+            pos = (pos + 1) & mask;
+        }
+        Ok(new_slot)
+    }
+}
 
 /// Pre-formatted 48-byte summary+JSON line for eligible `Message` nodes when `per_item == 32`.
 ///
