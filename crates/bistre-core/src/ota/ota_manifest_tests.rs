@@ -304,3 +304,212 @@ fn expiry_value_visitor_handles_ints_borrowed_and_escaped_strings_and_rejects_in
     }
     Ok(())
 }
+
+#[test]
+fn truncated_empty_and_bad_schema_fields_report_explicit_errors() {
+    for truncated in [
+        b"" as &[u8],
+        b"{",
+        br#"{"format":2,"semver":"1.0.0""#,
+        &[0xff, 0xfe],
+    ] {
+        assert_eq!(
+            OtaManifestV2::parse(truncated)
+                .err()
+                .map(|e| (e.key, e.detail_code)),
+            Some((
+                DiagnosticKey::OtaCheckFailed,
+                Some("manifest_json".to_owned())
+            ))
+        );
+    }
+    let bad_track = format!(
+        r#"{{"format":2,"semver":"1.0.0","track":" ","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+    );
+    assert_eq!(
+        OtaManifestV2::parse(bad_track.as_bytes())
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("manifest_track".to_owned())
+    );
+    for bad_sig in [r#""""#, "123", r#""bad\nsig""#] {
+        let raw = format!(
+            r#"{{"format":2,"semver":"1.0.0","track":"track_b","signature":{bad_sig},"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        );
+        assert_eq!(
+            OtaManifestV2::parse(raw.as_bytes())
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("manifest_signature".to_owned())
+        );
+    }
+}
+
+#[test]
+fn malformed_sha256_checksums_are_rejected_with_explicit_detail() {
+    let long_hex = "a".repeat(65);
+    let prefixed = format!("sha256:{Z}");
+    let spaced = format!(" {Z}");
+    let non_hex = "g".repeat(64);
+    for bad_sha in ["", "deadbeef", &long_hex, &prefixed, &spaced, &non_hex] {
+        let raw = format!(
+            r#"{{"format":2,"semver":"1.0.0","track":"track_b","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{bad_sha}","size_bytes":1}}}}}}"#
+        );
+        assert_eq!(
+            OtaManifestV2::parse(raw.as_bytes())
+                .err()
+                .map(|e| (e.key, e.detail_code)),
+            Some((
+                DiagnosticKey::OtaCheckFailed,
+                Some("manifest_sha256".to_owned())
+            ))
+        );
+    }
+}
+
+#[test]
+fn untrusted_download_urls_and_path_traversal_are_refused() -> Result<(), Box<dyn std::error::Error>>
+{
+    let bad_urls = [
+        "",
+        "http://github.com/baros4294/bistre/releases/download/v1.0.0/a.exe",
+        "file:///etc/passwd",
+        "ftp://github.com/a.exe",
+        "javascript:alert(1)",
+        "https://user:pass@github.com/a.exe",
+        "https://localhost/a.exe",
+        "https://127.0.0.1/a.exe",
+        "https://10.0.0.1/a.exe",
+        "https://169.254.169.254/latest/meta-data",
+        "https://github.com/baros4294/../evil/a.exe",
+        "https://github.com/baros4294/%2e%2e/evil/a.exe",
+        "https://github.com/baros4294/bistre/./a.exe",
+        r"https://github.com/baros4294\evil/a.exe",
+    ];
+    for url in bad_urls {
+        assert!(validate_asset_url(url).is_err(), "expected {url} to fail");
+        let raw = serde_json::json!({
+            "format": MANIFEST_FORMAT,
+            "semver": "1.0.0",
+            "track": "track_b",
+            "targets": {
+                "linux-x64": { "url": url, "sha256": Z, "size_bytes": 1 }
+            }
+        });
+        let bytes = serde_json::to_vec(&raw)?;
+        assert_eq!(
+            OtaManifestV2::parse(&bytes)
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("manifest_asset_url".to_owned()),
+            "expected manifest parse to reject {url}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn asset_url_host_allowlist_enforces_exact_and_subdomain_matching() {
+    let allow = ["github.com", "githubusercontent.com"];
+    assert!(
+        validate_asset_url_with_hosts(
+            "https://github.com/baros4294/bistre/releases/download/v1.0.0/app.AppImage",
+            &allow,
+        )
+        .is_ok()
+    );
+    assert!(
+        validate_asset_url_with_hosts(
+            "https://objects.githubusercontent.com/releases/app.AppImage",
+            &allow,
+        )
+        .is_ok()
+    );
+    assert!(validate_asset_url_with_hosts("https://evilgithub.com/app.AppImage", &allow).is_err());
+    assert!(
+        validate_asset_url_with_hosts("https://github.com.evil.example/app.AppImage", &allow)
+            .is_err()
+    );
+    assert!(validate_asset_url_with_hosts("https://github.com/app.AppImage", &[]).is_err());
+}
+
+#[test]
+fn downgrade_version_mismatch_and_signature_verification_fail_closed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = OtaManifestV2::parse_verified(
+        crate::ota::updater::tests::FIXTURE_MANIFEST.as_bytes(),
+        crate::ota::updater::tests::FIXTURE_SIG,
+        crate::ota::updater::tests::FIXTURE_PK,
+        1_700_000_000_000,
+    )?;
+    assert_eq!(fixture.semver, "99.0.0");
+    assert!(fixture.validate_upgrade_from("98.9.9", false).is_ok());
+    assert!(fixture.validate_upgrade_from("99.0.0", true).is_ok());
+    assert_eq!(
+        fixture
+            .validate_upgrade_from("99.0.0", false)
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("ota_version_downgrade".to_owned())
+    );
+    assert_eq!(
+        fixture
+            .validate_upgrade_from("100.0.0", true)
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("ota_version_downgrade".to_owned())
+    );
+    assert_eq!(
+        fixture
+            .validate_upgrade_from("not-a-semver", false)
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("ota_current_version_invalid".to_owned())
+    );
+    assert_eq!(
+        OtaManifestV2::parse_verified(
+            crate::ota::updater::tests::FIXTURE_MANIFEST.as_bytes(),
+            "",
+            crate::ota::updater::tests::FIXTURE_PK,
+            1_700_000_000_000,
+        )
+        .err()
+        .map(|e| e.key),
+        Some(DiagnosticKey::CryptoSignatureInvalid)
+    );
+    assert_eq!(
+        OtaManifestV2::parse_verified(
+            b"{\"format\":2}",
+            crate::ota::updater::tests::FIXTURE_SIG,
+            crate::ota::updater::tests::FIXTURE_PK,
+            1_700_000_000_000,
+        )
+        .err()
+        .map(|e| e.key),
+        Some(DiagnosticKey::CryptoSignatureInvalid)
+    );
+    Ok(())
+}
+
+#[test]
+fn release_builder_rejects_malformed_and_traversal_repo_slugs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    for bad_repo in [
+        "",
+        "noslash",
+        "owner/repo/extra",
+        "../evil",
+        "owner/..",
+        "owner/bad repo",
+    ] {
+        assert_eq!(
+            build_release_manifest(dir.path(), "v0.3.0", "0.3.0", bad_repo, "")
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("invalid_repo_slug".to_owned()),
+            "expected repo {bad_repo:?} to be rejected"
+        );
+    }
+    Ok(())
+}
