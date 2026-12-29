@@ -77,6 +77,12 @@ pub(super) fn render_worker_loop<B: AudioBackend>(
             continue;
         };
         if generation.load(Ordering::Acquire) != job.generation {
+            {
+                let mut shared = lock_or_recover(&state.0, "audio_render_state");
+                if shared.queue.is_empty() {
+                    shared.state = PlaybackState::Idle;
+                }
+            }
             complete_job(job.completion, Ok(()));
             continue;
         }
@@ -89,6 +95,12 @@ pub(super) fn render_worker_loop<B: AudioBackend>(
         let outcome = backend.play_pcm(job.format, &job.pcm, gain, &is_cancelled);
         if let Err(ref err) = outcome {
             tracing::debug!(error = %err, "desktop audio playback failed");
+        }
+        {
+            let mut shared = lock_or_recover(&state.0, "audio_render_state");
+            if shared.queue.is_empty() {
+                shared.state = PlaybackState::Idle;
+            }
         }
         complete_job(job.completion, outcome);
     }

@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{Arc, Barrier, Condvar, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use bistre_protocol::lock_or_recover;
 
@@ -236,25 +237,33 @@ fn engine_propagates_no_device_permission_and_mid_capture_unplug_errors() {
     *lock_or_recover(&unplug_backend.capture_read_error, "set_unplug") =
         Some(AudioError::device_unplugged(true, "USB mic unplugged"));
     let unplug_engine = DesktopAudioEngine::new(unplug_backend);
-    let seen_unplug = Arc::new(AtomicBool::new(false));
-    let seen_clone = Arc::clone(&seen_unplug);
+    let unplug_signal = Arc::new((Mutex::new(false), Condvar::new()));
+    let signal_clone = Arc::clone(&unplug_signal);
     let started = unplug_engine.start_mic_capture(Box::new(move |ev| {
         if let MicEvent::Error(err) = ev
             && err.kind == AudioErrorKind::DeviceUnplugged
         {
-            seen_clone.store(true, Ordering::Release);
+            let mut seen = lock_or_recover(&signal_clone.0, "unplug_seen");
+            *seen = true;
+            signal_clone.1.notify_all();
         }
         true
     }));
     assert!(matches!(started, Ok(true)));
-    for _ in 0..200 {
-        if seen_unplug.load(Ordering::Acquire) {
-            break;
-        }
-        thread::yield_now();
-    }
+    let saw_unplug = {
+        let guard = lock_or_recover(&unplug_signal.0, "unplug_wait");
+        let (guard, _) =
+            match unplug_signal
+                .1
+                .wait_timeout_while(guard, Duration::from_secs(2), |seen| !*seen)
+            {
+                Ok(pair) => pair,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+        *guard
+    };
     unplug_engine.stop_mic_capture();
-    assert!(seen_unplug.load(Ordering::Acquire));
+    assert!(saw_unplug);
     unplug_engine.shutdown();
 }
 
