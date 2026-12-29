@@ -10,7 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_rows.dart' show settingsTrailingDropdownWidth;
+import '../shared/settings_rows.dart' show settingsClampedTrailingWidth;
 import 'appearance_settings_rows.dart';
 
 /// Prose or monospace font selector row with expandable local font picker.
@@ -51,7 +51,7 @@ class AppearanceFontPickerRow extends StatelessWidget {
       anchorKey: isMono ? 'appearance.mono_font' : 'appearance.prose_font',
       label: label,
       trailing: SizedBox(
-        width: settingsTrailingDropdownWidth(context),
+        width: settingsClampedTrailingWidth(context),
         child: EngravedButton(
           key: ValueKey<String>(
             isMono

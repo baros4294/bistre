@@ -230,7 +230,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   anchorKey: 'trust.daily_limit',
                   label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                   trailing: SizedBox(
-                    width: settingsTrailingDropdownWidth(ctx),
+                    width: settingsClampedTrailingWidth(ctx),
                     child: BistreDropdown<int?>(
                       key: const ValueKey('budget_quick_cap_dropdown'),
                       semanticsLabel: l10n.t(
@@ -353,20 +353,27 @@ class BudgetTodaySpendCard extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ).flexible,
               ], spacing: 8),
-              bistreRow([
-                SettingsStatusIndicator(
-                  label: spendBadgeLabel,
-                  tone: statusTone,
-                  tabularFigures: true,
-                ),
-                if (percentLabel case final pct?)
-                  SettingsLtrMetricText(
-                    pct,
-                    key: const Key('budget_spend_percent'),
-                    color: critical || approaching ? barColor : theme.inkMuted,
-                    fontWeight: FontWeight.w600,
+              bistreWrap(
+                [
+                  SettingsStatusIndicator(
+                    label: spendBadgeLabel,
+                    tone: statusTone,
+                    tabularFigures: true,
                   ),
-              ], spacing: 10),
+                  if (percentLabel case final pct?)
+                    SettingsLtrMetricText(
+                      pct,
+                      key: const Key('budget_spend_percent'),
+                      color: critical || approaching
+                          ? barColor
+                          : theme.inkMuted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                ],
+                spacing: 10,
+                runSpacing: 4,
+                center: true,
+              ),
             ],
             spacing: 10,
             runSpacing: 6,
