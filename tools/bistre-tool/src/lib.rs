@@ -4,6 +4,7 @@
 //! phrasing, credential scan), FFI isolation checks, i18n catalog validation/generation,
 //! Android 16 KiB ELF alignment verification, and unified app version management.
 
+mod allowlist_checks;
 mod apk_zip;
 pub mod asset_checks;
 mod async_blocking;
@@ -77,6 +78,9 @@ impl Finding {
     }
 }
 
+pub use allowlist_checks::check_stale_guard_allowlists;
+#[cfg(test)]
+pub(crate) use allowlist_checks::{check_allowlist_paths, check_dart_lint_allowlists};
 pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
 pub use shard_checks::{
     DEFAULT_FLUTTER_SHARDS, GeneratedShardsReport, check_flutter_test_shards,
@@ -185,80 +189,6 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
 
     sort_findings(&mut findings);
     Ok(findings)
-}
-
-/// Verifies every static file-path entry in `bistre-tool`'s own guard allowlists exists under `repo_root`.
-pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
-    check_allowlist_paths(
-        repo_root,
-        "tools/bistre-tool/src/lib.rs",
-        "AUDITED_UNSAFE_FILES",
-        AUDITED_UNSAFE_FILES.iter().copied(),
-        findings,
-    );
-    check_allowlist_paths(
-        repo_root,
-        "tools/bistre-tool/src/async_blocking.rs",
-        "AUDITED_BLOCK_IN_PLACE_FILES",
-        AUDITED_BLOCK_IN_PLACE_FILES.iter().copied(),
-        findings,
-    );
-    check_allowlist_paths(
-        repo_root,
-        "tools/bistre-tool/src/async_blocking.rs",
-        "AUDITED_PROTOCOL_PARSE_TYPES",
-        async_blocking::AUDITED_PROTOCOL_PARSE_TYPES
-            .iter()
-            .map(|&(path, _)| path),
-        findings,
-    );
-    check_allowlist_paths(
-        repo_root,
-        "tools/bistre-tool/src/text_checks.rs",
-        "SELF_FILES",
-        text_checks::SELF_FILES.iter().copied(),
-        findings,
-    );
-    check_allowlist_paths(
-        repo_root,
-        "tools/bistre-tool/src/text_checks.rs",
-        "AUDITED_ESCAPED_EM_DASH_FILES",
-        text_checks::AUDITED_ESCAPED_EM_DASH_FILES.iter().copied(),
-        findings,
-    );
-    check_allowlist_paths(
-        repo_root,
-        "tools/bistre-tool/src/hardcode_checks.rs",
-        "PRESETS_BASELINE_ALLOWLIST",
-        hardcode_checks::PRESETS_BASELINE_ALLOWLIST.iter().copied(),
-        findings,
-    );
-}
-
-pub(crate) fn check_allowlist_paths<'a>(
-    repo_root: &Path,
-    owner_file: &str,
-    list_name: &str,
-    paths: impl IntoIterator<Item = &'a str>,
-    findings: &mut Vec<Finding>,
-) {
-    let mut seen = BTreeSet::new();
-    for rel in paths {
-        if !seen.insert(rel) {
-            continue;
-        }
-        if !io_util::path_is_file(&repo_root.join(rel)) {
-            findings.push(Finding::error(
-                owner_file,
-                1,
-                "stale-guard-allowlist",
-                format!("Allowlist `{list_name}` references missing file `{rel}`."),
-                format!(
-                    "Remove the stale `{rel}` entry from `{list_name}` in `{owner_file}` or update it to the new path."
-                ),
-            ));
-        }
-    }
 }
 
 fn is_rust_crate_file(rel: &str) -> bool {

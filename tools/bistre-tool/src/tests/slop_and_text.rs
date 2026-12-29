@@ -900,3 +900,65 @@ fn stale_guard_allowlist_reports_missing_paths_with_fix_hint() -> Result<(), Str
     }
     Ok(())
 }
+
+#[test]
+fn stale_guard_allowlist_reports_missing_dart_lint_paths() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("stale_guard_dart_lint_test")?;
+    crate::io_util::write_string(&root.join("apps/bistre_app/lib/live.dart"), "// live\n")?;
+    crate::io_util::write_string(
+        &root.join("tools/bistre_lints/lib/src/example.dart"),
+        "// 'apps/bistre_app/lib/comment_only_missing.dart'\n\
+         /* 'apps/bistre_app/lib/block_comment_missing.dart' */\n\
+         const allowlist = <String>{\n\
+           'apps/bistre_app/lib/live.dart',\n\
+           'apps/bistre_app/lib/missing_widget.dart',\n\
+           \"apps/bistre_app/lib/missing_widget.dart\",\n\
+         };\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::check_dart_lint_allowlists(&root, &mut findings);
+
+    let mut combined_findings = Vec::new();
+    crate::check_stale_guard_allowlists(&root, &mut combined_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        findings.len(),
+        1,
+        "expected 1 deduplicated Dart lint allowlist finding: {findings:?}"
+    );
+    let Some(first) = findings.first() else {
+        return Err("missing expected stale-guard-allowlist finding".to_owned());
+    };
+    assert_eq!(first.rule, "stale-guard-allowlist");
+    assert_eq!(first.file, "tools/bistre_lints/lib/src/example.dart");
+    assert_eq!(first.line, 5);
+    assert!(
+        first
+            .message
+            .contains("apps/bistre_app/lib/missing_widget.dart"),
+        "unexpected message: {}",
+        first.message
+    );
+    assert!(
+        first
+            .fix_hint
+            .contains("apps/bistre_app/lib/missing_widget.dart")
+            && first
+                .fix_hint
+                .contains("tools/bistre_lints/lib/src/example.dart"),
+        "expected actionable fix_hint naming missing path and owner file: {}",
+        first.fix_hint
+    );
+    assert!(
+        combined_findings.iter().any(|f| {
+            f.rule == "stale-guard-allowlist"
+                && f.file == "tools/bistre_lints/lib/src/example.dart"
+                && f.message
+                    .contains("apps/bistre_app/lib/missing_widget.dart")
+        }),
+        "expected check_stale_guard_allowlists to include Dart lint finding: {combined_findings:?}"
+    );
+    Ok(())
+}
