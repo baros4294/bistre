@@ -1,41 +1,32 @@
-//! Single-flight daemon relaunch coordination, crash-loop circuit breaker,
-//! protocol-versioned handshake verification, and jittered event-stream reconnect.
+//! Long-lived daemon event-stream subscription, frame forwarding, and supervised reconnect.
 
-use std::collections::VecDeque;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bistre_protocol::{
     BistreError, BistreResult, DaemonEventFrame, DaemonRpcRequest, DiagnosticKey, EngineEvent,
     EventStreamCursor, IPC_PROTOCOL_VERSION, SequencedEngineEvent,
 };
-use parking_lot::Mutex;
 use tokio::sync::{broadcast, watch};
 
-use crate::client::{DaemonStream, open_daemon_stream, write_ipc_frame};
-use crate::handshake::handshake_matches;
-pub use crate::handshake::{DaemonHandshake, probe_handshake};
-use crate::locks::{
-    DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_daemon_health_opt, wait_until,
-};
+use super::RelaunchCoordinator;
+use crate::client::{DaemonStream, IPC_FRAME_TIMEOUT, open_daemon_stream, write_ipc_frame};
+use crate::handshake::{handshake_matches, is_handshake_auth_error};
+use crate::locks::{DAEMON_DOWNGRADE_BLOCKED, DAEMON_VERSION_UNPARSEABLE, emit_sequenced_event};
 use crate::pool::PersistentFrameReader;
 use crate::{DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 
-/// Daemon restarts allowed within [`RELAUNCH_WINDOW`] before tripping the circuit breaker.
-pub const MAX_RELAUNCHES: usize = 3;
-/// Sliding window for the crash-loop relaunch circuit breaker (3 restarts / 60s).
-pub const RELAUNCH_WINDOW: Duration = Duration::from_mins(1);
-
-/// Jittered reconnect schedule whose cumulative wait (`~12.4 s`) exceeds [`DAEMON_START_WAIT`] (`10 s`).
+/// Jittered reconnect schedule whose cumulative wait (`~12.4 s`) exceeds `DAEMON_START_WAIT` (`10 s`).
 const RECONNECT_DELAYS_MS: [u64; 9] = [100, 250, 500, 1_050, 1_900, 2_050, 2_100, 2_200, 2_250];
 /// Initial interval for supervised slow backoff probing after fast reconnect exhausts.
 pub const SLOW_PROBE_INITIAL_DELAY: Duration = Duration::from_secs(2);
 /// Maximum capped interval for supervised slow backoff probing.
 pub const SLOW_PROBE_MAX_DELAY: Duration = Duration::from_secs(30);
+/// Floor for slow probe backoff so misconfigured zero timings never spin-loop.
+const MIN_SLOW_PROBE_DELAY: Duration = Duration::from_millis(1);
 
 /// Backoff schedule for the supervised event-stream follower.
 #[derive(Debug, Clone)]
@@ -58,104 +49,17 @@ impl Default for SupervisorTimings {
     }
 }
 
+impl SupervisorTimings {
+    pub(super) fn clamped_slow_bounds(&self) -> (Duration, Duration) {
+        let initial = self.slow_initial.max(MIN_SLOW_PROBE_DELAY);
+        let max = self.slow_max.max(initial);
+        (initial, max)
+    }
+}
+
 /// Optional async failover hook invoked when the daemon cannot be reconnected.
 /// Returns `true` when failover took over event forwarding cleanly.
 pub type FailoverHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
-
-/// Single-flight coordinator serializing concurrent daemon relaunches and enforcing a shared
-/// crash-loop budget across both unary RPCs and the event-stream follower (`D5-6`).
-#[derive(Debug, Default)]
-pub struct RelaunchCoordinator {
-    spawn_lock: tokio::sync::Mutex<()>,
-    history: Mutex<VecDeque<Instant>>,
-    daemon_generation: AtomicU64,
-}
-
-impl RelaunchCoordinator {
-    /// Ensures a compatible daemon is listening on `endpoint`, settling older daemons under
-    /// `StartupLock` before consuming relaunch budget or spawning.
-    pub async fn ensure_daemon_ready(
-        &self,
-        endpoint: &str,
-        data_dir: Option<&Path>,
-        relaunch: Option<&DaemonRelauncher>,
-    ) -> BistreResult<bool> {
-        let observed_gen = self.daemon_generation();
-        let _single_flight = self.spawn_lock.lock().await;
-        if self.daemon_generation() != observed_gen {
-            return Ok(true);
-        }
-        if handshake_matches(endpoint).await {
-            self.record_daemon_reconnect();
-            return Ok(true);
-        }
-        let Some(relaunch) = relaunch else {
-            return Ok(false);
-        };
-        let startup_lock = if let Some(dir) = data_dir {
-            Some(StartupLock::acquire_async(dir.to_path_buf()).await?)
-        } else {
-            None
-        };
-        if probe_daemon_health_opt(endpoint, data_dir).await?.is_some() {
-            drop(startup_lock);
-            self.record_daemon_reconnect();
-            return Ok(true);
-        }
-        if !self.try_consume_budget() {
-            drop(startup_lock);
-            return Err(BistreError::with_detail(
-                DiagnosticKey::DaemonUnavailable,
-                "relaunch_circuit_open",
-            ));
-        }
-        if let Err(err) = relaunch() {
-            drop(startup_lock);
-            tracing::warn!(
-                key = err.key.as_key(),
-                "single-flight daemon relaunch failed"
-            );
-            return Err(err);
-        }
-        let ready = wait_until(DAEMON_START_WAIT, || handshake_matches(endpoint), true).await;
-        drop(startup_lock);
-        if ready {
-            self.record_daemon_reconnect();
-        }
-        Ok(ready)
-    }
-
-    /// Monotonic generation counter incremented whenever a daemon is started or reconnected.
-    pub(crate) fn daemon_generation(&self) -> u64 {
-        self.daemon_generation.load(Ordering::Acquire)
-    }
-
-    /// Records that a new or restarted daemon instance is now reachable.
-    pub(crate) fn record_daemon_reconnect(&self) {
-        self.daemon_generation.fetch_add(1, Ordering::AcqRel);
-    }
-
-    fn try_consume_budget(&self) -> bool {
-        let now = Instant::now();
-        let mut guard = self.history.lock();
-        while guard
-            .front()
-            .is_some_and(|t| now.duration_since(*t) > RELAUNCH_WINDOW)
-        {
-            guard.pop_front();
-        }
-        if guard.len() >= MAX_RELAUNCHES {
-            return false;
-        }
-        guard.push_back(now);
-        true
-    }
-
-    /// Clears the sliding crash-loop budget window on explicit user reconnect.
-    pub fn reset_budget(&self) {
-        self.history.lock().clear();
-    }
-}
 
 /// Opens the versioned event stream. With `after`, the daemon replays what was logged after it.
 pub async fn subscribe_events(
@@ -170,7 +74,9 @@ pub async fn subscribe_events(
         params: EventStreamCursor::encode_subscribe_params(after),
         binary_body: None,
     };
-    write_ipc_frame(&mut stream, &request).await?;
+    tokio::time::timeout(IPC_FRAME_TIMEOUT, write_ipc_frame(&mut stream, &request))
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))??;
     Ok(stream)
 }
 
@@ -200,7 +106,7 @@ impl std::fmt::Debug for FollowConfig {
 enum FastReconnectOutcome {
     Connected(DaemonStream),
     Shutdown,
-    Exhausted { circuit_open: bool },
+    Exhausted { detail: String },
 }
 
 /// Supervises the daemon event stream: forwards frames, reconnects with version re-verification
@@ -267,18 +173,13 @@ async fn follow_events_loop(
                 );
             }
             FastReconnectOutcome::Shutdown => return,
-            FastReconnectOutcome::Exhausted { circuit_open } => {
+            FastReconnectOutcome::Exhausted { detail } => {
                 if let Some(hook) = &cfg.on_failover
                     && hook().await
                 {
                     return;
                 }
-                let detail = if circuit_open {
-                    "relaunch_circuit_open"
-                } else {
-                    "daemon_lost"
-                };
-                emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), detail);
+                emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), &detail);
                 let Some(sub) = slow_probe_until_reconnected(&cfg, cursor, &mut shutdown_rx).await
                 else {
                     return;
@@ -296,7 +197,7 @@ async fn follow_events_loop(
     }
 }
 
-fn emit_both(
+pub(super) fn emit_both(
     tx: &broadcast::Sender<EngineEvent>,
     sequenced_tx: Option<&broadcast::Sender<SequencedEngineEvent>>,
     daemon_epoch: Option<u64>,
@@ -373,40 +274,38 @@ async fn forward_frames(
 ) -> BistreError {
     let mut frame_reader = PersistentFrameReader::default();
     loop {
-        match frame_reader
+        let frame = match frame_reader
             .read_next_when_ready::<_, DaemonEventFrame>(stream)
             .await
         {
-            Ok(frame) => {
-                if frame.protocol_version != IPC_PROTOCOL_VERSION {
-                    return BistreError::with_detail(
-                        DiagnosticKey::DaemonUnavailable,
-                        format!(
-                            "ipc_protocol_mismatch:client={IPC_PROTOCOL_VERSION};server={}",
-                            frame.protocol_version
-                        ),
-                    );
-                }
-                EventStreamCursor::observe_frame(cursor, frame.daemon_epoch, frame.cursor);
-                if let Some(event) = frame.event {
-                    if matches!(event, EngineEvent::Unknown) {
-                        tracing::debug!(
-                            cursor = frame.cursor,
-                            daemon_epoch = frame.daemon_epoch,
-                            "ignoring forward-version unknown engine event on IPC stream"
-                        );
-                        continue;
-                    }
-                    let daemon_epoch = (frame.daemon_epoch > 0).then_some(frame.daemon_epoch);
-                    let event_seq =
-                        (!event.is_streamed_only() && frame.cursor > 0).then_some(frame.cursor);
-                    emit_both(tx, sequenced_tx, daemon_epoch, event_seq, event);
-                } else {
-                    frame_reader.shrink_idle();
-                }
-            }
+            Ok(frame) => frame,
             Err(err) => return err,
+        };
+        if frame.protocol_version != IPC_PROTOCOL_VERSION {
+            return BistreError::with_detail(
+                DiagnosticKey::DaemonUnavailable,
+                format!(
+                    "ipc_protocol_mismatch:client={IPC_PROTOCOL_VERSION};server={}",
+                    frame.protocol_version
+                ),
+            );
         }
+        EventStreamCursor::observe_frame(cursor, frame.daemon_epoch, frame.cursor);
+        let Some(event) = frame.event else {
+            frame_reader.shrink_idle();
+            continue;
+        };
+        if matches!(event, EngineEvent::Unknown) {
+            tracing::debug!(
+                cursor = frame.cursor,
+                daemon_epoch = frame.daemon_epoch,
+                "ignoring forward-version unknown engine event on IPC stream"
+            );
+            continue;
+        }
+        let daemon_epoch = (frame.daemon_epoch > 0).then_some(frame.daemon_epoch);
+        let event_seq = (!event.is_streamed_only() && frame.cursor > 0).then_some(frame.cursor);
+        emit_both(tx, sequenced_tx, daemon_epoch, event_seq, event);
     }
 }
 
@@ -414,12 +313,28 @@ async fn try_subscribe_existing(
     endpoint: &str,
     cursor: Option<EventStreamCursor>,
 ) -> Option<DaemonStream> {
-    if handshake_matches(endpoint).await
-        && let Ok(sub) = subscribe_events(endpoint, cursor).await
-    {
-        return Some(sub);
+    if !handshake_matches(endpoint).await {
+        return None;
     }
-    None
+    match subscribe_events(endpoint, cursor).await {
+        Ok(sub) => Some(sub),
+        Err(err) => {
+            tracing::debug!(
+                key = err.key.as_key(),
+                detail = err.detail_code.as_deref().unwrap_or(""),
+                "event reconnect subscribe to running daemon failed"
+            );
+            None
+        }
+    }
+}
+
+fn is_terminal_relaunch_error(err: &BistreError) -> bool {
+    is_handshake_auth_error(err)
+        || matches!(
+            err.detail_code.as_deref(),
+            Some("relaunch_circuit_open" | DAEMON_DOWNGRADE_BLOCKED | DAEMON_VERSION_UNPARSEABLE)
+        )
 }
 
 async fn attempt_relaunch_subscribe(
@@ -446,7 +361,7 @@ async fn attempt_relaunch_subscribe(
             }
         },
         Ok(false) => Ok(None),
-        Err(err) if err.detail_code.as_deref() == Some("relaunch_circuit_open") => Err(err),
+        Err(err) if is_terminal_relaunch_error(&err) => Err(err),
         Err(err) => {
             tracing::warn!(key = err.key.as_key(), "event reconnect relaunch failed");
             Ok(None)
@@ -473,12 +388,17 @@ async fn fast_reconnect(
             match attempt_relaunch_subscribe(cfg, cursor).await {
                 Ok(Some(sub)) => return FastReconnectOutcome::Connected(sub),
                 Ok(None) => {}
-                Err(_) => return FastReconnectOutcome::Exhausted { circuit_open: true },
+                Err(err) => {
+                    let detail = err
+                        .detail_code
+                        .unwrap_or_else(|| "relaunch_circuit_open".to_owned());
+                    return FastReconnectOutcome::Exhausted { detail };
+                }
             }
         }
     }
     FastReconnectOutcome::Exhausted {
-        circuit_open: false,
+        detail: "daemon_lost".to_owned(),
     }
 }
 
@@ -487,7 +407,8 @@ async fn slow_probe_until_reconnected(
     cursor: Option<EventStreamCursor>,
     shutdown_rx: &mut watch::Receiver<bool>,
 ) -> Option<DaemonStream> {
-    let mut delay = cfg.timings.slow_initial;
+    let (slow_initial, slow_max) = cfg.timings.clamped_slow_bounds();
+    let mut delay = slow_initial;
     loop {
         let woken = tokio::select! {
             () = wait_shutdown(shutdown_rx) => return None,
@@ -498,28 +419,25 @@ async fn slow_probe_until_reconnected(
             cfg.coordinator.record_daemon_reconnect();
             return Some(sub);
         }
-        if woken {
-            delay = cfg.timings.slow_initial;
-            if cfg.relaunch.is_some() {
-                match attempt_relaunch_subscribe(cfg, cursor).await {
-                    Ok(Some(sub)) => return Some(sub),
-                    Ok(None) => {
-                        emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), "daemon_lost");
-                    }
-                    Err(_) => emit_disconnected(
-                        &cfg.tx,
-                        cfg.sequenced_tx.as_ref(),
-                        "relaunch_circuit_open",
-                    ),
-                }
-            } else {
-                emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), "daemon_lost");
+        if !woken {
+            delay = delay.saturating_mul(2).min(slow_max);
+            continue;
+        }
+        delay = slow_initial;
+        let Some(_) = cfg.relaunch.as_ref() else {
+            emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), "daemon_lost");
+            continue;
+        };
+        match attempt_relaunch_subscribe(cfg, cursor).await {
+            Ok(Some(sub)) => return Some(sub),
+            Ok(None) => emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), "daemon_lost"),
+            Err(err) => {
+                let detail = err
+                    .detail_code
+                    .as_deref()
+                    .unwrap_or("relaunch_circuit_open");
+                emit_disconnected(&cfg.tx, cfg.sequenced_tx.as_ref(), detail);
             }
-        } else {
-            delay = delay.saturating_mul(2).min(cfg.timings.slow_max);
         }
     }
 }
-
-#[cfg(test)]
-mod relaunch_tests;
