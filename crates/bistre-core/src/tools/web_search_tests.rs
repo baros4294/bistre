@@ -209,3 +209,79 @@ fn parse_json_hits_handles_results_items_top_array_fallbacks_and_limit() {
     );
     assert_eq!(parse_json_hits("not json", 5), Vec::new());
 }
+
+#[test]
+fn sanitized_query_rejects_empty_nul_oversized_and_strips_control_chars() -> BistreResult<()> {
+    assert_eq!(
+        SanitizedQuery::parse("  rust\t\nasync\x07  query  ")?.as_str(),
+        "rust async query"
+    );
+    for bad in ["", "   \n\t  ", "a\0b", &"x".repeat(1025)] {
+        let err = SanitizedQuery::parse(bad).err();
+        assert_eq!(err.map(|e| e.key), Some(DiagnosticKey::InvalidInput));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn template_host_hijack_and_preflight_cancellation_are_blocked()
+-> Result<(), Box<dyn std::error::Error>> {
+    let web = PublicWebTransport::new();
+    let hijack = tool_web_search(
+        &web,
+        "https://{query}.example.com/search",
+        "evil",
+        3,
+        &NetworkHostScope::AnyPublic,
+    )
+    .await
+    .err()
+    .ok_or("expected host mismatch error")?;
+    assert_eq!(hijack.key, DiagnosticKey::NetworkDestinationBlocked);
+    assert_eq!(hijack.detail_code.as_deref(), Some("search_host_mismatch"));
+
+    let cancel = Arc::new(AtomicStopSignal::with_reason(
+        crate::providers::RunStopReason::UserCancel,
+    ));
+    let cancelled = tool_web_search_with_limits(
+        &web,
+        "auto",
+        "bistre",
+        3,
+        &NetworkHostScope::AnyPublic,
+        SearchLimits::default(),
+        Some(&cancel),
+    )
+    .await
+    .err()
+    .ok_or("expected cancelled error")?;
+    assert_eq!(cancelled.key, DiagnosticKey::ProviderStreamInterrupted);
+    assert_eq!(cancelled.detail_code.as_deref(), Some("cancelled"));
+    Ok(())
+}
+
+#[test]
+fn parse_json_and_html_reject_unsafe_hit_urls_and_bound_field_sizes() {
+    let long_title = "T".repeat(400);
+    let long_snippet = "S".repeat(800);
+    let payload = serde_json::json!({
+        "results": [
+            {"title": "Bad JS", "url": "javascript:alert(1)", "content": "x"},
+            {"title": "Bad Creds", "url": "https://u:p@example.com/a", "content": "x"},
+            {"title": long_title, "url": "https://safe.example/ok", "content": long_snippet}
+        ]
+    })
+    .to_string();
+    let hits = parse_json_hits(&payload, 5);
+    assert_eq!(hits.len(), 1);
+    let hit = hits.first();
+    assert_eq!(hit.map(|h| h.url.as_str()), Some("https://safe.example/ok"));
+    assert!(hit.is_some_and(|h| h.title.len() <= 256 && h.snippet.len() <= 512));
+
+    let html = r#"<a data-href="https://wrong.example" href="https://right.example" class="result__a">Right</a>"#;
+    let html_hits = parse_ddg_html_hits(html, 5);
+    assert_eq!(
+        html_hits.first().map(|h| h.url.as_str()),
+        Some("https://right.example")
+    );
+}

@@ -2,6 +2,7 @@
 
 mod anthropic;
 mod gemini;
+mod headers;
 mod openai;
 
 use std::collections::HashMap;
@@ -12,23 +13,25 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::capability_cache::CachedCapability;
-use crate::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
+use crate::http_types::Method;
 use crate::privacy_policy::WireBody;
 use crate::providers::{StreamRequestOptions, WireRequest};
 
 pub(crate) use anthropic::anthropic_messages_body;
 pub(crate) use gemini::{gemini_generate_content_body, gemini_interactions_body};
+pub(crate) use headers::{
+    resolved_anthropic_api_version, stream_headers, validate_protocol_version_headers,
+};
 pub(crate) use openai::{OpenRouterProviderPref, openai_compat_chat_body, openai_responses_body};
 
+#[cfg(test)]
+use crate::http_types::HeaderMap;
 #[cfg(test)]
 use anthropic::MAX_PROVIDER_FETCHES;
 #[cfg(test)]
 pub(crate) use anthropic::{ANTHROPIC_CODE_EXECUTION, ANTHROPIC_WEB_FETCH};
-
-/// Verified Anthropic Messages API production version (`YYYY-MM-DD`).
-pub(crate) const VERIFIED_ANTHROPIC_API_VERSION: &str = "2023-06-01";
-/// Upper bound for verified provider protocol date headers (`YYYY-MM-DD`).
-const MAX_VERIFIED_PROTOCOL_DATE: &str = "2026-03-01";
+#[cfg(test)]
+pub(crate) use headers::{is_verified_protocol_date, resolved_gemini_api_revision};
 
 /// Fixed-point milli-unit number (`700` -> `0.7`) that serializes directly to a JSON number
 /// without intermediate string formatting or `serde_json::Value` parsing.
@@ -52,110 +55,24 @@ fn needs_dom_finalization(options: &StreamRequestOptions<'_>) -> bool {
 pub(super) fn encode_typed_body<T: Serialize>(body: &T) -> WireBody {
     match serde_json::to_vec(body) {
         Ok(bytes) => WireBody::JsonBytes(bytes),
-        Err(_) => WireBody::JsonValue(Value::Null),
+        Err(err) => {
+            tracing::error!(%err, "failed to serialize typed provider request body");
+            WireBody::JsonValue(Value::Null)
+        }
     }
 }
 
-/// Validates a `YYYY-MM-DD` protocol date header, rejecting malformed or unverified future dates.
-#[must_use]
-pub(crate) fn is_verified_protocol_date(raw: &str) -> bool {
-    let s = raw.trim();
-    let bytes = s.as_bytes();
-    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
-        return false;
+fn join_endpoint(base: &str, path: &str) -> String {
+    let clean_base = base.trim_end_matches('/');
+    let clean_path = path.trim();
+    if clean_path.is_empty() {
+        return clean_base.to_owned();
     }
-    let Some((y_s, rest)) = s.split_once('-') else {
-        return false;
-    };
-    let Some((m_s, d_s)) = rest.split_once('-') else {
-        return false;
-    };
-    let (Ok(year), Ok(month), Ok(day)) = (y_s.parse::<u16>(), m_s.parse::<u8>(), d_s.parse::<u8>())
-    else {
-        return false;
-    };
-    (2020..=2099).contains(&year)
-        && (1..=12).contains(&month)
-        && (1..=31).contains(&day)
-        && s <= MAX_VERIFIED_PROTOCOL_DATE
-}
-
-/// Resolves the validated Anthropic `anthropic-version` header value.
-#[must_use]
-pub(crate) fn resolved_anthropic_api_version() -> &'static str {
-    let configured = bistre_protocol::dialect::ANTHROPIC_API_VERSION;
-    if is_verified_protocol_date(configured) {
-        configured
+    if clean_path.starts_with('/') {
+        format!("{clean_base}{clean_path}")
     } else {
-        VERIFIED_ANTHROPIC_API_VERSION
+        format!("{clean_base}/{clean_path}")
     }
-}
-
-/// Resolves the validated Gemini Interactions `Api-Revision` header value, or `None` if unverified.
-#[must_use]
-pub(crate) fn resolved_gemini_api_revision() -> Option<&'static str> {
-    let configured = bistre_protocol::dialect::GEMINI_API_REVISION;
-    is_verified_protocol_date(configured).then_some(configured)
-}
-
-/// Validates any `anthropic-version` or `Api-Revision` headers on an outbound request, rejecting
-/// malformed or unverified future dates cleanly.
-pub(crate) fn validate_protocol_version_headers(
-    headers: &HeaderMap,
-) -> bistre_protocol::BistreResult<()> {
-    for name in ["anthropic-version", "api-revision"] {
-        if let Some(val) = headers.get(name) {
-            let text = val
-                .to_str()
-                .map_err(|_| crate::tool_spill::err_invalid("protocol_version_encoding"))?;
-            if !is_verified_protocol_date(text) {
-                return Err(crate::tool_spill::err_invalid(
-                    "protocol_version_unverified",
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn stream_headers(
-    dialect: ProviderDialect,
-    url: &str,
-    options: &StreamRequestOptions<'_>,
-) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
-    if dialect == ProviderDialect::Anthropic {
-        headers.insert(
-            "anthropic-version",
-            HeaderValue::from_static(resolved_anthropic_api_version()),
-        );
-        if !options.anthropic_beta_headers.is_empty()
-            && let Ok(val) = HeaderValue::from_str(&options.anthropic_beta_headers.join(","))
-        {
-            headers.insert("anthropic-beta", val);
-        }
-    } else if dialect == ProviderDialect::GoogleGemini
-        && url.contains("/interactions")
-        && !has_cap(options, CachedCapability::NoGeminiApiRevision)
-        && let Some(rev) = resolved_gemini_api_revision()
-    {
-        headers.insert("Api-Revision", HeaderValue::from_static(rev));
-    } else if dialect == ProviderDialect::CustomOpenAi
-        && !options.private_requests
-        && bistre_protocol::dialect::is_openrouter_base(url)
-        && let Some(ctx) = options.replay_ctx
-        && let Ok(val) = HeaderValue::from_str(&ctx.openai_prompt_cache_key())
-    {
-        headers.insert("x-session-id", val);
-    }
-    // Already validated at the boundary (`custom_headers::parse_custom_headers`): never a
-    // reserved, credential, or malformed header.
-    for h in &options.extra_headers {
-        headers.insert(h.name().clone(), h.value().clone());
-    }
-    headers
 }
 
 /// Wraps a serialized body as a credential-free streaming POST. Bodies serialize with `tools`
@@ -197,7 +114,9 @@ pub(crate) fn has_legacy_fallback(
     match dialect {
         ProviderDialect::OpenAi => !openai::is_official_openai_base(root),
         ProviderDialect::GoogleGemini => options.gemini_cached_content.is_none(),
-        _ => false,
+        ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => {
+            false
+        }
     }
 }
 
@@ -236,7 +155,7 @@ pub(crate) fn build_stream_request_full<S: std::hash::BuildHasher>(
     let path = options
         .endpoint_path
         .unwrap_or_else(|| dialect.default_endpoint_path());
-    let endpoint = format!("{base}{path}");
+    let endpoint = join_endpoint(base, path);
     match dialect {
         ProviderDialect::OpenAi => {
             let body = openai_responses_body(
@@ -337,7 +256,7 @@ pub(crate) fn build_stream_fallback_request_full<S: std::hash::BuildHasher>(
             );
             Some(wire(
                 ProviderDialect::CustomOpenAi,
-                format!("{base}/chat/completions"),
+                join_endpoint(base, "/chat/completions"),
                 body,
                 input.options,
             ))
@@ -358,7 +277,9 @@ pub(crate) fn build_stream_fallback_request_full<S: std::hash::BuildHasher>(
                 input.options,
             ))
         }
-        _ => None,
+        ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => {
+            None
+        }
     }
 }
 
@@ -468,7 +389,9 @@ pub(super) fn provider_tools(dialect: ProviderDialect) -> Vec<Value> {
             }),
             serde_json::json!({ "type": ANTHROPIC_CODE_EXECUTION, "name": "code_execution" }),
         ],
-        _ => Vec::new(),
+        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => {
+            Vec::new()
+        }
     }
 }
 

@@ -1209,3 +1209,54 @@ fn extra_body_fields_merge_promotes_json_bytes_across_all_dialects() {
     assert_eq!(at(&gc, "/custom_nested/flag"), &Value::Bool(true));
     assert_eq!(at(&gc, "/custom_nested/n"), &json!(3));
 }
+
+#[test]
+fn verified_protocol_date_enforces_real_calendar_and_leap_years() {
+    assert!(is_verified_protocol_date("2024-02-29"));
+    assert!(is_verified_protocol_date("2023-06-01"));
+    assert!(!is_verified_protocol_date("2025-02-29"));
+    assert!(!is_verified_protocol_date("2025-02-31"));
+    assert!(!is_verified_protocol_date("2025-04-31"));
+    assert!(!is_verified_protocol_date("2099-01-01"));
+    assert!(!is_verified_protocol_date("2024-13-01"));
+    assert!(!is_verified_protocol_date("2024-00-10"));
+}
+
+#[test]
+fn endpoint_path_joining_normalizes_slashes_and_unknown_dialect_has_no_fallback() {
+    let history = crate::test_support::user_turn("hi");
+    let opts = StreamRequestOptions {
+        endpoint_path: Some("responses"),
+        ..StreamRequestOptions::default()
+    };
+    let req = build_stream_request_full(
+        ProviderDialect::OpenAi,
+        "https://api.openai.com/v1/",
+        "test-chat-model",
+        "",
+        &history,
+        GenerationParams::default(),
+        false,
+        None,
+        &HashMap::new(),
+        &opts,
+    );
+    assert_eq!(req.url, "https://api.openai.com/v1/responses");
+    assert!(!has_legacy_fallback(
+        ProviderDialect::Unknown,
+        "https://example.com",
+        &StreamRequestOptions::default()
+    ));
+    assert!(
+        build_stream_fallback_request(
+            ProviderDialect::Unknown,
+            "https://example.com",
+            "test-chat-model",
+            "",
+            &history,
+            &GenerationParams::default(),
+            false,
+        )
+        .is_none()
+    );
+}

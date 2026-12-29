@@ -188,3 +188,54 @@ fn missing_blob_and_missing_directory_return_not_found() -> TestResult {
     )?;
     Ok(())
 }
+
+#[test]
+fn write_blob_atomically_enforces_filename_confinement_and_utf8_spill_bounds() -> TestResult {
+    let dir = tempdir()?;
+    let blobs = dir.path().join("tool_blobs");
+    for bad in ["../escape.txt", "sub/file.txt", "bad.log", "a..b.txt", ""] {
+        let err = write_blob_atomically(&blobs, bad, b"data");
+        assert!(err.is_err(), "expected confinement error for {bad}");
+    }
+
+    let utf8_body = "a\u{1EA1}\u{1F680}".repeat(2_000);
+    let preview = super::spill_large_output_with_cap(dir.path(), "thread-u", "///", &utf8_body, 17);
+    assert!(preview.contains("blob:"));
+    assert!(preview.contains("[..."));
+
+    let entries: Vec<_> = std::fs::read_dir(&blobs)?.collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(entries.len(), 1);
+    let saved_path = entries
+        .first()
+        .map(std::fs::DirEntry::path)
+        .ok_or("missing spilled file")?;
+    let saved_text = std::fs::read_to_string(&saved_path)?;
+    assert!(saved_text.len() <= 17);
+    assert!(utf8_body.starts_with(&saved_text));
+    Ok(())
+}
+
+#[test]
+fn copy_thread_blobs_for_fork_copies_regular_files_and_skips_symlinks() -> TestResult {
+    let dir = tempdir()?;
+    let filename = seed_blob(dir.path(), "src-thread", "call_fork.txt", "hello fork\n")?;
+
+    #[cfg(unix)]
+    {
+        let target = dir.path().join("outside.txt");
+        bistre_protocol::atomic_write_bytes_private(&target, b"secret")?;
+        let link_name = format!("{}link.txt", thread_blob_prefix("src-thread"));
+        std::os::unix::fs::symlink(&target, dir.path().join("tool_blobs").join(link_name))?;
+    }
+
+    let copied = super::copy_thread_blobs_for_fork(dir.path(), "src-thread", "dst-thread");
+    assert_eq!(copied, 1);
+
+    let dst_name = filename.replace(
+        &thread_blob_prefix("src-thread"),
+        &thread_blob_prefix("dst-thread"),
+    );
+    let read_out = read_thread_blob(dir.path(), "dst-thread", &dst_name, Some(1), Some(5))?;
+    assert!(read_out.output_text.contains("1: hello fork"));
+    Ok(())
+}
