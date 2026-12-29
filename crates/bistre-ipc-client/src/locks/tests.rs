@@ -56,6 +56,78 @@ fn single_instance_lock_isolates_dirs() -> TestResult {
 }
 
 #[tokio::test]
+async fn startup_lock_try_acquire_and_timeout_handle_contention() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let held = StartupLock::try_acquire(dir.path())?;
+    assert!(held.is_some(), "initial StartupLock::try_acquire succeeds");
+    assert!(
+        StartupLock::try_acquire(dir.path())?.is_none(),
+        "contended StartupLock::try_acquire returns None"
+    );
+
+    let Err(err) = StartupLock::acquire_async_with_timeout(
+        dir.path().to_path_buf(),
+        Duration::from_millis(25),
+    )
+    .await
+    else {
+        return Err("contended acquire_async_with_timeout must fail closed".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::StorageBusy);
+    assert_eq!(err.detail_code.as_deref(), Some("startup_lock_timeout"));
+
+    drop(held);
+    let recovered = StartupLock::acquire_async_with_timeout(
+        dir.path().to_path_buf(),
+        Duration::from_millis(25),
+    )
+    .await?;
+    drop(recovered);
+    Ok(())
+}
+
+#[test]
+fn lock_files_reject_directory_at_lock_path() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    std::fs::create_dir(dir.path().join("daemon.lock"))?;
+    std::fs::create_dir(dir.path().join("daemon.start.lock"))?;
+
+    let Err(writer_err) = WriterLock::try_acquire(dir.path()) else {
+        return Err("directory at daemon.lock must fail closed".into());
+    };
+    assert_eq!(writer_err.detail_code.as_deref(), Some("lock_path_unsafe"));
+
+    let Err(startup_err) = StartupLock::try_acquire(dir.path()) else {
+        return Err("directory at daemon.start.lock must fail closed".into());
+    };
+    assert_eq!(startup_err.detail_code.as_deref(), Some("lock_path_unsafe"));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn lock_files_reject_symlink_and_blocked_endpoint_fails_closed() -> TestResult {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir()?;
+    let target = dir.path().join("target.txt");
+    drop(std::fs::File::create(&target)?);
+    symlink(&target, dir.path().join("daemon.lock"))?;
+
+    let Err(err) = WriterLock::try_acquire(dir.path()) else {
+        return Err("symlink at daemon.lock must fail closed".into());
+    };
+    assert_eq!(err.detail_code.as_deref(), Some("lock_path_unsafe"));
+
+    assert!(!is_unix_endpoint_blocked_sync(
+        &dir.path().join("missing.sock")
+    ));
+    assert!(is_unix_endpoint_blocked_sync(&target));
+    assert!(is_unix_endpoint_blocked_sync(&target.join("nested.sock")));
+    Ok(())
+}
+
+#[tokio::test]
 async fn poll_until_some_doubles_caps_and_clamps_to_deadline() {
     tokio::time::pause();
     let start = tokio::time::Instant::now();

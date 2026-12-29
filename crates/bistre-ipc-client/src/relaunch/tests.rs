@@ -706,3 +706,109 @@ async fn ensure_daemon_ready_coalesces_concurrent_callers_across_relaunch_rounds
     }
     Ok(())
 }
+
+#[test]
+fn supervisor_timings_clamps_zero_and_inverted_slow_bounds() {
+    let timings = SupervisorTimings {
+        fast_delays: Vec::new(),
+        slow_initial: Duration::ZERO,
+        slow_max: Duration::ZERO,
+    };
+    let (initial, max) = timings.clamped_slow_bounds();
+    assert!(initial >= Duration::from_millis(1));
+    assert!(max >= initial);
+
+    let inverted = SupervisorTimings {
+        fast_delays: Vec::new(),
+        slow_initial: Duration::from_secs(5),
+        slow_max: Duration::from_secs(1),
+    };
+    let (inv_initial, inv_max) = inverted.clamped_slow_bounds();
+    assert_eq!(inv_initial, Duration::from_secs(5));
+    assert_eq!(inv_max, Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn coordinator_is_circuit_open_tracks_budget_and_reset() -> TestResult {
+    let dir = tempdir()?;
+    let endpoint = format!("{}/circuit-check.sock", dir.path().display());
+    let coordinator = RelaunchCoordinator::default();
+    let relaunch: DaemonRelauncher = Arc::new(|| {
+        Err(BistreError::with_detail(
+            DiagnosticKey::DaemonUnavailable,
+            "spawn_failed",
+        ))
+    });
+    assert!(!coordinator.is_circuit_open());
+    for _ in 0..MAX_RELAUNCHES {
+        let res = coordinator
+            .ensure_daemon_ready(&endpoint, None, Some(&relaunch))
+            .await;
+        assert!(res.is_err());
+    }
+    assert!(coordinator.is_circuit_open());
+    coordinator.reset_budget();
+    assert!(!coordinator.is_circuit_open());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn forward_frames_fails_closed_on_protocol_version_mismatch() -> TestResult {
+    let dir = tempdir()?;
+    let endpoint = unique_endpoint(dir.path(), "proto-mismatch-frame");
+    let listener = tokio::net::UnixListener::bind(&endpoint)?;
+    let server = crate::task_spawn::spawn_erased(async move {
+        let Ok((mut stream, _)) = listener.accept().await else {
+            return;
+        };
+        let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
+            return;
+        };
+        if req.method != SUBSCRIBE_EVENTS {
+            return;
+        }
+        let bad_frame = DaemonEventFrame {
+            protocol_version: IPC_PROTOCOL_VERSION + 1,
+            daemon_epoch: 1,
+            cursor: 1,
+            event: Some(EngineEvent::DraftSaved {
+                thread_id: "bad".to_owned(),
+                updated_at_ms: 1,
+            }),
+        };
+        drop(write_ipc_frame(&mut stream, &bad_frame).await);
+    });
+
+    let first = subscribe_events(&endpoint, None).await?;
+    let (tx, mut rx) = broadcast::channel(8);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let follower = crate::task_spawn::spawn_erased(follow_events(
+        first,
+        FollowConfig {
+            endpoint: endpoint.clone(),
+            data_dir: None,
+            tx,
+            sequenced_tx: None,
+            relaunch: None,
+            coordinator: Arc::new(RelaunchCoordinator::default()),
+            on_failover: None,
+            shutdown_rx,
+            reconnect_wake: None,
+            timings: fast_test_timings(),
+        },
+    ));
+
+    let disconnected = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
+    assert_eq!(
+        disconnected,
+        EngineEvent::DiagnosticRaised {
+            key: DiagnosticKey::DaemonDisconnected,
+            detail_code: Some("daemon_lost".to_owned()),
+        }
+    );
+    shutdown_tx.send(true)?;
+    tokio::time::timeout(Duration::from_secs(1), follower).await??;
+    server.abort();
+    Ok(())
+}
