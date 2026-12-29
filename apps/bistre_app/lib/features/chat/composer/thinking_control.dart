@@ -48,15 +48,9 @@ bool supportsThinkingForModel(EngineModelCatalogInfo? info) =>
     info == null || (info.writesText && info.reasoning != false);
 
 /// Cleans a user-typed custom thinking level or numeric token budget (max 64 chars, no control chars).
-String sanitizeCustomThinkingInput(String raw) {
-  final buf = StringBuffer();
-  for (final rune in raw.trim().runes) {
-    if (rune < 0x20 || rune == 0x7f) continue;
-    buf.writeCharCode(rune);
-    if (buf.length >= 64) break;
-  }
-  return buf.toString().trim();
-}
+String sanitizeCustomThinkingInput(String raw) => String.fromCharCodes(
+  raw.trim().runes.where((r) => r >= 0x20 && r != 0x7f).take(64),
+).trim();
 
 /// Shared thinking effort control (model selector popover and provider settings):
 /// Adaptive toggle, slider over enabled fixed levels (`Off` to `Max`), and custom level/budget input.
@@ -80,8 +74,8 @@ class ThinkingEffortPicker extends StatefulWidget {
 }
 
 class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
-  final TextEditingController _customCtrl = TextEditingController();
-  final FocusNode _customFocus = FocusNode();
+  final _customCtrl = TextEditingController();
+  final _customFocus = FocusNode();
 
   @override
   void initState() {
@@ -104,14 +98,13 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     super.dispose();
   }
 
-  bool _isKnownPreset(String norm) =>
-      norm == 'adaptive' ||
-      kThinkingSliderStops.any((s) => s.$1 == norm.toLowerCase());
-
   void _syncCustomFieldFromValue(String raw) {
     if (isImeComposing(_customCtrl.value)) return;
     final norm = normalizeThinkingValue(raw);
-    final nextText = _isKnownPreset(norm) ? '' : norm;
+    final isPreset =
+        norm == 'adaptive' ||
+        kThinkingSliderStops.any((s) => s.$1 == norm.toLowerCase());
+    final nextText = isPreset ? '' : norm;
     if (_customCtrl.text != nextText) _customCtrl.text = nextText;
   }
 
@@ -181,11 +174,15 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     ], spacing: 6);
     final chips = _buildAdaptiveChips(l10n, levels, at, isAdaptive, spacing: 4);
     if (textScaleOf(context) >= 1.5) {
-      return bistreWrap(
-        [titleStrip, chips],
-        spacing: 8,
-        runSpacing: 4,
-        center: true,
+      return SizedBox(
+        width: double.infinity,
+        child: bistreWrap(
+          [titleStrip, chips],
+          spacing: 8,
+          runSpacing: 4,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
+        ),
       );
     }
     return bistreRow([titleStrip.exp, chips], spacing: 8, max: true);
@@ -256,7 +253,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
       bistreRow(
         [
           QuillInput(
-            key: const ValueKey<String>('thinking_custom_input'),
+            key: const ValueKey('thinking_custom_input'),
             controller: _customCtrl,
             focusNode: _customFocus,
             placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
@@ -266,7 +263,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
             onSubmitted: _applyCustom,
           ).exp,
           EngravedButton(
-            key: const ValueKey<String>('thinking_custom_apply'),
+            key: const ValueKey('thinking_custom_apply'),
             label: l10n.t(L10nKey.chatThinkingCustomApply),
             compact: true,
             onPressed: _applyCustom,
@@ -370,12 +367,12 @@ class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
       child: CustomPaint(
         size: Size(widget.width * scale, widget.height * scale),
         painter: _ThinkingDepthBarsPainter(
-          animation: _anim,
-          from: _from,
-          to: _to,
-          litCount: _thinkingDepthSpec(widget.value).$2,
-          activeColor: widget.activeColor,
-          mutedColor: widget.mutedColor,
+          _anim,
+          _from,
+          _to,
+          _thinkingDepthSpec(widget.value).$2,
+          widget.activeColor,
+          widget.mutedColor,
         ),
       ),
     );
@@ -383,14 +380,14 @@ class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
 }
 
 class _ThinkingDepthBarsPainter extends CustomPainter {
-  _ThinkingDepthBarsPainter({
-    required this.animation,
-    required this.from,
-    required this.to,
-    required this.litCount,
-    required this.activeColor,
-    required this.mutedColor,
-  }) : super(repaint: animation);
+  _ThinkingDepthBarsPainter(
+    this.animation,
+    this.from,
+    this.to,
+    this.litCount,
+    this.activeColor,
+    this.mutedColor,
+  ) : super(repaint: animation);
 
   final Animation<double> animation;
   final List<double> from, to;
@@ -401,29 +398,28 @@ class _ThinkingDepthBarsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (!size.width.isFinite || !size.height.isFinite) return;
     final t = BistreMotion.easeOut.transform(animation.value);
-    const barCount = 4;
-    final gap = size.width * 0.14;
-    final barW = (size.width - gap * (barCount - 1)) / barCount;
+    final gap = size.width * 0.14, barW = (size.width - gap * 3) / 4;
     final radius = Radius.circular(barW / 2);
     final activePaint = Paint()..color = activeColor;
     final mutedPaint = Paint()..color = mutedColor;
-    for (var i = 0; i < barCount; i++) {
-      final level = (from[i] + (to[i] - from[i]) * t).clamp(0.16, 1.0);
-      final h = size.height * level;
-      final x = i * (barW + gap);
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(x, size.height - h, barW, h),
-        radius,
-      );
+    for (var i = 0; i < 4; i++) {
+      final h =
+          size.height * (from[i] + (to[i] - from[i]) * t).clamp(0.16, 1.0);
       final isLit = litCount < 0 ? (i == 1 || i == 3) : i < litCount;
-      canvas.drawRRect(rect, isLit ? activePaint : mutedPaint);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(i * (barW + gap), size.height - h, barW, h),
+          radius,
+        ),
+        isLit ? activePaint : mutedPaint,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _ThinkingDepthBarsPainter old) =>
-      old.litCount != litCount ||
-      old.activeColor != activeColor ||
-      old.mutedColor != mutedColor ||
-      old.to != to;
+  bool shouldRepaint(covariant _ThinkingDepthBarsPainter o) =>
+      o.litCount != litCount ||
+      o.activeColor != activeColor ||
+      o.mutedColor != mutedColor ||
+      o.to != to;
 }

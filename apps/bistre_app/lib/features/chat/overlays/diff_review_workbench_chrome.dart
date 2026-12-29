@@ -1,16 +1,4 @@
-import 'package:flutter/widgets.dart';
-
-import '../../../bridge/display_frame.dart' show DiffLineKind;
-import '../../../design/controls/bistre_action_row.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/sliding_rubric_rail.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
-import '../timeline/tool_timeline_view.dart';
+part of 'diff_review_workbench.dart';
 
 /// File entry displayed in [DiffReviewWorkbench]'s searchable left rail.
 class DiffReviewFileItem {
@@ -34,68 +22,21 @@ class DiffReviewFileItem {
 DiffReviewFileItem? resolveSelectedDiffFile(
   List<DiffReviewFileItem> files,
   String? selectedPath,
-) {
-  if (files.isEmpty) return null;
-  if (selectedPath != null) {
-    for (final f in files) {
-      if (f.path == selectedPath) return f;
-    }
-  }
-  return files.first;
-}
+) => files.isEmpty
+    ? null
+    : files.firstWhere(
+        (f) => f.path == selectedPath,
+        orElse: () => files.first,
+      );
 
 /// Counts diff hunk headers for [file] using the memoized diff frame cache.
-int countDiffHunks(DiffReviewFileItem? file) {
-  if (file == null || file.isBinary || file.diffText.isEmpty) return 0;
-  final frame = memoizedDiffFrame(file.callId, file.diffText);
-  var count = 0;
-  for (final l in frame.lines) {
-    if (l.kind == DiffLineKind.hunk) count++;
-  }
-  return count;
-}
-
-/// Shared compact fuzzy search input with tabular match count and clear button for rail headers.
-Widget buildRailSearchInput(
-  BistreThemeData t,
-  BistreLocalizationController l, {
-  required Key fieldKey,
-  required TextEditingController controller,
-  required FocusNode focusNode,
-  required String placeholder,
-  required int matchedCount,
-  required int totalCount,
-  required ValueChanged<String> onChanged,
-  required VoidCallback onClear,
-  required VoidCallback onSubmitted,
-}) => QuillInput(
-  key: fieldKey,
-  controller: controller,
-  focusNode: focusNode,
-  placeholder: placeholder,
-  semanticsLabel: placeholder,
-  maxLines: 1,
-  compact: true,
-  submitOnEnter: false,
-  leading: BistreUiIcon.search.glyph(12, t.inkMuted),
-  trailing: controller.text.isEmpty
-      ? null
-      : bistreRow([
-          InkText.caption(
-            '$matchedCount/$totalCount',
-            color: t.inkMuted,
-            tabularFigures: true,
-          ),
-          bistreCloseButton(
-            l.t(L10nKey.settingsClearSearch),
-            onClear,
-            size: 11,
-            dimension: 20,
-          ),
-        ], spacing: 4),
-  onChanged: onChanged,
-  onSubmitted: onSubmitted,
-);
+int countDiffHunks(DiffReviewFileItem? file) =>
+    file == null || file.isBinary || file.diffText.isEmpty
+    ? 0
+    : memoizedDiffFrame(
+        file.callId,
+        file.diffText,
+      ).lines.where((l) => l.kind == DiffLineKind.hunk).length;
 
 /// Two-zone footer layout keeping leading scope controls distinct from trailing confirmation actions.
 class DiffReviewWorkbenchFooter extends StatelessWidget {
@@ -110,43 +51,33 @@ class DiffReviewWorkbenchFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final trailingZone = KeyedSubtree(
+    final trail = KeyedSubtree(
       key: const ValueKey('workbench_footer_trailing'),
       child: trailing,
     );
-    final lead = leading;
-    if (lead == null) {
-      return SizedBox(
-        width: double.infinity,
-        child: bistreWrap(
-          [trailingZone],
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.end,
-          center: true,
-        ),
-      );
-    }
-    final leadingZone = KeyedSubtree(
+    Widget wrap(List<Widget> kids, WrapAlignment align, double gap) => SizedBox(
+      width: double.infinity,
+      child: bistreWrap(
+        kids,
+        spacing: gap,
+        runSpacing: 8,
+        alignment: align,
+        center: true,
+      ),
+    );
+    final leadWidget = leading;
+    if (leadWidget == null) return wrap([trail], WrapAlignment.end, 8);
+    final lead = KeyedSubtree(
       key: const ValueKey('workbench_footer_leading'),
-      child: lead,
+      child: leadWidget,
     );
     return LayoutBuilder(
       builder: (_, c) => c.maxWidth < 520
           ? bistreColumn([
-              leadingZone.align(AlignmentDirectional.centerStart),
-              trailingZone.align(AlignmentDirectional.centerEnd),
+              lead.align(AlignmentDirectional.centerStart),
+              trail.align(AlignmentDirectional.centerEnd),
             ], spacing: 8)
-          : SizedBox(
-              width: double.infinity,
-              child: bistreWrap(
-                [leadingZone, trailingZone],
-                spacing: 12,
-                runSpacing: 8,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
-              ),
-            ),
+          : wrap([lead, trail], WrapAlignment.spaceBetween, 12),
     );
   }
 }
@@ -164,34 +95,7 @@ Widget buildWorkbenchHeader(
   BistreUiIcon? icon,
   List<Widget> headerMetaItems = const <Widget>[],
   List<Widget> headerUtilities = const <Widget>[],
-}) => BistreSpacing.steb(16, 10, 10, 10).pad(
-  bistreColumn([
-    bistreRow(
-      [
-        if (icon != null) BistreIcon.accent(icon),
-        InkText(
-          title,
-          role: InkTextRole.titleMedium,
-          singleLine: true,
-          isHeader: true,
-        ).exp,
-        if (canSplit)
-          _buildWorkbenchModeToggle(t, l, split: split, onSetSplit: onSetSplit),
-        bistreCloseButton(closeLabel, onClose, size: 14, dimension: 34),
-      ],
-      spacing: 8,
-      max: true,
-    ),
-    if (headerMetaItems.isNotEmpty || headerUtilities.isNotEmpty)
-      _buildWorkbenchHeaderMetaRow(t, headerMetaItems, headerUtilities),
-  ], spacing: 6),
-);
-
-Widget _buildWorkbenchHeaderMetaRow(
-  BistreThemeData t,
-  List<Widget> headerMetaItems,
-  List<Widget> headerUtilities,
-) {
+}) {
   final metaChildren = <Widget>[
     for (var i = 0; i < headerMetaItems.length; i++) ...[
       if (i > 0)
@@ -199,38 +103,52 @@ Widget _buildWorkbenchHeaderMetaRow(
       headerMetaItems[i],
     ],
   ];
-  return SizedBox(
-    width: double.infinity,
-    child: bistreWrap(
-      [
-        if (metaChildren.isNotEmpty)
-          KeyedSubtree(
-            key: const ValueKey<String>('workbench_header_meta'),
-            child: bistreWrap(
-              metaChildren,
-              spacing: 6,
-              runSpacing: 4,
-              center: true,
+  Widget subWrap(String key, List<Widget> children) => KeyedSubtree(
+    key: ValueKey(key),
+    child: bistreWrap(children, spacing: 6, runSpacing: 4, center: true),
+  );
+  return BistreSpacing.steb(16, 10, 10, 10).pad(
+    bistreColumn([
+      bistreRow(
+        [
+          if (icon != null) BistreIcon.accent(icon),
+          InkText(
+            title,
+            role: InkTextRole.titleMedium,
+            singleLine: true,
+            isHeader: true,
+          ).exp,
+          if (canSplit)
+            _buildWorkbenchModeToggle(
+              t,
+              l,
+              split: split,
+              onSetSplit: onSetSplit,
             ),
+          bistreCloseButton(closeLabel, onClose, size: 14, dimension: 34),
+        ],
+        spacing: 8,
+        max: true,
+      ),
+      if (metaChildren.isNotEmpty || headerUtilities.isNotEmpty)
+        SizedBox(
+          width: double.infinity,
+          child: bistreWrap(
+            [
+              if (metaChildren.isNotEmpty)
+                subWrap('workbench_header_meta', metaChildren),
+              if (headerUtilities.isNotEmpty)
+                BistreSpacing.only(
+                  e: 4,
+                ).pad(subWrap('workbench_header_utilities', headerUtilities)),
+            ],
+            spacing: 10,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
           ),
-        if (headerUtilities.isNotEmpty)
-          KeyedSubtree(
-            key: const ValueKey<String>('workbench_header_utilities'),
-            child: BistreSpacing.only(e: 4).pad(
-              bistreWrap(
-                headerUtilities,
-                spacing: 6,
-                runSpacing: 4,
-                center: true,
-              ),
-            ),
-          ),
-      ],
-      spacing: 10,
-      runSpacing: 6,
-      alignment: WrapAlignment.spaceBetween,
-      center: true,
-    ),
+        ),
+    ], spacing: 6),
   );
 }
 
@@ -244,35 +162,37 @@ Widget _buildWorkbenchModeToggle(
     t.accentWax.withValues(alpha: t.isDark ? 0.18 : 0.10),
     t.bgSurface,
   );
-  Widget segment(String label, bool targetSplit, bool active) =>
-      BistreInteractive(
-        key: !active
-            ? const ValueKey<String>('tool_diff_mode_toggle')
-            : ValueKey<String>(
-                targetSplit ? 'tool_diff_mode_split' : 'tool_diff_mode_unified',
-              ),
-        semanticsLabel: label,
-        selected: active,
-        onTap: () {
-          if (split != targetSplit) onSetSplit(targetSplit);
-        },
-        builder: (_, hovered, _) => EaseDecoration(
-          decoration: BoxDecoration(
-            color: active ? activeBg : (hovered ? t.hoverTint : null),
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: BistreSpacing.xy(10, 4).pad(
-            InkText.caption(
-              label,
-              color: active
-                  ? t.accentWax
-                  : (hovered ? t.inkPrimary : t.inkSecondary),
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              singleLine: true,
-            ),
+  Widget seg(L10nKey key, bool target) {
+    final active = split == target;
+    final label = l.t(key);
+    return BistreInteractive(
+      key: ValueKey<String>(
+        !active
+            ? 'tool_diff_mode_toggle'
+            : (target ? 'tool_diff_mode_split' : 'tool_diff_mode_unified'),
+      ),
+      semanticsLabel: label,
+      selected: active,
+      onTap: () {
+        if (!active) onSetSplit(target);
+      },
+      builder: (_, hov, _) => EaseDecoration(
+        decoration: BoxDecoration(
+          color: active ? activeBg : (hov ? t.hoverTint : null),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: BistreSpacing.xy(10, 4).pad(
+          InkText.caption(
+            label,
+            color: active ? t.accentWax : (hov ? t.inkPrimary : t.inkSecondary),
+            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+            singleLine: true,
           ),
         ),
-      );
+      ),
+    );
+  }
+
   return DecoratedBox(
     decoration: BoxDecoration(
       color: t.bgSurface,
@@ -283,8 +203,8 @@ Widget _buildWorkbenchModeToggle(
     ),
     child: const EdgeInsetsDirectional.all(2).pad(
       bistreRow([
-        segment(l.t(L10nKey.toolDiffUnified), false, !split),
-        segment(l.t(L10nKey.toolDiffSplit), true, split),
+        seg(L10nKey.toolDiffUnified, false),
+        seg(L10nKey.toolDiffSplit, true),
       ], spacing: 2),
     ),
   );
@@ -358,15 +278,22 @@ Widget buildWorkbenchStageFileBar(
   final counts = hasDiff
       ? memoizedDiffLineCounts(item.callId, item.diffText)
       : null;
-  final actions = <Widget>[
-    if (hunkCount > 0) ...[
+  Widget hunkBtn(String k, BistreUiIcon icon, L10nKey tip, int delta) =>
       BistreIconButton(
-        key: const ValueKey('workbench_hunk_prev'),
-        icon: BistreUiIcon.chevronUp,
+        key: ValueKey(k),
+        icon: icon,
         size: 12,
         dimension: 24,
-        semanticsLabel: l.t(L10nKey.chatFindPrev),
-        onPressed: hunkCount > 1 ? () => onStepHunk(-1) : null,
+        semanticsLabel: l.t(tip),
+        onPressed: hunkCount > 1 ? () => onStepHunk(delta) : null,
+      );
+  final actions = <Widget>[
+    if (hunkCount > 0) ...[
+      hunkBtn(
+        'workbench_hunk_prev',
+        BistreUiIcon.chevronUp,
+        L10nKey.chatFindPrev,
+        -1,
       ),
       InkText.caption(
         '${focusedHunk + 1}/$hunkCount',
@@ -374,13 +301,11 @@ Widget buildWorkbenchStageFileBar(
         color: t.inkMuted,
         tabularFigures: true,
       ),
-      BistreIconButton(
-        key: const ValueKey('workbench_hunk_next'),
-        icon: BistreUiIcon.chevronDown,
-        size: 12,
-        dimension: 24,
-        semanticsLabel: l.t(L10nKey.chatFindNext),
-        onPressed: hunkCount > 1 ? () => onStepHunk(1) : null,
+      hunkBtn(
+        'workbench_hunk_next',
+        BistreUiIcon.chevronDown,
+        L10nKey.chatFindNext,
+        1,
       ),
     ],
     if (hasDiff)
@@ -412,14 +337,12 @@ Widget buildWorkbenchStageFileBar(
       wide
           ? bistreRow(
               [
-                Directionality(
+                InkText(
+                  item.path,
+                  role: InkTextRole.codeBlock,
+                  color: t.inkSecondary,
+                  singleLine: true,
                   textDirection: TextDirection.ltr,
-                  child: InkText(
-                    item.path,
-                    role: InkTextRole.codeBlock,
-                    color: t.inkSecondary,
-                    singleLine: true,
-                  ),
                 ).exp,
                 meta,
                 if (hunkCount > 0)

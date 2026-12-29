@@ -1,19 +1,29 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/formatters.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/mcp_permission_helpers.dart'
+    show cachedMcpToolsFor, updateMcpServerConfig;
 import '../feed/content_direction.dart';
-import 'composer_mcp_section.dart';
+import '../model_picker/model_picker_metadata.dart' show activeRailDecoration;
+
+part 'composer_mcp_section.dart';
 
 /// Whether any composer tool setting (Plan mode, active MCP, web search, or assistant
 /// tool overrides) is currently active.
@@ -41,11 +51,7 @@ class ComposerToolsPanel extends StatelessWidget {
   final VoidCallback onDismiss;
   final VoidCallback? onBack;
 
-  static const _div = <Widget>[
-    SizedBox(height: 6),
-    FolioDivider(),
-    SizedBox(height: 6),
-  ];
+  static final _div = BistreSpacing.symV(6).pad(const FolioDivider());
 
   Widget _buildHeader(BistreLocalizationController l10n) => bistreRow(
     [
@@ -81,9 +87,10 @@ class ComposerToolsPanel extends StatelessWidget {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool toolsOff,
-    String webSearch,
   ) {
     final tr = l10n.t;
+    final webSearch =
+        controller.assistantCatalogController.effectiveWebSearchEndpoint;
     final webAccent = !toolsOff && webSearch.isNotEmpty
         ? theme.statusOk
         : theme.inkMuted;
@@ -152,7 +159,7 @@ class ComposerToolsPanel extends StatelessWidget {
 
     return bistreColumn([
       _buildHeader(l10n),
-      ..._div,
+      _div,
       if (ctrl.activeThread != null) ...[
         cap(L10nKey.chatModeHeading),
         const SizedBox(height: 6),
@@ -168,7 +175,7 @@ class ComposerToolsPanel extends StatelessWidget {
             BistreSegmentedOption(value: 'plan', label: tr(L10nKey.modePlan)),
           ],
         ),
-        ..._div,
+        _div,
       ],
       LabelControlLayout(
         gap: 8,
@@ -202,15 +209,10 @@ class ComposerToolsPanel extends StatelessWidget {
           ),
         ),
       ],
-      ..._div,
-      _buildWebSearchRow(
-        theme,
-        l10n,
-        toolsOff,
-        asstCtrl.effectiveWebSearchEndpoint,
-      ),
+      _div,
+      _buildWebSearchRow(theme, l10n, toolsOff),
       if (ctrl.mcpServers.isNotEmpty) ...[
-        ..._div,
+        _div,
         ComposerMcpServersSection(controller: ctrl, toolsOff: toolsOff),
       ],
     ]);

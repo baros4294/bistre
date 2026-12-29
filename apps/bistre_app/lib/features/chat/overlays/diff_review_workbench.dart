@@ -4,8 +4,16 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/display_frame.dart' show DiffLineKind;
+import '../../../design/controls/bistre_action_row.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -14,11 +22,9 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../timeline/tool_timeline_view.dart';
-import 'diff_review_file_rail.dart';
-import 'diff_review_workbench_chrome.dart';
 
-export 'diff_review_workbench_chrome.dart'
-    show DiffReviewFileItem, DiffReviewWorkbenchFooter;
+part 'diff_review_file_rail.dart';
+part 'diff_review_workbench_chrome.dart';
 
 /// Shared borderless split-pane workbench for turn rewind and subagent conflict review.
 ///
@@ -107,10 +113,10 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
   }
 
   bool _isTextInputFocused() {
-    final focusCtx = FocusManager.instance.primaryFocus?.context;
-    if (focusCtx == null) return false;
-    return focusCtx.widget is EditableText ||
-        focusCtx.findAncestorWidgetOfExactType<EditableText>() != null;
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    return ctx != null &&
+        (ctx.widget is EditableText ||
+            ctx.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 
   bool _handleHardwareKey(KeyEvent event) {
@@ -120,25 +126,23 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
       widget.selectedFilePath,
     );
     final hunkCount = countDiffHunks(selected);
+    final hw = HardwareKeyboard.instance;
     if (hunkCount <= 0 ||
         (event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        hw.isControlPressed ||
+        hw.isMetaPressed ||
+        hw.isAltPressed ||
         _isTextInputFocused()) {
       return false;
     }
-    final hw = HardwareKeyboard.instance;
-    if (hw.isControlPressed || hw.isMetaPressed || hw.isAltPressed) {
-      return false;
-    }
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.keyJ || key == LogicalKeyboardKey.keyN) {
-      _stepHunk(1, hunkCount);
-      return true;
-    }
-    if (key == LogicalKeyboardKey.keyK || key == LogicalKeyboardKey.keyP) {
-      _stepHunk(-1, hunkCount);
-      return true;
-    }
-    return false;
+    final delta = switch (event.logicalKey) {
+      LogicalKeyboardKey.keyJ || LogicalKeyboardKey.keyN => 1,
+      LogicalKeyboardKey.keyK || LogicalKeyboardKey.keyP => -1,
+      _ => 0,
+    };
+    if (delta == 0) return false;
+    _stepHunk(delta, hunkCount);
+    return true;
   }
 
   Widget _buildRailContent(DiffReviewFileItem? selected) {
@@ -176,47 +180,40 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     required int hunkCount,
     required int focusedHunk,
   }) {
-    final Widget body;
-    final String switchKey;
-    if (widget.stageOverlay case final overlay?) {
-      body = overlay;
-      switchKey = 'overlay:${overlay.key}';
-    } else if (selected == null) {
-      body = const SizedBox.shrink();
-      switchKey = 'empty';
-    } else if (selected.isBinary) {
-      body = Center(
-        child: InkText.compact(
-          l.t(L10nKey.rewindBinaryDiffNote),
-          color: t.inkMuted,
+    final (body, switchKey) = switch ((widget.stageOverlay, selected)) {
+      (final overlay?, _) => (overlay, 'overlay:${overlay.key}'),
+      (_, null) => (const SizedBox.shrink(), 'empty'),
+      (_, final s?) when s.isBinary || s.diffText.isEmpty => (
+        Center(
+          child: InkText.compact(
+            l.t(
+              s.isBinary
+                  ? L10nKey.rewindBinaryDiffNote
+                  : L10nKey.subagentConflictNoDiff,
+            ),
+            color: t.inkMuted,
+          ),
         ),
-      );
-      switchKey = 'binary:${selected.path}';
-    } else if (selected.diffText.isEmpty) {
-      body = Center(
-        child: InkText.compact(
-          l.t(L10nKey.subagentConflictNoDiff),
-          color: t.inkMuted,
+        '${s.isBinary ? 'binary' : 'nodiff'}:${s.path}',
+      ),
+      (_, final s?) => (
+        ToolDiffViewer(
+          key: ValueKey<String>('diff:${s.callId}:$split'),
+          diffText: s.diffText,
+          callId: s.callId,
+          filePath: s.path,
+          fillHeight: true,
+          frameless: true,
+          showHeader: false,
+          splitMode: split,
+          horizontalScroll: !split,
+          enableContextFolds: true,
+          focusedHunkIndex: hunkCount > 0 ? focusedHunk : null,
+          reduceMotionOverride: widget.reduceMotionOverride,
         ),
-      );
-      switchKey = 'nodiff:${selected.path}';
-    } else {
-      body = ToolDiffViewer(
-        key: ValueKey<String>('diff:${selected.callId}:$split'),
-        diffText: selected.diffText,
-        callId: selected.callId,
-        filePath: selected.path,
-        fillHeight: true,
-        frameless: true,
-        showHeader: false,
-        splitMode: split,
-        horizontalScroll: !split,
-        enableContextFolds: true,
-        focusedHunkIndex: hunkCount > 0 ? focusedHunk : null,
-        reduceMotionOverride: widget.reduceMotionOverride,
-      );
-      switchKey = 'diff:${selected.path}:$split';
-    }
+        'diff:${s.path}:$split',
+      ),
+    };
     return ColoredBox(
       key: widget.diffPaneKey,
       color: t.bgCanvas,

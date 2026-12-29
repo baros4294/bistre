@@ -1,18 +1,4 @@
-import 'dart:math' as math;
-
-import 'package:flutter/widgets.dart';
-
-import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/layout/formatters.dart';
-import '../../../design/layout/label_control_layout.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
-import 'context_breakdown_popover.dart' show ContextGaugeSegment;
+part of 'context_breakdown_popover.dart';
 
 /// Pure row model for the context-window breakdown ledger.
 typedef ContextBreakdownRow = ({
@@ -60,58 +46,62 @@ collectContextBreakdownRows(
   required bool hasDrill,
   required VoidCallback onOpenMcpDrilldown,
 }) {
-  final noPct = l10n.t(L10nKey.chatContextNoPercent);
-  String tokensLabel(int tokens) =>
-      l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)});
-  String pct(int t) => limit == null || limit <= 0
-      ? noPct
-      : formatContextPercent(l10n, L10nKey.chatContextPercent, t, limit);
+  final tr = l10n.t, noPct = tr(L10nKey.chatContextNoPercent);
   ContextBreakdownRow mk(
     String label,
     int tokens,
     Color swatch, {
     String? percentText,
-    bool borderedSwatch = false,
+    bool bordered = false,
     int? barIndex,
     VoidCallback? onTap,
   }) => (
     label: label,
-    tokensText: tokensLabel(tokens),
-    percentText: percentText ?? pct(tokens),
+    tokensText: tr(L10nKey.chatContextTokens, {
+      'tokens': l10n.compactCount(tokens),
+    }),
+    percentText:
+        percentText ??
+        (limit == null || limit <= 0
+            ? noPct
+            : formatContextPercent(
+                l10n,
+                L10nKey.chatContextPercent,
+                tokens,
+                limit,
+              )),
     swatch: swatch,
-    borderedSwatch: borderedSwatch,
+    borderedSwatch: bordered,
     barIndex: barIndex,
     onTap: onTap,
   );
-  final tr = l10n.t;
   var nextBarIdx = 0;
-  final primary = <ContextBreakdownRow>[
-    for (final s in sent)
-      mk(
-        tr(contextCategoryLabelKey(s.kind), {'count': s.count ?? 0}),
-        s.tokens,
-        s.color,
-        barIndex: nextBarIdx++,
-        onTap: s.kind == 'mcp_tools' && hasDrill ? onOpenMcpDrilldown : null,
-      ),
-    if (reserve > 0)
-      mk(
-        tr(L10nKey.chatContextCatReserve),
-        reserve,
-        reserveColor,
-        barIndex: nextBarIdx++,
-      ),
-    if (limit != null)
-      mk(
-        tr(L10nKey.chatContextCatFree),
-        free,
-        theme.bgSurface,
-        borderedSwatch: true,
-        barIndex: free > 0 ? nextBarIdx++ : null,
-      ),
-  ];
   return (
-    primary: primary,
+    primary: [
+      for (final s in sent)
+        mk(
+          tr(contextCategoryLabelKey(s.kind), {'count': s.count ?? 0}),
+          s.tokens,
+          s.color,
+          barIndex: nextBarIdx++,
+          onTap: s.kind == 'mcp_tools' && hasDrill ? onOpenMcpDrilldown : null,
+        ),
+      if (reserve > 0)
+        mk(
+          tr(L10nKey.chatContextCatReserve),
+          reserve,
+          reserveColor,
+          barIndex: nextBarIdx++,
+        ),
+      if (limit != null)
+        mk(
+          tr(L10nKey.chatContextCatFree),
+          free,
+          theme.bgSurface,
+          bordered: true,
+          barIndex: free > 0 ? nextBarIdx++ : null,
+        ),
+    ],
     deferred: [
       for (final c in notSent)
         mk(
@@ -119,7 +109,11 @@ collectContextBreakdownRows(
           c.tokens,
           theme.contextSegmentColor(c.kind),
           percentText: noPct,
-          onTap: hasDrill ? onOpenMcpDrilldown : null,
+          onTap:
+              hasDrill &&
+                  (c.kind == 'deferred_mcp_tools' || c.kind == 'mcp_tools')
+              ? onOpenMcpDrilldown
+              : null,
         ),
     ],
   );
@@ -165,15 +159,15 @@ Widget _buildLedgerRow(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   ContextBreakdownRow r,
-  ContextBreakdownRowLayout lo, {
-  required bool hasDrill,
-  required int? hoveredBarIndex,
-  required ValueChanged<int?> onHoverBarIndex,
-}) {
-  void setHover(bool hovered) {
+  ContextBreakdownRowLayout lo,
+  bool hasDrill,
+  int? hoveredBarIndex,
+  ValueChanged<int?> onHoverBarIndex,
+) {
+  void setHover(bool hov) {
     final idx = r.barIndex;
     if (idx == null) return;
-    if (hovered) {
+    if (hov) {
       onHoverBarIndex(idx);
     } else if (hoveredBarIndex == idx) {
       onHoverBarIndex(null);
@@ -242,56 +236,37 @@ Widget _buildLedgerRow(
     'tokens': r.tokensText,
     'percent': r.percentText,
   });
-  return _wrapLedgerRow(
-    theme,
-    r,
-    content,
-    rowLabel,
-    hoveredBarIndex: hoveredBarIndex,
-    onHover: setHover,
-  );
-}
-
-Widget _wrapLedgerRow(
-  BistreThemeData theme,
-  ContextBreakdownRow r,
-  Widget content,
-  String rowLabel, {
-  required int? hoveredBarIndex,
-  required ValueChanged<bool> onHover,
-}) {
   if (r.onTap != null) {
     return BistreInteractive(
       onTap: r.onTap,
-      onHoverChanged: onHover,
+      onHoverChanged: setHover,
       semanticsLabel: rowLabel,
-      builder: (_, hovered, _) => bistrePanel(
-        hovered ? theme.hoverTint : null,
+      builder: (_, hov, _) => bistrePanel(
+        hov ? theme.hoverTint : null,
         radius: BistreRadius.control,
         child: content.constrain(minHeight: 40),
       ),
     );
   }
-  Widget staticRow = bistrePanel(
+  final panel = bistrePanel(
     r.barIndex != null && hoveredBarIndex == r.barIndex
         ? theme.hoverTint
         : null,
     radius: BistreRadius.control,
     child: content,
   );
-  if (r.barIndex != null) {
-    staticRow = MouseRegion(
-      opaque: false,
-      onEnter: (_) => onHover(true),
-      onExit: (_) => onHover(false),
-      child: staticRow,
-    );
-  }
   return Semantics(
     container: true,
     excludeSemantics: true,
     label: rowLabel,
-    child: staticRow,
+    child: r.barIndex == null
+        ? panel
+        : MouseRegion(
+            opaque: false,
+            onEnter: (_) => setHover(true),
+            onExit: (_) => setHover(false),
+            child: panel,
+          ),
   );
 }
 
@@ -313,20 +288,22 @@ Widget buildContextBreakdownLedger(
       c.maxWidth,
       hasDrill,
     );
-    Widget row(ContextBreakdownRow r) => _buildLedgerRow(
-      theme,
-      l10n,
-      r,
-      lo,
-      hasDrill: hasDrill,
-      hoveredBarIndex: hoveredBarIndex,
-      onHoverBarIndex: onHoverBarIndex,
-    );
-    return bistreColumn([
-      for (var i = 0; i < primary.length; i++) ...[
+    List<Widget> rowsOf(List<ContextBreakdownRow> list) => [
+      for (var i = 0; i < list.length; i++) ...[
         if (i > 0) const FolioDivider(),
-        row(primary[i]),
+        _buildLedgerRow(
+          theme,
+          l10n,
+          list[i],
+          lo,
+          hasDrill,
+          hoveredBarIndex,
+          onHoverBarIndex,
+        ),
       ],
+    ];
+    return bistreColumn([
+      ...rowsOf(primary),
       if (deferred.isNotEmpty) ...[
         const FolioDivider(),
         BistreSpacing.only(t: 10, b: 4).pad(
@@ -337,10 +314,7 @@ Widget buildContextBreakdownLedger(
             isHeader: true,
           ),
         ),
-        for (var i = 0; i < deferred.length; i++) ...[
-          if (i > 0) const FolioDivider(),
-          row(deferred[i]),
-        ],
+        ...rowsOf(deferred),
       ],
     ]);
   },

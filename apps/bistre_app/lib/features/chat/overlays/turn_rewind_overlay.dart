@@ -3,8 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -13,7 +18,6 @@ import '../../shell/controller/folio_controller.dart';
 import 'diff_review_workbench.dart';
 import 'turn_rewind_cards.dart';
 import 'turn_rewind_counts.dart';
-import 'turn_rewind_turn_rail.dart';
 
 export 'turn_rewind_cards.dart' show EmptyComposerEscapeTracker;
 export 'turn_rewind_counts.dart'
@@ -21,6 +25,8 @@ export 'turn_rewind_counts.dart'
         debugRewindPrecomputeCount,
         debugRewindPreviewCount,
         precomputeTurnFileCounts;
+
+part 'turn_rewind_turn_rail.dart';
 
 enum _PreviewPhase { loading, ready, error }
 
@@ -62,15 +68,12 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       _phase == _PreviewPhase.ready ? _preview : null;
   String? get _targetTag => _isCheckpointMode
       ? 'checkpoint=${widget.checkpointId}'
-      : _selectedTurnId != null
-      ? 'turn=$_selectedTurnId'
-      : null;
-
+      : (_selectedTurnId != null ? 'turn=$_selectedTurnId' : null);
   EngineRewindTarget? get _target => _isCheckpointMode
       ? EngineRewindTarget.checkpoint(widget.checkpointId)
-      : _selectedTurnId != null
-      ? EngineRewindTarget.turn(_selectedTurnId)
-      : null;
+      : (_selectedTurnId != null
+            ? EngineRewindTarget.turn(_selectedTurnId)
+            : null);
 
   Object _currentKey(FolioController c) => (
     c.visibleBranchNodes,
@@ -111,21 +114,22 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     super.initState();
     _lastStreaming = _ctrl.isStreaming;
     _bind(_ctrl, true);
-    final turns = _ensureTurnCache();
-    if (!_isCheckpointMode) _selectedTurnId = turns.firstOrNull?.turn.id;
+    if (!_isCheckpointMode)
+      _selectedTurnId = _ensureTurnCache().firstOrNull?.turn.id;
     if (_target case final t?) unawaited(_loadPreview(t));
   }
 
   @override
   void didUpdateWidget(covariant TurnRewindOverlay old) {
     super.didUpdateWidget(old);
-    final changed = old.controller != _ctrl;
-    if (changed) {
+    if (old.controller != _ctrl) {
       _bind(old.controller, false);
       _bind(_ctrl, true);
       _lastStreaming = _ctrl.isStreaming;
+      _cacheKey = null;
+    } else if (old.checkpointId != widget.checkpointId) {
+      _cacheKey = null;
     }
-    if (changed || old.checkpointId != widget.checkpointId) _cacheKey = null;
   }
 
   @override
@@ -180,8 +184,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final active = _ctrl.activeThread, target = _target, prev = _readyPreview;
     if (_submitting || active == null || target == null || prev == null) return;
     final skips = <String>[], overwrites = <String>[];
-    for (final f in prev.files) {
-      if (!f.hasExternalConflict) continue;
+    for (final f in prev.files.where((f) => f.hasExternalConflict)) {
       (_overwriteConflicts.contains(f.filePath) ? overwrites : skips).add(
         f.filePath,
       );
@@ -241,22 +244,26 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         : preview;
   }
 
+  (L10nKey, Color) _actionStyle(EngineRewindFileAction a) => switch (a) {
+    EngineRewindFileAction.restore => (
+      L10nKey.rewindActionRestore,
+      _t.accentBrass,
+    ),
+    EngineRewindFileAction.delete => (L10nKey.rewindActionDelete, _t.statusErr),
+    EngineRewindFileAction.recreate => (
+      L10nKey.rewindActionRecreate,
+      _t.statusOk,
+    ),
+  };
+
   List<DiffReviewFileItem> _fileItems(List<EngineRewindFilePreview> files) => [
     for (final f in files)
       DiffReviewFileItem(
         path: f.filePath,
         diffText: f.diffText,
         callId: 'rewind:${f.filePath}',
-        badgeLabel: _l.t(switch (f.action) {
-          EngineRewindFileAction.restore => L10nKey.rewindActionRestore,
-          EngineRewindFileAction.delete => L10nKey.rewindActionDelete,
-          EngineRewindFileAction.recreate => L10nKey.rewindActionRecreate,
-        }),
-        badgeColor: switch (f.action) {
-          EngineRewindFileAction.restore => _t.accentBrass,
-          EngineRewindFileAction.delete => _t.statusErr,
-          EngineRewindFileAction.recreate => _t.statusOk,
-        },
+        badgeLabel: _l.t(_actionStyle(f.action).$1),
+        badgeColor: _actionStyle(f.action).$2,
         hasConflict: f.hasExternalConflict,
         isBinary: f.isBinary,
       ),
@@ -342,8 +349,8 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
   }
 
   Widget? _buildStageBanner(bool blocked, EngineRewindFilePreview? selected) {
-    final showConflict = selected != null && selected.hasExternalConflict;
-    if (!blocked && !showConflict) return null;
+    final conflict = selected != null && selected.hasExternalConflict;
+    if (!blocked && !conflict) return null;
     return bistreColumn([
       if (blocked)
         buildRewindActiveRunBanner(
@@ -352,8 +359,8 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
           onStop: () =>
               unawaited(_ctrl.composerDraftController.cancelStreaming()),
         ),
-      if (blocked && showConflict) const FolioDivider(),
-      if (showConflict)
+      if (blocked && conflict) const FolioDivider(),
+      if (conflict)
         buildRewindConflictBar(
           _t,
           _l,
@@ -366,44 +373,6 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         ),
     ]);
   }
-
-  Widget _buildEmptyOrStatusStage({required bool emptyTurns}) =>
-      switch (_phase) {
-        _PreviewPhase.loading => Center(
-          child: BistreSpacing.xy(24, 24).pad(
-            _progress(
-              L10nKey.rewindPreviewLoading,
-              'rewind_preview_loading',
-            ).constrain(maxWidth: 360, minHeight: 72),
-          ),
-        ),
-        _PreviewPhase.error => BistreSpacing.xy(16, 16).pad(
-          buildRewindErrorBanner(
-            _t,
-            _l,
-            _ctrl,
-            'preview',
-            _previewError!,
-            L10nKey.rewindPreviewError,
-            targetTag: _targetTag,
-            onRetry: _target == null
-                ? null
-                : () => unawaited(_loadPreview(_target!)),
-          ),
-        ),
-        _PreviewPhase.ready => Center(
-          child: FolioEmptyState(
-            key: const ValueKey('rewind_empty_preview_state'),
-            icon: BistreUiIcon.document,
-            title: _l.t(
-              emptyTurns
-                  ? L10nKey.rewindEmptyTurns
-                  : L10nKey.rewindNoFileChanges,
-            ),
-            cue: _l.t(L10nKey.rewindNoFileChangesHint),
-          ),
-        ),
-      };
 
   Widget _buildFooter(
     bool blocked,

@@ -1,19 +1,4 @@
-import 'package:flutter/widgets.dart';
-
-import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/motion/sliding_rubric_rail.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
-import '../../settings/shared/settings_helpers.dart' show providerLabIcon;
-import 'model_picker_metadata.dart';
+part of 'model_picker_popover.dart';
 
 /// Footer action row in [ModelPickerPopover] to open Provider Settings.
 Widget buildManageProvidersRow(
@@ -64,14 +49,11 @@ Widget _railTile(
       hovered: hovered,
       highlighted: highlighted || focused,
     ),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(minHeight: minHeight),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        heightFactor: 1,
-        child: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad).pad(child),
-      ),
-    ),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      heightFactor: 1,
+      child: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad).pad(child),
+    ).constrain(minHeight: minHeight),
   ),
 );
 
@@ -104,14 +86,12 @@ Widget buildModelPickerUnconfiguredFooter(
       ], max: true),
       key: const Key('model_picker_unconfigured_toggle'),
       expanded: open,
-      vPad: 7,
     ),
     DisclosureReveal(
       open: open,
       reduceMotionOverride: reduceMotionOverride,
-      child: Padding(
-        padding: BistreSpacing.only(t: 4),
-        child: ScrollEdgeFade(
+      child: BistreSpacing.only(t: 4).pad(
+        ScrollEdgeFade(
           fadeColor: theme.bgElevated,
           child: ListView.separated(
             shrinkWrap: providers.length <= 4,
@@ -162,9 +142,8 @@ Widget buildModelPickerSectionHeader(
     lightDepth: 0.03,
     darkDepth: 0.14,
   ),
-  child: Padding(
-    padding: BistreSpacing.only(s: 10, e: 10, t: 6, b: 6),
-    child: bistreRow(
+  child: BistreSpacing.xy(10, 6).pad(
+    bistreRow(
       [
         if (provider != null) providerLabIcon(provider, size: 12),
         InkText(
@@ -174,14 +153,12 @@ Widget buildModelPickerSectionHeader(
           singleLine: true,
         ).exp,
         if (count != null)
-          Directionality(
+          InkText.caption(
+            '$count',
+            color: theme.inkMuted,
+            tabularFigures: true,
+            singleLine: true,
             textDirection: TextDirection.ltr,
-            child: InkText.caption(
-              '$count',
-              color: theme.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
-            ),
           ),
       ],
       spacing: 6,
@@ -192,37 +169,36 @@ Widget buildModelPickerSectionHeader(
 
 List<Widget> _optionIndicators(
   BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required EngineProvider provider,
-  required bool showProviderBadge,
-  required bool storesReplies,
-  required EngineModelCatalogInfo? catalog,
-}) {
+  BistreLocalizationController l10n,
+  ModelPickerOption option,
+  bool showProviderBadge,
+) {
+  final p = option.provider;
   final showName =
       showProviderBadge &&
-      provider.customIconPath.trim().isEmpty &&
+      p.customIconPath.trim().isEmpty &&
       LabIconCatalog.resolve(
-            iconSlug: provider.iconSlug,
-            dialect: provider.dialect,
-            providerName: provider.name,
+            iconSlug: p.iconSlug,
+            dialect: p.dialect,
+            providerName: p.name,
           ) ==
           null;
   return <Widget>[
     if (showName)
-      InkText.caption(provider.name, color: theme.inkMuted, singleLine: true),
-    if (provider.isLocal)
+      InkText.caption(p.name, color: theme.inkMuted, singleLine: true),
+    if (p.isLocal)
       buildModelMicroIndicator(
         BistreUiIcon.server,
         l10n.t(L10nKey.chatModelLocal),
         theme.statusOk,
       ),
-    if (storesReplies)
+    if (providerMayStoreReplies(p) && p.useServerStateCache)
       buildModelMicroIndicator(
         BistreUiIcon.shield,
         l10n.t(L10nKey.chatModelStored),
         theme.statusWarn,
       ),
-    ...buildModelCapabilityIndicators(theme, l10n, catalog),
+    ...buildModelCapabilityIndicators(theme, l10n, option.catalog),
   ];
 }
 
@@ -230,31 +206,22 @@ List<Widget> _optionIndicators(
 /// active rail, unboxed optical capability indicators, and aligned tabular ledger columns.
 Widget buildModelPickerOptionRow(
   BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required EngineProvider provider,
-  required String modelId,
+  BistreLocalizationController l10n,
+  ModelPickerOption option, {
   required bool selected,
   required bool showProviderBadge,
-  required bool storesReplies,
   required VoidCallback onSelect,
-  EngineModelCatalogInfo? catalog,
   bool highlighted = false,
   bool isFavorite = false,
   double minHeight = 36,
   VoidCallback? onToggleFavorite,
   ValueChanged<bool>? onHoverChanged,
 }) {
-  final indicators = _optionIndicators(
-    theme,
-    l10n,
-    provider: provider,
-    showProviderBadge: showProviderBadge,
-    storesReplies: storesReplies,
-    catalog: catalog,
-  );
+  final provider = option.provider, modelId = option.modelId;
+  final indicators = _optionIndicators(theme, l10n, option, showProviderBadge);
   final ledger = buildModelLedgerColumns(
     theme,
-    catalog: catalog,
+    catalog: option.catalog,
     isLocal: provider.isLocal,
     compact: true,
   );
@@ -274,34 +241,21 @@ Widget buildModelPickerOptionRow(
             ledger != null &&
             constraints.maxWidth >= 320 &&
             textScaleOf(context) < 1.5;
-        final secondLineWidgets = <Widget>[
-          ...indicators,
-          if (!wideLedger && ledger != null) ledger,
-        ];
-        final hasSecondLine = secondLineWidgets.isNotEmpty;
+        final sub = [...indicators, if (!wideLedger && ledger != null) ledger];
         return bistreRow(
           [
-            Padding(
-              padding: BistreSpacing.only(t: hasSecondLine ? 2 : 0),
-              child: providerLabIcon(provider, modelId: modelId, size: 15),
-            ),
+            BistreSpacing.only(t: sub.isNotEmpty ? 2 : 0)
+                .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
             bistreColumn([
               InkText.compact(
                 modelId,
                 color: selected ? theme.accentBrass : theme.inkPrimary,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                singleLine: true,
               ),
-              if (hasSecondLine)
-                Padding(
-                  padding: BistreSpacing.only(t: 3),
-                  child: bistreWrap(
-                    secondLineWidgets,
-                    spacing: 8,
-                    runSpacing: 2,
-                  ),
-                ),
+              if (sub.isNotEmpty)
+                BistreSpacing.only(t: 3)
+                    .pad(bistreWrap(sub, spacing: 8, runSpacing: 2)),
             ]).exp,
             if (wideLedger) ledger,
             if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
@@ -323,7 +277,7 @@ Widget buildModelPickerOptionRow(
           ],
           spacing: 8,
           max: true,
-          crossAxisAlignment: hasSecondLine
+          crossAxisAlignment: sub.isNotEmpty
               ? CrossAxisAlignment.start
               : CrossAxisAlignment.center,
         );
@@ -350,72 +304,9 @@ Widget buildModelPickerEmptyState(
         ? l10n.t(L10nKey.providerStatusNotConnected)
         : l10n.t(L10nKey.chatModelNoMatches, {'query': query}),
     actionLabel: hasFilter ? l10n.t(L10nKey.settingsClearSearch) : null,
-    actionKey: hasFilter
-        ? const ValueKey<String>('model_picker_empty_clear')
-        : null,
+    actionKey: hasFilter ? const ValueKey('model_picker_empty_clear') : null,
     onAction: hasFilter ? onClearFilters : null,
     announce: true,
     padding: BistreSpacing.xy(2, 10),
   ),
-);
-
-/// Virtualized grouped model list inside [ModelPickerPopover].
-Widget buildModelPickerList(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required List<ModelPickerListItem> items,
-  required ScrollController? controller,
-  required bool unified,
-  required int highlightedListIdx,
-  required bool keyboardHighlight,
-  required bool showProviderBadge,
-  required double rowMinHeight,
-  required bool Function(ModelPickerOption) isActive,
-  required bool Function(ModelPickerOption) isFavorite,
-  required ValueChanged<int> onHoverItemIndex,
-  required ValueChanged<ModelPickerOption> onToggleFavorite,
-  required ValueChanged<ModelPickerOption> onSelect,
-}) => ListView.separated(
-  key: const Key('model_picker_list'),
-  controller: unified ? null : controller,
-  shrinkWrap: unified || items.length <= 12,
-  physics: unified ? const NeverScrollableScrollPhysics() : null,
-  padding: BistreSpacing.steb(12, 0, 12, 4),
-  itemCount: items.length,
-  separatorBuilder: (_, _) => const FolioDivider(),
-  itemBuilder: (_, i) => switch (items[i]) {
-    ModelPickerSectionItem(
-      :final title,
-      :final sectionKey,
-      :final provider,
-      :final count,
-    ) =>
-      buildModelPickerSectionHeader(
-        theme,
-        title,
-        key: ValueKey('model_picker_section_$sectionKey'),
-        provider: provider,
-        count: count,
-      ),
-    ModelPickerOptionItem(:final option) => buildModelPickerOptionRow(
-      theme,
-      l10n,
-      provider: option.provider,
-      modelId: option.modelId,
-      selected: isActive(option),
-      highlighted: keyboardHighlight && i == highlightedListIdx,
-      showProviderBadge: showProviderBadge,
-      storesReplies:
-          providerMayStoreReplies(option.provider) &&
-          option.provider.useServerStateCache,
-      catalog: option.catalog,
-      minHeight: rowMinHeight,
-      isFavorite: isFavorite(option),
-      onHoverChanged: (inside) {
-        if (inside) onHoverItemIndex(i);
-      },
-      onToggleFavorite: () => onToggleFavorite(option),
-      onSelect: () => onSelect(option),
-    ),
-  },
 );

@@ -4,20 +4,29 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/popover_placement.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shared/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
 import '../composer/thinking_control.dart';
-import 'model_picker_header.dart';
 import 'model_picker_metadata.dart';
-import 'model_picker_unconfigured_footer.dart';
 
 export 'model_picker_metadata.dart' show providerMayStoreReplies;
+
+part 'model_picker_header.dart';
+part 'model_picker_unconfigured_footer.dart';
 
 /// Cross-provider searchable model picker popover for ready providers, with
 /// virtualized hairline-separated rows, keyboard navigation, and tabular match counts.
@@ -56,6 +65,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   int _highlightedOptionIdx = 0;
 
   FolioController get _ctrl => widget.controller;
+  void _mutate(VoidCallback fn) => setState(fn);
 
   @override
   void initState() {
@@ -292,52 +302,22 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         _queryCtrl.text.isNotEmpty ||
         _providerFilter.isNotEmpty ||
         _vendorFilter.isNotEmpty;
-    final refreshId = ModelPickerCatalogIndex.refreshTargetId(
-      ready,
-      providerFilter: _providerFilter,
-      activeProviderId: activeProvId,
-    );
-    final top = buildModelPickerHeader(
+    final refreshId = _providerFilter.isNotEmpty
+        ? _providerFilter
+        : ready.any((p) => p.id == activeProvId)
+        ? activeProvId
+        : ready.firstOrNull?.id;
+    final top = _buildHeader(
       theme,
       l10n,
-      queryController: _queryCtrl,
-      queryFocus: _queryFocus,
       providerNames: providerNames,
       vendorCounts: _catalogIndex.vendorCountsFor(_providerFilter),
-      providerFilter: _providerFilter,
-      vendorFilter: _vendorFilter,
-      openFilterMenu: _openFilterMenu,
       matchedCount: matched.length,
       totalCount: allOptions.length,
       hasFilter: hasFilter,
       liveAnnouncement: _keyboardHighlight ? (hlOpt?.modelId ?? '') : '',
-      reduceMotionOverride: _ctrl.reduceMotionOverride,
-      showRefresh: refreshId != null,
-      onRefresh: refreshId == null || _ctrl.loadingModelsProviderId == refreshId
-          ? null
-          : () => unawaited(
-              _ctrl.fetchModelsForProvider(refreshId, showErrorToast: true),
-            ),
-      onQuerySubmitted: () {
-        if (hlOpt != null) _selectOption(hlOpt);
-      },
-      onQueryChanged: (_) => setState(() {
-        _highlightedOptionIdx = 0;
-        _keyboardHighlight = true;
-      }),
-      onClearFilters: _clearFilters,
-      onToggleFilterMenu: (id) =>
-          setState(() => _openFilterMenu = _openFilterMenu == id ? '' : id),
-      onSelectProviderFilter: (id) => setState(() {
-        _providerFilter = id;
-        _vendorFilter = _openFilterMenu = '';
-        _highlightedOptionIdx = 0;
-      }),
-      onSelectVendorFilter: (id) => setState(() {
-        _vendorFilter = id;
-        _openFilterMenu = '';
-        _highlightedOptionIdx = 0;
-      }),
+      refreshId: refreshId,
+      highlightedOption: hlOpt,
     );
     final footer = _buildFooter(theme, l10n, unconfigured);
     final empty = buildModelPickerEmptyState(
@@ -349,36 +329,6 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final rowMinH = (isTouchViewport(context) || isCompactViewport(context))
         ? 44.0
         : 36.0;
-    Widget buildList(bool unified) => buildModelPickerList(
-      theme,
-      l10n,
-      items: items,
-      controller: _listScroll,
-      unified: unified,
-      highlightedListIdx: hlIdx,
-      keyboardHighlight: _keyboardHighlight,
-      showProviderBadge: providerNames.length > 1,
-      rowMinHeight: rowMinH,
-      isActive: isActive,
-      isFavorite: (o) =>
-          _ctrl.catalog.isFavoriteModel(o.provider.id, o.modelId),
-      onHoverItemIndex: (i) {
-        final pos = optIdx.indexOf(i);
-        if (pos >= 0 && (_highlightedOptionIdx != pos || _keyboardHighlight)) {
-          setState(() {
-            _highlightedOptionIdx = pos;
-            _keyboardHighlight = false;
-          });
-        }
-      },
-      onToggleFavorite: (o) => unawaited(
-        _ctrl.modelCatalogController.toggleFavoriteModel(
-          o.provider.id,
-          o.modelId,
-        ),
-      ),
-      onSelect: _selectOption,
-    );
     final highScale = MediaQuery.textScalerOf(context).scale(1) >= 1.75;
     return Focus(
       canRequestFocus: false,
@@ -388,7 +338,17 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         builder: (_, box) {
           final unified =
               highScale || _openFilterMenu.isNotEmpty || box.maxHeight < 320;
-          final list = buildList(unified);
+          final list = _buildModelList(
+            theme,
+            l10n,
+            items: items,
+            optIdx: optIdx,
+            hlIdx: hlIdx,
+            unified: unified,
+            showProviderBadge: providerNames.length > 1,
+            rowMinHeight: rowMinH,
+            isActive: isActive,
+          );
           if (unified) {
             return SingleChildScrollView(
               controller: _listScroll,

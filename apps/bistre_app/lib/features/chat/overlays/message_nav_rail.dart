@@ -1,14 +1,22 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'message_nav_map_popover.dart';
+
+part 'message_nav_map_popover.dart';
 
 /// Pure projection of navigable turns from [nodes] and optional [renderRows].
 List<NavTurnEntry> navigableMessageTurns(
@@ -63,13 +71,14 @@ class MessageNavRail extends StatefulWidget {
 
 class _MessageNavRailState extends State<MessageNavRail>
     with SingleTickerProviderStateMixin {
-  final FolioOverlayController _mapOverlay = FolioOverlayController();
-  final LayerLink _mapLink = LayerLink();
-  final GlobalKey _railKey = GlobalKey();
+  final _mapOverlay = FolioOverlayController();
+  final _mapLink = LayerLink();
+  final _railKey = GlobalKey();
   late final AnimationController _controller;
   late final CurvedAnimation _curve;
   late final Animation<Offset> _slide;
   bool _hasFocus = false, _wasDismissed = true, _syncing = false;
+  List<NavTurnEntry> _turns = const [];
 
   bool get _showRail =>
       widget.visible ||
@@ -79,6 +88,7 @@ class _MessageNavRailState extends State<MessageNavRail>
   @override
   void initState() {
     super.initState();
+    _turns = navigableMessageTurns(widget.nodes, widget.renderRows);
     _controller = AnimationController(vsync: this, value: _showRail ? 1.0 : 0.0)
       ..addStatusListener(_handleAnimationStatus);
     _curve = CurvedAnimation(parent: _controller, curve: BistreMotion.easeOut);
@@ -99,6 +109,10 @@ class _MessageNavRailState extends State<MessageNavRail>
   @override
   void didUpdateWidget(covariant MessageNavRail oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.nodes, widget.nodes) ||
+        !identical(oldWidget.renderRows, widget.renderRows)) {
+      _turns = navigableMessageTurns(widget.nodes, widget.renderRows);
+    }
     _syncVisibility(inLifecycle: true);
   }
 
@@ -126,19 +140,15 @@ class _MessageNavRailState extends State<MessageNavRail>
     try {
       _controller.duration = dur;
       if (dur == Duration.zero) {
-        if (_controller.isAnimating) _controller.stop();
-        final target = show ? 1.0 : 0.0;
-        if (_controller.value != target) _controller.value = target;
+        _controller
+          ..stop()
+          ..value = show ? 1.0 : 0.0;
         _wasDismissed = _controller.isDismissed;
-        return;
-      }
-      if (show) {
-        if (_controller.status != AnimationStatus.forward &&
-            _controller.status != AnimationStatus.completed) {
-          _controller.forward().ignore();
-        }
-      } else if (_controller.status != AnimationStatus.reverse &&
-          _controller.status != AnimationStatus.dismissed) {
+      } else if (show && !_controller.isForwardOrCompleted) {
+        _controller.forward().ignore();
+      } else if (!show &&
+          _controller.status != AnimationStatus.reverse &&
+          !_controller.isDismissed) {
         _controller.reverse().ignore();
       }
     } finally {
@@ -156,9 +166,10 @@ class _MessageNavRailState extends State<MessageNavRail>
   @override
   void dispose() {
     _mapOverlay.openListenable.removeListener(_onMapOverlayChanged);
-    _controller.removeStatusListener(_handleAnimationStatus);
+    _controller
+      ..removeStatusListener(_handleAnimationStatus)
+      ..dispose();
     _curve.dispose();
-    _controller.dispose();
     super.dispose();
   }
 
@@ -202,8 +213,7 @@ class _MessageNavRailState extends State<MessageNavRail>
 
   @override
   Widget build(BuildContext context) {
-    final turns = navigableMessageTurns(widget.nodes, widget.renderRows);
-    if (turns.length < 2) return const SizedBox.shrink();
+    if (_turns.length < 2) return const SizedBox.shrink();
     final showRail = _showRail;
     final dismissed = _controller.isDismissed;
     final dir = Directionality.of(context);
@@ -219,7 +229,7 @@ class _MessageNavRailState extends State<MessageNavRail>
             child: FolioOverlay(
               controller: _mapOverlay,
               overlayBuilder: (_) => MessageNavMapPopover(
-                turns: navigableMessageTurns(widget.nodes, widget.renderRows),
+                turns: _turns,
                 mapLink: _mapLink,
                 anchorContext: _railKey.currentContext,
                 reduceMotionOverride: widget.reduceMotionOverride,

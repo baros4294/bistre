@@ -4,20 +4,24 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'context_breakdown_ledger.dart';
 import 'context_breakdown_skills_section.dart';
 import 'context_budget_bar.dart';
 import 'context_gauge_ring.dart';
 import 'context_mcp_page.dart';
 
 export '../../../design/layout/formatters.dart' show contextPercent;
+
+part 'context_breakdown_ledger.dart';
 
 /// Context-window and cost breakdown inspector (`docs/UI_DESIGN.md`).
 ///
@@ -116,54 +120,48 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Widget _buildMain() {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final b = widget.breakdown;
-    final limit = b.limitTokens ?? widget.limitTokens;
+    final b = widget.breakdown, limit = b.limitTokens ?? widget.limitTokens;
     final used = b.totalSent;
     final fraction = widget.overLimit
         ? 1.0
-        : (limit == null || limit <= 0)
-        ? 0.0
-        : (used / limit).clamp(0.0, 1.0);
+        : (limit == null || limit <= 0 ? 0.0 : (used / limit).clamp(0.0, 1.0));
     final level = contextFillLevelFor(fraction, overLimit: widget.overLimit);
     final sent = contextSentSegments(theme, b);
-    final notSent = b.categories.where((c) => !c.sent && c.tokens > 0).toList();
     final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit);
     final free = limit == null ? 0 : math.max(0, limit - used - reserve);
     final reserveColor = theme.contextSegmentColor('reserve');
-    final hasDrill = b.mcp.isNotEmpty;
     final trackColor = theme.reducedEffects
         ? theme.borderControl
         : theme.contextRingTrack;
-    final bar = <ContextBudgetSegment>[
-      for (final s in sent) (tokens: s.tokens, color: s.color),
-      if (reserve > 0) (tokens: reserve, color: reserveColor),
-      if (free > 0) (tokens: free, color: trackColor),
-    ];
     final rows = collectContextBreakdownRows(
       theme,
       l10n,
       sent: sent,
-      notSent: notSent,
+      notSent: b.categories.where((c) => !c.sent && c.tokens > 0).toList(),
       limit: limit,
       reserve: reserve,
       free: free,
       reserveColor: reserveColor,
-      hasDrill: hasDrill,
+      hasDrill: b.mcp.isNotEmpty,
       onOpenMcpDrilldown: () => _setPage(true),
     );
     final footer = _buildFooter(theme, l10n, b, level);
 
     return bistreColumn([
-      _buildHeader(theme, l10n, used: used, limit: limit, level: level),
+      _buildHeader(theme, l10n, used, limit, level),
       const SizedBox(height: BistreSpacing.s8),
       ContextBudgetMeter(
-        segments: bar,
+        segments: [
+          for (final s in sent) (tokens: s.tokens, color: s.color),
+          if (reserve > 0) (tokens: reserve, color: reserveColor),
+          if (free > 0) (tokens: free, color: trackColor),
+        ],
         trackColor: trackColor,
         highContrast: theme.reducedEffects,
         highlightedIndex: _hoveredBarIndex,
       ),
       const SizedBox(height: 6),
-      _buildTelemetrySubrow(theme, l10n, used: used, limit: limit, b: b),
+      _buildTelemetrySubrow(theme, l10n, used, limit, b),
       const SizedBox(height: BistreSpacing.s8),
       const FolioDivider(),
       buildContextBreakdownLedger(
@@ -171,7 +169,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         l10n,
         primary: rows.primary,
         deferred: rows.deferred,
-        hasDrill: hasDrill,
+        hasDrill: b.mcp.isNotEmpty,
         hoveredBarIndex: _hoveredBarIndex,
         onHoverBarIndex: _setHoveredBar,
       ),
@@ -199,18 +197,13 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
 
   Widget _buildHeader(
     BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required int used,
-    required int? limit,
-    required ContextFillLevel level,
-  }) {
+    BistreLocalizationController l10n,
+    int used,
+    int? limit,
+    ContextFillLevel level,
+  ) {
     final title = BistrePanelHeader(title: l10n.t(L10nKey.chatContextTitle));
     if (limit == null || limit <= 0) return title;
-    final pctColor = switch (level) {
-      ContextFillLevel.critical => theme.statusErr,
-      ContextFillLevel.caution => theme.statusWarn,
-      ContextFillLevel.calm => theme.accentBrass,
-    };
     return LabelControlLayout(
       gap: 8,
       stackGap: 2,
@@ -219,7 +212,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       control: InkText(
         formatContextPercent(l10n, L10nKey.chatContextPercentUsed, used, limit),
         role: InkTextRole.labelStrong,
-        color: pctColor,
+        color: switch (level) {
+          ContextFillLevel.critical => theme.statusErr,
+          ContextFillLevel.caution => theme.statusWarn,
+          ContextFillLevel.calm => theme.accentBrass,
+        },
         tabularFigures: true,
       ),
     );
@@ -227,25 +224,25 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
 
   Widget _buildTelemetrySubrow(
     BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required int used,
-    required int? limit,
-    required EngineContextBreakdown b,
-  }) {
-    final usageText = limit == null
-        ? l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(used)})
-        : l10n.t(L10nKey.chatContextGaugeOfLimit, {
-            'used': l10n.compactCount(used),
-            'limit': l10n.compactCount(limit),
-          });
+    BistreLocalizationController l10n,
+    int used,
+    int? limit,
+    EngineContextBreakdown b,
+  ) {
+    final usage = InkText.caption(
+      limit == null
+          ? l10n.t(L10nKey.chatContextTokens, {
+              'tokens': l10n.compactCount(used),
+            })
+          : l10n.t(L10nKey.chatContextGaugeOfLimit, {
+              'used': l10n.compactCount(used),
+              'limit': l10n.compactCount(limit),
+            }),
+      color: theme.inkSecondary,
+      tabularFigures: true,
+    );
     final hitPct = b.promptCacheHitPct;
-    if (hitPct == null) {
-      return InkText.caption(
-        usageText,
-        color: theme.inkSecondary,
-        tabularFigures: true,
-      );
-    }
+    if (hitPct == null) return usage;
     final cacheText = isolateRtlPercent(
       l10n,
       l10n
@@ -257,11 +254,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       gap: 8,
       stackGap: 2,
       minLabelWidth: 120,
-      label: InkText.caption(
-        usageText,
-        color: theme.inkSecondary,
-        tabularFigures: true,
-      ),
+      label: usage,
       control: InkText.caption(
         cacheText,
         color: theme.statusOk,
@@ -279,7 +272,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final isHighFill = level != ContextFillLevel.calm;
     final showShorten =
         widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
-    final costItems = <String>[
+    final costItems = [
       if (b.estimatedRequestCostMicros case final est?)
         l10n.t(L10nKey.chatContextEstRequestCost, {
           'cost': formatLocalizedUsd(l10n, est),
@@ -296,30 +289,29 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
             color: theme.inkSecondary,
             tabularFigures: true,
           );
-    final actions = <Widget>[
+    void runAfterClose(VoidCallback fn) {
+      widget.onClose();
+      fn();
+    }
+
+    final actions = [
       if (showShorten)
         EngravedButton(
           label: l10n.t(L10nKey.chatCompactAction),
           compact: true,
           primary: isHighFill,
           tonal: !isHighFill,
-          onPressed: () {
-            widget.onClose();
-            widget.onShorten!();
-          },
+          onPressed: () => runAfterClose(widget.onShorten!),
         ),
       if (widget.onOpenPrices case final openPrices?)
         EngravedButton(
           label: l10n.t(L10nKey.chatContextPrices),
           compact: true,
           quiet: true,
-          onPressed: () {
-            widget.onClose();
-            openPrices();
-          },
+          onPressed: () => runAfterClose(openPrices),
         ),
     ];
-    if (costWidget == null && actions.isEmpty) return const <Widget>[];
+    if (costWidget == null && actions.isEmpty) return const [];
     if (!showShorten && costWidget != null && actions.length == 1) {
       return [
         LabelControlLayout(
@@ -330,7 +322,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       ];
     }
     return [
-      if (costWidget != null) costWidget,
+      ?costWidget,
       if (costWidget != null && actions.isNotEmpty)
         const SizedBox(height: BistreSpacing.s8),
       if (actions.isNotEmpty)

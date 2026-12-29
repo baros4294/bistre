@@ -1,18 +1,44 @@
-import 'package:flutter/widgets.dart';
+part of 'turn_rewind_overlay.dart';
 
-import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/bistre_keyboard_listbox.dart';
-import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_live_status.dart';
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
-import 'diff_review_workbench_chrome.dart'
-    show DiffReviewWorkbenchFooter, buildRailSearchInput;
-import 'turn_rewind_counts.dart';
+extension _TurnRewindStageExt on _TurnRewindOverlayState {
+  Widget _buildEmptyOrStatusStage({required bool emptyTurns}) =>
+      switch (_phase) {
+        _PreviewPhase.loading => Center(
+          child: BistreSpacing.xy(24, 24).pad(
+            _progress(
+              L10nKey.rewindPreviewLoading,
+              'rewind_preview_loading',
+            ).constrain(maxWidth: 360, minHeight: 72),
+          ),
+        ),
+        _PreviewPhase.error => BistreSpacing.xy(16, 16).pad(
+          buildRewindErrorBanner(
+            _t,
+            _l,
+            _ctrl,
+            'preview',
+            _previewError!,
+            L10nKey.rewindPreviewError,
+            targetTag: _targetTag,
+            onRetry: _target == null
+                ? null
+                : () => unawaited(_loadPreview(_target!)),
+          ),
+        ),
+        _PreviewPhase.ready => Center(
+          child: FolioEmptyState(
+            key: const ValueKey('rewind_empty_preview_state'),
+            icon: BistreUiIcon.document,
+            title: _l.t(
+              emptyTurns
+                  ? L10nKey.rewindEmptyTurns
+                  : L10nKey.rewindNoFileChanges,
+            ),
+            cue: _l.t(L10nKey.rewindNoFileChangesHint),
+          ),
+        ),
+      };
+}
 
 /// Footer action bar for single-checkpoint mode inside [TurnRewindOverlay].
 Widget buildRewindCheckpointFooter(
@@ -81,9 +107,9 @@ List<Widget> buildSingleTurnHeaderMeta(
   final filesLabel = count > 0
       ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
       : null;
-  return <Widget>[
+  return [
     Semantics(
-      key: const ValueKey<String>('rewind_collapsed_turn_pill'),
+      key: const ValueKey('rewind_collapsed_turn_pill'),
       container: true,
       label: joinSemanticsLabel(entry.summary, filesLabel),
       child: ExcludeSemantics(
@@ -133,27 +159,18 @@ class TurnRewindTurnRail extends StatefulWidget {
 }
 
 class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
-  final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
-  final ScrollController _scrollCtrl = ScrollController();
-  late FuzzySearchIndex<RewindTurnEntry> _index;
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _scrollCtrl = ScrollController();
+  late FuzzySearchIndex<RewindTurnEntry> _index = _newIndex();
 
-  FuzzySearchIndex<RewindTurnEntry> _buildIndex() =>
-      FuzzySearchIndex<RewindTurnEntry>(
-        widget.turns,
-        fieldsOf: (e) => <String>[e.summary, e.turn.id],
-      );
-
-  @override
-  void initState() {
-    super.initState();
-    _index = _buildIndex();
-  }
+  FuzzySearchIndex<RewindTurnEntry> _newIndex() =>
+      FuzzySearchIndex(widget.turns, fieldsOf: (e) => [e.summary, e.turn.id]);
 
   @override
   void didUpdateWidget(covariant TurnRewindTurnRail oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.turns, widget.turns)) _index = _buildIndex();
+    if (!identical(oldWidget.turns, widget.turns)) _index = _newIndex();
   }
 
   @override
@@ -169,7 +186,7 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
     final cur = visible.indexWhere((e) => e.turn.id == widget.selectedTurnId);
     final next = BistreListboxStep.nextIndex(
       event,
-      currentIndex: cur < 0 ? 0 : cur,
+      currentIndex: cur < 0 ? -1 : cur,
       itemCount: visible.length,
       allowHomeEnd: _searchCtrl.text.isEmpty,
       composingValue: _searchCtrl.value,
@@ -185,30 +202,6 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
     );
     return KeyEventResult.handled;
   }
-
-  Widget _buildSearchBox(
-    BistreThemeData t,
-    BistreLocalizationController l,
-    List<RewindTurnEntry> visible,
-  ) => BistreSpacing.steb(8, 2, 8, 6).pad(
-    buildRailSearchInput(
-      t,
-      l,
-      fieldKey: const ValueKey('rewind_turn_search'),
-      controller: _searchCtrl,
-      focusNode: _searchFocus,
-      placeholder: l.t(L10nKey.chatNavFilterPlaceholder),
-      matchedCount: visible.length,
-      totalCount: widget.turns.length,
-      onChanged: (_) => setState(() {}),
-      onClear: () => setState(_searchCtrl.clear),
-      onSubmitted: () {
-        if (!widget.submitting && visible.isNotEmpty) {
-          widget.onSelectTurn(visible.first.turn.id);
-        }
-      },
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +222,28 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
             isHeader: true,
           ),
         ),
-        if (widget.turns.length > 4) _buildSearchBox(t, l, visible),
+        if (widget.turns.length > 4) ...[
+          buildRailSearchInput(
+            t,
+            l,
+            fieldKey: const ValueKey('rewind_turn_search'),
+            controller: _searchCtrl,
+            focusNode: _searchFocus,
+            placeholder: l.t(L10nKey.chatNavFilterPlaceholder),
+            matchedCount: visible.length,
+            totalCount: widget.turns.length,
+            onChanged: (_) => setState(() {}),
+            onClear: () => setState(_searchCtrl.clear),
+            onSubmitted: () {
+              if (widget.submitting || visible.isEmpty) return;
+              final cur = visible.indexWhere(
+                (e) => e.turn.id == widget.selectedTurnId,
+              );
+              widget.onSelectTurn(visible[cur >= 0 ? cur : 0].turn.id);
+            },
+          ),
+          const FolioDivider(),
+        ],
         if (visible.isEmpty)
           BistreLiveStatus.text(
             l.t(L10nKey.commonNoMatches),
@@ -256,15 +270,13 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
     BistreLocalizationController l,
     RewindTurnEntry e,
   ) {
-    final id = e.turn.id;
-    final selected = widget.selectedTurnId == id;
+    final id = e.turn.id, selected = widget.selectedTurnId == id;
     final count = selected && widget.readyPreview != null
         ? widget.readyPreview!.files.length
         : e.fileCount;
     final filesLabel = count > 0
         ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
         : null;
-    final accent = selected ? t.accentBrass : t.inkMuted;
     return BistreInteractive(
       onTap: widget.submitting ? null : () => widget.onSelectTurn(id),
       semanticsLabel: joinSemanticsLabel(e.summary, filesLabel),
@@ -294,7 +306,7 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
               if (filesLabel != null)
                 InkText.caption(
                   filesLabel,
-                  color: accent,
+                  color: selected ? t.accentBrass : t.inkMuted,
                   tabularFigures: true,
                 ),
             ],

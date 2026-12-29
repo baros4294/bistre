@@ -1,24 +1,4 @@
-import 'dart:async';
-
-import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
-
-import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/bistre_keyboard_listbox.dart';
-import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/mcp_permission_helpers.dart'
-    show cachedMcpToolsFor, updateMcpServerConfig;
-import '../model_picker/model_picker_metadata.dart' show activeRailDecoration;
+part of 'composer_tools_control.dart';
 
 /// Bounded, fuzzy-searchable MCP server toggle list rendered inside [ComposerToolsPanel].
 class ComposerMcpServersSection extends StatefulWidget {
@@ -121,8 +101,7 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
     int index,
     bool highlighted,
   ) {
-    final ctrl = widget.controller;
-    final toolCount = cachedMcpToolsFor(ctrl, srv.id).length;
+    final toolCount = cachedMcpToolsFor(widget.controller, srv.id).length;
     final active = srv.enabled && !widget.toolsOff;
     return BistreInteractive(
       onTap: () => _toggle(srv),
@@ -175,7 +154,7 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
               key: ValueKey('composer_mcp_toggle_${srv.id}'),
               value: srv.enabled,
               semanticsLabel: srv.name,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
               onChanged: (on) => _toggle(srv, on),
             ),
           ),
@@ -183,45 +162,6 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
       ),
     );
   }
-
-  Widget _buildSearchInput(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    List<EngineMcpServerConfig> filtered,
-    int safeIdx,
-  ) => QuillInput(
-    key: const Key('composer_mcp_search'),
-    controller: _searchCtrl,
-    focusNode: _searchFocus,
-    placeholder: l10n.t(L10nKey.settingsAgentMcpSearchServers),
-    semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchServers),
-    maxLines: 1,
-    compact: true,
-    submitOnEnter: false,
-    leading: BistreUiIcon.search.glyph(12, theme.inkSecondary),
-    trailing: _query.isEmpty
-        ? null
-        : bistreCloseButton(
-            l10n.t(L10nKey.settingsClearSearch),
-            () {
-              _searchCtrl.clear();
-              setState(() {
-                _query = '';
-                _highlightedIndex = 0;
-              });
-            },
-            size: 11,
-            dimension: 20,
-          ),
-    onSubmitted: () {
-      if (filtered.isNotEmpty) _toggle(filtered[safeIdx]);
-    },
-    onChanged: (v) => setState(() {
-      _query = v;
-      _highlightedIndex = 0;
-      _keyboardHighlight = true;
-    }),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -257,22 +197,50 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
               color: theme.inkSecondary,
               isHeader: true,
             ).exp,
-            Directionality(
+            InkText.caption(
+              countText,
+              key: const Key('composer_mcp_count'),
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
               textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                countText,
-                key: const Key('composer_mcp_count'),
-                color: theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-              ),
             ),
           ],
           spacing: 6,
           max: true,
         ),
         if (servers.length > 4)
-          _buildSearchInput(theme, l10n, filtered, safeIdx),
+          QuillInput(
+            key: const Key('composer_mcp_search'),
+            controller: _searchCtrl,
+            focusNode: _searchFocus,
+            placeholder: l10n.t(L10nKey.settingsAgentMcpSearchServers),
+            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchServers),
+            maxLines: 1,
+            compact: true,
+            submitOnEnter: false,
+            leading: BistreUiIcon.search.glyph(12, theme.inkSecondary),
+            trailing: _query.isEmpty
+                ? null
+                : bistreCloseButton(
+                    l10n.t(L10nKey.settingsClearSearch),
+                    () => setState(() {
+                      _searchCtrl.clear();
+                      _query = '';
+                      _highlightedIndex = 0;
+                    }),
+                    size: 11,
+                    dimension: 20,
+                  ),
+            onSubmitted: () {
+              if (filtered.isNotEmpty) _toggle(filtered[safeIdx]);
+            },
+            onChanged: (v) => setState(() {
+              _query = v;
+              _highlightedIndex = 0;
+              _keyboardHighlight = true;
+            }),
+          ),
         if (filtered.isEmpty)
           BistreLiveStatus.text(
             l10n.t(L10nKey.commonNoMatches),
@@ -281,27 +249,24 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 220),
-            child: ScrollEdgeFade(
-              fadeColor: theme.bgElevated,
-              child: ListView.separated(
-                key: const Key('composer_mcp_list'),
-                controller: _scrollCtrl,
-                shrinkWrap: filtered.length <= 5,
-                padding: EdgeInsetsDirectional.zero,
-                itemCount: filtered.length,
-                separatorBuilder: (_, _) => const FolioDivider(),
-                itemBuilder: (_, i) => _buildServerRow(
-                  theme,
-                  l10n,
-                  filtered[i],
-                  i,
-                  _keyboardHighlight && i == safeIdx,
-                ),
+          ScrollEdgeFade(
+            fadeColor: theme.bgElevated,
+            child: ListView.separated(
+              key: const Key('composer_mcp_list'),
+              controller: _scrollCtrl,
+              shrinkWrap: filtered.length <= 5,
+              padding: EdgeInsetsDirectional.zero,
+              itemCount: filtered.length,
+              separatorBuilder: (_, _) => const FolioDivider(),
+              itemBuilder: (_, i) => _buildServerRow(
+                theme,
+                l10n,
+                filtered[i],
+                i,
+                _keyboardHighlight && i == safeIdx,
               ),
             ),
-          ),
+          ).constrain(maxHeight: 220),
       ], spacing: 6),
     );
   }

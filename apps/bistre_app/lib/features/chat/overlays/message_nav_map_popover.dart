@@ -1,19 +1,4 @@
-import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
-
-import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/bistre_keyboard_listbox.dart';
-import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/overlays/popover_placement.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
+part of 'message_nav_rail.dart';
 
 /// Indexed navigable turn entry `(nodeIndex, displayNumber, node)` for [MessageNavMapPopover].
 typedef NavTurnEntry = (int nodeIndex, int displayNum, EngineNode node);
@@ -43,12 +28,12 @@ class MessageNavMapPopover extends StatefulWidget {
 }
 
 class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
-  final TextEditingController _filterCtrl = TextEditingController();
-  final FocusNode _filterFocus = FocusNode();
-  final ScrollController _mapScroll = ScrollController();
+  final _filterCtrl = TextEditingController();
+  final _filterFocus = FocusNode();
+  final _mapScroll = ScrollController();
   bool _promptsOnly = false;
   int _selectedRow = 0;
-  List<NavTurnEntry> _scopedTurns = const <NavTurnEntry>[];
+  List<NavTurnEntry> _scopedTurns = const [];
   FuzzySearchIndex<NavTurnEntry>? _searchIndex;
 
   @override
@@ -188,8 +173,7 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
                     l10n,
                     dir,
                     entries,
-                    geom.width,
-                    geom.maxHeight,
+                    geom,
                     rowExtent,
                     scaler.scale(1.0),
                   ),
@@ -207,22 +191,19 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
     BistreLocalizationController l10n,
     TextDirection dir,
     List<NavTurnEntry> entries,
-    double width,
-    double maxHeight,
+    ({Offset offset, double width, double maxHeight}) geom,
     double rowExtent,
     double textScale,
   ) {
-    final t = l10n.t;
-    final count = '(${entries.length}/${widget.turns.length})';
-    final mapTitle =
-        '${t(L10nKey.chatNavMap)} ${dir == TextDirection.rtl ? l10n.isolateLtr(count) : count}';
+    final t = l10n.t, count = '(${entries.length}/${widget.turns.length})';
     final filterHint = t(L10nKey.chatNavFilterPlaceholder);
     return FolioSurface(
       tone: FolioTone.elevated,
       boxShadow: theme.floatingShadow,
       child: bistreColumn([
         BistrePanelHeader(
-          title: mapTitle,
+          title:
+              '${t(L10nKey.chatNavMap)} ${dir == TextDirection.rtl ? l10n.isolateLtr(count) : count}',
           singleLine: true,
           badge: InkChip(
             label: t(L10nKey.chatNavPromptsOnly),
@@ -283,14 +264,18 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
                         l10n,
                         entries[i],
                         i,
-                        showRole: width >= 260 && textScale < 1.5,
-                        showTime: width >= 280 && textScale < 1.5,
+                        showRole: geom.width >= 260 && textScale < 1.5,
+                        showTime: geom.width >= 280 && textScale < 1.5,
                       ),
                     ),
                   ).constrain(maxHeight: entries.length * rowExtent))
             .flexible,
       ]),
-    ).constrain(minWidth: width, maxWidth: width, maxHeight: maxHeight);
+    ).constrain(
+      minWidth: geom.width,
+      maxWidth: geom.width,
+      maxHeight: geom.maxHeight,
+    );
   }
 
   Widget _buildMapRow(
@@ -302,13 +287,11 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
     required bool showTime,
   }) {
     final (nodeIdx, visibleNum, node) = entry;
-    final isUser = node.role == 'user';
-    final turnNum = '#$visibleNum';
-    final preview = _turnPreview(l10n, node);
+    final isUser = node.role == 'user', selected = rowIdx == _selectedRow;
+    final turnNum = '#$visibleNum', preview = _turnPreview(l10n, node);
     final roleLabel = l10n.t(
       isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
     );
-    final selected = rowIdx == _selectedRow;
     final hc = theme.reducedEffects;
     final railColor = hc ? theme.borderControl : theme.accentBrass;
     final timeLabel = showTime && node.createdAtMs > 0
@@ -316,19 +299,14 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
             DateTime.fromMillisecondsSinceEpoch(node.createdAtMs),
           )
         : '';
-    Widget eyebrow(String text, Color color, {bool ltr = false}) {
-      final w = InkText(
-        text,
-        role: InkTextRole.sectionEyebrow,
-        color: color,
-        tabularFigures: ltr,
-        singleLine: true,
-        textDirection: ltr ? TextDirection.ltr : null,
-      );
-      return ltr
-          ? Directionality(textDirection: TextDirection.ltr, child: w)
-          : w;
-    }
+    Widget eyebrow(String text, Color color, {bool ltr = false}) => InkText(
+      text,
+      role: InkTextRole.sectionEyebrow,
+      color: color,
+      tabularFigures: ltr,
+      singleLine: true,
+      textDirection: ltr ? TextDirection.ltr : null,
+    );
 
     return BistreInteractive(
       semanticsLabel: '$turnNum $roleLabel: $preview',

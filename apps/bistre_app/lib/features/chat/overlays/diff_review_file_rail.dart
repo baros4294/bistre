@@ -1,26 +1,74 @@
-import 'package:flutter/widgets.dart';
+part of 'diff_review_workbench.dart';
 
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/bistre_keyboard_listbox.dart';
-import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
-import '../timeline/tool_timeline_view.dart';
-import 'diff_review_workbench_chrome.dart';
-
-String _fileBaseName(String path) {
-  final i = path.lastIndexOf('/');
-  return i >= 0 && i + 1 < path.length ? path.substring(i + 1) : path;
-}
-
-String _fileParentDir(String path) {
-  final i = path.lastIndexOf('/');
-  return i > 0 ? path.substring(0, i) : '';
+/// Shared flush borderless fuzzy search input with tabular match count and clear button for rail headers.
+Widget buildRailSearchInput(
+  BistreThemeData t,
+  BistreLocalizationController l, {
+  required Key fieldKey,
+  required TextEditingController controller,
+  required FocusNode focusNode,
+  required String placeholder,
+  required int matchedCount,
+  required int totalCount,
+  required ValueChanged<String> onChanged,
+  required VoidCallback onClear,
+  required VoidCallback onSubmitted,
+}) {
+  final hasQuery = controller.text.isNotEmpty;
+  return BistreSpacing.steb(12, 7, 8, 7).pad(
+    bistreRow(
+      [
+        BistreUiIcon.search.glyph(13, t.inkMuted),
+        Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            if (!hasQuery)
+              IgnorePointer(
+                child: InkText.compact(
+                  placeholder,
+                  color: t.inkMuted,
+                  singleLine: true,
+                ),
+              ),
+            Semantics(
+              label: placeholder,
+              textField: true,
+              child: EditableText(
+                key: fieldKey,
+                controller: controller,
+                focusNode: focusNode,
+                style: BistreTypography.bodyCompact(
+                  t.inkPrimary,
+                  config: t.typography,
+                ),
+                cursorColor: t.accentWax,
+                backgroundCursorColor: t.bgSurface,
+                selectionColor: t.accentBrass.withValues(alpha: 0.25),
+                textInputAction: TextInputAction.done,
+                onChanged: onChanged,
+                onSubmitted: (_) => onSubmitted(),
+              ),
+            ),
+          ],
+        ).exp,
+        if (hasQuery) ...[
+          InkText.caption(
+            '$matchedCount/$totalCount',
+            color: t.inkMuted,
+            tabularFigures: true,
+          ),
+          bistreCloseButton(
+            l.t(L10nKey.settingsClearSearch),
+            onClear,
+            size: 11,
+            dimension: 20,
+          ),
+        ],
+      ],
+      spacing: 6,
+      max: true,
+    ),
+  );
 }
 
 /// Borderless vertical file rail with built-in fuzzy search and keyboard listbox navigation.
@@ -46,25 +94,22 @@ class DiffReviewFileRail extends StatefulWidget {
 }
 
 class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
-  final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
-  final ScrollController _scrollCtrl = ScrollController();
-  final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
-
-  late FuzzySearchIndex<DiffReviewFileItem> _index;
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _scrollCtrl = ScrollController();
+  final _rowKeys = <String, GlobalKey>{};
+  late FuzzySearchIndex<DiffReviewFileItem> _index = _newIndex();
   int _highlightedIndex = 0;
   bool _searchHasFocus = false, _keyboardNavigated = false;
 
-  FuzzySearchIndex<DiffReviewFileItem> _buildIndex() =>
-      FuzzySearchIndex<DiffReviewFileItem>(
-        widget.files,
-        fieldsOf: (item) => <String>[item.path, ?item.badgeLabel],
-      );
+  FuzzySearchIndex<DiffReviewFileItem> _newIndex() => FuzzySearchIndex(
+    widget.files,
+    fieldsOf: (item) => [item.path, ?item.badgeLabel],
+  );
 
   @override
   void initState() {
     super.initState();
-    _index = _buildIndex();
     _searchFocus.addListener(_onSearchFocus);
   }
 
@@ -72,7 +117,7 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
   void didUpdateWidget(covariant DiffReviewFileRail oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.files, widget.files)) {
-      _index = _buildIndex();
+      _index = _newIndex();
       final active = widget.files.map((f) => f.path).toSet();
       _rowKeys.removeWhere((k, _) => !active.contains(k));
     }
@@ -156,25 +201,23 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
     BistreLocalizationController l,
     List<DiffReviewFileItem> filtered,
     int safeIdx,
-  ) => BistreSpacing.steb(8, 6, 8, 6).pad(
-    buildRailSearchInput(
-      t,
-      l,
-      fieldKey: widget.searchFieldKey,
-      controller: _searchCtrl,
-      focusNode: _searchFocus,
-      placeholder: l.t(L10nKey.toolNameGrep),
-      matchedCount: filtered.length,
-      totalCount: widget.files.length,
-      onChanged: (_) => setState(() => _highlightedIndex = 0),
-      onClear: () => setState(() {
-        _searchCtrl.clear();
-        _highlightedIndex = 0;
-      }),
-      onSubmitted: () {
-        if (filtered.isNotEmpty) widget.onSelectFile(filtered[safeIdx].path);
-      },
-    ),
+  ) => buildRailSearchInput(
+    t,
+    l,
+    fieldKey: widget.searchFieldKey,
+    controller: _searchCtrl,
+    focusNode: _searchFocus,
+    placeholder: l.t(L10nKey.toolNameGrep),
+    matchedCount: filtered.length,
+    totalCount: widget.files.length,
+    onChanged: (_) => setState(() => _highlightedIndex = 0),
+    onClear: () => setState(() {
+      _searchCtrl.clear();
+      _highlightedIndex = 0;
+    }),
+    onSubmitted: () {
+      if (filtered.isNotEmpty) widget.onSelectFile(filtered[safeIdx].path);
+    },
   );
 
   Widget _buildFileList(
@@ -212,9 +255,25 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
     bool selected,
     bool highlighted,
   ) {
-    final baseName = _fileBaseName(item.path);
-    final parentDir = _fileParentDir(item.path);
-    final trailing = _buildFileTrailing(t, l, item);
+    final slash = item.path.lastIndexOf('/');
+    final baseName = slash >= 0 && slash + 1 < item.path.length
+        ? item.path.substring(slash + 1)
+        : item.path;
+    final parentDir = slash > 0 ? item.path.substring(0, slash) : '';
+    final counts = !item.isBinary && item.diffText.isNotEmpty
+        ? memoizedDiffLineCounts(item.callId, item.diffText)
+        : null;
+    final hasCounts =
+        counts != null && (counts.added > 0 || counts.removed > 0);
+    final trailing = hasCounts
+        ? buildDiffLineCountsBadge(t, l, counts)
+        : item.badgeLabel == null
+        ? null
+        : InkText.caption(
+            item.badgeLabel!,
+            color: item.badgeColor ?? t.inkMuted,
+            fontWeight: FontWeight.w600,
+          );
     final selBg = BistreHsv.blendOver(
       t.accentWax.withValues(alpha: t.isDark ? 0.14 : 0.08),
       t.bgSurface,
@@ -261,25 +320,6 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget? _buildFileTrailing(
-    BistreThemeData t,
-    BistreLocalizationController l,
-    DiffReviewFileItem item,
-  ) {
-    final counts = !item.isBinary && item.diffText.isNotEmpty
-        ? memoizedDiffLineCounts(item.callId, item.diffText)
-        : null;
-    final hasCounts =
-        counts != null && (counts.added > 0 || counts.removed > 0);
-    if (!hasCounts && item.badgeLabel == null) return null;
-    if (hasCounts) return buildDiffLineCountsBadge(t, l, counts);
-    return InkText.caption(
-      item.badgeLabel!,
-      color: item.badgeColor ?? t.inkMuted,
-      fontWeight: FontWeight.w600,
     );
   }
 }
