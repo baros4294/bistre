@@ -6,17 +6,17 @@ use super::registry::{
     ModalitySet, ModelExtras, ModelRates, PRICE_CACHE_FORMAT, PriceCache, TierRates,
 };
 use super::registry_cache_codec::{
-    EXTRAS_ASPECT_RATIOS, EXTRAS_DURATIONS_S, EXTRAS_RESOLUTIONS, EXTRAS_VOICE, MAGIC,
-    MAX_CACHE_BYTES, MAX_EXTRAS_ENTRIES, MAX_EXTRAS_VEC_LEN, MAX_NAMESPACES, MAX_RATE_ENTRIES,
-    MAX_STRING_LEN, RATE_AUDIO_OUT, RATE_CACHE_WRITE, RATE_CACHE_WRITE_1H, RATE_CACHED_INPUT,
-    RATE_CONTEXT_TOKENS, RATE_EFFORT_LEVELS, RATE_IMAGE_OUT, RATE_INPUT_MODALITIES,
-    RATE_MAX_OUTPUT_TOKENS, RATE_MAX_VIDEO_SECS, RATE_OUTPUT_MODALITIES, RATE_PER_CODE_SESSION,
-    RATE_PER_IMAGE, RATE_PER_MCHAR, RATE_PER_SEARCH, RATE_PER_VIDEO_SEC, RATE_REASONING_PER_MTOK,
-    RATE_REASONING_PRESENT, RATE_REASONING_TRUE, RATE_TIERS, RATE_TOOLS_PRESENT, RATE_TOOLS_TRUE,
-    TIER_FAST_SPEED_BPS, TIER_FLEX_IN, TIER_FLEX_OUT, TIER_LONG_CTX_CACHE_WRITE,
-    TIER_LONG_CTX_CACHED_IN, TIER_LONG_CTX_IN, TIER_LONG_CTX_OUT, TIER_LONG_CTX_THRESHOLD,
-    TIER_PRIORITY_IN, TIER_PRIORITY_OUT, VALID_EFFORT_BITS, VALID_EXTRAS_FLAGS,
-    VALID_MODALITY_BITS, VALID_RATE_FLAGS, VALID_TIER_FLAGS,
+    CACHE_HEADER_BYTES, EXTRAS_ASPECT_RATIOS, EXTRAS_DURATIONS_S, EXTRAS_RESOLUTIONS, EXTRAS_VOICE,
+    MAGIC, MAX_CACHE_BYTES, MAX_EXTRAS_ENTRIES, MAX_EXTRAS_VEC_LEN, MAX_NAMESPACES,
+    MAX_RATE_ENTRIES, MAX_STRING_LEN, RATE_AUDIO_OUT, RATE_CACHE_WRITE, RATE_CACHE_WRITE_1H,
+    RATE_CACHED_INPUT, RATE_CONTEXT_TOKENS, RATE_EFFORT_LEVELS, RATE_IMAGE_OUT,
+    RATE_INPUT_MODALITIES, RATE_MAX_OUTPUT_TOKENS, RATE_MAX_VIDEO_SECS, RATE_OUTPUT_MODALITIES,
+    RATE_PER_CODE_SESSION, RATE_PER_IMAGE, RATE_PER_MCHAR, RATE_PER_SEARCH, RATE_PER_VIDEO_SEC,
+    RATE_REASONING_PER_MTOK, RATE_REASONING_PRESENT, RATE_REASONING_TRUE, RATE_TIERS,
+    RATE_TOOLS_PRESENT, RATE_TOOLS_TRUE, TIER_FAST_SPEED_BPS, TIER_FLEX_IN, TIER_FLEX_OUT,
+    TIER_LONG_CTX_CACHE_WRITE, TIER_LONG_CTX_CACHED_IN, TIER_LONG_CTX_IN, TIER_LONG_CTX_OUT,
+    TIER_LONG_CTX_THRESHOLD, TIER_PRIORITY_IN, TIER_PRIORITY_OUT, VALID_EFFORT_BITS,
+    VALID_EXTRAS_FLAGS, VALID_MODALITY_BITS, VALID_RATE_FLAGS, VALID_TIER_FLAGS,
 };
 use crate::effort_levels::EffortSet;
 
@@ -299,6 +299,9 @@ fn decode_inner(bytes: &[u8]) -> DecodeResult<PriceCache> {
         }
     }
 
+    rates.shrink_to_fit();
+    extras.shrink_to_fit();
+
     dec.bytes
         .is_empty()
         .then_some(PriceCache {
@@ -309,6 +312,30 @@ fn decode_inner(bytes: &[u8]) -> DecodeResult<PriceCache> {
             namespaces,
         })
         .ok_or(())
+}
+
+/// Validates the fixed 16-byte header and returns `fetched_at_ms` without decoding the table.
+pub(super) fn decode_price_cache_header(bytes: &[u8]) -> Option<i64> {
+    if bytes.len() < CACHE_HEADER_BYTES {
+        return None;
+    }
+    let mut dec = Decoder::new(bytes);
+    let Ok(magic) = dec.read_array::<4>() else {
+        return None;
+    };
+    if magic != MAGIC {
+        return None;
+    }
+    let Ok(format) = dec.read_u32() else {
+        return None;
+    };
+    if format != PRICE_CACHE_FORMAT {
+        return None;
+    }
+    match dec.read_i64() {
+        Ok(ts) => Some(ts),
+        Err(()) => None,
+    }
 }
 
 pub(super) fn decode_price_cache(bytes: &[u8]) -> Option<PriceCache> {

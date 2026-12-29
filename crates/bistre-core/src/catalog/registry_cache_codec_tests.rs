@@ -367,3 +367,84 @@ fn rejects_duplicate_keys_empty_keys_and_negative_rates() {
     neg_tier.extend_from_slice(&[0, 0]);
     assert!(decode_price_cache(&neg_tier).is_none());
 }
+
+#[test]
+fn enforces_four_mib_cache_ceiling_on_encode_and_decode() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_eq!(MAX_CACHE_BYTES, 4 * 1024 * 1024);
+
+    let mut oversized_bytes = vec![0u8; MAX_CACHE_BYTES + 1];
+    if let Some(slot) = oversized_bytes.get_mut(0..4) {
+        slot.copy_from_slice(&MAGIC);
+    }
+    if let Some(slot) = oversized_bytes.get_mut(4..8) {
+        slot.copy_from_slice(&PRICE_CACHE_FORMAT.to_le_bytes());
+    }
+    assert!(decode_price_cache(&oversized_bytes).is_none());
+
+    // Construct a cache whose encoded size exceeds 4 MiB using bounded-length keys.
+    let pad = "a".repeat(2_000);
+    let mut rates = HashMap::with_capacity(2_200);
+    for idx in 0..2_200u32 {
+        rates.insert(format!("openrouter:{idx:04}-{pad}"), ModelRates::default());
+    }
+    let oversized_cache = PriceCache {
+        format: PRICE_CACHE_FORMAT,
+        fetched_at_ms: 1_760_000_000_000,
+        rates,
+        extras: HashMap::new(),
+        namespaces: BTreeSet::new(),
+    };
+    let err = encode_price_cache(&oversized_cache)
+        .err()
+        .ok_or("expected oversized price cache encode to fail")?;
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    Ok(())
+}
+
+#[test]
+fn header_decoder_validates_magic_version_and_timestamp() -> Result<(), Box<dyn std::error::Error>>
+{
+    let original = populated_cache();
+    let encoded = encode_price_cache(&original)?;
+    let header = encoded
+        .get(..CACHE_HEADER_BYTES)
+        .ok_or("encoded payload shorter than header")?;
+    assert_eq!(
+        decode_price_cache_header(header),
+        Some(original.fetched_at_ms)
+    );
+    assert_eq!(
+        decode_price_cache_header(&encoded),
+        Some(original.fetched_at_ms)
+    );
+    assert_eq!(
+        decode_price_cache_header(header.get(..CACHE_HEADER_BYTES - 1).ok_or("slice")?),
+        None
+    );
+
+    let mut bad_magic = header.to_vec();
+    if let Some(slot) = bad_magic.get_mut(0..4) {
+        slot.copy_from_slice(b"NOPE");
+    }
+    assert_eq!(decode_price_cache_header(&bad_magic), None);
+
+    let mut bad_format = header.to_vec();
+    if let Some(slot) = bad_format.get_mut(4..8) {
+        slot.copy_from_slice(&(PRICE_CACHE_FORMAT + 1).to_le_bytes());
+    }
+    assert_eq!(decode_price_cache_header(&bad_format), None);
+
+    let table = RateTable {
+        rates: original.rates,
+        extras: original.extras,
+        namespaces: original.namespaces,
+    };
+    let encoded_table = encode_rate_table(original.format, original.fetched_at_ms, &table)?;
+    let decoded = decode_price_cache(&encoded_table).ok_or("decode_price_cache failed")?;
+    assert_eq!(decoded.fetched_at_ms, original.fetched_at_ms);
+    assert_eq!(decoded.rates, table.rates);
+    assert_eq!(decoded.extras, table.extras);
+    assert_eq!(decoded.namespaces, table.namespaces);
+    Ok(())
+}

@@ -143,8 +143,17 @@ fn build_model_catalog_info(
     if rates.is_none() && out_override.is_none() {
         return None;
     }
-    let extras = snap.extras(clean).cloned().unwrap_or_default();
-    let default_voice = snap.voice(clean).map(ToOwned::to_owned);
+    let (default_voice, aspect_ratios, resolutions, durations_s) = snap.extras(clean).map_or_else(
+        || (None, Vec::new(), Vec::new(), Vec::new()),
+        |e| {
+            (
+                e.voice.clone(),
+                e.aspect_ratios.clone(),
+                e.resolutions.clone(),
+                e.durations_s.clone(),
+            )
+        },
+    );
     let has_rates = rates.is_some();
     let r = rates.unwrap_or_default();
     let out = out_override.or(r.output_modalities);
@@ -177,9 +186,9 @@ fn build_model_catalog_info(
         writes_audio,
         writes_embeddings,
         default_voice,
-        aspect_ratios: extras.aspect_ratios,
-        resolutions: extras.resolutions,
-        durations_s: extras.durations_s,
+        aspect_ratios,
+        resolutions,
+        durations_s,
         reads_images: r.input_modalities.map(|m| m.contains(Modality::Image)),
         reads_audio: r.input_modalities.map(|m| m.contains(Modality::Audio)),
         reads_video: r.input_modalities.map(|m| m.contains(Modality::Video)),

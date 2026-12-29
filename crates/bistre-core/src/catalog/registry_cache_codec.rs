@@ -6,14 +6,18 @@
 //! - `extras`: count + `(key: str, ModelExtras)` pairs
 //! - `namespaces`: count + `str` items
 
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 
-use super::registry::{ModalitySet, ModelExtras, ModelRates, PriceCache, TierRates};
-pub(super) use super::registry_cache_decode::decode_price_cache;
+#[cfg(test)]
+use super::registry::PriceCache;
+use super::registry::{ModalitySet, ModelExtras, ModelRates, RateTable, TierRates};
+pub(super) use super::registry_cache_decode::{decode_price_cache, decode_price_cache_header};
 use crate::effort_levels::EffortSet;
 
 pub(super) const MAGIC: [u8; 4] = *b"BPRC";
-pub(super) const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const CACHE_HEADER_BYTES: usize = 16;
+pub(super) const MAX_CACHE_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const MAX_RATE_ENTRIES: usize = 65_536;
 pub(super) const MAX_EXTRAS_ENTRIES: usize = 32_768;
 pub(super) const MAX_NAMESPACES: usize = 4_096;
@@ -265,36 +269,74 @@ impl Encoder {
         self.patch(pos, [f]);
         Ok(())
     }
+    fn ensure_within_limit(&self) -> io::Result<()> {
+        if self.buf.len() > MAX_CACHE_BYTES {
+            return Err(invalid_input("encoded price cache exceeds size limit"));
+        }
+        Ok(())
+    }
 }
 
-pub(super) fn encode_price_cache(cache: &PriceCache) -> io::Result<Vec<u8>> {
-    let est = 32 + cache.rates.len().saturating_mul(64) + cache.extras.len().saturating_mul(32);
+fn encode_parts(
+    format: u32,
+    fetched_at_ms: i64,
+    rates: &HashMap<String, ModelRates>,
+    extras: &HashMap<String, ModelExtras>,
+    namespaces: &BTreeSet<String>,
+) -> io::Result<Vec<u8>> {
+    let est = 32 + rates.len().saturating_mul(64) + extras.len().saturating_mul(32);
     let mut enc = Encoder::with_capacity(est.min(MAX_CACHE_BYTES));
     enc.push_le(MAGIC);
-    enc.push_le(cache.format.to_le_bytes());
-    enc.push_le(cache.fetched_at_ms.to_le_bytes());
+    enc.push_le(format.to_le_bytes());
+    enc.push_le(fetched_at_ms.to_le_bytes());
 
-    enc.write_len(cache.rates.len(), MAX_RATE_ENTRIES)?;
-    for (key, rates) in &cache.rates {
+    enc.write_len(rates.len(), MAX_RATE_ENTRIES)?;
+    for (key, rate) in rates {
         enc.write_str(key)?;
-        enc.write_rates(rates);
+        enc.write_rates(rate);
+        enc.ensure_within_limit()?;
     }
 
-    enc.write_len(cache.extras.len(), MAX_EXTRAS_ENTRIES)?;
-    for (key, extras) in &cache.extras {
+    enc.write_len(extras.len(), MAX_EXTRAS_ENTRIES)?;
+    for (key, extra) in extras {
         enc.write_str(key)?;
-        enc.write_extras(extras)?;
+        enc.write_extras(extra)?;
+        enc.ensure_within_limit()?;
     }
 
-    enc.write_len(cache.namespaces.len(), MAX_NAMESPACES)?;
-    for ns in &cache.namespaces {
+    enc.write_len(namespaces.len(), MAX_NAMESPACES)?;
+    for ns in namespaces {
         enc.write_str(ns)?;
+        enc.ensure_within_limit()?;
     }
 
-    if enc.buf.len() > MAX_CACHE_BYTES {
-        return Err(invalid_input("encoded price cache exceeds size limit"));
-    }
+    enc.ensure_within_limit()?;
     Ok(enc.buf)
+}
+
+pub(super) fn encode_rate_table(
+    format: u32,
+    fetched_at_ms: i64,
+    table: &RateTable,
+) -> io::Result<Vec<u8>> {
+    encode_parts(
+        format,
+        fetched_at_ms,
+        &table.rates,
+        &table.extras,
+        &table.namespaces,
+    )
+}
+
+#[cfg(test)]
+pub(super) fn encode_price_cache(cache: &PriceCache) -> io::Result<Vec<u8>> {
+    encode_parts(
+        cache.format,
+        cache.fetched_at_ms,
+        &cache.rates,
+        &cache.extras,
+        &cache.namespaces,
+    )
 }
 
 #[cfg(test)]
