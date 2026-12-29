@@ -129,7 +129,7 @@ impl ActiveEngine {
         match self {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => client
-                .call_raw_json("reclaim_idle_memory", "[]")
+                .call_raw_json("reclaim_idle_memory", "null")
                 .await
                 .map(|_| ()),
             #[cfg(feature = "in-process-engine")]

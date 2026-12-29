@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bistre_app/bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
@@ -128,6 +129,21 @@ void main() {
       ),
     );
   });
+
+  test(
+    'FRB round-trip: post_boot_idle_reclaim succeeds over daemon IPC',
+    () async {
+      final tmpDir = _openIsolatedTempDir(gateway);
+      final health = await gateway.init(tmpDir.path);
+      expect(health.statusKey, 'diag.ok');
+
+      await reclaimIdleMemoryIfAvailable();
+      await reclaimIdleMemoryIfAvailable();
+
+      final thread = await gateway.createThread('Post-Reclaim Thread', 'chat');
+      expect(thread.title, 'Post-Reclaim Thread');
+    },
+  );
 
   test('FRB round-trip: live HTTP/SSE stream, usage metrics, cron, memory, and token estimation', () async {
     final tmpDir = _openIsolatedTempDir(gateway);
