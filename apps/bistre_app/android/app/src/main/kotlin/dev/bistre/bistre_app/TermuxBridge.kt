@@ -14,7 +14,9 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -39,11 +41,27 @@ object TermuxBridge {
     private const val MAX_OUTPUT_CHARS = 256 * 1024
 
     private val nextRequestId = AtomicInteger(1)
-    private val secureRandom = SecureRandom()
+    private val secureRandom by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SecureRandom() }
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val stagingExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "bistre-termux-staging").apply { isDaemon = true }
+    private val stagingExecutorLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ThreadPoolExecutor(
+            1,
+            1,
+            IDLE_STAGING_THREAD_KEEP_ALIVE_SECONDS,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+        ) { r ->
+            Thread(r, "bistre-termux-staging").apply { isDaemon = true }
+        }.apply {
+            allowCoreThreadTimeOut(true)
+        }
     }
+    internal val stagingPoolForTest: ThreadPoolExecutor
+        get() = stagingExecutorLazy.value
+    private val stagingExecutor: ExecutorService
+        get() = stagingExecutorLazy.value
+
+    private const val IDLE_STAGING_THREAD_KEEP_ALIVE_SECONDS = 5L
 
     internal data class PendingShellRequest(
         val reqId: Int,

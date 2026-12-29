@@ -3,6 +3,12 @@ Ldev/bistre/bistre_app/BistreApplication;
 HSPLdev/bistre/bistre_app/MainActivity;->**(**)**
 Ldev/bistre/bistre_app/MainActivity;
 Ldev/bistre/bistre_app/MainActivity$*;
+HSPLdev/bistre/bistre_app/AndroidStartupCoordinator;->**(**)**
+Ldev/bistre/bistre_app/AndroidStartupCoordinator;
+Ldev/bistre/bistre_app/AndroidStartupCoordinator$*;
+HSPLdev/bistre/bistre_app/AndroidHostChannelRouter;->**(**)**
+Ldev/bistre/bistre_app/AndroidHostChannelRouter;
+Ldev/bistre/bistre_app/AndroidHostChannelRouter$*;
 HSPLdev/bistre/bistre_app/AndroidLifecycleCoordinator;->**(**)**
 Ldev/bistre/bistre_app/AndroidLifecycleCoordinator;
 HSPLdev/bistre/bistre_app/AndroidHostContract;->**(**)**

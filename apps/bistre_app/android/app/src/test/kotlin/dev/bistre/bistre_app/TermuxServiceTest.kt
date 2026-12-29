@@ -435,4 +435,14 @@ class TermuxServiceTest {
         assertEquals(AgentRecoveryJobService::class.java.name, scheduled!!.service.className)
         assertEquals(0, scheduled.extras.getInt(AgentRecoveryJobService.EXTRA_ATTEMPT, -1))
     }
+
+    @Test
+    fun termuxStagingPoolAllowsCoreThreadTimeoutToAvoidIdlePss() {
+        val pool = TermuxBridge.stagingPoolForTest
+        assertTrue("Termux staging pool must time out idle threads", pool.allowsCoreThreadTimeOut())
+        assertTrue(
+            "Termux staging pool keep-alive must be bounded (<= 5s)",
+            pool.getKeepAliveTime(TimeUnit.SECONDS) <= 5L,
+        )
+    }
 }

@@ -11,7 +11,8 @@ import java.util.UUID
  */
 internal object SafTermuxStager {
     fun pruneStaleTermuxStaging(context: Context, maxAgeMs: Long = 6L * 60L * 60L * 1000L) {
-        val base = context.getExternalFilesDir(SafWorkspaceMirror.TERMUX_STAGING_DIR) ?: return
+        val externalRoot = context.getExternalFilesDir(null) ?: return
+        val base = File(externalRoot, SafWorkspaceMirror.TERMUX_STAGING_DIR)
         if (!base.isDirectory) return
         val cutoff = System.currentTimeMillis() - maxAgeMs
         base.listFiles()?.forEach { child ->

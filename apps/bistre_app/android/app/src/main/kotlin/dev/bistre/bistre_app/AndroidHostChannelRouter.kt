@@ -14,8 +14,10 @@ import io.flutter.plugin.common.MethodChannel
 internal class AndroidHostChannelRouter(
     private val activity: Activity,
     private val lifecycleCoordinator: AndroidLifecycleCoordinator,
-    private val powerBridge: AndroidPowerBridge,
-    private val filePickerHost: AndroidFilePickerHost,
+    private val obtainPowerBridge: () -> AndroidPowerBridge,
+    private val obtainFilePickerHost: () -> AndroidFilePickerHost,
+    private val consumePendingSharedText: () -> String?,
+    private val consumePendingHandoffs: () -> List<Map<String, Any>>,
     private val startupCoordinator: AndroidStartupCoordinator,
     private val obtainTtsController: () -> AndroidTtsController,
     private val obtainAudioPlayer: () -> AndroidAudioPlayer,
@@ -60,20 +62,20 @@ internal class AndroidHostChannelRouter(
                         needsMic,
                         needsMediaPlayback,
                     )
-                    val state = powerBridge.currentPowerState().toMutableMap()
+                    val state = obtainPowerBridge().currentPowerState().toMutableMap()
                     state["started"] = started
                     result.success(state)
                 }
                 "stopAgentService" -> {
                     BistreAgentService.stop(activity)
-                    result.success(powerBridge.currentPowerState())
+                    result.success(obtainPowerBridge().currentPowerState())
                 }
-                "getPowerState" -> result.success(powerBridge.currentPowerState())
-                "requestNotificationPermission" -> powerBridge.requestNotificationPermission(result)
-                "getMemoryInfo" -> result.success(powerBridge.memoryInfoMap())
+                "getPowerState" -> result.success(obtainPowerBridge().currentPowerState())
+                "requestNotificationPermission" -> obtainPowerBridge().requestNotificationPermission(result)
+                "getMemoryInfo" -> result.success(obtainPowerBridge().memoryInfoMap())
                 "requestIgnoreBatteryOptimizations" ->
-                    result.success(powerBridge.requestIgnoreBatteryOptimizations())
-                "openAppSettings" -> result.success(powerBridge.openAppSettings())
+                    result.success(obtainPowerBridge().requestIgnoreBatteryOptimizations())
+                "openAppSettings" -> result.success(obtainPowerBridge().openAppSettings())
                 else -> result.notImplemented()
             }
         }
@@ -127,7 +129,7 @@ internal class AndroidHostChannelRouter(
         ) { call, result ->
             when (call.method) {
                 "getStatus" -> result.success(TermuxBridge.statusMap(activity))
-                "requestPermission" -> powerBridge.requestTermuxPermission(result)
+                "requestPermission" -> obtainPowerBridge().requestTermuxPermission(result)
                 "openTermuxApp" -> result.success(TermuxBridge.openTermuxApp(activity))
                 "runShell" -> {
                     val command = call.argument<String>("command").orEmpty()
@@ -178,16 +180,16 @@ internal class AndroidHostChannelRouter(
             }
             "openWebLink" -> {
                 val url = call.argument<String>("url")
-                result.success(url != null && powerBridge.openWebLink(url))
+                result.success(url != null && obtainPowerBridge().openWebLink(url))
             }
             "copyPicture" -> {
                 val path = call.argument<String>("path")
                 result.success(path != null && ViewerFiles.copyPicture(activity, path))
             }
-            "pickLocalFolder" -> filePickerHost.launchPickFolder(result)
+            "pickLocalFolder" -> obtainFilePickerHost().launchPickFolder(result)
             "pickLocalFile" -> {
                 val filterSpec = call.argument<String>("filterSpec").orEmpty()
-                filePickerHost.launchPickFile(filterSpec, result)
+                obtainFilePickerHost().launchPickFile(filterSpec, result)
             }
             "saveLocalFile" -> {
                 val defaultName = call.argument<String>("defaultName")
@@ -195,15 +197,15 @@ internal class AndroidHostChannelRouter(
                     ?.ifEmpty { AndroidFilePickerHost.DEFAULT_EXPORT_NAME }
                     ?: AndroidFilePickerHost.DEFAULT_EXPORT_NAME
                 val filterSpec = call.argument<String>("filterSpec").orEmpty()
-                filePickerHost.launchSaveFile(defaultName, filterSpec, result)
+                obtainFilePickerHost().launchSaveFile(defaultName, filterSpec, result)
             }
             "commitSavedFile" -> {
                 val path = call.argument<String>("path").orEmpty()
-                filePickerHost.commitSavedFile(path, result)
+                obtainFilePickerHost().commitSavedFile(path, result)
             }
             "discardSavedFile" -> {
                 val path = call.argument<String>("path").orEmpty()
-                filePickerHost.discardSavedFile(path, result)
+                obtainFilePickerHost().discardSavedFile(path, result)
             }
             else -> return false
         }
@@ -267,12 +269,12 @@ internal class AndroidHostChannelRouter(
                 val title = call.argument<String>("title")?.trim()?.ifEmpty { "Bistre" } ?: "Bistre"
                 val body = call.argument<String>("body").orEmpty()
                 val playSound = call.argument<Boolean>("playSound") ?: true
-                result.success(powerBridge.showCompletionNotification(title, body, playSound))
+                result.success(obtainPowerBridge().showCompletionNotification(title, body, playSound))
             }
             AndroidHostContract.METHOD_CONSUME_PENDING_SHARED_TEXT ->
-                result.success(filePickerHost.consumePendingSharedText())
+                result.success(consumePendingSharedText())
             AndroidHostContract.METHOD_CONSUME_PENDING_HANDOFFS ->
-                result.success(filePickerHost.consumePendingHandoffs())
+                result.success(consumePendingHandoffs())
             AndroidHostContract.METHOD_WAIT_FOR_FIRST_FRAME_DISPLAYED ->
                 startupCoordinator.waitForFirstFrameDisplayed(result)
             AndroidHostContract.METHOD_WAIT_FOR_DEFERRED_MAINTENANCE ->

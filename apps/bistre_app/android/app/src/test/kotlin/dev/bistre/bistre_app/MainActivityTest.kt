@@ -232,6 +232,8 @@ class MainActivityTest {
         assertEquals("Baseline profile write must not run in onCreate", 0, profileInstallCalls.get())
         assertTrue("Stale cache must not be pruned in onCreate", staleFile.exists())
         assertFalse("Audio player must stay lazy during onCreate", activity.isAudioPlayerInitializedForTest)
+        assertFalse("Power bridge must stay lazy during onCreate", activity.isPowerBridgeInitializedForTest)
+        assertFalse("File picker host must stay lazy during clean onCreate", activity.isFilePickerHostInitializedForTest)
 
         // Single direct handoff on onFlutterUiDisplayed (second call is idempotent).
         activity.onFlutterUiDisplayed()
@@ -779,6 +781,64 @@ class MainActivityTest {
         }
         assertEquals(ChannelOutcome.Success(true), pending.get())
         assertEquals(1, activity.hostMemoryTrimCountForTest.get())
+    }
+
+    @Test
+    fun onFlutterUiDisplayedOverlapsNativeLoadAndVaultUnwrapOnReturningUser() {
+        val bothEntered = CountDownLatch(2)
+        val delegateBackend = InMemoryAesKeyBackend()
+        VaultKeyStore.backendOverride = delegateBackend
+        VaultKeyStore.obtainDataKey(app)
+        assertTrue(File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE).exists())
+
+        VaultKeyStore.backendOverride = object : VaultKeyStore.KeyBackend {
+            override fun loadOrCreateKek(): SecretKey {
+                bothEntered.countDown()
+                assertTrue("Vault unwrap must overlap with native library load", bothEntered.await(3, TimeUnit.SECONDS))
+                return delegateBackend.loadOrCreateKek()
+            }
+
+            override fun deleteKek() = delegateBackend.deleteKek()
+            override fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray = delegateBackend.wrap(kek, dataKey)
+            override fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray = delegateBackend.unwrap(kek, stored)
+        }
+        MainActivity.nativeLibLoadHook = {
+            bothEntered.countDown()
+            assertTrue("Native library load must overlap with vault unwrap", bothEntered.await(3, TimeUnit.SECONDS))
+        }
+
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
+        controller = ctrl
+        val activity = ctrl.get()
+        val messenger = FakeBinaryMessenger()
+        activity.registerMethodChannels(messenger)
+
+        activity.onFlutterUiDisplayed()
+        assertTrue("Expected native load and vault unwrap to run concurrently", bothEntered.await(3, TimeUnit.SECONDS))
+
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (messenger.outgoingCalls.none { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            }
+        ) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (System.nanoTime() > deadlineNs) {
+                throw AssertionError("Timed out waiting for parallel bootstrap callback")
+            }
+            Thread.sleep(10)
+        }
+
+        val displayCall = messenger.outgoingCalls.first { (ch, call) ->
+            ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+        }
+        @Suppress("UNCHECKED_CAST")
+        val payload = displayCall.second.arguments as? Map<String, Any?>
+        assertNotNull(payload)
+        val keyBytes = payload!![AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY] as? ByteArray
+        assertNotNull(keyBytes)
+        assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes!!.size)
     }
 
     private sealed interface ChannelOutcome {
