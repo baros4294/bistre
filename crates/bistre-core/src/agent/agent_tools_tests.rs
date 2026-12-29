@@ -968,7 +968,11 @@ async fn speculative_edit_dispatch_enforces_verified_workspace_roots_not_catalog
 
 #[test]
 fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
-    let dispatch_src = include_str!("agent_tools/dispatch.rs");
+    let dispatch_src = format!(
+        "{}\n{}",
+        include_str!("agent_tools/dispatch/mod.rs"),
+        include_str!("agent_tools/dispatch/handlers.rs")
+    );
     let shell_src = include_str!("shell_launch.rs");
     let dispatch_compact: String = dispatch_src
         .chars()
@@ -977,20 +981,20 @@ fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
     let shell_compact: String = shell_src.chars().filter(|c| !c.is_whitespace()).collect();
     assert!(
         dispatch_src.contains("pub(crate) async fn dispatch_single_tool("),
-        "dispatch_single_tool must exist in agent_tools/dispatch.rs"
+        "dispatch_single_tool must exist in agent_tools/dispatch/mod.rs"
     );
     assert!(
         dispatch_src.contains("pub(crate) async fn dispatch_verified_single_tool("),
-        "dispatch_verified_single_tool must exist in agent_tools/dispatch.rs"
+        "dispatch_verified_single_tool must exist in agent_tools/dispatch/mod.rs"
     );
     assert!(
         !dispatch_compact.contains("catalog.workspace_root"),
-        "agent_tools/dispatch.rs must only pass verified.claims().workspace_roots to workspace tools"
+        "agent_tools/dispatch must only pass verified.claims().workspace_roots to workspace tools"
     );
     assert!(
         !dispatch_src.contains("let _verified")
             && !dispatch_compact.contains("let_=services.broker.verify_tool_capability"),
-        "agent_tools/dispatch.rs must never discard verify_tool_capability results"
+        "agent_tools/dispatch must never discard verify_tool_capability results"
     );
     assert!(
         !shell_compact.contains("catalog.workspace_root"),

@@ -2,70 +2,26 @@
 //!
 //! The daemon endpoint name is derived from the data directory, so another local user can
 //! predict it. Two checks keep the channel private to the signed-in user:
-//! - **Server**: [`OwnerOnlyPipeSecurity`] is a security descriptor that grants the pipe only
-//!   to the current user and `SYSTEM` (protected DACL, so nothing is inherited), passed to
-//!   every pipe instance the daemon creates.
-//! - **Client**: [`pipe_server_is_current_user`] asks the kernel which process serves the pipe
-//!   and compares that process's user SID with ours, so a pipe squatted by another account is
-//!   refused before any request (and its steering text) is written. On Unix,
-//!   [`current_uid`] lets the client compare the socket peer's uid.
+//! - Server: [`OwnerOnlyPipeSecurity`] grants the pipe only to the current user and `SYSTEM`
+//!   (protected DACL, no inheritance), passed to every pipe instance the daemon creates.
+//! - Client: [`pipe_server_is_current_user`] asks the kernel which process serves the pipe
+//!   and compares that process's user SID with ours, refusing squatted pipes before any
+//!   request is written. On Unix, [`current_uid`] compares the socket peer's uid.
 
-/// Minimum Mandatory Integrity Level RID (`SECURITY_MANDATORY_MEDIUM_RID`) required for local IPC peers.
+#[path = "pipe_identity_policy.rs"]
+mod policy;
+
+#[cfg(windows)]
+use policy::denied;
 #[cfg(any(windows, test))]
-pub(crate) const MIN_REQUIRED_INTEGRITY_RID: u32 = 0x2000;
+pub(crate) use policy::{
+    MAX_TOKEN_INFO_BYTES, MIN_REQUIRED_INTEGRITY_RID, checked_owner_only_pipe_sddl,
+    is_valid_windows_sid, owner_only_pipe_sddl, peer_identity_allowed, token_info_buffer_layout,
+};
 
-/// Mandatory Integrity Label SACL blocking Low-integrity and `AppContainer` clients at the kernel boundary.
-#[cfg(any(windows, test))]
-const MEDIUM_INTEGRITY_SACL: &str = "S:(ML;;NW;;;ME)";
-
-/// Builds the owner-only SDDL string (`D:P` protected DACL, optionally paired with a Medium-integrity SACL).
-#[cfg(any(windows, test))]
-pub(crate) fn owner_only_pipe_sddl(
-    sid: &str,
-    ace_flags: &str,
-    include_medium_sacl: bool,
-) -> String {
-    if include_medium_sacl {
-        format!("D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY){MEDIUM_INTEGRITY_SACL}")
-    } else {
-        format!("D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY)")
-    }
-}
-
-/// Pure policy check for Windows named-pipe peers: same user SID, not an `AppContainer`, and
-/// integrity level at or above `min_il` (`SECURITY_MANDATORY_MEDIUM_RID`), allowing same-user
-/// Medium-vs-High elevation pairs.
-#[cfg(any(windows, test))]
-pub(crate) const fn peer_identity_allowed(
-    same_user: bool,
-    is_app_container: bool,
-    peer_il: u32,
-    min_il: u32,
-) -> bool {
-    same_user && !is_app_container && peer_il >= min_il
-}
-
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-
-#[cfg(any(windows, test))]
-fn denied(detail: &'static str) -> BistreError {
-    BistreError::with_detail(DiagnosticKey::DaemonUnavailable, detail)
-}
-
-/// Maximum byte size accepted from Win32 `GetTokenInformation` size probes.
-#[cfg(any(windows, test))]
-const MAX_TOKEN_INFO_BYTES: u32 = 4096;
-
-/// Validates a `GetTokenInformation` byte count and returns `(u64_word_count, aligned_byte_len)`.
-#[cfg(any(windows, test))]
-fn token_info_buffer_layout(needed_bytes: u32) -> BistreResult<(usize, u32)> {
-    if needed_bytes == 0 || needed_bytes > MAX_TOKEN_INFO_BYTES {
-        return Err(denied("pipe_token_size"));
-    }
-    let words = needed_bytes.div_ceil(8);
-    let byte_len = words * 8;
-    Ok((words as usize, byte_len))
-}
+use bistre_protocol::BistreResult;
+#[cfg(unix)]
+use bistre_protocol::{BistreError, DiagnosticKey};
 
 /// A self-relative security descriptor granting the pipe to the current user and `SYSTEM`.
 #[cfg(windows)]
@@ -101,7 +57,7 @@ impl OwnerOnlyPipeSecurity {
 
         let sid = bistre_protocol::win32_acl::current_user_sid_string()
             .map_err(|_| denied("pipe_sid_string"))?;
-        let sddl = owner_only_pipe_sddl(&sid, "", true);
+        let sddl = checked_owner_only_pipe_sddl(&sid, "", true)?;
         let descriptor = bistre_protocol::win32_acl::OwnerOnlySecurityDescriptor::from_sddl(&sddl)
             .map_err(|_| denied("pipe_security_descriptor"))?;
         let len = u32::try_from(size_of::<SECURITY_ATTRIBUTES>())
@@ -218,6 +174,9 @@ fn token_integrity_rid(token: windows_sys::Win32::Foundation::HANDLE) -> BistreR
     };
 
     let aligned = query_token_info(token, TokenIntegrityLevel)?;
+    if aligned.len().saturating_mul(size_of::<u64>()) < size_of::<TOKEN_MANDATORY_LABEL>() {
+        return Err(denied("pipe_integrity_sid"));
+    }
     // SAFETY: `aligned` holds a valid `TOKEN_MANDATORY_LABEL` written by `GetTokenInformation`.
     let sid = unsafe {
         (*aligned.as_ptr().cast::<TOKEN_MANDATORY_LABEL>())
@@ -276,6 +235,11 @@ fn peer_pid_is_trusted_current_user(peer_pid: u32) -> BistreResult<bool> {
 
     let theirs = query_token_info(peer_token.as_raw_handle().cast(), TokenUser)?;
     let mine = query_token_info(self_token.as_raw_handle().cast(), TokenUser)?;
+    if theirs.len().saturating_mul(size_of::<u64>()) < size_of::<TOKEN_USER>()
+        || mine.len().saturating_mul(size_of::<u64>()) < size_of::<TOKEN_USER>()
+    {
+        return Err(denied("pipe_token_size"));
+    }
     // SAFETY: both buffers hold aligned TOKEN_USER values that stay alive for these reads.
     let same_user = unsafe {
         let ua = &*theirs.as_ptr().cast::<TOKEN_USER>();
@@ -344,8 +308,8 @@ pub fn pipe_client_is_current_user(
     peer_pid_is_trusted_current_user(client_pid)
 }
 
-/// Enforces owner-only permissions (`0o700`/`0o600` on Unix, protected DACL on Windows),
-/// rejecting symlinks and NTFS reparse points.
+/// Enforces owner-only permissions (`0o700`/`0o600` on Unix via no-follow `fchmod`, protected DACL
+/// on Windows), rejecting symlinks and NTFS reparse points without TOCTOU races.
 pub fn restrict_path_owner_only(path: &std::path::Path) -> BistreResult<()> {
     #[cfg(windows)]
     {
@@ -353,19 +317,52 @@ pub fn restrict_path_owner_only(path: &std::path::Path) -> BistreResult<()> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt as _;
-        let meta = std::fs::symlink_metadata(path)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "acl_stat"))?;
-        if meta.file_type().is_symlink() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InternalError,
-                "acl_symlink_rejected",
-            ));
-        }
-        let mode = if meta.is_dir() { 0o700 } else { 0o600 };
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "acl_apply"))
+        restrict_path_owner_only_unix(path)
     }
+}
+
+#[cfg(unix)]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX fchmod on O_NOFOLLOW-opened handle to prevent lstat-to-chmod TOCTOU races."
+)]
+fn restrict_path_owner_only_unix(path: &std::path::Path) -> BistreResult<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|err| {
+            let detail = if err.raw_os_error() == Some(libc::ELOOP) {
+                "acl_symlink_rejected"
+            } else {
+                "acl_stat"
+            };
+            BistreError::with_detail(DiagnosticKey::InternalError, detail)
+        })?;
+    let meta = file
+        .metadata()
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "acl_stat"))?;
+    let mode: libc::mode_t = if meta.is_dir() {
+        0o700
+    } else if meta.is_file() {
+        0o600
+    } else {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "acl_non_regular_rejected",
+        ));
+    };
+    // SAFETY: `file.as_raw_fd()` is a live descriptor opened with `O_NOFOLLOW`.
+    if unsafe { libc::fchmod(file.as_raw_fd(), mode) } != 0 {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "acl_apply",
+        ));
+    }
+    Ok(())
 }
 
 /// The calling process's real user id (Unix), for comparing a socket peer's credentials.
@@ -391,6 +388,8 @@ pub fn current_euid() -> u32 {
 }
 
 /// Receives bytes and any `SCM_RIGHTS` file descriptors from a non-blocking Linux Unix socket.
+/// Adopts every kernel-transferred FD so excess descriptors past `MAX_FDS` are closed instead of
+/// leaked, and fails closed when ancillary data is truncated (`MSG_CTRUNC`).
 #[cfg(target_os = "linux")]
 #[expect(
     unsafe_code,
@@ -431,12 +430,12 @@ pub fn recv_unix_with_fds(
             // SAFETY: `CMSG_LEN(0)` is the header offset before the `c_int` fd payload.
             let hdr_len = usize::try_from(unsafe { libc::CMSG_LEN(0) }).unwrap_or(usize::MAX);
             let data_len = hdr.cmsg_len.saturating_sub(hdr_len);
-            let count = (data_len / size_of::<libc::c_int>()).min(MAX_FDS);
-            // SAFETY: `CMSG_DATA` points to `count` unaligned `c_int` file descriptors.
+            let actual_count = data_len / size_of::<libc::c_int>();
+            // SAFETY: `CMSG_DATA` points to `actual_count` unaligned `c_int` file descriptors.
             let data_ptr = unsafe { libc::CMSG_DATA(cmsg) };
-            for i in 0..count {
+            for i in 0..actual_count {
                 let mut raw_fd: libc::c_int = -1;
-                // SAFETY: `i < count` stays strictly within `cmsg_len` payload bounds.
+                // SAFETY: `i < actual_count` stays strictly within `cmsg_len` payload bounds.
                 unsafe {
                     core::ptr::copy_nonoverlapping(
                         data_ptr.add(i * size_of::<libc::c_int>()),
@@ -446,12 +445,21 @@ pub fn recv_unix_with_fds(
                 }
                 if raw_fd >= 0 {
                     // SAFETY: Kernel transferred ownership of `raw_fd` via `SCM_RIGHTS`.
-                    fds.push(unsafe { OwnedFd::from_raw_fd(raw_fd) });
+                    let owned = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+                    if fds.len() < MAX_FDS {
+                        fds.push(owned);
+                    }
                 }
             }
         }
         // SAFETY: Advances to the next control message within `msg_control`.
         cmsg = unsafe { libc::CMSG_NXTHDR(&raw const msg, cmsg) };
+    }
+    if msg.msg_flags & libc::MSG_CTRUNC != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "cmsg_truncated",
+        ));
     }
     Ok((read_len, fds))
 }

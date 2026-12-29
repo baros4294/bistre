@@ -403,6 +403,9 @@ fn spawn_piped_shell_child(
     command: &str,
     root_path: &Path,
 ) -> BistreResult<(ContainedChild, ChildContainment)> {
+    if crate::tools::secret_paths::shell_command_targets_secret_path(command) {
+        return Err(crate::tool_spill::err_tier("tier3_shell_blocked"));
+    }
     let (mut cmd, _shell) =
         crate::agent::shell_exec::build_shell_or_direct_command(command, root_path);
     spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::ALL_PIPED)

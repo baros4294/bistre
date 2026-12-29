@@ -3,15 +3,18 @@
 //! Replaces hand-rolled POSIX `openat` and Win32 handle traversal with `cap_std::fs::Dir`
 //! capability handles while preserving no-follow leaf opens and link-count checks.
 
-use std::ffi::OsString;
+#[path = "fs_confinement_ops.rs"]
+mod ops;
+
 use std::fs::File;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "cap-fs")]
-use cap_std::ambient_authority;
-#[cfg(feature = "cap-fs")]
-use cap_std::fs::{Dir, OpenOptions as CapOpenOptions};
+use cap_std::fs::Dir;
+
+pub use bistre_protocol::normalize_windows_verbatim;
+pub use ops::{open_confined, resolve_confined_dir, unlink_confined_file};
 
 /// Open mode for [`open_confined`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,8 +42,6 @@ pub fn random_hex(byte_len: usize) -> io::Result<String> {
     getrandom::fill(&mut buf).map_err(|err| io::Error::other(format!("getrandom:{err}")))?;
     Ok(hex::encode(buf))
 }
-
-pub use bistre_protocol::normalize_windows_verbatim;
 
 /// Returns `true` when `path` is a symlink or (on Windows) any NTFS reparse point (including
 /// directory junctions).
@@ -128,12 +129,25 @@ pub fn final_path_for_file(_file: &File) -> io::Result<PathBuf> {
 
 /// Opens a single path without following a leaf symlink or Windows reparse point.
 pub fn open_file_nofollow(path: &Path, write: bool) -> io::Result<File> {
+    open_file_nofollow_inner(path, write, false)
+}
+
+fn open_file_nofollow_inner(
+    path: &Path,
+    write: bool,
+    #[cfg(unix)] nonblock: bool,
+    #[cfg(not(unix))] _nonblock: bool,
+) -> io::Result<File> {
     let mut opts = std::fs::OpenOptions::new();
     opts.read(true).write(write);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        let mut flags = libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        if nonblock {
+            flags |= libc::O_NONBLOCK;
+        }
+        opts.custom_flags(flags);
         opts.open(path).map_err(|err| {
             if err.raw_os_error() == Some(libc::ELOOP) {
                 denied("symlink_rejected")
@@ -155,207 +169,12 @@ pub fn open_file_nofollow(path: &Path, write: bool) -> io::Result<File> {
     }
 }
 
-/// Resolves `child` strictly inside `parent_root`, rejecting any symlink or Windows reparse
-/// point on every path segment between the canonical parent root and the child directory.
-/// Returns the canonical child directory path guaranteed to be equal to or inside `canon_parent`.
-pub fn resolve_confined_dir(parent_root: &Path, child: &Path) -> io::Result<PathBuf> {
-    let canon_parent = normalize_windows_verbatim(std::fs::canonicalize(parent_root)?);
-    if !std::fs::metadata(&canon_parent)?.is_dir() {
-        return Err(invalid("parent_not_a_directory"));
-    }
-    let rel = if child.is_absolute() {
-        let norm_parent = normalize_windows_verbatim(parent_root.to_path_buf());
-        let norm_child = normalize_windows_verbatim(child.to_path_buf());
-        norm_child
-            .strip_prefix(&canon_parent)
-            .or_else(|_| norm_child.strip_prefix(&norm_parent))
-            .map_err(|_| denied("path_outside_root"))?
-            .to_path_buf()
-    } else {
-        child.to_path_buf()
-    };
-    let mut parts = Vec::new();
-    for comp in rel.components() {
-        match comp {
-            Component::Normal(seg) => {
-                if seg.is_empty() || seg.to_string_lossy().contains('\0') {
-                    return Err(invalid("invalid_path_component"));
-                }
-                parts.push(seg.to_os_string());
-            }
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(denied("path_traversal_rejected"));
-            }
-        }
-    }
-    if parts.is_empty() {
-        return Ok(canon_parent);
-    }
-    reject_reparse_segments(&canon_parent, &parts, false)?;
-    let joined = join_parts(&canon_parent, &parts);
-    let canon_child = normalize_windows_verbatim(std::fs::canonicalize(&joined)?);
-    if !std::fs::metadata(&canon_child)?.is_dir() {
-        return Err(invalid("child_not_a_directory"));
-    }
-    if canon_child != canon_parent {
-        strip_confined_prefix(&canon_parent, &canon_child)?;
-    }
-    Ok(canon_child)
-}
-
-/// Opens or creates `rel` strictly inside `root` without following any symlink or Windows
-/// junction/reparse point in any component, returning `(File, handle_verified_relative_path)`.
-#[cfg(feature = "cap-fs")]
-pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
-    let parts = clean_relative_parts(rel)?;
-    let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
-    reject_reparse_segments(
-        &canon_root,
-        &parts,
-        matches!(mode, ConfinedOpen::CreateNew { .. }),
-    )?;
-    let clean_rel = join_parts(Path::new(""), &parts);
-    let dir = Dir::open_ambient_dir(&canon_root, ambient_authority())?;
-
-    let mut opts = CapOpenOptions::new();
-    match mode {
-        ConfinedOpen::Read => {
-            opts.read(true);
-        }
-        ConfinedOpen::ReadWrite => {
-            opts.read(true).write(true);
-        }
-        #[cfg(unix)]
-        ConfinedOpen::CreateNew { private } => {
-            use cap_std::fs::OpenOptionsExt;
-            opts.write(true).create_new(true);
-            opts.mode(if private { 0o600 } else { 0o644 });
-        }
-        #[cfg(not(unix))]
-        ConfinedOpen::CreateNew { .. } => {
-            opts.write(true).create_new(true);
-        }
-    }
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-
-    let cap_file = dir.open_with(&clean_rel, &opts).map_err(map_cap_err)?;
-    verify_opened_handle(&canon_root, cap_file.into_std())
-}
-
-/// Opens or creates `rel` strictly inside `root` without following any symlink or Windows
-/// junction/reparse point in any component, returning `(File, handle_verified_relative_path)`.
-#[cfg(not(feature = "cap-fs"))]
-pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
-    let parts = clean_relative_parts(rel)?;
-    let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
-    reject_reparse_segments(
-        &canon_root,
-        &parts,
-        matches!(mode, ConfinedOpen::CreateNew { .. }),
-    )?;
-    let target = join_parts(&canon_root, &parts);
-    let mut opts = std::fs::OpenOptions::new();
-    match mode {
-        ConfinedOpen::Read => {
-            opts.read(true);
-        }
-        ConfinedOpen::ReadWrite => {
-            opts.read(true).write(true);
-        }
-        #[cfg(unix)]
-        ConfinedOpen::CreateNew { private } => {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.write(true).create_new(true);
-            opts.mode(if private { 0o600 } else { 0o644 });
-        }
-        #[cfg(not(unix))]
-        ConfinedOpen::CreateNew { .. } => {
-            opts.write(true).create_new(true);
-        }
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    let file = opts.open(&target).map_err(map_cap_err)?;
-    verify_opened_handle(&canon_root, file)
-}
-
-fn verify_opened_handle(canon_root: &Path, file: File) -> io::Result<(File, PathBuf)> {
-    if is_handle_reparse_point(&file)? {
-        return Err(denied("reparse_point_rejected"));
-    }
-    let final_path = final_path_for_file(&file)?;
-    let verified = strip_confined_prefix(canon_root, &final_path)?;
-    Ok((file, verified))
-}
-
-/// Unlinks one regular non-symlink file strictly inside `root` without crossing any symlink or
-/// Windows junction directory component.
-#[cfg(feature = "cap-fs")]
-pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
-    let parts = clean_relative_parts(rel)?;
-    let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
-    let clean_rel = join_parts(Path::new(""), &parts);
-    let dir = Dir::open_ambient_dir(&canon_root, ambient_authority())?;
-    let meta = dir.symlink_metadata(&clean_rel).map_err(map_cap_err)?;
-    if meta.file_type().is_symlink() {
-        return Err(denied("symlink_rejected"));
-    }
-    if !meta.is_file() {
-        return Err(invalid("not_a_regular_file"));
-    }
-    dir.remove_file(&clean_rel).map_err(map_cap_err)
-}
-
-/// Unlinks one regular non-symlink file strictly inside `root` without crossing any symlink or
-/// Windows junction directory component.
-#[cfg(not(feature = "cap-fs"))]
-pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
-    let parts = clean_relative_parts(rel)?;
-    let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
-    reject_reparse_segments(&canon_root, &parts, false)?;
-    let target = join_parts(&canon_root, &parts);
-    if let Some(parent) = target.parent() {
-        let canon_parent = normalize_windows_verbatim(std::fs::canonicalize(parent)?);
-        if canon_parent != canon_root {
-            strip_confined_prefix(&canon_root, &canon_parent)?;
-        }
-    }
-    let meta = std::fs::symlink_metadata(&target)?;
-    if meta.file_type().is_symlink() || is_path_reparse_or_symlink(&target)? {
-        return Err(denied("symlink_rejected"));
-    }
-    if !meta.is_file() {
-        return Err(invalid("not_a_regular_file"));
-    }
-    std::fs::remove_file(&target)
-}
-
 /// Atomically renames `src` to `dst` inside `dir` without overwriting an existing `dst`
 /// and without escaping the `cap_std::fs::Dir` capability handle.
 #[cfg(feature = "cap-fs")]
 pub fn rename_noreplace_in_dir(dir: &Dir, src: &Path, dst: &Path) -> io::Result<()> {
-    dir.hard_link(src, dir, dst).map_err(map_cap_err)?;
-    if let Err(err) = dir.remove_file(src).map_err(map_cap_err) {
+    dir.hard_link(src, dir, dst).map_err(ops::map_cap_err)?;
+    if let Err(err) = dir.remove_file(src).map_err(ops::map_cap_err) {
         if let Err(clean) = dir.remove_file(dst) {
             debug_assert_eq!(clean.kind(), io::ErrorKind::NotFound);
         }
@@ -389,6 +208,13 @@ pub fn open_regular_file_nofollow(full: &Path) -> bistre_protocol::BistreResult<
     let map_io = |e: io::Error| {
         if e.kind() == io::ErrorKind::NotFound {
             err("sync_att_missing")
+        } else if e.kind() == io::ErrorKind::PermissionDenied
+            && matches!(
+                e.to_string().as_str(),
+                "symlink_rejected" | "reparse_point_rejected"
+            )
+        {
+            err("sync_att_symlink")
         } else {
             err("sync_att_unreadable")
         }
@@ -400,95 +226,12 @@ pub fn open_regular_file_nofollow(full: &Path) -> bistre_protocol::BistreResult<
     if !pre_meta.is_file() {
         return Err(err("sync_att_not_file"));
     }
-    let file = open_file_nofollow(full, false).map_err(map_io)?;
+    let file = open_file_nofollow_inner(full, false, true).map_err(map_io)?;
     let meta = file.metadata().map_err(|_| err("sync_att_unreadable"))?;
     if !meta.is_file() {
         return Err(err("sync_att_not_file"));
     }
     Ok((file, meta.len()))
-}
-
-fn reject_reparse_segments(
-    canon_root: &Path,
-    parts: &[OsString],
-    allow_missing_leaf: bool,
-) -> io::Result<()> {
-    let mut cur = canon_root.to_path_buf();
-    for (idx, part) in parts.iter().enumerate() {
-        cur.push(part);
-        let is_last = idx + 1 == parts.len();
-        match is_path_reparse_or_symlink(&cur) {
-            Ok(true) => return Err(denied("symlink_rejected")),
-            Ok(false) => {}
-            Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                if allow_missing_leaf && is_last {
-                    break;
-                }
-                return Err(err);
-            }
-            Err(err) => return Err(err),
-        }
-    }
-    Ok(())
-}
-
-fn map_cap_err(err: io::Error) -> io::Error {
-    #[cfg(unix)]
-    if err.raw_os_error() == Some(libc::ELOOP) {
-        return denied("symlink_rejected");
-    }
-    err
-}
-
-fn clean_relative_parts(rel: &Path) -> io::Result<Vec<OsString>> {
-    let mut parts = Vec::new();
-    for comp in rel.components() {
-        match comp {
-            Component::Normal(seg) => {
-                if seg.is_empty() || seg.to_string_lossy().contains('\0') {
-                    return Err(invalid("invalid_path_component"));
-                }
-                parts.push(seg.to_os_string());
-            }
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(denied("path_traversal_rejected"));
-            }
-        }
-    }
-    if parts.is_empty() {
-        return Err(invalid("empty_path"));
-    }
-    Ok(parts)
-}
-
-fn join_parts(root: &Path, parts: &[OsString]) -> PathBuf {
-    let mut out = root.to_path_buf();
-    out.extend(parts);
-    out
-}
-
-fn strip_confined_prefix(canon_root: &Path, candidate: &Path) -> io::Result<PathBuf> {
-    let root_comps: Vec<Component<'_>> = canon_root.components().collect();
-    let cand_comps: Vec<Component<'_>> = candidate.components().collect();
-    let prefix_ok = cand_comps.len() > root_comps.len()
-        && root_comps.iter().zip(cand_comps.iter()).all(|(r, c)| {
-            if cfg!(windows) {
-                r.as_os_str()
-                    .to_string_lossy()
-                    .eq_ignore_ascii_case(&c.as_os_str().to_string_lossy())
-            } else {
-                r == c
-            }
-        });
-    if !prefix_ok {
-        return Err(io_err(io::ErrorKind::PermissionDenied, "path_outside_root"));
-    }
-    let mut rel = PathBuf::new();
-    for comp in cand_comps.iter().skip(root_comps.len()) {
-        rel.push(comp.as_os_str());
-    }
-    Ok(rel)
 }
 
 #[cfg(target_os = "macos")]
@@ -538,6 +281,7 @@ fn macos_final_path(file: &File) -> io::Result<PathBuf> {
     reason = "Audited Win32 GetFinalPathNameByHandleW wrapper for canonical handle path verification."
 )]
 fn win_final_path(file: &File) -> io::Result<PathBuf> {
+    use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -599,3 +343,7 @@ fn win_handle_info(
     }
     Ok(info)
 }
+
+#[cfg(test)]
+#[path = "fs_confinement_tests.rs"]
+mod tests;
