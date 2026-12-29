@@ -9,11 +9,11 @@ import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_motion_widgets.dart' show CriticallyDampedMotionDriver;
 
-/// Hairline-framed toast bar with a `2.5 px` directional start-edge semantic rail
-/// (`accentBrass`, `statusOk`, `statusWarn`, `statusErr`), `1 px` hairline outline, zero
-/// circular medallions, zero drop shadows, optional inline undo countdown hairline,
-/// horizontal swipe-to-dismiss, hover/focus pause, and GPU-composited VSYNC choreography.
+/// Hairline-framed toast bar with `1 px` outline, optional inline undo countdown
+/// hairline, horizontal swipe-to-dismiss, hover/focus pause, and critically damped
+/// VSYNC motion (`0 ms` under reduced motion).
 class FolioToastBanner extends StatefulWidget {
   const FolioToastBanner({
     super.key,
@@ -72,34 +72,28 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   static const double _kSwipeDismissDistance = 72.0;
   static const double _kSwipeDismissVelocity = 420.0;
 
-  late final AnimationController _motion =
-      AnimationController(
+  late final CriticallyDampedMotionDriver _motion =
+      CriticallyDampedMotionDriver(
         vsync: this,
-        duration: BistreMotion.arriving,
-        reverseDuration: BistreMotion.leaving,
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.dismissed && !widget.visible) {
-          widget.onExitComplete?.call();
-        }
-      });
-  late final Animation<double> _opacity = CurvedAnimation(
-    parent: _motion,
-    curve: BistreMotion.easeOut,
-    reverseCurve: BistreMotion.easeIn,
-  );
+        openSpring: BistreMotion.toastPopSpring,
+        onSettled: (target) {
+          if (target <= 0.0 && !widget.visible && mounted) {
+            widget.onExitComplete?.call();
+          }
+        },
+      );
   late final Animation<Offset> _slide = Tween<Offset>(
     begin: const Offset(0, 0.24),
     end: Offset.zero,
-  ).animate(_opacity);
+  ).animate(_motion.animation);
   late final Animation<double> _scale = Tween<double>(
     begin: 0.97,
     end: 1.0,
-  ).animate(_opacity);
+  ).animate(_motion.animation);
 
   AnimationController? _countdown;
-  AnimationController? _dragSnap;
+  CriticallyDampedMotionDriver? _dragSpring;
   final ValueNotifier<double> _dragOffset = ValueNotifier<double>(0.0);
-  double _dragSnapFrom = 0.0;
   double _swipeDismissDir = 0.0;
   bool _hovered = false,
       _focused = false,
@@ -107,6 +101,17 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       _lastPaused = false,
       _exitScheduled = false,
       _announced = false;
+
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
+  bool get _effectivePaused =>
+      widget.countdownPaused ||
+      _hovered ||
+      _focused ||
+      (widget.pauseForAccessibleNavigation && _accessibleNav);
 
   @override
   void didChangeDependencies() {
@@ -152,23 +157,24 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   @override
   void dispose() {
     _countdown?.dispose();
-    _dragSnap?.dispose();
+    _dragSpring?.dispose();
     _dragOffset.dispose();
     _motion.dispose();
     super.dispose();
   }
 
   void _announce(String text) {
-    if (text.isEmpty) return;
-    if (!(MediaQuery.maybeSupportsAnnounceOf(context) ?? false)) return;
+    if (text.isEmpty ||
+        !(MediaQuery.maybeSupportsAnnounceOf(context) ?? false)) {
+      return;
+    }
     final view = View.maybeOf(context);
     if (view == null) return;
-    final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
     unawaited(
       SemanticsService.sendAnnouncement(
         view,
         text,
-        dir,
+        Directionality.maybeOf(context) ?? TextDirection.ltr,
         assertiveness: widget.assertive
             ? Assertiveness.assertive
             : Assertiveness.polite,
@@ -176,22 +182,12 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     );
   }
 
-  bool get _effectivePaused =>
-      widget.countdownPaused ||
-      _hovered ||
-      _focused ||
-      (widget.pauseForAccessibleNavigation && _accessibleNav);
-
   void _syncCountdown({required bool reset}) {
     final dur = widget.countdownDuration;
     if (dur == null || dur <= Duration.zero) {
       _countdown?.stop();
       return;
     }
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
     final ctrl = _countdown ??= AnimationController(
       vsync: this,
       value: 1.0,
@@ -203,34 +199,25 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         ..duration = dur
         ..value = 1.0;
     }
-    if (reduced || !widget.visible || _effectivePaused) {
+    if (_reduced || !widget.visible || _effectivePaused) {
       if (ctrl.isAnimating) ctrl.stop();
       return;
     }
-    if (ctrl.value > 0.0 && !ctrl.isAnimating) {
-      ctrl.reverse().ignore();
-    }
+    if (ctrl.value > 0.0 && !ctrl.isAnimating) ctrl.reverse().ignore();
   }
 
   void _syncMotion() {
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
     if (widget.visible) {
       _exitScheduled = false;
-      if (reduced) {
-        if (_motion.isAnimating) _motion.stop();
-        _motion.value = 1.0;
-      } else if (_motion.status != AnimationStatus.forward &&
-          _motion.value < 1.0) {
-        _motion.forward().ignore();
+      if (_reduced) {
+        _motion.snapTo(1.0);
+      } else if (_motion.target != 1.0 || _motion.value < 1.0) {
+        _motion.animateTo(1.0, reduced: false);
       }
       return;
     }
-    if (reduced) {
-      if (_motion.isAnimating) _motion.stop();
-      _motion.value = 0.0;
+    if (_reduced) {
+      _motion.snapTo(0.0);
       if (!_exitScheduled && widget.onExitComplete != null) {
         _exitScheduled = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -239,8 +226,8 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       }
       return;
     }
-    if (_motion.status != AnimationStatus.reverse && _motion.value > 0.0) {
-      _motion.reverse().ignore();
+    if (_motion.target != 0.0 || _motion.value > 0.0) {
+      _motion.animateTo(0.0, reduced: false);
     }
   }
 
@@ -257,7 +244,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
 
   void _handleDragUpdate(DragUpdateDetails details) {
     if (widget.onDismiss == null || !widget.visible) return;
-    _dragSnap?.stop();
+    _dragSpring?.snapTo(_dragOffset.value);
     _dragOffset.value = (_dragOffset.value + details.delta.dx).clamp(
       -220.0,
       220.0,
@@ -274,60 +261,55 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       widget.onDismiss?.call();
       return;
     }
-    _snapDragBack();
+    _snapDragBack(velocity: velocity);
   }
 
-  void _snapDragBack() {
+  void _snapDragBack({double velocity = 0.0}) {
     if (_dragOffset.value == 0.0) return;
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
+    if (_reduced) {
       _dragOffset.value = 0.0;
       return;
     }
-    _dragSnapFrom = _dragOffset.value;
-    final snap = _dragSnap ??=
-        AnimationController(vsync: this, duration: BistreMotion.micro)
-          ..addListener(() {
-            if (!mounted) return;
-            final t = BistreMotion.easeOut.transform(_dragSnap!.value);
-            _dragOffset.value = _dragSnapFrom * (1.0 - t);
+    final spring = _dragSpring ??=
+        CriticallyDampedMotionDriver(
+            vsync: this,
+            openSpring: BistreMotion.toastPopSpring,
+            closeSpring: BistreMotion.toastPopSpring,
+            tolerance: const Tolerance(distance: 0.25, velocity: 1.0),
+          )
+          ..animation.addListener(() {
+            if (mounted) _dragOffset.value = _dragSpring!.rawValue;
           });
-    snap.forward(from: 0.0).ignore();
+    spring.animateTo(
+      0.0,
+      reduced: false,
+      from: _dragOffset.value,
+      velocity: velocity,
+      unbounded: true,
+    );
   }
 
-  Widget _buildStatusMark(
-    BuildContext context,
-    BistreThemeData theme,
-    Color rawAccent,
-    Color ink,
-  ) {
-    final Widget glyph;
-    if (rawAccent == theme.statusOk) {
-      glyph = BistreUiIcon.check.glyph(14, ink);
-    } else if (rawAccent == theme.statusErr || rawAccent == theme.statusWarn) {
-      glyph = BistreUiIcon.info.glyph(14, ink);
-    } else {
-      glyph = bistreDot(ink, 6);
-    }
-    final dim = 14.0 * iconScaleOf(context);
+  Widget _buildStatusMark(BistreThemeData theme, Color rawAccent, Color ink) {
+    final Widget glyph = rawAccent == theme.statusOk
+        ? BistreUiIcon.check.glyph(14, ink)
+        : (rawAccent == theme.statusErr || rawAccent == theme.statusWarn)
+        ? BistreUiIcon.info.glyph(14, ink)
+        : bistreDot(ink, 6);
     return ExcludeSemantics(
       child: SizedBox.square(
-        dimension: dim,
+        dimension: 14.0 * iconScaleOf(context),
         child: Center(child: glyph),
       ),
     );
   }
 
   Widget _buildBody(
-    BuildContext context,
     BistreThemeData theme,
     Color rawAccent,
     Color ink, {
     required bool hasExtend,
   }) {
-    final mark = _buildStatusMark(context, theme, rawAccent, ink);
+    final mark = _buildStatusMark(theme, rawAccent, ink);
     final text = InkText.compact(
       widget.message,
       color: theme.inkPrimary,
@@ -366,18 +348,21 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     if (!wrapActions) {
       return bistreRow([
         mark,
-        const SizedBox(width: 9),
+        const SizedBox(width: BistreSpacing.s8),
         text,
         if (action != null) ...[
           const SizedBox(width: BistreSpacing.s8),
           action,
         ],
-        if (dismiss != null) ...[const SizedBox(width: 4), dismiss],
+        if (dismiss != null) ...[
+          const SizedBox(width: BistreSpacing.s4),
+          dismiss,
+        ],
       ]);
     }
     return bistreWrap(
       [
-        bistreRow([mark, text], spacing: 9),
+        bistreRow([mark, text], spacing: BistreSpacing.s8),
         if (action != null) action,
         if (extend != null) extend,
         if (dismiss != null) dismiss,
@@ -388,13 +373,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     );
   }
 
-  void _setHover(bool value) {
-    _hovered = value;
-    _syncPaused();
-  }
-
   Widget _buildToastSurface(
-    BuildContext context,
     BistreThemeData theme,
     Color rawAccent, {
     required bool hasExtend,
@@ -403,9 +382,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     final accent = BistreAccentOption.readableInk(rawAccent, <Color>[
       theme.bgElevated,
     ], theme.inkPrimary);
-    final borderColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
     final hasCountdown =
         widget.countdownDuration != null &&
         widget.countdownDuration! > Duration.zero &&
@@ -418,15 +394,11 @@ class _FolioToastBannerState extends State<FolioToastBanner>
             key: widget.surfaceKey,
             tone: FolioTone.elevated,
             backgroundColor: theme.bgElevated,
-            borderColor: borderColor,
+            borderColor: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
             padding: BistreSpacing.steb(12, 8, 8, hasCountdown ? 9 : 8),
-            child: _buildBody(
-              context,
-              theme,
-              rawAccent,
-              accent,
-              hasExtend: hasExtend,
-            ),
+            child: _buildBody(theme, rawAccent, accent, hasExtend: hasExtend),
           ),
           if (hasCountdown)
             PositionedDirectional(
@@ -460,21 +432,24 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     final theme = BistreTheme.of(context);
     final accent = widget.dotColor ?? theme.accentBrass;
     final hasExtend = widget.extendLabel != null && widget.onExtend != null;
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
+    final reduced = _reduced;
     if (reduced && !widget.visible) return const SizedBox.shrink();
     final warningLabel =
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
-    final Widget surface = Semantics(
+    final surface = Semantics(
       liveRegion: widget.visible,
       label: warningLabel,
       child: MouseRegion(
-        onEnter: (_) => _setHover(true),
-        onExit: (_) => _setHover(false),
+        onEnter: (_) {
+          _hovered = true;
+          _syncPaused();
+        },
+        onExit: (_) {
+          _hovered = false;
+          _syncPaused();
+        },
         child: Focus(
           canRequestFocus: false,
           skipTraversal: true,
@@ -494,7 +469,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
             child: AnimatedBuilder(
               animation: _dragOffset,
               child: _buildToastSurface(
-                context,
                 theme,
                 accent,
                 hasExtend: hasExtend,
@@ -515,13 +489,13 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         ? Tween<Offset>(
             begin: Offset(_swipeDismissDir * 0.35, 0),
             end: Offset.zero,
-          ).animate(_opacity)
+          ).animate(_motion.animation)
         : _slide;
-    final Widget content = reduced
+    final content = reduced
         ? surface
         : RepaintBoundary(
             child: FadeTransition(
-              opacity: _opacity,
+              opacity: _motion.animation,
               alwaysIncludeSemantics: true,
               child: SlideTransition(
                 position: slideAnim,
@@ -564,9 +538,7 @@ Widget _padToastViewport(
 }
 
 /// Anchored bottom-center toast stack hosting up to 3 stacked [FolioToastBanner]
-/// bars. At rest, older toasts tuck cleanly behind the newest toast as a compact folio
-/// deck (`6 px` vertical peek, `0.96`/`0.92` scale) so stacked notifications never obscure
-/// workspace or settings controls; hovering or focusing the stack smoothly fans all toasts open.
+/// bars with critically damped deck-fan expansion on hover or focus.
 class FolioToastStack extends StatefulWidget {
   const FolioToastStack({
     super.key,
@@ -590,15 +562,9 @@ class _FolioToastStackState extends State<FolioToastStack>
     with SingleTickerProviderStateMixin {
   bool _hovered = false;
   bool _focused = false;
-  late final AnimationController _fanCtrl = AnimationController(
+  late final CriticallyDampedMotionDriver _fan = CriticallyDampedMotionDriver(
     vsync: this,
-    duration: BistreMotion.micro,
-    reverseDuration: BistreMotion.leaving,
-  );
-  late final Animation<double> _fanCurve = CurvedAnimation(
-    parent: _fanCtrl,
-    curve: BistreMotion.easeOut,
-    reverseCurve: BistreMotion.easeIn,
+    openSpring: BistreMotion.hoverLiftSpring,
   );
 
   bool get _expanded =>
@@ -612,16 +578,10 @@ class _FolioToastStackState extends State<FolioToastStack>
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     if (!animate || reduced) {
-      _fanCtrl
-        ..stop()
-        ..value = target;
+      _fan.snapTo(target);
       return;
     }
-    if (target > 0.5) {
-      _fanCtrl.forward().ignore();
-    } else {
-      _fanCtrl.reverse().ignore();
-    }
+    _fan.animateTo(target, reduced: false);
   }
 
   @override
@@ -638,20 +598,18 @@ class _FolioToastStackState extends State<FolioToastStack>
 
   @override
   void dispose() {
-    _fanCtrl.dispose();
+    _fan.dispose();
     super.dispose();
   }
 
-  void _setHovered(bool value) {
-    if (_hovered == value) return;
-    _hovered = value;
-    _syncFan(animate: true);
-    setState(() {});
-  }
-
-  void _setFocused(bool value) {
-    if (_focused == value) return;
-    _focused = value;
+  void _setExpandedFlag(bool value, {required bool isHover}) {
+    final prev = isHover ? _hovered : _focused;
+    if (prev == value) return;
+    if (isHover) {
+      _hovered = value;
+    } else {
+      _focused = value;
+    }
     _syncFan(animate: true);
     setState(() {});
   }
@@ -660,14 +618,12 @@ class _FolioToastStackState extends State<FolioToastStack>
   Widget build(BuildContext context) {
     final children = widget.children;
     if (children.isEmpty) return const SizedBox.shrink();
-    final isSingle = children.length <= 1;
-
-    final Widget stackBody = isSingle
+    final stackBody = children.length <= 1
         ? children.first
         : AnimatedBuilder(
-            animation: _fanCurve,
+            animation: _fan.animation,
             builder: (_, _) {
-              final t = _fanCurve.value;
+              final t = _fan.value;
               if (t >= 0.999) {
                 return Column(
                   mainAxisSize: MainAxisSize.min,
@@ -691,19 +647,18 @@ class _FolioToastStackState extends State<FolioToastStack>
               );
             },
           );
-
     return _padToastViewport(
       context,
       clearHeader: widget.clearHeader,
       extraBottomInset: widget.extraBottomInset,
       child: MouseRegion(
         opaque: false,
-        onEnter: (_) => _setHovered(true),
-        onExit: (_) => _setHovered(false),
+        onEnter: (_) => _setExpandedFlag(true, isHover: true),
+        onExit: (_) => _setExpandedFlag(false, isHover: true),
         child: Focus(
           canRequestFocus: false,
           skipTraversal: true,
-          onFocusChange: _setFocused,
+          onFocusChange: (v) => _setExpandedFlag(v, isHover: false),
           child: stackBody,
         ),
       ),
@@ -718,9 +673,7 @@ class _FolioToastStackState extends State<FolioToastStack>
     if (depth == 0) return child;
     final restScale = (1.0 - depth * 0.04).clamp(0.88, 1.0);
     final scale = restScale + (1.0 - restScale) * fanProgress;
-    final restLift = -depth * 6.0;
-    final fannedLift = -depth * 48.0;
-    final lift = restLift + (fannedLift - restLift) * fanProgress;
+    final lift = -depth * (6.0 + 42.0 * fanProgress);
     return IgnorePointer(
       ignoring: fanProgress < 0.5,
       child: Transform.translate(

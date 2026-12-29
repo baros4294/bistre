@@ -9,7 +9,7 @@ import '../theme/bistre_theme.dart';
 
 export 'bistre_bottom_sheet.dart';
 
-/// Opaque page route driving smooth GPU-composited fade + micro-slide transitions
+/// Opaque page route driving critically damped fade + micro-slide transitions
 /// (`BistreMotion.open` forward, `BistreMotion.close` reverse) with `0 ms` snap
 /// under [BistreMotion.shouldReduceMotion].
 class BistrePageRoute<T> extends PageRoute<T> {
@@ -32,8 +32,8 @@ class BistrePageRoute<T> extends PageRoute<T> {
     _curvedParent = parent;
     return _curvedAnimation = CurvedAnimation(
       parent: parent,
-      curve: BistreMotion.easeOut,
-      reverseCurve: BistreMotion.easeIn,
+      curve: CriticallyDampedSpringCurve.open,
+      reverseCurve: CriticallyDampedSpringCurve.close,
     );
   }
 
@@ -149,8 +149,7 @@ class BistreModalRoute<T> extends PageRoute<T> {
 }
 
 /// Pushes an opaque-free modal route backed by [BistreModalDialog] or
-/// [BistreBottomSheet], falling back to the root [Overlay] when no [Navigator]
-/// ancestor exists.
+/// [BistreBottomSheet], falling back to the root [Overlay] when no [Navigator] exists.
 Future<void> pushBistreModal(
   BuildContext context,
   Widget Function(VoidCallback onClose) buildModal, {
@@ -344,9 +343,72 @@ class BistreModalDialog extends StatelessWidget {
       recessedHeader,
       registerInPopoverRegistry;
 
+  Widget _buildDesktopSurface(BistreThemeData theme, Widget header) {
+    final Widget body = recessedHeader
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(BistreRadius.r14),
+            child: bistreColumn([
+              ColoredBox(
+                key: const Key('bistre_modal_recessed_header'),
+                color: theme.recessedSurfaceOn(
+                  theme.bgElevated,
+                  lightDepth: 0.035,
+                  darkDepth: 0.16,
+                ),
+                child: BistreSpacing.steb(
+                  BistreSpacing.s16,
+                  12,
+                  10,
+                  12,
+                ).pad(header),
+              ),
+              const FolioDivider(),
+              padding.pad(child).flexible,
+              if (footer != null) ...[
+                if (showDivider || showFooterDivider) const FolioDivider(),
+                BistreSpacing.xy(BistreSpacing.s16, 12).pad(footer!),
+              ],
+            ]),
+          )
+        : bistreColumn([
+            header,
+            if (showDivider) const FolioDivider(),
+            child.flexible,
+            if (footer != null) ...[
+              if (showDivider || showFooterDivider) const FolioDivider(),
+              footer!,
+            ],
+          ], spacing: BistreSpacing.s12);
+    final surface = FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: BistreRadius.r14,
+      padding: recessedHeader ? EdgeInsetsDirectional.zero : padding,
+      boxShadow: theme.floatingShadow,
+      child: body,
+    );
+    if (accentRailColor == null) return surface;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(BistreRadius.r14),
+      child: Stack(
+        children: [
+          surface,
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: 2.5,
+            child: ColoredBox(
+              key: const Key('bistre_modal_accent_rail'),
+              color: accentRailColor!,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final header = BistrePanelHeader(
       title: title,
       role: InkTextRole.titleMedium,
@@ -383,87 +445,21 @@ class BistreModalDialog extends StatelessWidget {
         child: child,
       );
     }
-    final Widget surface = recessedHeader
-        ? FolioSurface(
-            tone: FolioTone.elevated,
-            borderRadius: BistreRadius.r14,
-            padding: EdgeInsetsDirectional.zero,
-            boxShadow: theme.floatingShadow,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(BistreRadius.r14),
-              child: bistreColumn([
-                ColoredBox(
-                  key: const Key('bistre_modal_recessed_header'),
-                  color: theme.recessedSurfaceOn(
-                    theme.bgElevated,
-                    lightDepth: 0.035,
-                    darkDepth: 0.16,
-                  ),
-                  child: BistreSpacing.steb(
-                    BistreSpacing.s16,
-                    12,
-                    10,
-                    12,
-                  ).pad(header),
-                ),
-                const FolioDivider(),
-                padding.pad(child).flexible,
-                if (footer != null) ...[
-                  if (showDivider || showFooterDivider) const FolioDivider(),
-                  BistreSpacing.xy(BistreSpacing.s16, 12).pad(footer!),
-                ],
-              ]),
-            ),
-          )
-        : FolioSurface(
-            tone: FolioTone.elevated,
-            borderRadius: BistreRadius.r14,
-            padding: padding,
-            boxShadow: theme.floatingShadow,
-            child: bistreColumn([
-              header,
-              if (showDivider) const FolioDivider(),
-              child.flexible,
-              if (footer != null) ...[
-                if (showDivider || showFooterDivider) const FolioDivider(),
-                footer!,
-              ],
-            ], spacing: BistreSpacing.s12),
-          );
-    final Widget framed = accentRailColor == null
-        ? surface
-        : ClipRRect(
-            borderRadius: BorderRadius.circular(BistreRadius.r14),
-            child: Stack(
-              children: [
-                surface,
-                PositionedDirectional(
-                  start: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: 2.5,
-                  child: ColoredBox(
-                    key: const Key('bistre_modal_accent_rail'),
-                    color: accentRailColor!,
-                  ),
-                ),
-              ],
-            ),
-          );
     return FolioModalBackdrop(
       debugLabel: debugLabel,
       registerInPopoverRegistry: registerInPopoverRegistry,
       onDismiss: onClose,
       reduceMotionOverride: reduceMotionOverride,
-      child: (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+      child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
           onTap: () {},
-          child: framed.constrain(
-            maxWidth: maxWidth,
-            maxHeight: maxHeight ?? double.infinity,
-          ),
+          child: _buildDesktopSurface(BistreTheme.of(context), header)
+              .constrain(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight ?? double.infinity,
+              ),
         ),
       ),
     );
