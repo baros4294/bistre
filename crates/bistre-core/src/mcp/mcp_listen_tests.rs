@@ -157,3 +157,58 @@ async fn change_debouncer_coalesces_burst_within_window() {
     drop(tx);
     assert!(handle.await.is_ok());
 }
+
+#[test]
+fn listen_backoff_state_machine_resets_after_steady_and_declines_at_threshold() {
+    use crate::mcp::mcp_listen_wire::{
+        LISTEN_RETRY_MAX, LISTEN_RETRY_MIN, LISTEN_STEADY, ListenAction, ListenBackoffState,
+        MAX_LISTEN_FAILURES,
+    };
+
+    let mut state = ListenBackoffState::default();
+    assert_eq!(
+        state.on_outcome("srv", Ok(StreamEnd::Ended), Duration::from_secs(1)),
+        ListenAction::RetryAfter(LISTEN_RETRY_MIN)
+    );
+    assert_eq!(
+        state.on_outcome("srv", Ok(StreamEnd::Ended), Duration::from_secs(1)),
+        ListenAction::RetryAfter(LISTEN_RETRY_MIN * 2)
+    );
+    // Steady connection resets retry delay back to LISTEN_RETRY_MIN.
+    assert_eq!(
+        state.on_outcome("srv", Ok(StreamEnd::Ended), LISTEN_STEADY),
+        ListenAction::RetryAfter(LISTEN_RETRY_MIN)
+    );
+    assert_eq!(
+        state.on_outcome("srv", Ok(StreamEnd::Unauthorized), Duration::ZERO),
+        ListenAction::StopUnauthorized
+    );
+    let mut failing = ListenBackoffState::default();
+    for attempt in 1..MAX_LISTEN_FAILURES {
+        let action = failing.on_outcome("srv", Err(mcp_err("mcp_listen_read")), Duration::ZERO);
+        let expected = LISTEN_RETRY_MIN
+            .saturating_mul(1_u32.checked_shl(attempt - 1).unwrap_or(u32::MAX))
+            .min(LISTEN_RETRY_MAX);
+        assert_eq!(action, ListenAction::RetryAfter(expected));
+    }
+    assert_eq!(
+        failing.on_outcome("srv", Err(mcp_err("mcp_listen_read")), Duration::ZERO),
+        ListenAction::StopDeclined
+    );
+}
+
+#[tokio::test]
+async fn oversized_json_listen_response_fails_with_too_large() -> TestResult {
+    let huge = "x".repeat(MAX_LISTEN_STREAM_BYTES + 64);
+    let body = serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": {"pad": huge}});
+    let mock = MockServer::start(vec![Scripted::json(200, &body)]).await?;
+    let srv = server(format!("{}/mcp", mock.base()));
+    let mut last_id = None;
+    let err = listen_once(&McpHttpTransport::new(), &srv, None, &mut last_id, &|| {})
+        .await
+        .err()
+        .ok_or("oversized json listen response must fail")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_listen_too_large"));
+    mock.finish().await;
+    Ok(())
+}

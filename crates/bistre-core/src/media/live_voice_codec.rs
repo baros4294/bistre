@@ -11,6 +11,7 @@ use tokio::sync::broadcast;
 use super::live_voice::emit_live_state;
 use super::live_voice_wire::handle_live_server_json;
 use super::live_voice_ws::WsReaderMsg;
+use super::live_voice_ws_codec::classify_ws_close_frame;
 use super::pcm_audio::{DEFAULT_PCM_SAMPLE_RATE_HZ, resample_pcm16_16k_to_24k};
 use super::stt_billing::LiveVoiceBilling;
 use crate::events::emit;
@@ -458,7 +459,7 @@ pub(crate) fn process_inbound_ws_msg(
                 }
                 InboundAction::Continue
             }
-            0x8 => InboundAction::Finish(Ok(())),
+            0x8 => InboundAction::Finish(classify_ws_close_frame(&payload)),
             0x9 => InboundAction::SendPong(payload),
             _ => InboundAction::Continue,
         },

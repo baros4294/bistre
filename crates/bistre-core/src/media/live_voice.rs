@@ -32,6 +32,9 @@ use super::live_voice_ws::{
     LiveByteReader, LiveByteStream, LiveByteWriter, run_ws_reader, write_ws_frame, ws_handshake,
 };
 pub(crate) use super::live_voice_ws::{LiveOutbound, LiveVoiceSessionConfig};
+#[cfg(any(not(windows), feature = "desktop-host"))]
+use super::live_voice_ws_codec::WS_CLOSE_NORMAL_PAYLOAD;
+use super::live_voice_ws_codec::format_live_voice_error;
 use super::media_gen_http::key_attempt_slots;
 use super::stt_billing::LiveVoiceBilling;
 use crate::voice::{
@@ -101,7 +104,9 @@ impl LiveFrameTransport for Rfc6455Transport {
     }
 
     fn send_close(&mut self) -> TransportFut<'_> {
-        Box::pin(async move { write_ws_frame(&mut self.writer, 0x8, &[]).await })
+        Box::pin(
+            async move { write_ws_frame(&mut self.writer, 0x8, &WS_CLOSE_NORMAL_PAYLOAD).await },
+        )
     }
 }
 
@@ -163,7 +168,10 @@ impl LiveVoiceManager {
             lock_or_recover(&mgr.sessions, "live_voice_sessions").remove(&sid);
             match res {
                 Ok(()) => emit_live_state(&events_tx, &sid, "closed", None),
-                Err(err) => emit_live_state(&events_tx, &sid, "error", Some(err.to_string())),
+                Err(err) => {
+                    let formatted = format_live_voice_error(&err);
+                    emit_live_state(&events_tx, &sid, "error", Some(formatted));
+                }
             }
         });
         sessions.insert(
@@ -454,11 +462,13 @@ pub(crate) async fn drive_live_protocol(
 
     let result = loop {
         if *close_rx.borrow() {
+            state.on_barge_in(params.session_id, false, events_tx);
             send_close_gracefully(&mut *transport, params.session_id).await;
             break Ok(());
         }
         tokio::select! {
             () = wait_for_close(close_rx) => {
+                state.on_barge_in(params.session_id, false, events_tx);
                 send_close_gracefully(&mut *transport, params.session_id).await;
                 break Ok(());
             }

@@ -1,32 +1,39 @@
 //! MCP protocol era handling shared by the stdio and Streamable HTTP clients (MCP
-//! `2026-07-28` versioning): per-request `_meta`, the `server/discover` probe verdict,
-//! `resultType` / Multi Round-Trip Requests (`MRTR`), bounded tool discovery, and the per-server
-//! HTTP era cache with init locks and auth epochs.
+//! `2026-07-28` versioning): `server/discover` probe verdict, `resultType` and Multi Round-Trip
+//! Requests (`MRTR`), bounded tool discovery, and re-exports of the per-server HTTP era store.
 
 #[cfg(feature = "desktop-host")]
 use std::collections::BTreeMap;
-use std::collections::HashMap;
 use std::ops::RangeInclusive;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use bistre_protocol::finish::{OptStr, OptU64};
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
-use tokio::sync::Mutex as AsyncMutex;
 
-use crate::mcp::mcp_wire::{JsonRpcResponse, ToolsListParams, hash_len_prefixed};
-use crate::mcp::{MCP_PROTOCOL_2026, McpServerConfig};
+use crate::mcp::MCP_PROTOCOL_2026;
+#[cfg(feature = "desktop-host")]
+use crate::mcp::McpServerConfig;
+use crate::mcp::mcp_support::mcp_err;
+#[cfg(feature = "desktop-host")]
+use crate::mcp::mcp_wire::hash_len_prefixed;
+use crate::mcp::mcp_wire::{JsonRpcResponse, ToolsListParams};
+
+#[cfg(test)]
+pub(crate) use crate::mcp::http_era_store::MAX_HTTP_ERAS;
+pub(crate) use crate::mcp::http_era_store::{
+    HttpEra, auth_epoch, bump_auth_epoch, cached_http_era, cached_http_era_with_generation,
+    forget_http_era_if_generation, forget_http_eras_except, forget_http_eras_for_server,
+    http_era_key, http_init_lock, install_http_era, update_http_era_if_generation,
+};
+pub(crate) use crate::mcp::mcp_support::wrap_mcp_result;
 
 /// How long `server/discover` waits before failing fast; on stdio, silence means a legacy server.
 pub(crate) const MCP_DISCOVER_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// JSON-RPC error codes the MCP spec reserves for itself (`UnsupportedProtocolVersion` = `-32022`).
 const MCP_SPEC_ERROR_CODES: RangeInclusive<i64> = -32099..=-32020;
-/// Most HTTP servers whose era (and legacy session) is remembered at once.
-pub(crate) const MAX_HTTP_ERAS: usize = 64;
 /// Maximum byte length for a discovered MCP tool name (`D1-04`).
 const MAX_MCP_TOOL_NAME_BYTES: usize = 128;
 /// Maximum byte length for a discovered MCP tool description (`D1-04`).
@@ -39,6 +46,8 @@ pub(crate) const MAX_TOOL_LIST_PAGES: u64 = 20;
 pub(crate) const MAX_MRTR_ROUNDS: usize = 8;
 /// Maximum opaque `requestState` token length accepted from an `input_required` response.
 const MAX_REQUEST_STATE_BYTES: usize = 16 * 1024;
+/// Maximum `inputRequests` map entries accepted from a single `MRTR` round.
+const MAX_MRTR_INPUT_REQUESTS: usize = 32;
 
 /// Bounds a discovered MCP tool's name, description, and sanitized JSON schema (`D1-04`, `D2-2`).
 pub(crate) fn sanitize_mcp_tool_metadata(
@@ -110,9 +119,6 @@ pub(crate) fn cmp_mcp_tool_by_name(
     a.name.cmp(&b.name)
 }
 
-pub(crate) use crate::mcp::mcp_support::{BoundedLru, wrap_mcp_result};
-use crate::mcp::mcp_support::{keyed_async_lock, mcp_err};
-
 /// Stable session fingerprint for a stdio MCP server config using a BLAKE3 digest of the sorted
 /// resolved `env` map (never plaintext env secrets).
 #[cfg(feature = "desktop-host")]
@@ -175,11 +181,17 @@ struct InputRequiredWire<'a> {
     input_requests: Option<Map<String, Value>>,
 }
 
-/// Extracts a valid `MRTR` `input_required` response when `requestState` and non-empty
+/// Extracts a valid `MRTR` `input_required` response when `requestState` and bounded non-empty
 /// `inputRequests` are present (`D2-4`).
 pub(crate) fn parse_input_required(resp: &JsonRpcResponse) -> Option<InputRequired> {
     let raw = resp.result.as_deref()?;
-    let wire = crate::ok_opt(serde_json::from_str::<InputRequiredWire<'_>>(raw.get()))?;
+    let wire = match serde_json::from_str::<InputRequiredWire<'_>>(raw.get()) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            tracing::debug!(%err, "mcp response is not an MRTR input_required envelope");
+            return None;
+        }
+    };
     if wire.result_type.as_deref() != Some("input_required") {
         return None;
     }
@@ -188,7 +200,9 @@ pub(crate) fn parse_input_required(resp: &JsonRpcResponse) -> Option<InputRequir
         .as_deref()
         .filter(|s| !s.is_empty() && s.len() <= MAX_REQUEST_STATE_BYTES)?
         .to_owned();
-    let input_requests = wire.input_requests.filter(|m| !m.is_empty())?;
+    let input_requests = wire
+        .input_requests
+        .filter(|m| !m.is_empty() && m.len() <= MAX_MRTR_INPUT_REQUESTS)?;
     Some(InputRequired {
         request_state,
         input_requests,
@@ -299,7 +313,13 @@ pub(crate) fn take_tools_page(
     tools: &mut Vec<Value>,
     cache: &mut ListCache,
 ) -> Option<String> {
-    let parsed = crate::ok_opt(serde_json::from_str::<ToolsListPageWire<'_>>(page.get()))?;
+    let parsed = match serde_json::from_str::<ToolsListPageWire<'_>>(page.get()) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            tracing::warn!(%err, "mcp tools/list page failed wire parse");
+            return None;
+        }
+    };
     if let Some(listed) = parsed.tools {
         let room = MAX_MCP_TOOLS_PER_SERVER.saturating_sub(tools.len());
         tools.extend(listed.into_iter().take(room));
@@ -328,8 +348,14 @@ pub(crate) fn complete_result(resp: &JsonRpcResponse) -> BistreResult<&RawValue>
         .result
         .as_deref()
         .ok_or_else(|| mcp_err("mcp_no_result"))?;
-    let result_type = crate::ok_opt(serde_json::from_str::<ResultTypeProbe<'_>>(result.get()));
-    match result_type.as_ref().and_then(|p| p.result_type.as_deref()) {
+    let result_type = match serde_json::from_str::<ResultTypeProbe<'_>>(result.get()) {
+        Ok(probe) => probe.result_type,
+        Err(err) => {
+            tracing::debug!(%err, "mcp result has non-object shape for resultType probe");
+            OptStr::default()
+        }
+    };
+    match result_type.as_deref() {
         None | Some("complete") => Ok(result),
         Some("input_required") => Err(mcp_err("mcp_input_required")),
         Some(_) => Err(mcp_err("mcp_result_type_unknown")),
@@ -379,395 +405,6 @@ impl ToolsPaginator {
     }
 }
 
-/// An HTTP server's era, and for a legacy server its open session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HttpEra {
-    Modern,
-    Legacy {
-        session_id: Option<String>,
-        protocol_version: String,
-    },
-}
-
-#[derive(Debug, Clone)]
-struct HttpEraEntry {
-    server_id: String,
-    era: HttpEra,
-    generation: u64,
-}
-
-/// Result of installing a fresh or renewed HTTP era under `http_init_lock`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InstalledHttpEra {
-    pub(crate) generation: u64,
-    pub(crate) replaced: Option<HttpEra>,
-}
-
-static NEXT_HTTP_ERA_GENERATION: AtomicU64 = AtomicU64::new(1);
-
-fn next_http_era_generation() -> u64 {
-    NEXT_HTTP_ERA_GENERATION.fetch_add(1, Ordering::Relaxed)
-}
-
-static HTTP_ERAS: LazyLock<Mutex<BoundedLru<HttpEraEntry>>> =
-    LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_HTTP_ERAS)));
-
-static HTTP_INIT_LOCKS: LazyLock<Mutex<HashMap<String, Arc<AsyncMutex<()>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-static AUTH_EPOCHS: LazyLock<Mutex<BoundedLru<u64>>> =
-    LazyLock::new(|| Mutex::new(BoundedLru::new(MAX_HTTP_ERAS)));
-
-/// Current monotonic auth epoch for `server_id` (bumped on token rotation/revocation).
-#[must_use]
-pub(crate) fn auth_epoch(server_id: &str) -> u64 {
-    lock_or_recover(&AUTH_EPOCHS, "mcp_auth_epochs")
-        .get(server_id)
-        .copied()
-        .unwrap_or(0)
-}
-
-/// Bumps `server_id`'s auth epoch so cached HTTP eras and listen fingerprints invalidate.
-pub(crate) fn bump_auth_epoch(server_id: &str) -> u64 {
-    let mut map = lock_or_recover(&AUTH_EPOCHS, "mcp_auth_epochs");
-    let next = map.get(server_id).copied().unwrap_or(0).saturating_add(1);
-    map.insert(server_id.to_owned(), next);
-    next
-}
-
-/// Per-key lock serializing concurrent `server/discover` / `initialize` and 404 session renewals.
-pub(crate) fn http_init_lock(key: &str) -> Arc<AsyncMutex<()>> {
-    keyed_async_lock(&HTTP_INIT_LOCKS, "mcp_http_init_locks", key, MAX_HTTP_ERAS)
-}
-
-/// Cache key bound to server id, trimmed URL, and current auth epoch.
-#[must_use]
-pub(crate) fn http_era_key(server: &McpServerConfig) -> String {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"bistre.mcp.http.era.v1\0");
-    hash_len_prefixed(&mut hasher, server.id.as_bytes());
-    hash_len_prefixed(&mut hasher, server.url.trim().as_bytes());
-    hasher.update(&auth_epoch(&server.id).to_le_bytes());
-    hasher.finalize().to_hex().to_string()
-}
-
-#[must_use]
-pub(crate) fn cached_http_era(key: &str) -> Option<HttpEra> {
-    cached_http_era_with_generation(key).map(|(era, _)| era)
-}
-
-/// Reads the cached HTTP era together with its monotonic generation.
-#[must_use]
-pub(crate) fn cached_http_era_with_generation(key: &str) -> Option<(HttpEra, u64)> {
-    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
-        .get(key)
-        .map(|e| (e.era.clone(), e.generation))
-}
-
-/// Installs a freshly opened or renewed `era` for `key` (bound to `server_id`) with a new
-/// monotonic generation, returning the new generation and any replaced era for the same key.
-pub(crate) fn install_http_era(key: &str, server_id: &str, era: HttpEra) -> InstalledHttpEra {
-    let generation = next_http_era_generation();
-    let replaced = lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
-        .insert(
-            key.to_owned(),
-            HttpEraEntry {
-                server_id: server_id.to_owned(),
-                era,
-                generation,
-            },
-        )
-        .map(|prev| prev.era);
-    InstalledHttpEra {
-        generation,
-        replaced,
-    }
-}
-
-/// Generation-checked update of a cached HTTP era.
-///
-/// Preserves `expected_generation` when `era` is unchanged, advances the generation when `era`
-/// changed (e.g. rotated `Mcp-Session-Id`), and returns `None` if `key` is absent or belongs to
-/// a different generation.
-#[must_use]
-pub(crate) fn update_http_era_if_generation(
-    key: &str,
-    expected_generation: u64,
-    era: HttpEra,
-) -> Option<u64> {
-    let mut map = lock_or_recover(&HTTP_ERAS, "mcp_http_eras");
-    let entry = map.get_mut(key)?;
-    if entry.generation != expected_generation {
-        return None;
-    }
-    if entry.era == era {
-        return Some(expected_generation);
-    }
-    let next_generation = next_http_era_generation();
-    entry.era = era;
-    entry.generation = next_generation;
-    Some(next_generation)
-}
-
-/// Evicts `key` only when its cached generation matches `expected_generation`.
-#[must_use]
-pub(crate) fn forget_http_era_if_generation(key: &str, expected_generation: u64) -> bool {
-    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
-        .remove_if(key, |e| e.generation == expected_generation)
-        .is_some()
-}
-
-fn drain_http_eras(mut pred: impl FnMut(&str, &HttpEraEntry) -> bool) -> Vec<(String, HttpEra)> {
-    lock_or_recover(&HTTP_ERAS, "mcp_http_eras")
-        .remove_where(&mut pred)
-        .into_iter()
-        .map(|(k, e)| (k, e.era))
-        .collect()
-}
-
-/// Forgets every cached HTTP era belonging to `server_id` (used on token rotation).
-pub(crate) fn forget_http_eras_for_server(server_id: &str) -> Vec<(String, HttpEra)> {
-    drain_http_eras(|_, e| e.server_id == server_id)
-}
-
-/// Forgets the eras of servers whose key is not in `kept` and returns them so legacy sessions close.
-pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
-    kept: Option<&std::collections::HashSet<String, S>>,
-) -> Vec<(String, HttpEra)> {
-    drain_http_eras(|k, _| kept.is_none_or(|keep| !keep.contains(k)))
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mcp::mcp_wire::{ToolCallParams, WithModernMeta};
-    use crate::tool_spill::err_mcp;
-    use serde_json::json;
-
-    fn rpc_err(code: i64) -> BistreResult<JsonRpcResponse> {
-        Err(err_mcp(format!("mcp_rpc_error_{code};reason=x")))
-    }
-
-    fn detail(d: &str) -> BistreResult<JsonRpcResponse> {
-        Err(err_mcp(d))
-    }
-
-    fn resp(raw: &str) -> BistreResult<JsonRpcResponse> {
-        JsonRpcResponse::from_json_str(raw)
-    }
-
-    #[test]
-    fn the_probe_tells_modern_from_legacy_and_never_falls_back_on_a_modern_error()
-    -> BistreResult<()> {
-        let modern = resp(
-            r#"{"result": {"resultType": "complete", "supportedVersions": ["2025-11-25", "2026-07-28"]}}"#,
-        )?;
-        assert_eq!(probe_verdict(Ok(modern))?, ProbeVerdict::Modern);
-        let other = resp(r#"{"result": {"supportedVersions": ["2027-01-01"]}}"#)?;
-        let err = probe_verdict(Ok(other)).err().and_then(|e| e.detail_code);
-        assert_eq!(
-            err.as_deref(),
-            Some("mcp_protocol_unsupported;reason=2027-01-01")
-        );
-        assert!(probe_verdict(rpc_err(-32022)).is_err());
-        assert_eq!(probe_verdict(rpc_err(-32601))?, ProbeVerdict::Legacy);
-        assert_eq!(probe_verdict(rpc_err(-32602))?, ProbeVerdict::Legacy);
-        assert_eq!(
-            probe_verdict(detail("mcp_stdio_timeout"))?,
-            ProbeVerdict::Legacy
-        );
-        assert_eq!(probe_verdict(detail("mcp_http_404"))?, ProbeVerdict::Legacy);
-        assert!(probe_verdict(detail("mcp_http_503")).is_err());
-        assert!(probe_verdict(detail("mcp_stdio_eof")).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn only_a_complete_result_is_accepted_and_mrtr_payloads_parse_cleanly() -> BistreResult<()> {
-        assert!(complete_result(&resp(r#"{"result": {"content": []}}"#)?).is_ok());
-        assert!(complete_result(&resp(r#"{"result": {"resultType": "complete"}}"#)?).is_ok());
-        let interim = resp(r#"{"result": {"resultType": "input_required", "inputRequests": {}}}"#)?;
-        assert_eq!(
-            complete_result(&interim)
-                .err()
-                .and_then(|e| e.detail_code)
-                .as_deref(),
-            Some("mcp_input_required")
-        );
-        assert!(parse_input_required(&interim).is_none());
-        let mrtr = resp(
-            r#"{"result": {"resultType": "input_required", "requestState": "tok-1", "inputRequests": {"p": {"method": "ping"}}}}"#,
-        )?;
-        let parsed = parse_input_required(&mrtr);
-        assert_eq!(
-            parsed.as_ref().map(|m| m.request_state.as_str()),
-            Some("tok-1")
-        );
-        assert!(complete_result(&resp(r#"{"result": {"resultType": "partial"}}"#)?).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn modern_meta_is_added_to_every_params_shape() -> Result<(), Box<dyn std::error::Error>> {
-        let args = json!({});
-        let p = serde_json::to_value(WithModernMeta::new(ToolCallParams {
-            name: "t",
-            arguments: &args,
-        }))?;
-        assert_eq!(p.get("name").and_then(Value::as_str), Some("t"));
-        assert_eq!(
-            p.pointer("/_meta/io.modelcontextprotocol~1protocolVersion")
-                .and_then(Value::as_str),
-            Some(MCP_PROTOCOL_2026)
-        );
-        assert!(
-            p.pointer("/_meta/io.modelcontextprotocol~1clientCapabilities")
-                .is_some_and(Value::is_object)
-        );
-        assert_eq!(
-            p.pointer("/_meta/io.modelcontextprotocol~1clientInfo/name")
-                .and_then(Value::as_str),
-            Some("Bistre")
-        );
-        let empty = serde_json::to_value(WithModernMeta::empty())?;
-        assert!(empty.get("_meta").is_some_and(Value::is_object));
-        Ok(())
-    }
-
-    #[test]
-    fn mcp_wire_params_serialize_exact_json_without_flatten()
-    -> Result<(), Box<dyn std::error::Error>> {
-        use crate::mcp::mcp_wire::{
-            EmptyObject, ListenParams, ModernMeta, MrtrToolCallParams, SessionParams, TaskIdParams,
-        };
-
-        let meta_json = serde_json::to_string(&ModernMeta::current())?;
-        let meta_inner = meta_json
-            .strip_prefix('{')
-            .and_then(|s| s.strip_suffix('}'))
-            .ok_or("ModernMeta did not serialize as object")?;
-        let args = json!({"q": 1});
-
-        assert_eq!(
-            serde_json::to_string(&WithModernMeta::empty())?,
-            format!(r#"{{"_meta":{meta_json}}}"#)
-        );
-        assert_eq!(
-            serde_json::to_string(&WithModernMeta::new(ListenParams::tools_list_changed()))?,
-            format!(r#"{{"_meta":{meta_json},"notifications":{{"toolsListChanged":true}}}}"#)
-        );
-        assert_eq!(
-            serde_json::to_string(&SessionParams::new(false, &EmptyObject))?,
-            "{}"
-        );
-        assert_eq!(
-            serde_json::to_string(&SessionParams::new(false, ToolsListParams { cursor: None }))?,
-            "{}"
-        );
-        assert_eq!(
-            serde_json::to_string(&SessionParams::new(
-                true,
-                ToolsListParams {
-                    cursor: Some("next")
-                }
-            ))?,
-            format!(r#"{{"_meta":{meta_json},"cursor":"next"}}"#)
-        );
-        let call = ToolCallParams {
-            name: "search",
-            arguments: &args,
-        };
-        assert_eq!(
-            serde_json::to_string(&SessionParams::new(false, &call))?,
-            r#"{"name":"search","arguments":{"q":1}}"#
-        );
-        assert_eq!(
-            serde_json::to_string(&SessionParams::new(true, &call))?,
-            format!(r#"{{"_meta":{meta_json},"name":"search","arguments":{{"q":1}}}}"#)
-        );
-        assert_eq!(
-            serde_json::to_string(&SessionParams::new(false, TaskIdParams { task_id: "t-9" }))?,
-            r#"{"taskId":"t-9"}"#
-        );
-        assert_eq!(
-            serde_json::to_string(&SessionParams::new(true, TaskIdParams { task_id: "t-9" }))?,
-            format!(r#"{{"_meta":{meta_json},"taskId":"t-9"}}"#)
-        );
-
-        let mut responses = Map::new();
-        responses.insert("p".to_owned(), json!({"ok": true}));
-        let mrtr_legacy = MrtrToolCallParams::new(false, "search", &args, "st-1", &responses);
-        assert_eq!(
-            serde_json::to_string(&mrtr_legacy)?,
-            r#"{"_meta":{"io.modelcontextprotocol/requestState":"st-1","io.modelcontextprotocol/inputResponses":{"p":{"ok":true}}},"name":"search","arguments":{"q":1}}"#
-        );
-        let mrtr_modern = MrtrToolCallParams::new(true, "search", &args, "st-1", &responses);
-        assert_eq!(
-            serde_json::to_string(&mrtr_modern)?,
-            format!(
-                r#"{{"_meta":{{{meta_inner},"io.modelcontextprotocol/requestState":"st-1","io.modelcontextprotocol/inputResponses":{{"p":{{"ok":true}}}}}},"name":"search","arguments":{{"q":1}}}}"#
-            )
-        );
-        Ok(())
-    }
-
-    fn legacy_era(sid: &str) -> HttpEra {
-        HttpEra::Legacy {
-            session_id: Some(sid.to_owned()),
-            protocol_version: crate::mcp::MCP_PROTOCOL_2025.to_owned(),
-        }
-    }
-
-    #[test]
-    fn http_era_cas_preserves_same_gen_bumps_on_rotation_and_rejects_aba() {
-        let _shared = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.blocking_read();
-        let key = "test-http-era-cas-key";
-        let srv = "test-http-era-cas-srv";
-
-        let s1 = legacy_era("s1");
-        let s1_rot = legacy_era("s1-rotated");
-        let s2 = legacy_era("s2");
-
-        let inst1 = install_http_era(key, srv, s1.clone());
-        assert_eq!(inst1.replaced, None);
-        assert_eq!(
-            cached_http_era_with_generation(key),
-            Some((s1.clone(), inst1.generation))
-        );
-
-        // Identical era keeps the current generation.
-        assert_eq!(
-            update_http_era_if_generation(key, inst1.generation, s1.clone()),
-            Some(inst1.generation)
-        );
-
-        // Rotated Mcp-Session-Id advances the generation and rejects the stale generation.
-        let rotated_gen = update_http_era_if_generation(key, inst1.generation, s1_rot.clone());
-        assert!(rotated_gen.is_some_and(|g| g > inst1.generation));
-        let rotated_gen = rotated_gen.unwrap_or(0);
-        assert_eq!(
-            update_http_era_if_generation(key, inst1.generation, s1.clone()),
-            None
-        );
-        assert!(!forget_http_era_if_generation(key, inst1.generation));
-
-        // Lock-held renewal replaces the era and rejects prior generations.
-        let inst2 = install_http_era(key, srv, s2.clone());
-        assert_eq!(inst2.replaced, Some(s1_rot));
-        assert!(inst2.generation > rotated_gen);
-        assert_eq!(
-            update_http_era_if_generation(key, rotated_gen, s1.clone()),
-            None
-        );
-        assert!(!forget_http_era_if_generation(key, rotated_gen));
-        assert_eq!(cached_http_era(key), Some(s2));
-
-        // ABA: evict and re-install the original session; the old generation is still rejected.
-        assert!(forget_http_era_if_generation(key, inst2.generation));
-        assert_eq!(cached_http_era(key), None);
-        let inst3 = install_http_era(key, srv, s1.clone());
-        assert!(inst3.generation > inst2.generation);
-        assert!(!forget_http_era_if_generation(key, inst1.generation));
-        assert!(forget_http_era_if_generation(key, inst3.generation));
-    }
-}
+#[path = "mcp_era_tests.rs"]
+mod tests;
