@@ -245,3 +245,47 @@ fn verification_classification_and_utf8_output_bounding_are_exact() {
     assert!(clipped.starts_with("AAAA"));
     assert!(clipped.ends_with("ZZZZ"));
 }
+
+#[test]
+fn tagged_wire_rejects_unknown_variants_and_handles_edge_cases()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Unknown tagged enum variants must fail closed rather than coercing.
+    assert!(serde_json::from_str::<SpeculativeFileOp>(r#"{"op":"chmod","path":"a.rs"}"#).is_err());
+    assert!(serde_json::from_str::<PreEditFileState>(r#"{"state":"symlink"}"#).is_err());
+    assert!(serde_json::from_str::<VerificationCheckStatus>(r#"{"kind":"skipped"}"#).is_err());
+    assert!(serde_json::from_str::<RollbackTrigger>(r#"{"trigger":"unknown_reason"}"#).is_err());
+    assert!(serde_json::from_str::<SpeculativeEditPhase>(r#"{"phase":"mystery"}"#).is_err());
+
+    // Out-of-order JSON keys (tag field not first) must still deserialize accurately.
+    let op: SpeculativeFileOp =
+        serde_json::from_str(r#"{"path":"src/lib.rs","content":"fn a(){}","op":"write"}"#)?;
+    assert_eq!(op.path(), "src/lib.rs");
+
+    let status: VerificationCheckStatus =
+        serde_json::from_str(r#"{"exit_code":42,"kind":"failed"}"#)?;
+    assert_eq!(status, VerificationCheckStatus::Failed { exit_code: 42 });
+
+    // Timeout clamping bounds: 0 clamps to 1, huge clamps to MAX_VERIFY_TIMEOUT_SECS.
+    let zero_cmd = VerificationCommand {
+        label: Some("fast".to_owned()),
+        command: "true".to_owned(),
+        timeout_secs: Some(0),
+    };
+    assert_eq!(zero_cmd.effective_timeout_secs(), 1);
+    let huge_cmd = VerificationCommand {
+        label: Some("slow".to_owned()),
+        command: "sleep".to_owned(),
+        timeout_secs: Some(u64::MAX),
+    };
+    assert_eq!(huge_cmd.effective_timeout_secs(), MAX_VERIFY_TIMEOUT_SECS);
+
+    // Multi-byte UTF-8 boundary truncation with very small caps must never split a codepoint.
+    let multi = "🦀日本語テスト🎉🚀✨";
+    for cap in [0_usize, 1, 2, 3, 4, 10, 24, 32] {
+        let (out, truncated) = bound_verification_output(multi, cap);
+        assert!(truncated);
+        assert!(out.len() <= cap);
+        assert!(core::str::from_utf8(out.as_bytes()).is_ok());
+    }
+    Ok(())
+}

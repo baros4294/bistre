@@ -78,6 +78,19 @@ impl SubagentControlAction {
     }
 }
 
+impl TryFrom<&str> for SubagentControlAction {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_subagent_control_action",
+            )
+        })
+    }
+}
+
 /// Two-stage bounded forensics mode for inspecting an isolated child subagent transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,11 +102,31 @@ pub enum SubagentInspectMode {
 }
 
 impl SubagentInspectMode {
-    pub fn parse(raw: &str) -> Self {
+    /// Strict parse returning `None` for unrecognized inspect modes.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "slice" => Self::Slice,
-            _ => Self::Index,
+            "slice" => Some(Self::Slice),
+            "index" => Some(Self::Index),
+            _ => None,
         }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        Self::try_parse(raw).unwrap_or(Self::Index)
+    }
+}
+
+impl TryFrom<&str> for SubagentInspectMode {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_subagent_inspect_mode",
+            )
+        })
     }
 }
 

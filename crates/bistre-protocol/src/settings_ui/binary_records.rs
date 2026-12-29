@@ -69,7 +69,7 @@ pub(super) fn read_app_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettin
     Ok(AppSettings {
         theme: r.read_string()?,
         locale: r.read_string()?,
-        trust_preset: TrustPreset::parse(r.read_str()?),
+        trust_preset: TrustPreset::try_from(r.read_str()?)?,
         wallet_daily_ceiling_micros: read_opt_i64(r)?.map(MoneyMicros::from_micros),
         provider_stateless_default: r.read_bool()?,
         font_size_px: r.read_u32()?,
@@ -95,7 +95,7 @@ pub(super) fn read_app_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettin
         keep_awake_while_running: r.read_bool()?,
         windows_keep_awake_on_battery: r.read_bool()?,
         daemon_keep_alive_when_active: r.read_bool()?,
-        unattended_policy: UnattendedPolicy::parse(r.read_str()?),
+        unattended_policy: UnattendedPolicy::try_from(r.read_str()?)?,
         reasoning_effort: r.read_string()?,
         termux_bridge_enabled: r.read_bool()?,
         code_wrap_mode: r.read_string()?,

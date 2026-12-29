@@ -30,17 +30,36 @@ impl ContextMentionKind {
         }
     }
 
+    /// Strict parse returning `None` for unrecognized mention kinds.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "file" => Some(Self::File),
+            "diff" => Some(Self::Diff),
+            "memory" => Some(Self::Memory),
+            "thread" => Some(Self::Thread),
+            "mcp" => Some(Self::Mcp),
+            _ => None,
+        }
+    }
+
     /// Parses a wire tag into a [`ContextMentionKind`].
     #[must_use]
     pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "file" => Self::File,
-            "diff" => Self::Diff,
-            "memory" => Self::Memory,
-            "thread" => Self::Thread,
-            "mcp" => Self::Mcp,
-            _ => Self::Unknown,
-        }
+        Self::try_parse(raw).unwrap_or(Self::Unknown)
+    }
+}
+
+impl TryFrom<&str> for ContextMentionKind {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_context_mention_kind",
+            )
+        })
     }
 }
 

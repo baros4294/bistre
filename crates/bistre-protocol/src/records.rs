@@ -1,9 +1,18 @@
 //! Stored records the crates share: providers, assistants, threads, nodes, runs, memory, schedules, and power state.
 
-use super::{
-    MemoryScopeKind, MoneyMicros, NodeRole, ProviderDialect, ThreadMode, UnattendedPolicy,
-};
+mod runtime;
+
 use serde::{Deserialize, Serialize};
+
+use crate::{
+    BistreError, BistreResult, DiagnosticKey, MoneyMicros, NodeRole, ProviderDialect, ThreadMode,
+};
+
+pub use crate::generation::{ModelCatalogInfo, ProviderModelInfo};
+pub use runtime::{
+    CronJobRecord, MemoryEntryRecord, PowerGuardStatus, RunStatus, RunStepKind, RunStepRecord,
+    SystemPowerEvent, ToolRiskTier, WorkspaceCheckpointRecord,
+};
 
 /// Exact integer token usage and estimated micro-USD spend captured from provider SSE streams.
 #[expect(
@@ -112,8 +121,6 @@ pub struct ProviderPatch {
     pub custom_icon_path: Option<String>,
 }
 
-pub use crate::generation::{ModelCatalogInfo, ProviderModelInfo};
-
 /// Attachment selected by the user to be ingested into Bistre's content-addressed blob store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentInput {
@@ -160,22 +167,40 @@ impl StorageFileCategory {
         }
     }
 
-    /// Parses a wire category label, falling back to `Other` for unknown values.
-    pub fn parse(raw: &str) -> Self {
+    /// Parses a canonical wire category label, returning `None` for unrecognized values.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
         let s = raw.trim();
         if s.eq_ignore_ascii_case("database") {
-            Self::Database
+            Some(Self::Database)
         } else if s.eq_ignore_ascii_case("attachments") {
-            Self::Attachments
+            Some(Self::Attachments)
         } else if s.eq_ignore_ascii_case("media") {
-            Self::Media
+            Some(Self::Media)
         } else if s.eq_ignore_ascii_case("updates") {
-            Self::Updates
+            Some(Self::Updates)
         } else if s.eq_ignore_ascii_case("cache") {
-            Self::Cache
+            Some(Self::Cache)
+        } else if s.eq_ignore_ascii_case("other") {
+            Some(Self::Other)
         } else {
-            Self::Other
+            None
         }
+    }
+
+    /// Parses a wire category label, falling back to `Other` for unknown values.
+    pub fn parse(raw: &str) -> Self {
+        Self::try_parse(raw).unwrap_or(Self::Other)
+    }
+}
+
+impl TryFrom<&str> for StorageFileCategory {
+    type Error = BistreError;
+
+    fn try_from(raw: &str) -> BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_storage_file_category")
+        })
     }
 }
 
@@ -369,293 +394,9 @@ pub struct DraftRecord {
     pub updated_at_ms: i64,
 }
 
-/// Full-text search hit across canonical history nodes.
 /// Incremental streaming chunk coalesced across the FFI / IPC boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamChunk {
     pub node_id: String,
     pub text_delta: String,
 }
-
-/// Lifecycle status of a durable SQLite-journaled long-horizon agent run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunStatus {
-    Running,
-    WaitingApproval,
-    WaitingForTasks,
-    BackoffWait,
-    SleepPaused,
-    IndeterminateHalt,
-    Completed,
-    Incomplete,
-    Cancelled,
-    Stopped,
-    Interrupted,
-    ReviewPending,
-    ConflictPreserved,
-    #[serde(other)]
-    Failed,
-}
-
-impl RunStatus {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Running => "running",
-            Self::WaitingApproval => "waiting_approval",
-            Self::WaitingForTasks => "waiting_for_tasks",
-            Self::BackoffWait => "backoff_wait",
-            Self::SleepPaused => "sleep_paused",
-            Self::IndeterminateHalt => "indeterminate_halt",
-            Self::Completed => "completed",
-            Self::Incomplete => "incomplete",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-            Self::Stopped => "stopped",
-            Self::Interrupted => "interrupted",
-            Self::ReviewPending => "review_pending",
-            Self::ConflictPreserved => "conflict_preserved",
-        }
-    }
-
-    #[must_use]
-    pub fn try_parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "running" => Some(Self::Running),
-            "waiting_approval" | "awaiting_approval" => Some(Self::WaitingApproval),
-            "waiting_for_tasks" => Some(Self::WaitingForTasks),
-            "backoff_wait" => Some(Self::BackoffWait),
-            "sleep_paused" => Some(Self::SleepPaused),
-            "indeterminate_halt" => Some(Self::IndeterminateHalt),
-            "completed" => Some(Self::Completed),
-            "incomplete" => Some(Self::Incomplete),
-            "failed" => Some(Self::Failed),
-            "cancelled" => Some(Self::Cancelled),
-            "stopped" => Some(Self::Stopped),
-            "interrupted" => Some(Self::Interrupted),
-            "review_pending" => Some(Self::ReviewPending),
-            "conflict_preserved" => Some(Self::ConflictPreserved),
-            _ => None,
-        }
-    }
-}
-
-impl TryFrom<&str> for RunStatus {
-    type Error = crate::BistreError;
-
-    fn try_from(raw: &str) -> crate::BistreResult<Self> {
-        Self::try_parse(raw).ok_or_else(|| {
-            crate::BistreError::with_detail(
-                crate::DiagnosticKey::InvalidInput,
-                "invalid_run_status",
-            )
-        })
-    }
-}
-
-/// Static + dynamic tool risk tier (Spec 06).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolRiskTier {
-    Tier0ReadOnly,
-    Tier1ReversibleEdit,
-    Tier2ExternalSideEffect,
-    #[serde(other)]
-    Tier3Blocked,
-}
-
-impl ToolRiskTier {
-    pub const fn as_u8(self) -> u8 {
-        self as u8
-    }
-
-    pub const fn from_u8(raw: u8) -> Self {
-        match raw {
-            0 => Self::Tier0ReadOnly,
-            1 => Self::Tier1ReversibleEdit,
-            2 => Self::Tier2ExternalSideEffect,
-            _ => Self::Tier3Blocked,
-        }
-    }
-}
-
-/// Kind of journaled step inside an `agent_runs` execution trace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunStepKind {
-    LlmCall,
-    ToolCall,
-    ToolResult,
-    Compaction,
-    SteeringInjected,
-    Checkpoint,
-    #[serde(other)]
-    Unknown,
-}
-
-impl RunStepKind {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::LlmCall => "llm_call",
-            Self::ToolCall => "tool_call",
-            Self::ToolResult => "tool_result",
-            Self::Compaction => "compaction",
-            Self::SteeringInjected => "steering_injected",
-            Self::Checkpoint => "checkpoint",
-            Self::Unknown => "unknown",
-        }
-    }
-
-    #[must_use]
-    pub fn try_parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "llm_call" => Some(Self::LlmCall),
-            "tool_call" => Some(Self::ToolCall),
-            "tool_result" => Some(Self::ToolResult),
-            "compaction" => Some(Self::Compaction),
-            "steering_injected" => Some(Self::SteeringInjected),
-            "checkpoint" => Some(Self::Checkpoint),
-            _ => None,
-        }
-    }
-}
-
-impl TryFrom<&str> for RunStepKind {
-    type Error = crate::BistreError;
-
-    fn try_from(raw: &str) -> crate::BistreResult<Self> {
-        Self::try_parse(raw).ok_or_else(|| {
-            crate::BistreError::with_detail(
-                crate::DiagnosticKey::InvalidInput,
-                "invalid_run_step_kind",
-            )
-        })
-    }
-}
-
-/// Individual step journaled inside `run_steps` with deterministic idempotency metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunStepRecord {
-    pub id: String,
-    pub run_id: String,
-    pub step_index: u32,
-    pub kind: RunStepKind,
-    pub tool_name: String,
-    pub risk_tier: ToolRiskTier,
-    pub idempotency_key: String,
-    pub status: crate::RunStepStatus,
-    pub input_json: String,
-    pub output_json: String,
-    pub duration_ms: i64,
-    pub created_at_ms: i64,
-    pub completed_at_ms: Option<i64>,
-}
-
-/// Pre-edit workspace file snapshot enabling instant 1-click Rewind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceCheckpointRecord {
-    pub id: String,
-    pub thread_id: String,
-    pub run_id: Option<String>,
-    pub node_id: Option<String>,
-    pub file_path: String,
-    pub before_blake3: String,
-    pub after_blake3: String,
-    pub pre_image_blob: Vec<u8>,
-    pub created_at_ms: i64,
-}
-
-/// Persistent cross-chat / workspace / assistant memory item (`memory_entries` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MemoryEntryRecord {
-    pub id: String,
-    pub scope: MemoryScopeKind,
-    pub scope_id: String,
-    pub key: String,
-    pub content: String,
-    pub source_thread_id: Option<String>,
-    pub pinned: bool,
-    pub updated_at_ms: i64,
-}
-
-/// Scheduled recurring cron or one-shot automation record (`cron_jobs` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CronJobRecord {
-    pub id: String,
-    pub name: String,
-    pub workspace_id: String,
-    pub assistant_id: String,
-    pub schedule_expr: String,
-    pub prompt: String,
-    pub mode: ThreadMode,
-    pub unattended_policy: UnattendedPolicy,
-    pub use_worktree: bool,
-    pub enabled: bool,
-    pub next_run_ms: i64,
-    pub last_run_id: Option<String>,
-    pub last_status: crate::CronJobStatus,
-}
-
-/// Live OS power/sleep inhibition & background daemon health surfaced to the Runs Dock & Settings.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Cross-platform OS sleep/daemon status snapshot with independent runtime flags."
-)]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PowerGuardStatus {
-    pub platform: String,
-    pub keep_awake_active: bool,
-    pub battery_override_active: bool,
-    pub daemon_connected: bool,
-    pub on_ac_power: bool,
-    pub sleep_prevented_reason: String,
-    pub android_fgs_active: bool,
-    pub android_battery_unrestricted: bool,
-    pub active_run_count: u32,
-}
-
-impl Default for PowerGuardStatus {
-    fn default() -> Self {
-        Self {
-            platform: std::env::consts::OS.to_owned(),
-            keep_awake_active: false,
-            battery_override_active: false,
-            daemon_connected: false,
-            on_ac_power: true,
-            sleep_prevented_reason: String::new(),
-            android_fgs_active: false,
-            android_battery_unrestricted: false,
-            active_run_count: 0,
-        }
-    }
-}
-
-/// OS lifecycle and connectivity transition delivered from platform guards into `bistre-core`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
-pub enum SystemPowerEvent {
-    WillSuspend,
-    DidResume,
-    NetworkLost,
-    NetworkRestored,
-    OsTimeoutImminent,
-    PowerSourceChanged {
-        on_ac: bool,
-    },
-    /// The app came back to the foreground: stalled streams end; runs are not touched.
-    AppResumed,
-}
-
-crate::impl_tagged_deserialize!(
-    SystemPowerEvent,
-    tag = "event",
-    variants = {
-        WillSuspend => "will_suspend",
-        DidResume => "did_resume",
-        NetworkLost => "network_lost",
-        NetworkRestored => "network_restored",
-        OsTimeoutImminent => "os_timeout_imminent",
-        PowerSourceChanged => "power_source_changed" { on_ac: bool },
-        AppResumed => "app_resumed",
-    }
-);
