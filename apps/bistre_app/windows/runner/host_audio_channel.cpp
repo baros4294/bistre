@@ -37,6 +37,9 @@ void CompleteMethodWithAudioResult(
     result->Success(flutter::EncodableValue(true));
     return;
   }
+  const std::string log_line =
+      "[bistre] host_audio_channel error: " + outcome.message + "\n";
+  OutputDebugStringA(log_line.c_str());
   flutter::EncodableMap details;
   details[flutter::EncodableValue("stage")] =
       flutter::EncodableValue(outcome.stage);
@@ -331,12 +334,18 @@ bool HostAudioChannel::TryHandleMethodCall(
     }
     HostSpeech* speech = EnsureSpeech();
     if (shutting_down_.load(std::memory_order_acquire) || speech == nullptr) {
-      result->Success(flutter::EncodableValue(false));
+      CompleteMethodWithAudioResult(
+          std::move(result),
+          AudioResult::Fail("sapi_init_failed", E_FAIL,
+                            "Windows speech engine unavailable"));
       return true;
     }
     const uint32_t gen = speech->Speak(text);
     if (gen == 0) {
-      result->Success(flutter::EncodableValue(false));
+      CompleteMethodWithAudioResult(
+          std::move(result),
+          AudioResult::Fail("sapi_speak_failed", E_FAIL,
+                            "Windows speech synthesis failed to start"));
       return true;
     }
     active_speech_gen_ = gen;

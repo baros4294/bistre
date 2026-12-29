@@ -138,19 +138,28 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
             'desktop_notify_sound': (_) => EngravedButton(
               label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
               compact: true,
-              onPressed: () => unawaited(
-                (BistreHostBridge.desktop?.playNotificationSound() ??
-                        Future<bool>.value(false))
-                    .then((ok) {
-                      if (!ok && !ctrl.session.disposed) {
-                        ctrl.showToast(
-                          L10nKey.toastNotificationSoundFailed,
-                          detail: lastHostAudioError?.compactSummary,
-                          tone: ToastTone.error,
-                        );
-                      }
-                    }),
-              ),
+              onPressed: () {
+                final desktop = BistreHostBridge.desktop;
+                if (desktop == null) {
+                  recordHostAudioFailure(
+                    'playNotificationSound',
+                    'desktop_host_unregistered',
+                  );
+                }
+                unawaited(
+                  (desktop?.playNotificationSound() ??
+                          Future<bool>.value(false))
+                      .then((ok) {
+                        if (!ok && !ctrl.session.disposed) {
+                          ctrl.showToast(
+                            L10nKey.toastNotificationSoundFailed,
+                            detail: lastHostAudioError?.compactSummary,
+                            tone: ToastTone.error,
+                          );
+                        }
+                      }),
+                );
+              },
             ).align(AlignmentDirectional.centerStart),
           },
         ),

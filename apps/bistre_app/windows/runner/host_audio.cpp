@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -14,6 +16,46 @@ constexpr DWORD kCaptureEventWaitMs = 200;
 constexpr int kMaxStalledDrainWaits = 15;
 constexpr REFERENCE_TIME kDefaultPeriod100Ns = 100000;  // 10 ms
 constexpr REFERENCE_TIME kMinBuffer100Ns = 400000;      // 40 ms
+
+void LogAudioFailure(const AudioResult& res) {
+  if (res.ok) return;
+  const std::string line = "[bistre] WASAPI error: " + res.message + "\n";
+  OutputDebugStringA(line.c_str());
+}
+
+struct ScopedCoTaskWString {
+  LPWSTR ptr = nullptr;
+  ~ScopedCoTaskWString() {
+    if (ptr != nullptr) {
+      CoTaskMemFree(ptr);
+    }
+  }
+  ScopedCoTaskWString(const ScopedCoTaskWString&) = delete;
+  ScopedCoTaskWString& operator=(const ScopedCoTaskWString&) = delete;
+  ScopedCoTaskWString() = default;
+};
+
+void ReleaseDeviceList(std::vector<IMMDevice*>* devices) {
+  if (devices == nullptr) return;
+  for (IMMDevice* dev : *devices) {
+    if (dev != nullptr) {
+      dev->Release();
+    }
+  }
+  devices->clear();
+}
+
+WAVEFORMATEX BuildStandardStereoWaveFormat(bool ieee_float) {
+  WAVEFORMATEX wfx{};
+  wfx.wFormatTag = ieee_float ? WAVE_FORMAT_IEEE_FLOAT : WAVE_FORMAT_PCM;
+  wfx.nChannels = 2;
+  wfx.nSamplesPerSec = 48000;
+  wfx.wBitsPerSample = ieee_float ? 32 : 16;
+  wfx.nBlockAlign = static_cast<WORD>(wfx.nChannels * (wfx.wBitsPerSample / 8));
+  wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+  wfx.cbSize = 0;
+  return wfx;
+}
 
 template <typename T>
 void SafeRelease(T** ptr) {
@@ -264,15 +306,31 @@ AudioResult HostAudio::ProbeWasapiComActivation() const {
   return result;
 }
 
-AudioResult HostAudio::SelectAudioEndpoint(IMMDeviceEnumerator* enumerator,
-                                           EDataFlow flow,
-                                           IMMDevice** out_device) const {
+AudioResult HostAudio::CollectCandidateEndpoints(
+    IMMDeviceEnumerator* enumerator,
+    EDataFlow flow,
+    std::vector<IMMDevice*>* out_devices) const {
   const char* stage = (flow == eRender) ? "wasapi_get_default_render_endpoint"
                                         : "wasapi_get_default_capture_endpoint";
-  if (enumerator == nullptr || out_device == nullptr) {
+  if (enumerator == nullptr || out_devices == nullptr) {
     return AudioResult::Fail(stage, E_POINTER);
   }
-  *out_device = nullptr;
+  ReleaseDeviceList(out_devices);
+
+  std::vector<std::wstring> seen_ids;
+  auto append_unique = [&](IMMDevice* candidate) {
+    if (candidate == nullptr) return;
+    ScopedCoTaskWString dev_id;
+    if (SUCCEEDED(candidate->GetId(&dev_id.ptr)) && dev_id.ptr != nullptr) {
+      const std::wstring id(dev_id.ptr);
+      if (std::find(seen_ids.begin(), seen_ids.end(), id) != seen_ids.end()) {
+        candidate->Release();
+        return;
+      }
+      seen_ids.push_back(id);
+    }
+    out_devices->push_back(candidate);
+  };
 
   constexpr ERole kRoles[3] = {eConsole, eMultimedia, eCommunications};
   HRESULT last_hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
@@ -280,30 +338,30 @@ AudioResult HostAudio::SelectAudioEndpoint(IMMDeviceEnumerator* enumerator,
     IMMDevice* candidate = nullptr;
     const HRESULT hr = enumerator->GetDefaultAudioEndpoint(flow, role, &candidate);
     if (SUCCEEDED(hr) && candidate != nullptr) {
-      *out_device = candidate;
-      return AudioResult::Ok();
-    }
-    last_hr = hr;
-    if (hr != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) {
-      return AudioResult::Fail(stage, hr);
+      append_unique(candidate);
+    } else if (FAILED(hr)) {
+      last_hr = hr;
     }
   }
 
-  // No default role assigned; select the first active endpoint if any exists.
   IMMDeviceCollection* collection = nullptr;
   const HRESULT enum_hr =
       enumerator->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &collection);
   if (SUCCEEDED(enum_hr) && collection != nullptr) {
     UINT count = 0;
-    if (SUCCEEDED(collection->GetCount(&count)) && count > 0) {
-      IMMDevice* first = nullptr;
-      if (SUCCEEDED(collection->Item(0, &first)) && first != nullptr) {
-        SafeRelease(&collection);
-        *out_device = first;
-        return AudioResult::Ok();
+    if (SUCCEEDED(collection->GetCount(&count))) {
+      for (UINT i = 0; i < count; ++i) {
+        IMMDevice* item = nullptr;
+        if (SUCCEEDED(collection->Item(i, &item)) && item != nullptr) {
+          append_unique(item);
+        }
       }
     }
     SafeRelease(&collection);
+  }
+
+  if (!out_devices->empty()) {
+    return AudioResult::Ok();
   }
 
   return AudioResult::Fail(
@@ -343,90 +401,148 @@ AudioResult HostAudio::InitializeSharedClient(IMMDevice* device,
       (std::max)(default_period * 4, kMinBuffer100Ns);
   const DWORD poll_ms = ComputePollMs(default_period);
 
-  // Prefer the endpoint's native MixFormat so Windows shared-mode Initialize never
-  // depends on AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM or external DMO resamplers.
-  ScopedCoTaskWaveFormat mix_fmt;
-  PcmFormat chosen_pcm{};
-  WAVEFORMATEX fallback_wfx = PcmFormatToWaveFormatEx(fallback_format);
-  const WAVEFORMATEX* init_wfx = nullptr;
-  DWORD extra_flags = 0;
+  auto try_init_format = [&](const WAVEFORMATEX* wfx, DWORD extra_flags,
+                             bool* use_event_out, HRESULT* last_hr_out) -> bool {
+    const DWORD event_flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | extra_flags;
+    HRESULT attempt_hr = E_FAIL;
 
-  if (SUCCEEDED(client->GetMixFormat(&mix_fmt.ptr)) && mix_fmt.ptr != nullptr &&
-      WaveFormatExToPcmFormat(mix_fmt.ptr, &chosen_pcm)) {
-    init_wfx = mix_fmt.ptr;
-  } else {
-    // Exotic endpoint or mock without GetMixFormat: probe IsFormatSupported or
-    // fall back to AUTOCONVERTPCM.
-    ScopedCoTaskWaveFormat closest;
-    const HRESULT sup_hr = client->IsFormatSupported(
-        AUDCLNT_SHAREMODE_SHARED, &fallback_wfx, &closest.ptr);
-    if (sup_hr == S_OK) {
-      init_wfx = &fallback_wfx;
-      chosen_pcm = fallback_format;
-    } else if (sup_hr == S_FALSE && closest.ptr != nullptr &&
-               WaveFormatExToPcmFormat(closest.ptr, &chosen_pcm)) {
-      mix_fmt.ptr = closest.ptr;
-      closest.ptr = nullptr;
-      init_wfx = mix_fmt.ptr;
-    } else {
-      init_wfx = &fallback_wfx;
-      chosen_pcm = fallback_format;
-      extra_flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
-                    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    auto ensure_client = [&]() -> bool {
+      if (client != nullptr) return true;
+      attempt_hr = activate(&client);
+      return SUCCEEDED(attempt_hr) && client != nullptr;
+    };
+
+    // Attempt 1: event-driven shared mode with computed buffer duration.
+    if (ensure_client()) {
+      attempt_hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, event_flags,
+                                      buffer_duration, 0, wfx, nullptr);
     }
-  }
+    // Attempt 2: event-driven shared mode with engine default duration (0).
+    if (FAILED(attempt_hr)) {
+      SafeRelease(&client);
+      if (ensure_client()) {
+        attempt_hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, event_flags,
+                                        0, 0, wfx, nullptr);
+      }
+    }
+    if (SUCCEEDED(attempt_hr) && client != nullptr) {
+      const HRESULT ev_hr = client->SetEventHandle(audio_event);
+      if (SUCCEEDED(ev_hr)) {
+        *use_event_out = true;
+        *last_hr_out = S_OK;
+        return true;
+      }
+      attempt_hr = ev_hr;
+    }
 
-  // Attempt 1: event-driven shared mode with computed buffer duration.
-  const DWORD event_flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | extra_flags;
-  hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, event_flags, buffer_duration,
-                          0, init_wfx, nullptr);
-  if (FAILED(hr)) {
-    // Attempt 2: re-activate and retry event-driven with engine default duration (0).
+    // Attempt 3: timer-driven shared mode (no EVENTCALLBACK) with buffer_duration.
     SafeRelease(&client);
-    if (SUCCEEDED(activate(&client)) && client != nullptr) {
-      hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, event_flags, 0, 0,
-                              init_wfx, nullptr);
+    if (ensure_client()) {
+      attempt_hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, extra_flags,
+                                      buffer_duration, 0, wfx, nullptr);
+      if (SUCCEEDED(attempt_hr)) {
+        *use_event_out = false;
+        *last_hr_out = S_OK;
+        return true;
+      }
     }
-  }
+
+    // Attempt 4: timer-driven shared mode with engine default duration (0).
+    SafeRelease(&client);
+    if (ensure_client()) {
+      attempt_hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, extra_flags, 0,
+                                      0, wfx, nullptr);
+      if (SUCCEEDED(attempt_hr)) {
+        *use_event_out = false;
+        *last_hr_out = S_OK;
+        return true;
+      }
+    }
+
+    SafeRelease(&client);
+    *last_hr_out = attempt_hr;
+    return false;
+  };
 
   bool use_event = false;
-  if (SUCCEEDED(hr) && client != nullptr) {
-    const HRESULT ev_hr = client->SetEventHandle(audio_event);
-    if (SUCCEEDED(ev_hr)) {
-      use_event = true;
-    } else {
-      hr = ev_hr;
+  PcmFormat chosen_pcm{};
+  HRESULT last_hr = E_FAIL;
+
+  // Stage 1: endpoint native MixFormat (preferred: avoids Windows DMO resamplers).
+  ScopedCoTaskWaveFormat mix_fmt;
+  if (SUCCEEDED(client->GetMixFormat(&mix_fmt.ptr)) && mix_fmt.ptr != nullptr &&
+      WaveFormatExToPcmFormat(mix_fmt.ptr, &chosen_pcm)) {
+    if (try_init_format(mix_fmt.ptr, 0, &use_event, &last_hr)) {
+      *out_client = client;
+      *out_format = chosen_pcm;
+      *out_use_event = use_event;
+      *out_poll_ms = poll_ms;
+      return AudioResult::Ok();
     }
   }
 
-  // Attempt 3: timer-driven shared mode (no EVENTCALLBACK) for virtual/RDP drivers.
-  if (!use_event) {
-    SafeRelease(&client);
-    const HRESULT react_hr = activate(&client);
-    if (SUCCEEDED(react_hr) && client != nullptr) {
-      const HRESULT poll_hr = client->Initialize(
-          AUDCLNT_SHAREMODE_SHARED, extra_flags, buffer_duration, 0, init_wfx,
-          nullptr);
-      if (SUCCEEDED(poll_hr)) {
-        hr = S_OK;
-      } else {
-        hr = poll_hr;
+  // Stage 2: probe IsFormatSupported with clip format and standard 48 kHz stereo
+  // formats (handles Spatial Audio / APO endpoints whose raw MixFormat fails).
+  const WAVEFORMATEX fallback_wfx = PcmFormatToWaveFormatEx(fallback_format);
+  const WAVEFORMATEX stereo_f32 = BuildStandardStereoWaveFormat(true);
+  const WAVEFORMATEX stereo_s16 = BuildStandardStereoWaveFormat(false);
+  const WAVEFORMATEX* probes[3] = {&fallback_wfx, &stereo_f32, &stereo_s16};
+
+  for (const WAVEFORMATEX* probe_wfx : probes) {
+    if (client == nullptr && FAILED(activate(&client))) {
+      break;
+    }
+    ScopedCoTaskWaveFormat closest;
+    const HRESULT sup_hr = client->IsFormatSupported(AUDCLNT_SHAREMODE_SHARED,
+                                                     probe_wfx, &closest.ptr);
+    const WAVEFORMATEX* candidate_wfx = nullptr;
+    PcmFormat candidate_pcm{};
+    if (sup_hr == S_OK && WaveFormatExToPcmFormat(probe_wfx, &candidate_pcm)) {
+      candidate_wfx = probe_wfx;
+    } else if (sup_hr == S_FALSE && closest.ptr != nullptr &&
+               WaveFormatExToPcmFormat(closest.ptr, &candidate_pcm)) {
+      candidate_wfx = closest.ptr;
+    }
+    if (candidate_wfx != nullptr) {
+      HRESULT probe_hr = E_FAIL;
+      if (try_init_format(candidate_wfx, 0, &use_event, &probe_hr)) {
+        *out_client = client;
+        *out_format = candidate_pcm;
+        *out_use_event = use_event;
+        *out_poll_ms = poll_ms;
+        return AudioResult::Ok();
       }
-    } else {
-      hr = FAILED(react_hr) ? react_hr : E_FAIL;
+      if (SUCCEEDED(last_hr) || last_hr == E_FAIL) {
+        last_hr = probe_hr;
+      }
     }
   }
 
-  if (FAILED(hr) || client == nullptr) {
-    SafeRelease(&client);
-    return AudioResult::Fail(init_stage, FAILED(hr) ? hr : E_FAIL);
+  // Stage 3: AUTOCONVERTPCM fallback for endpoints that require Windows engine
+  // conversion (for example Bluetooth HFP SCO or virtual audio devices).
+  constexpr DWORD kAutoConvertFlags =
+      AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+  const WAVEFORMATEX* auto_candidates[2] = {&fallback_wfx, &stereo_s16};
+  for (const WAVEFORMATEX* auto_wfx : auto_candidates) {
+    PcmFormat auto_pcm{};
+    if (!WaveFormatExToPcmFormat(auto_wfx, &auto_pcm)) {
+      continue;
+    }
+    HRESULT auto_hr = E_FAIL;
+    if (try_init_format(auto_wfx, kAutoConvertFlags, &use_event, &auto_hr)) {
+      *out_client = client;
+      *out_format = auto_pcm;
+      *out_use_event = use_event;
+      *out_poll_ms = poll_ms;
+      return AudioResult::Ok();
+    }
+    if (SUCCEEDED(last_hr) || last_hr == E_FAIL) {
+      last_hr = auto_hr;
+    }
   }
 
-  *out_client = client;
-  *out_format = chosen_pcm;
-  *out_use_event = use_event;
-  *out_poll_ms = poll_ms;
-  return AudioResult::Ok();
+  SafeRelease(&client);
+  return AudioResult::Fail(init_stage, FAILED(last_hr) ? last_hr : E_FAIL);
 }
 
 void HostAudio::PlayWavBytes(const std::vector<uint8_t>& wav,
@@ -604,49 +720,72 @@ AudioResult HostAudio::OpenRenderStream(IMMDeviceEnumerator* enumerator,
   }
   *out_stream = RenderStream{};
 
-  IMMDevice* device = nullptr;
-  AudioResult dev_res = SelectAudioEndpoint(enumerator, eRender, &device);
-  if (!dev_res.ok || device == nullptr) {
+  std::vector<IMMDevice*> candidates;
+  AudioResult dev_res =
+      CollectCandidateEndpoints(enumerator, eRender, &candidates);
+  if (!dev_res.ok || candidates.empty()) {
+    ReleaseDeviceList(&candidates);
     return dev_res;
   }
 
-  IAudioClient* client = nullptr;
-  PcmFormat stream_fmt{};
-  bool use_event = true;
-  DWORD poll_ms = 10;
-  AudioResult init_res = InitializeSharedClient(
-      device, clip_format, audio_event, "wasapi_activate_render_client",
-      "wasapi_initialize_render", &client, &stream_fmt, &use_event, &poll_ms);
-  SafeRelease(&device);
-  if (!init_res.ok || client == nullptr) {
-    return init_res;
+  AudioResult first_error;
+  bool has_first_error = false;
+  for (IMMDevice* device : candidates) {
+    IAudioClient* client = nullptr;
+    PcmFormat stream_fmt{};
+    bool use_event = true;
+    DWORD poll_ms = 10;
+    AudioResult init_res = InitializeSharedClient(
+        device, clip_format, audio_event, "wasapi_activate_render_client",
+        "wasapi_initialize_render", &client, &stream_fmt, &use_event, &poll_ms);
+    if (!init_res.ok || client == nullptr) {
+      if (!has_first_error) {
+        first_error = init_res;
+        has_first_error = true;
+      }
+      continue;
+    }
+
+    UINT32 buffer_frames = 0;
+    HRESULT hr = client->GetBufferSize(&buffer_frames);
+    if (FAILED(hr) || buffer_frames == 0) {
+      SafeRelease(&client);
+      if (!has_first_error) {
+        first_error = AudioResult::Fail("wasapi_get_render_buffer_size",
+                                        FAILED(hr) ? hr : E_FAIL);
+        has_first_error = true;
+      }
+      continue;
+    }
+
+    IAudioRenderClient* render = nullptr;
+    hr = client->GetService(__uuidof(IAudioRenderClient),
+                            reinterpret_cast<void**>(&render));
+    if (FAILED(hr) || render == nullptr) {
+      SafeRelease(&client);
+      if (!has_first_error) {
+        first_error = AudioResult::Fail("wasapi_get_render_service",
+                                        FAILED(hr) ? hr : E_FAIL);
+        has_first_error = true;
+      }
+      continue;
+    }
+
+    ReleaseDeviceList(&candidates);
+    out_stream->client = client;
+    out_stream->render = render;
+    out_stream->buffer_frames = buffer_frames;
+    out_stream->format = stream_fmt;
+    out_stream->use_event = use_event;
+    out_stream->poll_ms = poll_ms;
+    out_stream->started = false;
+    return AudioResult::Ok();
   }
 
-  UINT32 buffer_frames = 0;
-  HRESULT hr = client->GetBufferSize(&buffer_frames);
-  if (FAILED(hr) || buffer_frames == 0) {
-    SafeRelease(&client);
-    return AudioResult::Fail("wasapi_get_render_buffer_size",
-                             FAILED(hr) ? hr : E_FAIL);
-  }
-
-  IAudioRenderClient* render = nullptr;
-  hr = client->GetService(__uuidof(IAudioRenderClient),
-                          reinterpret_cast<void**>(&render));
-  if (FAILED(hr) || render == nullptr) {
-    SafeRelease(&client);
-    return AudioResult::Fail("wasapi_get_render_service",
-                             FAILED(hr) ? hr : E_FAIL);
-  }
-
-  out_stream->client = client;
-  out_stream->render = render;
-  out_stream->buffer_frames = buffer_frames;
-  out_stream->format = stream_fmt;
-  out_stream->use_event = use_event;
-  out_stream->poll_ms = poll_ms;
-  out_stream->started = false;
-  return AudioResult::Ok();
+  ReleaseDeviceList(&candidates);
+  return has_first_error
+             ? first_error
+             : AudioResult::Fail("wasapi_initialize_render", E_FAIL);
 }
 
 AudioResult HostAudio::OpenCaptureStream(IMMDeviceEnumerator* enumerator,
@@ -657,47 +796,70 @@ AudioResult HostAudio::OpenCaptureStream(IMMDeviceEnumerator* enumerator,
   }
   *out_stream = CaptureStream{};
 
-  IMMDevice* device = nullptr;
-  AudioResult dev_res = SelectAudioEndpoint(enumerator, eCapture, &device);
-  if (!dev_res.ok || device == nullptr) {
+  std::vector<IMMDevice*> candidates;
+  AudioResult dev_res =
+      CollectCandidateEndpoints(enumerator, eCapture, &candidates);
+  if (!dev_res.ok || candidates.empty()) {
+    ReleaseDeviceList(&candidates);
     return dev_res;
   }
 
-  IAudioClient* client = nullptr;
-  PcmFormat stream_fmt{};
-  bool use_event = true;
-  DWORD poll_ms = 10;
-  AudioResult init_res = InitializeSharedClient(
-      device, BuildTargetCapturePcmFormat(), audio_event,
-      "wasapi_activate_capture_client", "wasapi_initialize_capture", &client,
-      &stream_fmt, &use_event, &poll_ms);
-  SafeRelease(&device);
-  if (!init_res.ok || client == nullptr) {
-    return init_res;
+  AudioResult first_error;
+  bool has_first_error = false;
+  for (IMMDevice* device : candidates) {
+    IAudioClient* client = nullptr;
+    PcmFormat stream_fmt{};
+    bool use_event = true;
+    DWORD poll_ms = 10;
+    AudioResult init_res = InitializeSharedClient(
+        device, BuildTargetCapturePcmFormat(), audio_event,
+        "wasapi_activate_capture_client", "wasapi_initialize_capture", &client,
+        &stream_fmt, &use_event, &poll_ms);
+    if (!init_res.ok || client == nullptr) {
+      if (!has_first_error) {
+        first_error = init_res;
+        has_first_error = true;
+      }
+      continue;
+    }
+
+    IAudioCaptureClient* capture = nullptr;
+    HRESULT hr = client->GetService(__uuidof(IAudioCaptureClient),
+                                    reinterpret_cast<void**>(&capture));
+    if (FAILED(hr) || capture == nullptr) {
+      SafeRelease(&client);
+      if (!has_first_error) {
+        first_error = AudioResult::Fail("wasapi_get_capture_service",
+                                        FAILED(hr) ? hr : E_FAIL);
+        has_first_error = true;
+      }
+      continue;
+    }
+
+    hr = client->Start();
+    if (FAILED(hr)) {
+      SafeRelease(&capture);
+      SafeRelease(&client);
+      if (!has_first_error) {
+        first_error = AudioResult::Fail("wasapi_start_capture", hr);
+        has_first_error = true;
+      }
+      continue;
+    }
+
+    ReleaseDeviceList(&candidates);
+    out_stream->client = client;
+    out_stream->capture = capture;
+    out_stream->format = stream_fmt;
+    out_stream->use_event = use_event;
+    out_stream->poll_ms = poll_ms;
+    return AudioResult::Ok();
   }
 
-  IAudioCaptureClient* capture = nullptr;
-  HRESULT hr = client->GetService(__uuidof(IAudioCaptureClient),
-                                  reinterpret_cast<void**>(&capture));
-  if (FAILED(hr) || capture == nullptr) {
-    SafeRelease(&client);
-    return AudioResult::Fail("wasapi_get_capture_service",
-                             FAILED(hr) ? hr : E_FAIL);
-  }
-
-  hr = client->Start();
-  if (FAILED(hr)) {
-    SafeRelease(&capture);
-    SafeRelease(&client);
-    return AudioResult::Fail("wasapi_start_capture", hr);
-  }
-
-  out_stream->client = client;
-  out_stream->capture = capture;
-  out_stream->format = stream_fmt;
-  out_stream->use_event = use_event;
-  out_stream->poll_ms = poll_ms;
-  return AudioResult::Ok();
+  ReleaseDeviceList(&candidates);
+  return has_first_error
+             ? first_error
+             : AudioResult::Fail("wasapi_initialize_capture", E_FAIL);
 }
 
 void HostAudio::RenderWorkerLoop() {
@@ -818,22 +980,25 @@ void HostAudio::RenderWorkerLoop() {
 
     while (written_frames < total_frames && !IsRenderCancelled(item.generation)) {
       UINT32 padding = 0;
-      HRESULT hr = stream.started ? stream.client->GetCurrentPadding(&padding)
-                                  : S_OK;
+      const char* fail_stage = "wasapi_render_padding";
+      HRESULT hr = stream.client->GetCurrentPadding(&padding);
       if (SUCCEEDED(hr) && padding < stream.buffer_frames) {
         const UINT32 avail = stream.buffer_frames - padding;
         const size_t remaining = total_frames - written_frames;
         const UINT32 to_write = static_cast<UINT32>(
             (std::min)(static_cast<size_t>(avail), remaining));
         BYTE* dst = nullptr;
+        fail_stage = "wasapi_render_get_buffer";
         hr = stream.render->GetBuffer(to_write, &dst);
         if (SUCCEEDED(hr) && dst != nullptr) {
           std::memcpy(dst, converted.data() + written_frames * frame_bytes,
                       static_cast<size_t>(to_write) * frame_bytes);
+          fail_stage = "wasapi_render_release_buffer";
           hr = stream.render->ReleaseBuffer(to_write, 0);
           if (SUCCEEDED(hr)) {
             written_frames += to_write;
             if (!stream.started) {
+              fail_stage = "wasapi_start_render";
               hr = stream.client->Start();
               if (SUCCEEDED(hr)) {
                 stream.started = true;
@@ -871,9 +1036,7 @@ void HostAudio::RenderWorkerLoop() {
           }
           write_res = reopen_res;
         } else {
-          write_res = AudioResult::Fail(
-              stream.started ? "wasapi_render_write" : "wasapi_start_render",
-              hr);
+          write_res = AudioResult::Fail(fail_stage, hr);
         }
         break;
       }
@@ -893,6 +1056,7 @@ void HostAudio::RenderWorkerLoop() {
     }
 
     if (!write_res.ok) {
+      LogAudioFailure(write_res);
       NotifyOnce(item.on_complete, write_res);
       continue;
     }
@@ -905,6 +1069,9 @@ void HostAudio::RenderWorkerLoop() {
 
     if (item.wait_for_completion || !has_next) {
       const AudioResult drain_res = drain_and_close(item.generation);
+      if (!drain_res.ok && !IsRenderCancelled(item.generation)) {
+        LogAudioFailure(drain_res);
+      }
       NotifyOnce(item.on_complete,
                  IsRenderCancelled(item.generation) ? AudioResult::Ok()
                                                     : drain_res);

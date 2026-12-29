@@ -137,7 +137,11 @@ WAVEFORMATEX* AllocExtensibleFloatMixFormat(uint32_t sample_rate,
 struct MockWasapiState {
   HRESULT endpoint_hr = S_OK;
   bool fallback_enum_has_device = false;
+  bool default_device_in_use = false;
   bool reject_event_callback = false;
+  bool reject_mix_format = false;
+  bool require_zero_buffer_duration = false;
+  HRESULT render_get_buffer_hr = S_OK;
   uint32_t render_mix_rate = 48000;
   uint16_t render_mix_channels = 2;
   uint32_t capture_mix_rate = 48000;
@@ -146,6 +150,7 @@ struct MockWasapiState {
   std::atomic<int> render_invalidate_once{0};
   std::atomic<int> capture_invalidate_once{0};
   std::atomic<DWORD> last_init_flags{0};
+  std::atomic<REFERENCE_TIME> last_buffer_duration{-1};
   std::atomic<uint32_t> last_sample_rate{0};
   std::atomic<uint16_t> last_channels{0};
   std::atomic<size_t> render_frames_written{0};
@@ -187,6 +192,9 @@ class MockRenderClient : public IAudioRenderClient {
 
   STDMETHODIMP GetBuffer(UINT32 num_frames, BYTE** data) override {
     if (data == nullptr) return E_POINTER;
+    if (FAILED(state_->render_get_buffer_hr)) {
+      return state_->render_get_buffer_hr;
+    }
     if (state_->render_invalidate_once.exchange(0) != 0) {
       return AUDCLNT_E_DEVICE_INVALIDATED;
     }
@@ -294,8 +302,8 @@ class MockCaptureClient : public IAudioCaptureClient {
 
 class MockAudioClient : public IAudioClient {
  public:
-  MockAudioClient(MockWasapiState* state, EDataFlow flow)
-      : state_(state), flow_(flow) {}
+  MockAudioClient(MockWasapiState* state, EDataFlow flow, bool fail_in_use)
+      : state_(state), flow_(flow), fail_in_use_(fail_in_use) {}
 
   STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
     if (out == nullptr) return E_POINTER;
@@ -316,14 +324,23 @@ class MockAudioClient : public IAudioClient {
 
   STDMETHODIMP Initialize(AUDCLNT_SHAREMODE /*share_mode*/,
                           DWORD stream_flags,
-                          REFERENCE_TIME /*buffer_duration*/,
+                          REFERENCE_TIME buffer_duration,
                           REFERENCE_TIME /*periodicity*/,
                           const WAVEFORMATEX* format,
                           LPCGUID /*session_guid*/) override {
     if (format == nullptr) return E_POINTER;
+    if (fail_in_use_) {
+      return AUDCLNT_E_DEVICE_IN_USE;
+    }
     if (state_->reject_event_callback &&
         (stream_flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK) != 0) {
       return AUDCLNT_E_EVENTHANDLE_NOT_EXPECTED;
+    }
+    if (state_->require_zero_buffer_duration && buffer_duration != 0) {
+      return AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED;
+    }
+    if (state_->reject_mix_format && format->nChannels > 2) {
+      return AUDCLNT_E_UNSUPPORTED_FORMAT;
     }
     // Enforce real Windows behavior: reject mono PCM16 if MixFormat is multichannel float.
     if (format->wFormatTag == WAVE_FORMAT_PCM && format->nChannels == 1 &&
@@ -331,6 +348,7 @@ class MockAudioClient : public IAudioClient {
       return AUDCLNT_E_UNSUPPORTED_FORMAT;
     }
     state_->last_init_flags.store(stream_flags);
+    state_->last_buffer_duration.store(buffer_duration);
     state_->last_sample_rate.store(format->nSamplesPerSec);
     state_->last_channels.store(format->nChannels);
     frame_bytes_ = format->nBlockAlign;
@@ -362,6 +380,10 @@ class MockAudioClient : public IAudioClient {
   STDMETHODIMP IsFormatSupported(AUDCLNT_SHAREMODE /*share_mode*/,
                                  const WAVEFORMATEX* /*format*/,
                                  WAVEFORMATEX** closest_match) override {
+    if (state_->reject_mix_format && closest_match != nullptr) {
+      *closest_match = AllocExtensibleFloatMixFormat(48000, 2);
+      return (*closest_match != nullptr) ? S_FALSE : E_OUTOFMEMORY;
+    }
     if (closest_match != nullptr) *closest_match = nullptr;
     return AUDCLNT_E_UNSUPPORTED_FORMAT;
   }
@@ -421,6 +443,7 @@ class MockAudioClient : public IAudioClient {
   virtual ~MockAudioClient() = default;
   MockWasapiState* state_;
   EDataFlow flow_;
+  bool fail_in_use_ = false;
   HANDLE event_handle_ = nullptr;
   UINT32 frame_bytes_ = 8;
   std::atomic<UINT32> padding_{0};
@@ -430,8 +453,14 @@ class MockAudioClient : public IAudioClient {
 
 class MockDevice : public IMMDevice {
  public:
-  MockDevice(MockWasapiState* state, EDataFlow flow)
-      : state_(state), flow_(flow) {}
+  MockDevice(MockWasapiState* state,
+             EDataFlow flow,
+             const wchar_t* device_id = nullptr,
+             bool fail_in_use = false)
+      : state_(state),
+        flow_(flow),
+        device_id_(device_id != nullptr ? device_id : L""),
+        fail_in_use_(fail_in_use) {}
 
   STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
     if (out == nullptr) return E_POINTER;
@@ -457,7 +486,7 @@ class MockDevice : public IMMDevice {
     if (out == nullptr) return E_POINTER;
     if (iid == __uuidof(IAudioClient)) {
       state_->open_count.fetch_add(1);
-      *out = new MockAudioClient(state_, flow_);
+      *out = new MockAudioClient(state_, flow_, fail_in_use_);
       return S_OK;
     }
     *out = nullptr;
@@ -468,7 +497,16 @@ class MockDevice : public IMMDevice {
                                  IPropertyStore** /*props*/) override {
     return E_NOTIMPL;
   }
-  STDMETHODIMP GetId(LPWSTR* /*id*/) override { return E_NOTIMPL; }
+  STDMETHODIMP GetId(LPWSTR* id) override {
+    if (id == nullptr) return E_POINTER;
+    if (device_id_.empty()) return E_NOTIMPL;
+    const size_t bytes = (device_id_.size() + 1) * sizeof(wchar_t);
+    auto* copy = static_cast<wchar_t*>(CoTaskMemAlloc(bytes));
+    if (copy == nullptr) return E_OUTOFMEMORY;
+    std::memcpy(copy, device_id_.c_str(), bytes);
+    *id = copy;
+    return S_OK;
+  }
   STDMETHODIMP GetState(DWORD* state) override {
     if (state == nullptr) return E_POINTER;
     *state = DEVICE_STATE_ACTIVE;
@@ -479,6 +517,8 @@ class MockDevice : public IMMDevice {
   virtual ~MockDevice() = default;
   MockWasapiState* state_;
   EDataFlow flow_;
+  std::wstring device_id_;
+  bool fail_in_use_ = false;
   std::atomic<ULONG> refs_{1};
 };
 
@@ -513,7 +553,7 @@ class MockDeviceCollection : public IMMDeviceCollection {
   STDMETHODIMP Item(UINT nDevice, IMMDevice** ppDevice) override {
     if (ppDevice == nullptr) return E_POINTER;
     if (nDevice >= count_) return E_INVALIDARG;
-    *ppDevice = new MockDevice(state_, flow_);
+    *ppDevice = new MockDevice(state_, flow_, L"fallback-active-endpoint", false);
     return S_OK;
   }
 
@@ -563,7 +603,8 @@ class MockDeviceEnumerator : public IMMDeviceEnumerator {
       *out_device = nullptr;
       return state_->endpoint_hr;
     }
-    *out_device = new MockDevice(state_, flow);
+    *out_device = new MockDevice(state_, flow, L"default-endpoint",
+                                 state_->default_device_in_use);
     return S_OK;
   }
 
@@ -885,6 +926,101 @@ void TestDeterministicMixFormatAndRecovery() {
   }
 }
 
+void TestResilientEndpointAndFormatFallbacks() {
+  // 1. Default endpoint locked (AUDCLNT_E_DEVICE_IN_USE) falls through to active
+  //    endpoint from EnumAudioEndpoints.
+  {
+    MockWasapiState state;
+    state.default_device_in_use = true;
+    state.fallback_enum_has_device = true;
+    g_mock_state = &state;
+    HostAudio audio(&CreateMockEnumerator);
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    AudioResult res;
+    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 441), true,
+                       [&](const AudioResult& r) {
+                         std::lock_guard<std::mutex> lock(m);
+                         res = r;
+                         done = true;
+                         cv.notify_one();
+                       });
+    {
+      std::unique_lock<std::mutex> lock(m);
+      EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
+    }
+    EXPECT(res.ok);
+    EXPECT(state.render_frames_written.load() == 480);
+    audio.Shutdown();
+    g_mock_state = nullptr;
+  }
+
+  // 2. MixFormat 6-ch rejected with AUDCLNT_E_UNSUPPORTED_FORMAT falls back to
+  //    IsFormatSupported closest match (48 kHz 2-ch float) + timer duration=0.
+  {
+    MockWasapiState state;
+    state.render_mix_channels = 6;
+    state.reject_mix_format = true;
+    state.reject_event_callback = true;
+    state.require_zero_buffer_duration = true;
+    g_mock_state = &state;
+    HostAudio audio(&CreateMockEnumerator);
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    AudioResult res;
+    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 441), true,
+                       [&](const AudioResult& r) {
+                         std::lock_guard<std::mutex> lock(m);
+                         res = r;
+                         done = true;
+                         cv.notify_one();
+                       });
+    {
+      std::unique_lock<std::mutex> lock(m);
+      EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
+    }
+    EXPECT(res.ok);
+    EXPECT(state.last_channels.load() == 2);
+    EXPECT(state.last_buffer_duration.load() == 0);
+    EXPECT((state.last_init_flags.load() & AUDCLNT_STREAMFLAGS_EVENTCALLBACK) == 0);
+    audio.Shutdown();
+    g_mock_state = nullptr;
+  }
+
+  // 3. GetBuffer failure reports wasapi_render_get_buffer (not wasapi_start_render).
+  {
+    MockWasapiState state;
+    state.render_get_buffer_hr = AUDCLNT_E_BUFFER_TOO_LARGE;
+    g_mock_state = &state;
+    HostAudio audio(&CreateMockEnumerator);
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    AudioResult res;
+    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 441), true,
+                       [&](const AudioResult& r) {
+                         std::lock_guard<std::mutex> lock(m);
+                         res = r;
+                         done = true;
+                         cv.notify_one();
+                       });
+    {
+      std::unique_lock<std::mutex> lock(m);
+      EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
+    }
+    EXPECT(!res.ok);
+    EXPECT(res.stage == "wasapi_render_get_buffer");
+    EXPECT(res.hr == AUDCLNT_E_BUFFER_TOO_LARGE);
+    audio.Shutdown();
+    g_mock_state = nullptr;
+  }
+}
+
 void TestIdleConstructionAndShutdown() {
   MockWasapiState state;
   g_mock_state = &state;
@@ -903,6 +1039,7 @@ int main() {
   TestIdleConstructionAndShutdown();
   TestRealWasapiComActivationAndHeadlessPaths();
   TestDeterministicMixFormatAndRecovery();
+  TestResilientEndpointAndFormatFallbacks();
   if (g_failures > 0) {
     std::fprintf(stderr, "bistre_host_audio_test: %d failure(s)\n", g_failures);
     return 1;

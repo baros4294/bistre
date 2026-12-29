@@ -15,18 +15,28 @@ Future<bool> invokeChannelBool(
   MethodChannel channel,
   String method, [
   Object? args,
-]) => invokeHostChannel<bool>(
-  channel,
-  method,
-  false,
-  args: args,
-  onPlatformError: (e) {
-    if (isAudioHostMethod(method)) recordHostAudioError(method, e);
-    debugPrint(
-      '[bistre] $method failed: code=${e.code} message=${e.message} details=${e.details}',
-    );
-  },
-);
+]) async {
+  final ok = await invokeHostChannel<bool>(
+    channel,
+    method,
+    false,
+    args: args,
+    onPlatformError: (e) {
+      if (isAudioHostMethod(method)) recordHostAudioError(method, e);
+      debugPrint(
+        '[bistre] $method failed: code=${e.code} message=${e.message} details=${e.details}',
+      );
+    },
+    onMissingPlugin: (e) {
+      if (isAudioHostMethod(method)) recordHostAudioError(method, e);
+      debugPrint('[bistre] $method missing plugin: ${e.message}');
+    },
+  );
+  if (!ok && isAudioHostMethod(method) && lastHostAudioError == null) {
+    recordHostAudioFailure(method, '${method}_returned_false');
+  }
+  return ok;
+}
 
 typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
 
@@ -45,16 +55,24 @@ Future<bool> playWavBytesImpl(
   bool waitForCompletion = false,
 }) {
   clearLastHostAudioError();
-  return wavBytes.isEmpty
-      ? Future<bool>.value(false)
-      : kTargetIsLinux
-      ? playLinuxWavBytesImpl(wavBytes, waitForCompletion: waitForCompletion)
-      : (kTargetIsWindows || kTargetIsAndroid)
-      ? invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
-          'bytes': Uint8List.fromList(wavBytes),
-          'waitForCompletion': waitForCompletion,
-        })
-      : Future<bool>.value(false);
+  if (wavBytes.isEmpty) {
+    recordHostAudioFailure('playWavBytes', 'wav_empty');
+    return Future<bool>.value(false);
+  }
+  if (kTargetIsLinux) {
+    return playLinuxWavBytesImpl(
+      wavBytes,
+      waitForCompletion: waitForCompletion,
+    );
+  }
+  if (kTargetIsWindows || kTargetIsAndroid) {
+    return invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
+      'bytes': Uint8List.fromList(wavBytes),
+      'waitForCompletion': waitForCompletion,
+    });
+  }
+  recordHostAudioFailure('playWavBytes', 'unsupported_platform');
+  return Future<bool>.value(false);
 }
 
 Future<bool> playLinuxWavBytesImpl(
