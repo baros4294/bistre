@@ -80,6 +80,7 @@ class EngravedIcon extends StatefulWidget {
       canvas.translate(rect.left, rect.top);
     }
     _VectorPicturePainter(
+      assetPath: assetPath,
       pictureInfo: pictureInfo,
       pictureGeneration: _EngravedIconState._pictureGeneration,
       devicePixelRatio: devicePixelRatio,
@@ -97,7 +98,7 @@ class EngravedIcon extends StatefulWidget {
 }
 
 class _EngravedIconState extends State<EngravedIcon> {
-  static const int _kMaxPictureEntries = 48;
+  static const int _kMaxPictureEntries = 64;
   static const int _kEstimatedPictureBytes = 4 * 1024;
   static const int _kMaxPictureBytes =
       _kMaxPictureEntries * _kEstimatedPictureBytes;
@@ -186,7 +187,8 @@ class _EngravedIconState extends State<EngravedIcon> {
     if (_loadedPath == path &&
         _picturePath == path &&
         _pictureInfo != null &&
-        _pictureGen == _pictureGeneration) {
+        _pictureGen == _pictureGeneration &&
+        identical(_pictureCache.peek(path), _pictureInfo)) {
       return;
     }
     _loadedPath = path;
@@ -217,12 +219,7 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   @override
   Widget build(BuildContext context) {
-    final cached = _pictureCache.peek(widget.assetPath);
-    final info =
-        cached ??
-        (_picturePath == widget.assetPath && _pictureGen == _pictureGeneration
-            ? _pictureInfo
-            : null);
+    final info = _pictureCache.peek(widget.assetPath);
     if (info == null && !_inFlight.containsKey(widget.assetPath)) {
       unawaited(_loadAndApply(widget.assetPath));
     }
@@ -235,6 +232,7 @@ class _EngravedIconState extends State<EngravedIcon> {
           : CustomPaint(
               size: Size.square(widget.size),
               painter: _VectorPicturePainter(
+                assetPath: widget.assetPath,
                 pictureInfo: info,
                 pictureGeneration: _pictureGeneration,
                 devicePixelRatio: dpr,
@@ -249,12 +247,14 @@ class _EngravedIconState extends State<EngravedIcon> {
 
 class _VectorPicturePainter extends CustomPainter {
   const _VectorPicturePainter({
+    required this.assetPath,
     required this.pictureInfo,
     required this.pictureGeneration,
     required this.devicePixelRatio,
     this.color,
   });
 
+  final String assetPath;
   final PictureInfo pictureInfo;
   final int pictureGeneration;
   final double devicePixelRatio;
@@ -262,7 +262,13 @@ class _VectorPicturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (pictureGeneration != _EngravedIconState._pictureGeneration) return;
+    if (pictureGeneration != _EngravedIconState._pictureGeneration ||
+        !identical(
+          _EngravedIconState._pictureCache.peek(assetPath),
+          pictureInfo,
+        )) {
+      return;
+    }
     final srcSize = pictureInfo.size;
     if (!size.isFinite ||
         size.isEmpty ||
