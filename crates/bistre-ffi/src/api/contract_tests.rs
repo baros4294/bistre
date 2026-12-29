@@ -5,7 +5,10 @@
 
 use serde_json::{Value, json};
 
-use super::{get_checkpoint_blob, init_runtime, rpc_call, rpc_call_bin, shutdown_runtime};
+use super::{
+    get_checkpoint_blob, init_runtime, reclaim_idle_memory, rpc_call, rpc_call_bin,
+    shutdown_runtime,
+};
 use crate::state::TEST_ENGINE_SERIAL_LOCK as CONTRACT_LOCK;
 
 #[path = "lifecycle_tests.rs"]
@@ -453,6 +456,36 @@ mod ipc_contract {
         shutdown_runtime().await?;
         daemon.stop_cleanly().await?;
         bin_check
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn ipc_ffi_reclaim_idle_memory_succeeds_over_daemon_ipc() -> TestResult {
+        let _lock = CONTRACT_LOCK.lock().await;
+        let dir = tempfile::tempdir()?;
+        let daemon = spawn_test_daemon(dir.path()).await?;
+        init_runtime(dir_string(&dir)?, None).await?;
+
+        let check: TestResult = async {
+            rpc_call(
+                "set_kv_meta".to_owned(),
+                json!(["idle_reclaim_probe", "before"]).to_string(),
+            )
+            .await?;
+            reclaim_idle_memory().await?;
+            reclaim_idle_memory().await?;
+            let after = rpc_call(
+                "get_kv_meta".to_owned(),
+                json!(["idle_reclaim_probe"]).to_string(),
+            )
+            .await?;
+            assert_eq!(parse_json(&after)?, json!("before"));
+            Ok(())
+        }
+        .await;
+
+        shutdown_runtime().await?;
+        daemon.stop_cleanly().await?;
+        check
     }
 }
 
