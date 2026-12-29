@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -121,6 +122,39 @@ class CiPlannerTests(unittest.TestCase):
         main_kt = ci_planner.plan_single_pr([kt_file], NO_FLAGS, is_main_commit=True)
         self.assertIn("android-arm64-16kb", main_kt["selected_jobs"])
         self.assertIn("flutter-test-linux", main_kt["selected_jobs"])
+
+    def test_host_action_l10n_suite_kotlin_refs_trigger_flutter_tests(self) -> None:
+        suite_path = REPO_ROOT / "apps/bistre_app/test/platform/host_action_l10n_suite.dart"
+        suite_text = suite_path.read_text(encoding="utf-8")
+        referenced_kt = sorted(
+            {
+                f"apps/bistre_app/{rel}"
+                for rel in re.findall(
+                    r"android/app/src/main/kotlin/[A-Za-z0-9_/]+\.kt",
+                    suite_text,
+                )
+            }
+        )
+        self.assertTrue(
+            referenced_kt,
+            "Expected host_action_l10n_suite.dart to reference Android Kotlin host files",
+        )
+        for kt_path in referenced_kt:
+            self.assertTrue(
+                (REPO_ROOT / kt_path).is_file(),
+                f"Referenced Kotlin file does not exist: {kt_path}",
+            )
+            plan = ci_planner.plan_single_pr([kt_path], NO_FLAGS)
+            self.assertIn(
+                "flutter-test-linux",
+                plan["selected_jobs"],
+                f"Kotlin file {kt_path} asserted by host_action_l10n_suite.dart must trigger flutter-test-linux",
+            )
+            self.assertEqual(
+                ci_planner.format_outputs(plan)["flutter"],
+                "true",
+                f"Expected flutter=true output for {kt_path}",
+            )
 
     def test_plan_single_pr_android_scripts_select_android_arm64_16kb(self) -> None:
         for script_path in (
