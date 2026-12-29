@@ -67,13 +67,36 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
     return axisDirectionIsReversed(widget.direction) ? -raw : raw;
   }
 
+  double _baseOffsetFor(
+    ScrollPosition pos,
+    PointerScrollEvent event,
+    double delta,
+  ) {
+    final live = _liveActivityFor(pos);
+    if (live == null ||
+        event.kind == PointerDeviceKind.trackpad ||
+        delta.abs() < _discreteWheelThreshold) {
+      return pos.pixels;
+    }
+    final remaining = live.targetOffset - pos.pixels;
+    final reversing = remaining != 0.0 && remaining.sign != delta.sign;
+    return reversing ? pos.pixels : live.targetOffset;
+  }
+
+  static double _resolveFrameStepSec(BuildContext context) {
+    final rawHz = View.maybeOf(context)?.display.refreshRate;
+    final hz = (rawHz != null && rawHz.isFinite && rawHz > 0.0)
+        ? rawHz.clamp(30.0, 240.0)
+        : 60.0;
+    return 1.0 / hz;
+  }
+
   bool _canHandle(PointerScrollEvent event) {
     final pos = _position;
     if (pos == null || !pos.physics.shouldAcceptUserOffset(pos)) return false;
     final delta = _deltaForEvent(event);
     if (delta == 0.0) return false;
-    final live = _liveActivityFor(pos);
-    final base = live?.targetOffset ?? pos.pixels;
+    final base = _baseOffsetFor(pos, event, delta);
     final target = (base + delta).clamp(
       pos.minScrollExtent,
       pos.maxScrollExtent,
@@ -118,8 +141,7 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
     );
     if ((target - pos.pixels).abs() < 0.5) return false;
 
-    final hz = View.maybeOf(context)?.display.refreshRate ?? 60.0;
-    final frameStepSec = 1.0 / hz.clamp(60.0, 240.0);
+    final frameStepSec = _resolveFrameStepSec(context);
     late final _SmoothWheelScrollActivity activity;
     activity = _SmoothWheelScrollActivity(
       delegate: pos as ScrollActivityDelegate,
@@ -202,7 +224,7 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
   static const double _maxStepSec = 0.05;
   static const Tolerance _wheelTolerance = Tolerance(
     distance: 0.5,
-    velocity: 2.0,
+    velocity: 15.0,
   );
 
   final ScrollPosition position;
@@ -430,7 +452,10 @@ class _RenderSmoothWheelBox extends RenderProxyBox {
   }
 
   void _handleSignalEvent(PointerEvent event) {
-    if (event is PointerDownEvent || event is PointerScrollInertiaCancelEvent) {
+    if (event is PointerDownEvent ||
+        event is PointerPanZoomStartEvent ||
+        event is PointerPanZoomUpdateEvent ||
+        event is PointerScrollInertiaCancelEvent) {
       onCancel();
       return;
     }

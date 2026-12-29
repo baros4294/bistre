@@ -683,6 +683,70 @@ void main() {
       );
 
       testWidgets(
+        'precision touchpad pan-zoom cancels active wheel glide and exact-offset reversal stays smooth under jittered VSYNC',
+        (tester) async {
+          final sc = ScrollController();
+          addTearDown(sc.dispose);
+          final mouse = TestPointer(1, PointerDeviceKind.mouse);
+          final trackpad = TestPointer(2, PointerDeviceKind.trackpad);
+
+          await pumpSmoothScrollList(
+            tester,
+            controller: sc,
+            reduceMotion: false,
+            onScrollEnd: () {},
+          );
+          final center = tester.getCenter(find.byType(ListView));
+
+          // Start a smooth mouse wheel glide, then place fingers on precision touchpad.
+          await sendWheelScroll(tester, mouse, 360);
+          await tester.pump(const Duration(milliseconds: 16));
+          final offsetAtTouch = sc.offset;
+          expect(offsetAtTouch, greaterThan(0.0));
+          expect(offsetAtTouch, lessThan(360.0));
+
+          await tester.sendEventToBinding(trackpad.panZoomStart(center));
+          await tester.pump(const Duration(milliseconds: 16));
+          // Wheel glide was cancelled immediately on pan-zoom start.
+          expect(sc.offset, closeTo(offsetAtTouch, 0.5));
+
+          await tester.sendEventToBinding(
+            trackpad.panZoomUpdate(center, pan: const Offset(0, -60)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+          await tester.sendEventToBinding(trackpad.panZoomEnd());
+          await tester.pumpAndSettle();
+          expect(sc.offset, greaterThan(offsetAtTouch));
+          expect(sc.offset, lessThan(360.0));
+
+          // Exact-offset mid-flight reversal (delta == -(target - pixels)) must stay
+          // smooth (not drop to raw Scrollable jump) under jittered VSYNC frame pacing.
+          sc.jumpTo(400.0);
+          await tester.pump();
+          await sendWheelScroll(tester, mouse, 200);
+          await tester.pump(const Duration(milliseconds: 16));
+          final mid = sc.offset;
+          final exactReverse = -(600.0 - mid);
+          await sendWheelScroll(tester, mouse, exactReverse);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(sc.offset, lessThan(mid));
+          expect(sc.offset, greaterThan(mid + exactReverse + 1.0));
+
+          // Jittered VSYNC intervals (33 ms, 16 ms, 40 ms) settle smoothly without overshoot.
+          final expectedTarget = mid + exactReverse;
+          var minObserved = sc.offset;
+          for (final ms in const <int>[33, 16, 40, 16, 16]) {
+            await tester.pump(Duration(milliseconds: ms));
+            if (sc.offset < minObserved) minObserved = sc.offset;
+          }
+          await tester.pumpAndSettle();
+          expect(minObserved, greaterThanOrEqualTo(expectedTarget - 0.5));
+          expect(sc.offset, closeTo(expectedTarget, 1.0));
+          expect(tester.binding.hasScheduledFrame, isFalse);
+        },
+      );
+
+      testWidgets(
         'critically damped spring has zero overshoot, C1 interruption, pixel snapping, and live disableAnimations switch',
         (tester) async {
           final openSim = CriticallyDampedSpringSimulation(
