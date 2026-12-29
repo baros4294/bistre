@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_action_row.dart';
+import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
 import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
@@ -562,6 +563,7 @@ void main() {
           addTearDown(sc.dispose);
           var scrollEnds = 0;
           final mouse = TestPointer(1, PointerDeviceKind.mouse);
+          final trackpad = TestPointer(2, PointerDeviceKind.trackpad);
 
           await pumpSmoothScrollList(
             tester,
@@ -572,12 +574,11 @@ void main() {
           expect(sc.offset, 0.0);
           await sendWheelScroll(tester, mouse, 120);
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 16));
           expect(sc.offset, greaterThan(0.0));
           expect(sc.offset, lessThan(120.0));
           await tester.pumpAndSettle();
           expect(sc.offset, closeTo(120, 1.0));
-          expect(scrollEnds, greaterThanOrEqualTo(1));
+          expect(scrollEnds, 1);
 
           // Consecutive notches accumulate smoothly without overshoot.
           await sendWheelScroll(tester, mouse, 120);
@@ -585,10 +586,13 @@ void main() {
           await tester.pumpAndSettle();
           expect(sc.offset, closeTo(360, 1.0));
 
-          // Small/trackpad delta stays 1:1 without lag.
+          // Small delta and trackpad events stay 1:1 without lag.
           await sendWheelScroll(tester, mouse, 8);
           await tester.pump();
           expect(sc.offset, closeTo(368, 1.0));
+          await sendWheelScroll(tester, trackpad, 40);
+          await tester.pump();
+          expect(sc.offset, closeTo(408, 1.0));
 
           // Reduced motion scrolls immediately in 0 ms.
           await pumpSmoothScrollList(
@@ -599,7 +603,82 @@ void main() {
           );
           await sendWheelScroll(tester, mouse, 120);
           await tester.pump();
-          expect(sc.offset, closeTo(488, 1.0));
+          expect(sc.offset, closeTo(528, 1.0));
+        },
+      );
+
+      testWidgets(
+        'BistreScrollBehavior advances smoothly on every 16 ms VSYNC frame during rapid wheel bursts without lifecycle thrashing',
+        (tester) async {
+          final sc = ScrollController();
+          addTearDown(sc.dispose);
+          var scrollStarts = 0;
+          var scrollEnds = 0;
+          final mouse = TestPointer(1, PointerDeviceKind.mouse);
+
+          Future<void> pumpList({required bool reduceMotion}) =>
+              tester.pumpWidget(
+                motionHost(
+                  ScrollConfiguration(
+                    behavior: const BistreScrollBehavior(),
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (n) {
+                        if (n is ScrollStartNotification) scrollStarts++;
+                        if (n is ScrollEndNotification) scrollEnds++;
+                        return false;
+                      },
+                      child: ListView.builder(
+                        controller: sc,
+                        itemCount: 200,
+                        itemExtent: 40,
+                        itemBuilder: (_, i) => Text('r$i'),
+                      ),
+                    ),
+                  ),
+                  size: const Size(600, 400),
+                  disableAnimations: reduceMotion,
+                ),
+              );
+
+          await pumpList(reduceMotion: false);
+          var prevOffset = sc.offset;
+          var movingFrames = 0;
+          var maxObserved = 0.0;
+          for (var i = 0; i < 6; i++) {
+            await sendWheelScroll(tester, mouse, 120);
+            await tester.pump(const Duration(milliseconds: 16));
+            if (sc.offset > prevOffset) movingFrames++;
+            if (sc.offset > maxObserved) maxObserved = sc.offset;
+            prevOffset = sc.offset;
+          }
+          expect(movingFrames, 6);
+          await tester.pumpAndSettle();
+          expect(sc.offset, closeTo(720.0, 1.0));
+          expect(maxObserved, lessThanOrEqualTo(720.5));
+          expect(scrollStarts, 1);
+          expect(scrollEnds, 1);
+
+          // Mid-flight direction reversal pivots cleanly from current pixels.
+          await sendWheelScroll(tester, mouse, 360);
+          await tester.pump(const Duration(milliseconds: 32));
+          final pivotOffset = sc.offset;
+          await sendWheelScroll(tester, mouse, -120);
+          await tester.pumpAndSettle();
+          expect(sc.offset, closeTo(pivotOffset - 120.0, 2.0));
+
+          // Programmatic jumpTo cancels active wheel smoothing without contention.
+          await sendWheelScroll(tester, mouse, 240);
+          await tester.pump(const Duration(milliseconds: 16));
+          sc.jumpTo(50.0);
+          await tester.pumpAndSettle();
+          expect(sc.offset, closeTo(50.0, 0.5));
+
+          // Live disableAnimations toggle mid-flight snaps to target in 0 ms.
+          await sendWheelScroll(tester, mouse, 200);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(sc.offset, lessThan(250.0));
+          await pumpList(reduceMotion: true);
+          expect(sc.offset, closeTo(250.0, 1.0));
         },
       );
 
