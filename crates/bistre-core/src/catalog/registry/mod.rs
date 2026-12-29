@@ -17,13 +17,14 @@
 
 use std::time::Duration;
 
+mod cache_store;
 mod rates;
 mod sync;
 mod table;
 
 pub(crate) use crate::registry_parse::parse_openrouter_catalog;
+pub(super) use cache_store::PriceCache;
 pub(crate) use rates::{ModelRates, TierRates, parse_decimal_scaled};
-pub(super) use sync::PriceCache;
 pub(crate) use sync::PricingRegistry;
 pub(crate) use table::{CatalogEntry, CatalogScope, ModelExtras, RateTable};
 
@@ -37,6 +38,8 @@ pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
 pub(crate) const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
 /// Maximum wait for an explicit user-triggered catalog refresh.
 pub(crate) const REGISTRY_REFRESH_WAIT: Duration = Duration::from_secs(30);
+/// Idle duration after which a persisted in-memory rate table is evicted until next access.
+pub(crate) const REGISTRY_IDLE_EVICT: Duration = Duration::from_secs(60);
 pub(super) const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 
 /// Single live catalog source: `OpenRouter`'s unified model list (pricing, context windows,

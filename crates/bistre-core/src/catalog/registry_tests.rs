@@ -1234,3 +1234,132 @@ fn openrouter_parser_skips_blank_ids_negative_prices_and_recovers_from_malformed
         0
     );
 }
+
+#[test]
+fn disk_cache_loads_lazily_evicts_when_idle_and_reloads_on_next_lookup()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("lazy_evict.bin");
+    let writer = PricingRegistry::with_cache(path.clone());
+    writer.publish(parse(&json!({"data": [{
+        "id": "vendor/lazy-model",
+        "context_length": 128_000,
+        "pricing": {"prompt": "0.000001", "completion": "0.000002"}
+    }]})));
+    // Unpersisted in-memory changes must not be evicted before saving.
+    assert!(writer.is_resident());
+    assert!(!writer.evict_resident());
+    writer.save_cache();
+
+    // Fresh startup reads only the 16-byte header; full table stays non-resident until lookup.
+    let reader = PricingRegistry::with_cache(path);
+    assert!(!reader.is_resident());
+    assert!(!reader.sync_due());
+
+    assert_eq!(
+        reader
+            .snapshot()
+            .lookup(ANY, "vendor/lazy-model")
+            .map(|r| r.input_per_mtok),
+        Some(1_000_000)
+    );
+    assert!(reader.is_resident());
+
+    assert!(reader.evict_resident());
+    assert!(!reader.is_resident());
+    assert!(!reader.sync_due());
+
+    // Subsequent lookup transparently reloads from disk.
+    assert_eq!(
+        reader
+            .snapshot()
+            .lookup(ANY, "vendor/lazy-model")
+            .and_then(|r| r.context_tokens),
+        Some(128_000)
+    );
+    assert!(reader.is_resident());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_eviction_timer_releases_resident_table_and_rates_for_reloads()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("timed_evict.bin");
+    let writer = PricingRegistry::with_cache(path.clone());
+    writer.publish(parse(&json!({"data": [{
+        "id": "vendor/timed-model",
+        "context_length": 64_000,
+        "pricing": {"prompt": "0.000002", "completion": "0.000004"}
+    }]})));
+    writer.save_cache();
+    writer.stop_sync().await;
+
+    let reader = PricingRegistry::with_cache(path);
+    assert!(!reader.is_resident());
+    assert_eq!(
+        reader
+            .rates_for(ANY, "vendor/timed-model")
+            .await
+            .map(|r| r.input_per_mtok),
+        Some(2_000_000)
+    );
+    assert!(reader.is_resident());
+
+    // Let the spawned idle-eviction task register its timer, then advance past REGISTRY_IDLE_EVICT.
+    tokio::task::yield_now().await;
+    tokio::time::advance(REGISTRY_IDLE_EVICT + Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    assert!(!reader.is_resident());
+
+    // Next async lookup reloads from disk cleanly.
+    assert_eq!(
+        reader
+            .rates_for(ANY, "vendor/timed-model")
+            .await
+            .and_then(|r| r.context_tokens),
+        Some(64_000)
+    );
+    assert!(reader.is_resident());
+    reader.stop_sync().await;
+    Ok(())
+}
+
+#[test]
+fn corrupt_cache_body_with_valid_header_falls_back_to_sync_due_on_lazy_load()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("corrupt_body.bin");
+    let writer = PricingRegistry::with_cache(path.clone());
+    writer.publish(parse(&json!({"data": [{
+        "id": "vendor/corrupt-model",
+        "pricing": {"prompt": "0.000001", "completion": "0.000002"}
+    }]})));
+    writer.save_cache();
+
+    // Keep the valid 16-byte header and truncate the body.
+    let raw = std::fs::read(&path)?;
+    let truncated = raw.get(..18).ok_or("cached payload too short")?;
+    bistre_protocol::atomic_write_bytes(&path, truncated)?;
+
+    let reader = PricingRegistry::with_cache(path);
+    assert!(!reader.is_resident());
+    assert!(
+        reader
+            .snapshot()
+            .lookup(ANY, "vendor/corrupt-model")
+            .is_none()
+    );
+    assert!(!reader.is_resident());
+    assert!(reader.sync_due());
+
+    // In-memory-only registries without cache_path are never evicted.
+    let mem_only = PricingRegistry::new();
+    mem_only.publish(parse(&json!({"data": [{
+        "id": "vendor/mem-only",
+        "pricing": {"prompt": "0.000001", "completion": "0.000002"}
+    }]})));
+    assert!(!mem_only.evict_resident());
+    assert!(mem_only.is_resident());
+    Ok(())
+}

@@ -1,5 +1,6 @@
 //! Provider-scoped catalog lookup, gap-merge snapshot table, and media extras.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 use bistre_protocol::{ProviderDialect, ProviderProfile};
@@ -86,8 +87,13 @@ impl CatalogScope {
     }
 }
 
-fn normalize_id(id: &str) -> String {
-    id.trim().to_ascii_lowercase()
+fn normalize_id(id: &str) -> Cow<'_, str> {
+    let trimmed = id.trim();
+    if trimmed.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Owned(trimmed.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(trimmed)
+    }
 }
 
 fn short_id(full: &str) -> &str {
@@ -100,17 +106,26 @@ const ANY_SHORT: &str = "~";
 /// Immutable snapshot of known models.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RateTable {
-    pub(super) rates: HashMap<String, ModelRates>,
-    pub(super) extras: HashMap<String, ModelExtras>,
-    pub(super) namespaces: BTreeSet<String>,
+    pub(in crate::catalog) rates: HashMap<String, ModelRates>,
+    pub(in crate::catalog) extras: HashMap<String, ModelExtras>,
+    pub(in crate::catalog) namespaces: BTreeSet<String>,
 }
 
 impl RateTable {
-    fn put(&mut self, key: String, rates: &ModelRates) {
-        self.rates
-            .entry(key)
-            .and_modify(|known| known.fill_gaps(rates))
-            .or_insert_with(|| rates.clone());
+    fn put_ref(&mut self, key: &str, rates: &ModelRates) {
+        if let Some(known) = self.rates.get_mut(key) {
+            known.fill_gaps(rates);
+        } else {
+            self.rates.insert(key.to_owned(), rates.clone());
+        }
+    }
+
+    fn put_extras_ref(&mut self, key: &str, extras: &ModelExtras) {
+        if let Some(known) = self.extras.get_mut(key) {
+            known.fill_gaps(extras);
+        } else {
+            self.extras.insert(key.to_owned(), extras.clone());
+        }
     }
 
     /// Fills gaps only: a key already present keeps its earlier rate.
@@ -120,15 +135,14 @@ impl RateTable {
     /// `maker/model` at the maker's price, or unprefixed ids), and `~<id without prefix>`
     /// as the last resort.
     pub(crate) fn merge_gaps(&mut self, entries: Vec<CatalogEntry>) {
+        let mut scratch = String::new();
         for entry in entries {
             let full = normalize_id(&entry.id);
-            let short = short_id(&full).to_owned();
+            let short = short_id(&full);
             if !entry.extras.is_empty() {
-                for key in [full.clone(), short.clone()] {
-                    self.extras
-                        .entry(key)
-                        .and_modify(|known| known.fill_gaps(&entry.extras))
-                        .or_insert_with(|| entry.extras.clone());
+                self.put_extras_ref(&full, &entry.extras);
+                if short != full.as_ref() {
+                    self.put_extras_ref(short, &entry.extras);
                 }
             }
             let openrouter = entry.namespace.as_deref() == Some("openrouter");
@@ -137,34 +151,61 @@ impl RateTable {
                     .strip_prefix(ns.as_str())
                     .and_then(|rest| rest.strip_prefix('/'))
                     .unwrap_or(&full);
-                self.put(format!("{ns}:{own}"), &entry.rates);
-                self.namespaces.insert(ns.clone());
+                scratch.clear();
+                scratch.push_str(ns);
+                scratch.push(':');
+                scratch.push_str(own);
+                self.put_ref(&scratch, &entry.rates);
+                if !self.namespaces.contains(ns.as_str()) {
+                    self.namespaces.insert(ns.clone());
+                }
             }
-            self.put(full.clone(), &entry.rates);
+            self.put_ref(&full, &entry.rates);
             // `~vendor/x` ids on OpenRouter are moving aliases, never a maker's own id.
             let alias = full.starts_with('~');
             let maker = (openrouter && !alias) || !full.contains('/');
-            if maker && short != full {
-                self.put(short.clone(), &entry.rates);
+            if maker && short != full.as_ref() {
+                self.put_ref(short, &entry.rates);
             }
             if !alias {
-                self.put(format!("{ANY_SHORT}{short}"), &entry.rates);
+                scratch.clear();
+                scratch.push_str(ANY_SHORT);
+                scratch.push_str(short);
+                self.put_ref(&scratch, &entry.rates);
             }
         }
+        self.rates.shrink_to_fit();
+        self.extras.shrink_to_fit();
+    }
+
+    /// Merges omitted entries from `old` into `self` in place without cloning `self`.
+    pub(super) fn merge_fallback_from(&mut self, old: &Self) {
+        for (id, prev) in &old.rates {
+            if !self.rates.contains_key(id) {
+                self.rates.insert(id.clone(), prev.clone());
+            }
+        }
+        for (id, prev) in &old.extras {
+            if !self.extras.contains_key(id) {
+                self.extras.insert(id.clone(), prev.clone());
+            }
+        }
+        for ns in &old.namespaces {
+            if !self.namespaces.contains(ns) {
+                self.namespaces.insert(ns.clone());
+            }
+        }
+        self.rates.shrink_to_fit();
+        self.extras.shrink_to_fit();
     }
 
     /// A refresh's prices replace what was known; ids the catalog omitted this time keep their
     /// old price, so a partial response does not lose prices.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn refreshed_from(&self, fresh: &Self) -> Self {
         let mut next = fresh.clone();
-        for (id, old) in &self.rates {
-            next.rates.entry(id.clone()).or_insert_with(|| old.clone());
-        }
-        for (id, old) in &self.extras {
-            next.extras.entry(id.clone()).or_insert_with(|| old.clone());
-        }
-        next.namespaces.extend(self.namespaces.iter().cloned());
+        next.merge_fallback_from(self);
         next
     }
 
@@ -173,10 +214,12 @@ impl RateTable {
         if let Some(ns) = self.namespaces.get(label) {
             return Some(ns);
         }
-        let prefix = format!("{label}_");
         self.namespaces
             .iter()
-            .find(|ns| ns.starts_with(&prefix))
+            .find(|ns| {
+                ns.strip_prefix(label)
+                    .is_some_and(|rest| rest.starts_with('_'))
+            })
             .map(String::as_str)
     }
 
@@ -185,33 +228,53 @@ impl RateTable {
     pub(crate) fn lookup(&self, scope: &CatalogScope, model: &str) -> Option<ModelRates> {
         let full = normalize_id(model);
         let short = short_id(&full);
-        let mut keys = Vec::with_capacity(5);
+        let mut merged: Option<ModelRates> = None;
+        let mut probe = |key: &str| {
+            if let Some(found) = self.rates.get(key) {
+                match &mut merged {
+                    Some(rates) => rates.fill_gaps(found),
+                    None => merged = Some(found.clone()),
+                }
+            }
+        };
+        let mut scratch = String::new();
         if let Some(ns) = self.namespace_of(scope) {
             let own = full
                 .strip_prefix(ns)
                 .and_then(|rest| rest.strip_prefix('/'))
                 .unwrap_or(&full);
-            keys.push(format!("{ns}:{own}"));
-            keys.push(format!("{ns}:{short}"));
+            scratch.reserve(ns.len() + 1 + own.len());
+            scratch.push_str(ns);
+            scratch.push(':');
+            scratch.push_str(own);
+            probe(&scratch);
+            if short != own {
+                scratch.truncate(ns.len() + 1);
+                scratch.push_str(short);
+                probe(&scratch);
+            }
         }
-        keys.push(full.clone());
-        keys.push(short.to_owned());
-        keys.push(format!("{ANY_SHORT}{short}"));
-        let mut found = keys.iter().filter_map(|k| self.rates.get(k));
-        let mut rates = found.next()?.clone();
-        for other in found {
-            rates.fill_gaps(other);
+        probe(&full);
+        if short != full.as_ref() {
+            probe(short);
         }
-        Some(rates)
+        scratch.clear();
+        scratch.push_str(ANY_SHORT);
+        scratch.push_str(short);
+        probe(&scratch);
+        merged
     }
 
     /// The voice and media choices the catalog lists for `model` (by its id, else the
     /// maker's id without prefix).
     pub(crate) fn extras(&self, model: &str) -> Option<&ModelExtras> {
         let full = normalize_id(model);
-        self.extras
-            .get(&full)
-            .or_else(|| self.extras.get(short_id(&full)))
+        self.extras.get(full.as_ref()).or_else(|| {
+            let short = short_id(&full);
+            (short != full.as_ref())
+                .then(|| self.extras.get(short))
+                .flatten()
+        })
     }
 
     /// The first voice the catalog names for a speech model.
