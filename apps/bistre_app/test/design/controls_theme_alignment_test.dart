@@ -463,6 +463,52 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'BistreSegmentedControl expand: true fills allocated track slots without StackFit.loose collapse',
+      (tester) async {
+        await tester.pumpWidget(
+          _harness(
+            size: const Size(360, 120),
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                child: BistreSegmentedControl<String>(
+                  selected: 'act',
+                  expand: true,
+                  onSelected: (_) {},
+                  options: const <BistreSegmentedOption<String>>[
+                    BistreSegmentedOption(value: 'act', label: 'Act'),
+                    BistreSegmentedOption(value: 'plan', label: 'Plan'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final track = tester.getRect(
+          find.byType(BistreSegmentedControl<String>),
+        );
+        final tiles = find.descendant(
+          of: find.byType(BistreSegmentedControl<String>),
+          matching: find.byType(BistreInteractive),
+        );
+        expect(tiles, findsNWidgets(2));
+        final first = tester.getRect(tiles.at(0));
+        final second = tester.getRect(tiles.at(1));
+        expect(first.width + second.width, closeTo(track.width - 6.0, 4.0));
+        expect((second.left - first.right).abs(), lessThanOrEqualTo(2.0));
+        expect(first.width, greaterThan(100.0));
+        expect(second.width, greaterThan(100.0));
+        expect(
+          (first.center.dy - second.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Wave 2K production SLOC budget', () {

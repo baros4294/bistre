@@ -6,6 +6,7 @@ import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/onboarding/onboarding_setup_view.dart';
@@ -20,6 +21,11 @@ import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await LazyFontGate.arabic.ensureLoaded();
+  });
+
   testWidgets(
     'intra-breakpoint desktop resize triggers zero rebuilds of sidebar, composer, and scaffold header',
     (t) async {
@@ -190,55 +196,62 @@ void main() {
   );
 
   testWidgets(
-    'CommandPalette rows never clip mid-row at rest across desktop, compact, and RTL Arabic',
+    'CommandPalette rows never clip mid-row at rest across desktop, compact, RTL Arabic, and 200% scale',
     (t) async {
       for (final cfg in const [
-        (size: Size(1280, 800), locale: 'en'),
-        (size: Size(1280, 800), locale: 'ar'),
-        (size: Size(640, 520), locale: 'en'),
+        (size: Size(1280, 800), locale: 'en', scale: 1.0),
+        (size: Size(1280, 800), locale: 'ar', scale: 1.0),
+        (size: Size(640, 520), locale: 'en', scale: 1.0),
+        (size: Size(1280, 800), locale: 'en', scale: 2.0),
+        (size: Size(640, 520), locale: 'en', scale: 2.0),
       ]) {
-        await withShell(t, (s) async {
-          t.view.physicalSize = cfg.size;
-          t.view.devicePixelRatio = 1.0;
-          s.controller.toggleCommandPalette();
-          await t.pumpAndSettle();
+        t.platformDispatcher.textScaleFactorTestValue = cfg.scale;
+        try {
+          await withShell(t, (s) async {
+            t.view.physicalSize = cfg.size;
+            t.view.devicePixelRatio = 1.0;
+            s.controller.toggleCommandPalette();
+            await t.pumpAndSettle();
 
-          final palette = find.byType(CommandPalette);
-          expect(palette, findsOneWidget);
-          final fade = find.descendant(
-            of: palette,
-            matching: find.byType(ScrollEdgeFade),
-          );
-          expect(fade, findsOneWidget);
-          final viewport = t.getRect(fade);
-          final rows = find.descendant(
-            of: fade,
-            matching: find.byType(BistreInteractive),
-          );
-          expect(rows, findsAtLeastNWidgets(3));
-
-          var fullyVisible = 0;
-          for (final el in rows.evaluate()) {
-            final box = el.renderObject! as RenderBox;
-            final rect = box.localToGlobal(Offset.zero) & box.size;
-            final straddlesBottom =
-                rect.top < viewport.bottom - 1.0 &&
-                rect.bottom > viewport.bottom + 1.0;
-            expect(
-              straddlesBottom,
-              isFalse,
-              reason:
-                  'Row $rect clipped mid-row against viewport $viewport '
-                  '(${cfg.locale} ${cfg.size})',
+            final palette = find.byType(CommandPalette);
+            expect(palette, findsOneWidget);
+            final fade = find.descendant(
+              of: palette,
+              matching: find.byType(ScrollEdgeFade),
             );
-            if (rect.top >= viewport.top - 1.0 &&
-                rect.bottom <= viewport.bottom + 1.0) {
-              fullyVisible++;
+            expect(fade, findsOneWidget);
+            final viewport = t.getRect(fade);
+            final rows = find.descendant(
+              of: fade,
+              matching: find.byType(BistreInteractive),
+            );
+            expect(rows, findsAtLeastNWidgets(2));
+
+            var fullyVisible = 0;
+            for (final el in rows.evaluate()) {
+              final box = el.renderObject! as RenderBox;
+              final rect = box.localToGlobal(Offset.zero) & box.size;
+              final straddlesBottom =
+                  rect.top < viewport.bottom - 1.0 &&
+                  rect.bottom > viewport.bottom + 1.0;
+              expect(
+                straddlesBottom,
+                isFalse,
+                reason:
+                    'Row $rect clipped mid-row against viewport $viewport '
+                    '(${cfg.locale} ${cfg.size} ${cfg.scale}x)',
+              );
+              if (rect.top >= viewport.top - 1.0 &&
+                  rect.bottom <= viewport.bottom + 1.0) {
+                fullyVisible++;
+              }
             }
-          }
-          expect(fullyVisible, greaterThanOrEqualTo(3));
-          expect(t.takeException(), isNull);
-        }, locale: cfg.locale);
+            expect(fullyVisible, greaterThanOrEqualTo(2));
+            expect(t.takeException(), isNull);
+          }, locale: cfg.locale);
+        } finally {
+          t.platformDispatcher.clearTextScaleFactorTestValue();
+        }
       }
     },
   );

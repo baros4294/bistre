@@ -4,6 +4,7 @@ import 'package:bistre_app/design/motion/folio_activity_indicators.dart'
     show FolioProgressBar;
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/onboarding/onboarding_setup_parts.dart';
 import 'package:bistre_app/features/onboarding/onboarding_setup_view.dart';
@@ -63,6 +64,11 @@ int _maxNestedBorderedCardDepth(WidgetTester tester, Finder root) {
 }
 
 void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await LazyFontGate.arabic.ensureLoaded();
+  });
+
   testWidgets(
     'Wave 45 desktop onboarding uses single-column setup card and Escape error clear',
     (tester) async {

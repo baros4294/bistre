@@ -5,8 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_text_style.dart';
-import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../assistants/assistant_icon_catalog.dart';
@@ -181,85 +179,4 @@ Iterable<CommandPaletteEntry> _modelEntries(
         ),
       ),
   ];
-}
-
-double _measureLineHeight(
-  String sample,
-  TextStyle style,
-  TextScaler scaler,
-  TextDirection dir,
-) {
-  final p = TextPainter(
-    text: TextSpan(text: sample.isEmpty ? 'Ag' : sample, style: style),
-    textDirection: dir,
-    textScaler: scaler,
-    maxLines: 1,
-  );
-  try {
-    p.layout();
-    return p.height;
-  } finally {
-    p.dispose();
-  }
-}
-
-/// Computes a row-aligned viewport height so bottom rows never bisect mid-line.
-/// Returns `null` when rows stack trailing labels (e.g. 200% text scale).
-double? snapCommandPaletteViewportHeight({
-  required double availableHeight,
-  required double listTopPad,
-  required BistreThemeData theme,
-  required List<CommandPaletteEntry> entries,
-  required TextScaler scaler,
-  required TextDirection dir,
-  required bool showKeycaps,
-  required bool stackTrailing,
-}) {
-  if (stackTrailing ||
-      !availableHeight.isFinite ||
-      availableHeight <= 0 ||
-      entries.isEmpty) {
-    return null;
-  }
-  TextStyle st(InkTextRole r, Color c) =>
-      resolveInkTextStyle(r, theme, color: c, boldText: false);
-  final eyebrowStyle = st(InkTextRole.sectionEyebrow, theme.inkMuted);
-  final captionH = _measureLineHeight(
-    '9',
-    st(InkTextRole.captionMeta, theme.inkMuted),
-    scaler,
-    dir,
-  );
-  final rowStyle = st(InkTextRole.bodyCompact, theme.inkPrimary);
-  final kbdH = _measureLineHeight(
-    'Esc',
-    BistreTypography.kbdKey(theme.inkSecondary, config: theme.typography),
-    scaler,
-    dir,
-  );
-  final capH = math.max(20.0, kbdH + (theme.reducedEffects ? 7.0 : 6.0));
-  var used = listTopPad, snapped = 0.0;
-  for (var i = 0; i < entries.length; i++) {
-    final e = entries[i];
-    final headerH = i == 0 || entries[i - 1].section != e.section
-        ? (i == 0 ? 12.0 : 21.0) +
-              math.max(
-                _measureLineHeight(e.section, eyebrowStyle, scaler, dir),
-                captionH,
-              )
-        : 0.0;
-    final rowH = math.max(
-      18.0,
-      _measureLineHeight(e.label, rowStyle, scaler, dir),
-    );
-    final hasCaps = e.shortcut.isNotEmpty && e.isKeyCombo && showKeycaps;
-    final itemH = headerH + (hasCaps ? math.max(rowH, capH) : rowH) + 18.0;
-    if (used + itemH <= availableHeight + 0.5) {
-      used += itemH;
-      snapped = used;
-    } else {
-      return snapped > 0 ? math.min(snapped, availableHeight) : null;
-    }
-  }
-  return null;
 }

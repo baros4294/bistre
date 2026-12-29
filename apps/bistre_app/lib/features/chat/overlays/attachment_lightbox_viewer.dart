@@ -64,7 +64,7 @@ class AttachmentViewerModal extends StatefulWidget {
 
 class _AttachmentViewerModalState extends State<AttachmentViewerModal>
     with SingleTickerProviderStateMixin {
-  static const double _kQuietBarRestOpacity = 0.58;
+  static const double _kQuietBarRestOpacity = 0.90;
 
   final FocusNode _focusNode = FocusNode(debugLabel: 'attachment_lightbox');
   final LightboxZoomController _zoom = LightboxZoomController();

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_keyboard_listbox.dart';
@@ -72,6 +73,7 @@ class _CommandPaletteState extends State<CommandPalette>
   static const double _kListTopPad = 4;
   static const double _kListBottomPad = 8;
 
+  final _PaletteRowMetrics _rowMetrics = _PaletteRowMetrics();
   String _query = '';
 
   @override
@@ -195,36 +197,29 @@ class _CommandPaletteState extends State<CommandPalette>
                     announce: true,
                     padding: BistreSpacing.xy(20, BistreSpacing.s24),
                   )
-                : LayoutBuilder(
-                    builder: (context, constraints) => SizedBox(
-                      height: snapCommandPaletteViewportHeight(
-                        availableHeight: constraints.maxHeight,
-                        listTopPad: _kListTopPad,
-                        theme: theme,
-                        entries: entries,
-                        scaler: MediaQuery.textScalerOf(context),
-                        dir: Directionality.of(context),
-                        showKeycaps: showKeycaps,
-                        stackTrailing: stackTrailing,
-                      ),
-                      child: RepaintBoundary(
-                        child: ScrollEdgeFade.singleChild(
-                          fadeColor: theme.bgElevated,
-                          controller: scrollCtrl,
-                          padding: BistreSpacing.steb(
-                            0,
-                            _kListTopPad,
-                            0,
-                            _kListBottomPad,
+                : _CommandPaletteRowSnapViewport(
+                    metrics: _rowMetrics,
+                    listTopPad: _kListTopPad,
+                    child: RepaintBoundary(
+                      child: ScrollEdgeFade.singleChild(
+                        fadeColor: theme.bgElevated,
+                        controller: scrollCtrl,
+                        padding: BistreSpacing.steb(
+                          0,
+                          _kListTopPad,
+                          0,
+                          _kListBottomPad,
+                        ),
+                        child: PaletteSelectionGlide(
+                          activeKey: tileKeys.putIfAbsent(
+                            clampedIndex,
+                            GlobalKey.new,
                           ),
-                          child: PaletteSelectionGlide(
-                            activeKey: tileKeys.putIfAbsent(
-                              clampedIndex,
-                              GlobalKey.new,
-                            ),
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            flush: true,
-                            child: bistreColumn([
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          flush: true,
+                          child: _MeasuredRowColumn(
+                            metrics: _rowMetrics,
+                            children: [
                               for (var i = 0; i < entries.length; i++)
                                 PaletteActionRow(
                                   key: itemKeys.putIfAbsent(i, GlobalKey.new),
@@ -277,7 +272,7 @@ class _CommandPaletteState extends State<CommandPalette>
                                   },
                                   onTap: () => _runEntry(entries[i]),
                                 ),
-                            ]),
+                            ],
                           ),
                         ),
                       ),
@@ -286,5 +281,161 @@ class _CommandPaletteState extends State<CommandPalette>
             .flexible,
       ],
     );
+  }
+}
+
+class _PaletteRowMetrics {
+  List<double> rowBottoms = const <double>[];
+}
+
+class _MeasuredRowColumn extends Column {
+  const _MeasuredRowColumn({required this.metrics, required super.children})
+    : super(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+      );
+
+  final _PaletteRowMetrics metrics;
+
+  @override
+  RenderFlex createRenderObject(BuildContext context) =>
+      _RenderMeasuredRowColumn(
+        metrics: metrics,
+        direction: direction,
+        mainAxisAlignment: mainAxisAlignment,
+        mainAxisSize: mainAxisSize,
+        crossAxisAlignment: crossAxisAlignment,
+        textDirection: getEffectiveTextDirection(context),
+        verticalDirection: verticalDirection,
+        textBaseline: textBaseline,
+        clipBehavior: clipBehavior,
+        spacing: spacing,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderMeasuredRowColumn renderObject,
+  ) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.metrics = metrics;
+  }
+}
+
+class _RenderMeasuredRowColumn extends RenderFlex {
+  _RenderMeasuredRowColumn({
+    required this.metrics,
+    required super.direction,
+    required super.mainAxisAlignment,
+    required super.mainAxisSize,
+    required super.crossAxisAlignment,
+    required super.textDirection,
+    required super.verticalDirection,
+    required super.textBaseline,
+    required super.clipBehavior,
+    required super.spacing,
+  });
+
+  _PaletteRowMetrics metrics;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final bottoms = <double>[];
+    var row = firstChild;
+    while (row != null) {
+      final pd = row.parentData! as FlexParentData;
+      bottoms.add(pd.offset.dy + row.size.height);
+      row = pd.nextSibling;
+    }
+    metrics.rowBottoms = bottoms;
+  }
+}
+
+/// Measures laid-out [PaletteActionRow] children and snaps the scroll viewport
+/// height to the last complete row so rows never clip mid-line at rest,
+/// regardless of section header padding, locale, or 200% text scale.
+class _CommandPaletteRowSnapViewport extends SingleChildRenderObjectWidget {
+  const _CommandPaletteRowSnapViewport({
+    required this.metrics,
+    required this.listTopPad,
+    required super.child,
+  });
+
+  final _PaletteRowMetrics metrics;
+  final double listTopPad;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderCommandPaletteRowSnapViewport(
+        metrics: metrics,
+        listTopPad: listTopPad,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCommandPaletteRowSnapViewport renderObject,
+  ) {
+    renderObject
+      ..metrics = metrics
+      ..listTopPad = listTopPad;
+  }
+}
+
+class _RenderCommandPaletteRowSnapViewport extends RenderProxyBox {
+  _RenderCommandPaletteRowSnapViewport({
+    required _PaletteRowMetrics metrics,
+    required double listTopPad,
+  }) : _metrics = metrics,
+       _listTopPad = listTopPad;
+
+  _PaletteRowMetrics _metrics;
+  set metrics(_PaletteRowMetrics value) {
+    if (identical(_metrics, value)) return;
+    _metrics = value;
+    markNeedsLayout();
+  }
+
+  double _listTopPad;
+  set listTopPad(double value) {
+    if (_listTopPad == value) return;
+    _listTopPad = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final c = child;
+    if (c == null) {
+      size = constraints.smallest;
+      return;
+    }
+    c.layout(constraints, parentUsesSize: true);
+    var targetHeight = c.size.height;
+    final bottoms = _metrics.rowBottoms;
+    if (bottoms.isNotEmpty && constraints.hasBoundedHeight) {
+      final maxH = constraints.maxHeight;
+      var snapped = 0.0;
+      var allFit = true;
+      for (final b in bottoms) {
+        final bottom = _listTopPad + b;
+        if (bottom <= maxH + 0.5) {
+          snapped = bottom;
+        } else {
+          allFit = false;
+          break;
+        }
+      }
+      if (!allFit && snapped > 0 && snapped < targetHeight - 0.5) {
+        final clamped = snapped.clamp(constraints.minHeight, maxH);
+        c.layout(
+          constraints.copyWith(minHeight: clamped, maxHeight: clamped),
+          parentUsesSize: true,
+        );
+        targetHeight = c.size.height;
+      }
+    }
+    size = Size(c.size.width, targetHeight);
   }
 }

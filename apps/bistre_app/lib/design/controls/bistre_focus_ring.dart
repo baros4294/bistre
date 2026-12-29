@@ -288,6 +288,7 @@ class _BistreFocusRingState extends State<BistreFocusRing>
     }
     if (!widget.inset && overlay == null) return widget.child;
     return Stack(
+      fit: StackFit.passthrough,
       clipBehavior: Clip.none,
       children: widget.inset
           ? [
