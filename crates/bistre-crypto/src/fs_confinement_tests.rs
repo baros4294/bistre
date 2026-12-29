@@ -3,10 +3,9 @@
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use super::{
-    ConfinedOpen, open_confined, open_regular_file_nofollow, rename_noreplace,
-    resolve_confined_dir, unlink_confined_file,
-};
+use super::{ConfinedOpen, open_confined, rename_noreplace};
+#[cfg(unix)]
+use super::{open_regular_file_nofollow, resolve_confined_dir, unlink_confined_file};
 
 fn write_test_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = std::fs::File::create(path)?;

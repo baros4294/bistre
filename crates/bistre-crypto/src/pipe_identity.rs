@@ -13,10 +13,12 @@ mod policy;
 
 #[cfg(windows)]
 use policy::denied;
+#[cfg(test)]
+use policy::{MAX_TOKEN_INFO_BYTES, is_valid_windows_sid, owner_only_pipe_sddl};
 #[cfg(any(windows, test))]
-pub(crate) use policy::{
-    MAX_TOKEN_INFO_BYTES, MIN_REQUIRED_INTEGRITY_RID, checked_owner_only_pipe_sddl,
-    is_valid_windows_sid, owner_only_pipe_sddl, peer_identity_allowed, token_info_buffer_layout,
+use policy::{
+    MIN_REQUIRED_INTEGRITY_RID, checked_owner_only_pipe_sddl, peer_identity_allowed,
+    token_info_buffer_layout,
 };
 
 use bistre_protocol::BistreResult;
