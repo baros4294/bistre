@@ -260,13 +260,16 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
     final ctrl = widget.controller;
     final hasFolder = ctrl.workspaceRootPath.isNotEmpty;
     final toolsActive = isComposerToolsActive(ctrl);
-    Widget hint(String symbol) => InkText(
+    Widget hint(String symbol) => Text(
       symbol,
-      role: InkTextRole.codeBlock,
-      color: theme.inkMuted,
       textDirection: TextDirection.ltr,
-      singleLine: true,
-      tabularFigures: true,
+      maxLines: 1,
+      softWrap: false,
+      style: BistreTypography.codeBlock(
+        theme.inkMuted,
+        config: theme.typography,
+        tabularFigures: true,
+      ).copyWith(fontSize: 11.5, height: 1.2),
     );
     Widget row(
       String keyName,
