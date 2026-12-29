@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart'
+    show CriticallyDampedMotionDriver;
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -129,14 +131,12 @@ class PaletteSelectionGlide extends StatefulWidget {
 class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
     with SingleTickerProviderStateMixin {
   final GlobalKey _stackKey = GlobalKey();
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: BistreMotion.micro,
-  );
-  late final Animation<double> _curve = CurvedAnimation(
-    parent: _controller,
-    curve: BistreMotion.easeOut,
-  );
+  late final CriticallyDampedMotionDriver _motion =
+      CriticallyDampedMotionDriver(
+        vsync: this,
+        initialValue: 1.0,
+        openSpring: BistreMotion.hoverLiftSpring,
+      );
 
   double _fromTop = 0, _toTop = 0, _fromHeight = 0, _toHeight = 0;
   bool _hasRect = false;
@@ -148,6 +148,20 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_motion.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _fromTop = _toTop;
+      _fromHeight = _toHeight;
+      _motion.snapTo(1.0);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant PaletteSelectionGlide oldWidget) {
     super.didUpdateWidget(oldWidget);
     _scheduleSync();
@@ -155,7 +169,7 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
 
   @override
   void dispose() {
-    _controller.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
@@ -185,24 +199,23 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     if (!_hasRect || reduce) {
-      _controller.stop();
+      _motion.snapTo(1.0);
       setState(() {
         _fromTop = _toTop = nextTop;
         _fromHeight = _toHeight = nextH;
         _hasRect = true;
       });
-      _controller.value = 1.0;
       return;
     }
     if ((nextTop - _toTop).abs() < 0.5 && (nextH - _toHeight).abs() < 0.5) {
       return;
     }
-    final t = _curve.value;
+    final t = _motion.value;
     _fromTop = _fromTop + (_toTop - _fromTop) * t;
     _fromHeight = _fromHeight + (_toHeight - _fromHeight) * t;
     _toTop = nextTop;
     _toHeight = nextH;
-    _controller.forward(from: 0).ignore();
+    _motion.animateTo(1.0, reduced: false, from: 0.0);
   }
 
   @override
@@ -213,6 +226,35 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
       flush: widget.flush,
       railColor: widget.railColor,
     );
+    final railTone = theme.reducedEffects
+        ? theme.borderControl
+        : BistreAccentOption.readableInk(
+            widget.railColor ?? theme.accentWax,
+            <Color>[boxDecoration.color ?? theme.bgElevated, theme.bgElevated],
+            theme.inkPrimary,
+          );
+    final highlightChild = Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(decoration: boxDecoration),
+        if (widget.railWidth > 0)
+          PositionedDirectional(
+            start: 0,
+            top: 4,
+            bottom: 4,
+            width: widget.railWidth,
+            child: DecoratedBox(
+              key: const ValueKey<String>('palette_selection_rail'),
+              decoration: BoxDecoration(
+                color: railTone,
+                borderRadius: BorderRadiusDirectional.horizontal(
+                  end: Radius.circular(widget.railWidth),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
     return Stack(
       key: _stackKey,
       children: [
@@ -221,9 +263,10 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
             child: IgnorePointer(
               child: RepaintBoundary(
                 child: AnimatedBuilder(
-                  animation: _curve,
-                  builder: (_, _) {
-                    final t = _curve.value;
+                  animation: _motion.animation,
+                  child: highlightChild,
+                  builder: (_, child) {
+                    final t = _motion.value;
                     final y = _fromTop + (_toTop - _fromTop) * t;
                     final h = _fromHeight + (_toHeight - _fromHeight) * t;
                     return Align(
@@ -233,7 +276,7 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
                         child: SizedBox(
                           width: double.infinity,
                           height: h,
-                          child: DecoratedBox(decoration: boxDecoration),
+                          child: child,
                         ),
                       ),
                     );
@@ -257,8 +300,8 @@ BoxDecoration _paletteHighlightDecoration(
   final fill = BistreHsv.blendOver(
     rail.withValues(
       alpha: flush
-          ? (theme.isDark ? 0.14 : 0.08)
-          : (theme.isDark ? 0.16 : 0.09),
+          ? (theme.isDark ? 0.17 : 0.10)
+          : (theme.isDark ? 0.18 : 0.11),
     ),
     theme.bgElevated,
   );

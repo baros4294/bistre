@@ -125,6 +125,13 @@ class HoverHintOverlayRegistry {
     return active.isNotEmpty;
   }
 
+  /// Dismisses any other visible hover hint so two tooltips never overlap.
+  static void dismissOthers(HoverHintEntryHandle current) {
+    for (final h in _mounted.toList(growable: false)) {
+      if (!identical(h, current) && h.isShowing) h.hideHint();
+    }
+  }
+
   static void resetOverlaySuppression() {
     _activeOverlayCount = 0;
     _resetSuppression(untilMove: false, leave: false);
@@ -158,7 +165,10 @@ Widget buildHoverHintContent(
     spacing: 8,
     children: [
       Flexible(child: labelWidget),
-      BistreKeycapGroup(combo: resolved.shortcut),
+      BistreKeycapGroup(
+        combo: resolved.shortcut,
+        reduceMotionOverride: BistreMotion.shouldReduceMotion(context),
+      ),
     ],
   );
 }

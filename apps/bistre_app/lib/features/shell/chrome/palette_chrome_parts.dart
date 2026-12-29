@@ -247,7 +247,7 @@ class PaletteSearchInput extends StatelessWidget {
             InkText.caption(
               counter,
               key: counterKey,
-              color: theme.inkMuted,
+              color: theme.inkSecondary,
               tabularFigures: true,
               textDirection: TextDirection.ltr,
               singleLine: true,
@@ -269,23 +269,35 @@ class PaletteSearchInput extends StatelessWidget {
               lightDepth: 0.04,
               darkDepth: 0.24,
             );
-      return ColoredBox(
-        key: wellKey,
-        color: wellColor,
-        child: BistreSpacing.xy(16, 11).pad(
-          trailing == null
-              ? row
-              : bistreRow([
-                  row.exp,
-                  const SizedBox(width: 8),
-                  trailing!,
-                ], max: true),
+      final focusColor = theme.reducedEffects
+          ? theme.borderControl
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.65 : 0.55);
+      final body = trailing == null
+          ? row
+          : bistreRow([
+              row.exp,
+              const SizedBox(width: 8),
+              trailing!,
+            ], max: true);
+      return ListenableBuilder(
+        listenable: focusNode,
+        child: BistreSpacing.xy(16, 11).pad(body),
+        builder: (_, child) => EaseDecoration(
+          key: wellKey,
+          decoration: BoxDecoration(
+            color: wellColor,
+            border: focusNode.hasFocus
+                ? Border(bottom: BorderSide(color: focusColor, width: 1.5))
+                : null,
+          ),
+          child: child!,
         ),
       );
     }
     final radius = borderRadius ?? BistreRadius.control;
     final box = ListenableBuilder(
       listenable: focusNode,
+      child: BistreSpacing.xy(12, 8).pad(row),
       builder: (_, child) {
         final focused = focusNode.hasFocus;
         final fill = theme.reducedEffects
@@ -299,11 +311,9 @@ class PaletteSearchInput extends StatelessWidget {
                     ? (canvasBase ? 0.16 : 0.18)
                     : (canvasBase ? 0.24 : 0.26),
               );
-        final border = focused
-            ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-            : (theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline);
+        final border = theme.reducedEffects
+            ? theme.borderControl
+            : (focused ? theme.accentBrass : theme.borderHairline);
         return EaseDecoration(
           decoration: bistreBox(
             color: fill,
@@ -316,7 +326,6 @@ class PaletteSearchInput extends StatelessWidget {
           child: child!,
         );
       },
-      child: BistreSpacing.xy(12, 8).pad(row),
     );
     return trailing == null
         ? box
@@ -404,7 +413,10 @@ class PaletteActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final labelRow = bistreRow([
-      icon.glyph(14, iconColor),
+      SizedBox.square(
+        dimension: 18.0 * iconScaleOf(context),
+        child: Center(child: icon.glyph(15, iconColor)),
+      ),
       const SizedBox(width: 10),
       buildFuzzyHighlightedLabel(
         context: context,

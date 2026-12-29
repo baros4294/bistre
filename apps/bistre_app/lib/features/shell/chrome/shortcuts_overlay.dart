@@ -285,6 +285,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
                   if (selectedIndex != i) setState(() => selectedIndex = i);
                 },
                 onTap: () => _activateEntry(entries[i]),
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
               ),
           ]),
         ),
