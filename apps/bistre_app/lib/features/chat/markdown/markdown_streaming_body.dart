@@ -19,6 +19,8 @@ import 'streaming_markdown_tracker.dart';
 export 'streaming_block_stack.dart'
     show RenderStreamingBlockStack, StreamingBlockStack;
 
+part 'markdown_streaming_block_store.dart';
+
 /// Callback that renders a single projected [DisplayBlock] within a folio body.
 typedef MarkdownBlockBuilder = Widget? Function(
   BuildContext context,
@@ -103,20 +105,14 @@ class MarkdownStreamingBody extends StatefulWidget {
 
 class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
   final StreamingMarkdownTracker _tracker = StreamingMarkdownTracker();
-  final List<Widget> _stackChildren = <Widget>[];
-  final List<Type> _builtBlockTypes = <Type>[];
-  final List<int> _blockChildCounts = <int>[];
-  final Map<int, CodeBlockController> _codeControllers = {};
-  final Map<int, ValueNotifier<DisplayBlock>> _tailBlockNotifiers = {};
+  final _StreamingBlockStore _blockStore = _StreamingBlockStore();
   final ValueNotifier<int> _stackRevision = ValueNotifier<int>(0);
 
   CodeSurfaceEnv? _surfaceEnv, _cachedCodeEnv, _cachedCodeEnvBase;
   SelectionRegistrar? _innerRegistrar, _cachedCodeEnvRegistrar;
   TextDirection? _cachedCodeEnvDir;
-  bool _hasSearch = false, _pendingReset = false;
-  int _patchedCommittedCount = 0;
-  Object? _visualKey, _activeStreamId;
-  Widget? _cachedStack;
+  bool _hasSearch = false;
+  Object? _activeStreamId;
   LiveTextRope? _activeRope;
   String _activeMarkdown = '';
 
@@ -136,11 +132,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     final prev = _surfaceEnv;
     _surfaceEnv = nextEnv;
     if (prev != null && !prev.sameVisuals(nextEnv)) {
-      final resolved = _effectiveCodeEnv();
-      for (final ctrl in _codeControllers.values) {
-        ctrl.updateEnv(resolved);
-      }
-      _cachedStack = null;
+      _blockStore.updateCodeEnv(_effectiveCodeEnv());
     }
   }
 
@@ -158,20 +150,9 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
   void dispose() {
     widget.liveTurnListenable?.removeListener(_onLiveTurnTick);
     _stackRevision.dispose();
-    _disposeBlockControllers();
+    _blockStore.dispose();
     _tracker.dispose();
     super.dispose();
-  }
-
-  void _disposeBlockControllers() {
-    for (final ctrl in _codeControllers.values) {
-      ctrl.dispose();
-    }
-    for (final notifier in _tailBlockNotifiers.values) {
-      notifier.dispose();
-    }
-    _codeControllers.clear();
-    _tailBlockNotifiers.clear();
   }
 
   CodeSurfaceEnv _effectiveCodeEnv() {
@@ -211,8 +192,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       markdown: _activeMarkdown,
     );
     if (didReset) {
-      _pendingReset = true;
-      _disposeBlockControllers();
+      _blockStore.markReset();
     }
     if (!notify) return;
     if (didReset ||
@@ -221,252 +201,49 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       if (mounted) setState(() {});
       return;
     }
-    if (!_tracker.lastSyncChanged && _cachedStack != null) return;
+    if (!_tracker.lastSyncChanged && _blockStore.hasCachedStack) return;
     final blocks = _tracker.blocks;
     final patchFrom = math.min(prevCommitted, _tracker.firstMutatedIndex);
-    if (_canPatchInPlace(blocks, patchFrom)) {
+    if (_blockStore.canPatchInPlace(
+      blocks,
+      fromIndex: patchFrom,
+      hasSearch: _hasSearch,
+    )) {
       final env = _surfaceEnv != null ? _effectiveCodeEnv() : null;
-      final start = _tracker.firstMutatedIndex.clamp(0, blocks.length);
-      for (var i = start; i < blocks.length; i++) {
-        _patchBlockInPlace(i, blocks[i], env);
-      }
+      _blockStore.patchRange(
+        blocks,
+        fromIndex: _tracker.firstMutatedIndex,
+        env: env,
+        rope: _activeRope,
+        markdown: _activeMarkdown,
+      );
       if (_tracker.committedCount == prevCommitted) return;
     }
-    _cachedStack = null;
+    _blockStore.invalidate();
     _stackRevision.value++;
-  }
-
-  void _patchBlockInPlace(int index, DisplayBlock block, CodeSurfaceEnv? env) {
-    if (block is CodeDisplayBlock) {
-      if (_codeControllers[index] case final ctrl?) {
-        _updateCodeController(ctrl, block, env);
-      }
-    } else if (_tailBlockNotifiers[index] case final notifier?) {
-      notifier.value = block;
-    }
-  }
-
-  bool _canPatchInPlace(List<DisplayBlock> blocks, int fromIndex) {
-    if (_pendingReset || _hasSearch || _cachedStack == null) return false;
-    if (blocks.length != _builtBlockTypes.length) return false;
-    for (var i = fromIndex.clamp(0, blocks.length); i < blocks.length; i++) {
-      final block = blocks[i];
-      if (block.runtimeType != _builtBlockTypes[i]) return false;
-      final ok = block is CodeDisplayBlock
-          ? _codeControllers.containsKey(i)
-          : _tailBlockNotifiers.containsKey(i);
-      if (!ok) return false;
-    }
-    return true;
-  }
-
-  void _updateCodeController(
-    CodeBlockController ctrl,
-    CodeDisplayBlock block,
-    CodeSurfaceEnv? env,
-  ) {
-    final rope = block.isRopeBacked ? _activeRope : null;
-    ctrl.update(
-      language: block.language,
-      code: block.isRopeBacked ? '' : block.code,
-      sourceRope: rope,
-      sourceBuffer: block.isRopeBacked && rope == null ? _activeMarkdown : null,
-      codeStart: block.isRopeBacked ? block.codeStartUtf16 : 0,
-      codeEnd: block.isRopeBacked ? block.codeEndUtf16 : block.code.length,
-      isOpen: block.isOpen,
-      env: env,
-    );
-  }
-
-  Widget _renderNonCodeBlock(
-    BuildContext ctx,
-    CodeSurfaceEnv env,
-    DisplayBlock block,
-  ) {
-    final rendered = widget.blockBuilder(
-      ctx,
-      env.theme,
-      env.l10n,
-      block,
-      widget.baseStyle,
-      gap: widget.gap,
-    );
-    return rendered == null
-        ? const SizedBox.shrink()
-        : Semantics(container: true, child: rendered);
-  }
-
-  Widget _buildBlockWidget(
-    BuildContext innerContext,
-    CodeSurfaceEnv env,
-    DisplayBlock block, {
-    required int index,
-    required Key key,
-  }) {
-    if (block is CodeDisplayBlock) {
-      final ctrl = _codeControllers.putIfAbsent(
-        index,
-        () => CodeBlockController(language: block.language, env: env),
-      );
-      _updateCodeController(ctrl, block, env);
-      return RepaintBoundary(
-        key: key,
-        child: CodeBlockSurface(
-          controller: ctrl,
-          sharedEnv: env,
-          language: block.language,
-          onCopyCode: widget.onCopyCode,
-          onSave: widget.onSaveCode,
-          startFolded: widget.foldCodeBlocks,
-          isOpen: block.isOpen,
-        ),
-      );
-    }
-
-    if (index < _tracker.committedCount) {
-      _tailBlockNotifiers.remove(index)?.dispose();
-      return RepaintBoundary(
-        key: key,
-        child: _renderNonCodeBlock(innerContext, env, block),
-      );
-    }
-
-    final notifier = _tailBlockNotifiers.putIfAbsent(
-      index,
-      () => ValueNotifier<DisplayBlock>(block),
-    );
-    notifier.value = block;
-    return RepaintBoundary(
-      key: key,
-      child: ValueListenableBuilder<DisplayBlock>(
-        valueListenable: notifier,
-        builder: (ctx, liveBlock, _) =>
-            _renderNonCodeBlock(ctx, env, liveBlock),
-      ),
-    );
-  }
-
-  void _trimMismatchedSuffix(List<DisplayBlock> blocks) {
-    var match = 0;
-    while (match < _builtBlockTypes.length &&
-        match < blocks.length &&
-        _builtBlockTypes[match] == blocks[match].runtimeType) {
-      match++;
-    }
-    if (match >= _builtBlockTypes.length) return;
-    var removeChildren = 0;
-    for (var i = match; i < _blockChildCounts.length; i++) {
-      removeChildren += _blockChildCounts[i];
-      _codeControllers.remove(i)?.dispose();
-      _tailBlockNotifiers.remove(i)?.dispose();
-    }
-    _stackChildren.removeRange(
-      _stackChildren.length - removeChildren,
-      _stackChildren.length,
-    );
-    _builtBlockTypes.removeRange(match, _builtBlockTypes.length);
-    _blockChildCounts.removeRange(match, _blockChildCounts.length);
-    if (_patchedCommittedCount > match) _patchedCommittedCount = match;
-  }
-
-  void _syncStackChildren(BuildContext innerContext, CodeSurfaceEnv env) {
-    final blocks = _tracker.blocks;
-    final visualKey = (
-      env.theme,
-      env.l10n?.activeLocale,
-      env.textDirection,
-      env.textScaler,
-      env.iconScale,
-      widget.compact,
-      widget.renderMath,
-      widget.foldCodeBlocks,
-      widget.onSaveCode != null,
-      _activeStreamId,
-    );
-    final mustReset =
-        _pendingReset ||
-        _hasSearch ||
-        _visualKey != visualKey ||
-        blocks.length < _builtBlockTypes.length;
-    _pendingReset = false;
-    if (mustReset) {
-      _stackChildren.clear();
-      _builtBlockTypes.clear();
-      _blockChildCounts.clear();
-      _patchedCommittedCount = 0;
-      _visualKey = _hasSearch ? null : visualKey;
-    } else {
-      _trimMismatchedSuffix(blocks);
-    }
-    final patchStart = math.min(
-      _patchedCommittedCount,
-      _builtBlockTypes.length,
-    );
-    for (var i = patchStart; i < _builtBlockTypes.length; i++) {
-      _patchBlockInPlace(i, blocks[i], env);
-    }
-    for (var i = _builtBlockTypes.length; i < blocks.length; i++) {
-      final block = blocks[i];
-      final blockKey = ValueKey<String>(
-        'streaming_block:$i:${block.runtimeType}',
-      );
-      var added = 1;
-      if (_stackChildren.isNotEmpty) {
-        _stackChildren.add(
-          SizedBox(key: ValueKey<String>('gap:$i'), height: widget.gap),
-        );
-        added++;
-      }
-      _stackChildren.add(
-        StreamingBlockSlot(
-          key: blockKey,
-          child: _buildBlockWidget(
-            innerContext,
-            env,
-            block,
-            index: i,
-            key: blockKey,
-          ),
-        ),
-      );
-      _builtBlockTypes.add(block.runtimeType);
-      _blockChildCounts.add(added);
-    }
-    _patchedCommittedCount = _tracker.committedCount.clamp(
-      0,
-      _builtBlockTypes.length,
-    );
-  }
-
-  int _committedChildCount() {
-    final committed = _tracker.committedCount.clamp(
-      0,
-      _blockChildCounts.length,
-    );
-    var count = 0;
-    for (var i = 0; i < committed; i++) {
-      count += _blockChildCounts[i];
-    }
-    return count;
   }
 
   Widget _buildUnifiedStack(BuildContext innerContext, CodeSurfaceEnv env) {
     final innerReg = SelectionContainer.maybeOf(innerContext);
     if (innerReg != _innerRegistrar) {
       _innerRegistrar = innerReg;
-      _patchedCommittedCount = 0;
-      _cachedStack = null;
+      _blockStore.invalidate(resetPatchedCount: true);
     }
-    if (_cachedStack != null) return _cachedStack!;
+    final cached = _blockStore.cachedStack;
+    if (cached != null) return cached;
     MarkdownStreamingBody.debugStackBuildCount++;
-    _syncStackChildren(innerContext, _effectiveCodeEnv());
-    return _cachedStack = _stackChildren.isEmpty
-        ? const SizedBox.shrink()
-        : StreamingBlockStack(
-            committedChildCount: _committedChildCount(),
-            textScaler: env.textScaler,
-            children: List<Widget>.unmodifiable(_stackChildren),
-          );
+    return _blockStore.rebuildStack(
+      innerContext,
+      env: _effectiveCodeEnv(),
+      textScaler: env.textScaler,
+      blocks: _tracker.blocks,
+      committedCount: _tracker.committedCount,
+      streamId: _activeStreamId,
+      rope: _activeRope,
+      markdown: _activeMarkdown,
+      hasSearch: _hasSearch,
+      config: widget,
+    );
   }
 
   @override
