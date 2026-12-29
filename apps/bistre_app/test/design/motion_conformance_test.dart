@@ -28,9 +28,9 @@ Widget _motionHarness({
 );
 
 void main() {
-  group('Utilitarian motion conformance', () {
+  group('Motion conformance', () {
     test(
-      'BistreMotion tokens match exact utilitarian timings and zero overshoot',
+      'BistreMotion tokens match exact motion timings and zero overshoot',
       () {
         expect(BistreMotion.press, Duration.zero);
         expect(BistreMotion.instant, Duration.zero);
