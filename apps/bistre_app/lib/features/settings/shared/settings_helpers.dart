@@ -315,7 +315,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
   FolioController get hubController;
   SettingsTab get hubTab;
   @override
-  Listenable get listenedController => hubController;
+  Listenable get listenedController => hubController.stores.settings;
   P? resolveHubPage(String? sec, String? anc);
 
   @override
@@ -441,16 +441,14 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
               reduceMotionOverride: hubController.reduceMotionOverride,
               onToggle: () =>
                   toggleSubpage(items[i].$5, defaultExpanded: defaultExpanded),
-              child: expandedPage == items[i].$5
-                  ? Padding(
-                      padding: BistreSpacing.steb(0, 12, 0, 16),
-                      child: bistreColumn(
-                        buildPage(items[i].$5),
-                        spacing: spacing,
-                        max: true,
-                      ),
-                    )
-                  : const SizedBox.shrink(),
+              childBuilder: (_) => Padding(
+                padding: BistreSpacing.steb(0, 12, 0, 16),
+                child: bistreColumn(
+                  buildPage(items[i].$5),
+                  spacing: spacing,
+                  max: true,
+                ),
+              ),
             ),
           ],
         ], max: true),

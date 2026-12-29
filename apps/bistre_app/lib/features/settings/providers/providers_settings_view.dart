@@ -52,7 +52,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   FocusNode _node(ProviderFormField f) => _fields.node(f);
 
   @override
-  Listenable get listenedController => widget.controller;
+  Listenable get listenedController => widget.controller.stores.settings;
   @override
   void Function(bool Function()? handler)? get backHandlerRegistrar =>
       widget.onRegisterBackHandler;

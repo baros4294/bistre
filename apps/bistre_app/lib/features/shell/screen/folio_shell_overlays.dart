@@ -15,6 +15,7 @@ import '../../subagents/subagent_live_drawer.dart';
 import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
+import '../chrome/inline_find_bar.dart';
 import '../chrome/shortcuts_overlay.dart';
 import '../chrome/thread_export_sheet.dart';
 import '../controller/folio_controller.dart';
@@ -68,7 +69,7 @@ Widget buildFolioModalOverlays({
   fit: StackFit.expand,
   children: [
     ListenableSelector<Object>(
-      listenable: controller,
+      listenable: controller.stores.modal,
       selector: () => (
         controller.settingsOpen,
         controller.workbenchOpen,
@@ -241,6 +242,56 @@ Widget _buildAttachmentViewerModal(
     onStop: when(canPlay, transfer.stopPlayback),
     onCopied: () => ctrl.showToast(L10nKey.toastCopied),
   );
+}
+
+/// Lazily allocates and disposes inline-find text and focus controllers.
+final class LazyInlineFindController {
+  TextEditingController? controller;
+  FocusNode? focusNode;
+  bool animateOnMount = false;
+
+  bool get isActive => controller != null;
+
+  TextEditingController ensure({bool animate = false}) {
+    if (controller == null) animateOnMount = animate;
+    focusNode ??= FocusNode(debugLabel: 'folio_inline_find');
+    return controller ??= TextEditingController();
+  }
+
+  void clear() => controller?.clear();
+
+  void requestFocus() => focusNode?.requestFocus();
+
+  void dispose() {
+    controller?.dispose();
+    controller = null;
+    focusNode?.dispose();
+    focusNode = null;
+    animateOnMount = false;
+  }
+
+  Widget? buildSlot({
+    required double hPad,
+    required FolioController ctrl,
+    required VoidCallback onClose,
+    required VoidCallback onOpenGlobalSearch,
+    required VoidCallback onDismissed,
+  }) {
+    if (!ctrl.searchPanelOpen && !isActive) return null;
+    return BistreSpacing.sym(hPad).pad(
+      InlineFindBarHost(
+        visible: ctrl.searchPanelOpen,
+        initialVisible: animateOnMount ? false : null,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        controller: ctrl,
+        textController: ensure(),
+        focusNode: focusNode!,
+        onClose: onClose,
+        onOpenGlobalSearch: onOpenGlobalSearch,
+        onDismissed: onDismissed,
+      ),
+    );
+  }
 }
 
 /// Attaches shell listeners for the main shell, returning a single disposer callback.

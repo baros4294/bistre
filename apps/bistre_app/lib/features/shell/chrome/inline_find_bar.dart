@@ -32,32 +32,55 @@ class InlineFindBarHost extends StatefulWidget {
     required this.focusNode,
     required this.onClose,
     required this.onOpenGlobalSearch,
+    this.initialVisible,
+    this.onDismissed,
   });
 
   final bool visible, reduceMotionOverride;
+  final bool? initialVisible;
   final FolioController controller;
   final TextEditingController textController;
   final FocusNode focusNode;
   final VoidCallback onClose, onOpenGlobalSearch;
+  final VoidCallback? onDismissed;
 
   @override
   State<InlineFindBarHost> createState() => _InlineFindBarHostState();
 }
 
 class _InlineFindBarHostState extends State<InlineFindBarHost>
-    with SingleTickerProviderStateMixin {
-  late final CriticallyDampedMotionDriver _driver =
-      CriticallyDampedMotionDriver(
-        vsync: this,
-        initialValue: widget.visible ? 1.0 : 0.0,
-        onSettled: (target) {
-          if (target <= 0.0 && !widget.visible && mounted) setState(() {});
-        },
-      );
-  late final Animation<Offset> _slide = Tween<Offset>(
-    begin: const Offset(0, -0.18),
-    end: Offset.zero,
-  ).animate(_driver.animation);
+    with TickerProviderStateMixin {
+  CriticallyDampedMotionDriver? _driver;
+  Animation<Offset>? _slide;
+  bool _initialTransitionStarted = false;
+
+  CriticallyDampedMotionDriver _ensureDriver(double initialValue) {
+    final existing = _driver;
+    if (existing != null) return existing;
+    final created = CriticallyDampedMotionDriver(
+      vsync: this,
+      initialValue: initialValue,
+      onSettled: (target) {
+        if (target <= 0.0 && !widget.visible && mounted) {
+          _disposeDriver();
+          setState(() {});
+          widget.onDismissed?.call();
+        }
+      },
+    );
+    _driver = created;
+    _slide = Tween<Offset>(
+      begin: const Offset(0, -0.18),
+      end: Offset.zero,
+    ).animate(created.animation);
+    return created;
+  }
+
+  void _disposeDriver() {
+    _driver?.dispose();
+    _driver = null;
+    _slide = null;
+  }
 
   bool _reduce(BuildContext ctx) => BistreMotion.shouldReduceMotion(
     ctx,
@@ -66,17 +89,38 @@ class _InlineFindBarHostState extends State<InlineFindBarHost>
 
   void _syncVisibility({required bool animate}) {
     final reduce = _reduce(context);
-    final target = widget.visible ? 1.0 : 0.0;
-    if (reduce || !animate) {
-      _driver.snapTo(target);
+    if (!widget.visible) {
+      final driver = _driver;
+      if (driver == null) return;
+      if (reduce || !animate) {
+        _disposeDriver();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.visible) widget.onDismissed?.call();
+        });
+        return;
+      }
+      driver.animateTo(0.0, reduced: false);
       return;
     }
-    _driver.animateTo(target, reduced: false);
+    final initialValue = animate && !reduce ? 0.0 : 1.0;
+    final driver = _ensureDriver(initialValue);
+    if (reduce || !animate) {
+      driver.snapTo(1.0);
+      return;
+    }
+    driver.animateTo(1.0, reduced: false);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_initialTransitionStarted &&
+        widget.initialVisible != null &&
+        widget.initialVisible != widget.visible) {
+      _initialTransitionStarted = true;
+      _syncVisibility(animate: true);
+      return;
+    }
     _syncVisibility(animate: false);
   }
 
@@ -91,14 +135,15 @@ class _InlineFindBarHostState extends State<InlineFindBarHost>
 
   @override
   void dispose() {
-    _driver.dispose();
+    _disposeDriver();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final reduce = _reduce(context);
-    if (!widget.visible && (reduce || _driver.isDismissed)) {
+    final driver = _driver;
+    if (!widget.visible && (reduce || driver == null || driver.isDismissed)) {
       return const SizedBox.shrink();
     }
     final bar = BistreSpacing.only(t: 8).pad(
@@ -123,14 +168,14 @@ class _InlineFindBarHostState extends State<InlineFindBarHost>
         },
       ),
     );
-    if (reduce) return bar;
+    if (reduce || driver == null) return bar;
     return IgnorePointer(
       ignoring: !widget.visible,
       child: RepaintBoundary(
         child: FadeTransition(
-          opacity: _driver.animation,
+          opacity: driver.animation,
           alwaysIncludeSemantics: true,
-          child: SlideTransition(position: _slide, child: bar),
+          child: SlideTransition(position: _slide!, child: bar),
         ),
       ),
     );

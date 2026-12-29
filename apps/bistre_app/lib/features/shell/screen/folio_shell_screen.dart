@@ -23,7 +23,6 @@ import '../../studio/runs_dock_panel.dart';
 import '../../subagents/subagent_live_drawer.dart';
 import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/chat_header_actions.dart';
-import '../chrome/inline_find_bar.dart';
 import '../chrome/shortcut_combo.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_overlays.dart';
@@ -49,8 +48,8 @@ class FolioShellScreen extends StatefulWidget {
 
 class _FolioShellScreenState extends State<FolioShellScreen> {
   final _chatFocusScope = FocusScopeNode(debugLabel: 'folio_chat_scope');
-  final _composerFocus = FocusNode(), _searchFocus = FocusNode();
-  final _searchController = TextEditingController();
+  final _composerFocus = FocusNode();
+  final _inlineFind = LazyInlineFindController();
   final _nav = ShellNavigationCoordinator();
 
   bool Function()? _settingsBackHandler;
@@ -157,8 +156,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _nav.dispose();
     _chatFocusScope.dispose();
     _composerFocus.dispose();
-    _searchController.dispose();
-    _searchFocus.dispose();
+    _inlineFind.dispose();
     super.dispose();
   }
 
@@ -205,22 +203,29 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     }
     final wasSearch = ctrl.searchPanelOpen;
     ctrl.handleEscape();
-    if (wasSearch && !ctrl.searchPanelOpen) _searchController.clear();
+    if (wasSearch && !ctrl.searchPanelOpen) _inlineFind.clear();
   }
 
   void _focusSearchNextFrame() => WidgetsBinding.instance.addPostFrameCallback(
-    (_) => mounted ? _searchFocus.requestFocus() : null,
+    (_) => mounted ? _inlineFind.requestFocus() : null,
   );
+
+  void _dismissInlineFind() => mounted && !widget.controller.searchPanelOpen
+      ? setState(_inlineFind.dispose)
+      : null;
 
   void _openSearchAndFocus() {
     final ctrl = widget.controller;
+    _inlineFind.ensure(animate: !ctrl.searchPanelOpen);
     ctrl.searchPanelOpen ? ctrl.closeSettings() : ctrl.toggleSearchPanel();
     _focusSearchNextFrame();
   }
 
   void _toggleSearch() {
-    final ctrl = widget.controller..toggleSearchPanel();
-    ctrl.searchPanelOpen ? _focusSearchNextFrame() : _searchController.clear();
+    final ctrl = widget.controller;
+    if (!ctrl.searchPanelOpen) _inlineFind.ensure(animate: true);
+    ctrl.toggleSearchPanel();
+    ctrl.searchPanelOpen ? _focusSearchNextFrame() : _inlineFind.clear();
   }
 
   void _toggleGlobalSearch() {
@@ -230,8 +235,8 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   void _openGlobalSearchFromInlineFind() {
     final ctrl = widget.controller;
-    _globalSearchInitialQuery = _searchController.text.trim();
-    _searchController.clear();
+    _globalSearchInitialQuery = _inlineFind.controller?.text.trim() ?? '';
+    _inlineFind.clear();
     if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
     ctrl.openGlobalSearch();
   }
@@ -247,8 +252,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   void _handleSelectGlobalSearchHit(EngineSearchHit hit, String query) {
     _globalSearchInitialQuery = '';
-    _searchController.text = query;
-    _searchController.selection = TextSelection.collapsed(offset: query.length);
+    final searchCtrl = _inlineFind.ensure(animate: true);
+    searchCtrl.text = query;
+    searchCtrl.selection = TextSelection.collapsed(offset: query.length);
     unawaited(
       widget.controller.threadSearchController.seedInlineFindFromGlobalHit(
         query: query,

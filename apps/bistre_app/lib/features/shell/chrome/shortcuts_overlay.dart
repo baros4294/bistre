@@ -34,7 +34,7 @@ class ShortcutsOverlayHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PaletteOverlayHost(
-    listenable: controller,
+    listenable: controller.stores.panes,
     isOpen: () => controller.shortcutsOverlayOpen,
     reduceMotionOverride: () => controller.reduceMotionOverride,
     builder: (visible, onExitComplete) => ShortcutsOverlay(

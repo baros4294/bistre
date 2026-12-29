@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -271,6 +272,45 @@ class _FolioConnectivityBannerState extends State<FolioConnectivityBanner> {
   }
 }
 
+/// Lazily mounts a shell top banner only once [visible] becomes true, preserving
+/// critically damped open/close transitions and zero idle widget/ticker cost.
+class _LazyShellBannerSlot extends StatefulWidget {
+  const _LazyShellBannerSlot({
+    super.key,
+    required this.visible,
+    required this.reduceMotionOverride,
+    required this.builder,
+  });
+
+  final bool visible, reduceMotionOverride;
+  final WidgetBuilder builder;
+
+  @override
+  State<_LazyShellBannerSlot> createState() => _LazyShellBannerSlotState();
+}
+
+class _LazyShellBannerSlotState extends State<_LazyShellBannerSlot> {
+  late bool _mountedBanner = widget.visible;
+  late final bool _startedVisible = widget.visible;
+
+  @override
+  void didUpdateWidget(covariant _LazyShellBannerSlot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible && !_mountedBanner) _mountedBanner = true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_mountedBanner) return const SizedBox.shrink();
+    return DisclosureReveal(
+      open: widget.visible,
+      initialOpen: _startedVisible ? true : false,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      childBuilder: widget.builder,
+    );
+  }
+}
+
 /// Top shell banner stack: connectivity, safe-mode, crash report, and OTA update banners.
 Widget buildFolioShellBanners(
   BistreThemeData theme,
@@ -281,47 +321,70 @@ Widget buildFolioShellBanners(
   final inSafeMode = ctrl.safeMode;
   final connPhase = ctrl.connectivityPhase;
   final hasConnectivityBanner = connPhase != ConnectivityPhase.connected;
+  final hasUpdateActivity =
+      ctrl.showUpdateBanner ||
+      ctrl.stagingUpdate ||
+      ctrl.installingUpdate ||
+      ctrl.pendingUpdateVersion != null ||
+      (ctrl.updateCheck?.updateAvailable ?? false);
+  final reduceMotion = ctrl.reduceMotionOverride;
   return bistreColumn([
-    FolioConnectivityBanner(
-      key: const Key('shell.connectivity_banner'),
-      phase: connPhase,
-      retryAt: ctrl.session.reconnectRetryAt,
-      changedAt: ctrl.session.connectivityChangedAt,
-      attempt: ctrl.session.reconnectAttempt,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      onReconnect: () =>
-          unawaited(ctrl.engineEventController.reconnectEventStream()),
+    _LazyShellBannerSlot(
+      key: const ValueKey<String>('shell.banner_slot.connectivity'),
+      visible: hasConnectivityBanner,
+      reduceMotionOverride: reduceMotion,
+      builder: (_) => FolioConnectivityBanner(
+        key: const Key('shell.connectivity_banner'),
+        phase: connPhase,
+        retryAt: ctrl.session.reconnectRetryAt,
+        changedAt: ctrl.session.connectivityChangedAt,
+        attempt: ctrl.session.reconnectAttempt,
+        reduceMotionOverride: reduceMotion,
+        onReconnect: () =>
+            unawaited(ctrl.engineEventController.reconnectEventStream()),
+      ),
     ),
-    FolioTopBanner(
-      key: const Key('shell.safe_mode_banner'),
+    _LazyShellBannerSlot(
+      key: const ValueKey<String>('shell.banner_slot.safe_mode'),
       visible: inSafeMode,
-      icon: BistreUiIcon.shield,
-      accentColor: theme.statusWarn,
-      message: l10n.t(L10nKey.shellSafeModeBanner),
-      actionLabel: l10n.t(L10nKey.shellSafeModeExit),
-      actionPrimary: true,
-      onAction: ctrl.lifecycleController.exitSafeMode,
-      topGap: 6.0,
-      bottomGap: 10.0,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
+      reduceMotionOverride: reduceMotion,
+      builder: (_) => FolioTopBanner(
+        key: const Key('shell.safe_mode_banner'),
+        visible: true,
+        icon: BistreUiIcon.shield,
+        accentColor: theme.statusWarn,
+        message: l10n.t(L10nKey.shellSafeModeBanner),
+        actionLabel: l10n.t(L10nKey.shellSafeModeExit),
+        actionPrimary: true,
+        onAction: ctrl.lifecycleController.exitSafeMode,
+        topGap: 6.0,
+        bottomGap: 10.0,
+        reduceMotionOverride: reduceMotion,
+      ),
     ),
-    FolioTopBanner(
+    _LazyShellBannerSlot(
+      key: const ValueKey<String>('shell.banner_slot.crash'),
       visible: hasCrash,
-      icon: BistreUiIcon.info,
-      accentColor: theme.statusErr,
-      message: l10n.t(L10nKey.shellCrashBanner),
-      actionLabel: l10n.t(L10nKey.shellCrashCopy),
-      onAction: () => unawaited(ctrl.copyCrashReport()),
-      dismissLabel: l10n.t(L10nKey.shellDismiss),
-      onDismiss: ctrl.dismissCrashReport,
-      topGap: 6.0,
-      bottomGap: 10.0,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
+      reduceMotionOverride: reduceMotion,
+      builder: (_) => FolioTopBanner(
+        visible: true,
+        icon: BistreUiIcon.info,
+        accentColor: theme.statusErr,
+        message: l10n.t(L10nKey.shellCrashBanner),
+        actionLabel: l10n.t(L10nKey.shellCrashCopy),
+        onAction: () => unawaited(ctrl.copyCrashReport()),
+        dismissLabel: l10n.t(L10nKey.shellDismiss),
+        onDismiss: ctrl.dismissCrashReport,
+        topGap: 6.0,
+        bottomGap: 10.0,
+        reduceMotionOverride: reduceMotion,
+      ),
     ),
-    _buildUpdateTopBanner(
-      l10n,
-      ctrl,
-      suppressed: hasCrash || inSafeMode || hasConnectivityBanner,
-    ),
+    if (hasUpdateActivity)
+      _buildUpdateTopBanner(
+        l10n,
+        ctrl,
+        suppressed: hasCrash || inSafeMode || hasConnectivityBanner,
+      ),
   ]);
 }

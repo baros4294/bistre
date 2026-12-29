@@ -48,7 +48,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
   FocusNode get _feedUrlFocus => widget.feedUrlFocus;
 
   @override
-  Listenable get listenedController => widget.controller;
+  Listenable get listenedController => widget.controller.prefs;
 
   @override
   void onListenedControllerChanged() {
@@ -249,7 +249,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
           DisclosureReveal(
             open: _showOtaDetails,
             reduceMotionOverride: ctrl.reduceMotionOverride,
-            child: InkText(
+            childBuilder: (_) => InkText(
               [otaDiag, ?ctrl.otaStorageController.lastOtaDetail].join(': '),
               role: InkTextRole.codeBlock,
               color: theme.inkMuted,
