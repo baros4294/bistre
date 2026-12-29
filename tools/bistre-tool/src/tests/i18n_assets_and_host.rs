@@ -534,6 +534,54 @@ fn dead_settings_field_guard_flags_unused_and_allows_prod_rust_or_dart_refs() ->
 }
 
 #[test]
+fn dead_settings_field_guard_ignores_settings_submodule_defaults() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_dead_settings_defaults_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings.rs"),
+        concat!(
+            "mod defaults;\n",
+            "pub struct AppSettings {\n",
+            "    pub live_field: String,\n",
+            "    pub dead_default_only_field: bool,\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings/defaults.rs"),
+        concat!(
+            "use super::AppSettings;\n",
+            "impl Default for AppSettings {\n",
+            "    fn default() -> Self {\n",
+            "        Self {\n",
+            "            live_field: String::new(),\n",
+            "            dead_default_only_field: false,\n",
+            "        }\n",
+            "    }\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-core/src/lib.rs"),
+        "pub fn use_live(s: &AppSettings) -> &str { &s.live_field }\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::settings_checks::check_dead_app_settings_fields(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 1, "expected 1 finding, got: {findings:?}");
+    let hit = findings
+        .first()
+        .ok_or_else(|| "missing expected finding".to_owned())?;
+    assert_eq!(hit.file, "crates/bistre-protocol/src/settings.rs");
+    assert_eq!(hit.line, 4);
+    assert_eq!(hit.rule, "dead-settings-field");
+    assert!(hit.message.contains("`dead_default_only_field`"));
+    assert!(hit.message.contains("`deadDefaultOnlyField`"));
+    Ok(())
+}
+
+#[test]
 fn settings_ui_parity_requires_explicit_classification_on_every_field() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_settings_ui_parity_test")?;
     crate::io_util::write_string(
