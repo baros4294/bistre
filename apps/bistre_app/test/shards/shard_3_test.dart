@@ -42,10 +42,11 @@ import '../shell/shell_threads_titles_test.dart' as s41;
 import '../shell/wave21_onboarding_redesign_test.dart' as s42;
 import '../shell/wave45_onboarding_welcome_redesign_test.dart' as s43;
 import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s44;
+import '../sidebar_helpers_alignment_test.dart' as s46;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (45 suites).
+/// Balanced Flutter test shard 3 (46 suites).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   // Run before suites calling loadBundledFonts() so Ahem font metrics stay deterministic.
   ShardSuite('settings/settings_agent_ota_test.dart', s33.main),
@@ -110,6 +111,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     'shell/wave60_window_chrome_split_pane_resize_test.dart',
     s44.main,
   ),
+  ShardSuite('sidebar_helpers_alignment_test.dart', s46.main),
   ShardSuite('studio/wave58_studio_comparison_telemetry_test.dart', s45.main),
 ];
 
