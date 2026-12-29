@@ -132,7 +132,7 @@ pub(super) fn cancel_parked_runs_for_thread(
         if !run.status.is_parked_cancellable() {
             continue;
         }
-        crate::run_machine::transitions::transition_agent_run_emitting(
+        let transitioned = crate::run_machine::transitions::transition_non_terminal_run_emitting(
             storage,
             events_tx,
             Some(thread_id.to_owned()),
@@ -144,6 +144,9 @@ pub(super) fn cancel_parked_runs_for_thread(
             },
             true,
         )?;
+        if transitioned.is_none() {
+            continue;
+        }
         for intent in storage.list_tool_execution_intents(&run.id)? {
             if matches!(
                 intent.state,
@@ -171,6 +174,9 @@ pub(crate) fn resolve_latest_branch_node(
     let Some(root) = root_id else {
         return nodes.last().map(|n| n.id.clone());
     };
+    if !nodes.iter().any(|node| node.id == root) {
+        return None;
+    }
     let mut reachable = HashSet::new();
     reachable.insert(root);
     let mut latest = root.to_owned();

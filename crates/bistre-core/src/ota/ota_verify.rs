@@ -136,6 +136,9 @@ pub(super) fn verify_staged_artifact(
         return Err(integrity("ota_manifest_version_mismatch"));
     }
     let asset = manifest.asset_for(target)?;
+    if asset.size_bytes.get() > super::ota_stage::MAX_OTA_PAYLOAD_BYTES {
+        return Err(integrity("ota_payload_too_large"));
+    }
     let expected =
         normalize_sha256(&receipt.sha256).ok_or_else(|| integrity("ota_sha256_missing"))?;
     if expected != asset.sha256.as_str() {
@@ -144,6 +147,13 @@ pub(super) fn verify_staged_artifact(
 
     let (mut file, canon_payload) =
         open_verified_payload_fd(&dir, Path::new(&receipt.payload_path))?;
+    let meta_size = file
+        .metadata()
+        .map_err(|_| io_error("ota_payload_read"))?
+        .len();
+    if meta_size != asset.size_bytes.get() {
+        return Err(integrity("ota_payload_changed"));
+    }
     let (actual_sha, actual_size) = sha256_open_file(&mut file)?;
     if actual_sha != expected || actual_size != asset.size_bytes.get() {
         return Err(integrity("ota_payload_changed"));
