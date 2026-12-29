@@ -186,10 +186,8 @@ async fn missing_conversation_and_anchor_fail_closed() -> BistreResult<()> {
 #[tokio::test]
 async fn boundary_limits_and_malformed_filters_are_enforced() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
-    assert_eq!(
-        engine.boot_snapshot(0).await.err().map(|e| e.key),
-        Some(DiagnosticKey::InvalidInput)
-    );
+    let zero_window = engine.boot_snapshot(0).await?;
+    assert_eq!(zero_window.active_nodes.len(), 0);
     assert_eq!(
         engine
             .list_checkpoints_metadata("t1".to_owned(), 0)

@@ -161,9 +161,6 @@ impl InProcessEngine {
     }
 
     async fn boot_snapshot_inner(&self, node_window_limit: usize) -> BistreResult<BootSnapshot> {
-        if node_window_limit == 0 {
-            return Err(err_invalid("node_window_limit"));
-        }
         let started = Instant::now();
         let mut snap = off_worker(&self.storage, move |s| {
             s.load_boot_snapshot(node_window_limit)
