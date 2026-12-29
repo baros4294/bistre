@@ -310,6 +310,14 @@ jobs:
           echo "::group::Run bistre-tool check"
           ./target/release/bistre-tool check
           echo "::endgroup::"
+      - name: Upload bistre-tool binary artifact
+        if: needs.plan.outputs.flutter == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bistre-tool-linux
+          path: target/release/bistre-tool
+          if-no-files-found: error
+          retention-days: 1
       - name: Save cached bistre-tool binary on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.tool-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1683,8 +1691,8 @@ jobs:
 
   flutter-test:
     name: Flutter Tests (Linux)
-    needs: [plan, build-ffi-debug]
-    if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
+    needs: [plan, build-ffi-debug, guard-and-lint]
+    if: always() && !cancelled() && needs.plan.result == 'success' && needs.guard-and-lint.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
@@ -1702,6 +1710,17 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Download bistre-tool artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bistre-tool-linux
+          path: target/release
+      - name: Generate Flutter test shards
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x ./target/release/bistre-tool
+          ./target/release/bistre-tool generate-flutter-shards
       - name: Download libbistre_ffi artifact
         if: needs.build-ffi-debug.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
