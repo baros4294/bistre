@@ -162,6 +162,7 @@ fn lookup_expected_payload(method: &str) -> Option<ExpectedPayload> {
     RPC_BIN_METHODS.get(idx).map(|&(_, expected)| expected)
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 pub(super) fn is_rpc_bin_method(method: &str) -> bool {
     lookup_expected_payload(method).is_some()
 }
