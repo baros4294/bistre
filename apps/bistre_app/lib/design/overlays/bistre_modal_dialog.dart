@@ -21,6 +21,29 @@ class BistrePageRoute<T> extends PageRoute<T> {
 
   final WidgetBuilder pageBuilder;
   final bool reduceMotion;
+  CurvedAnimation? _curvedAnimation;
+  Animation<double>? _curvedParent;
+
+  CurvedAnimation _resolveCurvedAnimation(Animation<double> parent) {
+    if (identical(_curvedParent, parent) && _curvedAnimation != null) {
+      return _curvedAnimation!;
+    }
+    _curvedAnimation?.dispose();
+    _curvedParent = parent;
+    return _curvedAnimation = CurvedAnimation(
+      parent: parent,
+      curve: BistreMotion.easeOut,
+      reverseCurve: BistreMotion.easeIn,
+    );
+  }
+
+  @override
+  void dispose() {
+    _curvedAnimation?.dispose();
+    _curvedAnimation = null;
+    _curvedParent = null;
+    super.dispose();
+  }
 
   @override
   Color? get barrierColor => null;
@@ -58,11 +81,7 @@ class BistrePageRoute<T> extends PageRoute<T> {
         animation.status == AnimationStatus.completed) {
       return child;
     }
-    final curved = CurvedAnimation(
-      parent: animation,
-      curve: BistreMotion.easeOut,
-      reverseCurve: BistreMotion.easeIn,
-    );
+    final curved = _resolveCurvedAnimation(animation);
     return FadeTransition(
       opacity: curved,
       alwaysIncludeSemantics: true,
