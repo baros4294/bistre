@@ -1906,7 +1906,7 @@ jobs:
   flutter-desktop:
     name: Desktop Release & Perf
     needs: [plan]
-    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     strategy:
       fail-fast: false
       matrix:
@@ -1925,7 +1925,7 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
+          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         shell: bash
@@ -2250,7 +2250,7 @@ jobs:
               "$((t1 - t0))" >> "$gates_tsv"
           fi
       - name: Save cached desktop release Rust binaries on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -2260,15 +2260,16 @@ jobs:
             target/release/bistre_ffi.dll
           key: bistre-desktop-rust-bin-v4-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Save cached Windows bistre-tool binary on main
-        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/release/bistre-tool.exe
           key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Enforce desktop size/perf budgets and run profile perf & platform tests
+      - name: Enforce desktop size/perf budgets and run self-test, profile perf & platform tests
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
+          RUN_PROFILE_PERF: ${{ github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -2319,39 +2320,69 @@ jobs:
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Linux binary and bundle size budgets" yes \
               "$tool_bin" size-check
-            run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
-              "Measure Linux cold-start & idle RSS (release)" yes \
-              xvfb-run -a "$tool_bin" perf --mode release
-            # Measure Dart VM idle heap on the real `lib/main_desktop.dart` profile bundle before
-            # `flutter drive` overwrites `build/linux/x64/profile/bundle` with its test entrypoint.
-            run_gate "Flutter Linux Profile Build" "cd apps/bistre_app && flutter build linux --profile --no-pub -t lib/main_desktop.dart" \
-              "Build Linux profile bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub -t lib/main_desktop.dart && mkdir -p build/linux/x64/profile/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/profile/bundle/lib/libbistre_ffi.so && cp -f ../../target/release/bistre-daemon build/linux/x64/profile/bundle/bistre-daemon && chmod 0755 build/linux/x64/profile/bundle/bistre-daemon'
-            run_gate "Dart VM Idle Heap (profile)" "just perf" \
-              "Verify Linux Dart VM idle heap budget (profile)" yes \
-              xvfb-run -a "$tool_bin" perf --mode profile
-            run_gate "UI Frame Jank Trace (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart" \
-              "Run Linux 3-scenario UI frame-jank trace (profile)" yes \
-              bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart'
+            run_gate "Desktop Self-Test Smoke" "xvfb-run -a ./apps/bistre_app/build/linux/x64/release/bundle/bistre_app --self-test" \
+              "Run Linux desktop headless --self-test smoke check" no \
+              xvfb-run -a timeout 60 ./apps/bistre_app/build/linux/x64/release/bundle/bistre_app --self-test
+            if [ "$RUN_PROFILE_PERF" = "true" ]; then
+              run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
+                "Measure Linux cold-start & idle RSS (release)" yes \
+                xvfb-run -a "$tool_bin" perf --mode release
+              # Measure Dart VM idle heap on the real `lib/main_desktop.dart` profile bundle before
+              # `flutter drive` overwrites `build/linux/x64/profile/bundle` with its test entrypoint.
+              run_gate "Flutter Linux Profile Build" "cd apps/bistre_app && flutter build linux --profile --no-pub -t lib/main_desktop.dart" \
+                "Build Linux profile bundle" no \
+                bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub -t lib/main_desktop.dart && mkdir -p build/linux/x64/profile/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/profile/bundle/lib/libbistre_ffi.so && cp -f ../../target/release/bistre-daemon build/linux/x64/profile/bundle/bistre-daemon && chmod 0755 build/linux/x64/profile/bundle/bistre-daemon'
+              run_gate "Dart VM Idle Heap (profile)" "just perf" \
+                "Verify Linux Dart VM idle heap budget (profile)" yes \
+                xvfb-run -a "$tool_bin" perf --mode profile
+              run_gate "UI Frame Jank Trace (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart" \
+                "Run Linux 3-scenario UI frame-jank trace (profile)" yes \
+                bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart'
+            fi
           else
             run_gate "Desktop Binary Size Ratchet" "just perf" \
               "Enforce Windows binary and bundle size budgets" yes \
               "$tool_bin" size-check
-            run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
-              "Measure Windows cold-start & idle RSS (release)" yes \
-              "$tool_bin" perf --mode release
-            run_gate "Flutter Windows Profile Build" "cd apps/bistre_app && flutter build windows --profile --no-pub -t lib/main_desktop.dart" \
-              "Build Windows profile bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build windows --profile --no-pub -t lib/main_desktop.dart && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Profile/bistre_ffi.dll && cp -f ../../target/release/bistre-daemon.exe build/windows/x64/runner/Profile/bistre-daemon.exe'
-            run_gate "Dart VM Idle Heap (profile)" "just perf" \
-              "Verify Windows Dart VM idle heap budget (profile)" yes \
-              "$tool_bin" perf --mode profile
+            self_test_ps1="${ci_dir}/run-self-test.ps1"
+            cat <<'PS1' > "$self_test_ps1"
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe").Path
+          $outLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-out.log"
+          $errLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-err.log"
+          $p = Start-Process $exe -ArgumentList "--self-test" -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction Ignore
+            if (Test-Path $outLog) { Get-Content $outLog }
+            if (Test-Path $errLog) { Get-Content $errLog }
+            throw "bistre_app.exe --self-test timed out after 60 s"
+          }
+          if (Test-Path $outLog) { Get-Content $outLog }
+          if (Test-Path $errLog) { Get-Content $errLog }
+          if ($p.ExitCode -ne 0) {
+            throw "bistre_app.exe --self-test failed with exit code $($p.ExitCode)"
+          }
+          PS1
+            run_gate "Desktop Self-Test Smoke" "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe --self-test" \
+              "Run Windows desktop headless --self-test smoke check" no \
+              pwsh -NoProfile -File "$self_test_ps1"
             run_gate "Windows Native HostAudio Tests" "cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe" \
               "Build and run Windows native HostAudio tests" no \
               bash -c 'cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe'
             run_gate "Windows Dart Voice Contract Tests" "cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart" \
               "Run Windows Dart voice and audio contract tests" no \
               bash -c 'cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart'
+            if [ "$RUN_PROFILE_PERF" = "true" ]; then
+              run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
+                "Measure Windows cold-start & idle RSS (release)" yes \
+                "$tool_bin" perf --mode release
+              run_gate "Flutter Windows Profile Build" "cd apps/bistre_app && flutter build windows --profile --no-pub -t lib/main_desktop.dart" \
+                "Build Windows profile bundle" no \
+                bash -c 'cd apps/bistre_app && flutter build windows --profile --no-pub -t lib/main_desktop.dart && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Profile/bistre_ffi.dll && cp -f ../../target/release/bistre-daemon.exe build/windows/x64/runner/Profile/bistre-daemon.exe'
+              run_gate "Dart VM Idle Heap (profile)" "just perf" \
+                "Verify Windows Dart VM idle heap budget (profile)" yes \
+                "$tool_bin" perf --mode profile
+            fi
           fi
 
   android-apk-verify:
@@ -3229,7 +3260,7 @@ jobs:
       PLAN_BENCH_STRESS: ${{ (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       PLAN_BUILD_FFI_DEBUG: ${{ needs.plan.outputs.flutter == 'true' && needs.plan.outputs.ffi_cache_hit != 'true' }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID_PERF: ${{ (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || ((needs.plan.outputs.android == 'true' || needs.plan.outputs.android_perf == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}

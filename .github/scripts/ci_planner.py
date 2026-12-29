@@ -114,6 +114,17 @@ ANDROID_PERF_TRIGGER_PREFIXES = (
     "apps/bistre_app/lib/bridge/",
 )
 
+DESKTOP_SHARED_TRIGGER_PREFIXES = (
+    "crates/bistre-ffi/",
+    "crates/bistre-daemon/",
+    "crates/bistre-ipc-client/",
+    "crates/bistre-core/",
+    "crates/bistre-crypto/",
+    "crates/bistre-storage/",
+    "crates/bistre-protocol/",
+    "apps/bistre_app/lib/",
+)
+
 ANDROID_PERF_TRIGGER_FILES: Set[str] = {
     "apps/bistre_app/lib/main.dart",
     "apps/bistre_app/lib/platform/android_host_contract.dart",
@@ -231,8 +242,6 @@ ALL_JOBS: List[str] = [
 PR_EXCLUDED_JOBS: Set[str] = {
     "packaging-validate",
     "rust-windows",
-    "flutter-desktop-linux",
-    "flutter-desktop-windows",
     "android-arm64-16kb",
 }
 
@@ -1537,6 +1546,9 @@ def plan_single_pr(
             has_dart_guard = True
             if f in ANDROID_KOTLIN_SERVICE_FILES:
                 has_flutter_ui = True
+        if f.startswith(DESKTOP_SHARED_TRIGGER_PREFIXES):
+            has_desktop_linux = True
+            has_desktop_windows = True
         if f.startswith("apps/bistre_app/windows/") or f.startswith("packaging/windows/"):
             has_desktop_windows = True
             has_guard_lint = True
@@ -1587,6 +1599,10 @@ def plan_single_pr(
         has_rust_linux = True
         if is_main_commit:
             has_rust_windows = True
+
+    if is_main_commit:
+        has_desktop_linux = True
+        has_desktop_windows = True
 
     selected_jobs_set: Set[str] = set(extra_jobs)
     if has_guard_lint or has_supply_chain or has_github or has_packaging:

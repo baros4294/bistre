@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -507,6 +508,7 @@ void main() {
   testWidgets(
     'FloatingVoicePill Live Voice error stays single-row across phone, desktop, RTL, and 200% text',
     (tester) async {
+      await tester.runAsync(LazyFontGate.arabic.ensureLoaded);
       mockHostChannel(
         tester,
         (call) => call.method == 'startMicCapture' ? false : null,

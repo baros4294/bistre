@@ -193,6 +193,26 @@ void ConfigureWindowsRenderer(flutter::DartProject& project) {
   }
 }
 
+bool IsEnvTruthy(const std::wstring& value) {
+  std::wstring lower;
+  lower.reserve(value.size());
+  for (wchar_t ch : value) {
+    if (!std::iswspace(ch)) {
+      lower.push_back(static_cast<wchar_t>(std::towlower(ch)));
+    }
+  }
+  return lower == L"1" || lower == L"true" || lower == L"on" || lower == L"yes";
+}
+
+bool IsSelfTestMode(const std::vector<std::string>& args) {
+  for (const std::string& arg : args) {
+    if (arg == "--self-test") {
+      return true;
+    }
+  }
+  return IsEnvTruthy(ReadEnvVar(L"BISTRE_SELF_TEST"));
+}
+
 }  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -200,16 +220,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Restrict runtime DLL searches to the application directory and System32.
   ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 
+  std::vector<std::string> command_line_arguments =
+      GetCommandLineArguments();
+  const bool self_test_mode = IsSelfTestMode(command_line_arguments);
+
   // Enforce one GUI instance per data_dir before spinning up a Flutter engine.
-  const std::wstring mutex_name = ResolveSingleInstanceMutexName();
-  HANDLE raw_mutex =
-      ::CreateMutexW(nullptr, FALSE, mutex_name.c_str());
-  const DWORD mutex_error = ::GetLastError();
-  ScopedWinHandle instance_mutex(raw_mutex);
-  if ((raw_mutex != nullptr && mutex_error == ERROR_ALREADY_EXISTS) ||
-      (raw_mutex == nullptr && mutex_error == ERROR_ACCESS_DENIED)) {
-    ActivateExistingBistreWindow();
-    return EXIT_SUCCESS;
+  ScopedWinHandle instance_mutex(nullptr);
+  if (!self_test_mode) {
+    const std::wstring mutex_name = ResolveSingleInstanceMutexName();
+    HANDLE raw_mutex =
+        ::CreateMutexW(nullptr, FALSE, mutex_name.c_str());
+    const DWORD mutex_error = ::GetLastError();
+    instance_mutex.handle = raw_mutex;
+    if ((raw_mutex != nullptr && mutex_error == ERROR_ALREADY_EXISTS) ||
+        (raw_mutex == nullptr && mutex_error == ERROR_ACCESS_DENIED)) {
+      ActivateExistingBistreWindow();
+      return EXIT_SUCCESS;
+    }
   }
 
   // Attach to console when present (e.g., 'flutter run') or create a
@@ -234,12 +261,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   flutter::DartProject project(L"data");
   ConfigureWindowsRenderer(project);
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
-
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, self_test_mode);
   Win32Window::Point origin(48, 40);
   Win32Window::Size size(1320, 820);
   if (!window.Create(L"Bistre", origin, size)) {

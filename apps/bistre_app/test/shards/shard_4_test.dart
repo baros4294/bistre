@@ -29,6 +29,7 @@ import '../markdown/markdown_code_attachment_alignment_test.dart' as s28;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s29;
 import '../markdown/wave61_diagram_citation_craft_test.dart' as s30;
 import '../perf/ui_frame_jank_trace_test.dart' as s31;
+import '../platform/desktop_self_test_test.dart' as s47;
 import '../platform/windows_audio_contract_test.dart' as s32;
 import '../search/wave49_search_typography_test.dart' as s33;
 import '../settings/settings_display_prefs_test.dart' as s34;
@@ -47,7 +48,7 @@ import '../shell/wave70_assistant_memory_schedules_bookmarks_test.dart' as s45;
 import '../ui_guards/ui_design_spec_guards_test.dart' as s46;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 4 (46 suites (including tagged `ffi` round-trip)).
+/// Balanced Flutter test shard 4 (47 suites (including tagged `ffi` round-trip)).
 const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('bridge/history_bin_test.dart', s01.main),
   ShardSuite('chat/chat_actions_compaction_test.dart', s02.main),
@@ -83,6 +84,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_preprocessing_semantics_test.dart', s29.main),
   ShardSuite('markdown/wave61_diagram_citation_craft_test.dart', s30.main),
   ShardSuite('perf/ui_frame_jank_trace_test.dart', s31.main),
+  ShardSuite('platform/desktop_self_test_test.dart', s47.main),
   ShardSuite('platform/windows_audio_contract_test.dart', s32.main),
   ShardSuite('search/wave49_search_typography_test.dart', s33.main),
   ShardSuite('settings/settings_display_prefs_test.dart', s34.main),

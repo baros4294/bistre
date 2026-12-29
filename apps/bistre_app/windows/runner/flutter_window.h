@@ -31,7 +31,8 @@ UINT GetSingleInstanceActivateMessage() noexcept;
 // ShellExecuteW folder opening, and multi-monitor-safe window bounds persistence).
 class FlutterWindow : public Win32Window {
  public:
-  explicit FlutterWindow(const flutter::DartProject& project);
+  explicit FlutterWindow(const flutter::DartProject& project,
+                         bool headless_self_test = false);
   virtual ~FlutterWindow();
 
  protected:
@@ -63,6 +64,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
   std::unique_ptr<HostMedia> media_;
   std::unique_ptr<HostAudioChannel> audio_channel_;
+  bool headless_self_test_ = false;
   bool has_shown_ = false;
   // Open maximized by default on first launch until saved bounds say otherwise.
   bool pending_maximized_ = true;

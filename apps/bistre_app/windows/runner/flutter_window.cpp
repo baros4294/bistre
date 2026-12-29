@@ -167,8 +167,9 @@ UINT GetSingleInstanceActivateMessage() noexcept {
   return msg;
 }
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             bool headless_self_test)
+    : project_(project), headless_self_test_(headless_self_test) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -218,9 +219,11 @@ bool FlutterWindow::OnCreate() {
   RegisterDesktopHostChannel();
   taskbar_created_msg_ = RegisterWindowMessageW(L"TaskbarCreated");
   activate_instance_msg_ = GetSingleInstanceActivateMessage();
-  if (HWND hwnd = GetHandle(); hwnd != nullptr) {
-    SetPropW(hwnd, GetSingleInstanceWindowProp().c_str(),
-             reinterpret_cast<HANDLE>(1));
+  if (!headless_self_test_) {
+    if (HWND hwnd = GetHandle(); hwnd != nullptr) {
+      SetPropW(hwnd, GetSingleInstanceWindowProp().c_str(),
+               reinterpret_cast<HANDLE>(1));
+    }
   }
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   // Files dragged onto the window reach the composer as attachments.
@@ -240,6 +243,9 @@ bool FlutterWindow::OnCreate() {
   }
 
   flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    if (headless_self_test_) {
+      return;
+    }
     has_shown_ = true;
     this->ShowWithCmd(pending_maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     if (flutter_controller_) {
