@@ -7,7 +7,8 @@ use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
 use serde::Serialize;
-use serde_json::{Map, Value};
+#[cfg(test)]
+use serde_json::Value;
 
 use crate::attachments::{
     attachment_not_sent_note, is_office_document, is_text_like, read_attachment_as_text_block,
@@ -95,51 +96,6 @@ pub(crate) enum GeminiTurnPart<'a> {
 pub(crate) struct GeminiInteractionTurn<'a> {
     pub(crate) role: &'static str,
     pub(crate) content: Vec<GeminiTurnPart<'a>>,
-}
-
-/// Converts typed Gemini Interactions `step_list` items into `turn_list` (`[{role, content}]`)
-/// without allocating a `serde_json::Value` DOM.
-pub(crate) fn steps_to_turns<'a>(
-    steps: Vec<GeminiInteractionStep<'a>>,
-) -> Vec<GeminiInteractionTurn<'a>> {
-    let mut turns: Vec<GeminiInteractionTurn<'a>> = Vec::with_capacity(steps.len());
-    let mut cur_role: Option<&'static str> = None;
-    let mut cur_parts: Vec<GeminiTurnPart<'a>> = Vec::new();
-    let flush = |turns: &mut Vec<GeminiInteractionTurn<'a>>,
-                 cur_role: &mut Option<&'static str>,
-                 cur_parts: &mut Vec<GeminiTurnPart<'a>>| {
-        if let Some(role) = cur_role.take()
-            && !cur_parts.is_empty()
-        {
-            turns.push(GeminiInteractionTurn {
-                role,
-                content: core::mem::take(cur_parts),
-            });
-        }
-    };
-    for step in steps {
-        let target_role = match &step {
-            GeminiInteractionStep::Thought { .. }
-            | GeminiInteractionStep::FunctionCall { .. }
-            | GeminiInteractionStep::Content {
-                kind: "model_output",
-                ..
-            } => "model",
-            _ => "user",
-        };
-        if cur_role != Some(target_role) {
-            flush(&mut turns, &mut cur_role, &mut cur_parts);
-            cur_role = Some(target_role);
-        }
-        match step {
-            GeminiInteractionStep::Content { content, .. } => {
-                cur_parts.extend(content.into_iter().map(GeminiTurnPart::Part));
-            }
-            other => cur_parts.push(GeminiTurnPart::Step(other)),
-        }
-    }
-    flush(&mut turns, &mut cur_role, &mut cur_parts);
-    turns
 }
 
 fn text_step<'a>(kind: &'static str, text: Cow<'a, str>) -> GeminiInteractionStep<'a> {
@@ -358,120 +314,6 @@ pub(crate) fn append_gemini_interactions_transient_images<'a>(
             content: parts,
         });
     }
-}
-
-/// Converts a Gemini Interactions `turn_list` (`[{role, content}]`) into a steps-based
-/// `step_list` (`user_input`, `thought`, `function_call`, `function_result`, `model_output`).
-/// Returns `false` if `input` is already step-formatted or empty.
-pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> bool {
-    let has_turns = input
-        .iter()
-        .any(|item| item.get("role").is_some() && item.get("type").is_none());
-    if !has_turns {
-        return false;
-    }
-    let mut steps: Vec<Value> = Vec::with_capacity(input.len());
-    for item in input.drain(..) {
-        let Some(role) = item.get("role").and_then(Value::as_str) else {
-            steps.push(item);
-            continue;
-        };
-        let parts = item
-            .get("content")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let (wrapper, is_standalone): (&str, fn(&str) -> bool) = if role == "model" {
-            ("model_output", |k| matches!(k, "thought" | "function_call"))
-        } else {
-            ("user_input", |k| k == "function_result")
-        };
-        let make_step = |wrapper: &str, content: Vec<Value>| {
-            let mut obj = Map::with_capacity(2);
-            obj.insert("type".to_owned(), Value::String(wrapper.to_owned()));
-            obj.insert("content".to_owned(), Value::Array(content));
-            Value::Object(obj)
-        };
-        let mut pending: Vec<Value> = Vec::new();
-        for part in parts {
-            let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
-            if is_standalone(kind) {
-                if !pending.is_empty() {
-                    steps.push(make_step(wrapper, core::mem::take(&mut pending)));
-                }
-                steps.push(part);
-            } else {
-                pending.push(part);
-            }
-        }
-        if !pending.is_empty() {
-            steps.push(make_step(wrapper, pending));
-        }
-    }
-    *input = steps;
-    true
-}
-
-/// Reverse compatibility helper: converts a steps-based `step_list` back into legacy `turn_list`
-/// (`[{role, content}]`) only when an older proxy explicitly rejects `step_list` for `turn_list`.
-/// Returns `false` if `input` is already turn-formatted or empty.
-pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> bool {
-    let has_steps = input
-        .iter()
-        .any(|item| item.get("type").is_some() && item.get("role").is_none());
-    if !has_steps {
-        return false;
-    }
-    let mut turns: Vec<Value> = Vec::with_capacity(input.len());
-    let mut cur_role: Option<&'static str> = None;
-    let mut cur_parts: Vec<Value> = Vec::new();
-    let flush = |turns: &mut Vec<Value>,
-                 cur_role: &mut Option<&'static str>,
-                 cur_parts: &mut Vec<Value>| {
-        if let Some(role) = cur_role.take()
-            && !cur_parts.is_empty()
-        {
-            let mut turn = Map::with_capacity(2);
-            turn.insert("role".to_owned(), Value::String(role.to_owned()));
-            turn.insert(
-                "content".to_owned(),
-                Value::Array(core::mem::take(cur_parts)),
-            );
-            turns.push(Value::Object(turn));
-        }
-    };
-    for item in input.drain(..) {
-        if item.get("role").is_some() && item.get("type").is_none() {
-            flush(&mut turns, &mut cur_role, &mut cur_parts);
-            turns.push(item);
-            continue;
-        }
-        let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
-        let target_role = match kind {
-            "thought" | "function_call" | "model_output" => "model",
-            _ => "user",
-        };
-        if cur_role != Some(target_role) {
-            flush(&mut turns, &mut cur_role, &mut cur_parts);
-            cur_role = Some(target_role);
-        }
-        match kind {
-            "user_input" | "model_output" => {
-                if let Some(parts) = item.get("content").and_then(Value::as_array) {
-                    cur_parts.extend(parts.iter().cloned());
-                } else if let Some(text) = item.get("text").and_then(Value::as_str) {
-                    let mut text_part = Map::with_capacity(2);
-                    text_part.insert("type".to_owned(), Value::String("text".to_owned()));
-                    text_part.insert("text".to_owned(), Value::String(text.to_owned()));
-                    cur_parts.push(Value::Object(text_part));
-                }
-            }
-            _ => cur_parts.push(item),
-        }
-    }
-    flush(&mut turns, &mut cur_role, &mut cur_parts);
-    *input = turns;
-    true
 }
 
 fn encode_gemini_interactions_atts<'a, S: std::hash::BuildHasher>(

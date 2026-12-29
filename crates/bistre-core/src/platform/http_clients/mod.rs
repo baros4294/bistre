@@ -28,6 +28,8 @@ mod curl_tls;
 mod dns;
 #[cfg(any(target_os = "android", test))]
 pub(crate) mod jni_raw;
+#[cfg(any(target_os = "android", test))]
+mod jni_raw_types;
 mod ota;
 mod pool;
 mod response;
@@ -39,6 +41,8 @@ mod transport_linux;
 mod transport_windows;
 #[cfg(windows)]
 mod winhttp_async;
+#[cfg(any(windows, test))]
+mod winhttp_async_state;
 #[cfg(windows)]
 mod winhttp_ffi;
 #[cfg(windows)]

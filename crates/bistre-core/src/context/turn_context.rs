@@ -3,6 +3,7 @@
 
 mod billing;
 pub(crate) mod cache_metrics;
+mod history_fold;
 mod history_projection;
 mod run_lifecycle;
 
@@ -16,14 +17,15 @@ use bistre_protocol::BistreResult;
 pub(crate) use billing::{
     PromptBudget, finalize_step_metrics, provider_tools_on, reserve_paid_request, spending_capped,
 };
+pub(crate) use history_fold::{force_fold_active_branch, maybe_fold_active_branch};
 #[cfg(test)]
 pub(crate) use history_projection::project_turn_history_with_options;
 pub(crate) use history_projection::{
     TurnHistoryOptions, append_ephemeral_goal_reminder, append_ephemeral_trailing_context,
-    build_frozen_system_prompt, force_fold_active_branch, has_goal_chain_drift,
-    history_has_client_filter, history_open_permitted, is_human_user_turn, load_thread_mode,
-    load_turn_context, maybe_fold_active_branch, normalize_sendable_history, project_turn_history,
-    project_turn_history_with_mode, resolve_turn_tool_catalog_strict, tools_wire_has_tool,
+    build_frozen_system_prompt, has_goal_chain_drift, history_has_client_filter,
+    history_open_permitted, is_human_user_turn, load_thread_mode, load_turn_context,
+    normalize_sendable_history, project_turn_history, project_turn_history_with_mode,
+    resolve_turn_tool_catalog_strict, tools_wire_has_tool,
 };
 use run_lifecycle::evaluate_goal_check_step;
 pub(crate) use run_lifecycle::{RunTurn, Steering, finish_run};

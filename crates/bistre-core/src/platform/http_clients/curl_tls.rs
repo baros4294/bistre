@@ -63,14 +63,19 @@ fn connect_only_blocking(
     let url_c = CString::new(url).map_err(|_| crate::tool_spill::err_invalid("live_url_nul"))?;
     let easy =
         SafeEasy::new(lib).ok_or_else(|| crate::tool_spill::err_internal("live_tls_easy_init"))?;
-    easy.setopt_cstr(CURLOPT_URL, &url_c);
-    easy.setopt_long(CURLOPT_CONNECT_ONLY, 1);
-    easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-    easy.setopt_long(CURLOPT_NOSIGNAL, 1);
-    easy.setopt_long(CURLOPT_TCP_NODELAY, 1);
-    easy.setopt_long(CURLOPT_SSL_VERIFYPEER, 1);
-    easy.setopt_long(CURLOPT_SSL_VERIFYHOST, 2);
-    easy.setopt_long(CURLOPT_CONNECTTIMEOUT_MS, connect_ms);
+    let map_opt = |_| crate::tool_spill::err_provider("live_tls_setopt");
+    easy.setopt_cstr(CURLOPT_URL, &url_c).map_err(map_opt)?;
+    easy.setopt_long(CURLOPT_CONNECT_ONLY, 1).map_err(map_opt)?;
+    easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1)
+        .map_err(map_opt)?;
+    easy.setopt_long(CURLOPT_NOSIGNAL, 1).map_err(map_opt)?;
+    easy.setopt_long(CURLOPT_TCP_NODELAY, 1).map_err(map_opt)?;
+    easy.setopt_long(CURLOPT_SSL_VERIFYPEER, 1)
+        .map_err(map_opt)?;
+    easy.setopt_long(CURLOPT_SSL_VERIFYHOST, 2)
+        .map_err(map_opt)?;
+    easy.setopt_long(CURLOPT_CONNECTTIMEOUT_MS, connect_ms)
+        .map_err(map_opt)?;
     if easy.perform() != CURLE_OK {
         return Err(crate::tool_spill::err_provider("live_tls"));
     }

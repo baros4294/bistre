@@ -8,6 +8,7 @@
 //! - `OpenRouter` `reasoning_details` replay on tool-call turns ([`crate::reasoning_details`])
 
 mod anthropic;
+mod anthropic_types;
 mod openai;
 mod openai_compat;
 

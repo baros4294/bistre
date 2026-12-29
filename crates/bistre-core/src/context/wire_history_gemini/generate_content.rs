@@ -5,10 +5,15 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
-use serde::Serialize;
 #[cfg(test)]
 use serde_json::Value;
 
+use super::generate_content_types::{
+    EmptyJsonObject, GeminiFileData, GeminiFunctionCall, GeminiFunctionDecl,
+    GeminiFunctionResponse, GeminiFunctionResponseBody, GeminiInlineData,
+    GeminiTransientInlineData,
+};
+pub(crate) use super::generate_content_types::{GeminiContent, GeminiGcTool, GeminiPart};
 use crate::attachments::{
     attachment_not_sent_note, is_office_document, is_text_like, read_attachment_as_text_block,
     read_attachment_base64,
@@ -20,153 +25,9 @@ use crate::replay_policy::{
 };
 use crate::tool_call_ids::ToolIdPlan;
 use crate::wire_history::{
-    ToolInputWire, format_plain_tool_result, prepare_tool_result_media,
-    prepare_user_turn_attachments, replay_tool_input,
+    format_plain_tool_result, prepare_tool_result_media, prepare_user_turn_attachments,
+    replay_tool_input,
 };
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct EmptyJsonObject;
-
-impl Serialize for EmptyJsonObject {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap as _;
-        serializer.serialize_map(Some(0))?.end()
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiFunctionCall<'a> {
-    pub(crate) id: &'a str,
-    pub(crate) name: &'a str,
-    pub(crate) args: ToolInputWire<'a>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiFunctionResponseBody<'a> {
-    pub(crate) output: Cow<'a, str>,
-    pub(crate) is_error: bool,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiFunctionResponse<'a> {
-    pub(crate) id: &'a str,
-    pub(crate) name: &'a str,
-    pub(crate) response: GeminiFunctionResponseBody<'a>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiFileData<'a> {
-    pub(crate) mime_type: &'a str,
-    pub(crate) file_uri: &'a str,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiInlineData<'a> {
-    pub(crate) mime_type: &'a str,
-    pub(crate) data: String,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiTransientInlineData<'a> {
-    #[serde(rename = "mimeType")]
-    pub(crate) mime_type: &'static str,
-    pub(crate) data: &'a str,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum GeminiPart<'a> {
-    Text {
-        text: Cow<'a, str>,
-        #[serde(rename = "thoughtSignature", skip_serializing_if = "Option::is_none")]
-        thought_signature: Option<&'a str>,
-    },
-    Thought {
-        thought: bool,
-        text: &'a str,
-        #[serde(rename = "thoughtSignature")]
-        thought_signature: &'a str,
-    },
-    FunctionCall {
-        #[serde(rename = "functionCall")]
-        function_call: GeminiFunctionCall<'a>,
-        #[serde(rename = "thoughtSignature", skip_serializing_if = "Option::is_none")]
-        thought_signature: Option<&'a str>,
-    },
-    FunctionResponse {
-        #[serde(rename = "functionResponse")]
-        function_response: GeminiFunctionResponse<'a>,
-    },
-    FileData {
-        file_data: GeminiFileData<'a>,
-        #[serde(rename = "thoughtSignature", skip_serializing_if = "Option::is_none")]
-        thought_signature: Option<&'a str>,
-    },
-    InlineData {
-        inline_data: GeminiInlineData<'a>,
-        #[serde(rename = "thoughtSignature", skip_serializing_if = "Option::is_none")]
-        thought_signature: Option<&'a str>,
-    },
-    TransientInlineData {
-        #[serde(rename = "inlineData")]
-        inline_data: GeminiTransientInlineData<'a>,
-    },
-}
-
-impl<'a> GeminiPart<'a> {
-    fn text(text: Cow<'a, str>) -> Self {
-        Self::Text {
-            text,
-            thought_signature: None,
-        }
-    }
-
-    fn set_thought_signature(&mut self, sig: &'a str) {
-        match self {
-            Self::FileData {
-                thought_signature, ..
-            }
-            | Self::InlineData {
-                thought_signature, ..
-            }
-            | Self::Text {
-                thought_signature, ..
-            } => *thought_signature = Some(sig),
-            _ => {}
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiContent<'a> {
-    pub(crate) role: &'static str,
-    pub(crate) parts: Vec<GeminiPart<'a>>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct GeminiFunctionDecl<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) description: &'a str,
-    pub(crate) parameters: &'a crate::agent_tools::WireSchema,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum GeminiGcTool<'a> {
-    GoogleSearch {
-        google_search: EmptyJsonObject,
-    },
-    UrlContext {
-        url_context: EmptyJsonObject,
-    },
-    CodeExecution {
-        code_execution: EmptyJsonObject,
-    },
-    FunctionDeclarations {
-        #[serde(rename = "functionDeclarations")]
-        function_declarations: Vec<GeminiFunctionDecl<'a>>,
-    },
-}
 
 /// A reply's `functionCall` parts, in order. The first call of a turn always carries a
 /// signature (its own, or the documented bypass); later parallel calls only their own.
@@ -229,7 +90,7 @@ fn own_pictures<'a, S: std::hash::BuildHasher>(
             .iter()
             .filter(|a| a.mime_type.starts_with("image/"))
             .collect();
-        if made.len() != signatures.len() {
+        if made.is_empty() || made.len() != signatures.len() {
             continue;
         }
         let mut parts = encode_gemini_generate_atts(data_dir, gemini_uris, &made);

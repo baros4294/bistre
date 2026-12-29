@@ -215,7 +215,9 @@ async fn run_multi_driver(
                 }
             } => {
                 timer = None;
-                multi.socket_action(CURL_SOCKET_TIMEOUT, 0, &mut running);
+                if let Err(rc) = multi.socket_action(CURL_SOCKET_TIMEOUT, 0, &mut running) {
+                    tracing::warn!(rc, "curl_multi_socket_action timeout failed");
+                }
             }
             ev = wait_any_socket(&mut state.sockets) => {
                 drive_ready_socket(&multi, &mut state, ev.0, ev.1, &mut running);
@@ -226,7 +228,9 @@ async fn run_multi_driver(
 
     state.sockets.clear();
     for (_, active) in transfers.drain() {
-        multi.remove_handle(&active.easy);
+        if let Err(rc) = multi.remove_handle(&active.easy) {
+            tracing::trace!(rc, "curl_multi_remove_handle failed during driver shutdown");
+        }
     }
     drop(multi);
 }
@@ -239,7 +243,10 @@ fn drive_ready_socket(
     running: &mut c_int,
 ) {
     for _ in 0..64 {
-        multi.socket_action(fd, mask, running);
+        if let Err(rc) = multi.socket_action(fd, mask, running) {
+            tracing::warn!(rc, fd, "curl_multi_socket_action failed on ready socket");
+            return;
+        }
         let Some((_, interest)) = state.sockets.get(&fd) else {
             return;
         };
@@ -266,12 +273,14 @@ fn resume_paused_transfers(
     for active in transfers.values() {
         if active.ctx.paused.load(Ordering::Acquire) && active.ctx.body_tx.capacity() > 0 {
             active.ctx.paused.store(false, Ordering::SeqCst);
-            active.easy.pause_cont();
+            if let Err(err) = active.easy.pause_cont() {
+                tracing::debug!(%err, id = active.ctx.id, "curl_easy_pause resume failed");
+            }
             resumed = true;
         }
     }
-    if resumed {
-        multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running);
+    if resumed && let Err(rc) = multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running) {
+        tracing::warn!(rc, "curl_multi_socket_action failed after resume");
     }
 }
 
@@ -304,11 +313,25 @@ fn handle_driver_cmd(
                 Arc::clone(unpause_notify),
             ) {
                 Ok(mut active) => {
+                    if let Err(rc) = multi.add_handle(&active.easy) {
+                        tracing::warn!(rc, id, "curl_multi_add_handle failed");
+                        if resp_tx
+                            .send(Err(HttpError::msg(format!("curl_multi_add_failed:{rc}"))))
+                            .is_err()
+                        {
+                            tracing::trace!(
+                                id,
+                                "curl add_handle error dropped after receiver closed"
+                            );
+                        }
+                        return;
+                    }
                     active.ctx.resp_tx = Some(resp_tx);
                     easy_to_id.insert(active.easy.id(), id);
-                    multi.add_handle(&active.easy);
                     transfers.insert(id, active);
-                    multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running);
+                    if let Err(rc) = multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running) {
+                        tracing::warn!(rc, id, "curl_multi_socket_action failed on start");
+                    }
                 }
                 Err(err) => {
                     tracing::debug!(%err, "failed to configure libcurl easy handle");
@@ -321,9 +344,13 @@ fn handle_driver_cmd(
         DriverCmd::Cancel(id) => {
             if let Some(active) = transfers.remove(&id) {
                 easy_to_id.remove(&active.easy.id());
-                multi.remove_handle(&active.easy);
+                if let Err(rc) = multi.remove_handle(&active.easy) {
+                    tracing::trace!(rc, id, "curl_multi_remove_handle failed on cancel");
+                }
                 drop(active);
-                multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running);
+                if let Err(rc) = multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running) {
+                    tracing::trace!(rc, id, "curl_multi_socket_action failed on cancel");
+                }
             }
         }
     }
@@ -369,7 +396,9 @@ fn drain_completed(
         let Some(mut active) = transfers.remove(&id) else {
             continue;
         };
-        multi.remove_handle(&active.easy);
+        if let Err(rc) = multi.remove_handle(&active.easy) {
+            tracing::trace!(rc, id, "curl_multi_remove_handle failed after completion");
+        }
         if result_code != CURLE_OK {
             let err = if result_code == CURLE_OPERATION_TIMEDOUT {
                 HttpError::timeout("curl_timeout")

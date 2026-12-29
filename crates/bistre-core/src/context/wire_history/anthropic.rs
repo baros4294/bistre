@@ -5,11 +5,18 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
-use serde::Serialize;
 
+#[cfg(test)]
+pub(super) use super::anthropic_types::AnthropicBlock;
+#[cfg(not(test))]
+use super::anthropic_types::AnthropicBlock;
+pub(crate) use super::anthropic_types::{
+    AnthropicCacheControl, AnthropicContent, AnthropicMessage,
+};
+use super::anthropic_types::{AnthropicMediaSource, into_blocks, text_block};
 use super::{
-    ToolInputWire, format_plain_tool_result, prepare_tool_result_media,
-    prepare_user_turn_attachments, replay_tool_input,
+    format_plain_tool_result, prepare_tool_result_media, prepare_user_turn_attachments,
+    replay_tool_input,
 };
 use crate::attachments::{
     attachment_not_sent_note, read_attachment_as_text_block, read_attachment_base64_for_dialect,
@@ -18,151 +25,6 @@ use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls}
 use crate::replay_policy::{
     ReasoningBlock, ReplayContext, StoredToolCall, safe_reasoning_blocks_iter,
 };
-
-#[derive(Debug, Serialize)]
-#[serde(tag = "type")]
-pub(crate) enum AnthropicMediaSource<'a> {
-    #[serde(rename = "file")]
-    File { file_id: &'a str },
-    #[serde(rename = "base64")]
-    Base64 {
-        media_type: Cow<'a, str>,
-        data: Cow<'a, str>,
-    },
-}
-
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum AnthropicContent<'a> {
-    Text(Cow<'a, str>),
-    Blocks(Vec<AnthropicBlock<'a>>),
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-pub(crate) struct AnthropicCacheControl {
-    #[serde(rename = "type")]
-    pub(crate) kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) ttl: Option<&'static str>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum AnthropicBlock<'a> {
-    Text {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        text: Cow<'a, str>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        cache_control: Option<AnthropicCacheControl>,
-    },
-    Media {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        source: AnthropicMediaSource<'a>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        cache_control: Option<AnthropicCacheControl>,
-    },
-    Thinking {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        thinking: &'a str,
-        signature: &'a str,
-    },
-    RedactedThinking {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        data: &'a str,
-    },
-    Compaction {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        content: &'a str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        cache_control: Option<AnthropicCacheControl>,
-    },
-    ToolUse {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        id: &'a str,
-        name: &'a str,
-        input: ToolInputWire<'a>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        cache_control: Option<AnthropicCacheControl>,
-    },
-    ToolResult {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        tool_use_id: &'a str,
-        content: AnthropicContent<'a>,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        is_error: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        cache_control: Option<AnthropicCacheControl>,
-    },
-}
-
-impl AnthropicBlock<'_> {
-    fn set_cache_control(&mut self, cc: AnthropicCacheControl) -> bool {
-        match self {
-            Self::Text { cache_control, .. }
-            | Self::Media { cache_control, .. }
-            | Self::Compaction { cache_control, .. }
-            | Self::ToolUse { cache_control, .. }
-            | Self::ToolResult { cache_control, .. } => {
-                cache_control.get_or_insert(cc);
-                true
-            }
-            Self::Thinking { .. } | Self::RedactedThinking { .. } => false,
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct AnthropicMessage<'a> {
-    pub(crate) role: &'static str,
-    pub(crate) content: AnthropicContent<'a>,
-}
-
-impl AnthropicMessage<'_> {
-    /// Attaches block-level `cache_control` to the trailing non-thinking content block.
-    pub(crate) fn apply_trailing_cache_control(&mut self, cc: AnthropicCacheControl) {
-        match &mut self.content {
-            AnthropicContent::Text(text) if !text.is_empty() => {
-                let s = core::mem::replace(text, Cow::Borrowed(""));
-                self.content = AnthropicContent::Blocks(vec![AnthropicBlock::Text {
-                    kind: "text",
-                    text: s,
-                    cache_control: Some(cc),
-                }]);
-            }
-            AnthropicContent::Blocks(blocks) => {
-                for block in blocks.iter_mut().rev() {
-                    if block.set_cache_control(cc) {
-                        break;
-                    }
-                }
-            }
-            AnthropicContent::Text(_) => {}
-        }
-    }
-}
-
-fn text_block(text: Cow<'_, str>) -> AnthropicBlock<'_> {
-    AnthropicBlock::Text {
-        kind: "text",
-        text,
-        cache_control: None,
-    }
-}
-
-fn into_blocks(content: AnthropicContent<'_>) -> Vec<AnthropicBlock<'_>> {
-    match content {
-        AnthropicContent::Blocks(blocks) => blocks,
-        AnthropicContent::Text(s) if s.is_empty() => Vec::new(),
-        AnthropicContent::Text(s) => vec![text_block(s)],
-    }
-}
 
 fn push_anthropic_message<'a>(out: &mut Vec<AnthropicMessage<'a>>, msg: AnthropicMessage<'a>) {
     let same_role = out.last().is_some_and(|prev| prev.role == msg.role);
