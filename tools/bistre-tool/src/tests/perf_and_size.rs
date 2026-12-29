@@ -63,7 +63,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let ok = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        10,
+        30,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -73,7 +73,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let over = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        11,
+        31,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -83,7 +83,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let fail = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        13,
+        41,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
