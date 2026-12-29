@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -211,16 +213,29 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
               semanticsLabel: _l.t(L10nKey.chatActionCopy),
               onPressed: () => onCopy(text),
             ),
-      trailing: BistreIconButton(
-        icon: open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-        size: 14,
-        expanded: open,
-        semanticsLabel: _l.t(title),
-        onPressed: onToggle,
+      trailing: Builder(
+        builder: (context) => BistreInteractive(
+          expanded: open,
+          semanticsLabel: _l.t(title),
+          onTap: onToggle,
+          builder: (_, hovered, _) => SizedBox.square(
+            dimension: 28,
+            child: VSyncDisclosureChevron(
+              open: open,
+              vertical: true,
+              size: 14,
+              color: hovered
+                  ? BistreTheme.of(context).inkPrimary
+                  : BistreTheme.of(context).inkMuted,
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+            ).centered,
+          ),
+        ),
       ),
     ),
     DisclosureReveal(
       open: open,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
       child: BistreSpacing.only(t: BistreSpacing.s8).pad(
         Builder(
           builder: (context) {

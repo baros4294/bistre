@@ -317,51 +317,61 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
         }
       },
       onTap: () => _jumpAndHide(nodeIdx),
-      builder: (_, hovered, focused) => Stack(
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: hovered || focused || selected ? theme.hoverTint : null,
-              border: rowIdx > 0
-                  ? Border(
-                      top: BorderSide(
-                        color: hc ? theme.borderControl : theme.borderHairline,
+      builder: (_, hovered, focused) => ClipRRect(
+        borderRadius: BistreRadius.control,
+        child: Stack(
+          children: [
+            EaseDecoration(
+              decoration: BoxDecoration(
+                color: hovered || focused || selected ? theme.hoverTint : null,
+                borderRadius: BistreRadius.control,
+                border: rowIdx > 0 && !selected
+                    ? Border(
+                        top: BorderSide(
+                          color: hc
+                              ? theme.borderControl
+                              : theme.borderHairline,
+                        ),
+                      )
+                    : null,
+              ),
+              child: BistreSpacing.steb(10, 0, 8, 0).pad(
+                bistreRow(
+                  [
+                    eyebrow(
+                      turnNum,
+                      isUser ? railColor : theme.inkMuted,
+                      ltr: true,
+                    ).constrain(minWidth: 26),
+                    if (showRole)
+                      eyebrow(
+                        roleLabel,
+                        isUser ? railColor : theme.inkSecondary,
                       ),
-                    )
-                  : null,
-            ),
-            child: BistreSpacing.steb(10, 0, 8, 0).pad(
-              bistreRow(
-                [
-                  eyebrow(
-                    turnNum,
-                    isUser ? railColor : theme.inkMuted,
-                    ltr: true,
-                  ),
-                  if (showRole)
-                    eyebrow(roleLabel, isUser ? railColor : theme.inkSecondary),
-                  InkText.caption(
-                    preview,
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ).exp,
-                  if (timeLabel.isNotEmpty)
-                    eyebrow(timeLabel, theme.inkMuted, ltr: true),
-                ],
-                spacing: 6,
-                max: true,
+                    InkText.caption(
+                      preview,
+                      color: theme.inkPrimary,
+                      fontWeight: selected ? FontWeight.w500 : null,
+                      singleLine: true,
+                    ).exp,
+                    if (timeLabel.isNotEmpty)
+                      eyebrow(timeLabel, theme.inkMuted, ltr: true),
+                  ],
+                  spacing: 6,
+                  max: true,
+                ),
               ),
             ),
-          ),
-          if (selected)
-            PositionedDirectional(
-              start: 0,
-              top: 0,
-              bottom: 0,
-              width: 2,
-              child: ColoredBox(color: railColor),
-            ),
-        ],
+            if (selected)
+              PositionedDirectional(
+                start: 0,
+                top: 4,
+                bottom: 4,
+                width: 2.5,
+                child: ColoredBox(color: railColor),
+              ),
+          ],
+        ),
       ),
     );
   }
