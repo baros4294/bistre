@@ -12,6 +12,7 @@ import '../../../bridge/display_frame.dart'
         projectDiffFrameOrNull;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../platform/host_memory.dart' show BoundedByteLruCache;
 
 /// Immutable representation of a workspace or MCP tool activity row inside a run.
 class ToolActivityEntry {
@@ -138,31 +139,60 @@ String? diffLineRangeLabel(String? diffText) =>
     ? null
     : projectDiffFrame(diffText).lineRange;
 
-/// Bounded 64-entry LRU cache keyed by `(callId, payloadHash, length)`.
+/// Bounded LRU cache keyed by `(callId, payloadHash, length)` backed by
+/// [BoundedByteLruCache] and registered with `IdleMemoryManager`.
 final class _TimelineMemoLru<V> {
-  static const int maxEntries = 64;
-  final _map = <(String, int, int), ({String raw, V value})>{};
+  _TimelineMemoLru({
+    required String name,
+    required int maxEntries,
+    required int maxBytes,
+    int Function(String raw, V value)? estimateBytes,
+  }) : _estimateBytes = estimateBytes,
+       _cache =
+           BoundedByteLruCache<(String, int, int), ({String raw, V value})>(
+             name: name,
+             maxEntries: maxEntries,
+             maxBytes: maxBytes,
+           );
 
-  int get length => _map.length;
-  void clear() => _map.clear();
+  final int Function(String raw, V value)? _estimateBytes;
+  final BoundedByteLruCache<(String, int, int), ({String raw, V value})> _cache;
+
+  int get length => _cache.length;
+  int get currentBytes => _cache.currentBytes;
+  void clear() => _cache.clear();
 
   V resolve(String callId, String raw, V Function(String) compute) {
     final key = (callId, raw.hashCode, raw.length);
-    final hit = _map.remove(key);
-    if (hit != null && hit.raw == raw) {
-      _map[key] = hit;
-      return hit.value;
-    }
+    final hit = _cache.get(key);
+    if (hit != null && hit.raw == raw) return hit.value;
     final value = compute(raw);
-    if (_map.length >= maxEntries) _map.remove(_map.keys.first);
-    _map[key] = (raw: raw, value: value);
+    final bytes = _estimateBytes?.call(raw, value) ?? (raw.length * 2 + 128);
+    _cache.put(key, (raw: raw, value: value), bytes: bytes);
     return value;
   }
 }
 
-final _argsMemo = _TimelineMemoLru<Map<String, Object?>>();
-final _diffFrameMemo = _TimelineMemoLru<DiffDisplayFrame>();
-final _outputMemo = _TimelineMemoLru<Object?>();
+final _argsMemo = _TimelineMemoLru<Map<String, Object?>>(
+  name: 'timeline_args_memo',
+  maxEntries: 32,
+  maxBytes: 64 * 1024,
+);
+final _diffFrameMemo = _TimelineMemoLru<DiffDisplayFrame>(
+  name: 'timeline_diff_memo',
+  maxEntries: 32,
+  maxBytes: 128 * 1024,
+  estimateBytes: (raw, frame) =>
+      raw.length * 2 +
+      128 +
+      frame.lines.length * 48 +
+      frame.splitRows.length * 64,
+);
+final _outputMemo = _TimelineMemoLru<Object?>(
+  name: 'timeline_output_memo',
+  maxEntries: 32,
+  maxBytes: 64 * 1024,
+);
 
 int _debugDiffParseCount = 0;
 int _debugArgsDecodeCount = 0;
@@ -176,6 +206,12 @@ int get debugArgsDecodeCount => _debugArgsDecodeCount;
 @visibleForTesting
 int get debugTimelineMemoEntries =>
     _argsMemo.length + _diffFrameMemo.length + _outputMemo.length;
+
+@visibleForTesting
+int get debugTimelineMemoBytes =>
+    _argsMemo.currentBytes +
+    _diffFrameMemo.currentBytes +
+    _outputMemo.currentBytes;
 
 /// Clears bounded timeline JSON/diff memoization caches (called on OS memory pressure).
 void clearTimelineMemoCaches() {

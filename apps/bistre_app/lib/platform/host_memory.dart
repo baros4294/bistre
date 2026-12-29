@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection' show LinkedHashMap;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
@@ -14,12 +15,15 @@ import 'target_platform.dart';
 const int kLowMemoryThresholdBytes = 4 * 1024 * 1024 * 1024;
 
 /// Decoded image cache bounds tuned per platform and host memory tier.
-const int kDesktopImageCacheMaxCount = 32;
-const int kDesktopImageCacheMaxBytes = 8 * 1024 * 1024;
+const int kDesktopImageCacheMaxCount = 24;
+const int kDesktopImageCacheMaxBytes = 4 * 1024 * 1024;
 const int kAndroidImageCacheMaxCount = 16;
 const int kAndroidImageCacheMaxBytes = 4 * 1024 * 1024;
 const int kAndroidLowMemoryImageCacheMaxCount = 8;
 const int kAndroidLowMemoryImageCacheMaxBytes = 2 * 1024 * 1024;
+
+/// Global byte ceiling across all registered transient Dart caches (`evictOnIdle == true`).
+const int kTransientCachePoolMaxBytes = 512 * 1024;
 
 /// Configures `PaintingBinding.instance.imageCache` caps for the current host tier.
 /// Android uses tighter bounds (4 MiB normal, 2 MiB low-RAM) to keep idle PSS lean.
@@ -44,10 +48,140 @@ void configureImageCacheCap({
 }
 
 /// GPU resource cache caps tuned to host memory and activity:
-/// 16 MiB active on normal hosts, 12 MiB active on `< 4 GiB` hosts, and 2 MiB while idle.
-const int kGpuResourceCacheNormalBytes = 16 * 1024 * 1024;
-const int kGpuResourceCacheLowMemoryBytes = 12 * 1024 * 1024;
-const int kGpuResourceCacheIdleBytes = 2 * 1024 * 1024;
+/// 10 MiB active on normal hosts, 8 MiB active on `< 4 GiB` hosts, and 1 MiB while idle.
+const int kGpuResourceCacheNormalBytes = 10 * 1024 * 1024;
+const int kGpuResourceCacheLowMemoryBytes = 8 * 1024 * 1024;
+const int kGpuResourceCacheIdleBytes = 1024 * 1024;
+
+/// Read-only and eviction handle for a bounded cache registered with [IdleMemoryManager].
+abstract interface class ManagedMemoryCache {
+  String get name;
+  int get maxEntries;
+  int get maxBytes;
+  int get length;
+  int get currentBytes;
+  bool get evictOnIdle;
+  bool evictOldest();
+  void clear();
+}
+
+/// Byte- and entry-bounded LRU cache registered with [IdleMemoryManager].
+///
+/// Caches with `evictOnIdle: true` share [kTransientCachePoolMaxBytes] and are
+/// evicted during idle compaction. Caches with `evictOnIdle: false` (such as
+/// visible foreground vector pictures) enforce their own bounds without being
+/// evicted by idle compaction or cross-cache transient pressure.
+final class BoundedByteLruCache<K, V> implements ManagedMemoryCache {
+  BoundedByteLruCache({
+    required this.name,
+    required this.maxEntries,
+    required this.maxBytes,
+    this.evictOnIdle = true,
+    void Function(V value)? onEvict,
+    VoidCallback? onClear,
+    IdleMemoryManager? coordinator,
+  }) : _onEvict = onEvict,
+       _onClear = onClear,
+       _coordinator = coordinator ?? IdleMemoryManager.instance {
+    _coordinator._registerCache(this);
+  }
+
+  @override
+  final String name;
+  @override
+  final int maxEntries;
+  @override
+  final int maxBytes;
+  @override
+  final bool evictOnIdle;
+
+  final void Function(V value)? _onEvict;
+  final VoidCallback? _onClear;
+  final IdleMemoryManager _coordinator;
+  final LinkedHashMap<K, ({V value, int bytes})> _entries =
+      LinkedHashMap<K, ({V value, int bytes})>();
+  int _currentBytes = 0;
+
+  @override
+  int get length => _entries.length;
+
+  @override
+  int get currentBytes => _currentBytes;
+
+  bool get isEmpty => _entries.isEmpty;
+
+  bool containsKey(K key) => _entries.containsKey(key);
+
+  /// Returns the cached value without altering LRU order.
+  V? peek(K key) => _entries[key]?.value;
+
+  /// Returns the cached value and promotes [key] to most-recently used.
+  V? get(K key) {
+    final entry = _entries.remove(key);
+    if (entry == null) return null;
+    _entries[key] = entry;
+    return entry.value;
+  }
+
+  /// Inserts or updates [key] with estimated weight [bytes].
+  /// Returns `false` if [bytes] exceeds this cache's cap or the global pool cap.
+  bool put(K key, V value, {required int bytes}) {
+    final weight = bytes < 0 ? 0 : bytes;
+    if (maxEntries <= 0 || weight > maxBytes) return false;
+    if (evictOnIdle && weight > _coordinator.effectiveTransientPoolMaxBytes) {
+      return false;
+    }
+
+    final existing = _entries.remove(key);
+    if (existing != null) {
+      _currentBytes -= existing.bytes;
+      if (!identical(existing.value, value)) {
+        _onEvict?.call(existing.value);
+      }
+    }
+
+    while (_entries.isNotEmpty &&
+        (_entries.length >= maxEntries || _currentBytes + weight > maxBytes)) {
+      evictOldest();
+    }
+
+    if (evictOnIdle && !_coordinator._enforceTransientPoolBudget(weight)) {
+      return false;
+    }
+
+    _entries[key] = (value: value, bytes: weight);
+    _currentBytes += weight;
+    return true;
+  }
+
+  @override
+  bool evictOldest() {
+    if (_entries.isEmpty) return false;
+    final evicted = _entries.remove(_entries.keys.first);
+    if (evicted == null) return false;
+    _currentBytes -= evicted.bytes;
+    _onEvict?.call(evicted.value);
+    return true;
+  }
+
+  @override
+  void clear() {
+    if (_entries.isNotEmpty) {
+      final onEvict = _onEvict;
+      final doomed = onEvict == null
+          ? null
+          : <V>[for (final entry in _entries.values) entry.value];
+      _entries.clear();
+      _currentBytes = 0;
+      if (onEvict != null && doomed != null) {
+        for (final value in doomed) {
+          onEvict(value);
+        }
+      }
+    }
+    _onClear?.call();
+  }
+}
 
 /// Streaming redraw interval in low-memory mode (30 fps).
 const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
@@ -86,6 +220,7 @@ class IdleMemoryManager {
   Future<void>? _inFlightCompaction;
   Future<void> Function()? _androidMaintenanceWaiter;
   final Set<VoidCallback> _cacheClearHooks = <VoidCallback>{};
+  final List<ManagedMemoryCache> _managedCaches = <ManagedMemoryCache>[];
 
   @visibleForTesting
   Future<void> Function()? waitForAndroidMaintenanceOverride;
@@ -106,9 +241,65 @@ class IdleMemoryManager {
   @visibleForTesting
   Future<void> Function()? waitForEngineDrainOverride;
 
+  @visibleForTesting
+  int? transientPoolMaxBytesOverride;
+
   bool get isAndroid => isAndroidOverride ?? kTargetIsAndroid;
   bool get isGpuIdleTrimmed => _gpuIdleTrimmed;
   bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
+  int get effectiveTransientPoolMaxBytes =>
+      transientPoolMaxBytesOverride ?? kTransientCachePoolMaxBytes;
+  int get registeredCacheCount => _managedCaches.length;
+
+  int get transientCacheBytes => _sumCacheBytes(evictOnIdle: true);
+  int get retainedCacheBytes => _sumCacheBytes(evictOnIdle: false);
+  int get totalManagedCacheBytes =>
+      _managedCaches.fold<int>(0, (acc, c) => acc + c.currentBytes);
+  int get totalManagedCacheEntries =>
+      _managedCaches.fold<int>(0, (acc, c) => acc + c.length);
+
+  int _sumCacheBytes({required bool evictOnIdle}) {
+    var total = 0;
+    for (final cache in _managedCaches) {
+      if (cache.evictOnIdle == evictOnIdle) total += cache.currentBytes;
+    }
+    return total;
+  }
+
+  void _registerCache(ManagedMemoryCache cache) {
+    if (!_managedCaches.contains(cache)) {
+      _managedCaches.add(cache);
+    }
+  }
+
+  @visibleForTesting
+  void unregisterCacheForTest(ManagedMemoryCache cache) {
+    _managedCaches.remove(cache);
+  }
+
+  bool _enforceTransientPoolBudget(int incomingBytes) {
+    final limit = effectiveTransientPoolMaxBytes;
+    if (incomingBytes > limit) return false;
+    while (transientCacheBytes + incomingBytes > limit) {
+      ManagedMemoryCache? victim;
+      for (final cache in _managedCaches) {
+        if (!cache.evictOnIdle || cache.currentBytes <= 0) continue;
+        if (victim == null || cache.currentBytes > victim.currentBytes) {
+          victim = cache;
+        }
+      }
+      if (victim == null || !victim.evictOldest()) break;
+    }
+    return transientCacheBytes + incomingBytes <= limit;
+  }
+
+  /// Clears all registered transient caches (`evictOnIdle == true`) while
+  /// preserving foreground UI caches (`evictOnIdle == false`).
+  void clearTransientCaches() {
+    for (final cache in List<ManagedMemoryCache>.of(_managedCaches)) {
+      if (cache.evictOnIdle) cache.clear();
+    }
+  }
 
   void setLowMemoryHost(bool lowMemory) {
     _lowMemoryHost = lowMemory;
@@ -190,6 +381,7 @@ class IdleMemoryManager {
     if (!isActive()) return;
 
     clearDartCaches();
+    clearTransientCaches();
     for (final hook in List<VoidCallback>.of(_cacheClearHooks)) {
       hook();
     }
@@ -273,6 +465,7 @@ class IdleMemoryManager {
     notifyMemoryPressureOverride = null;
     isAndroidOverride = null;
     waitForEngineDrainOverride = null;
+    transientPoolMaxBytesOverride = null;
   }
 }
 

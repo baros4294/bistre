@@ -1,5 +1,3 @@
-import 'dart:collection' show LinkedHashMap;
-
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart'
     show TextDirection, TextPainter, TextScaler, TextSpan, TextStyle;
@@ -7,33 +5,30 @@ import 'package:flutter/painting.dart'
 import '../../../bridge/display_frame.dart';
 import '../../../bridge/engine_render_projection.dart'
     show EngineRenderProjection;
-
-final class _CachedDisplayFrame {
-  const _CachedDisplayFrame(this.frame, this.estimatedBytes);
-  final DisplayFrame frame;
-  final int estimatedBytes;
-}
+import '../../../platform/host_memory.dart' show BoundedByteLruCache;
 
 /// Bounded LRU cache for Rust-projected [DisplayFrame] values.
 abstract final class MarkdownFrameCache {
-  static const int kMaxCacheEntries = 32;
-  static const int kMaxCacheBytes = 512 * 1024;
+  static const int kMaxCacheEntries = 24;
+  static const int kMaxCacheBytes = 256 * 1024;
   static const int _kMaxCacheableSourceChars = 32768;
 
-  static final LinkedHashMap<String, _CachedDisplayFrame> _frameCache =
-      LinkedHashMap<String, _CachedDisplayFrame>();
-  static int _frameCacheBytes = 0;
+  static final BoundedByteLruCache<String, DisplayFrame> _frameCache =
+      BoundedByteLruCache<String, DisplayFrame>(
+        name: 'markdown_frame',
+        maxEntries: kMaxCacheEntries,
+        maxBytes: kMaxCacheBytes,
+      );
   static int _ffiProjectionCount = 0;
 
   static int get debugEntries => _frameCache.length;
 
-  static int get debugBytes => _frameCacheBytes;
+  static int get debugBytes => _frameCache.currentBytes;
 
   static int get debugFfiProjectionCount => _ffiProjectionCount;
 
   static void clear() {
     _frameCache.clear();
-    _frameCacheBytes = 0;
     _ffiProjectionCount = 0;
   }
 
@@ -63,11 +58,8 @@ abstract final class MarkdownFrameCache {
   static DisplayFrame resolve(String source, {bool cacheResult = true}) {
     if (source.isEmpty) return DisplayFrame.empty;
     if (cacheResult) {
-      final cached = _frameCache.remove(source);
-      if (cached != null) {
-        _frameCache[source] = cached;
-        return cached.frame;
-      }
+      final cached = _frameCache.get(source);
+      if (cached != null) return cached;
     }
     _ffiProjectionCount++;
     final frame = projectDisplayFrame(source);
@@ -78,18 +70,11 @@ abstract final class MarkdownFrameCache {
   }
 
   static void _insert(String source, DisplayFrame frame) {
-    final entryBytes = _estimateDisplayFrameBytes(source, frame);
-    if (entryBytes > kMaxCacheBytes) return;
-    while (_frameCache.isNotEmpty &&
-        (_frameCache.length >= kMaxCacheEntries ||
-            _frameCacheBytes + entryBytes > kMaxCacheBytes)) {
-      final evicted = _frameCache.remove(_frameCache.keys.first);
-      if (evicted != null) {
-        _frameCacheBytes -= evicted.estimatedBytes;
-      }
-    }
-    _frameCache[source] = _CachedDisplayFrame(frame, entryBytes);
-    _frameCacheBytes += entryBytes;
+    _frameCache.put(
+      source,
+      frame,
+      bytes: _estimateDisplayFrameBytes(source, frame),
+    );
   }
 
   static int _estimateDisplayFrameBytes(String source, DisplayFrame frame) =>
@@ -179,18 +164,23 @@ abstract final class MarkdownFrameCache {
 
 /// Bounded LRU cache of measured GFM table column widths.
 abstract final class MarkdownTableColumnCache {
-  static const int _kMaxCacheEntries = 32;
+  static const int _kMaxCacheEntries = 16;
+  static const int _kMaxCacheBytes = 16 * 1024;
   static const double _kCellHorizontalPad = 32.0;
 
-  static final LinkedHashMap<
+  static final BoundedByteLruCache<
     (TableDisplayBlock, double, double, String),
     List<double>
   >
   _cache =
-      LinkedHashMap<
+      BoundedByteLruCache<
         (TableDisplayBlock, double, double, String),
         List<double>
-      >();
+      >(
+        name: 'markdown_table_columns',
+        maxEntries: _kMaxCacheEntries,
+        maxBytes: _kMaxCacheBytes,
+      );
 
   static int get debugEntries => _cache.length;
 
@@ -210,11 +200,8 @@ abstract final class MarkdownTableColumnCache {
       cellStyle.fontSize ?? 14.0,
       cellStyle.fontFamily ?? '',
     );
-    final cached = _cache.remove(key);
-    if (cached != null) {
-      _cache[key] = cached;
-      return cached;
-    }
+    final cached = _cache.get(key);
+    if (cached != null) return cached;
     final widths = _measureColumns(
       block,
       headerStyle: headerStyle,
@@ -223,8 +210,8 @@ abstract final class MarkdownTableColumnCache {
       maxCellWidth: maxCellWidth,
       textDirection: textDirection,
     );
-    if (_cache.length >= _kMaxCacheEntries) _cache.remove(_cache.keys.first);
-    return _cache[key] = widths;
+    _cache.put(key, widths, bytes: 64 + widths.length * 8);
+    return widths;
   }
 
   static List<double> _measureColumns(
