@@ -82,11 +82,10 @@ pub async fn audio_set_volume(volume: f32, muted: bool) -> Result<String, String
     {
         spawn_blocking_erased(move || {
             let state = desktop_audio::desktop_audio().set_volume(volume, muted);
-            Ok(serde_json::json!({
-                "volume": state.volume,
-                "muted": state.muted,
-            })
-            .to_string())
+            let mut obj = serde_json::Map::with_capacity(2);
+            obj.insert("volume".to_owned(), serde_json::Value::from(state.volume));
+            obj.insert("muted".to_owned(), serde_json::Value::Bool(state.muted));
+            Ok(serde_json::Value::Object(obj).to_string())
         })
         .await
         .map_err(|err| {

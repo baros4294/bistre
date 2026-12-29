@@ -6,10 +6,23 @@
 
 #[cfg(target_os = "linux")]
 mod backend_linux;
+#[cfg(target_os = "linux")]
+mod backend_linux_alsa;
+#[cfg(target_os = "linux")]
+mod backend_linux_pulse;
 #[cfg(windows)]
 mod backend_windows;
+#[cfg(windows)]
+mod backend_windows_capture;
+#[cfg(windows)]
+mod backend_windows_com;
+#[cfg(windows)]
+mod backend_windows_render;
 pub mod pcm;
+mod pcm_resample;
+mod pcm_wav;
 mod state;
+mod state_worker;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +30,7 @@ use std::fmt;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
-use serde_json::json;
+use serde_json::{Map, Value};
 
 pub use pcm::{
     CAPTURE_CHUNK_BYTES, CAPTURE_SAMPLE_RATE_HZ, MAX_WAV_CLIP_BYTES, ParsedWav, PcmFormat,
@@ -57,18 +70,18 @@ impl AudioDeviceInfo {
     /// Encodes a list of devices as JSON for FFI transport.
     #[must_use]
     pub fn list_to_json(devices: &[Self]) -> String {
-        let arr: Vec<serde_json::Value> = devices
+        let arr: Vec<Value> = devices
             .iter()
             .map(|d| {
-                json!({
-                    "id": d.id,
-                    "name": d.name,
-                    "kind": d.kind.as_str(),
-                    "isDefault": d.is_default,
-                })
+                let mut obj = Map::with_capacity(4);
+                obj.insert("id".to_owned(), Value::String(d.id.clone()));
+                obj.insert("name".to_owned(), Value::String(d.name.clone()));
+                obj.insert("kind".to_owned(), Value::String(d.kind.as_str().to_owned()));
+                obj.insert("isDefault".to_owned(), Value::Bool(d.is_default));
+                Value::Object(obj)
             })
             .collect();
-        serde_json::Value::Array(arr).to_string()
+        Value::Array(arr).to_string()
     }
 }
 
@@ -230,14 +243,13 @@ impl AudioProbeReport {
     /// Serializes the probe report to JSON.
     #[must_use]
     pub fn to_json(&self) -> String {
-        json!({
-            "backend": self.backend,
-            "outputDevices": self.output_devices,
-            "inputDevices": self.input_devices,
-            "playback": self.playback,
-            "capture": self.capture,
-        })
-        .to_string()
+        let mut obj = Map::with_capacity(5);
+        obj.insert("backend".to_owned(), Value::String(self.backend.clone()));
+        obj.insert("outputDevices".to_owned(), Value::from(self.output_devices));
+        obj.insert("inputDevices".to_owned(), Value::from(self.input_devices));
+        obj.insert("playback".to_owned(), Value::String(self.playback.clone()));
+        obj.insert("capture".to_owned(), Value::String(self.capture.clone()));
+        Value::Object(obj).to_string()
     }
 }
 

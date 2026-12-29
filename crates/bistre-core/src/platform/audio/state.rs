@@ -8,31 +8,17 @@ use std::thread::{self, JoinHandle};
 
 use bistre_protocol::lock_or_recover;
 
-use super::pcm::{
-    CAPTURE_CHUNK_BYTES, PcmFormat, build_silent_wav, compute_pcm16_rms_level, parse_wav_buffer,
+use super::pcm::{build_silent_wav, parse_wav_buffer};
+use super::state_worker::{
+    RenderJob, RenderShared, capture_worker_loop, drain_pending_jobs, render_worker_loop,
 };
 use super::{
     AudioBackend, AudioDeviceInfo, AudioError, AudioErrorKind, AudioProbeReport, CaptureCallback,
-    CaptureState, MicEvent, MicFrame, PlaybackState, VolumeState,
+    CaptureState, PlaybackState, VolumeState,
 };
 
 /// Maximum queued fire-and-forget WAV clips before backpressure rejects new clips.
 pub const MAX_QUEUED_WAV_CHUNKS: usize = 256;
-
-type CompletionWaiter = Arc<(Mutex<Option<Result<(), AudioError>>>, Condvar)>;
-
-struct RenderJob {
-    generation: u32,
-    format: PcmFormat,
-    pcm: Vec<u8>,
-    completion: Option<CompletionWaiter>,
-}
-
-struct RenderShared {
-    queue: VecDeque<RenderJob>,
-    state: PlaybackState,
-    shutdown: bool,
-}
 
 struct CaptureShared {
     state: CaptureState,
@@ -253,7 +239,7 @@ impl<B: AudioBackend> DesktopAudioEngine<B> {
 
     /// Starts 16 kHz, 16-bit signed LE mono microphone capture and streams PCM frames + RMS
     /// levels to `on_event`. Stops any prior capture session cleanly before starting.
-    pub fn start_mic_capture(&self, mut on_event: CaptureCallback) -> Result<bool, AudioError> {
+    pub fn start_mic_capture(&self, on_event: CaptureCallback) -> Result<bool, AudioError> {
         self.stop_mic_capture();
 
         let generation = self
@@ -271,53 +257,14 @@ impl<B: AudioBackend> DesktopAudioEngine<B> {
         let handle = thread::Builder::new()
             .name("bistre-audio-capture".to_owned())
             .spawn(move || {
-                let mut stream = match backend.open_capture() {
-                    Ok(s) => {
-                        signal_ready(&ready_clone, Ok(()));
-                        s
-                    }
-                    Err(err) => {
-                        signal_ready(&ready_clone, Err(err));
-                        return;
-                    }
-                };
-                let mut buffer = Vec::with_capacity(CAPTURE_CHUNK_BYTES * 2);
-                while !stop_clone.load(Ordering::Acquire)
-                    && gen_atomic.load(Ordering::Acquire) == generation
-                {
-                    match stream.read_pcm16_mono(&stop_clone, &mut buffer) {
-                        Ok(()) => {
-                            while buffer.len() >= CAPTURE_CHUNK_BYTES {
-                                let chunk: Vec<u8> = buffer.drain(..CAPTURE_CHUNK_BYTES).collect();
-                                let rms_level = compute_pcm16_rms_level(&chunk);
-                                if !on_event(MicEvent::Frame(MicFrame {
-                                    pcm16_le: chunk,
-                                    rms_level,
-                                })) {
-                                    stop_clone.store(true, Ordering::Release);
-                                    break;
-                                }
-                            }
-                        }
-                        Err(err) => {
-                            if !stop_clone.load(Ordering::Acquire) {
-                                let _keep = on_event(MicEvent::Error(err));
-                            }
-                            break;
-                        }
-                    }
-                }
-                if !stop_clone.load(Ordering::Acquire) && buffer.len() >= 2 {
-                    let aligned = buffer.len() & !1;
-                    let tail = buffer.get(..aligned).unwrap_or(&[]).to_vec();
-                    let rms_level = compute_pcm16_rms_level(&tail);
-                    let _keep = on_event(MicEvent::Frame(MicFrame {
-                        pcm16_le: tail,
-                        rms_level,
-                    }));
-                }
-                stream.close();
-                let _closed = on_event(MicEvent::Closed);
+                capture_worker_loop(
+                    backend.as_ref(),
+                    &stop_clone,
+                    &ready_clone,
+                    &gen_atomic,
+                    generation,
+                    on_event,
+                );
             })
             .map_err(|e| {
                 AudioError::new(
@@ -378,8 +325,8 @@ impl<B: AudioBackend> DesktopAudioEngine<B> {
     #[must_use]
     pub fn probe_self_test(&self) -> AudioProbeReport {
         let prev_vol = self.volume_state();
-        let _ = self.set_volume(0.5, true);
-        let _ = self.set_volume(prev_vol.volume, prev_vol.muted);
+        let _probe_vol = self.set_volume(0.5, true);
+        let _restored_vol = self.set_volume(prev_vol.volume, prev_vol.muted);
 
         let devices = match self.list_devices() {
             Ok(list) => list,
@@ -444,75 +391,5 @@ impl<B: AudioBackend> DesktopAudioEngine<B> {
 impl<B: AudioBackend> Drop for DesktopAudioEngine<B> {
     fn drop(&mut self) {
         self.shutdown();
-    }
-}
-
-fn signal_ready(
-    ready: &(Mutex<Option<Result<(), AudioError>>>, Condvar),
-    outcome: Result<(), AudioError>,
-) {
-    let mut guard = lock_or_recover(&ready.0, "audio_capture_ready");
-    *guard = Some(outcome);
-    ready.1.notify_all();
-}
-
-fn complete_job(waiter: Option<CompletionWaiter>, outcome: Result<(), AudioError>) {
-    if let Some(w) = waiter {
-        let mut guard = lock_or_recover(&w.0, "audio_render_wait");
-        *guard = Some(outcome);
-        w.1.notify_all();
-    }
-}
-
-fn drain_pending_jobs(queue: &mut VecDeque<RenderJob>) {
-    while let Some(job) = queue.pop_front() {
-        complete_job(job.completion, Ok(()));
-    }
-}
-
-fn render_worker_loop<B: AudioBackend>(
-    backend: &B,
-    state: &(Mutex<RenderShared>, Condvar),
-    generation: &AtomicU32,
-    volume_bits: &AtomicU32,
-    muted: &AtomicBool,
-) {
-    loop {
-        let job = {
-            let mut shared = lock_or_recover(&state.0, "audio_render_state");
-            while shared.queue.is_empty() && !shared.shutdown {
-                shared.state = PlaybackState::Idle;
-                shared = match state.1.wait(shared) {
-                    Ok(g) => g,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
-            }
-            if shared.shutdown {
-                drain_pending_jobs(&mut shared.queue);
-                shared.state = PlaybackState::Idle;
-                return;
-            }
-            shared.state = PlaybackState::Playing;
-            shared.queue.pop_front()
-        };
-
-        let Some(job) = job else {
-            continue;
-        };
-        if generation.load(Ordering::Acquire) != job.generation {
-            complete_job(job.completion, Ok(()));
-            continue;
-        }
-        let gain = if muted.load(Ordering::Acquire) {
-            0.0
-        } else {
-            f32::from_bits(volume_bits.load(Ordering::Acquire)).clamp(0.0, 1.0)
-        };
-        let is_cancelled = || generation.load(Ordering::Acquire) != job.generation;
-        let outcome = backend.play_pcm(job.format, &job.pcm, gain, &is_cancelled);
-        if let Err(ref err) = outcome {
-            tracing::debug!(error = %err, "desktop audio playback failed");
-        }
-        complete_job(job.completion, outcome);
     }
 }

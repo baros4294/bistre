@@ -2383,9 +2383,9 @@ jobs:
             run_gate "Desktop Self-Test Smoke" "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe --self-test" \
               "Run Windows desktop headless --self-test smoke check" no \
               pwsh -NoProfile -File "$self_test_ps1"
-            run_gate "Windows Native HostAudio Tests" "cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe" \
-              "Build and run Windows native HostAudio tests" no \
-              bash -c 'cmake --build apps/bistre_app/build/windows/x64 --config Release --target bistre_host_audio_test && apps/bistre_app/build/windows/x64/runner/Release/bistre_host_audio_test.exe'
+            run_gate "Windows Rust Audio Tests" "cargo test --locked -p bistre-core --lib audio" \
+              "Run Windows Rust desktop audio unit and integration tests" no \
+              cargo test --locked -p bistre-core --lib audio
             run_gate "Windows Dart Voice Contract Tests" "cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart" \
               "Run Windows Dart voice and audio contract tests" no \
               bash -c 'cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart'

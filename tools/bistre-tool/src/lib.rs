@@ -112,6 +112,14 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     // Audited Win32/POSIX handle verification and no-follow confinement shims.
     "crates/bistre-crypto/src/fs_confinement.rs",
     "crates/bistre-crypto/src/pipe_identity.rs",
+    // Audited OS-native audio FFI shims (PulseAudio/ALSA dlopen on Linux, WASAPI COM on Windows).
+    "crates/bistre-core/src/platform/audio/backend_linux.rs",
+    "crates/bistre-core/src/platform/audio/backend_linux_alsa.rs",
+    "crates/bistre-core/src/platform/audio/backend_linux_pulse.rs",
+    "crates/bistre-core/src/platform/audio/backend_windows.rs",
+    "crates/bistre-core/src/platform/audio/backend_windows_capture.rs",
+    "crates/bistre-core/src/platform/audio/backend_windows_com.rs",
+    "crates/bistre-core/src/platform/audio/backend_windows_render.rs",
     // Audited OS-native HTTP/TLS FFI transport shims (libcurl dlopen on Linux, WinHTTP on Windows, JNI on Android).
     "crates/bistre-core/src/platform/http_clients/curl_ffi.rs",
     "crates/bistre-core/src/platform/http_clients/jni_raw.rs",
@@ -122,6 +130,7 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     // Isolated integration-test counting #[global_allocator] for office text heap-cap tests.
     "crates/bistre-core/tests/office_text_alloc.rs",
     "crates/bistre-daemon/src/power_win32.rs",
+    "crates/bistre-ffi/src/c_abi/audio.rs",
     "crates/bistre-ffi/src/c_abi/linux_host.rs",
     "crates/bistre-ffi/src/c_abi/mod.rs",
     "crates/bistre-ffi/src/c_abi/projections.rs",
