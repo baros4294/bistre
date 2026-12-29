@@ -74,14 +74,15 @@ fn has_unlimited_scaling_mandate(lower: &str) -> bool {
     has_unlimited && has_vertical && has_fuzzy && has_horizontal_rejection
 }
 
-fn has_psychology_and_restrained_creativity_mandate(lower: &str) -> bool {
+fn has_psychology_and_maximize_ux_mandate(lower: &str) -> bool {
     let has_psychology = lower.contains("psychology")
         && (lower.contains("oklch")
             || lower.contains("apca")
             || lower.contains("gestalt")
             || lower.contains("fitts"));
-    let has_restrained = lower.contains("restrained creativity");
-    has_psychology && has_restrained
+    let has_maximize_ux =
+        lower.contains("maximizing user experience") || lower.contains("maximize user experience");
+    has_psychology && has_maximize_ux
 }
 
 fn has_bistre_pigment_critical_red_mandate(lower: &str) -> bool {
@@ -147,6 +148,7 @@ fn is_rust_flutter_philosophy_doc(rel: &str) -> bool {
 }
 
 fn has_empirical_code_architecture_mandate(lower: &str) -> bool {
+    let has_minimalist_code = lower.contains("minimalist code");
     let has_deep_modules = lower.contains("ousterhout") && lower.contains("deep modules");
     let has_shallow_nesting = lower.contains("nesting")
         && (lower.contains("early return") || lower.contains("guard clause"));
@@ -154,7 +156,11 @@ fn has_empirical_code_architecture_mandate(lower: &str) -> bool {
     let has_locality_pure_core = lower.contains("locality of behavior")
         && lower.contains("pure-core")
         && lower.contains("effectful-shell");
-    has_deep_modules && has_shallow_nesting && has_atoms && has_locality_pure_core
+    has_minimalist_code
+        && has_deep_modules
+        && has_shallow_nesting
+        && has_atoms
+        && has_locality_pure_core
 }
 
 fn has_rust_and_flutter_philosophy_mandate(lower: &str) -> bool {
@@ -255,13 +261,13 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
         ));
     }
     if is_ui_color_mandate_doc(rel) {
-        if !has_psychology_and_restrained_creativity_mandate(&lower) {
+        if !has_psychology_and_maximize_ux_mandate(&lower) {
             findings.push(Finding::error(
                 rel,
                 1,
                 MANDATE_PARITY_RULE,
-                "Document is missing the objective human psychology (OKLCH/APCA/Gestalt/Fitts) and restrained creativity mandate.",
-                "Align this document with the objective human psychology and restrained creativity standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
+                "Document is missing the maximizing User Experience and objective human psychology (OKLCH/APCA/Gestalt/Fitts) mandate.",
+                "Align this document with the maximizing User Experience and objective human psychology standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
             ));
         }
         if !has_bistre_pigment_critical_red_mandate(&lower) {
@@ -315,8 +321,8 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
             rel,
             1,
             MANDATE_PARITY_RULE,
-            "Document is missing the empirical code-architecture mandate (Ousterhout deep modules, shallow nesting via early returns, atoms of confusion, locality of behavior, pure-core / effectful-shell).",
-            "Align this document with the empirical code architecture standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/ARCHITECTURE.md`.",
+            "Document is missing the minimalist code and empirical code-architecture mandate (minimalist code, Ousterhout deep modules, shallow nesting via early returns, atoms of confusion, locality of behavior, pure-core / effectful-shell).",
+            "Align this document with the minimalist code and empirical code architecture standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/ARCHITECTURE.md`.",
         ));
     }
     if is_rust_flutter_philosophy_doc(rel) && !has_rust_and_flutter_philosophy_mandate(&lower) {

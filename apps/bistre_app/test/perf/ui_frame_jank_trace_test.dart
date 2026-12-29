@@ -1,3 +1,5 @@
+import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -93,6 +95,87 @@ void main() {
       PerfTimingMode.totalSpan,
     );
   });
+
+  testWidgets(
+    'desktop smooth wheel burst progresses monotonically on every 16 ms VSYNC frame with single scroll lifecycle and low jank',
+    (WidgetTester tester) async {
+      final sc = ScrollController();
+      addTearDown(sc.dispose);
+      var scrollStarts = 0;
+      var scrollEnds = 0;
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(1200, 720)),
+            child: ScrollConfiguration(
+              behavior: const BistreScrollBehavior(),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (n) {
+                  if (n is ScrollStartNotification) scrollStarts++;
+                  if (n is ScrollEndNotification) scrollEnds++;
+                  return false;
+                },
+                child: ListView.builder(
+                  controller: sc,
+                  itemCount: 300,
+                  itemExtent: 44,
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 44, child: Text('row-$i')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final center = tester.getCenter(find.byType(ListView));
+      mouse.hover(center);
+      final watch = Stopwatch();
+      final frameMs = <double>[];
+      var prevOffset = sc.offset;
+      var stalledBurstFrames = 0;
+      var maxOffset = 0.0;
+
+      for (var i = 0; i < 10; i++) {
+        await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+        watch
+          ..reset()
+          ..start();
+        await tester.pump(const Duration(milliseconds: 16));
+        watch.stop();
+        frameMs.add(watch.elapsedMicroseconds / 1000.0);
+        if (sc.offset <= prevOffset) stalledBurstFrames++;
+        if (sc.offset > maxOffset) maxOffset = sc.offset;
+        prevOffset = sc.offset;
+      }
+
+      for (var i = 0; i < 36; i++) {
+        watch
+          ..reset()
+          ..start();
+        await tester.pump(const Duration(milliseconds: 16));
+        watch.stop();
+        frameMs.add(watch.elapsedMicroseconds / 1000.0);
+        if (sc.offset > maxOffset) maxOffset = sc.offset;
+      }
+      await tester.pumpAndSettle();
+
+      final summary = ScenarioJankSummary.fromDurations(
+        'smooth_wheel_vsync_burst',
+        frameMs,
+      );
+      expect(stalledBurstFrames, 0);
+      expect(scrollStarts, 1);
+      expect(scrollEnds, 1);
+      expect(maxOffset, lessThanOrEqualTo(1200.5));
+      expect(sc.offset, closeTo(1200.0, 1.0));
+      expect(summary.jankPct, lessThan(10.0));
+      expect(summary.p99Ms, lessThan(25.0));
+    },
+  );
 
   testWidgets(
     '3-scenario deterministic UI frame-jank trace exercises streaming, 300-thread fling, and resize sweep',

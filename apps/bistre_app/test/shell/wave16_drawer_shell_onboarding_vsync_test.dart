@@ -52,12 +52,16 @@ void main() {
       expect(find.byKey(const Key('dock_sidebar')), findsOneWidget);
       expect(tester.getSize(find.byKey(const Key('dock_content'))).width, 832);
 
-      // Trigger close: content reclaims full width immediately while sidebar glides out.
+      // Trigger close: content expands synchronously in lockstep with the sliding sidebar.
       setHostState(() => open = false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 32));
       expect(find.byKey(const Key('dock_sidebar')), findsOneWidget);
-      expect(tester.getSize(find.byKey(const Key('dock_content'))).width, 1100);
+      final midSidebar = tester.getRect(find.byKey(const Key('dock_sidebar')));
+      final midContent = tester.getRect(find.byKey(const Key('dock_content')));
+      expect(midContent.width, greaterThan(832));
+      expect(midContent.width, lessThan(1100));
+      expect(midContent.left, closeTo(midSidebar.right, 0.5));
 
       // Reopen mid-close reverses cleanly without unmounting.
       setHostState(() => open = true);

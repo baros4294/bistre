@@ -30,10 +30,10 @@ void evictTransientCachesForIdle({
   clearSyntaxHighlightCaches();
   clearTimelineMemoCaches();
   clearPlainPreviewCache();
-  clearEngravedVectorPictureCache();
   if (clearImageCache) {
     PaintingBinding.instance.imageCache.clear();
     if (clearLiveImages) {
+      clearEngravedVectorPictureCache();
       PaintingBinding.instance.imageCache.clearLiveImages();
     }
   }
@@ -276,6 +276,7 @@ class SessionLifecycleController {
 
   Future<void> _runPostSettleIdleCompaction() async {
     if (_inactive) return;
+    final isAndroid = IdleMemoryManager.instance.isAndroid;
     await IdleMemoryManager.instance.runIdleCompaction(
       isActive: () => !_inactive,
       clearDartCaches: () {
@@ -285,6 +286,8 @@ class SessionLifecycleController {
       reclaimEngineMemory: () =>
           _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
       awaitAndroidMaintenance: true,
+      notifyMemoryPressure: isAndroid,
+      trimGpuCache: isAndroid,
     );
   }
 
@@ -481,6 +484,7 @@ class SessionLifecycleController {
     bool clearImageCache = false,
     bool clearLiveImages = false,
     bool notifyMemoryPressure = false,
+    bool trimGpuCache = false,
     bool trimHost = true,
   }) {
     if (IdleMemoryManager.instance.isDispatchingMemoryPressure) return;
@@ -497,6 +501,7 @@ class SessionLifecycleController {
         reclaimEngineMemory: () =>
             _folio.nonFatalVoid('post_boot_idle_reclaim', _reclaimIdleMemory),
         notifyMemoryPressure: notifyMemoryPressure,
+        trimGpuCache: trimGpuCache,
         trimHost: trimHost,
       ),
     );

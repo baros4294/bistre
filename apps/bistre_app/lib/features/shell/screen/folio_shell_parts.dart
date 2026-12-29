@@ -7,7 +7,6 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -358,7 +357,7 @@ class HeaderTitleRow extends StatelessWidget {
     if (compact ||
         thread == null ||
         textScaleOf(context) >= kHeaderStackTextScale ||
-        MediaQuery.sizeOf(context).width < BistreBreakpoints.inspectorDock) {
+        !ViewportLayoutScope.canDockInspectorOf(context)) {
       return null;
     }
     final assistant = controller.activeAssistant;
@@ -480,9 +479,7 @@ Widget buildShellChatColumn({
   required Widget composer,
   FolioController? controller,
   Widget? helperStrip,
-}) => SidebarDockSlideFollower(
-  leadingFactor: 0.5,
-  trailingFactor: 0.5,
+}) => RepaintBoundary(
   child: CustomMultiChildLayout(
     delegate: _ShellChatColumnDelegate(),
     children: [

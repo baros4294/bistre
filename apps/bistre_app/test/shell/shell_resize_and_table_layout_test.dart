@@ -10,6 +10,7 @@ import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/onboarding/onboarding_setup_view.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -26,12 +27,14 @@ void main() {
         var sidebarRebuilds = 0;
         var composerRebuilds = 0;
         var scaffoldRebuilds = 0;
+        var headerTitleRebuilds = 0;
         final prevHook = debugOnRebuildDirtyWidget;
         debugOnRebuildDirtyWidget = (element, builtOnce) {
           final w = element.widget;
           if (w is FolioSidebar) sidebarRebuilds++;
           if (w is FolioComposer) composerRebuilds++;
           if (w is BistreScaffold) scaffoldRebuilds++;
+          if (w is HeaderTitleRow) headerTitleRebuilds++;
           prevHook?.call(element, builtOnce);
         };
         try {
@@ -45,6 +48,7 @@ void main() {
         expect(sidebarRebuilds, 0);
         expect(composerRebuilds, 0);
         expect(scaffoldRebuilds, 0);
+        expect(headerTitleRebuilds, 0);
       });
     },
   );

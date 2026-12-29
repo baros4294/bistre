@@ -204,17 +204,6 @@ static gboolean copy_picture(FlValue* args) {
   return TRUE;
 }
 
-// Notify the Flutter Linux engine of low memory when the runtime embedder exports the wrapper.
-static void notify_engine_low_memory(FlEngine* engine) {
-  if (engine == nullptr) return;
-  using NotifyLowMemoryFn = void (*)(FlEngine*);
-  static NotifyLowMemoryFn notify_fn = reinterpret_cast<NotifyLowMemoryFn>(
-      dlsym(RTLD_DEFAULT, "fl_engine_notify_low_memory_warning"));
-  if (notify_fn != nullptr) {
-    notify_fn(engine);
-  }
-}
-
 // Runs after queued GTK/engine platform work drains so freed pages return to Linux.
 static gboolean complete_trim_host_memory_cb(gpointer user_data) {
   FlMethodCall* call = FL_METHOD_CALL(user_data);
@@ -396,7 +385,6 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(list));
   } else if (g_strcmp0(method, "trimHostMemory") == 0) {
-    notify_engine_low_memory(self->engine);
     g_idle_add_full(G_PRIORITY_LOW, complete_trim_host_memory_cb,
                     g_object_ref(call), g_object_unref);
     return;

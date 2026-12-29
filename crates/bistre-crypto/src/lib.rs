@@ -300,26 +300,24 @@ pub(crate) fn dpapi_unprotect_bytes(
 }
 
 /// Returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`
-/// (`M_DECAY_TIME` + `M_PURGE`), glibc Linux `malloc_trim(0)`, or Win32 `HeapCompact` +
-/// `SetProcessWorkingSetSize`. No-op on other platforms.
+/// (`M_DECAY_TIME` + `M_PURGE`), glibc Linux `malloc_trim(0)`, or Win32 `HeapCompact`.
+/// No-op on other platforms.
 pub fn purge_os_allocator() {
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
-        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 
         #[expect(
             unsafe_code,
-            reason = "Standard Win32 HeapCompact and SetProcessWorkingSetSize(-1, -1) release free heap and working-set pages to Windows."
+            reason = "Standard Win32 HeapCompact releases free heap blocks to Windows without evicting active working-set pages."
         )]
-        // SAFETY: `GetProcessHeap` and `GetCurrentProcess` return valid process-scoped Win32 handles;
-        // `HeapCompact` and `SetProcessWorkingSetSize` with `(SIZE_T)-1` are thread-safe OS trim calls.
+        // SAFETY: `GetProcessHeap` returns a valid process-scoped Win32 handle;
+        // `HeapCompact` is a thread-safe OS heap compaction call.
         unsafe {
             let heap = GetProcessHeap();
             if !heap.is_null() {
                 let _compacted = HeapCompact(heap, 0);
             }
-            let _trimmed = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
     }
     #[cfg(target_os = "android")]

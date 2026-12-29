@@ -817,8 +817,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         !isWide &&
         (ViewportLayoutScope.isTightPhoneOf(context) || scale >= 1.5);
     final headerSpacing = tightPhone ? (scale >= 1.5 ? 2.0 : 4.0) : 6.0;
-    final leadingRow = SidebarDockSlideFollower(
-      leadingFactor: 1.0,
+    final leadingRow = RepaintBoundary(
       child: bistreRow(
         [sidebarBtn, HeaderTitleRow(active: active, controller: ctrl).exp],
         spacing: headerSpacing,

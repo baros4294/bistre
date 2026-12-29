@@ -66,6 +66,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
     required this.trailing,
     required this.isRtl,
     required this.minDockedContentWidth,
+    required this.progress,
     required this.onLayoutMetrics,
     required super.children,
   });
@@ -75,6 +76,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
   final bool trailing;
   final bool isRtl;
   final double minDockedContentWidth;
+  final Animation<double> progress;
   final void Function(double width, double panelWidth) onLayoutMetrics;
 
   @override
@@ -85,6 +87,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
         trailing: trailing,
         isRtl: isRtl,
         minDockedContentWidth: minDockedContentWidth,
+        progress: progress,
         onLayoutMetrics: onLayoutMetrics,
       );
 
@@ -99,6 +102,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
       ..trailing = trailing
       ..isRtl = isRtl
       ..minDockedContentWidth = minDockedContentWidth
+      ..progress = progress
       ..onLayoutMetrics = onLayoutMetrics;
   }
 }
@@ -113,20 +117,51 @@ class _RenderSidebarDock extends RenderBox
     required bool trailing,
     required bool isRtl,
     required double minDockedContentWidth,
+    required Animation<double> progress,
     required this.onLayoutMetrics,
   }) : _open = open,
        _closing = closing,
        _trailing = trailing,
        _isRtl = isRtl,
-       _minDockedContentWidth = minDockedContentWidth;
+       _minDockedContentWidth = minDockedContentWidth,
+       _progress = progress;
 
   bool _open;
   bool _closing;
   bool _trailing;
   bool _isRtl;
   double _minDockedContentWidth;
+  Animation<double> _progress;
   void Function(double width, double panelWidth) onLayoutMetrics;
   bool _lastOverlay = false;
+
+  void _onProgressChanged() {
+    if (_lastOverlay) {
+      markNeedsPaint();
+      return;
+    }
+    markNeedsLayout();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _progress.addListener(_onProgressChanged);
+  }
+
+  @override
+  void detach() {
+    _progress.removeListener(_onProgressChanged);
+    super.detach();
+  }
+
+  set progress(Animation<double> value) {
+    if (_progress == value) return;
+    if (attached) _progress.removeListener(_onProgressChanged);
+    _progress = value;
+    if (attached) _progress.addListener(_onProgressChanged);
+    markNeedsLayout();
+  }
 
   set open(bool value) {
     if (_open == value) return;
@@ -207,47 +242,47 @@ class _RenderSidebarDock extends RenderBox
       ),
       parentUsesSize: true,
     );
-    final effectivePanelWidth = math.max(240.0, panel.size.width);
+    final panelWidth = panel.size.width;
+    final effectivePanelWidth = math.max(240.0, panelWidth);
     final narrowOverlay =
         size.width < _minDockedContentWidth + effectivePanelWidth;
-    final shouldOverlay = narrowOverlay || (_closing && !_open);
-    _lastOverlay = shouldOverlay;
+    _lastOverlay = narrowOverlay;
     onLayoutMetrics(size.width, effectivePanelWidth);
     final panelOnRight = _trailing != _isRtl;
     final panelData = panel.parentData! as _SidebarDockParentData;
+    panelData.offset = Offset(
+      panelOnRight ? size.width - panelWidth : 0.0,
+      0.0,
+    );
 
-    if (shouldOverlay) {
+    if (narrowOverlay) {
       _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
-      _layoutBox(
-        scrim,
-        narrowOverlay
-            ? BoxConstraints.tight(size)
-            : BoxConstraints.tight(Size.zero),
-        Offset.zero,
-      );
-      panelData.offset = Offset(
-        panelOnRight ? size.width - panel.size.width : 0.0,
-        0.0,
-      );
+      _layoutBox(scrim, BoxConstraints.tight(size), Offset.zero);
       return;
     }
 
     _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
-    final contentWidth = math.max(0.0, size.width - panel.size.width);
+    final revealedWidth = (panelWidth * _progress.value.clamp(0.0, 1.0)).clamp(
+      0.0,
+      panelWidth,
+    );
+    final contentWidth = math.max(0.0, size.width - revealedWidth);
     _layoutBox(
       content,
       BoxConstraints.tight(Size(contentWidth, size.height)),
-      Offset(panelOnRight ? 0.0 : panel.size.width, 0.0),
+      Offset(panelOnRight ? 0.0 : revealedWidth, 0.0),
     );
-    panelData.offset = Offset(panelOnRight ? contentWidth : 0.0, 0.0);
   }
 
   final LayerHandle<ClipRectLayer> _contentClipLayer =
+      LayerHandle<ClipRectLayer>();
+  final LayerHandle<ClipRectLayer> _panelClipLayer =
       LayerHandle<ClipRectLayer>();
 
   @override
   void dispose() {
     _contentClipLayer.layer = null;
+    _panelClipLayer.layer = null;
     super.dispose();
   }
 
@@ -257,15 +292,36 @@ class _RenderSidebarDock extends RenderBox
     context.paintChild(box, data.offset + offset);
   }
 
+  void _paintPanel(PaintingContext context, Offset offset, RenderBox? panel) {
+    if (panel == null) {
+      _panelClipLayer.layer = null;
+      return;
+    }
+    final data = panel.parentData! as _SidebarDockParentData;
+    if (_progress.value < 1.0) {
+      _panelClipLayer.layer = context.pushClipRect(
+        needsCompositing,
+        offset,
+        Offset.zero & size,
+        (ctx, off) => ctx.paintChild(panel, data.offset + off),
+        oldLayer: _panelClipLayer.layer,
+      );
+      return;
+    }
+    _panelClipLayer.layer = null;
+    context.paintChild(panel, data.offset + offset);
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!_lastOverlay) {
       var child = firstChild;
-      var clipped = false;
+      var clippedContent = false;
+      var paintedPanel = false;
       while (child != null) {
         final data = child.parentData! as _SidebarDockParentData;
         if (data.slot == _SidebarDockSlot.content) {
-          clipped = true;
+          clippedContent = true;
           final box = child;
           _contentClipLayer.layer = context.pushClipRect(
             needsCompositing,
@@ -274,18 +330,22 @@ class _RenderSidebarDock extends RenderBox
             (ctx, off) => ctx.paintChild(box, off),
             oldLayer: _contentClipLayer.layer,
           );
+        } else if (data.slot == _SidebarDockSlot.panel) {
+          paintedPanel = true;
+          _paintPanel(context, offset, child);
         } else {
           context.paintChild(child, data.offset + offset);
         }
         child = data.nextSibling;
       }
-      if (!clipped) _contentClipLayer.layer = null;
+      if (!clippedContent) _contentClipLayer.layer = null;
+      if (!paintedPanel) _panelClipLayer.layer = null;
       return;
     }
     _contentClipLayer.layer = null;
     _paintBox(context, offset, _childFor(_SidebarDockSlot.content));
     _paintBox(context, offset, _childFor(_SidebarDockSlot.scrim));
-    _paintBox(context, offset, _childFor(_SidebarDockSlot.panel));
+    _paintPanel(context, offset, _childFor(_SidebarDockSlot.panel));
   }
 
   bool _hitTestBox(BoxHitTestResult result, Offset position, RenderBox? box) {
@@ -351,6 +411,7 @@ class _SidebarDockState extends State<SidebarDock>
   bool _overlayActive = false;
   bool _overlaySyncScheduled = false;
   bool _closing = false;
+  int _animGeneration = 0;
   double? _lastLayoutWidth;
   double _lastPanelWidth = 240.0;
 
@@ -362,6 +423,7 @@ class _SidebarDockState extends State<SidebarDock>
   bool get _panelVisible => widget.open || _closing;
 
   void _driveOpenSlide({double? from}) {
+    final gen = ++_animGeneration;
     _closing = false;
     if (_reduceMotion) {
       _slideAnim
@@ -382,12 +444,15 @@ class _SidebarDockState extends State<SidebarDock>
     );
     unawaited(
       _slideAnim.animateWith(sim).then((_) {
-        if (mounted && widget.open) _slideAnim.value = 1.0;
+        if (mounted && gen == _animGeneration && widget.open) {
+          _slideAnim.value = 1.0;
+        }
       }),
     );
   }
 
   void _driveCloseSlide() {
+    final gen = ++_animGeneration;
     if (_reduceMotion) {
       _closing = false;
       _slideAnim
@@ -407,7 +472,7 @@ class _SidebarDockState extends State<SidebarDock>
     );
     unawaited(
       _slideAnim.animateWith(sim).then((_) {
-        if (!mounted || widget.open) return;
+        if (!mounted || gen != _animGeneration || widget.open) return;
         setState(() {
           _closing = false;
           _slideAnim.value = 0.0;
@@ -502,7 +567,7 @@ class _SidebarDockState extends State<SidebarDock>
     final panel = _panelVisible
         ? (widget.sidebar ?? widget.sidebarBuilder!(context))
         : null;
-    final showEdge = _overlayActive || _closing;
+    final showEdge = _overlayActive;
     final framedPanel = panel == null
         ? null
         : DecoratedBox(
@@ -597,6 +662,7 @@ class _SidebarDockState extends State<SidebarDock>
       trailing: widget.trailing,
       isRtl: isRtl,
       minDockedContentWidth: widget.minDockedContentWidth,
+      progress: _unitSlide,
       onLayoutMetrics: _handleLayoutMetrics,
       children: [
         if (!widget.trailing && panelSlot != null) panelSlot,
@@ -606,23 +672,6 @@ class _SidebarDockState extends State<SidebarDock>
       ],
     );
   }
-}
-
-/// Lightweight pass-through wrapper preserved for shell layout callers.
-class SidebarDockSlideFollower extends StatelessWidget {
-  const SidebarDockSlideFollower({
-    super.key,
-    required this.child,
-    this.leadingFactor = 0.0,
-    this.trailingFactor = 0.0,
-  });
-
-  final Widget child;
-  final double leadingFactor;
-  final double trailingFactor;
-
-  @override
-  Widget build(BuildContext context) => RepaintBoundary(child: child);
 }
 
 class _DrawerFocusTrap {
