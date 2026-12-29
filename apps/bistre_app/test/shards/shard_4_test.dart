@@ -9,6 +9,7 @@ import '../chat/wave28_context_ring_inspector_test.dart' as s08;
 import '../chat/wave42_tool_approval_queue_subagent_test.dart' as s09;
 import '../chat/wave4c_composer_chrome_polish_test.dart' as s10;
 import '../chat/wave66_branch_compare_export_test.dart' as s11;
+import '../chat_helpers_alignment_test.dart' as s48;
 import '../design/alignment_primitives_vertical_rows_test.dart' as s12;
 import '../design/contrast_copy_avatar_regression_test.dart' as s13;
 import '../design/design_theme_motion_test.dart' as s14;
@@ -48,7 +49,7 @@ import '../shell/wave70_assistant_memory_schedules_bookmarks_test.dart' as s45;
 import '../ui_guards/ui_design_spec_guards_test.dart' as s46;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 4 (47 suites (including tagged `ffi` round-trip)).
+/// Balanced Flutter test shard 4 (48 suites (including tagged `ffi` round-trip)).
 const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('bridge/history_bin_test.dart', s01.main),
   ShardSuite('chat/chat_actions_compaction_test.dart', s02.main),
@@ -61,6 +62,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('chat/wave42_tool_approval_queue_subagent_test.dart', s09.main),
   ShardSuite('chat/wave4c_composer_chrome_polish_test.dart', s10.main),
   ShardSuite('chat/wave66_branch_compare_export_test.dart', s11.main),
+  ShardSuite('chat_helpers_alignment_test.dart', s48.main),
   ShardSuite('design/alignment_primitives_vertical_rows_test.dart', s12.main),
   ShardSuite('design/contrast_copy_avatar_regression_test.dart', s13.main),
   ShardSuite('design/design_theme_motion_test.dart', s14.main),

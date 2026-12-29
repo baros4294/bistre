@@ -21,9 +21,9 @@ export 'branch_compare_pane.dart'
         formatBranchMeta,
         readableDiffColors;
 
-/// Full-width ordered line-diff view with WCAG AA/AAA semantic `+`/`-` gutters,
-/// archival eyebrow strip, quiet hover/focus Copy/Restore actions, and unclipped code blocks.
-class BranchDiffHighlightView extends StatefulWidget {
+/// Full-width ordered line-diff view with semantic `+`/`-` gutters, eyebrow
+/// strip, quiet hover/focus Copy/Restore actions, and unclipped code blocks.
+class BranchDiffHighlightView extends StatelessWidget {
   const BranchDiffHighlightView({
     super.key,
     required this.rows,
@@ -41,20 +41,13 @@ class BranchDiffHighlightView extends StatefulWidget {
   final bool compareIsActive, reduceMotionOverride;
   final VoidCallback? onCopyCompare, onRestoreCompare;
 
-  @override
-  State<BranchDiffHighlightView> createState() =>
-      _BranchDiffHighlightViewState();
-}
-
-class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
-  bool _hovered = false;
-  bool _focusWithin = false;
-
-  Widget? _buildMetaBar(BuildContext context, BistreThemeData theme) {
-    final summary = widget.compareSummary;
-    if (summary == null &&
-        widget.onCopyCompare == null &&
-        widget.onRestoreCompare == null) {
+  Widget? _buildMetaBar(
+    BuildContext context,
+    BistreThemeData theme, {
+    required bool showActions,
+  }) {
+    final summary = compareSummary;
+    if (summary == null && onCopyCompare == null && onRestoreCompare == null) {
       return null;
     }
     final l10n = BistreLocalizations.of(context);
@@ -66,22 +59,25 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
             lightDepth: 0.025,
             darkDepth: 0.22,
           );
-    final ruleColor = hc ? theme.borderControl : theme.borderHairline;
     final activeInk = hc ? theme.borderControl : theme.accentBrass;
-    final phone = ViewportLayoutScope.isTouchViewportOf(context);
-    final showActions = phone || _hovered || _focusWithin;
     final title = summary == null
         ? ''
         : l10n.t(L10nKey.chatBranchCompareSibling, {
             'index': summary.index + 1,
           });
     final meta = summary == null ? '' : formatBranchMeta(l10n, summary);
+    final hasActions =
+        onCopyCompare != null || (!compareIsActive && onRestoreCompare != null);
 
     return DecoratedBox(
       key: const ValueKey<String>('branch_diff_meta_bar'),
       decoration: BoxDecoration(
         color: barBg,
-        border: Border(bottom: BorderSide(color: ruleColor)),
+        border: Border(
+          bottom: BorderSide(
+            color: hc ? theme.borderControl : theme.borderHairline,
+          ),
+        ),
       ),
       child: BistreSpacing.xy(10, 5).pad(
         Row(
@@ -96,9 +92,7 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
                     InkText(
                       title,
                       role: InkTextRole.sectionEyebrow,
-                      color: widget.compareIsActive
-                          ? activeInk
-                          : theme.inkPrimary,
+                      color: compareIsActive ? activeInk : theme.inkPrimary,
                       tabularFigures: true,
                       singleLine: true,
                     ),
@@ -113,17 +107,13 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
                 ],
               ),
             ),
-            if (widget.onCopyCompare != null ||
-                (!widget.compareIsActive && widget.onRestoreCompare != null))
+            if (hasActions)
               RestAccessibleActions(
                 visible: showActions,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                onFocusWithinChanged: (v) {
-                  if (_focusWithin != v) setState(() => _focusWithin = v);
-                },
+                reduceMotionOverride: reduceMotionOverride,
                 child: BistreSpacing.only(s: 6).pad(
                   bistreRow([
-                    if (widget.onCopyCompare != null)
+                    if (onCopyCompare case final onCopy?)
                       BistreCopyIconButton(
                         key: const ValueKey<String>('branch_diff_copy'),
                         size: 12,
@@ -131,10 +121,9 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
                         copiedColor: theme.statusOk,
                         semanticsLabel: l10n.t(L10nKey.chatActionCopy),
                         copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                        onCopy: widget.onCopyCompare!,
+                        onCopy: onCopy,
                       ),
-                    if (!widget.compareIsActive &&
-                        widget.onRestoreCompare != null)
+                    if (!compareIsActive && onRestoreCompare != null)
                       BistreIconButton(
                         key: const ValueKey<String>('branch_diff_restore'),
                         icon: BistreUiIcon.check,
@@ -143,7 +132,7 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
                         color: activeInk,
                         semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwitch),
                         tooltip: l10n.t(L10nKey.chatBranchCompareSwitch),
-                        onPressed: widget.onRestoreCompare,
+                        onPressed: onRestoreCompare,
                       ),
                   ], spacing: 2),
                 ),
@@ -157,145 +146,158 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final metaBar = _buildMetaBar(context, theme);
-    if (widget.rows.isEmpty) {
-      final fallback = DirectionalBlock(
-        text: widget.fallbackContent,
-        child: InkText(widget.fallbackContent, color: theme.inkPrimary),
-      );
-      if (metaBar == null) return fallback;
-      return bistreColumn([metaBar, BistreSpacing.xy(10, 8).pad(fallback)]);
-    }
-
-    final children = <Widget>[?metaBar];
-    var inFence = false;
-    for (var i = 0; i < widget.rows.length; i++) {
-      final row = widget.rows[i];
-      final trimmed = row.text.trimLeft();
-      final isFenceLine = trimmed.startsWith('```');
-      final isCode = inFence || isFenceLine;
-      if (isFenceLine) inFence = !inFence;
-      children.add(
-        _BranchDiffLineRow(
-          key: ValueKey<String>('branch_diff_row_$i'),
-          row: row,
-          isCode: isCode,
-          isFenceDelimiter: isFenceLine,
-        ),
-      );
-    }
-    return MouseRegion(
-      opaque: false,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: bistreColumn(children, start: true),
+    return BistreActionRow(
+      builder: (ctx, hovered, focusWithin) {
+        final showActions =
+            ViewportLayoutScope.isTouchViewportOf(ctx) ||
+            hovered ||
+            focusWithin;
+        final metaBar = _buildMetaBar(ctx, theme, showActions: showActions);
+        if (rows.isEmpty) {
+          final fallback = DirectionalBlock(
+            text: fallbackContent,
+            child: InkText(fallbackContent, color: theme.inkPrimary),
+          );
+          if (metaBar == null) return fallback;
+          return bistreColumn([metaBar, BistreSpacing.xy(10, 8).pad(fallback)]);
+        }
+        final children = <Widget>[?metaBar];
+        var inFence = false;
+        for (var i = 0; i < rows.length; i++) {
+          final row = rows[i];
+          final isFenceLine = row.text.trimLeft().startsWith('```');
+          final isCode = inFence || isFenceLine;
+          if (isFenceLine) inFence = !inFence;
+          children.add(
+            _buildDiffLineRow(
+              ctx,
+              theme,
+              i,
+              row,
+              isCode: isCode,
+              isFenceDelimiter: isFenceLine,
+            ),
+          );
+        }
+        return bistreColumn(children, start: true);
+      },
     );
   }
 }
 
-class _BranchDiffLineRow extends StatelessWidget {
-  const _BranchDiffLineRow({
-    super.key,
-    required this.row,
-    required this.isCode,
-    required this.isFenceDelimiter,
-  });
-
-  final BranchDiffRow row;
-  final bool isCode, isFenceDelimiter;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final hc = theme.reducedEffects;
-    final colors = readableDiffColors(theme, row.kind, isCode: isCode);
-    final gutterStyle =
-        BistreTypography.codeBlock(
-          colors.signInk,
-          config: theme.typography,
-        ).copyWith(
-          fontWeight: FontWeight.w700,
-          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-        );
-    final textWidget = _buildLineContent(theme, colors.textInk);
-    final markerKey = switch (row.kind) {
-      BranchDiffRowKind.added => const ValueKey<String>('diff_marker_added'),
-      BranchDiffRowKind.removed => const ValueKey<String>(
-        'diff_marker_removed',
-      ),
-      BranchDiffRowKind.unchanged => null,
-    };
-    final changed = row.kind != BranchDiffRowKind.unchanged;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.bg,
-        border: hc && changed
-            ? Border(bottom: BorderSide(color: theme.borderControl))
-            : null,
-      ),
-      child: BistreSpacing.steb(8.5, isCode ? 2 : 3, 10, isCode ? 2 : 3).pad(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: SizedBox(
-                width: 16 * iconScaleOf(context),
-                child: Text(
-                  key: markerKey,
-                  colors.sign,
-                  textAlign: TextAlign.center,
-                  textDirection: TextDirection.ltr,
-                  style: gutterStyle,
-                ),
-              ),
-            ),
-            Expanded(child: textWidget),
-          ],
-        ),
+Widget _buildDiffLineRow(
+  BuildContext context,
+  BistreThemeData theme,
+  int index,
+  BranchDiffRow row, {
+  required bool isCode,
+  required bool isFenceDelimiter,
+}) {
+  final colors = readableDiffColors(theme, row.kind, isCode: isCode);
+  final gutterStyle =
+      BistreTypography.codeBlock(
+        colors.signInk,
+        config: theme.typography,
+      ).copyWith(
+        fontWeight: FontWeight.w700,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+  final markerKey = switch (row.kind) {
+    BranchDiffRowKind.added => const ValueKey<String>('diff_marker_added'),
+    BranchDiffRowKind.removed => const ValueKey<String>('diff_marker_removed'),
+    BranchDiffRowKind.unchanged => null,
+  };
+  final Widget lineContent;
+  if (row.text.trim().isEmpty) {
+    lineContent = const SizedBox(height: 10);
+  } else if (isCode) {
+    final codeStyle = BistreTypography.codeBlock(
+      isFenceDelimiter ? theme.inkMuted : colors.textInk,
+      config: theme.typography,
+    );
+    lineContent = Directionality(
+      textDirection: TextDirection.ltr,
+      child: Text(
+        row.text,
+        softWrap: true,
+        style: isFenceDelimiter
+            ? codeStyle.copyWith(fontSize: (codeStyle.fontSize ?? 13) - 1)
+            : codeStyle,
       ),
     );
-  }
-
-  Widget _buildLineContent(BistreThemeData theme, Color textInk) {
-    if (row.text.trim().isEmpty) {
-      return const SizedBox(height: 10);
-    }
-    if (isCode) {
-      final codeStyle = BistreTypography.codeBlock(
-        isFenceDelimiter ? theme.inkMuted : textInk,
-        config: theme.typography,
-      );
-      return Directionality(
-        textDirection: TextDirection.ltr,
-        child: Text(
-          row.text,
-          softWrap: true,
-          style: isFenceDelimiter
-              ? codeStyle.copyWith(fontSize: (codeStyle.fontSize ?? 13) - 1)
-              : codeStyle,
-        ),
-      );
-    }
-    final isHeading = row.text.trimLeft().startsWith('#');
+  } else {
     final proseStyle = BistreTypography.bodyProse(
-      textInk,
+      colors.textInk,
       config: theme.typography,
       isRtl: contentDirection(row.text) == TextDirection.rtl,
     );
-    return DirectionalBlock(
+    lineContent = DirectionalBlock(
       text: row.text,
       child: Text(
         row.text,
         softWrap: true,
-        style: isHeading
+        style: row.text.trimLeft().startsWith('#')
             ? proseStyle.copyWith(fontWeight: FontWeight.w600)
             : proseStyle,
       ),
     );
   }
+  return DecoratedBox(
+    key: ValueKey<String>('branch_diff_row_$index'),
+    decoration: BoxDecoration(
+      color: colors.bg,
+      border: theme.reducedEffects && row.kind != BranchDiffRowKind.unchanged
+          ? Border(bottom: BorderSide(color: theme.borderControl))
+          : null,
+    ),
+    child: BistreSpacing.steb(8.5, isCode ? 2 : 3, 10, isCode ? 2 : 3).pad(
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SizedBox(
+              width: 16 * iconScaleOf(context),
+              child: Text(
+                key: markerKey,
+                colors.sign,
+                textAlign: TextAlign.center,
+                textDirection: TextDirection.ltr,
+                style: gutterStyle,
+              ),
+            ),
+          ),
+          Expanded(child: lineContent),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _buildBranchPlate({
+  required FolioController controller,
+  required BranchSiblingSummary summary,
+  required EngineNode node,
+  required bool isActive,
+  required bool inlineHeader,
+  required bool reduceMotionOverride,
+  required ValueChanged<EngineNode>? onCopyBranch,
+  required ValueChanged<int>? onRestoreBranch,
+  Widget Function(Widget body)? wrapBody,
+}) {
+  final body = BranchPaneBody(controller: controller, node: node);
+  return BranchPanePlate(
+    summary: summary,
+    isActive: isActive,
+    inlineHeader: inlineHeader,
+    reduceMotionOverride: reduceMotionOverride,
+    onCopy: onCopyBranch == null ? null : () => onCopyBranch(node),
+    onRestore: onRestoreBranch == null
+        ? null
+        : () => onRestoreBranch(summary.index),
+    child: wrapBody == null ? body : wrapBody(body),
+  );
 }
 
 /// Synchronized side-by-side branch comparison plates with proportional scroll mapping.
@@ -360,37 +362,30 @@ class _BranchSideBySideViewState extends State<BranchSideBySideView> {
     if (srcMax <= 0 || dstMax <= 0) return;
     _syncing = true;
     try {
-      final ratio = (source.offset / srcMax).clamp(0.0, 1.0);
-      target.jumpTo(ratio * dstMax);
+      target.jumpTo((source.offset / srcMax).clamp(0.0, 1.0) * dstMax);
     } finally {
       _syncing = false;
     }
   }
 
-  Widget _buildScrollPlate({
-    required Key scrollKey,
-    required ScrollController scrollCtrl,
-    required EngineNode node,
-    required BranchSiblingSummary summary,
-    required bool isActive,
-  }) => BranchPanePlate(
+  Widget _scrollPlate(
+    Key key,
+    ScrollController ctrl,
+    EngineNode node,
+    BranchSiblingSummary summary,
+    bool active,
+  ) => _buildBranchPlate(
+    controller: widget.controller,
     summary: summary,
-    isActive: isActive,
+    node: node,
+    isActive: active,
     inlineHeader: true,
     reduceMotionOverride: widget.reduceMotionOverride,
-    onCopy: widget.onCopyBranch == null
-        ? null
-        : () => widget.onCopyBranch!(node),
-    onRestore: widget.onRestoreBranch == null
-        ? null
-        : () => widget.onRestoreBranch!(summary.index),
-    child: ConstrainedBox(
+    onCopyBranch: widget.onCopyBranch,
+    onRestoreBranch: widget.onRestoreBranch,
+    wrapBody: (body) => ConstrainedBox(
       constraints: BoxConstraints(maxHeight: widget.maxPaneHeight),
-      child: SingleChildScrollView(
-        key: scrollKey,
-        controller: scrollCtrl,
-        child: BranchPaneBody(controller: widget.controller, node: node),
-      ),
+      child: SingleChildScrollView(key: key, controller: ctrl, child: body),
     ),
   );
 
@@ -404,24 +399,24 @@ class _BranchSideBySideViewState extends State<BranchSideBySideView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: _buildScrollPlate(
-            scrollKey: const ValueKey<String>('branch_compare_scroll_base'),
-            scrollCtrl: _baseScroll,
-            node: widget.baseNode,
-            summary: widget.baseSummary,
-            isActive: widget.baseIsActive,
+          child: _scrollPlate(
+            const ValueKey<String>('branch_compare_scroll_base'),
+            _baseScroll,
+            widget.baseNode,
+            widget.baseSummary,
+            widget.baseIsActive,
           ),
         ),
         BistreSpacing.sym(10).pad(
           SizedBox(width: 1, height: 32, child: ColoredBox(color: ruleColor)),
         ),
         Expanded(
-          child: _buildScrollPlate(
-            scrollKey: const ValueKey<String>('branch_compare_scroll_compare'),
-            scrollCtrl: _compareScroll,
-            node: widget.compareNode,
-            summary: widget.compareSummary,
-            isActive: widget.compareIsActive,
+          child: _scrollPlate(
+            const ValueKey<String>('branch_compare_scroll_compare'),
+            _compareScroll,
+            widget.compareNode,
+            widget.compareSummary,
+            widget.compareIsActive,
           ),
         ),
       ],
@@ -452,21 +447,27 @@ class BranchStackedView extends StatelessWidget {
   final ValueChanged<EngineNode>? onCopyBranch;
   final ValueChanged<int>? onRestoreBranch;
 
-  Widget _pane(BranchSiblingSummary summary, EngineNode node, bool active) =>
-      BranchPanePlate(
-        summary: summary,
-        isActive: active,
-        reduceMotionOverride: reduceMotionOverride,
-        onCopy: onCopyBranch == null ? null : () => onCopyBranch!(node),
-        onRestore: onRestoreBranch == null
-            ? null
-            : () => onRestoreBranch!(summary.index),
-        child: BranchPaneBody(controller: controller, node: node),
-      );
-
   @override
   Widget build(BuildContext context) => bistreColumn([
-    _pane(baseSummary, baseNode, baseIsActive),
-    _pane(compareSummary, compareNode, compareIsActive),
+    _buildBranchPlate(
+      controller: controller,
+      summary: baseSummary,
+      node: baseNode,
+      isActive: baseIsActive,
+      inlineHeader: false,
+      reduceMotionOverride: reduceMotionOverride,
+      onCopyBranch: onCopyBranch,
+      onRestoreBranch: onRestoreBranch,
+    ),
+    _buildBranchPlate(
+      controller: controller,
+      summary: compareSummary,
+      node: compareNode,
+      isActive: compareIsActive,
+      inlineHeader: false,
+      reduceMotionOverride: reduceMotionOverride,
+      onCopyBranch: onCopyBranch,
+      onRestoreBranch: onRestoreBranch,
+    ),
   ], spacing: BistreSpacing.s12);
 }
