@@ -5,13 +5,13 @@
 //! - `.no_proxy()` (proxy env vars never reroute model traffic) and `Policy::none()` redirects;
 //!   up to [`MAX_REDIRECT_HOPS`] redirects are followed manually and each hop is re-validated.
 //! - Full IANA special-purpose IPv4/IPv6 exclusions (incl. CGNAT, ULA, documentation ranges,
-//!   6to4/Teredo, NAT64 and IPv4-mapped unwrapping), scoped `%zone` hosts, `*.localhost`, and
-//!   URLs with embedded credentials are rejected.
+//!   6to4/Teredo, SIIT, NAT64, and IPv4-mapped unwrapping), scoped `%zone` hosts, `*.localhost`,
+//!   and URLs with embedded credentials are rejected.
 //! - Bodies stream into a hard byte cap instead of buffering the whole response.
 //! - Fail-closed: if the hardened client cannot be built, every request errors; it never falls
 //!   back to the provider client.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope};
@@ -23,6 +23,7 @@ use crate::http_types::{
     ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, Method, StatusCode,
     USER_AGENT,
 };
+pub use crate::platform::ssrf_ip::is_public_ip;
 use crate::url_parse::Url;
 
 /// Maximum manually followed redirects.
@@ -345,85 +346,6 @@ pub fn filter_cross_origin_redirect_headers(headers: &HeaderMap) -> HeaderMap {
     safe
 }
 
-/// Returns `true` only for globally routable unicast addresses (unmapping IPv4-mapped IPv6
-/// `::ffff:0:0/96` BEFORE policy evaluation).
-pub fn is_public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_public_v4(v4),
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => is_public_v4(v4),
-            None => is_public_v6(v6),
-        },
-    }
-}
-
-fn in_v4(ip: Ipv4Addr, net: [u8; 4], prefix: u32) -> bool {
-    let mask = if prefix == 0 {
-        0
-    } else {
-        u32::MAX << (32 - prefix)
-    };
-    (u32::from(ip) & mask) == (u32::from(Ipv4Addr::from(net)) & mask)
-}
-
-fn is_public_v4(ip: Ipv4Addr) -> bool {
-    const BLOCKED: [([u8; 4], u32); 16] = [
-        ([0, 0, 0, 0], 8),       // "this network"
-        ([10, 0, 0, 0], 8),      // RFC 1918
-        ([100, 64, 0, 0], 10),   // CGNAT shared address space
-        ([127, 0, 0, 0], 8),     // loopback
-        ([169, 254, 0, 0], 16),  // link-local (cloud metadata)
-        ([172, 16, 0, 0], 12),   // RFC 1918
-        ([192, 0, 0, 0], 24),    // IETF protocol assignments
-        ([192, 0, 2, 0], 24),    // TEST-NET-1
-        ([192, 31, 196, 0], 24), // AS112-v4
-        ([192, 52, 193, 0], 24), // AMT
-        ([192, 88, 99, 0], 24),  // deprecated 6to4 relay anycast
-        ([192, 168, 0, 0], 16),  // RFC 1918
-        ([198, 18, 0, 0], 15),   // benchmarking
-        ([198, 51, 100, 0], 24), // TEST-NET-2
-        ([203, 0, 113, 0], 24),  // TEST-NET-3
-        ([224, 0, 0, 0], 3),     // multicast (224/4) + reserved (240/4) + broadcast
-    ];
-    !BLOCKED.iter().any(|&(net, prefix)| in_v4(ip, net, prefix))
-}
-
-fn in_v6(ip: Ipv6Addr, net: [u16; 8], prefix: u32) -> bool {
-    let mask = if prefix == 0 {
-        0
-    } else {
-        u128::MAX << (128 - prefix)
-    };
-    (u128::from(ip) & mask) == (u128::from(Ipv6Addr::from(net)) & mask)
-}
-
-/// IANA special-purpose IPv6 blocks (beyond IPv4-mapped / NAT64 handling).
-const BLOCKED_V6: [([u16; 8], u32); 12] = [
-    ([0, 0, 0, 0, 0, 0, 0, 0], 96), // unspecified, loopback, IPv4-compatible
-    ([0x64, 0xff9b, 1, 0, 0, 0, 0, 0], 48), // local-use NAT64
-    ([0x100, 0, 0, 0, 0, 0, 0, 0], 64), // discard-only
-    ([0x2001, 0, 0, 0, 0, 0, 0, 0], 23), // IETF protocol assignments (incl. Teredo)
-    ([0x2001, 0xdb8, 0, 0, 0, 0, 0, 0], 32), // documentation
-    ([0x2002, 0, 0, 0, 0, 0, 0, 0], 16), // 6to4
-    ([0x3fff, 0, 0, 0, 0, 0, 0, 0], 20), // documentation (RFC 9637)
-    ([0x5f00, 0, 0, 0, 0, 0, 0, 0], 16), // segment routing SIDs
-    ([0xfc00, 0, 0, 0, 0, 0, 0, 0], 7), // unique local
-    ([0xfe80, 0, 0, 0, 0, 0, 0, 0], 10), // link-local
-    ([0xfec0, 0, 0, 0, 0, 0, 0, 0], 10), // deprecated site-local
-    ([0xff00, 0, 0, 0, 0, 0, 0, 0], 8), // multicast
-];
-
-fn is_public_v6(ip: Ipv6Addr) -> bool {
-    // NAT64 well-known prefix embeds an IPv4 destination in the low 32 bits.
-    if in_v6(ip, [0x64, 0xff9b, 0, 0, 0, 0, 0, 0], 96) {
-        let low = u32::try_from(u128::from(ip) & 0xffff_ffff).unwrap_or(0);
-        return is_public_v4(Ipv4Addr::from(low));
-    }
-    !BLOCKED_V6
-        .iter()
-        .any(|&(net, prefix)| in_v6(ip, net, prefix))
-}
-
 /// DNS resolver that only ever hands public addresses to the connector.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PublicOnlyDnsResolver {
@@ -456,6 +378,11 @@ impl DnsResolver for PublicOnlyDnsResolver {
         let localhost_detail = self.localhost_detail;
         let no_public_address_detail = self.no_public_address_detail;
         Box::pin(async move {
+            if host.contains('%') {
+                return Err(
+                    Box::new(blocked("scoped_address")) as Box<dyn std::error::Error + Send + Sync>
+                );
+            }
             let lower = host.trim_end_matches('.').to_ascii_lowercase();
             if lower == "localhost" || lower.ends_with(".localhost") {
                 return Err(
@@ -482,130 +409,5 @@ impl DnsResolver for PublicOnlyDnsResolver {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn url_validation_rejects_local_credential_and_scoped_targets() {
-        assert!(validate_public_url("https://example.com/page").is_ok());
-        for bad in [
-            "file:///etc/passwd",
-            "ftp://example.com",
-            "http://localhost:8080",
-            "http://api.localhost/",
-            "http://127.0.0.1/",
-            "http://[::1]/",
-            "http://[fe80::1%25eth0]/",
-            "http://user:pass@example.com/",
-            "http://169.254.169.254/latest/meta-data",
-            "http://0x7f000001/",
-        ] {
-            assert!(validate_public_url(bad).is_err(), "{bad} must be rejected");
-        }
-    }
-
-    #[tokio::test]
-    async fn transport_refuses_loopback_even_via_dns_names() {
-        let transport = PublicWebTransport::new();
-        let res = transport.get("http://127.0.0.1:9/", 1024).await;
-        assert_eq!(
-            res.err().map(|e| e.key),
-            Some(DiagnosticKey::NetworkDestinationBlocked)
-        );
-        assert!(transport.get("http://localhost:9/", 1024).await.is_err());
-    }
-
-    struct FixedTestDns(SocketAddr);
-
-    impl DnsResolver for FixedTestDns {
-        fn resolve(&self, _host: &str) -> DnsResolving {
-            let addr = self.0;
-            Box::pin(async move { Ok(Box::new(std::iter::once(addr)) as DnsAddrs) })
-        }
-    }
-
-    #[tokio::test]
-    async fn get_with_headers_blocks_redirect_to_disallowed_network_host_scope()
-    -> Result<(), Box<dyn std::error::Error>> {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-        let addr = listener.local_addr()?;
-        let port = addr.port();
-        let server = crate::task_spawn::spawn_erased(async move {
-            for _ in 0..3 {
-                let Ok((mut sock, _)) = listener.accept().await else {
-                    break;
-                };
-                let mut buf = [0_u8; 1024];
-                let Ok(n) = sock.read(&mut buf).await else {
-                    break;
-                };
-                let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
-                let resp = if req.starts_with("GET /redirect-out ") {
-                    format!(
-                        "HTTP/1.1 302 Found\r\nLocation: http://blocked.example:{port}/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    )
-                } else if req.starts_with("GET /redirect-same ") {
-                    format!(
-                        "HTTP/1.1 302 Found\r\nLocation: http://allowed.example:{port}/ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    )
-                } else {
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
-                        .to_owned()
-                };
-                if sock.write_all(resp.as_bytes()).await.is_err() {
-                    break;
-                }
-            }
-        });
-
-        let transport = PublicWebTransport::with_test_dns(Arc::new(FixedTestDns(addr)));
-        let scope = NetworkHostScope::allow_hosts(["allowed.example"]);
-
-        let blocked_err = transport
-            .get_with_headers(
-                &format!("http://allowed.example:{port}/redirect-out"),
-                &HeaderMap::new(),
-                4096,
-                &scope,
-            )
-            .await
-            .err()
-            .ok_or("expected redirect to disallowed host to fail")?;
-        assert_eq!(blocked_err.key, DiagnosticKey::NetworkDestinationBlocked);
-        assert_eq!(
-            blocked_err.detail_code.as_deref(),
-            Some("capability_host_denied")
-        );
-
-        let allowed_ok = transport
-            .get_with_headers(
-                &format!("http://allowed.example:{port}/redirect-same"),
-                &HeaderMap::new(),
-                4096,
-                &scope,
-            )
-            .await?;
-        assert_eq!(allowed_ok.status, 200);
-        assert_eq!(allowed_ok.body, b"ok");
-        server.await?;
-        Ok(())
-    }
-
-    proptest::proptest! {
-        #[test]
-        fn rfc1918_and_link_local_ipv4_are_never_public(
-            a in 0_u8..=255,
-            b in 0_u8..=255,
-            c in 0_u8..=255,
-        ) {
-            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(10, a, b, c))));
-            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(127, a, b, c))));
-            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(169, 254, b, c))));
-            assert!(!is_public_ip(IpAddr::V4(Ipv4Addr::new(192, 168, b, c))));
-            let mapped = Ipv4Addr::new(10, a, b, c).to_ipv6_mapped();
-            assert!(!is_public_ip(IpAddr::V6(mapped)));
-        }
-    }
-}
+#[path = "ssrf_tests.rs"]
+mod tests;
