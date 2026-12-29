@@ -316,18 +316,24 @@ class _QuillInputState extends State<QuillInput>
         contentInsertionConfiguration: widget.contentInsertionConfiguration,
       ),
     );
+    final ambientDir = Directionality.maybeOf(context) ?? TextDirection.ltr;
+    final caretAtPlaceholderStart =
+        _focused && (effectiveDir ?? ambientDir) == ambientDir;
+    final placeholder = QuillPlaceholder(
+      text: widget.placeholder,
+      maxLines: widget.obscureText
+          ? 1
+          : (widget.placeholderMaxLines ?? widget.maxLines),
+    );
     return Stack(
       alignment: !widget.obscureText && widget.minLines > 1
           ? AlignmentDirectional.topStart
           : AlignmentDirectional.centerStart,
       children: [
         if (isEmpty)
-          QuillPlaceholder(
-            text: widget.placeholder,
-            maxLines: widget.obscureText
-                ? 1
-                : (widget.placeholderMaxLines ?? widget.maxLines),
-          ),
+          caretAtPlaceholderStart
+              ? const EdgeInsetsDirectional.only(start: 6).pad(placeholder)
+              : placeholder,
         if (_scrollController != null)
           ScrollEdgeFade(
             fadeColor: widget.scrollEdgeFadeColor ?? theme.bgElevated,

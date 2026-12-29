@@ -114,7 +114,7 @@ void _appendRunSpan(
           );
       spans.add(
         TextSpan(
-          text: '\u2009${_isolateLtr(l10n, run.text)}\u2009',
+          text: '\u202F${_isolateLtr(l10n, run.text)}\u202F',
           style: codeStyle,
         ),
       );
