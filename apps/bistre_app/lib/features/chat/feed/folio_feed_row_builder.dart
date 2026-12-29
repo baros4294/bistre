@@ -131,74 +131,75 @@ Widget _buildStreamingRow(BuildContext context, FolioFeedRowContext rowCtx) {
   final ctrl = rowCtx.controller;
   final proj = rowCtx.projection;
   final tid = ctrl.activeThread?.id ?? proj.threadId;
-  // Leaf-isolated live reply: only this subtree rebuilds per 16 ms delta batch.
-  return ReadingColumn(
-    child: buildStreamingPassageCard(
-      context,
-      controller: ctrl,
-      assistantName: rowCtx.assistantName,
-      provider: rowCtx.activeProvider,
-      modelId: ctrl.activeModelId,
-      committedSteps: renderStepsToTimeline(proj.trailingLiveSteps, tid),
-      committedDurationMs: proj.trailingDurationMs,
-      hasSignature: proj.trailingHasSignature,
-      toolActivities: uncommittedToolRows(
-        ctrl.toolApprovalController.toolActivities,
-        proj.committedToolCallIds,
+  // Leaf-isolated live reply: only this subtree rebuilds/repaints per 16 ms delta batch.
+  return RepaintBoundary(
+    child: ReadingColumn(
+      child: buildStreamingPassageCard(
+        context,
+        controller: ctrl,
+        assistantName: rowCtx.assistantName,
+        provider: rowCtx.activeProvider,
+        modelId: ctrl.activeModelId,
+        committedSteps: renderStepsToTimeline(proj.trailingLiveSteps, tid),
+        committedDurationMs: proj.trailingDurationMs,
+        hasSignature: proj.trailingHasSignature,
+        toolActivities: uncommittedToolRows(
+          ctrl.toolApprovalController.toolActivities,
+          proj.committedToolCallIds,
+        ),
+        prefs: ctrl.uiPrefs,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        onCopyCode: ctrl.copyCode,
+        onOpenLink: ctrl.openLink,
+        onQuoteThinking: rowCtx.onReplyToPassage,
+        onToolApproval: ctrl.toolApprovalController.respondToolApproval,
+        onRewindCheckpoint: rowCtx.onRewindCheckpoint,
       ),
-      prefs: ctrl.uiPrefs,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      onCopyCode: ctrl.copyCode,
-      onOpenLink: ctrl.openLink,
-      onQuoteThinking: rowCtx.onReplyToPassage,
-      onToolApproval: ctrl.toolApprovalController.respondToolApproval,
-      onRewindCheckpoint: rowCtx.onRewindCheckpoint,
     ),
+  );
+}
+
+Widget _buildBranchFoldBanner(FolioController ctrl, EngineRenderRow row) {
+  final fold = row.branchFold!;
+  final head = fold.foldedBranchHead;
+  final canUnfold =
+      row.actions.contains('unfold_branch') && head != null && head.isNotEmpty;
+  return BranchFoldBannerCard(
+    fold: fold,
+    unfolding: ctrl.threadBranchController.isUnfoldingBranch(row.key),
+    onUnfold: canUnfold
+        ? () => unawaited(
+            ctrl.threadBranchController.unfoldBranch(
+              rowKey: row.key,
+              foldedBranchHead: head,
+              foldNodeId: row.nodeId,
+            ),
+          )
+        : null,
   );
 }
 
 Widget? _buildSpecialRow(FolioFeedRowContext rowCtx, EngineRenderRow row) {
   final ctrl = rowCtx.controller;
-  if (row.kind == 'branch_fold_banner' && row.branchFold != null) {
-    final fold = row.branchFold!;
-    final head = fold.foldedBranchHead;
-    final canUnfold =
-        row.actions.contains('unfold_branch') &&
-        head != null &&
-        head.isNotEmpty;
-    return BranchFoldBannerCard(
-      fold: fold,
-      unfolding: ctrl.threadBranchController.isUnfoldingBranch(row.key),
-      onUnfold: canUnfold
-          ? () => unawaited(
-              ctrl.threadBranchController.unfoldBranch(
-                rowKey: row.key,
-                foldedBranchHead: head,
-                foldNodeId: row.nodeId,
-              ),
-            )
-          : null,
-    );
-  }
-  if (row.kind == 'ask_user_prompt' && row.askQuestion != null) {
-    return AskUserCard(
+  return switch (row.kind) {
+    'branch_fold_banner' when row.branchFold != null => _buildBranchFoldBanner(
+      ctrl,
+      row,
+    ),
+    'ask_user_prompt' when row.askQuestion != null => AskUserCard(
       question: (question: row.askQuestion!, options: row.askOptions),
       onAnswer: row.style.canAct
           ? (o) => unawaited(ctrl.submitPassage(o))
           : null,
-    );
-  }
-  if (row.kind == 'plan_approval' && row.planSummary != null) {
-    return PlanApprovalCard(
+    ),
+    'plan_approval' when row.planSummary != null => PlanApprovalCard(
       plan: (title: row.planTitle, summary: row.planSummary!),
       onApprove: row.style.canAct
           ? () => unawaited(approvePlanRun(ctrl, rowCtx.l10n))
           : null,
       onRevise: row.style.canAct ? (rowCtx.onFocusComposer ?? _noop) : null,
-    );
-  }
-  if (row.kind == 'tool_activity_group' && row.turn != null) {
-    return UnifiedThinkingToolDrawer(
+    ),
+    'tool_activity_group' when row.turn != null => UnifiedThinkingToolDrawer(
       steps: renderStepsToTimeline(row.turn!.steps, rowCtx.projection.threadId),
       totalDurationMs: row.turn!.totalDurationMs,
       hasSignature: row.turn!.hasSignature,
@@ -211,18 +212,14 @@ Widget? _buildSpecialRow(FolioFeedRowContext rowCtx, EngineRenderRow row) {
       onOpenLink: ctrl.openLink,
       onOpenAttachment: ctrl.threadTransferController.openSentAttachment,
       attachmentPathResolver: ctrl.threadTransferController.sentAttachmentPath,
-    );
-  }
-  if (row.kind == 'compaction_summary') {
-    return CompactionSummaryCard(content: row.body);
-  }
-  if (row.kind == 'goal_check_note') return const GoalCheckNote();
-  if (row.kind == 'background_task_wakeup') {
-    return BackgroundTaskWakeupNote(
+    ),
+    'compaction_summary' => CompactionSummaryCard(content: row.body),
+    'goal_check_note' => const GoalCheckNote(),
+    'background_task_wakeup' => BackgroundTaskWakeupNote(
       node: row.toEngineNode(rowCtx.projection.threadId),
-    );
-  }
-  return null;
+    ),
+    _ => null,
+  };
 }
 
 Widget _buildPassageRow(
@@ -244,6 +241,14 @@ Widget _buildPassageRow(
         );
   final isComparing =
       branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey);
+  final passageItem = _buildPassageItem(
+    rowCtx,
+    row,
+    node,
+    branchInfo,
+    isComparing,
+    index,
+  );
   return bistreColumn([
     if (row.style.isPinnedContextStart)
       buildPinnedContextBanner(
@@ -259,23 +264,9 @@ Widget _buildPassageRow(
               transitionKey: id,
               beginOffset: const Offset(0, 0.01),
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: _buildPassageItem(
-                rowCtx,
-                row,
-                node,
-                branchInfo,
-                isComparing,
-                index,
-              ),
+              child: passageItem,
             )
-          : _buildPassageItem(
-              rowCtx,
-              row,
-              node,
-              branchInfo,
-              isComparing,
-              index,
-            ),
+          : passageItem,
     ),
     if (isComparing)
       FolioFadeSlide(

@@ -36,6 +36,17 @@ class ComposerAsides extends StatelessWidget {
   }
 }
 
+Color _cardBg(BistreThemeData t) =>
+    t.reducedEffects ? t.bgElevated : t.bgSurface;
+
+BoxDecoration _cardDecoration(BistreThemeData t) => BoxDecoration(
+  color: _cardBg(t),
+  borderRadius: BistreRadius.card,
+  border: Border.all(
+    color: t.reducedEffects ? t.borderControl : t.borderHairline,
+  ),
+);
+
 Widget _composerCalloutBanner(
   BistreThemeData theme, {
   required Key bannerKey,
@@ -46,23 +57,13 @@ Widget _composerCalloutBanner(
     6,
   ),
   required Widget child,
-}) {
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
-  return BistreSpacing.steb(8, 8, 8, 0).pad(
-    DecoratedBox(
-      key: bannerKey,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: hairline),
-      ),
-      child: padding.pad(child),
-    ),
-  );
-}
+}) => BistreSpacing.steb(8, 8, 8, 0).pad(
+  DecoratedBox(
+    key: bannerKey,
+    decoration: _cardDecoration(theme),
+    child: padding.pad(child),
+  ),
+);
 
 /// Queued steering & follow-up banner rendered above the composer input.
 Widget buildComposerSteeringBanner(
@@ -89,7 +90,7 @@ Widget buildComposerSteeringBanner(
           fontWeight: FontWeight.w600,
           singleLine: true,
           tabularFigures: true,
-        ),
+        ).flexible,
       ], spacing: 6).align(AlignmentDirectional.centerStart),
       for (final (i, item) in items.indexed) ...[
         if (i > 0) const FolioDivider(),
@@ -130,9 +131,9 @@ Widget _buildSteeringItemRow(
               color: item.isSteerLane ? t.statusWarn : t.inkSecondary,
               fontWeight: FontWeight.w500,
               singleLine: true,
-            ),
+            ).flexible,
           ], spacing: 5),
-        ),
+        ).flexible,
         if (item.content.isNotEmpty)
           InkText.caption(
             item.content,
@@ -294,8 +295,8 @@ class _SideAnswerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final answer = ctrl.sideAnswer;
     final avail = math.max(
       0.0,
@@ -310,6 +311,7 @@ class _SideAnswerCard extends StatelessWidget {
       avail * math.min(0.62, 0.38 + math.max(0.0, scale - 1.0) * 0.24),
     );
     final compact = viewportCap < 96.0;
+    final surfaceBg = _cardBg(theme);
     final answerView = answer == null
         ? InkText.compact(
             l10n.t(L10nKey.composerSideAnswering),
@@ -326,7 +328,7 @@ class _SideAnswerCard extends StatelessWidget {
       child: compact || answer == null
           ? answerView
           : ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
+              fadeColor: surfaceBg,
               child: answerView,
             ).constrain(
               maxHeight: math.min(
@@ -347,16 +349,8 @@ class _SideAnswerCard extends StatelessWidget {
       const SizedBox(height: BistreSpacing.s8),
       if (compact) liveAnswer else liveAnswer.flexible,
     ]);
-    final surfaceBg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
-    final hairline = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: surfaceBg,
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: hairline),
-      ),
+      decoration: _cardDecoration(theme),
       child:
           BistreSpacing.steb(
             BistreSpacing.s12,

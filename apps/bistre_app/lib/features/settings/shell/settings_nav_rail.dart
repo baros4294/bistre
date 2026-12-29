@@ -218,13 +218,8 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     final hasSummary = summary != null && summary.isNotEmpty;
     final railColor = theme.reducedEffects
         ? theme.borderControl
-        : theme.accentBrass;
-    final activeFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgElevated,
-          );
+        : theme.accentWax;
+    final activeFill = theme.activeSelectionFill(theme.bgSurface);
     return buildSettingsHoverTile(
       focusNode: focusNode,
       label: label,
