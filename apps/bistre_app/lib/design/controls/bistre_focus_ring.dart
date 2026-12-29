@@ -6,6 +6,51 @@ import 'package:flutter/widgets.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
+final Map<(int, int, int, int, int), Color> _focusRingCache =
+    <(int, int, int, int, int), Color>{};
+
+/// Resolves an OKLCH-calibrated keyboard focus ring color guaranteed to meet
+/// `WCAG >= 3.0:1` and `APCA |Lc| >= 60` against all primary theme surfaces.
+Color calibratedFocusRingColor(BistreThemeData theme) {
+  final base = focusRingColor(theme);
+  final key = (
+    base.toARGB32(),
+    theme.bgCanvas.toARGB32(),
+    theme.bgSurface.toARGB32(),
+    theme.bgElevated.toARGB32(),
+    theme.inkPrimary.toARGB32(),
+  );
+  if (_focusRingCache[key] case final cached?) return cached;
+  if (_focusRingCache.length >= 24) _focusRingCache.clear();
+  final resolved = Color(
+    BistreContrast.ensureContrast(
+      key.$1,
+      <int>[key.$2, key.$3, key.$4],
+      towardArgb: key.$5,
+      minRatio: theme.reducedEffects ? 4.5 : 3.0,
+      minApcaLc: 60.0,
+    ),
+  );
+  return _focusRingCache[key] = resolved;
+}
+
+/// Pure-Widgets dual-color focus ring shadows using [calibratedFocusRingColor]
+/// (`APCA |Lc| >= 60` outer ring + high-contrast inner halo, zero `saveLayer`).
+List<BoxShadow> calibratedFocusRingShadows(
+  BistreThemeData theme, {
+  List<BoxShadow> baseShadows = const <BoxShadow>[],
+}) => <BoxShadow>[
+  ...baseShadows,
+  BoxShadow(
+    color: calibratedFocusRingColor(theme),
+    spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
+  ),
+  BoxShadow(
+    color: dualFocusHaloColor(theme),
+    spreadRadius: kDualFocusInnerWidth,
+  ),
+];
+
 /// Tracks pointer vs keyboard interaction modality so mouse clicks do not leave
 /// stale focus rings while keyboard navigation (`Tab`, `Shift+Tab`, arrows, `Esc`)
 /// immediately reveals crisp WCAG 2.2 AA focus indicators.
@@ -201,13 +246,13 @@ class _BistreFocusRingState extends State<BistreFocusRing>
           ? BoxDecoration(
               borderRadius: widget.borderRadius,
               border: Border.all(
-                color: focusRingColor(theme),
+                color: calibratedFocusRingColor(theme),
                 width: kDualFocusOuterWidth,
               ),
             )
           : BoxDecoration(
               borderRadius: widget.borderRadius,
-              boxShadow: dualFocusRingShadows(theme),
+              boxShadow: calibratedFocusRingShadows(theme),
             );
       final innerRadius = _deflateBorderRadius(
         widget.borderRadius,
