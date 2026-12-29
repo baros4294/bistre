@@ -9,9 +9,10 @@ import '../controls/press_feedback.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
-import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'popover_placement.dart';
+
+export 'overflow_menu_button.dart';
 
 /// One row of a [ContextMenuRegion] menu.
 class ContextMenuEntry {
@@ -30,11 +31,9 @@ class ContextMenuEntry {
   final bool dividerBefore;
 }
 
-/// Right-click menu for a region (touch keeps the visible action bar instead: a long-press is
-/// text selection there).
-/// `PlatformContextMenu`. It opens at the pointer, stays inside the window, fades out on
-/// close, and dismisses on Escape, an outside tap, or a choice. The entries repeat actions
-/// that also exist as visible or hover controls, so nothing is reachable only from here.
+/// Right-click menu for a region. Opens at the pointer, clamps inside the window
+/// via [PopoverGeometry.contextMenuPosition], fades smoothly on open/close, and
+/// dismisses on Escape, outside tap, or selection.
 class ContextMenuRegion extends StatefulWidget {
   const ContextMenuRegion({
     super.key,
@@ -73,9 +72,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     });
     menu.show();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && menu.isShowing && !scope.hasFocus) {
-        scope.requestFocus();
-      }
+      if (mounted && menu.isShowing && !scope.hasFocus) scope.requestFocus();
     });
   }
 
@@ -89,9 +86,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   @override
   void dispose() {
-    if (_menu != null) {
-      AnchoredPopoverRegistry.unregister(_dismiss);
-    }
+    if (_menu != null) AnchoredPopoverRegistry.unregister(_dismiss);
     _menuScope?.dispose();
     super.dispose();
   }
@@ -220,9 +215,8 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
               builder: (_, child) {
                 final t = parentAnim.value;
                 final s = 0.96 + 0.04 * t;
-                final dy = -0.02 * (1.0 - t);
                 return FractionalTranslation(
-                  translation: Offset(0, dy),
+                  translation: Offset(0, -0.02 * (1.0 - t)),
                   child: Transform(
                     alignment: AlignmentDirectional.topStart.resolve(dir),
                     transform: s == 1.0
@@ -260,8 +254,6 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
               dismissOnSecondaryTap: true,
             ),
           ),
-          // Window coordinates are physical by nature: the menu opens where the pointer is,
-          // measured, so rows can grow with the text and it still stays inside the window.
           CustomSingleChildLayout(
             delegate: _MenuAt(_at, Directionality.of(context)),
             child: _buildMenuSurface(context, BistreTheme.of(context), maxH),
@@ -272,13 +264,11 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   }
 }
 
-/// Opens the menu at [at], moved inside the window by its measured size.
 class _MenuAt extends SingleChildLayoutDelegate {
   const _MenuAt(this.at, this.textDirection);
 
   final Offset at;
   final TextDirection textDirection;
-
   static const double _margin = 8;
 
   @override
@@ -287,17 +277,13 @@ class _MenuAt extends SingleChildLayoutDelegate {
           .deflate(BistreSpacing.xy(_margin, _margin).resolve(textDirection));
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    double clamp(double v, double max) =>
-        v.clamp(_margin, math.max(_margin, max - _margin));
-    final rawX = textDirection == TextDirection.rtl
-        ? at.dx - childSize.width
-        : at.dx;
-    return Offset(
-      clamp(rawX, size.width - childSize.width),
-      clamp(at.dy, size.height - childSize.height),
-    );
-  }
+  Offset getPositionForChild(Size size, Size childSize) =>
+      PopoverGeometry.contextMenuPosition(
+        pointer: at,
+        viewportSize: size,
+        menuSize: childSize,
+        direction: textDirection,
+      );
 
   @override
   bool shouldRelayout(_MenuAt oldDelegate) =>
@@ -448,229 +434,4 @@ Widget contextMenuEntryList(
       ],
     ]),
   );
-}
-
-/// Pixel-aligned three-dot overflow glyph with a subtle active/open optical morph.
-class BistreOverflowDotsGlyph extends StatelessWidget {
-  const BistreOverflowDotsGlyph({
-    super.key,
-    required this.color,
-    this.scale = 1.0,
-    this.large = true,
-    this.open = false,
-  });
-
-  final Color color;
-  final double scale;
-  final bool large;
-  final bool open;
-
-  @override
-  Widget build(BuildContext context) {
-    final w = ((large ? 16.0 : 14.0) * scale).ceilToDouble();
-    final h = ((large ? 16.0 : 14.0) * scale).ceilToDouble();
-    return SizedBox(
-      width: w,
-      height: h,
-      child: CustomPaint(
-        size: Size(w, h),
-        painter: _OverflowDotsPainter(
-          color: color,
-          scale: scale,
-          large: large,
-          open: open,
-        ),
-      ),
-    );
-  }
-}
-
-class _OverflowDotsPainter extends CustomPainter {
-  const _OverflowDotsPainter({
-    required this.color,
-    required this.scale,
-    required this.large,
-    required this.open,
-  });
-
-  final Color color;
-  final double scale;
-  final bool large;
-  final bool open;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.width.isFinite || !size.height.isFinite) return;
-    final radius = (large ? 1.25 : 1.125) * scale;
-    final pitch = ((large ? 5.0 : 4.4) - (open ? 0.65 : 0.0)) * scale;
-    final cy = (size.height * 0.5).roundToDouble();
-    final cx = (size.width * 0.5).roundToDouble();
-    final paint = Paint()
-      ..color = color
-      ..isAntiAlias = true
-      ..style = PaintingStyle.fill;
-    canvas
-      ..drawCircle(Offset((cx - pitch).roundToDouble(), cy), radius, paint)
-      ..drawCircle(Offset(cx, cy), radius, paint)
-      ..drawCircle(Offset((cx + pitch).roundToDouble(), cy), radius, paint);
-  }
-
-  @override
-  bool shouldRepaint(_OverflowDotsPainter oldDelegate) =>
-      oldDelegate.color != color ||
-      oldDelegate.scale != scale ||
-      oldDelegate.large != large ||
-      oldDelegate.open != open;
-}
-
-/// Three-dot trigger opening a [BistreAnchoredPopover] with keyboard focus restoration.
-class BistreOverflowMenuButton extends StatefulWidget {
-  const BistreOverflowMenuButton({
-    super.key,
-    required this.semanticsLabel,
-    required this.menuBuilder,
-    this.tooltip,
-    this.dimension = 24,
-    this.preferredWidth = 224,
-    this.idleColor,
-    this.reduceMotionOverride = false,
-    this.controller,
-    this.focusNode,
-    this.onDismiss,
-    this.onOpenChanged,
-  });
-
-  final String semanticsLabel;
-  final Widget Function(
-    BuildContext context,
-    void Function({bool immediate}) close,
-  )
-  menuBuilder;
-  final String? tooltip;
-  final double dimension;
-  final double preferredWidth;
-  final Color? idleColor;
-  final bool reduceMotionOverride;
-  final FolioOverlayController? controller;
-  final FocusNode? focusNode;
-  final VoidCallback? onDismiss;
-  final ValueChanged<bool>? onOpenChanged;
-
-  @override
-  State<BistreOverflowMenuButton> createState() =>
-      _BistreOverflowMenuButtonState();
-}
-
-class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
-  final GlobalKey _triggerKey = GlobalKey();
-  FolioOverlayController? _ownCtrl;
-  LayerLink? _link;
-  FolioOverlayController? _listenedCtrl;
-
-  FolioOverlayController? get _activeCtrl => widget.controller ?? _ownCtrl;
-
-  void _syncListener() {
-    final target = widget.onOpenChanged != null ? _activeCtrl : null;
-    if (_listenedCtrl == target) return;
-    _listenedCtrl?.openListenable.removeListener(_notifyOpenChanged);
-    _listenedCtrl = target;
-    _listenedCtrl?.openListenable.addListener(_notifyOpenChanged);
-  }
-
-  void _notifyOpenChanged() {
-    final ctrl = _listenedCtrl;
-    if (ctrl != null) {
-      widget.onOpenChanged?.call(ctrl.openListenable.value);
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _syncListener();
-  }
-
-  @override
-  void didUpdateWidget(BistreOverflowMenuButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncListener();
-  }
-
-  @override
-  void dispose() {
-    _listenedCtrl?.openListenable.removeListener(_notifyOpenChanged);
-    super.dispose();
-  }
-
-  void _openLazy() {
-    final ctrl = _ownCtrl ??= FolioOverlayController();
-    _link ??= LayerLink();
-    _syncListener();
-    setState(() {});
-    ctrl.show();
-  }
-
-  Widget _buildButton(
-    BuildContext context, {
-    required bool open,
-    required VoidCallback onPressed,
-  }) {
-    final scale = iconScaleOf(context);
-    final large = widget.dimension >= 30;
-    return BistreIconButton(
-      key: _triggerKey,
-      focusNode: widget.focusNode,
-      semanticsLabel: widget.semanticsLabel,
-      tooltip: widget.tooltip,
-      dimension: widget.dimension,
-      color: open ? null : widget.idleColor,
-      active: open,
-      expanded: open,
-      onPressed: onPressed,
-      iconBuilder: (fg) => BistreOverflowDotsGlyph(
-        color: fg,
-        scale: scale,
-        large: large,
-        open: open,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ctrl = _activeCtrl;
-    if (ctrl == null) {
-      return _buildButton(context, open: false, onPressed: _openLazy);
-    }
-    final link = _link ??= LayerLink();
-    return anchoredPopoverTrigger(
-      controller: ctrl,
-      link: link,
-      overlayBuilder: (ctx) => BistreAnchoredPopover(
-        anchorContext: context,
-        link: link,
-        onDismiss: () {
-          widget.onDismiss?.call();
-          ctrl.hide();
-        },
-        preferredWidth: widget.preferredWidth,
-        preferredMaxHeight: 560,
-        alignStart: false,
-        preferBelow: true,
-        reduceMotionOverride: widget.reduceMotionOverride,
-        padding: const EdgeInsetsDirectional.all(4),
-        borderRadius: BistreRadius.r10,
-        child: ScrollEdgeFade(
-          fadeColor: BistreTheme.of(ctx).bgElevated,
-          child: widget.menuBuilder(
-            ctx,
-            ({bool immediate = false}) =>
-                immediate ? ctrl.hideNow() : ctrl.hide(),
-          ),
-        ),
-      ),
-      builder: (ctx, open) =>
-          _buildButton(ctx, open: open, onPressed: ctrl.toggle),
-    );
-  }
 }

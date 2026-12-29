@@ -58,8 +58,8 @@ Widget buildQuickSetupProviderSelector(
   ),
 ], spacing: BistreSpacing.s8);
 
-/// Spatially stable inline error slot for [ProviderQuickSetupCard] with
-/// directional `2 px` semantic start rail and crisp `1 px` hairline frame.
+/// Spatially stable inline error slot for [ProviderQuickSetupCard] framed with
+/// a crisp `1 px` hairline rounded-rectangle container.
 Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
   if (message == null) return const SizedBox.shrink().constrain(minHeight: 20);
   final hairline = theme.reducedEffects
