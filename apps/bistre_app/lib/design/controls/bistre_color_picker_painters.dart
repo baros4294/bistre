@@ -122,36 +122,6 @@ class HueSpectrumPainter extends CustomPainter {
       oldDelegate.textDirection != textDirection;
 }
 
-class HueThumbPainter extends CustomPainter {
-  const HueThumbPainter({
-    required this.hue,
-    required this.thumbStroke,
-    required this.thumbOuter,
-    required this.textDirection,
-  });
-
-  final double hue;
-  final Color thumbStroke, thumbOuter;
-  final TextDirection textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.isFinite) return;
-    final t = (hue / 360.0).clamp(0.0, 1.0);
-    final x = (textDirection == TextDirection.rtl ? 1.0 - t : t) * size.width;
-    final center = Offset(x.clamp(8.0, size.width - 8.0), size.height / 2.0);
-    canvas.drawCircle(center, 7.5, Paint()..color = thumbOuter);
-    canvas.drawCircle(center, 5.5, Paint()..color = thumbStroke);
-  }
-
-  @override
-  bool shouldRepaint(HueThumbPainter oldDelegate) =>
-      oldDelegate.hue != hue ||
-      oldDelegate.thumbStroke != thumbStroke ||
-      oldDelegate.thumbOuter != thumbOuter ||
-      oldDelegate.textDirection != textDirection;
-}
-
 class OklchLightnessPainter extends CustomPainter {
   const OklchLightnessPainter({
     required this.chroma,
@@ -180,22 +150,23 @@ class OklchLightnessPainter extends CustomPainter {
       oldDelegate.textDirection != textDirection;
 }
 
-class OklchThumbPainter extends CustomPainter {
-  const OklchThumbPainter({
-    required this.lightness,
+/// Shared 1D thumb painter for Hue and OKLCH lightness tracks (`fraction` in `0..1`).
+class LinearThumbPainter extends CustomPainter {
+  const LinearThumbPainter({
+    required this.fraction,
     required this.thumbStroke,
     required this.thumbOuter,
     required this.textDirection,
   });
 
-  final double lightness;
+  final double fraction;
   final Color thumbStroke, thumbOuter;
   final TextDirection textDirection;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite) return;
-    final t = lightness.clamp(0.0, 1.0);
+    final t = fraction.clamp(0.0, 1.0);
     final x = (textDirection == TextDirection.rtl ? 1.0 - t : t) * size.width;
     final center = Offset(x.clamp(8.0, size.width - 8.0), size.height / 2.0);
     canvas.drawCircle(center, 7.5, Paint()..color = thumbOuter);
@@ -203,8 +174,8 @@ class OklchThumbPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(OklchThumbPainter oldDelegate) =>
-      oldDelegate.lightness != lightness ||
+  bool shouldRepaint(LinearThumbPainter oldDelegate) =>
+      oldDelegate.fraction != fraction ||
       oldDelegate.thumbStroke != thumbStroke ||
       oldDelegate.thumbOuter != thumbOuter ||
       oldDelegate.textDirection != textDirection;

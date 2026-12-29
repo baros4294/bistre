@@ -6767,3 +6767,190 @@ fn host_channel_method_parity_detects_missing_handlers_and_accepts_clean_parity(
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn bistre_lints_registry_sync_passes_on_current_repo_and_catches_drift() -> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut repo_findings = Vec::new();
+    crate::lints_registry_checks::check_bistre_lints_registry_sync(&repo_root, &mut repo_findings);
+    assert!(
+        repo_findings.is_empty(),
+        "expected current repo bistre_lints registry to match analysis_options.yaml: {repo_findings:?}"
+    );
+
+    let root = crate::io_util::create_scratch_dir("bistre_lints_registry_sync")?;
+    crate::io_util::write_string(
+        &root.join("tools/bistre_lints/lib/main.dart"),
+        concat!(
+            "void register(PluginRegistry registry) {\n",
+            "  registry.registerLintRule(AlphaRule());\n",
+            "  registry.registerLintRule(BetaRule());\n",
+            "  registry.registerLintRule(GammaRule());\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("tools/bistre_lints/lib/src/rules.dart"),
+        concat!(
+            "class AlphaRule extends AnalysisRule {\n",
+            "  static const LintCode code = LintCode('bistre_alpha', 'msg');\n",
+            "}\n",
+            "class BetaRule extends AnalysisRule {\n",
+            "  static const LintCode code = LintCode(name: 'bistre_beta', 'msg');\n",
+            "}\n",
+            "class GammaRule extends AnalysisRule {\n",
+            "  static const LintCode code = LintCode('bistre_gamma', 'msg');\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("analysis_options.yaml"),
+        concat!(
+            "plugins:\n",
+            "  bistre_lints:\n",
+            "    path: tools/bistre_lints\n",
+            "    diagnostics:\n",
+            "      bistre_alpha: true\n",
+            "      bistre_beta: false\n",
+            "      bistre_stale_unknown: true\n",
+        ),
+    )?;
+
+    let mut bad = Vec::new();
+    crate::lints_registry_checks::check_bistre_lints_registry_sync(&root, &mut bad);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(bad.len(), 3, "expected missing + false + stale: {bad:?}");
+    assert!(bad.iter().all(|f| f.rule == "bistre-lints-registry-sync"));
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("bistre_gamma") && f.message.contains("missing"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("bistre_beta") && f.message.contains("false"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("bistre_stale_unknown") && f.message.contains("unknown"))
+    );
+    Ok(())
+}
+
+#[test]
+fn no_scheduled_auto_release_passes_on_current_repo_and_rejects_schedule_block()
+-> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut repo_findings = Vec::new();
+    crate::workflow_checks::check_no_scheduled_auto_release(&repo_root, &mut repo_findings);
+    assert!(
+        repo_findings.is_empty(),
+        "expected current repo release workflows to pass: {repo_findings:?}"
+    );
+
+    let root = crate::io_util::create_scratch_dir("bistre_no_scheduled_release")?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/release.yml"),
+        "name: Release\n# no cron schedule\non:\n  workflow_dispatch:\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/release-train.yml"),
+        concat!(
+            "name: Release Train\n",
+            "on:\n",
+            "  workflow_dispatch:\n",
+            "  schedule:\n",
+            "    - cron: '0 2 * * *'\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/release-tag.yml"),
+        "name: Release Tag\non: [workflow_dispatch, schedule]\n",
+    )?;
+
+    let mut bad = Vec::new();
+    crate::workflow_checks::check_no_scheduled_auto_release(&root, &mut bad);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        bad.iter().all(|f| f.rule == "no-scheduled-auto-release"
+            && f.fix_hint.contains("docs/CI_AND_RELEASE.md")),
+        "expected actionable docs/CI_AND_RELEASE.md error: {bad:?}"
+    );
+    assert!(
+        !bad.iter()
+            .any(|f| f.file == ".github/workflows/release.yml"),
+        "comment-only schedule mention must not trigger: {bad:?}"
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.file == ".github/workflows/release-train.yml")
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.file == ".github/workflows/release-tag.yml")
+    );
+    Ok(())
+}
+
+#[test]
+fn desktop_self_test_gate_sync_passes_on_current_repo_and_catches_missing_gates()
+-> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut repo_findings = Vec::new();
+    crate::workflow_checks::check_desktop_self_test_gate_sync(&repo_root, &mut repo_findings);
+    assert!(
+        repo_findings.is_empty(),
+        "expected current repo desktop --self-test gates to pass: {repo_findings:?}"
+    );
+
+    let root = crate::io_util::create_scratch_dir("bistre_desktop_self_test_sync")?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "name: CI\n",
+            "jobs:\n",
+            "  flutter-desktop:\n",
+            "    steps:\n",
+            "      - run: |\n",
+            "          # xvfb-run -a ./bistre_app --self-test\n",
+            "          echo skipped\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/release.yml"),
+        concat!(
+            "name: Release\n",
+            "jobs:\n",
+            "  packaging-smoke-linux:\n",
+            "    steps:\n",
+            "      - run: echo no smoke\n",
+            "  packaging-smoke-windows:\n",
+            "    steps:\n",
+            "      - run: Start-Process $exe -ArgumentList '--self-test'\n",
+        ),
+    )?;
+
+    let mut bad = Vec::new();
+    crate::workflow_checks::check_desktop_self_test_gate_sync(&root, &mut bad);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        bad.len(),
+        3,
+        "expected missing Linux CI, Windows CI, and Linux release self-test gates: {bad:?}"
+    );
+    assert!(bad.iter().all(|f| f.rule == "desktop-self-test-gate-sync"
+        && f.fix_hint.contains("docs/CI_AND_RELEASE.md")));
+    assert!(
+        bad.iter()
+            .any(|f| f.file == ".github/workflows/ci.yml" && f.message.contains("Linux"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.file == ".github/workflows/ci.yml" && f.message.contains("Windows"))
+    );
+    assert!(bad.iter().any(|f| f.file == ".github/workflows/release.yml"
+        && f.message.contains("packaging-smoke-linux")));
+    Ok(())
+}

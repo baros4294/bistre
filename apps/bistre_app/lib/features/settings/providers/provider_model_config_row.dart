@@ -8,7 +8,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -17,99 +16,97 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/model_picker/model_picker_metadata.dart';
-import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_rows.dart';
 import 'providers_settings_rows.dart';
 
-/// Sidebar list of providers with search and "+ Add provider" action.
-Widget buildProviderSidebarList({
-  required BistreThemeData theme,
-  required BistreLocalizationController l10n,
-  required FolioController ctrl,
-  required TextEditingController searchCtrl,
-  required FocusNode searchFocus,
-  required bool creating,
-  required String? selectedId,
-  required bool phone,
-  required VoidCallback onSearchChanged,
-  required void Function(EngineProviderPreset? tpl) onOpenCreate,
-  required ValueChanged<EngineProvider> onSelectProvider,
-}) {
-  final activeId = ctrl.activeProvider?.id;
-  final showSearch = !phone || ctrl.providers.length > 3;
-  final addBtn = EngravedButton(
-    label: l10n.t(L10nKey.providerAddButton),
-    primary: !creating && ctrl.providers.isEmpty,
-    compact: phone,
-    icon: BistreUiIcon.plus,
-    iconColor: (!creating && ctrl.providers.isEmpty)
-        ? theme.onAccentWax
-        : theme.accentBrass,
-    onPressed: () => onOpenCreate(ctrl.gateway.providerPresets().firstOrNull),
-  );
-  final shown = fuzzyFilter<EngineProvider>(
-    ctrl.providers,
-    showSearch ? searchCtrl.text : '',
-    (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
-  );
-  return bistreColumn([
-    addBtn,
-    if (showSearch) ...[
-      const SizedBox(height: BistreSpacing.s8),
-      buildSettingsSearchField(
-        l10n,
-        fieldKey: const ValueKey('providers_sidebar_search'),
-        controller: searchCtrl,
-        focusNode: searchFocus,
-        placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
-        onChanged: onSearchChanged,
-      ),
-    ],
-    const SizedBox(height: BistreSpacing.s12),
-    if (shown.isEmpty && ctrl.providers.isNotEmpty)
-      BistreLiveStatus.text(
-        l10n.t(L10nKey.commonNoMatches),
-        padding: BistreSpacing.xy(8, 10),
-        debounce: BistreLiveStatus.defaultDebounce,
-      )
-    else if (shown.isNotEmpty && phone)
-      ...buildSettingsEntityList<EngineProvider>(
-        shown,
-        phone: true,
-        itemBuilder: (p, cardRow) => ProviderListRow(
-          provider: p,
-          selected: false,
-          isActiveGlobal: activeId == p.id && p.isReady,
-          cardRow: cardRow,
-          onTap: () => onSelectProvider(p),
-        ),
-      )
-    else if (shown.isNotEmpty)
-      SlidingRubricSelectionRail<String>(
-        selected: !creating && shown.any((p) => p.id == selectedId)
-            ? selectedId
-            : null,
-        itemIds: [for (final p in shown) p.id],
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        barStartInset: 10,
-        builder: (_, keyFor, gliding) => bistreColumn([
-          for (final p in shown) ...[
-            KeyedSubtree(
-              key: keyFor(p.id),
-              child: ProviderListRow(
-                provider: p,
-                selected: !creating && selectedId == p.id,
-                isActiveGlobal: activeId == p.id && p.isReady,
-                suppressActiveChrome:
-                    gliding && !creating && selectedId == p.id,
-                onTap: () => onSelectProvider(p),
-              ),
+/// Top-level single-column list of configured providers with fuzzy search.
+class ProviderListOverview extends StatelessWidget {
+  const ProviderListOverview({
+    super.key,
+    required this.providers,
+    required this.activeProviderId,
+    required this.searchCtrl,
+    required this.searchFocus,
+    required this.onSearchChanged,
+    required this.onAddProvider,
+    required this.onSelectProvider,
+  });
+
+  final List<EngineProvider> providers;
+  final String? activeProviderId;
+  final TextEditingController searchCtrl;
+  final FocusNode searchFocus;
+  final VoidCallback onSearchChanged, onAddProvider;
+  final ValueChanged<EngineProvider> onSelectProvider;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final showSearch = providers.length > 3 || searchCtrl.text.isNotEmpty;
+    final shown = fuzzyFilter<EngineProvider>(
+      providers,
+      showSearch ? searchCtrl.text : '',
+      (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
+    );
+    final spacing = isPhoneWidth(context) || textScaleOf(context) >= 1.5
+        ? 14.0
+        : 20.0;
+
+    return bistreColumn(
+      [
+        SettingsPageHeader(title: l10n.t(L10nKey.settingsTabProviders)),
+        bistreWrap(
+          [
+            EngravedButton(
+              key: const ValueKey('providers_add_button'),
+              label: l10n.t(L10nKey.providerAddButton),
+              compact: true,
+              icon: BistreUiIcon.plus,
+              iconColor: theme.accentBrass,
+              onPressed: onAddProvider,
             ),
-            const SizedBox(height: 4),
+            if (showSearch)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: buildSettingsSearchField(
+                  l10n,
+                  fieldKey: const ValueKey('providers_sidebar_search'),
+                  controller: searchCtrl,
+                  focusNode: searchFocus,
+                  placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+                  onChanged: onSearchChanged,
+                ),
+              ),
           ],
-        ]),
-      ),
-  ]);
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          center: true,
+        ),
+        if (shown.isEmpty)
+          BistreLiveStatus.text(
+            l10n.t(L10nKey.commonNoMatches),
+            padding: BistreSpacing.xy(BistreSpacing.s4, 12),
+            debounce: BistreLiveStatus.defaultDebounce,
+          )
+        else
+          BistreSettingsSection(
+            children: [
+              for (final p in shown)
+                ProviderListRow(
+                  provider: p,
+                  selected: false,
+                  cardRow: true,
+                  isActiveGlobal: activeProviderId == p.id && p.isReady,
+                  onTap: () => onSelectProvider(p),
+                ),
+            ],
+          ),
+      ],
+      spacing: spacing,
+      max: true,
+    );
+  }
 }
 
 /// Renders the filterable loaded-models ledger inside provider detail settings.
@@ -388,14 +385,4 @@ Widget buildProviderModelConfigRow(
         onHideModel: onHideModel,
       ),
   ]),
-);
-
-/// Compact "Reset" trailing button for the provider Base URL input row.
-Widget buildProviderBaseUrlResetButton(
-  BistreLocalizationController l10n,
-  VoidCallback onReset,
-) => EngravedButton(
-  label: l10n.t(L10nKey.settingsAppearanceFontReset),
-  compact: true,
-  onPressed: onReset,
 );
