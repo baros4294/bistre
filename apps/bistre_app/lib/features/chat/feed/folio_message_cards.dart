@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
@@ -11,18 +10,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../settings/shared/settings_helpers.dart' show providerLabIcon;
-import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/live_turn_notifier.dart'
-    show LiveTurn, LiveTurnNotifier;
 import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope, buildSubagentWakeupNote;
-import '../markdown/markdown_folio_view.dart';
-import '../timeline/live_run_status_bar.dart';
-import '../timeline/tool_approval_controls.dart' show ToolApprovalResponder;
-import '../timeline/tool_timeline_view.dart';
-import '../timeline/turn_timeline.dart';
-import '../timeline/unified_thinking_tool_drawer.dart';
 import 'content_direction.dart';
 
 export 'earlier_messages_button.dart'
@@ -34,6 +23,7 @@ export 'earlier_messages_button.dart'
         buildPassageSpeakButton,
         passageActionBuilder,
         regenerateWithModelTrigger;
+export 'streaming_passage_card.dart' show buildStreamingPassageCard;
 
 Widget buildPinnedContextBanner(BuildContext context, VoidCallback onClear) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
@@ -133,220 +123,6 @@ mixin InlineEditCardMixin<T extends StatefulWidget>
   }
 }
 
-Widget buildStreamingPassageCard(
-  BuildContext context, {
-  required FolioController controller,
-  required String assistantName,
-  required EngineProvider? provider,
-  required String modelId,
-  List<TurnTimelineStep> committedSteps = const [],
-  int committedDurationMs = 0,
-  bool hasSignature = false,
-  List<ToolActivityEntry> toolActivities = const [],
-  UiDisplayPrefs prefs = const UiDisplayPrefs(),
-  required bool reduceMotionOverride,
-  required ValueChanged<String> onCopyCode,
-  ValueChanged<String>? onOpenLink,
-  ValueChanged<String>? onQuoteThinking,
-  ToolApprovalResponder? onToolApproval,
-  ValueChanged<String>? onRewindCheckpoint,
-}) {
-  final theme = BistreTheme.of(context);
-  final phone = isPhoneWidth(context);
-  // Hidden tool cards never hide a question: approvals always show.
-  final combinedSteps = <TurnTimelineStep>[
-    ...committedSteps,
-    for (final e in toolActivities)
-      if (prefs.showToolCards || e.status == 'awaiting_approval')
-        ToolTimelineStep(entry: e),
-  ];
-  final staticHeaderPrefix = bistreRow([
-    if (prefs.showModelIcon)
-      providerLabIcon(provider, modelId: modelId, size: 16),
-    Text(
-      assistantName,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: BistreTypography.labelStrong(
-        theme.inkPrimary,
-        config: theme.typography,
-        isRtl: Directionality.maybeOf(context) == TextDirection.rtl,
-      ),
-    ).flexible,
-    FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
-  ], spacing: BistreSpacing.s8);
-  final staticHeaderRow = bistreRow(
-    [
-      Flexible(flex: 0, child: staticHeaderPrefix),
-      InlineLiveRunStatus(controller: controller).exp,
-    ],
-    spacing: BistreSpacing.s12,
-    max: true,
-  );
-  final liveStatusWidget = InlineLiveRunStatus(
-    controller: controller,
-    compactMetaOnly: true,
-  );
-  return RepaintBoundary(
-    child: Semantics(
-      container: true,
-      child: _StreamingPassageHost(
-        liveTurn: controller.liveTurn,
-        showThinkingCards: prefs.showThinkingCards,
-        builder: (context, turn, hasText, hasLiveThinking, thinkingVersion) {
-          final liveThinkingRope = hasLiveThinking ? turn?.thinkingRope : null;
-          final liveThinking = hasLiveThinking && liveThinkingRope == null
-              ? (turn?.thinking ?? '')
-              : '';
-          final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
-          final rawHeaderRow = hasActivity
-              ? Row(children: [staticHeaderPrefix.flexible])
-              : staticHeaderRow;
-          // Reserve desktop action-bar height (28 px) during streaming so settling
-          // to PassageItem produces zero vertical layout shift.
-          final headerRow = phone
-              ? rawHeaderRow
-              : ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 28),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: rawHeaderRow,
-                  ),
-                );
-          final contentChildren = <Widget>[
-            if (hasActivity)
-              UnifiedThinkingToolDrawer(
-                steps: combinedSteps,
-                liveThinking: liveThinking,
-                liveThinkingRope: liveThinkingRope,
-                liveThinkingVersion: thinkingVersion,
-                liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
-                totalDurationMs: committedDurationMs,
-                isStreaming: true,
-                hasSignature: hasSignature,
-                autoCollapse: prefs.autoCollapseThinking,
-                renderMath: prefs.renderMathFormulas,
-                foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-                reduceMotionOverride: reduceMotionOverride,
-                liveStatusWidget: liveStatusWidget,
-                peekFadeColor: theme.bgCanvas,
-                onCopyCode: onCopyCode,
-                onQuoteThinking: onQuoteThinking,
-                onToolApproval: onToolApproval,
-                onRewindCheckpoint: onRewindCheckpoint,
-                onOpenLink: onOpenLink ?? controller.openLink,
-                onOpenAttachment:
-                    controller.threadTransferController.openSentAttachment,
-                attachmentPathResolver:
-                    controller.threadTransferController.sentAttachmentPath,
-              ),
-            if (hasText)
-              MarkdownFolioView(
-                markdown: '',
-                streamId: turn?.nodeId,
-                liveTurnListenable: controller.liveTurn,
-                onCopyCode: onCopyCode,
-                onOpenLink: onOpenLink ?? controller.openLink,
-                renderMath: prefs.renderMathFormulas,
-                foldCodeBlocks: prefs.autoCollapseCodeBlocks,
-                isStreaming: true,
-              ),
-          ];
-          final body = contentChildren.isEmpty
-              ? null
-              : bistreColumn(contentChildren, max: true);
-          return BistreSpacing.only(
-            t: 14,
-            b: 20,
-          ).pad(bistreColumn([headerRow, ?body], spacing: 10));
-        },
-      ),
-    ),
-  );
-}
-
-class _StreamingPassageHost extends StatefulWidget {
-  const _StreamingPassageHost({
-    required this.liveTurn,
-    required this.showThinkingCards,
-    required this.builder,
-  });
-
-  final LiveTurnNotifier liveTurn;
-  final bool showThinkingCards;
-  final Widget Function(
-    BuildContext context,
-    LiveTurn? turn,
-    bool hasText,
-    bool hasLiveThinking,
-    int thinkingVersion,
-  )
-  builder;
-
-  @override
-  State<_StreamingPassageHost> createState() => _StreamingPassageHostState();
-}
-
-class _StreamingPassageHostState extends State<_StreamingPassageHost> {
-  bool _hasText = false, _hasLiveThinking = false;
-  int _thinkingVersion = 0;
-  String? _nodeId;
-
-  @override
-  void initState() {
-    super.initState();
-    _capture();
-    widget.liveTurn.addListener(_onTick);
-  }
-
-  @override
-  void didUpdateWidget(covariant _StreamingPassageHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.liveTurn != widget.liveTurn) {
-      oldWidget.liveTurn.removeListener(_onTick);
-      widget.liveTurn.addListener(_onTick);
-    }
-    _capture();
-  }
-
-  @override
-  void dispose() {
-    widget.liveTurn.removeListener(_onTick);
-    super.dispose();
-  }
-
-  bool _capture() {
-    final turn = widget.liveTurn.value;
-    final nextText = turn?.hasText ?? false;
-    final nextThink = widget.showThinkingCards && (turn?.hasThinking ?? false);
-    final nextThinkVer = nextThink ? turn!.thinkingVersion : 0;
-    final nextId = turn?.nodeId;
-    final changed =
-        nextText != _hasText ||
-        nextThink != _hasLiveThinking ||
-        nextThinkVer != _thinkingVersion ||
-        nextId != _nodeId;
-    _hasText = nextText;
-    _hasLiveThinking = nextThink;
-    _thinkingVersion = nextThinkVer;
-    _nodeId = nextId;
-    return changed;
-  }
-
-  void _onTick() {
-    if (_capture() && mounted) setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(
-    context,
-    widget.liveTurn.value,
-    _hasText,
-    _hasLiveThinking,
-    _thinkingVersion,
-  );
-}
-
 /// Centers one feed item inside the reading measure while the scroll surface stays full width.
 class ReadingColumn extends StatelessWidget {
   const ReadingColumn({super.key, required this.child});
@@ -367,8 +143,7 @@ class ReadingColumn extends StatelessWidget {
   }
 }
 
-/// [name] cut in the middle to at most [max] characters, keeping the extension:
-/// `quarterly-report-final-v2.pdf` reads `quarterly-re…v2.pdf`.
+/// [name] cut in the middle to at most [max] characters, keeping the extension.
 String middleEllipsis(String name, {int max = 28}) {
   final chars = name.characters;
   if (chars.length <= max) return name;
@@ -381,7 +156,7 @@ String middleEllipsis(String name, {int max = 28}) {
   return '${stem.take(head)}…${tail > 0 ? stem.takeLast(tail) : ''}$ext';
 }
 
-const _kCodeExts = <String>{
+const _kCodeExts = {
   '.dart',
   '.rs',
   '.ts',
@@ -437,76 +212,66 @@ class BranchFoldBannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final countLabel = fold.foldedCount > 0
-        ? l10n.t(L10nKey.chatBranchFoldCount, <String, Object?>{
-            'count': fold.foldedCount,
-          })
-        : null;
-    final countMeta = countLabel == null
-        ? null
-        : InkText(
-            countLabel,
-            role: InkTextRole.sectionEyebrow,
-            color: theme.inkMuted,
-            tabularFigures: true,
-          );
-    final unfoldBtn = onUnfold == null
-        ? null
-        : EngravedButton(
-            label: l10n.t(L10nKey.chatBranchFoldUnfold),
-            trailing: VSyncDisclosureChevron(
-              open: unfolding,
-              vertical: true,
-              size: 12,
-              color: theme.inkSecondary,
-              reduceMotionOverride: reduceMotionOverride,
-            ),
-            compact: true,
-            onPressed: unfolding ? null : onUnfold,
-          );
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentBrass;
-    final headerStart = bistreWrap(
-      [
-        bistreRow([
-          BistreUiIcon.branchTree.glyph(13, railColor),
-          Flexible(
-            child: InkText.label(
-              l10n.t(L10nKey.chatCompactedTitle),
-              color: railColor,
-              isHeader: true,
-            ),
-          ),
-        ], spacing: 6),
-        ?countMeta,
-      ],
-      spacing: BistreSpacing.s8,
-      runSpacing: BistreSpacing.s4,
-      center: true,
-    );
-    final ruleColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    final fill = theme.reducedEffects
-        ? theme.bgSurface
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.54);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final hc = theme.reducedEffects;
+    final railColor = hc ? theme.borderControl : theme.accentBrass;
     return BistreSpacing.symV(8).pad(
       DecoratedBox(
         key: const ValueKey<String>('branch_fold_banner'),
         decoration: BoxDecoration(
-          color: fill,
+          color: hc
+              ? theme.bgSurface
+              : theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.54),
           borderRadius: BistreRadius.card,
-          border: Border.all(color: ruleColor),
+          border: Border.all(
+            color: hc ? theme.borderControl : theme.borderHairline,
+          ),
         ),
-        child: BistreSpacing.steb(14, 10, 14, 10).pad(
+        child: BistreSpacing.xy(14, 10).pad(
           bistreColumn([
             SizedBox(
               width: double.infinity,
               child: bistreWrap(
-                [headerStart, ?unfoldBtn],
+                [
+                  bistreWrap(
+                    [
+                      bistreRow([
+                        BistreUiIcon.branchTree.glyph(13, railColor),
+                        InkText.label(
+                          l10n.t(L10nKey.chatCompactedTitle),
+                          color: railColor,
+                          isHeader: true,
+                        ).flexible,
+                      ], spacing: 6),
+                      if (fold.foldedCount > 0)
+                        InkText(
+                          l10n.t(L10nKey.chatBranchFoldCount, {
+                            'count': fold.foldedCount,
+                          }),
+                          role: InkTextRole.sectionEyebrow,
+                          color: theme.inkMuted,
+                          tabularFigures: true,
+                        ),
+                    ],
+                    spacing: BistreSpacing.s8,
+                    runSpacing: BistreSpacing.s4,
+                    center: true,
+                  ),
+                  if (onUnfold != null)
+                    EngravedButton(
+                      label: l10n.t(L10nKey.chatBranchFoldUnfold),
+                      trailing: VSyncDisclosureChevron(
+                        open: unfolding,
+                        vertical: true,
+                        size: 12,
+                        color: theme.inkSecondary,
+                        reduceMotionOverride: reduceMotionOverride,
+                      ),
+                      compact: true,
+                      onPressed: unfolding ? null : onUnfold,
+                    ),
+                ],
                 spacing: BistreSpacing.s8,
                 runSpacing: BistreSpacing.s8,
                 alignment: WrapAlignment.spaceBetween,

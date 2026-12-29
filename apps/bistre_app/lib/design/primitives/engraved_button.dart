@@ -221,11 +221,7 @@ class _EngravedButtonState extends State<EngravedButton> {
           size: widget.iconSize ?? (widget.compact ? 13 : 14),
           color:
               widget.iconColor ??
-              (widget.primary
-                  ? fg
-                  : widget.destructive
-                  ? theme.statusErr
-                  : theme.inkSecondary),
+              (widget.primary || widget.destructive ? fg : theme.inkSecondary),
         );
     Widget tint(Widget w) =>
         enabled ? w : BistreIconTintScope(color: fg, child: w);
@@ -239,43 +235,27 @@ class _EngravedButtonState extends State<EngravedButton> {
                     ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
                     : 8.0,
               ));
+    final labelText = widget.pill
+        ? InkText.caption(
+            widget.label,
+            color: fg,
+            fontWeight: FontWeight.w600,
+            singleLine: true,
+            softWrap: false,
+          )
+        : InkText.label(
+            widget.label,
+            color: fg,
+            singleLine: true,
+            softWrap: false,
+          );
     final row = bistreRow([
       if (leadingWidget != null) ...[
         tint(leadingWidget),
         if (widget.label.isNotEmpty) const SizedBox(width: 7),
       ],
       if (widget.label.isNotEmpty)
-        widget.expand
-            ? (widget.pill
-                      ? InkText.caption(
-                          widget.label,
-                          color: fg,
-                          fontWeight: FontWeight.w600,
-                          singleLine: true,
-                          softWrap: false,
-                        )
-                      : InkText.label(
-                          widget.label,
-                          color: fg,
-                          singleLine: true,
-                          softWrap: false,
-                        ))
-                  .exp
-            : (widget.pill
-                      ? InkText.caption(
-                          widget.label,
-                          color: fg,
-                          fontWeight: FontWeight.w600,
-                          singleLine: true,
-                          softWrap: false,
-                        )
-                      : InkText.label(
-                          widget.label,
-                          color: fg,
-                          singleLine: true,
-                          softWrap: false,
-                        ))
-                  .flexible,
+        widget.expand ? labelText.exp : labelText.flexible,
       if (widget.trailing != null) ...[
         const SizedBox(width: 6),
         tint(widget.trailing!),

@@ -1,0 +1,822 @@
+//! Text hygiene, anti-slop, Bistre palette, and hardcode/motion guard tests.
+
+#[test]
+fn text_checks_catches_em_dash_and_secret_leaks() {
+    let em = '\u{2014}';
+    let fake_key = format!(
+        "const KEY = \"{}{}\";",
+        ["sk-", "proj-"].concat(),
+        "a".repeat(24)
+    );
+    let src = format!("// Note {em} avoid em dash\n{fake_key}\n");
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file("crates/bistre-core/src/sample.rs", &src, &mut findings);
+    assert!(
+        findings.iter().any(|f| f.rule == "no-em-dash"),
+        "expected no-em-dash finding: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.rule == "secret-leak"),
+        "expected secret-leak finding: {findings:?}"
+    );
+}
+
+#[test]
+fn rejects_pretty_json_in_production_crates_and_allows_tests() {
+    let mut findings = Vec::new();
+    let bad_prod = "fn encode(v: &u32) -> String {\n    serde_json::to_string_pretty(v).unwrap_or_default()\n}\n";
+    crate::text_checks::scan_text_file("crates/bistre-core/src/sample.rs", bad_prod, &mut findings);
+    assert!(
+        findings.iter().any(|f| f.rule == "no-pretty-json"),
+        "expected no-pretty-json finding in production crate source"
+    );
+
+    let mut test_findings = Vec::new();
+    let in_cfg_test = "fn ok() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = serde_json::to_vec_pretty(&1); }\n}\n";
+    crate::text_checks::scan_text_file(
+        "crates/bistre-core/src/sample.rs",
+        in_cfg_test,
+        &mut test_findings,
+    );
+    assert!(
+        test_findings.iter().all(|f| f.rule != "no-pretty-json"),
+        "expected #[cfg(test)] block to be allowed"
+    );
+}
+
+#[test]
+fn text_checks_scans_bridge_dart_files_for_em_dash_and_secrets() {
+    let em = '\u{2014}';
+    let fake_key = format!(
+        "const token = '{}{}';",
+        ["sk-", "proj-"].concat(),
+        "b".repeat(24)
+    );
+    let src = format!("// Bridge comment {em} forbidden\n{fake_key}\n");
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file("apps/bistre_app/lib/bridge/api.dart", &src, &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "apps/bistre_app/lib/bridge/api.dart" && f.rule == "no-em-dash"),
+        "expected no-em-dash finding in bridge/api.dart, got: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "apps/bistre_app/lib/bridge/api.dart" && f.rule == "secret-leak"),
+        "expected secret-leak finding in bridge/api.dart, got: {findings:?}"
+    );
+}
+
+#[test]
+fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
+    let spaced = ["good", " ", "enough"].concat();
+    let hyphenated = ["Good", "-", "Enough"].concat();
+    let upper_hyphen = ["GOOD", "-", "ENOUGH"].concat();
+    let unicode_hyphen = ["good", "\u{2011}", "enough"].concat();
+    let wrapped = ["good", "\n", "enough"].concat();
+    let em = '\u{2014}';
+
+    let doc = format!(
+        "Clean prose: dark enough, goodness enough, good and exact enough.\n\
+         Reject {spaced} heuristics.\n\
+         Avoid {hyphenated} defaults and {upper_hyphen} fallbacks.\n\
+         No {unicode_hyphen} shortcuts.\n\
+         Avoid {wrapped} across lines.\n\
+         Never use em dashes {em} in docs.\n"
+    );
+
+    for path in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "SOUL.md",
+        "AGENTS.md",
+        "docs/ARCHITECTURE.md",
+        ".agents/skills/plan/SKILL.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/PULL_REQUEST_TEMPLATE/feature.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(path, &doc, &mut findings);
+        let phrase_lines: Vec<usize> = findings
+            .iter()
+            .filter(|f| f.rule == "no-buzzword-phrasing")
+            .map(|f| f.line)
+            .collect();
+        assert_eq!(
+            phrase_lines,
+            vec![2, 3, 3, 4, 5],
+            "unexpected no-buzzword-phrasing lines in {path}: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .all(|f| f.rule != "no-buzzword-phrasing" || f.fix_hint.contains("SOUL.md")),
+            "expected no-buzzword-phrasing fix hint to point to SOUL.md: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule == "no-em-dash" && f.line == 7 && f.fix_hint.contains("SOUL.md")),
+            "expected no-em-dash on line 7 with SOUL.md pointer in {path}: {findings:?}"
+        );
+    }
+
+    for out_of_scope in [
+        "crates/bistre-core/src/lib.rs",
+        "apps/bistre_app/lib/main.dart",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(out_of_scope, &doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "no-buzzword-phrasing"),
+            "out-of-scope file {out_of_scope} must not trigger no-buzzword-phrasing: {findings:?}"
+        );
+        assert!(
+            findings.iter().any(|f| f.rule == "no-em-dash"),
+            "out-of-scope file {out_of_scope} should still check em dashes: {findings:?}"
+        );
+    }
+
+    let mut self_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "tools/bistre-tool/src/text_checks.rs",
+        &doc,
+        &mut self_findings,
+    );
+    crate::text_checks::scan_text_file("tools/bistre-tool/src/tests.rs", &doc, &mut self_findings);
+    assert!(
+        self_findings.is_empty(),
+        "self files must not self-trigger: {self_findings:?}"
+    );
+}
+
+#[test]
+fn no_em_dash_flags_escaped_u2014_in_l10n_dart_rust_and_literal_in_skills() {
+    let escaped_json = ["{ \"msg\": \"Hello ", "\\u", "2014 world\" }\n"].concat();
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "l10n/catalog/en.bistre-l10n.json",
+        &escaped_json,
+        &mut findings,
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 1),
+        "expected escaped U+2014 in l10n catalog to fail no-em-dash: {findings:?}"
+    );
+
+    let escaped_dart = ["const s = 'Hello ", "\\u", "2014 world';\n"].concat();
+    findings.clear();
+    crate::text_checks::scan_text_file(
+        "apps/bistre_app/lib/features/chat/sample.dart",
+        &escaped_dart,
+        &mut findings,
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 1),
+        "expected escaped U+2014 in Dart UI file to fail no-em-dash: {findings:?}"
+    );
+
+    findings.clear();
+    crate::text_checks::scan_text_file(
+        "apps/bistre_app/lib/features/chat/timeline/activity_timeline_helpers.dart",
+        &escaped_dart,
+        &mut findings,
+    );
+    assert!(
+        findings.is_empty(),
+        "expected audited regex sanitizer file to allow escaped U+2014: {findings:?}"
+    );
+
+    let escaped_rust = ["const S: &str = \"Hello ", "\\u{", "2014} world\";\n"].concat();
+    findings.clear();
+    crate::text_checks::scan_text_file(
+        "crates/bistre-protocol/src/sample.rs",
+        &escaped_rust,
+        &mut findings,
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 1),
+        "expected escaped U+2014 in Rust prod file to fail no-em-dash: {findings:?}"
+    );
+
+    let skill_em = format!("# Skill\nBad {} dash.\n", '\u{2014}');
+    findings.clear();
+    crate::text_checks::scan_text_file(".agents/skills/plan/SKILL.md", &skill_em, &mut findings);
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 2),
+        "expected literal U+2014 in skill to fail no-em-dash: {findings:?}"
+    );
+}
+
+#[test]
+fn slop_checks_catches_decorative_emoji_marketing_and_filler_while_allowing_technical_terms() {
+    use crate::slop_checks::{scan_l10n_message, scan_slop_file};
+
+    let mut emoji_bad = Vec::new();
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "welcome.title",
+        "Launch \u{1F680}",
+        &mut emoji_bad,
+    );
+    assert!(emoji_bad.iter().any(|f| f.rule == "no-decorative-emoji"));
+
+    let mut filler_bad = Vec::new();
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "settings.hint",
+        "Click here to open settings. This lets you change themes.",
+        &mut filler_bad,
+    );
+    assert!(
+        filler_bad
+            .iter()
+            .any(|f| f.rule == "no-instructional-filler")
+    );
+
+    let mut mkt_bad = Vec::new();
+    scan_slop_file(
+        "docs/EXAMPLE.md",
+        "Supercharge your workflow with seamless AI-powered next-gen tools.\n",
+        &mut mkt_bad,
+    );
+    assert!(mkt_bad.iter().any(|f| f.rule == "no-ai-marketing-slop"));
+
+    let mut clean = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/features/vault.dart",
+        "final tone = FolioTone.elevated;\nfinal status = 'Unlock vault';\n",
+        &mut clean,
+    );
+    scan_l10n_message(
+        "l10n/catalog/en.bistre-l10n.json",
+        "vault.hint",
+        "API keys stay encrypted in your OS keystore.",
+        &mut clean,
+    );
+    assert!(clean.is_empty(), "unexpected findings: {clean:?}");
+}
+
+#[test]
+fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
+    use crate::slop_checks::scan_slop_file;
+
+    let mut narr_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/example.rs",
+        "// Step 1: Parse the input.\n// Here we open the socket.\n// Helper function to format ids.\n",
+        &mut narr_bad,
+    );
+    assert_eq!(
+        narr_bad
+            .iter()
+            .filter(|f| f.rule == "no-llm-narration-comment")
+            .count(),
+        3
+    );
+
+    let mut parrot_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/cfg.rs",
+        "/// Creates a new Config.\npub fn new() -> Config { Config }\n/// Gets the user name.\npub fn get_user_name(&self) -> &str { \"\" }\n",
+        &mut parrot_bad,
+    );
+    assert_eq!(
+        parrot_bad
+            .iter()
+            .filter(|f| f.rule == "no-parrot-docstring")
+            .count(),
+        2
+    );
+
+    let mut dart_parrot = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/theme.dart",
+        "/// Gets the active theme.\nTheme getActiveTheme() => Theme();\n",
+        &mut dart_parrot,
+    );
+    assert_eq!(
+        dart_parrot
+            .iter()
+            .filter(|f| f.rule == "no-parrot-docstring")
+            .count(),
+        1
+    );
+
+    let mut compat_bad = Vec::new();
+    scan_slop_file(
+        "crates/bistre-protocol/src/old.rs",
+        concat!(
+            "#[deprecated(note = \"use v2\")]\n",
+            "pub fn old_fn() {}\n",
+            "// Kept for compatibility with v1.\n",
+            "// Single-shot unary path (backward-compatible with older clients).\n",
+            "/// Preserves backwards-compatibility with v0 payloads.\n",
+        ),
+        &mut compat_bad,
+    );
+    assert_eq!(
+        compat_bad
+            .iter()
+            .filter(|f| f.rule == "no-dead-compat-shim")
+            .count(),
+        4
+    );
+
+    let mut good = Vec::new();
+    scan_slop_file(
+        "crates/bistre-core/src/cfg.rs",
+        "// Hold WriterLock only around wipe so Secret Service stalls cannot block daemon.lock.\n/// Opens an isolated in-memory store with WAL enabled for tests.\npub fn new() -> Config { Config }\n",
+        &mut good,
+    );
+    assert!(good.is_empty(), "unexpected findings: {good:?}");
+}
+
+#[test]
+fn slop_checks_scans_after_early_cfg_test_and_skips_inline_test_mod() {
+    let src = concat!(
+        "#[cfg(test)]\n",                                // 1
+        "mod tests;\n",                                  // 2
+        "#[cfg(all(test, unix))]\n",                     // 3
+        "use std::fs;\n",                                // 4
+        "// Here we narrate the obvious\n",              // 5
+        "#[deprecated]\n",                               // 6
+        "/// Gets the name.\n",                          // 7
+        "pub fn get_name() -> &'static str { \"x\" }\n", // 8
+        "#[cfg(test)]\n",                                // 9
+        "#[expect(unused)]\n",                           // 10
+        "mod inline_tests {\n",                          // 11
+        "    // Here we test things\n",                  // 12
+        "    #[deprecated]\n",                           // 13
+        "    /// Gets the value.\n",                     // 14
+        "    fn get_value() {}\n",                       // 15
+        "}\n",                                           // 16
+    );
+    let mut findings = Vec::new();
+    crate::slop_checks::scan_slop_file("crates/bistre-core/src/sample.rs", src, &mut findings);
+
+    let narration: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-llm-narration-comment")
+        .map(|f| f.line)
+        .collect();
+    let compat: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-dead-compat-shim")
+        .map(|f| f.line)
+        .collect();
+    let parrot: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-parrot-docstring")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(narration, vec![5], "got: {findings:?}");
+    assert_eq!(compat, vec![6], "got: {findings:?}");
+    assert_eq!(parrot, vec![7], "got: {findings:?}");
+}
+
+#[test]
+fn text_checks_pretty_json_scans_after_early_cfg_test_and_skips_inline_test_mod() {
+    let src = concat!(
+        "#[cfg(test)]\n",                                            // 1
+        "mod tests;\n",                                              // 2
+        "#[cfg(all(test, unix))]\n",                                 // 3
+        "fn helper() {}\n",                                          // 4
+        "pub fn encode(v: &u32) -> String {\n",                      // 5
+        "    serde_json::to_string_pretty(v).unwrap_or_default()\n", // 6
+        "}\n",                                                       // 7
+        "#[cfg(all(test, unix))]\n",                                 // 8
+        "mod inline_tests {\n",                                      // 9
+        "    fn t() { let _ = serde_json::to_vec_pretty(&1); }\n",   // 10
+        "}\n",                                                       // 11
+    );
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file("crates/bistre-core/src/sample.rs", src, &mut findings);
+    let pretty_lines: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-pretty-json")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(pretty_lines, vec![6], "got: {findings:?}");
+}
+
+#[test]
+fn bistre_palette_critical_red_allows_canonical_palettes_and_rejects_aggressive_red_tokens()
+-> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_palette_critical_red_test")?;
+    std::fs::create_dir_all(root.join("docs/tokens")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("apps/bistre_app/lib/design/theme"))
+        .map_err(|e| e.to_string())?;
+
+    let clean_json = r##"{
+      "schema_version": 1,
+      "presets": {
+        "day": {
+          "bg_canvas": "#FAF8F5",
+          "accent_wax": "#8E291A",
+          "accent_brass": "#75480E",
+          "status_err": "#DC2626"
+        }
+      }
+    }"##;
+    let clean_dart = concat!(
+        "const t = BistreThemeData(\n",
+        "  accentWax: Color(0xFF8E291A),\n",
+        "  accentBrass: Color(0xFF75480E),\n",
+        "  statusErr: Color(0xFFDC2626),\n",
+        ");\n",
+        "final a = BistreAccentOption._p('wax', 'FF8E291A,FF75480E,FFE87F6D,FFECB86E');\n",
+        "final p = _p('sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
+    );
+    crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), clean_json)?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/design/theme/bistre_theme.dart"),
+        clean_dart,
+    )?;
+
+    let mut clean = Vec::new();
+    crate::color_checks::check_bistre_palette_colors(&root, &mut clean);
+    assert!(
+        clean.is_empty(),
+        "canonical archival wax and exempt statusErr must pass: {clean:?}"
+    );
+
+    let bad_json = r##"{
+      "schema_version": 1,
+      "presets": {
+        "day": {
+          "accent_wax": "#EF4444",
+          "status_err": "#DC2626"
+        }
+      }
+    }"##;
+    let bad_dart = concat!(
+        "const t = BistreThemeData(\n",
+        "  accentWax: Color(0xFFEF4444),\n",
+        "  statusErr: Color(0xFFDC2626),\n",
+        ");\n",
+        "final a = BistreAccentOption._p('crimson', 'FFDC2626,FF75480E,FFE5965A,FFECB86E');\n",
+        "final p = _p('bad_preset', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FFFF2D2D,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
+    );
+    crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), bad_json)?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/design/theme/bistre_theme.dart"),
+        bad_dart,
+    )?;
+
+    let mut bad = Vec::new();
+    crate::color_checks::check_bistre_palette_colors(&root, &mut bad);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        bad.len(),
+        4,
+        "expected 4 aggressive-red findings (1 JSON + 3 Dart), got: {bad:?}"
+    );
+    assert!(bad.iter().all(|f| f.rule == "bistre-palette-critical-red"));
+    assert!(bad.iter().any(|f| f.message.contains("day.accent_wax")));
+    assert!(bad.iter().any(|f| f.message.contains("token `accentWax`")));
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("Accent preset `crimson`"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("Theme preset `bad_preset`"))
+    );
+    Ok(())
+}
+
+#[test]
+fn slop_checks_catches_soul_buzzwords_in_prod_rust_and_dart_comments_and_ui_strings() {
+    use crate::slop_checks::scan_slop_file;
+
+    let rust_src = concat!(
+        "//! Breakthrough engine module.\n",
+        "/// Bespoke parser with craftsmanship.\n",
+        "// Me-too fallback with editorial polish.\n",
+        "/* Soulful world-class framing */\n",
+        "pub fn run() { /* cutting-edge next-gen game-changer */ }\n",
+        "pub fn mood() {} // elevate delight seamless\n",
+    );
+    let mut rust_findings = Vec::new();
+    scan_slop_file(
+        "crates/bistre-protocol/src/sample.rs",
+        rust_src,
+        &mut rust_findings,
+    );
+    let rust_lines: Vec<usize> = rust_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(
+        rust_lines,
+        vec![1, 2, 3, 4, 5, 6],
+        "findings: {rust_findings:?}"
+    );
+    assert!(
+        rust_findings
+            .iter()
+            .filter(|f| f.rule == "no-buzzword-comment")
+            .all(|f| f.fix_hint.contains("SOUL.md")),
+        "expected SOUL.md pointer: {rust_findings:?}"
+    );
+
+    let dart_src = concat!(
+        "/// Editorial header bar.\n",
+        "// Bespoke icon tint.\n",
+        "const labelA = 'World-class editor';\n",
+        "const labelB = \"Seamless polish for users\";\n",
+        "/* Cutting-edge layout */\n",
+    );
+    let mut dart_findings = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/sample.dart",
+        dart_src,
+        &mut dart_findings,
+    );
+    let dart_lines: Vec<usize> = dart_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(
+        dart_lines,
+        vec![1, 2, 3, 4, 5],
+        "findings: {dart_findings:?}"
+    );
+}
+
+#[test]
+fn slop_checks_allows_binary_terms_tests_and_technical_identifiers_for_buzzword_guard() {
+    use crate::slop_checks::scan_slop_file;
+
+    let rust_ok = concat!(
+        "/// Validates MAGIC header, magic bytes, and even parity bit.\n",
+        "pub const MAGIC: [u8; 4] = *b\"BSTR\";\n",
+        "pub const URL: &str = \"https://example.com/editorial/bespoke\";\n",
+        "pub const QUOTE: char = '\"';\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    // Editorial bespoke breakthrough test comment.\n",
+        "}\n",
+    );
+    let mut rust_clean = Vec::new();
+    scan_slop_file(
+        "crates/bistre-protocol/src/frame.rs",
+        rust_ok,
+        &mut rust_clean,
+    );
+    scan_slop_file(
+        "crates/bistre-protocol/tests/frame_test.rs",
+        "// Editorial bespoke test file.\n",
+        &mut rust_clean,
+    );
+    assert!(
+        !rust_clean.iter().any(|f| f.rule == "no-buzzword-comment"),
+        "legitimate binary comments, URLs, and tests must not trigger: {rust_clean:?}"
+    );
+
+    let dart_ok = concat!(
+        "/// Renders a 1 px hairline border with elevated surface tone.\n",
+        "final tone = FolioTone.elevated;\n",
+        "final density = FolioEmptyStateDensity.editorial;\n",
+        "const label = 'API keys stay encrypted in your OS keystore.';\n",
+    );
+    let mut dart_clean = Vec::new();
+    scan_slop_file("apps/bistre_app/lib/sample.dart", dart_ok, &mut dart_clean);
+    assert!(
+        !dart_clean.iter().any(|f| f.rule == "no-buzzword-comment"),
+        "technical Dart identifiers and clean comments must not trigger: {dart_clean:?}"
+    );
+}
+
+#[test]
+fn slop_check_bans_colorized_left_border_blockquote_styles() {
+    let bad_src = r"
+Widget badQuote(dynamic theme, bool hc) {
+  return ClipRRect(
+    borderRadius: BistreRadius.card,
+    child: Column(children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: theme.borderHairline, width: 3)),
+        ),
+      ),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.zero,
+          border: BorderDirectional(
+            start: BorderSide(color: theme.accentBrass.withValues(alpha: 0.7)),
+          ),
+        ),
+      ),
+      ClipRRect(
+        borderRadius: BorderRadius.zero,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(color: theme.statusWarn, width: hc ? 3 : 1.5),
+            ),
+          ),
+        ),
+      ),
+    ]),
+  );
+}
+";
+    let mut bad_findings = Vec::new();
+    crate::slop_checks::scan_slop_file(
+        "apps/bistre_app/lib/features/chat/bad_quote.dart",
+        bad_src,
+        &mut bad_findings,
+    );
+    let hits: Vec<_> = bad_findings
+        .iter()
+        .filter(|f| f.rule == "no-colorized-blockquote-border")
+        .collect();
+    assert_eq!(
+        hits.len(),
+        3,
+        "expected 3 standalone blockquote border hits: {hits:?}"
+    );
+
+    let good_src = r"
+Widget goodCallout(dynamic theme) {
+  return Column(children: [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: theme.borderHairline),
+      ),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        border: Border(left: BorderSide(color: theme.accentBrass, width: 3)),
+      ),
+    ),
+    ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: theme.statusWarn, width: 3),
+          ),
+        ),
+      ),
+    ),
+    Container(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        color: theme.bgSurface,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: theme.accentWax, width: 2.5)),
+        ),
+      ),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(start: BorderSide(color: theme.borderHairline)),
+      ),
+    ),
+  ]);
+}
+";
+    let mut good_findings = Vec::new();
+    crate::slop_checks::scan_slop_file(
+        "apps/bistre_app/lib/features/chat/good_callout.dart",
+        good_src,
+        &mut good_findings,
+    );
+    assert!(
+        good_findings
+            .iter()
+            .all(|f| f.rule != "no-colorized-blockquote-border"),
+        "rounded-rectangle paired colorized blockquotes and neutral hairlines must pass: {good_findings:?}"
+    );
+}
+
+#[test]
+fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_routes() {
+    let bad_rust = concat!(
+        "const EXTRA: &str = \"https://api.deepseek.com/v1\";\n",
+        "const STARTER_PROMPTS: &[&str] = &[\"Write code\"];\n",
+        "const USER_FIELD: &str = \"title_prompt_template\";\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    const TEST_URL: &str = \"http://127.0.0.1:11434/v1\";\n",
+        "}\n",
+    );
+    let mut rust_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "crates/bistre-core/src/example.rs",
+        bad_rust,
+        &mut rust_findings,
+    );
+    assert_eq!(
+        rust_findings.len(),
+        2,
+        "unexpected rust findings: {rust_findings:?}"
+    );
+    assert!(
+        rust_findings
+            .iter()
+            .any(|f| f.rule == "no-extra-provider-presets")
+    );
+    assert!(
+        rust_findings
+            .iter()
+            .any(|f| f.rule == "no-canned-prompt-templates")
+    );
+
+    let bad_dart = concat!(
+        "const url = 'https://api.groq.com/openai/v1';\n",
+        "const starterTemplates = <String>['Hello'];\n",
+        "final route = PageRouteBuilder(transitionDuration: Duration.zero);\n",
+        "final physics = const BouncingScrollPhysics();\n",
+    );
+    let mut dart_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "apps/bistre_app/lib/features/settings/bad_example.dart",
+        bad_dart,
+        &mut dart_findings,
+    );
+    assert_eq!(
+        dart_findings.len(),
+        4,
+        "unexpected dart findings: {dart_findings:?}"
+    );
+
+    let good_rust = concat!(
+        "const BUILTIN: &[&str] = &[\n",
+        "    \"https://openrouter.ai/api/v1\",\n",
+        "    \"https://api.openai.com/v1\",\n",
+        "    \"https://api.anthropic.com/v1\",\n",
+        "    \"https://generativelanguage.googleapis.com/v1beta\",\n",
+        "];\n",
+        "pub struct Settings { pub title_prompt_template: String }\n",
+    );
+    let mut clean_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "crates/bistre-core/src/clean.rs",
+        good_rust,
+        &mut clean_findings,
+    );
+    assert!(
+        clean_findings.is_empty(),
+        "4 built-in providers and title_prompt_template must pass: {clean_findings:?}"
+    );
+
+    // Pre-migration preset allowlist remains green until 4-provider KISS cleanup;
+    // motion allowlist is removed and bistre_root_app_shell.dart is strictly enforced.
+    let mut allowlisted = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "crates/bistre-protocol/src/presets.rs",
+        "const LEGACY: &str = \"https://api.deepseek.com/v1\";\n",
+        &mut allowlisted,
+    );
+    assert!(
+        allowlisted.is_empty(),
+        "preset baseline allowlisted files must pass: {allowlisted:?}"
+    );
+
+    let mut root_shell_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "apps/bistre_app/lib/app/bistre_root_app_shell.dart",
+        "final r = PageRouteBuilder(transitionDuration: BistreMotion.instant);\n",
+        &mut root_shell_findings,
+    );
+    assert!(
+        root_shell_findings
+            .iter()
+            .any(|f| f.rule == "no-instant-transition-bypass"),
+        "bistre_root_app_shell.dart must not bypass no-instant-transition-bypass: {root_shell_findings:?}"
+    );
+
+    let mut workbench_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart",
+        "const starterTemplates = <String>['Hello'];\n",
+        &mut workbench_findings,
+    );
+    assert!(
+        workbench_findings
+            .iter()
+            .any(|f| f.rule == "no-canned-prompt-templates"),
+        "system_prompt_workbench.dart must not bypass no-canned-prompt-templates: {workbench_findings:?}"
+    );
+}
