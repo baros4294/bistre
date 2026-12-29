@@ -1519,7 +1519,7 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')) }}
+          pub-cache: true
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -1944,7 +1944,7 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: ${{ runner.os == 'Linux' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}
+          pub-cache: true
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         shell: bash
@@ -2128,13 +2128,11 @@ jobs:
             set -euo pipefail
             cd apps/bistre_app
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --analyze-size -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux
               flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
               rm -f build/linux/x64/release/bundle/data/flutter_assets/NOTICES.Z \
                     build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
             else
-              flutter build windows --release --no-pub --analyze-size -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows
               flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
               rm -f build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z \
                     build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
@@ -2534,7 +2532,6 @@ jobs:
           (
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --analyze-size -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android
             bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
           ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"

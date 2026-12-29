@@ -1226,6 +1226,27 @@ strong-leaf = { path = "../strong-leaf", optional = true }
                 exists = target.is_dir() if node.value.endswith("/") else target.exists()
                 self.assertTrue(exists, f"Stale path literal in ci_planner.py: {node.value!r}")
 
+    def test_ffi_roundtrip_only_workflow_edit_populates_rust_os_matrix(self) -> None:
+        flags = {**NO_FLAGS, "ci_workflow_jobs": ["ffi-roundtrip"]}
+        pr_plan = ci_planner.plan_single_pr([".github/workflows/ci.yml"], flags, is_main_commit=False)
+        pr_out = ci_planner.format_outputs(pr_plan)
+        self.assertEqual(pr_out["ffi_roundtrip"], "true")
+        self.assertEqual(pr_out["rust_linux"], "false")
+        self.assertEqual(pr_out["rust_windows"], "false")
+        self.assertEqual(pr_out["rust_test"], "false")
+        self.assertEqual(json.loads(pr_out["rust_test_matrix"]), [])
+        self.assertEqual(json.loads(pr_out["rust_os_matrix"]), ["ubuntu-24.04"])
+
+        # Normal FFI PR still selects rust-linux and keeps rust_os_matrix scoped to Linux.
+        ffi_pr_plan = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], NO_FLAGS, is_main_commit=False)
+        ffi_pr_out = ci_planner.format_outputs(ffi_pr_plan)
+        self.assertEqual(ffi_pr_out["ffi_roundtrip"], "true")
+        self.assertEqual(json.loads(ffi_pr_out["rust_os_matrix"]), ["ubuntu-24.04"])
+
+        # Unrelated docs/workflow edits without rust or ffi-roundtrip keep rust_os_matrix empty.
+        doc_plan = ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS, is_main_commit=False)
+        self.assertEqual(json.loads(ci_planner.format_outputs(doc_plan)["rust_os_matrix"]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

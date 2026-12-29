@@ -678,12 +678,15 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     jobs = set(plan["selected_jobs"])
     rust_linux = "rust-linux" in jobs
     rust_windows = "rust-windows" in jobs
+    ffi_roundtrip = "ffi-roundtrip" in jobs
     desktop_linux = "flutter-desktop-linux" in jobs
     desktop_windows = "flutter-desktop-windows" in jobs
     rust_os = [
         *(["ubuntu-24.04"] if rust_linux else []),
         *(["windows-2025"] if rust_windows else []),
     ]
+    if ffi_roundtrip and not rust_os:
+        rust_os = ["ubuntu-24.04"]
     rust_test_matrix = [
         *(
             [
@@ -727,7 +730,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "rust_test": str(bool(rust_test_matrix)).lower(),
         "rust_os_matrix": json.dumps(rust_os, separators=(",", ":")),
         "rust_test_matrix": json.dumps(rust_test_matrix, separators=(",", ":")),
-        "ffi_roundtrip": str("ffi-roundtrip" in jobs).lower(),
+        "ffi_roundtrip": str(ffi_roundtrip).lower(),
         "flutter": str("flutter-test-linux" in jobs).lower(),
         "desktop_linux": str(desktop_linux).lower(),
         "desktop_windows": str(desktop_windows).lower(),
