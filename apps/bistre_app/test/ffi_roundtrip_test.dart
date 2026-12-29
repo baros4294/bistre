@@ -10,6 +10,7 @@ import 'package:bistre_app/bridge/api.dart'
     show
         BistreNativeBridge,
         DesktopAudioDevice,
+        DesktopAudioVolume,
         audioListDevices,
         audioPlayWavBytes,
         audioProbe,
@@ -21,6 +22,7 @@ import 'package:bistre_app/bridge/api.dart'
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/display_frame.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
+import 'package:bistre_app/platform/host_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -460,58 +462,215 @@ void main() {
     expect(boot.defaultModels.sttModelId, 'test-stt-model');
   });
 
-  test('FRB round-trip: unified desktop Rust FFI audio (devices, volume, probe, WAV playback, mic capture)', () async {
-    // Exercises compiled libbistre_ffi directly with zero mocks.
-    BistreNativeBridge.ensureInitialized(libraryPath: _locateBuiltLibrary());
-    final devices = await audioListDevices();
-    expect(devices, isA<List<DesktopAudioDevice>>());
+  group('Journey 4: desktop Rust FFI audio E2E', () {
+    setUpAll(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      BistreNativeBridge.ensureInitialized(libraryPath: _locateBuiltLibrary());
+    });
 
-    final muted = await audioSetVolume(volume: 0.4, muted: true);
-    expect(muted.muted, isTrue);
-    expect(muted.volume, closeTo(0.4, 0.01));
-    final restored = await audioSetVolume(volume: 1.0);
-    expect(restored.muted, isFalse);
-    expect(restored.volume, closeTo(1.0, 0.01));
+    test('Journey 4 happy path: device enumeration, volume/mute, WAV playback, and probe via FFI and BistreHostBridge', () async {
+      final ffiDevices = await audioListDevices();
+      final bridgeDevices = await BistreHostBridge.listAudioDevices();
+      expect(ffiDevices, isA<List<DesktopAudioDevice>>());
+      expect(bridgeDevices.length, ffiDevices.length);
+      for (final dev in ffiDevices) {
+        expect(dev.id, isNotEmpty);
+        expect(dev.name, isNotEmpty);
+        expect(dev.kind == 'output' || dev.kind == 'input', isTrue);
+      }
 
-    // Corrupt WAV must be rejected with a structured <Failure>: <Cause>. <Fix> error.
-    await expectLater(
-      () => audioPlayWavBytes(wavBytes: const <int>[1, 2, 3, 4]),
-      throwsA(
-        predicate<Object>(
-          (e) => '$e'.contains('Audio playback failed:') && '$e'.contains('. '),
-        ),
-      ),
-    );
+      final muted = await audioSetVolume(volume: 0.4, muted: true);
+      _expectVolume(muted, 0.4, muted: true);
+      final bridgeVol = await BistreHostBridge.setAudioVolume(volume: 0.75);
+      expect(bridgeVol, isNotNull);
+      _expectVolume(bridgeVol!, 0.75, muted: false);
+      final clampedHigh = await audioSetVolume(volume: 1.5);
+      final clampedLow = await audioSetVolume(volume: -0.5);
+      expect((clampedHigh.volume, clampedLow.volume), (1.0, 0.0));
+      final restored = await audioSetVolume(volume: 1.0);
+      _expectVolume(restored, 1.0, muted: false);
 
-    // Valid 5 ms silent 16 kHz mono PCM16 WAV either succeeds or returns a structured no-device error on headless hosts.
-    final silentWav = _buildSilentPcm16Wav();
-    try {
-      await audioPlayWavBytes(wavBytes: silentWav);
-    } on Object catch (e) {
-      final msg = '$e';
-      expect(msg, contains('Audio playback failed:'));
-      expect(msg, contains('. '));
-    }
-    await audioStopPlayback();
-
-    // Mic capture either starts/stops cleanly or returns a structured no-input / permission error on headless hosts.
-    try {
-      await audioStartMicCapture(onFrame: (_, _) {}, onError: (_) {});
-      await audioStopMicCapture();
-    } on Object catch (e) {
-      final msg = '$e';
-      expect(
-        msg.contains('Microphone capture failed:') ||
-            msg.contains('Microphone permission denied:'),
-        isTrue,
-        reason: 'Unexpected unstructured mic error: $msg',
+      final silentWav = _buildSilentPcm16Wav();
+      await _expectPlayOkOrStructuredNoDevice(
+        () => audioPlayWavBytes(wavBytes: silentWav),
       );
-    }
+      await audioStopPlayback();
 
-    final report = await audioProbe();
-    expect(report.backend, isNotEmpty);
-    expect(report.playback, isNotEmpty);
-    expect(report.capture, isNotEmpty);
+      final playedViaBridge = await BistreHostBridge.playWavBytes(
+        silentWav,
+        waitForCompletion: true,
+      );
+      if (!playedViaBridge) {
+        _expectStructuredAudioError(
+          lastHostAudioError?.message ?? '',
+          allowedPrefixes: const <String>['Audio playback failed:'],
+        );
+      }
+      await BistreHostBridge.stopAudioPlayback();
+
+      final report = await audioProbe();
+      expect(
+        report.backend == 'linux-pulse-alsa' || report.backend == 'wasapi',
+        isTrue,
+      );
+      expect(report.outputDevices, greaterThanOrEqualTo(0));
+      expect(report.inputDevices, greaterThanOrEqualTo(0));
+      expect(
+        report.playback == 'ok' || _isStructuredAudioError(report.playback),
+        isTrue,
+      );
+      expect(
+        report.capture == 'ok' || _isStructuredAudioError(report.capture),
+        isTrue,
+      );
+    });
+
+    test('Journey 4 cold/empty state: idle idempotent stop and zero-device headless handling without MissingPluginException', () async {
+      final tmpDir = _openIsolatedTempDir(gateway);
+      final health = await gateway.init(tmpDir.path);
+      expect(health.statusKey, 'diag.ok');
+
+      clearLastHostAudioError();
+      expect(lastHostAudioError, isNull);
+      expect(BistreHostBridge.lastMicInputLevel, 0.0);
+
+      await audioStopPlayback();
+      await audioStopPlayback();
+      await audioStopMicCapture();
+      await audioStopMicCapture();
+      await BistreHostBridge.stopAudioPlayback();
+      await BistreHostBridge.stopMicCapture();
+      expect(lastHostAudioError, isNull);
+
+      final emptyPlayed = await BistreHostBridge.playWavBytes(const <int>[]);
+      expect(emptyPlayed, isFalse);
+      expect(lastHostAudioError?.code, 'wav_empty');
+      expect(
+        lastHostAudioError?.compactSummary ?? '',
+        isNot(contains('MissingPluginException')),
+      );
+
+      clearLastHostAudioError();
+      final devices = await BistreHostBridge.listAudioDevices();
+      expect(devices, isA<List<DesktopAudioDevice>>());
+      expect(lastHostAudioError, isNull);
+    });
+
+    test('Journey 4 mid-action interruption: rapid start/stop playback, mid-playback volume/mute, and mic cancellation', () async {
+      final longSilentWav = _buildSilentPcm16Wav(durationMs: 40);
+
+      for (var i = 0; i < 4; i++) {
+        await _expectPlayOkOrStructuredNoDevice(
+          () => audioPlayWavBytes(
+            wavBytes: longSilentWav,
+            waitForCompletion: false,
+          ),
+        );
+        final midMuted = await audioSetVolume(volume: 0.25, muted: true);
+        expect(midMuted.muted, isTrue);
+        final midUnmuted = await audioSetVolume(volume: 0.8);
+        expect(midUnmuted.muted, isFalse);
+        await audioStopPlayback();
+      }
+
+      final blockingPlay = _expectPlayOkOrStructuredNoDevice(
+        () => audioPlayWavBytes(wavBytes: longSilentWav),
+      );
+      await audioStopPlayback();
+      await blockingPlay;
+
+      final micErrors = <String>[];
+      try {
+        await audioStartMicCapture(onFrame: (_, _) {}, onError: micErrors.add);
+        await audioStopMicCapture();
+      } on Object catch (e) {
+        _expectStructuredAudioError(
+          '$e',
+          allowedPrefixes: const <String>[
+            'Microphone capture failed:',
+            'Microphone permission denied:',
+          ],
+        );
+      }
+
+      final bridgeMicStarted = await BistreHostBridge.startMicCapture();
+      await BistreHostBridge.stopMicCapture();
+      if (!bridgeMicStarted) {
+        _expectStructuredAudioError(
+          lastHostAudioError?.message ?? '',
+          allowedPrefixes: const <String>[
+            'Microphone capture failed:',
+            'Microphone permission denied:',
+          ],
+        );
+      }
+      expect(BistreHostBridge.lastMicInputLevel, 0.0);
+      expect(
+        micErrors.every((msg) => !msg.contains('MissingPluginException')),
+        isTrue,
+      );
+
+      final restored = await audioSetVolume(volume: 1.0);
+      _expectVolume(restored, 1.0, muted: false);
+      final postDevices = await audioListDevices();
+      expect(postDevices, isA<List<DesktopAudioDevice>>());
+    });
+
+    test('Journey 4 offline/error recovery: corrupt/truncated WAV, missing device, structured errors, and clean recovery', () async {
+      final malformedInputs = <Uint8List>[
+        Uint8List.fromList(const <int>[1, 2, 3, 4]),
+        Uint8List(44),
+        _buildSilentPcm16Wav(durationMs: 0),
+        _buildCorruptTagWav(),
+      ];
+
+      for (final badWav in malformedInputs) {
+        await expectLater(
+          () => audioPlayWavBytes(wavBytes: badWav),
+          throwsA(
+            predicate<Object>(
+              (e) =>
+                  _isStructuredAudioError('$e') &&
+                  '$e'.contains('Audio playback failed:'),
+            ),
+          ),
+        );
+      }
+
+      final bridgeRejected = await BistreHostBridge.playWavBytes(
+        malformedInputs.first,
+        waitForCompletion: true,
+      );
+      expect(bridgeRejected, isFalse);
+      _expectStructuredAudioError(
+        lastHostAudioError?.message ?? '',
+        allowedPrefixes: const <String>['Audio playback failed:'],
+      );
+
+      final bridgeMicOk = await BistreHostBridge.startMicCapture();
+      if (bridgeMicOk) {
+        await BistreHostBridge.stopMicCapture();
+      } else {
+        _expectStructuredAudioError(
+          lastHostAudioError?.message ?? '',
+          allowedPrefixes: const <String>[
+            'Microphone capture failed:',
+            'Microphone permission denied:',
+          ],
+        );
+      }
+
+      // Verify clean recovery after errors: volume, devices, and probe remain healthy.
+      final recoveredVol = await audioSetVolume(volume: 0.6);
+      _expectVolume(recoveredVol, 0.6, muted: false);
+      await audioSetVolume(volume: 1.0);
+      final devices = await audioListDevices();
+      expect(devices, isA<List<DesktopAudioDevice>>());
+      final report = await audioProbe();
+      expect(report.backend, isNotEmpty);
+      expect(report.playback, isNot(contains('MissingPluginException')));
+      expect(report.capture, isNot(contains('MissingPluginException')));
+    });
   });
 
   test('FRB round-trip: daemon background run continuity across client disconnect and daemon restart', () async {
@@ -540,6 +699,59 @@ void main() {
     expect((restarted.statusKey, restarted.threadCount), ('diag.ok', 1));
     expect((await gateway.listNodes(thread.id)).length, 2);
   });
+}
+
+void _expectVolume(
+  DesktopAudioVolume actual,
+  double expectedVolume, {
+  required bool muted,
+}) {
+  expect(actual.muted, muted);
+  expect(actual.volume, closeTo(expectedVolume, 0.01));
+}
+
+bool _isStructuredAudioError(String message) =>
+    message.contains(': ') &&
+    message.contains('. ') &&
+    !message.contains('MissingPluginException');
+
+void _expectStructuredAudioError(
+  String message, {
+  required List<String> allowedPrefixes,
+}) {
+  expect(
+    _isStructuredAudioError(message),
+    isTrue,
+    reason:
+        'Expected structured <Failure>: <Cause>. <Fix> error, got: $message',
+  );
+  expect(
+    allowedPrefixes.any(message.contains),
+    isTrue,
+    reason: 'Unexpected audio error prefix: $message',
+  );
+}
+
+Future<void> _expectPlayOkOrStructuredNoDevice(
+  Future<void> Function() action,
+) async {
+  try {
+    await action();
+  } on Object catch (e) {
+    _expectStructuredAudioError(
+      '$e',
+      allowedPrefixes: const <String>[
+        'Audio playback failed:',
+        'Audio playback interrupted:',
+      ],
+    );
+  }
+}
+
+Uint8List _buildCorruptTagWav() {
+  final wav = _buildSilentPcm16Wav();
+  ByteData.sublistView(wav).setUint16(20, 0x0007, Endian.little);
+  return wav;
 }
 
 Uint8List _buildSilentPcm16Wav({int durationMs = 5}) {

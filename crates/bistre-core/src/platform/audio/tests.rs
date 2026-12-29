@@ -17,7 +17,7 @@ use super::{
 
 struct MockBackend {
     devices: Vec<AudioDeviceInfo>,
-    play_error: Mutex<Option<AudioError>>,
+    play_error: Arc<Mutex<Option<AudioError>>>,
     capture_open_error: Mutex<Option<AudioError>>,
     capture_read_error: Mutex<Option<AudioError>>,
     play_count: AtomicUsize,
@@ -43,7 +43,7 @@ impl MockBackend {
                     is_default: true,
                 },
             ],
-            play_error: Mutex::new(None),
+            play_error: Arc::new(Mutex::new(None)),
             capture_open_error: Mutex::new(None),
             capture_read_error: Mutex::new(None),
             play_count: AtomicUsize::new(0),
@@ -291,4 +291,79 @@ fn engine_concurrent_start_stop_cancellation_and_probe() {
     assert_eq!(report.playback, "ok");
     assert_eq!(report.capture, "ok");
     probe_engine.shutdown();
+}
+
+#[test]
+fn engine_device_switch_and_playback_unplug_recovery() {
+    let backend = MockBackend::ok();
+    let play_error = Arc::clone(&backend.play_error);
+    *lock_or_recover(&play_error, "set_unplug_play") = Some(AudioError::device_unplugged(
+        false,
+        "USB headset disconnected",
+    ));
+    let engine = DesktopAudioEngine::new(backend);
+    let wav = build_silent_wav(10);
+
+    let unplugged = engine.play_wav_bytes(&wav, true);
+    assert!(matches!(
+        unplugged,
+        Err(ref e) if e.kind == AudioErrorKind::DeviceUnplugged
+    ));
+    if let Err(err) = unplugged {
+        let msg = err.to_string();
+        assert!(msg.contains("Audio playback interrupted: "));
+        assert!(msg.contains(". "));
+    }
+    assert_eq!(engine.playback_state(), PlaybackState::Idle);
+
+    // After switching/reconnecting the output device, subsequent playback succeeds cleanly.
+    *lock_or_recover(&play_error, "clear_unplug_play") = None;
+    let recovered = engine.play_wav_bytes(&wav, true);
+    assert!(matches!(recovered, Ok(true)));
+    assert_eq!(engine.playback_state(), PlaybackState::Idle);
+    engine.shutdown();
+}
+
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn native_backend_journey_4_cold_interruption_and_error_recovery() {
+    let engine = DesktopAudioEngine::new(super::NativeAudioBackend::default());
+    assert_eq!(engine.playback_state(), PlaybackState::Idle);
+    assert_eq!(engine.capture_state(), CaptureState::Idle);
+
+    // Cold/empty state: idempotent stops when idle and non-panicking device enumeration.
+    engine.stop_playback();
+    engine.stop_mic_capture();
+    let devices = engine.list_devices();
+    assert!(devices.is_ok());
+
+    // Volume clamping and mute toggles on real native engine.
+    let muted = engine.set_volume(0.35, true);
+    assert!(muted.muted && (muted.volume - 0.35).abs() < 1e-6);
+    assert!((engine.set_volume(2.0, false).volume - 1.0).abs() < 1e-6);
+    assert!((engine.set_volume(-1.0, false).volume - 0.0).abs() < 1e-6);
+    let restored = engine.set_volume(1.0, false);
+    assert!(!restored.muted && (restored.volume - 1.0).abs() < 1e-6);
+
+    // Error recovery: invalid WAV rejected with structured <Failure>: <Cause>. <Fix>.
+    let invalid = engine.play_wav_bytes(b"bad", true);
+    assert!(matches!(
+        invalid,
+        Err(ref e) if e.kind == AudioErrorKind::InvalidWav
+    ));
+
+    // Rapid fire-and-forget queueing + immediate cancellation does not deadlock.
+    let wav = build_silent_wav(10);
+    for _ in 0..3 {
+        let queued = engine.play_wav_bytes(&wav, false);
+        assert!(queued.is_ok());
+        engine.stop_playback();
+    }
+
+    // Real native self-test probe completes cleanly on both desktop and headless hosts.
+    let report = engine.probe_self_test();
+    assert_ne!(report.backend, "");
+    assert!(report.playback == "ok" || report.playback.contains(": "));
+    assert!(report.capture == "ok" || report.capture.contains(": "));
+    engine.shutdown();
 }
