@@ -20,28 +20,8 @@ import '../shell/controller/folio_controller.dart';
 import 'chat_files_helpers.dart';
 import 'studio_telemetry_widgets.dart';
 
-export 'chat_files_helpers.dart' show resolveCheckpointLineRange;
-
-/// Pre-image digest sentinel written by core `fs_write` for newly created workspace files.
-const String kAbsentFileDigest = 'absent';
-
-/// Which files the Files tab shows.
-enum ChatFileFilter { all, sent, made, edited }
-
-typedef _FileChangesetGroup = ({
-  String filePath,
-  List<EngineCheckpoint> checkpoints,
-  EngineCheckpoint latest,
-  bool allCreated,
-  int added,
-  int removed,
-  String combinedDiff,
-});
-
-typedef _ChatFilesData = ({
-  List<EngineChatFile> files,
-  List<EngineCheckpoint> checkpoints,
-});
+export 'chat_files_helpers.dart'
+    show ChatFileFilter, kAbsentFileDigest, resolveCheckpointLineRange;
 
 /// Studio > Files: hairline-separated list of sent files, generated files, and edited
 /// workspace changesets, newest first, filtered by kind via a compact vertical dropdown.
@@ -114,47 +94,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     }
   }
 
-  List<_FileChangesetGroup> _groupCheckpoints(List<EngineCheckpoint> list) {
-    final byPath = <String, List<EngineCheckpoint>>{};
-    for (final cp in list) {
-      final path = cp.filePath.trim();
-      (byPath[path] ??= <EngineCheckpoint>[]).add(cp);
-    }
-    return [
-      for (final entry in byPath.entries)
-        _buildFileGroup(entry.key, entry.value),
-    ];
-  }
-
-  _FileChangesetGroup _buildFileGroup(
-    String filePath,
-    List<EngineCheckpoint> checkpoints,
-  ) {
-    var added = 0, removed = 0;
-    final diffs = <String>[];
-    for (final cp in checkpoints.reversed) {
-      final diff = _diffForCheckpoint(cp);
-      if (diff != null && diff.trim().isNotEmpty) {
-        final counts = memoizedDiffLineCounts(cp.id, diff);
-        added += counts.added;
-        removed += counts.removed;
-        diffs.add(diff.trimRight());
-      }
-    }
-    return (
-      filePath: filePath,
-      checkpoints: checkpoints,
-      latest: checkpoints.first,
-      allCreated: checkpoints.every(
-        (c) => c.preHashBlake3 == kAbsentFileDigest,
-      ),
-      added: added,
-      removed: removed,
-      combinedDiff: diffs.join('\n'),
-    );
-  }
-
-  void _openGroupDiff(_FileChangesetGroup group) {
+  void _toggleGroupDiff(FileChangesetGroup group) {
     if (group.combinedDiff.isEmpty) return;
     setState(() {
       if (!_expandedDiffIds.remove(group.latest.id)) {
@@ -166,13 +106,13 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
   Widget _buildItems(
     BuildContext context,
     FolioController ctrl,
-    _ChatFilesData data,
+    List<EngineChatFile> files,
+    List<FileChangesetGroup> groups,
   ) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final groups = _groupCheckpoints(data.checkpoints);
     final rows = <Widget>[
-      for (final f in data.files)
+      for (final f in files)
         buildChatFileRow(
           theme,
           l10n,
@@ -185,7 +125,15 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             }
           },
         ),
-      for (final group in groups) _buildFileGroupRow(context, group),
+      for (final group in groups)
+        _FileChangesetRow(
+          controller: ctrl,
+          group: group,
+          expanded:
+              group.combinedDiff.isNotEmpty &&
+              _expandedDiffIds.contains(group.latest.id),
+          onToggle: () => _toggleGroupDiff(group),
+        ),
     ];
     return bistreColumn([
       for (var i = 0; i < rows.length; i++) ...[
@@ -197,52 +145,35 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final shown = switch (_filter) {
-      ChatFileFilter.all => ctrl.libraryController.chatFiles,
-      ChatFileFilter.sent =>
-        ctrl.libraryController.chatFiles.where((f) => f.fromUser).toList(),
-      ChatFileFilter.made =>
-        ctrl.libraryController.chatFiles.where((f) => !f.fromUser).toList(),
-      ChatFileFilter.edited => const <EngineChatFile>[],
-    };
-    final checkpoints = switch (_filter) {
-      ChatFileFilter.all => ctrl.checkpoints,
-      ChatFileFilter.sent => const <EngineCheckpoint>[],
-      ChatFileFilter.made => [
-        for (final cp in ctrl.checkpoints)
-          if (cp.preHashBlake3 == kAbsentFileDigest) cp,
-      ],
-      ChatFileFilter.edited => [
-        for (final cp in ctrl.checkpoints)
-          if (cp.preHashBlake3 != kAbsentFileDigest) cp,
-      ],
-    };
-    final isLoading =
-        ctrl.libraryController.chatFilesLoading ||
-        ctrl.libraryController.checkpointsLoading;
-    final error =
-        ctrl.libraryController.chatFilesError ??
-        ctrl.libraryController.checkpointsError;
-    final hasAnyRaw =
-        ctrl.libraryController.chatFiles.isNotEmpty ||
-        ctrl.checkpoints.isNotEmpty;
-    final payload = (files: shown, checkpoints: checkpoints);
-    final totalShown = shown.length + _groupCheckpoints(checkpoints).length;
+    final lib = ctrl.libraryController;
+    final shown = filterStudioChatFiles(lib.chatFiles, _filter);
+    final groups = groupStudioCheckpoints(
+      filterStudioCheckpoints(ctrl.checkpoints, _filter),
+      _diffForCheckpoint,
+    );
+    final isLoading = lib.chatFilesLoading || lib.checkpointsLoading;
+    final error = lib.chatFilesError ?? lib.checkpointsError;
+    final hasAnyRaw = lib.chatFiles.isNotEmpty || ctrl.checkpoints.isNotEmpty;
+    final payload = (files: shown, groups: groups);
+    final totalShown = shown.length + groups.length;
     final emptyLabel = l10n.t(
       _filter == ChatFileFilter.all
           ? L10nKey.studioFilesEmpty
           : L10nKey.studioFilesNoneOfKind,
     );
-    final AsyncPanelState<_ChatFilesData> panelState = isLoading
+    final AsyncPanelState<
+      ({List<EngineChatFile> files, List<FileChangesetGroup> groups})
+    >
+    panelState = isLoading
         ? (hasAnyRaw
               ? AsyncPanelState.refreshing(payload)
               : const AsyncPanelState.loading())
         : error != null && !hasAnyRaw
         ? AsyncPanelState.error(error)
-        : shown.isEmpty && checkpoints.isEmpty
+        : totalShown == 0
         ? const AsyncPanelState.empty()
         : AsyncPanelState.ready(payload);
 
@@ -260,48 +191,53 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           : () => ctrl.setStudioFilesFilter(ChatFileFilter.all.name),
       padding: BistreSpacing.symV(6),
     );
-    final content = bistreColumn(
-      [
-        bistreRow(
-          [
-            BistreDropdown<ChatFileFilter>(
-              key: const ValueKey<String>('studio_files_filter_dropdown'),
-              alignStart: true,
-              searchable: true,
-              semanticsLabel: l10n.t(L10nKey.studioTabFiles),
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              selected: _filter,
-              onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
-              options: [
-                for (final (v, k) in const [
-                  (ChatFileFilter.all, L10nKey.studioFilesAll),
-                  (ChatFileFilter.sent, L10nKey.studioFilesSent),
-                  (ChatFileFilter.made, L10nKey.studioFilesMade),
-                  (ChatFileFilter.edited, L10nKey.studioFilesEdited),
-                ])
-                  BistreDropdownOption(value: v, label: l10n.t(k)),
-              ],
-            ).align(AlignmentDirectional.centerStart).exp,
-            if (totalShown > 0)
-              StudioLtrMetricText('$totalShown', color: theme.inkMuted),
-          ],
-          spacing: 8,
-          max: true,
-        ),
-        FolioAsyncPanel<_ChatFilesData>(
-          state: panelState,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          skeletonVariant: FolioSkeletonVariant.listRows,
-          emptyAnnouncement: emptyLabel,
-          onRetry: _refresh,
-          emptyBuilder: (_) => emptyView(),
-          builder: (ctx, data) => data.files.isEmpty && data.checkpoints.isEmpty
-              ? emptyView()
-              : _buildItems(ctx, ctrl, data),
-        ),
-      ],
-      spacing: BistreSpacing.s12,
-      max: true,
+
+    final content = RepaintBoundary(
+      child: bistreColumn(
+        [
+          bistreRow(
+            [
+              BistreDropdown<ChatFileFilter>(
+                key: const ValueKey<String>('studio_files_filter_dropdown'),
+                alignStart: true,
+                searchable: true,
+                semanticsLabel: l10n.t(L10nKey.studioTabFiles),
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                selected: _filter,
+                onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
+                options: [
+                  for (final (v, k) in const [
+                    (ChatFileFilter.all, L10nKey.studioFilesAll),
+                    (ChatFileFilter.sent, L10nKey.studioFilesSent),
+                    (ChatFileFilter.made, L10nKey.studioFilesMade),
+                    (ChatFileFilter.edited, L10nKey.studioFilesEdited),
+                  ])
+                    BistreDropdownOption(value: v, label: l10n.t(k)),
+                ],
+              ).align(AlignmentDirectional.centerStart).exp,
+              if (totalShown > 0)
+                StudioLtrMetricText('$totalShown', color: theme.inkMuted),
+            ],
+            spacing: 8,
+            max: true,
+          ),
+          FolioAsyncPanel<
+            ({List<EngineChatFile> files, List<FileChangesetGroup> groups})
+          >(
+            state: panelState,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            skeletonVariant: FolioSkeletonVariant.listRows,
+            emptyAnnouncement: emptyLabel,
+            onRetry: _refresh,
+            emptyBuilder: (_) => emptyView(),
+            builder: (ctx, data) => data.files.isEmpty && data.groups.isEmpty
+                ? emptyView()
+                : _buildItems(ctx, ctrl, data.files, data.groups),
+          ),
+        ],
+        spacing: BistreSpacing.s12,
+        max: true,
+      ),
     );
     if (widget.embedded) return content;
     return ScrollEdgeFade.singleChild(
@@ -310,17 +246,31 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       child: content,
     );
   }
+}
 
-  Widget _buildFileGroupRow(BuildContext context, _FileChangesetGroup group) {
+class _FileChangesetRow extends StatelessWidget {
+  const _FileChangesetRow({
+    required this.controller,
+    required this.group,
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  final FolioController controller;
+  final FileChangesetGroup group;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
     final cp = group.latest;
     final accent = group.allCreated ? theme.statusOk : theme.accentBrass;
     final range = resolveCheckpointLineRange(
       cp,
-      ctrl.toolApprovalController.toolActivities,
-      ctrl.visibleBranchNodes,
+      controller.toolApprovalController.toolActivities,
+      controller.visibleBranchNodes,
     );
     final meta = l10n.joinMeta(<String>[
       if (group.checkpoints.length > 1) '${group.checkpoints.length}x',
@@ -329,7 +279,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       if (range.isNotEmpty) range,
     ]);
     final hasDiff = group.combinedDiff.isNotEmpty;
-    final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
 
     final headerContent = BistreSpacing.xy(4, 6).pad(
       bistreColumn(
@@ -359,7 +308,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                   open: expanded,
                   size: 11,
                   color: expanded ? theme.inkSecondary : theme.inkMuted,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  reduceMotionOverride: controller.reduceMotionOverride,
                 ),
               ],
             ],
@@ -398,7 +347,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             semanticsLabel: group.filePath,
             selected: expanded,
             expanded: expanded,
-            onTap: () => _openGroupDiff(group),
+            onTap: onToggle,
             builder: (_, hovered, _) => bistrePanel(
               hovered
                   ? theme.hoverTint
@@ -423,7 +372,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                 EngravedButton(
                   label: l10n.t(L10nKey.studioCommentAdd),
                   compact: true,
-                  onPressed: () => ctrl.attachmentController
+                  onPressed: () => controller.attachmentController
                       .attachInlineFileComment(group.filePath, range),
                 ),
                 EngravedButton(
@@ -431,7 +380,8 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                   label: l10n.t(L10nKey.toolRewind),
                   compact: true,
                   leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
-                  onPressed: () => ctrl.openRewindMenu(checkpointId: cp.id),
+                  onPressed: () =>
+                      controller.openRewindMenu(checkpointId: cp.id),
                 ),
               ],
               spacing: 6,
@@ -440,7 +390,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ),
           DisclosureReveal(
             open: expanded,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
+            reduceMotionOverride: controller.reduceMotionOverride,
             childBuilder: (_) => BistreSpacing.only(t: 4, b: 4).pad(
               DecoratedBox(
                 decoration: BoxDecoration(

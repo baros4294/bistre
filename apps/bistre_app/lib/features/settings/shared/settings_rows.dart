@@ -9,8 +9,9 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
+export 'settings_layout_surface.dart' show SettingsNoticeBox;
 export 'settings_master_detail.dart'
-    show SettingsDrilldownRow, buildSettingsEntityList, buildSettingsOptionTile;
+    show SettingsDrilldownRow, buildSettingsOptionTile;
 
 /// Back button + title header shared by Settings sub-pages.
 class SettingsSubpageHeader extends StatelessWidget {
@@ -61,7 +62,7 @@ class SettingsSubpageHeader extends StatelessWidget {
 List<BistreDropdownOption<T>> settingsDropdownOptions<T>(
   BistreLocalizationController l10n,
   List<(T, L10nKey)> pairs,
-) => <BistreDropdownOption<T>>[
+) => [
   for (final (value, key) in pairs)
     BistreDropdownOption<T>(value: value, label: l10n.t(key)),
 ];
@@ -70,7 +71,7 @@ List<BistreDropdownOption<T>> settingsDropdownOptions<T>(
 List<BistreSegmentedOption<T>> settingsSegmentedOptions<T>(
   BistreLocalizationController l10n,
   List<(T, L10nKey)> pairs,
-) => <BistreSegmentedOption<T>>[
+) => [
   for (final (value, key) in pairs)
     BistreSegmentedOption<T>(value: value, label: l10n.t(key)),
 ];
@@ -123,6 +124,13 @@ double settingsClampedTrailingWidth(BuildContext context, {double? target}) =>
 double settingsTrailingActionWidth(BuildContext context) =>
     settingsClampedTrailingWidth(context);
 
+Widget _clampedTrailing(Widget child, {double? target}) => Builder(
+  builder: (context) => SizedBox(
+    width: settingsClampedTrailingWidth(context, target: target),
+    child: child,
+  ),
+);
+
 /// Shared bordered, searchable [BistreDropdown] filter trigger for Settings ledgers
 /// (Shortcuts, Memory, Schedules) at one uniform text-scaled width.
 Widget buildSettingsLedgerFilter<T>({
@@ -152,11 +160,7 @@ Widget buildSettingsLedgerFilter<T>({
     minMenuWidth: minMenuWidth,
     reduceMotionOverride: reduceMotionOverride,
   );
-  if (fullWidth) return dropdown;
-  return Builder(
-    builder: (context) =>
-        SizedBox(width: settingsClampedTrailingWidth(context), child: dropdown),
-  );
+  return fullWidth ? dropdown : _clampedTrailing(dropdown);
 }
 
 /// Standard Settings row pairing a label/description with a [BistreDropdown].
@@ -181,23 +185,21 @@ Widget settingsDropdownRow<T>({
   description: description,
   bottom: bottom,
   anchorKey: anchorKey,
-  trailing: Builder(
-    builder: (context) => SizedBox(
-      width: settingsClampedTrailingWidth(context, target: controlWidth),
-      child: BistreDropdown<T>(
-        key: dropdownKey,
-        semanticsLabel: label,
-        minTriggerWidth: kSettingsTrailingDropdownWidth,
-        selected: selected,
-        onSelected: onSelected,
-        options: options,
-        expand: true,
-        searchable: searchable,
-        searchPlaceholder: searchPlaceholder,
-        searchFieldKey: searchFieldKey,
-        reduceMotionOverride: reduceMotionOverride,
-      ),
+  trailing: _clampedTrailing(
+    BistreDropdown<T>(
+      key: dropdownKey,
+      semanticsLabel: label,
+      minTriggerWidth: kSettingsTrailingDropdownWidth,
+      selected: selected,
+      onSelected: onSelected,
+      options: options,
+      expand: true,
+      searchable: searchable,
+      searchPlaceholder: searchPlaceholder,
+      searchFieldKey: searchFieldKey,
+      reduceMotionOverride: reduceMotionOverride,
     ),
+    target: controlWidth,
   ),
 );
 
@@ -232,28 +234,25 @@ class SettingsLabeledInput extends StatelessWidget {
   final TextDirection? textDirection;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return bistreColumn([
-      InkText.caption(label, color: theme.inkMuted),
-      QuillInput(
-        key: inputKey,
-        controller: controller,
-        focusNode: focusNode,
-        placeholder: placeholder,
-        semanticsLabel: label,
-        maxLines: maxLines,
-        obscureText: obscureText,
-        inset: true,
-        errorText: errorText,
-        hasError: hasError || (errorText != null && errorText!.isNotEmpty),
-        textDirection: textDirection,
-        technical: technical,
-        onChanged: onChanged,
-        onSubmitted: onSubmitted,
-      ),
-    ], spacing: 4);
-  }
+  Widget build(BuildContext context) => bistreColumn([
+    InkText.caption(label, color: BistreTheme.of(context).inkMuted),
+    QuillInput(
+      key: inputKey,
+      controller: controller,
+      focusNode: focusNode,
+      placeholder: placeholder,
+      semanticsLabel: label,
+      maxLines: maxLines,
+      obscureText: obscureText,
+      inset: true,
+      errorText: errorText,
+      hasError: hasError || (errorText?.isNotEmpty ?? false),
+      textDirection: textDirection,
+      technical: technical,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+    ),
+  ], spacing: 4);
 }
 
 /// Single-line [QuillInput] paired with a trailing action button, optionally stacking when narrow.
@@ -295,24 +294,22 @@ class SettingsInputActionBar extends StatelessWidget {
   final List<Widget> extraActions;
   final TextDirection? textDirection;
 
-  Widget _buildInput(int maxLines) => QuillInput(
-    controller: controller,
-    focusNode: focusNode,
-    placeholder: placeholder,
-    semanticsLabel: semanticsLabel ?? placeholder,
-    errorText: errorText,
-    maxLines: maxLines,
-    compact: compact,
-    inset: true,
-    submitOnEnter: submitOnEnter,
-    textDirection: textDirection,
-    technical: technical,
-    onChanged: onChanged,
-    onSubmitted: onSubmit,
-  );
-
   Widget _buildRow(bool narrow) {
-    final field = _buildInput(narrow ? narrowMaxLines : 1);
+    final field = QuillInput(
+      controller: controller,
+      focusNode: focusNode,
+      placeholder: placeholder,
+      semanticsLabel: semanticsLabel ?? placeholder,
+      errorText: errorText,
+      maxLines: narrow ? narrowMaxLines : 1,
+      compact: compact,
+      inset: true,
+      submitOnEnter: submitOnEnter,
+      textDirection: textDirection,
+      technical: technical,
+      onChanged: onChanged,
+      onSubmitted: onSubmit,
+    );
     final btn = EngravedButton(
       label: actionLabel,
       primary: primaryAction,
@@ -320,7 +317,7 @@ class SettingsInputActionBar extends StatelessWidget {
       leading: actionLeading,
       onPressed: actionEnabled ? (onAction ?? onSubmit) : null,
     );
-    final hasError = errorText != null && errorText!.isNotEmpty;
+    final hasError = errorText?.isNotEmpty ?? false;
     final top = narrow
         ? field
         : bistreRow(
@@ -340,7 +337,7 @@ class SettingsInputActionBar extends StatelessWidget {
             ? btn.align(AlignmentDirectional.centerStart)
             : BistreActionBar(primary: btn, secondary: extraActions)
       else
-        bistreWrap(extraActions, spacing: BistreSpacing.s8),
+        bistreWrap(extraActions, spacing: BistreSpacing.s8, center: true),
     ]);
   }
 
@@ -350,51 +347,6 @@ class SettingsInputActionBar extends StatelessWidget {
     return LayoutBuilder(
       builder: (_, box) =>
           _buildRow(box.maxWidth < BistreBreakpoints.compactPane),
-    );
-  }
-}
-
-/// Highlighted warning or error callout box shared by Settings views.
-class SettingsNoticeBox extends StatelessWidget {
-  const SettingsNoticeBox({
-    super.key,
-    this.message,
-    this.child,
-    this.isError = false,
-    this.flat = false,
-  }) : assert(message != null || child != null);
-
-  final String? message;
-  final Widget? child;
-  final bool isError, flat;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final accent = isError ? theme.statusErr : theme.statusWarn;
-    final body = child ?? InkText.caption(message!, color: accent);
-    return Semantics(
-      liveRegion: true,
-      child: flat
-          ? ColoredBox(
-              color: theme.reducedEffects
-                  ? theme.bgSurface
-                  : Color.alphaBlend(
-                      accent.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-                      theme.bgElevated,
-                    ),
-              child: BistreSpacing.xy(
-                BistreSpacing.s16,
-                BistreSpacing.s12,
-              ).pad(body),
-            )
-          : bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.card,
-              border: accent.withValues(alpha: isError ? 0.45 : 0.55),
-              padding: EdgeInsetsDirectional.all(isError ? 12 : 10),
-              child: body,
-            ),
     );
   }
 }
