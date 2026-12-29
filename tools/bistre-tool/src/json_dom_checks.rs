@@ -15,40 +15,50 @@ const PROD_VALUE_API_RULE: &str = "no-prod-serde-json-value-api";
 const VALUE_CONV_FIX_HINT: &str = "Use `bistre_protocol::to_json_value`, `bistre_protocol::from_json_value`, or direct typed serde (`serde_json::to_string` / `serde_json::from_str`) instead.";
 const JSON_MACRO_FIX_HINT: &str = "Construct `serde_json::Map` / `serde_json::Value` directly or serialize a typed struct instead of invoking `json!`.";
 
+pub(crate) const GUARDED_HOT_PATH_PREFIXES: &[&str] = &[
+    "crates/bistre-core/src/context/",
+    "crates/bistre-core/src/providers/wire_decode_gemini/",
+    "crates/bistre-core/src/providers/wire_decode_openai/",
+    "crates/bistre-core/src/providers/wire_decode_anthropic/",
+];
+
+pub(crate) const GUARDED_HOT_PATH_FILES: &[&str] = &[
+    "crates/bistre-core/src/providers/capability_cache.rs",
+    "crates/bistre-core/src/mcp/mcp_listen.rs",
+    "crates/bistre-core/src/mcp/http_transport.rs",
+    "crates/bistre-core/src/mcp/stdio_io.rs",
+    "crates/bistre-core/src/media/attachment_storage.rs",
+    "crates/bistre-core/src/media/attachment_cache.rs",
+    "crates/bistre-core/src/media/attachment_multipart.rs",
+    "crates/bistre-core/src/media/stt_billing/resolution.rs",
+    "crates/bistre-core/src/steering.rs",
+    "crates/bistre-core/src/tools/web_search.rs",
+    "crates/bistre-core/src/tools/shell_progress.rs",
+    "crates/bistre-core/src/engine/durability.rs",
+    "crates/bistre-core/src/ota/ota_manifest.rs",
+    "crates/bistre-core/src/agent/agent_context/mod.rs",
+    "crates/bistre-core/src/agent/goal/checks.rs",
+    "crates/bistre-core/src/agent/tool_batch/parent.rs",
+    "crates/bistre-core/src/agent/tool_batch/parent_commit.rs",
+    "crates/bistre-core/src/catalog/registry_parse.rs",
+    "crates/bistre-core/src/mcp/mcp_tasks.rs",
+    "crates/bistre-core/src/mcp/sanitize.rs",
+    "crates/bistre-core/src/daemon/host_rpc.rs",
+    "crates/bistre-core/src/tools/tool_call_ids.rs",
+    "crates/bistre-protocol/src/stage_handoff.rs",
+    "crates/bistre-protocol/src/hybrid_search.rs",
+    "crates/bistre-protocol/src/run_machine/stream_stitch.rs",
+    "crates/bistre-protocol/src/export_format/mod.rs",
+    "crates/bistre-protocol/src/export.rs",
+    "crates/bistre-protocol/src/settings_ui/mutation_extra.rs",
+    "crates/bistre-protocol/src/events/stream_cursor.rs",
+];
+
 fn is_guarded_file(rel: &str) -> bool {
-    rel.starts_with("crates/bistre-core/src/context/")
-        || rel.starts_with("crates/bistre-core/src/providers/wire_decode_gemini/")
-        || rel.starts_with("crates/bistre-core/src/providers/wire_decode_openai/")
-        || rel == "crates/bistre-core/src/providers/wire_decode_anthropic.rs"
-        || rel == "crates/bistre-core/src/providers/capability_cache.rs"
-        || rel == "crates/bistre-core/src/mcp/mcp_listen.rs"
-        || rel == "crates/bistre-core/src/mcp/http_transport.rs"
-        || rel == "crates/bistre-core/src/mcp/stdio_io.rs"
-        || rel == "crates/bistre-core/src/media/attachment_storage.rs"
-        || rel == "crates/bistre-core/src/media/attachment_cache.rs"
-        || rel == "crates/bistre-core/src/media/attachment_multipart.rs"
-        || rel == "crates/bistre-core/src/media/stt_billing/resolution.rs"
-        || rel == "crates/bistre-core/src/steering.rs"
-        || rel == "crates/bistre-core/src/tools/web_search.rs"
-        || rel == "crates/bistre-core/src/tools/shell_progress.rs"
-        || rel == "crates/bistre-core/src/engine/durability.rs"
-        || rel == "crates/bistre-core/src/ota/ota_manifest.rs"
-        || rel == "crates/bistre-core/src/agent/agent_context/mod.rs"
-        || rel == "crates/bistre-core/src/agent/goal/checks.rs"
-        || rel == "crates/bistre-core/src/agent/tool_batch/parent.rs"
-        || rel == "crates/bistre-core/src/agent/tool_batch/parent_commit.rs"
-        || rel == "crates/bistre-core/src/catalog/registry_parse.rs"
-        || rel == "crates/bistre-core/src/mcp/mcp_tasks.rs"
-        || rel == "crates/bistre-core/src/mcp/sanitize.rs"
-        || rel == "crates/bistre-core/src/daemon/host_rpc.rs"
-        || rel == "crates/bistre-core/src/tools/tool_call_ids.rs"
-        || rel == "crates/bistre-protocol/src/stage_handoff.rs"
-        || rel == "crates/bistre-protocol/src/hybrid_search.rs"
-        || rel == "crates/bistre-protocol/src/run_machine/stream_stitch.rs"
-        || rel == "crates/bistre-protocol/src/export_format/mod.rs"
-        || rel == "crates/bistre-protocol/src/export.rs"
-        || rel == "crates/bistre-protocol/src/settings_ui/mutation_extra.rs"
-        || rel == "crates/bistre-protocol/src/events/stream_cursor.rs"
+    GUARDED_HOT_PATH_PREFIXES
+        .iter()
+        .any(|prefix| rel.starts_with(prefix))
+        || GUARDED_HOT_PATH_FILES.contains(&rel)
 }
 
 fn is_serde_json_parse_callee(callee: &str) -> bool {

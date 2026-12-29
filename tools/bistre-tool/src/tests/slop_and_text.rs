@@ -890,12 +890,60 @@ fn stale_guard_allowlist_reports_missing_paths_with_fix_hint() -> Result<(), Str
         "SELF_FILES",
         "AUDITED_ESCAPED_EM_DASH_FILES",
         "PRESETS_BASELINE_ALLOWLIST",
+        "GUARDED_HOT_PATH_PREFIXES",
+        "GUARDED_HOT_PATH_FILES",
     ] {
         assert!(
             all_missing
                 .iter()
                 .any(|f| f.rule == "stale-guard-allowlist" && f.message.contains(list_name)),
             "expected stale-guard-allowlist finding for {list_name}: {all_missing:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn stale_guard_allowlist_reports_missing_dirs_with_fix_hint() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("stale_guard_allowlist_dirs_test")?;
+    std::fs::create_dir_all(root.join("crates/demo/src/live_dir")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("crates/demo/src/not_a_dir.rs"), "// file\n")?;
+
+    let mut findings = Vec::new();
+    crate::check_allowlist_dirs(
+        &root,
+        "tools/bistre-tool/src/json_dom_checks.rs",
+        "GUARDED_HOT_PATH_PREFIXES",
+        [
+            "crates/demo/src/live_dir/",
+            "crates/demo/src/missing_dir/",
+            "crates/demo/src/missing_dir/",
+            "crates/demo/src/not_a_dir.rs",
+        ],
+        &mut findings,
+    );
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        findings.len(),
+        2,
+        "expected 2 deduplicated findings (missing dir + file masquerading as dir): {findings:?}"
+    );
+    for expected_path in [
+        "crates/demo/src/missing_dir/",
+        "crates/demo/src/not_a_dir.rs",
+    ] {
+        assert!(
+            findings.iter().any(|f| {
+                f.rule == "stale-guard-allowlist"
+                    && f.file == "tools/bistre-tool/src/json_dom_checks.rs"
+                    && f.message.contains("GUARDED_HOT_PATH_PREFIXES")
+                    && f.message.contains(expected_path)
+                    && f.fix_hint.contains("GUARDED_HOT_PATH_PREFIXES")
+                    && f.fix_hint
+                        .contains("tools/bistre-tool/src/json_dom_checks.rs")
+            }),
+            "expected stale-guard-allowlist finding for `{expected_path}`: {findings:?}"
         );
     }
     Ok(())

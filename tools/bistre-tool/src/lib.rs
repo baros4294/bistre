@@ -80,7 +80,9 @@ impl Finding {
 
 pub use allowlist_checks::check_stale_guard_allowlists;
 #[cfg(test)]
-pub(crate) use allowlist_checks::{check_allowlist_paths, check_dart_lint_allowlists};
+pub(crate) use allowlist_checks::{
+    check_allowlist_dirs, check_allowlist_paths, check_dart_lint_allowlists,
+};
 pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
 pub use shard_checks::{
     DEFAULT_FLUTTER_SHARDS, GeneratedShardsReport, check_flutter_test_shards,
