@@ -189,14 +189,14 @@ Widget sidebarSectionHeader(
         InkText(
           label,
           role: InkTextRole.sectionEyebrow,
-          color: theme.inkMuted,
+          color: isPinnedGroup ? theme.inkSecondary : theme.inkMuted,
           isHeader: true,
           singleLine: true,
         ).exp,
         if (count != null)
           InkText.caption(
             '$count',
-            color: theme.inkMuted,
+            color: theme.inkSecondary,
             tabularFigures: true,
             textDirection: TextDirection.ltr,
             singleLine: true,

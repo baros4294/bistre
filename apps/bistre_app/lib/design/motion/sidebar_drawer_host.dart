@@ -15,8 +15,7 @@ export 'drawer_motion_core.dart'
 
 part 'interactive_sidebar_host.dart';
 
-/// Adaptive desktop docked / narrow overlay sidebar host driven by critically
-/// damped spring physics.
+/// Adaptive desktop docked / narrow overlay sidebar host with spring physics.
 class SidebarDock extends StatefulWidget {
   const SidebarDock({
     super.key,
@@ -54,9 +53,7 @@ class _SidebarDockState extends State<SidebarDock>
     begin: Offset(dx, 0),
     end: Offset.zero,
   ).animate(_spring.unit);
-  late final _slideRight = _slide(1);
-  late final _slideLeft = _slide(-1);
-
+  late final _slideRight = _slide(1), _slideLeft = _slide(-1);
   late SidebarDockPhase _phase = widget.open
       ? SidebarDockPhase.open
       : SidebarDockPhase.closed;
@@ -64,21 +61,18 @@ class _SidebarDockState extends State<SidebarDock>
   bool _modeSyncScheduled = false;
   double? _lastWidth;
   double _lastPanelW = 240.0;
-
   bool get _reduce => _reduceDrawerMotion(context, widget.reduceMotionOverride);
   bool get _visible => _phase != SidebarDockPhase.closed;
   bool get _closing => _phase == SidebarDockPhase.closing;
   bool get _overlayActive => _mode == SidebarDockMode.overlay && _visible;
-
   void _syncMode(SidebarDockMode next) {
     final prev = _overlayActive;
     _mode = next;
-    if (prev != _overlayActive) {
+    if (prev != _overlayActive)
       _overlayTrap.sync(
         active: _overlayActive,
         onDismiss: widget.onDismissOverlay,
       );
-    }
   }
 
   SidebarDockMode _resolveMode(double width) => resolveSidebarDockMode(
@@ -116,15 +110,17 @@ class _SidebarDockState extends State<SidebarDock>
   @override
   void didUpdateWidget(covariant SidebarDock old) {
     super.didUpdateWidget(old);
-    if (old.reduceMotionOverride != widget.reduceMotionOverride) {
+    if (old.reduceMotionOverride != widget.reduceMotionOverride)
       _snapIfReduced();
-    }
+    final v = _spring.controller.velocity;
     if (!old.open && widget.open) {
+      final wasClosing = _closing;
       _phase = _reduce ? SidebarDockPhase.open : SidebarDockPhase.opening;
       _spring.animateTo(
         1.0,
         reduceMotion: _reduce,
-        from: _closing ? _spring.value : 0.0,
+        from: wasClosing ? _spring.value : 0.0,
+        velocity: wasClosing && v > 0.0 ? v : 0.0,
         onSettled: () {
           if (mounted && widget.open) _phase = SidebarDockPhase.open;
         },
@@ -138,16 +134,20 @@ class _SidebarDockState extends State<SidebarDock>
         _spring.animateTo(
           0.0,
           reduceMotion: false,
+          velocity: v < 0.0 ? v : 0.0,
           onSettled: () {
             if (mounted && !widget.open) {
-              setState(() => _phase = SidebarDockPhase.closed);
+              setState(() {
+                _phase = SidebarDockPhase.closed;
+                _syncMode(SidebarDockMode.docked);
+              });
             }
           },
         );
       }
     }
     _syncMode(
-      !widget.open || _lastWidth == null
+      !_visible || _lastWidth == null
           ? SidebarDockMode.docked
           : _resolveMode(_lastWidth!),
     );

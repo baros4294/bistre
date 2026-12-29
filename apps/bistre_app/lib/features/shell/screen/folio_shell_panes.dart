@@ -1,23 +1,6 @@
 part of 'folio_shell_screen.dart';
 
-/// Intent dispatched by global shell keyboard shortcuts.
-class ShellIntent extends Intent {
-  const ShellIntent(this.action);
-  final String action;
-}
-
-/// Intent dispatched by chat-scoped keyboard shortcuts.
-class ChatIntent extends Intent {
-  const ChatIntent(this.action);
-  final String action;
-}
-
-const Set<String> _kGlobalShortcutIds = {
-  'palette',
-  'settings',
-  'shortcuts',
-  'theme',
-};
+const _kGlobalShortcutIds = {'palette', 'settings', 'shortcuts', 'theme'};
 
 /// Builds the global and chat-scoped shortcut activator maps for [ctrl].
 _ShortcutMaps buildShellShortcutMaps(FolioController ctrl) {
@@ -39,28 +22,27 @@ _ShortcutMaps buildShellShortcutMaps(FolioController ctrl) {
   return (global: global, chat: chat);
 }
 
-void _setResizedWidth(ValueNotifier<double?> n, double def, double next) =>
-    n.value = (next - def).abs() < 0.25 ? null : next;
-
 extension _FolioShellPanes on _FolioShellScreenState {
   Widget _buildWorkspaceColumn(FolioController ctrl) {
-    void focusQuote(ValueChanged<String> quote, String content) {
-      quote(content);
+    void quote(ValueChanged<String> fn, String s) {
+      fn(s);
       _composerFocus.requestFocus();
     }
 
-    final feedLeaf = ListenableBuilder(
-      listenable: ctrl.stores.feed,
-      builder: (_, _) => FolioMessageFeed(
-        controller: ctrl,
-        onReplyToPassage: (s) =>
-            focusQuote(ctrl.composerDraftController.replyToPassage, s),
-        onQuoteSelection: (s) =>
-            focusQuote(ctrl.composerDraftController.quoteSelectedText, s),
-        onFocusComposer: _composerFocus.requestFocus,
+    final feed = RepaintBoundary(
+      child: ListenableBuilder(
+        listenable: ctrl.stores.feed,
+        builder: (_, _) => FolioMessageFeed(
+          controller: ctrl,
+          onReplyToPassage: (s) =>
+              quote(ctrl.composerDraftController.replyToPassage, s),
+          onQuoteSelection: (s) =>
+              quote(ctrl.composerDraftController.quoteSelectedText, s),
+          onFocusComposer: _composerFocus.requestFocus,
+        ),
       ),
     );
-    final composerLeaf = RepaintBoundary(
+    final composer = RepaintBoundary(
       child: ListenableBuilder(
         listenable: ctrl.stores.composer,
         builder: (_, _) =>
@@ -75,8 +57,8 @@ extension _FolioShellPanes on _FolioShellScreenState {
           !ctrl.isStreaming,
       builder: (_, hideComposer, _) => buildShellChatColumn(
         hideComposer: hideComposer,
-        feed: feedLeaf,
-        composer: composerLeaf,
+        feed: feed,
+        composer: composer,
         controller: ctrl,
       ),
     );
@@ -99,89 +81,59 @@ extension _FolioShellPanes on _FolioShellScreenState {
         builder: (_, state, ws) {
           final (panel, reduceMotion) = state;
           final docked = panel.isDocked ? panel : const ShellTrailingNone();
-          final (
-            open,
-            widthNotifier,
-            defaultW,
-            minW,
-            maxW,
-            dividerKey,
-            label,
-            paneBuilder,
-            onDismiss,
-          ) = switch (docked) {
+          final cfg = switch (docked) {
             ShellTrailingSubagent(:final run) => (
-              true,
-              _nav.subagentWidth,
-              BistreSpacing.subagentDockedWidth,
-              BistreSpacing.subagentDockedMinWidth,
-              BistreSpacing.subagentDockedMaxWidth,
-              const ValueKey<String>('shell.subagent_resize_divider'),
-              l10n.t(L10nKey.shellResizeDrawer),
-              (BuildContext ctx, double w) => SubagentLiveDrawer(
+              open: true,
+              id: 'subagent',
+              notifier: _nav.subagentWidth,
+              defW: BistreSpacing.subagentDockedWidth,
+              minW: BistreSpacing.subagentDockedMinWidth,
+              maxW: BistreSpacing.subagentDockedMaxWidth,
+              label: l10n.t(L10nKey.shellResizeDrawer),
+              build: (BuildContext ctx, double w) => SubagentLiveDrawer(
                 key: ValueKey<String>(effectiveSubRunId(run)),
                 controller: ctrl,
                 run: run,
                 docked: true,
                 dockedWidth: w,
                 onClose: ctrl.closeSubagentDrawer,
-                onOpenConflict: (liveRun) => unawaited(
-                  SubagentOverlayCoordinator.openConflictSheet(ctx, liveRun),
+                onOpenConflict: (r) => unawaited(
+                  SubagentOverlayCoordinator.openConflictSheet(ctx, r),
                 ),
               ),
-              ctrl.closeSubagentDrawer,
+              onDismiss: ctrl.closeSubagentDrawer,
             ),
             ShellTrailingWorkbench() || ShellTrailingNone() => (
-              docked is ShellTrailingWorkbench,
-              _nav.workbenchWidth,
-              BistreSpacing.workbenchWidth,
-              BistreSpacing.workbenchMinWidth,
-              BistreSpacing.workbenchMaxWidth,
-              const ValueKey<String>('shell.workbench_resize_divider'),
-              l10n.t(L10nKey.shellResizeWorkbench),
-              (BuildContext _, double w) =>
+              open: docked is ShellTrailingWorkbench,
+              id: 'workbench',
+              notifier: _nav.workbenchWidth,
+              defW: BistreSpacing.workbenchWidth,
+              minW: BistreSpacing.workbenchMinWidth,
+              maxW: BistreSpacing.workbenchMaxWidth,
+              label: l10n.t(L10nKey.shellResizeWorkbench),
+              build: (BuildContext _, double w) =>
                   RunsDockPanel(controller: ctrl, width: w),
-              ctrl.closeWorkbench,
+              onDismiss: ctrl.closeWorkbench,
             ),
           };
           return SidebarDock(
-            open: open,
+            open: cfg.open,
             trailing: true,
             reduceMotionOverride: reduceMotion,
             minDockedContentWidth: 420,
-            onDismissOverlay: onDismiss,
-            sidebarBuilder: (_) => ValueListenableBuilder<double?>(
-              valueListenable: widthNotifier,
-              builder: (ctx, customW, _) {
-                final w = (customW ?? defaultW).clamp(minW, maxW);
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    bistreRow([
-                      const SizedBox(width: 1),
-                      paneBuilder(ctx, w),
-                    ], crossAxisAlignment: CrossAxisAlignment.stretch),
-                    PositionedDirectional(
-                      start: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: ResizeDivider(
-                        key: dividerKey,
-                        width: w,
-                        defaultWidth: defaultW,
-                        minWidth: minW,
-                        maxWidth: maxW,
-                        paneSide: ResizePaneSide.trailing,
-                        reduceMotionOverride: reduceMotion,
-                        semanticsLabel: label,
-                        semanticsHint: l10n.t(L10nKey.shellResizeHint),
-                        onChanged: (n) =>
-                            _setResizedWidth(widthNotifier, defaultW, n),
-                      ),
-                    ),
-                  ],
-                );
-              },
+            onDismissOverlay: cfg.onDismiss,
+            sidebarBuilder: (_) => ShellSplitPane(
+              paneId: cfg.id,
+              widthNotifier: cfg.notifier,
+              defaultWidth: cfg.defW,
+              minWidth: cfg.minW,
+              maxWidth: cfg.maxW,
+              paneSide: ResizePaneSide.trailing,
+              reduceMotionOverride: reduceMotion,
+              semanticsLabel: cfg.label,
+              semanticsHint: l10n.t(L10nKey.shellResizeHint),
+              activePaneNotifier: _nav.activeResizePane,
+              paneBuilder: cfg.build,
             ),
             child: ws!,
           );
@@ -193,47 +145,30 @@ extension _FolioShellPanes on _FolioShellScreenState {
   Widget _buildDesktopSidebar(
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => ValueListenableBuilder<double?>(
-    valueListenable: _nav.sidebarWidth,
-    builder: (context, customWidth, _) {
-      final defaultWidth = textScaledWidth(context, BistreSpacing.sidebarWidth);
-      final effectiveWidth = (customWidth ?? defaultWidth).clamp(
-        BistreSpacing.sidebarMinWidth,
+  ) => Builder(
+    builder: (context) => ShellSplitPane(
+      paneId: 'sidebar',
+      widthNotifier: _nav.sidebarWidth,
+      defaultWidth: math.min(
+        textScaledWidth(context, BistreSpacing.sidebarWidth),
         BistreSpacing.sidebarMaxWidth,
-      );
-      final sidebarPane = ListenableBuilder(
+      ),
+      minWidth: BistreSpacing.sidebarMinWidth,
+      maxWidth: BistreSpacing.sidebarMaxWidth,
+      paneSide: ResizePaneSide.leading,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      semanticsLabel: l10n.t(L10nKey.shellResizeSidebar),
+      semanticsHint: l10n.t(L10nKey.shellResizeHint),
+      activePaneNotifier: _nav.activeResizePane,
+      paneBuilder: (_, _) => ListenableBuilder(
         listenable: ctrl.stores.sidebar,
         builder: (_, _) => FolioSidebar(
           controller: ctrl,
           width: double.infinity,
           onSelectThreadComplete: () {},
         ),
-      );
-      return LayoutBuilder(
-        builder: (_, constraints) {
-          final maxFit = constraints.hasBoundedWidth
-              ? math.max(0.0, constraints.maxWidth - 1.0)
-              : BistreSpacing.sidebarMaxWidth;
-          final fitWidth = math.min(effectiveWidth, maxFit);
-          return bistreRow([
-            SizedBox(width: fitWidth, child: sidebarPane),
-            ResizeDivider(
-              key: const ValueKey<String>('shell.sidebar_resize_divider'),
-              width: fitWidth,
-              defaultWidth: defaultWidth,
-              minWidth: BistreSpacing.sidebarMinWidth,
-              maxWidth: math.min(BistreSpacing.sidebarMaxWidth, maxFit),
-              paneSide: ResizePaneSide.leading,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              semanticsLabel: l10n.t(L10nKey.shellResizeSidebar),
-              semanticsHint: l10n.t(L10nKey.shellResizeHint),
-              onChanged: (n) =>
-                  _setResizedWidth(_nav.sidebarWidth, defaultWidth, n),
-            ),
-          ], crossAxisAlignment: CrossAxisAlignment.stretch);
-        },
-      );
-    },
+      ),
+    ),
   );
 
   Widget _buildBaseLayout(
@@ -299,39 +234,38 @@ extension _FolioShellPanes on _FolioShellScreenState {
   ) {
     final isWide = ViewportLayoutScope.isWideOf(context);
     final toggleLabel = l10n.t(L10nKey.sidebarToggle);
-    final sidebarBtn = ValueListenableBuilder<bool>(
-      valueListenable: _nav.sidebarOpenListenable(ctrl, isWide: isWide),
-      builder: (_, open, _) => BistreIconButton(
-        icon: BistreUiIcon.sidebar,
-        dimension: 34,
-        color: open ? theme.inkPrimary : theme.inkSecondary,
-        expanded: open,
-        semanticsLabel: toggleLabel,
-        tooltip: isWide
-            ? l10n.t(L10nKey.shellTooltipWithShortcut, {
-                'label': toggleLabel,
-                'shortcut': 'Ctrl+B',
-              })
-            : toggleLabel,
-        onPressed: () => _nav.toggleSidebar(ctrl, isWide: isWide),
-      ),
-    );
     final scale = textScaleOf(context);
     final tightPhone =
         !isWide &&
         (ViewportLayoutScope.isTightPhoneOf(context) || scale >= 1.5);
-    final headerSpacing = tightPhone ? (scale >= 1.5 ? 2.0 : 4.0) : 6.0;
+    final gap = tightPhone ? (scale >= 1.5 ? 2.0 : 4.0) : 6.0;
     final leadingRow = RepaintBoundary(
       child: bistreRow(
         [
-          sidebarBtn,
+          ValueListenableBuilder<bool>(
+            valueListenable: _nav.sidebarOpenListenable(ctrl, isWide: isWide),
+            builder: (_, open, _) => BistreIconButton(
+              icon: BistreUiIcon.sidebar,
+              dimension: 34,
+              color: open ? theme.inkPrimary : theme.inkSecondary,
+              expanded: open,
+              semanticsLabel: toggleLabel,
+              tooltip: isWide
+                  ? l10n.t(L10nKey.shellTooltipWithShortcut, {
+                      'label': toggleLabel,
+                      'shortcut': 'Ctrl+B',
+                    })
+                  : toggleLabel,
+              onPressed: () => _nav.toggleSidebar(ctrl, isWide: isWide),
+            ),
+          ),
           HeaderTitleRow(active: ctrl.activeThread, controller: ctrl).exp,
         ],
-        spacing: headerSpacing,
+        spacing: gap,
         max: true,
       ),
     );
-    Widget buildHeaderRow(bool stack) => ValueListenableBuilder<bool>(
+    Widget headerRow(bool stack) => ValueListenableBuilder<bool>(
       valueListenable: ctrl.sidebarOpenNotifier,
       builder: (_, sidebarOpen, _) {
         final trailing = ChatHeaderActions(
@@ -343,12 +277,9 @@ extension _FolioShellPanes on _FolioShellScreenState {
         return stack
             ? bistreColumn([
                 leadingRow,
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: trailing,
-                ),
+                trailing.align(AlignmentDirectional.centerEnd),
               ], spacing: 4)
-            : Row(spacing: headerSpacing, children: [leadingRow.exp, trailing]);
+            : Row(spacing: gap, children: [leadingRow.exp, trailing]);
       },
     );
     final hPad = tightPhone ? 8.0 : 16.0;
@@ -361,9 +292,9 @@ extension _FolioShellPanes on _FolioShellScreenState {
         child: BistreSpacing.xy(hPad, tightPhone ? 6.0 : 8.0).pad(
           isWide && scale >= kHeaderStackTextScale
               ? LayoutBuilder(
-                  builder: (_, c) => buildHeaderRow(c.maxWidth / scale < 600),
+                  builder: (_, c) => headerRow(c.maxWidth / scale < 600),
                 )
-              : buildHeaderRow(false),
+              : headerRow(false),
         ),
       ),
       const FolioDivider(),

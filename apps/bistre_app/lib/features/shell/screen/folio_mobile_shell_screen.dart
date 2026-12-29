@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/shell_notifiers.dart' show ToastTone;
+import '../../../design/motion/folio_toast_banner.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -64,35 +66,43 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: theme.borderHairline)),
       ),
-      child: BistreSpacing.xy(10, 6).pad(
-        bistreRow([
-          ValueListenableBuilder<bool>(
-            valueListenable: _mobileSidebarCtrl.openNotifier,
-            builder: (_, open, _) => BistreIconButton(
-              icon: BistreUiIcon.sidebar,
-              color: open ? theme.inkPrimary : theme.inkSecondary,
-              expanded: open,
-              semanticsLabel: l10n.t(L10nKey.sidebarToggle),
-              onPressed: _mobileSidebarCtrl.toggle,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: BistreSpacing.topBarHeight,
+        ),
+        child: BistreSpacing.xy(10, 6).pad(
+          bistreRow([
+            ValueListenableBuilder<bool>(
+              valueListenable: _mobileSidebarCtrl.openNotifier,
+              builder: (_, open, _) => BistreIconButton(
+                icon: BistreUiIcon.sidebar,
+                dimension: 34,
+                color: open ? theme.inkPrimary : theme.inkSecondary,
+                expanded: open,
+                semanticsLabel: l10n.t(L10nKey.sidebarToggle),
+                onPressed: _mobileSidebarCtrl.toggle,
+              ),
             ),
-          ),
-          InkText.title(
-            title != null && title.isNotEmpty
-                ? title
-                : l10n.t(L10nKey.sidebarNewFolio),
-            singleLine: true,
-          ).exp,
-          BistreIconButton(
-            icon: BistreUiIcon.plus,
-            semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
-            onPressed: () => unawaited(ctrl.createNewFolio()),
-          ),
-          BistreIconButton(
-            icon: BistreUiIcon.settings,
-            semanticsLabel: l10n.t(L10nKey.settingsTitle),
-            onPressed: ctrl.openSettings,
-          ),
-        ], spacing: 6),
+            InkText.title(
+              title != null && title.isNotEmpty
+                  ? title
+                  : l10n.t(L10nKey.sidebarNewFolio),
+              singleLine: true,
+            ).exp,
+            BistreIconButton(
+              icon: BistreUiIcon.plus,
+              dimension: 34,
+              semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+              onPressed: () => unawaited(ctrl.createNewFolio()),
+            ),
+            BistreIconButton(
+              icon: BistreUiIcon.settings,
+              dimension: 34,
+              semanticsLabel: l10n.t(L10nKey.settingsTitle),
+              onPressed: ctrl.openSettings,
+            ),
+          ], spacing: 6),
+        ),
       ),
     );
   }
@@ -113,18 +123,21 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
           ? '$base ($detail)'
           : base;
       if (text.isEmpty) return const SizedBox.shrink();
-      return PositionedDirectional(
-        start: 16,
-        end: 16,
-        bottom: 18,
-        child: Center(
-          child: bistrePanel(
-            theme.bgElevated,
-            border: theme.borderHairline,
-            radius: BistreRadius.chip,
-            padding: BistreSpacing.xy(14, 9),
-            child: InkText.label(text, color: theme.inkPrimary),
-          ),
+      return Positioned.fill(
+        child: FolioToastBanner(
+          key: ValueKey<int>(toast.id),
+          message: text,
+          dotColor: switch (toast.tone) {
+            ToastTone.ok => theme.statusOk,
+            ToastTone.warn => theme.statusWarn,
+            ToastTone.error => theme.statusErr,
+            ToastTone.info => theme.accentBrass,
+          },
+          assertive: toast.tone == ToastTone.error,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          dismissLabel: l10n.t(L10nKey.shellDismiss),
+          onDismiss: () =>
+              ctrl.toast.dismissById(toast.id, triggerExpire: true),
         ),
       );
     },

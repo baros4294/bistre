@@ -163,7 +163,7 @@ class HeaderTitleRow extends StatelessWidget {
             dimension: 34,
             color: controller.sessionOpsController.isGeneratingTitle(thread.id)
                 ? theme.accentBrass
-                : theme.inkMuted,
+                : theme.inkSecondary,
             semanticsLabel: l10n.t(L10nKey.threadRegenerateTitle),
             onPressed:
                 controller.isStreaming ||
@@ -181,7 +181,7 @@ class HeaderTitleRow extends StatelessWidget {
             morphIcon: true,
             size: 15,
             dimension: 34,
-            color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
+            color: thread.isPinned ? theme.accentBrass : theme.inkSecondary,
             semanticsLabel: thread.isPinned
                 ? l10n.t(L10nKey.threadUnpin)
                 : l10n.t(L10nKey.threadPin),
@@ -231,7 +231,7 @@ class HeaderTitleRow extends StatelessWidget {
             child: InkText.caption(
               name,
               key: const ValueKey<String>('shell.header_assistant_cue'),
-              color: theme.inkMuted,
+              color: theme.inkSecondary,
               singleLine: true,
               softWrap: false,
             ),

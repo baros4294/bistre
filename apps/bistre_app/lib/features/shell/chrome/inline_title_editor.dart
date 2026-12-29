@@ -90,7 +90,8 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
   @override
   Widget build(BuildContext context) {
     if (!_editing) return widget.displayBuilder(context, _start, _triggerFocus);
-    return IntrinsicWidth(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 140, maxWidth: _maxWidth),
       child: Focus(
         // Esc never reaches the shell from here.
         onKeyEvent: (_, event) {
@@ -113,6 +114,6 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
           onTapOutside: (_) => _finish(commit: true, onlyIfUnclaimed: true),
         ),
       ),
-    ).constrain(maxWidth: _maxWidth).flexible;
+    ).flexible;
   }
 }

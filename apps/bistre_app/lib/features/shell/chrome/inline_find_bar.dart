@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/bistre_motion_widgets.dart'
+    show CriticallyDampedMotionDriver;
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -44,47 +46,32 @@ class InlineFindBarHost extends StatefulWidget {
 
 class _InlineFindBarHostState extends State<InlineFindBarHost>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: BistreMotion.arriving,
-    reverseDuration: BistreMotion.leaving,
-    value: widget.visible ? 1.0 : 0.0,
-  );
-  late final CurvedAnimation _curve = CurvedAnimation(
-    parent: _controller,
-    curve: BistreMotion.easeOut,
-    reverseCurve: BistreMotion.easeIn,
-  );
+  late final CriticallyDampedMotionDriver _driver =
+      CriticallyDampedMotionDriver(
+        vsync: this,
+        initialValue: widget.visible ? 1.0 : 0.0,
+        onSettled: (target) {
+          if (target <= 0.0 && !widget.visible && mounted) setState(() {});
+        },
+      );
   late final Animation<Offset> _slide = Tween<Offset>(
     begin: const Offset(0, -0.18),
     end: Offset.zero,
-  ).animate(_curve);
+  ).animate(_driver.animation);
 
-  @override
-  void initState() {
-    super.initState();
-    _controller.addStatusListener(_handleStatus);
-  }
-
-  void _handleStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && mounted) setState(() {});
-  }
+  bool _reduce(BuildContext ctx) => BistreMotion.shouldReduceMotion(
+    ctx,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
 
   void _syncVisibility({required bool animate}) {
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
+    final reduce = _reduce(context);
+    final target = widget.visible ? 1.0 : 0.0;
     if (reduce || !animate) {
-      _controller.stop();
-      _controller.value = widget.visible ? 1.0 : 0.0;
+      _driver.snapTo(target);
       return;
     }
-    if (widget.visible) {
-      _controller.forward().ignore();
-    } else {
-      _controller.reverse().ignore();
-    }
+    _driver.animateTo(target, reduced: false);
   }
 
   @override
@@ -104,19 +91,14 @@ class _InlineFindBarHostState extends State<InlineFindBarHost>
 
   @override
   void dispose() {
-    _controller.removeStatusListener(_handleStatus);
-    _curve.dispose();
-    _controller.dispose();
+    _driver.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (!widget.visible && (reduce || _controller.isDismissed)) {
+    final reduce = _reduce(context);
+    if (!widget.visible && (reduce || _driver.isDismissed)) {
       return const SizedBox.shrink();
     }
     final bar = BistreSpacing.only(t: 8).pad(
@@ -146,7 +128,7 @@ class _InlineFindBarHostState extends State<InlineFindBarHost>
       ignoring: !widget.visible,
       child: RepaintBoundary(
         child: FadeTransition(
-          opacity: _curve,
+          opacity: _driver.animation,
           alwaysIncludeSemantics: true,
           child: SlideTransition(position: _slide, child: bar),
         ),
@@ -230,7 +212,7 @@ class InlineFindBar extends StatelessWidget {
           BistreIconButton(
             key: const ValueKey<String>('inline_find_clear_query'),
             iconBuilder: (c) => SearchClearGlyph(color: c),
-            dimension: 26,
+            dimension: 28,
             semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
             onPressed: () {
               textController.clear();
@@ -255,17 +237,23 @@ class InlineFindBar extends StatelessWidget {
         semanticsLabel: label,
         focusBorderRadius: BistreRadius.r6,
         onTap: onOpenGlobalSearch,
-        builder: (_, hovered, _) => DecoratedBox(
-          decoration: BoxDecoration(
-            color: hovered ? theme.hoverTint : null,
-            borderRadius: BorderRadius.circular(BistreRadius.r6),
-          ),
-          child: BistreSpacing.xy(7, 4).pad(
-            InkText.caption(
-              label,
-              color: hovered ? theme.inkPrimary : theme.inkSecondary,
-              fontWeight: FontWeight.w500,
-              singleLine: true,
+        builder: (_, hovered, _) => ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 28),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: hovered ? theme.hoverTint : null,
+              borderRadius: BorderRadius.circular(BistreRadius.r6),
+            ),
+            child: Center(
+              widthFactor: 1,
+              child: BistreSpacing.xy(7, 4).pad(
+                InkText.caption(
+                  label,
+                  color: hovered ? theme.inkPrimary : theme.inkSecondary,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                ),
+              ),
             ),
           ),
         ),
@@ -284,7 +272,13 @@ class InlineFindBar extends StatelessWidget {
     child: BistreSpacing.xy(4, 0).pad(
       InkText.caption(
         counterLabel,
-        color: hasMatches ? theme.inkSecondary : theme.inkMuted,
+        key: const ValueKey<String>('inline_find_counter'),
+        color: hasMatches
+            ? theme.inkPrimary
+            : BistreAccentOption.readableInk(theme.statusWarn, <Color>[
+                theme.bgElevated,
+              ], theme.inkSecondary),
+        fontWeight: hasMatches ? FontWeight.w500 : FontWeight.w400,
         tabularFigures: true,
         textDirection: TextDirection.ltr,
       ),
@@ -343,11 +337,15 @@ class InlineFindBar extends StatelessWidget {
           canRequestFocus: false,
           skipTraversal: true,
           onKeyEvent: (_, event) => _handleKeyEvent(event),
-          child: bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.card,
-            border: ruleColor,
-            boxShadow: folioFloatingShadows(theme),
+          child: ListenableBuilder(
+            listenable: focusNode,
+            builder: (_, child) => bistrePanel(
+              theme.bgElevated,
+              radius: BistreRadius.card,
+              border: focusNode.hasFocus ? theme.accentBrass : ruleColor,
+              boxShadow: folioFloatingShadows(theme),
+              child: child,
+            ),
             child: LayoutBuilder(
               builder: (_, constraints) {
                 final singleRow = constraints.maxWidth >= 400 * scale;
