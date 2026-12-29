@@ -2,7 +2,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/agent/mcp_registry_browser.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
@@ -12,7 +11,6 @@ import 'package:bistre_app/features/settings/shared/settings_rows.dart';
 import 'package:bistre_app/features/settings/shared/settings_search.dart';
 import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -488,17 +486,13 @@ void main() {
             builder: (context, setState) => Center(
               child: SizedBox(
                 width: 320,
-                child: buildProviderSidebarList(
-                  theme: BistreTheme.of(context),
-                  l10n: BistreLocalizations.of(context),
-                  ctrl: ctrl,
+                child: ProviderListOverview(
+                  providers: ctrl.providers,
+                  activeProviderId: ctrl.providers.first.id,
                   searchCtrl: searchCtrl,
                   searchFocus: searchFocus,
-                  creating: false,
-                  selectedId: ctrl.providers.first.id,
-                  phone: false,
                   onSearchChanged: () => setState(() {}),
-                  onOpenCreate: (_) {},
+                  onAddProvider: () {},
                   onSelectProvider: (_) {},
                 ),
               ),
