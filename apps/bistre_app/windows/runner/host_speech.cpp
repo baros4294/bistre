@@ -13,22 +13,43 @@ bool IsEventSignaled(HANDLE event_handle) {
          WaitForSingleObject(event_handle, 0) == WAIT_OBJECT_0;
 }
 
-bool CreateConfiguredVoice(ISpVoice** out_voice) {
+bool CreateConfiguredVoice(ISpVoice** out_voice, HostError* out_error) {
   if (out_voice == nullptr) return false;
   *out_voice = nullptr;
-  ISpVoice* created = nullptr;
-  if (FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL,
-                              IID_PPV_ARGS(&created))) ||
-      created == nullptr) {
+  ScopedComPtr<ISpVoice> created;
+  HRESULT hr = CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL,
+                                IID_PPV_ARGS(&created.ptr));
+  if (FAILED(hr) || created.ptr == nullptr) {
+    if (out_error != nullptr) {
+      *out_error = MakeHResultError(
+          "SPEECH_VOICE_CREATE_FAILED", "Speech synthesis failed",
+          "CoCreateInstance(CLSID_SpVoice)", FAILED(hr) ? hr : E_POINTER,
+          "Verify a Windows SAPI voice is installed in Speech settings.");
+    }
     return false;
   }
   const ULONGLONG interest = SPFEI(SPEI_END_INPUT_STREAM);
-  if (FAILED(created->SetInterest(interest, interest)) ||
-      FAILED(created->SetNotifyWin32Event())) {
-    created->Release();
+  hr = created.ptr->SetInterest(interest, interest);
+  if (FAILED(hr)) {
+    if (out_error != nullptr) {
+      *out_error = MakeHResultError(
+          "SPEECH_VOICE_CONFIG_FAILED", "Speech synthesis failed",
+          "ISpVoice::SetInterest", hr,
+          "Restart the Windows Audio service and retry.");
+    }
     return false;
   }
-  *out_voice = created;
+  hr = created.ptr->SetNotifyWin32Event();
+  if (FAILED(hr)) {
+    if (out_error != nullptr) {
+      *out_error = MakeHResultError(
+          "SPEECH_VOICE_CONFIG_FAILED", "Speech synthesis failed",
+          "ISpVoice::SetNotifyWin32Event", hr,
+          "Restart the Windows Audio service and retry.");
+    }
+    return false;
+  }
+  *out_voice = created.ReleaseOwnership();
   return true;
 }
 
@@ -76,11 +97,25 @@ HostSpeech::~HostSpeech() {
   Shutdown();
 }
 
-uint32_t HostSpeech::Speak(const std::wstring& text) {
+uint32_t HostSpeech::Speak(const std::wstring& text, HostError* out_error) {
   uint32_t gen = 0;
   {
     std::lock_guard<std::mutex> lock(tts_mutex_);
-    if (tts_shutdown_ || tts_cancel_event_ == nullptr) {
+    if (tts_shutdown_) {
+      if (out_error != nullptr) {
+        *out_error = MakeHostError("SPEECH_SHUTDOWN", "Speech synthesis failed",
+                                   "The host speech worker is shutting down",
+                                   "Retry after the window finishes starting.");
+      }
+      return 0;
+    }
+    if (tts_cancel_event_ == nullptr) {
+      if (out_error != nullptr) {
+        *out_error = MakeWin32Error(
+            "SPEECH_EVENT_FAILED", "Speech synthesis failed",
+            "CreateEventW(tts_cancel_event)", GetLastError(),
+            "Restart Bistre to recreate the speech worker.");
+      }
       return 0;
     }
     if (!tts_thread_started_) {
@@ -158,11 +193,18 @@ void HostSpeech::TtsWorkerLoop() {
     }
 
     if (FAILED(com_hr)) {
-      if (on_done_) on_done_(gen, false);
+      if (on_done_) {
+        on_done_(gen, false,
+                 MakeHResultError(
+                     "SPEECH_COM_INIT_FAILED", "Speech synthesis failed",
+                     "CoInitializeEx(COINIT_MULTITHREADED)", com_hr,
+                     "Restart Bistre and check Windows Audio health."));
+      }
       continue;
     }
-    if (voice == nullptr && !CreateConfiguredVoice(&voice)) {
-      if (on_done_) on_done_(gen, false);
+    HostError voice_error;
+    if (voice == nullptr && !CreateConfiguredVoice(&voice, &voice_error)) {
+      if (on_done_) on_done_(gen, false, std::move(voice_error));
       continue;
     }
 
@@ -176,20 +218,30 @@ void HostSpeech::TtsWorkerLoop() {
       PurgeVoice(voice);
       voice->Release();
       voice = nullptr;
-      if (CreateConfiguredVoice(&voice)) {
+      if (CreateConfiguredVoice(&voice, &voice_error)) {
         hr = voice->Speak(
             text.c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML,
             &stream_num);
       }
     }
     if (FAILED(hr) || voice == nullptr) {
-      if (on_done_) on_done_(gen, false);
+      if (on_done_) {
+        HostError speak_err =
+            !voice_error.code.empty()
+                ? std::move(voice_error)
+                : MakeHResultError(
+                      "SPEECH_SPEAK_FAILED", "Speech synthesis failed",
+                      "ISpVoice::Speak", FAILED(hr) ? hr : E_FAIL,
+                      "Check that a default audio output device is active.");
+        on_done_(gen, false, std::move(speak_err));
+      }
       continue;
     }
 
     HANDLE notify = voice->GetNotifyEventHandle();
     bool finished = false;
     bool cancelled = false;
+    std::optional<HostError> wait_error;
     while (!finished && !cancelled) {
       if (notify != nullptr && notify != INVALID_HANDLE_VALUE) {
         HANDLE waits[2] = {notify, tts_cancel_event_};
@@ -210,21 +262,34 @@ void HostSpeech::TtsWorkerLoop() {
             finished = true;
           }
         } else {
+          wait_error = MakeWin32Error(
+              "SPEECH_WAIT_FAILED", "Speech synthesis failed",
+              "WaitForMultipleObjects(SAPI notify)", GetLastError(),
+              "Retry playback or check the audio output device.");
           break;
         }
       } else {
-        if (WaitForSingleObject(tts_cancel_event_, kTtsStatusPollMs) ==
-            WAIT_OBJECT_0) {
+        const DWORD wait_res =
+            WaitForSingleObject(tts_cancel_event_, kTtsStatusPollMs);
+        if (wait_res == WAIT_OBJECT_0) {
           cancelled = true;
           PurgeVoice(voice);
-        } else if (IsVoiceStreamDone(voice, stream_num)) {
-          finished = true;
+        } else if (wait_res == WAIT_TIMEOUT) {
+          if (IsVoiceStreamDone(voice, stream_num)) {
+            finished = true;
+          }
+        } else {
+          wait_error = MakeWin32Error(
+              "SPEECH_WAIT_FAILED", "Speech synthesis failed",
+              "WaitForSingleObject(tts_cancel_event)", GetLastError(),
+              "Retry playback or restart Bistre.");
+          break;
         }
       }
     }
 
     if (!cancelled && on_done_) {
-      on_done_(gen, finished);
+      on_done_(gen, finished, std::move(wait_error));
     }
   }
 

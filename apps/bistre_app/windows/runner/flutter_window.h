@@ -10,11 +10,13 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
-#include <vector>
 
+#include "host_error.h"
 #include "host_media.h"
 #include "host_speech.h"
+#include "host_tray.h"
 #include "win32_window.h"
 
 // Returns empty string for the default data dir, or "_<16-hex>" for an isolated BISTRE_DATA_DIR.
@@ -39,18 +41,23 @@ class FlutterWindow : public Win32Window {
  protected:
   bool OnCreate() override;
   void OnDestroy() override;
-  LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
+  LRESULT MessageHandler(HWND window,
+                         UINT const message,
+                         WPARAM const wparam,
                          LPARAM const lparam) noexcept override;
 
  private:
   void RegisterDesktopHostChannel();
   HostMedia* EnsureMedia();
   HostSpeech* EnsureSpeech();
-  void ResolvePendingSpeech(uint32_t expected_gen, bool ok, bool any_gen = false);
+  void StartSpeech(
+      const std::wstring& text,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void ResolvePendingSpeech(uint32_t expected_gen,
+                            bool ok,
+                            bool any_gen = false);
   void EmitWindowBoundsChanged();
-  void EnsureTrayIcon(bool enable);
-  void ShowTrayBalloon(const std::wstring& title, const std::wstring& body,
-                       bool play_sound = false, bool critical = false);
+  void RestoreFromTray();
   void HandleDesktopHostCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -66,36 +73,26 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
   std::unique_ptr<HostMedia> media_;
   std::unique_ptr<HostSpeech> speech_;
+  HostTray tray_;
   std::mutex speech_result_mutex_;
   uint32_t pending_speech_gen_ = 0;
-  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_speech_result_;
+  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+      pending_speech_result_;
+  uint32_t pending_speech_error_gen_ = 0;
+  std::optional<HostError> pending_speech_error_;
   bool headless_self_test_ = false;
   bool has_shown_ = false;
   // Open maximized by default on first launch until saved bounds say otherwise.
   bool pending_maximized_ = true;
-  bool tray_hidden_maximized_ = true;
-  bool has_tray_placement_ = false;
-  WINDOWPLACEMENT tray_placement_{};
-  bool tray_enabled_ = false;
   UINT taskbar_created_msg_ = 0;
   UINT activate_instance_msg_ = 0;
   bool shutting_down_ = false;
+  bool quitting_ = false;
 
   // The Flutter view accepts dropped files while this is set (`RegisterFileDrop`).
   HWND file_drop_hwnd_ = nullptr;
   HWND paste_subclass_hwnd_ = nullptr;
   bool swallow_synth_v_keyup_ = false;
-  bool tray_icon_added_ = false;
-  // The icon was added only to show a notification; it goes when the balloon closes.
-  bool tray_for_balloon_only_ = false;
-  // Originating thread ID for the active tray balloon notification (empty if none).
-  std::string last_notification_thread_id_;
-  // Tray menu labels from the app's catalog; Quit closes for real instead of hiding.
-  std::wstring tray_open_label_ = L"Bistre";
-  std::wstring tray_quit_label_;
-  bool quitting_ = false;
-  void ShowTrayMenu();
-  void RestoreFromTray();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

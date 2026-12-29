@@ -8,6 +8,8 @@
 #include <memory>
 #include <string>
 
+#include "host_error.h"
+
 struct MediaCallbackState;
 
 // Plays one local sound or video file at a time with the Media Foundation Media Engine. A
@@ -21,9 +23,13 @@ class HostMedia {
   HostMedia(const HostMedia&) = delete;
   HostMedia& operator=(const HostMedia&) = delete;
 
-  // Starts `path`; false when Media Foundation cannot start it (the app then opens the file
-  // in its default app).
-  bool Play(HWND owner, const std::wstring& path, const std::wstring& title, bool video);
+  // Starts `path`; returns false and populates `out_error` when Media Foundation
+  // cannot start it (the app then opens the file in its default app).
+  bool Play(HWND owner,
+            const std::wstring& path,
+            const std::wstring& title,
+            bool video,
+            HostError* out_error = nullptr);
   void Stop();
 
  private:

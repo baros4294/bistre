@@ -20,10 +20,10 @@ std::string WideToUtf8(const std::wstring& wide);
 // Standard Base64 (with padding) of `len` bytes at `data`.
 std::string Base64EncodeBytes(const uint8_t* data, size_t len);
 
+// True for empty, UNC, NTFS Alternate Data Stream, or Win32/NT device namespace paths.
+bool IsBlockedWindowsDeviceOrUncPath(const std::wstring& path);
+
 // Mirrors Dart `blockedOpenExtensions`: true for executables, scripts, shortcuts, or installers.
 bool IsBlockedOpenExtension(const std::wstring& path);
-
-// Toggles HKCU Run auto-start entry for the current Bistre executable.
-bool SetWindowsAutoStart(bool enable);
 
 #endif  // RUNNER_UTILS_H_
