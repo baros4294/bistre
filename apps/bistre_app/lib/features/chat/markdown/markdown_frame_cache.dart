@@ -1,6 +1,8 @@
 import 'dart:collection' show LinkedHashMap;
 
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/painting.dart'
+    show TextDirection, TextPainter, TextScaler, TextSpan, TextStyle;
 
 import '../../../bridge/display_frame.dart';
 import '../../../bridge/engine_render_projection.dart'
@@ -172,5 +174,125 @@ abstract final class MarkdownFrameCache {
       total += 48 + c.plain.length * 2 + _estimateRunsBytes(c.runs);
     }
     return total;
+  }
+}
+
+/// Bounded LRU cache of measured GFM table column widths.
+abstract final class MarkdownTableColumnCache {
+  static const int _kMaxCacheEntries = 32;
+  static const double _kCellHorizontalPad = 32.0;
+
+  static final LinkedHashMap<
+    (TableDisplayBlock, double, double, String),
+    List<double>
+  >
+  _cache =
+      LinkedHashMap<
+        (TableDisplayBlock, double, double, String),
+        List<double>
+      >();
+
+  static int get debugEntries => _cache.length;
+
+  static void clear() => _cache.clear();
+
+  static List<double> resolve(
+    TableDisplayBlock block, {
+    required TextStyle headerStyle,
+    required TextStyle cellStyle,
+    required double textScale,
+    required double maxCellWidth,
+    required TextDirection textDirection,
+  }) {
+    final key = (
+      block,
+      textScale,
+      cellStyle.fontSize ?? 14.0,
+      cellStyle.fontFamily ?? '',
+    );
+    final cached = _cache.remove(key);
+    if (cached != null) {
+      _cache[key] = cached;
+      return cached;
+    }
+    final widths = _measureColumns(
+      block,
+      headerStyle: headerStyle,
+      cellStyle: cellStyle,
+      textScale: textScale,
+      maxCellWidth: maxCellWidth,
+      textDirection: textDirection,
+    );
+    if (_cache.length >= _kMaxCacheEntries) _cache.remove(_cache.keys.first);
+    return _cache[key] = widths;
+  }
+
+  static List<double> _measureColumns(
+    TableDisplayBlock block, {
+    required TextStyle headerStyle,
+    required TextStyle cellStyle,
+    required double textScale,
+    required double maxCellWidth,
+    required TextDirection textDirection,
+  }) {
+    final colCount = block.header.length;
+    final maxColWidth = maxCellWidth + _kCellHorizontalPad;
+    final painter = TextPainter(
+      textDirection: textDirection,
+      textScaler: TextScaler.linear(textScale),
+      maxLines: 1,
+    );
+    final widths = List<double>.filled(colCount, _kCellHorizontalPad);
+    try {
+      for (var col = 0; col < colCount; col++) {
+        var best = _measureSingleLine(
+          painter,
+          block.header[col].plain,
+          headerStyle,
+        );
+        final (longestA, longestB) = _twoLongestCellTexts(block.rows, col);
+        for (final sample in [?longestA, ?longestB]) {
+          final w = _measureSingleLine(painter, sample, cellStyle);
+          if (w > best) best = w;
+        }
+        widths[col] = (best + _kCellHorizontalPad).clamp(
+          _kCellHorizontalPad,
+          maxColWidth,
+        );
+      }
+    } finally {
+      painter.dispose();
+    }
+    return widths;
+  }
+
+  static (String?, String?) _twoLongestCellTexts(
+    List<List<DisplayTableCell>> rows,
+    int col,
+  ) {
+    String? longestA, longestB;
+    for (final row in rows) {
+      if (col >= row.length) continue;
+      final text = row[col].plain;
+      if (longestA == null || text.length > longestA.length) {
+        longestB = longestA;
+        longestA = text;
+      } else if (longestB == null || text.length > longestB.length) {
+        longestB = text;
+      }
+    }
+    return (longestA, longestB);
+  }
+
+  static double _measureSingleLine(
+    TextPainter painter,
+    String text,
+    TextStyle style,
+  ) {
+    if (text.isEmpty) return 0.0;
+    painter
+      ..text = TextSpan(text: text, style: style)
+      ..layout();
+    return painter.maxIntrinsicWidth;
   }
 }

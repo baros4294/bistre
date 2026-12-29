@@ -21,18 +21,13 @@ import '../chrome/shortcuts_overlay.dart';
 import '../chrome/thread_export_sheet.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
+import 'shell_layout_state.dart';
 
 export '../../../app/listenable_selector.dart' show ListenableSelector;
 
 /// True when any shell modal overlay (palette, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
-    ctrl.commandPaletteOpen ||
-    ctrl.shortcutsOverlayOpen ||
-    ctrl.prefs.globalSearchOpen ||
-    ctrl.rewindMenuOpen ||
-    ctrl.pinnedPanelOpen ||
-    ctrl.inspectingTurnNode != null ||
-    ctrl.previewingAttachment != null;
+    hasShellModalOverlayOpen(ctrl);
 
 /// Shared boot-state gate for the main shell and Quick Ask: renders a blank
 /// canvas while loading, [BootFailedPage] on failure (forwarding retry options
@@ -140,59 +135,65 @@ List<Widget> _buildNavigationOverlays(
   required void Function(EngineSearchHit hit, String query)
   onSelectGlobalSearchHit,
   required String globalSearchInitialQuery,
-}) => <Widget>[
-  if (!ctrl.settingsOpen && !canDockInspector && ctrl.workbenchOpen)
-    FolioModalBackdrop(
-      onDismiss: ctrl.closeWorkbench,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      alignment: AlignmentDirectional.centerEnd,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([
-          ctrl.session,
-          ctrl.threadStore,
-          ctrl.prefs,
-        ]),
-        builder: (_, _) => RunsDockPanel(controller: ctrl),
-      ),
-    ),
-  if (!ctrl.settingsOpen &&
-      !canDockInspector &&
-      ctrl.inspectedSubagentRun != null)
-    SubagentLiveDrawer(
-      key: ValueKey<String>(effectiveSubRunId(ctrl.inspectedSubagentRun!)),
-      controller: ctrl,
-      run: ctrl.inspectedSubagentRun!,
-      onClose: ctrl.closeSubagentDrawer,
-      onOpenConflict: (liveRun) => unawaited(
-        SubagentOverlayCoordinator.openConflictSheet(context, liveRun),
-      ),
-    ),
-  CommandPaletteHost(
+}) {
+  final trailing = ShellLayoutSnapshot.resolve(
     controller: ctrl,
-    onTriggerFindInChat: onTriggerFindInChat,
-    onTriggerSearch: onTriggerSearch,
-    onToggleSidebar: onToggleSidebar,
-    onTriggerExport: () => unawaited(
-      pushBistreModal(
-        context,
-        (c) => ThreadExportSheet(controller: ctrl, onClose: c),
+    isWide: false,
+    canDockInspector: canDockInspector,
+  ).trailingPanel;
+  return <Widget>[
+    switch (trailing) {
+      ShellTrailingWorkbench(docked: false) => FolioModalBackdrop(
+        onDismiss: ctrl.closeWorkbench,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        alignment: AlignmentDirectional.centerEnd,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            ctrl.session,
+            ctrl.threadStore,
+            ctrl.prefs,
+          ]),
+          builder: (_, _) => RunsDockPanel(controller: ctrl),
+        ),
+      ),
+      ShellTrailingSubagent(:final run, docked: false) => SubagentLiveDrawer(
+        key: ValueKey<String>(effectiveSubRunId(run)),
+        controller: ctrl,
+        run: run,
+        onClose: ctrl.closeSubagentDrawer,
+        onOpenConflict: (liveRun) => unawaited(
+          SubagentOverlayCoordinator.openConflictSheet(context, liveRun),
+        ),
+      ),
+      _ => const SizedBox.shrink(),
+    },
+    CommandPaletteHost(
+      controller: ctrl,
+      onTriggerFindInChat: onTriggerFindInChat,
+      onTriggerSearch: onTriggerSearch,
+      onToggleSidebar: onToggleSidebar,
+      onTriggerExport: () => unawaited(
+        pushBistreModal(
+          context,
+          (c) => ThreadExportSheet(controller: ctrl, onClose: c),
+        ),
       ),
     ),
-  ),
-  if (ctrl.prefs.globalSearchOpen)
-    GlobalSearchModal(
-      controller: ctrl,
-      initialQuery: globalSearchInitialQuery,
-      onClose: ctrl.closeGlobalSearch,
-      onSelectHit: onSelectGlobalSearchHit,
-    ),
-  if (ctrl.rewindMenuOpen)
-    TurnRewindOverlay(
-      controller: ctrl,
-      checkpointId: ctrl.rewindCheckpointId,
-      onClose: ctrl.closeRewindMenu,
-    ),
-];
+    if (ctrl.prefs.globalSearchOpen)
+      GlobalSearchModal(
+        controller: ctrl,
+        initialQuery: globalSearchInitialQuery,
+        onClose: ctrl.closeGlobalSearch,
+        onSelectHit: onSelectGlobalSearchHit,
+      ),
+    if (ctrl.rewindMenuOpen)
+      TurnRewindOverlay(
+        controller: ctrl,
+        checkpointId: ctrl.rewindCheckpointId,
+        onClose: ctrl.closeRewindMenu,
+      ),
+  ];
+}
 
 /// Turn Details and Attachment Viewer modal overlays hosted by `FolioShellScreen`.
 List<Widget> buildFolioDetailOverlays(
