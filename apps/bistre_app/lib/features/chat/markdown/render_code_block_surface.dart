@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/rendering.dart';
 
@@ -9,6 +7,7 @@ import 'code_block_controller.dart';
 import 'code_block_header_layout.dart';
 import 'code_block_interaction.dart';
 import 'code_block_selection.dart';
+import 'code_block_surface_layout.dart';
 import 'markdown_code_card.dart' show codeLanguageIcon;
 import 'streaming_code_block_paint.dart';
 
@@ -33,16 +32,13 @@ class RenderCodeBlockSurface extends RenderBox
   final CodeSurfaceChromeState _chrome = CodeSurfaceChromeState();
   final CodeIconPictureCache _icons = CodeIconPictureCache();
   final CodeHorizontalScrollDelegate _hScroll = CodeHorizontalScrollDelegate();
+  final CodeSurfaceLayout _layout = CodeSurfaceLayout();
   final Paint _fillPaint = Paint();
   final Paint _strokePaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.0;
 
-  bool _lastOverflow = false, _hasBoundedWidth = true, _disposed = false;
-  double _codeLeftX = 16.0, _lastLabelMaxW = double.nan;
-  bool _lastLabelIsOpen = true;
-  bool _hasBodyLayout = false, _lastLayoutBounded = true;
-  double _lastLayoutMaxW = double.nan, _lastFullBodyH = 0.0, _lastTotalW = 0.0;
+  bool _disposed = false;
   TextStyle? _cachedParentDefaultStyle, _cachedParentCodeStyle;
   bool _cachedParentBold = false;
   String? _cachedIconLang;
@@ -97,7 +93,7 @@ class RenderCodeBlockSurface extends RenderBox
       StreamingCodeMetrics.dividerH +
       StreamingCodeMetrics.codeV;
   @override
-  double get codeLeftX => _codeLeftX;
+  double get codeLeftX => _layout.codeLeftX;
   @override
   double get scrollOffsetX => _hScroll.scrollOffsetX;
   @override
@@ -203,16 +199,16 @@ class RenderCodeBlockSurface extends RenderBox
     if (d.styleReset) {
       _bandStore.reset();
       _selection.clearSelection();
-      _hasBodyLayout = false;
+      _layout.invalidateBody();
     } else if (textLayoutChanged) {
       _bandStore.bandsNeedRelayout = true;
-      _hasBodyLayout = false;
+      _layout.invalidateBody();
     } else if (headerChanged ||
         prev.hasExternalBody != config.hasExternalBody) {
-      _hasBodyLayout = false;
+      _layout.invalidateBody();
     }
     final effect = _syncContent(initial: false);
-    if (effect == CodeSyncEffect.layout) _hasBodyLayout = false;
+    if (effect == CodeSyncEffect.layout) _layout.invalidateBody();
     _syncRegistrar();
     _applySyncEffect(effect, d.layoutChanged, d.paintOnlyChanged);
     if (headerChanged ||
@@ -242,7 +238,7 @@ class RenderCodeBlockSurface extends RenderBox
     final effect = _syncContent(initial: false);
     final openChanged = wasOpen != _controller.isOpen;
     if (effect == CodeSyncEffect.layout || styleReset || openChanged) {
-      _hasBodyLayout = false;
+      _layout.invalidateBody();
     }
     if (openChanged || styleReset) {
       _chrome.labelDirty = true;
@@ -254,7 +250,7 @@ class RenderCodeBlockSurface extends RenderBox
       _config = _config.withEnv(nextEnv);
       _bandStore.reset();
       _selection.clearSelection();
-      _hasBodyLayout = false;
+      _layout.invalidateBody();
       markNeedsLayout();
       return;
     }
@@ -269,7 +265,7 @@ class RenderCodeBlockSurface extends RenderBox
         initial: initial,
         wrap: _config.wrap,
         folded: _config.folded,
-        hasBoundedWidth: _hasBoundedWidth,
+        hasBoundedWidth: _layout.hasBoundedWidth,
         highlight: _config.highlight,
       );
 
@@ -294,158 +290,19 @@ class RenderCodeBlockSurface extends RenderBox
     onLoaded: markNeedsPaint,
   );
 
-  double _layoutHeaderActions(double outerMaxW) => _chrome.layoutHeaderActions(
-    env: _effectiveEnv,
-    config: _config,
-    isOpen: _controller.isOpen,
-    outerMaxW: outerMaxW,
-    hasBoundedWidth: _hasBoundedWidth,
-  );
-
-  double _layoutHeader(CodeSurfaceEnv env, double outerMaxW) {
-    final iconSize = StreamingCodeMetrics.iconBase * env.iconScale;
-    final actionDim = StreamingCodeMetrics.actionBase * env.iconScale;
-    final cachedLabelH = _chrome.labelPainter?.height ?? 0.0;
-    _chrome.headerHeight =
-        StreamingCodeMetrics.padV * 2.0 +
-        math.max(actionDim, math.max(iconSize, cachedLabelH));
-    final actionsW = _layoutHeaderActions(outerMaxW);
-    final labelMaxW = _hasBoundedWidth
-        ? math.max(
-            0.0,
-            outerMaxW -
-                StreamingCodeMetrics.padStart -
-                StreamingCodeMetrics.padEnd -
-                iconSize -
-                StreamingCodeMetrics.iconGap -
-                actionsW -
-                (actionsW > 0 ? 6.0 : 0.0),
-          )
-        : double.infinity;
-    final lp = _chrome.labelPainter;
-    if (_chrome.labelDirty ||
-        lp == null ||
-        _bandStore.bandsNeedRelayout ||
-        (_lastLabelMaxW != labelMaxW &&
-            (lp.didExceedMaxLines || labelMaxW < lp.width)) ||
-        _lastLabelIsOpen != _controller.isOpen ||
-        (!_controller.isOpen && _bandStore.gutterDirty)) {
-      _chrome.layoutHeaderLabel(
-        env: env,
-        language: _controller.language,
-        totalLineCount: _bandStore.totalLineCount,
-        isOpen: _controller.isOpen,
-        maxLabelWidth: labelMaxW,
-      );
-      _lastLabelMaxW = labelMaxW;
-      _lastLabelIsOpen = _controller.isOpen;
-      if (actionsW > 0) _layoutHeaderActions(outerMaxW);
-    }
-    return actionsW;
-  }
-
   @override
   void performLayout() {
     debugPerformLayoutCount++;
-    final env = _effectiveEnv;
-    _hasBoundedWidth = constraints.hasBoundedWidth;
-    final outerMaxW = _hasBoundedWidth ? constraints.maxWidth : double.infinity;
-    final collapsed =
-        _config.hasExternalBody ||
-        (_config.folded && _config.foldProgress <= 0.001);
-    if (!collapsed &&
-        _hasBodyLayout &&
-        !_chrome.labelDirty &&
-        !_bandStore.bandsNeedRelayout &&
-        !_bandStore.gutterDirty &&
-        !_bandStore.activeDirty &&
-        _lastLayoutBounded == _hasBoundedWidth &&
-        _lastLayoutMaxW == outerMaxW) {
-      size = constraints.constrain(
-        Size(
-          _lastTotalW,
-          _chrome.headerHeight + _lastFullBodyH * _config.foldProgress,
-        ),
-      );
-      return;
-    }
-    final actionsW = _layoutHeader(env, outerMaxW);
-
-    if (collapsed) {
-      _hasBodyLayout = false;
-      final w = _hasBoundedWidth
-          ? outerMaxW
-          : StreamingCodeMetrics.padStart +
-                StreamingCodeMetrics.iconBase * env.iconScale +
-                StreamingCodeMetrics.iconGap +
-                (_chrome.labelPainter?.width ?? 0.0) +
-                actionsW +
-                StreamingCodeMetrics.padEnd;
-      _hScroll.resetExtent();
-      _notifyOverflow(false);
-      size = constraints.constrain(Size(w, _chrome.headerHeight));
-      return;
-    }
-
-    final wrap = _config.wrap;
-    _chrome.layoutGutter(
-      env: env,
-      codeBands: _bandStore.bands,
-      totalLineCount: _bandStore.totalLineCount,
-      visible: !wrap && !_config.folded && !_config.hasExternalBody,
-      forceRelayout: _bandStore.bandsNeedRelayout,
-    );
-    _bandStore.gutterDirty = false;
-    final padL = wrap
-        ? StreamingCodeMetrics.codeLWrapped
-        : StreamingCodeMetrics.codeLUnwrapped;
-    final padR = wrap
-        ? StreamingCodeMetrics.codeRWrapped
-        : StreamingCodeMetrics.codeRUnwrapped;
-    _codeLeftX = _chrome.gutterWidth + padL;
-    final viewportCodeW = _hasBoundedWidth
-        ? math.max(0.0, outerMaxW - _chrome.gutterWidth - padL - padR)
-        : double.infinity;
-    _bandStore.layoutBands(
+    size = _layout.layout(
+      constraints: constraints,
       controller: _controller,
-      env: env,
-      parentStyle: _parentCodeStyle,
-      viewportCodeW: viewportCodeW,
-      baseY: bodyTopY,
-      wrap: wrap,
-      highlight: _config.highlight,
+      config: _config,
+      env: _effectiveEnv,
+      parentCodeStyle: _parentCodeStyle,
+      chrome: _chrome,
+      bandStore: _bandStore,
+      hScroll: _hScroll,
     );
-    final contentMaxW = math.max(
-      _bandStore.bandsMaxWidth,
-      _bandStore.activeWidth,
-    );
-    _hScroll.maxScrollExtentX = (!wrap && _hasBoundedWidth)
-        ? math.max(0.0, contentMaxW - viewportCodeW)
-        : 0.0;
-    _hScroll.clampOffset();
-    _notifyOverflow(_hScroll.maxScrollExtentX > 0.5);
-    final fullBodyH =
-        StreamingCodeMetrics.dividerH +
-        StreamingCodeMetrics.codeV * 2.0 +
-        _bandStore.bandsHeight +
-        _bandStore.activeHeight;
-    final totalW = _hasBoundedWidth
-        ? outerMaxW
-        : _chrome.gutterWidth + padL + contentMaxW + padR;
-    _lastFullBodyH = fullBodyH;
-    _lastTotalW = totalW;
-    _lastLayoutMaxW = outerMaxW;
-    _lastLayoutBounded = _hasBoundedWidth;
-    _hasBodyLayout = true;
-    size = constraints.constrain(
-      Size(totalW, _chrome.headerHeight + fullBodyH * _config.foldProgress),
-    );
-  }
-
-  void _notifyOverflow(bool overflowing) {
-    if (_lastOverflow == overflowing) return;
-    _lastOverflow = overflowing;
-    _config.onOverflowChanged(overflowing);
   }
 
   void scrollBy(double dx) {
@@ -471,7 +328,7 @@ class RenderCodeBlockSurface extends RenderBox
       icon: _resolveLangIcon(_controller.language),
       pictures: _icons.pictures,
       hoveredAction: _hScroll.hoveredAction,
-      codeLeftX: _codeLeftX,
+      codeLeftX: _layout.codeLeftX,
       scrollOffsetX: _hScroll.scrollOffsetX,
       maxScrollExtentX: _hScroll.maxScrollExtentX,
       selectionRects: _selection.computeSelectionRects(),
