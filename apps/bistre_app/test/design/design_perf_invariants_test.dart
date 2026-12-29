@@ -17,6 +17,10 @@ void main() {
     final s1 = BistreTypography.bodyProse(t1.inkPrimary, config: t1.typography);
     final s2 = BistreTypography.bodyProse(t1.inkPrimary, config: t1.typography);
     expect(identical(s1, s2), isTrue);
+    BistreTypography.clearCache();
+    final s3 = BistreTypography.bodyProse(t1.inkPrimary, config: t1.typography);
+    expect(identical(s1, s3), isFalse);
+    expect(s3, equals(s1));
 
     final i1 = resolveInkTextStyle(
       InkTextRole.sectionEyebrow,

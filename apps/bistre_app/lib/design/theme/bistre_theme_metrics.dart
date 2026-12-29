@@ -144,6 +144,8 @@ class BistreTypography {
         TextStyle
       >{};
 
+  static void clearCache() => _styleCache.clear();
+
   static TextStyle _style(
     Color color,
     BistreTypographyConfig c,
