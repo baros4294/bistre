@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -199,9 +200,47 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
               dotColor = theme.accentBrass;
             }
 
+            final Color resolvedInk;
+            final FontWeight labelWeight;
+            if (awaiting != null) {
+              resolvedInk = Color(
+                BistreContrast.ensureContrast(
+                  theme.accentWax.toARGB32(),
+                  <int>[theme.bgCanvas.toARGB32()],
+                  towardArgb: theme.inkPrimary.toARGB32(),
+                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
+                  minApcaLc: theme.reducedEffects ? 75.0 : 60.0,
+                ),
+              );
+              labelWeight = FontWeight.w600;
+            } else if (runningTool != null) {
+              resolvedInk = Color(
+                BistreContrast.ensureContrast(
+                  theme.accentBrass.toARGB32(),
+                  <int>[theme.bgCanvas.toARGB32()],
+                  towardArgb: theme.inkPrimary.toARGB32(),
+                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
+                  minApcaLc: theme.reducedEffects ? 75.0 : 60.0,
+                ),
+              );
+              labelWeight = FontWeight.w500;
+            } else {
+              resolvedInk = Color(
+                BistreContrast.ensureContrast(
+                  theme.inkSecondary.toARGB32(),
+                  <int>[theme.bgCanvas.toARGB32()],
+                  towardArgb: theme.inkPrimary.toARGB32(),
+                  minRatio: theme.reducedEffects ? 7.0 : 4.5,
+                  minApcaLc: theme.reducedEffects ? 75.0 : 60.0,
+                ),
+              );
+              labelWeight = FontWeight.w500;
+            }
             final bodyKey = (
               message,
               dotColor,
+              resolvedInk,
+              labelWeight,
               theme,
               widget.compactMetaOnly,
               phaseAnnouncement,
@@ -213,30 +252,39 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
             _cachedBodyKey = bodyKey;
             final label = InkText.caption(
               message,
+              color: resolvedInk,
+              fontWeight: labelWeight,
               singleLine: true,
               tabularFigures: true,
             );
             final inner = widget.compactMetaOnly
                 ? label
                 : bistreRow([
-                    SizedBox(
-                      width: 1,
-                      height: 11,
-                      child: ColoredBox(
-                        color: dotColor.withValues(
-                          alpha: theme.reducedEffects ? 1.0 : 0.65,
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: resolvedInk.withValues(
+                          alpha: theme.reducedEffects ? 1.0 : 0.82,
+                        ),
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(1),
                         ),
                       ),
+                      child: const SizedBox(width: 2, height: 10),
                     ),
                     label.flexible,
-                  ], spacing: 8);
+                  ], spacing: 7);
             return _cachedBody = BistreLiveStatus(
               announcement: phaseAnnouncement,
               debounce: immediateAnnounce
                   ? Duration.zero
                   : _kPhaseAnnounceDebounce,
               excludeSemantics: false,
-              child: inner,
+              child: FolioSwitchTransition(
+                transitionKey: phaseAnnouncement,
+                duration: BistreMotion.micro,
+                beginOpacity: 0.35,
+                child: inner,
+              ),
             );
           },
         ),

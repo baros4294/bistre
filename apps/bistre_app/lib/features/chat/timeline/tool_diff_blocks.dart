@@ -4,7 +4,8 @@ import '../../../bridge/display_frame.dart'
     show DiffLineKind, ProjectedDiffLine, ProjectedSplitDiffRow;
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -409,17 +410,26 @@ class DiffContextFoldSection extends StatelessWidget {
               bottom: BorderSide(color: divider),
             ),
           ),
-          child: BistreSpacing.xy(12, 4).pad(
-            bistreRow([
-              (expanded ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-                  .glyph(11, t.accentBrass),
-              InkText.caption(
-                label,
-                color: hovered ? t.inkPrimary : t.inkMuted,
-                fontWeight: FontWeight.w500,
-                tabularFigures: true,
-              ),
-            ], spacing: 6),
+          child: BistreSpacing.xy(12, 5).pad(
+            bistreRow(
+              [
+                InkText.caption(
+                  label,
+                  color: hovered || expanded ? t.inkPrimary : t.inkSecondary,
+                  fontWeight: FontWeight.w500,
+                  tabularFigures: true,
+                  singleLine: true,
+                ).exp,
+                VSyncDisclosureChevron(
+                  open: expanded,
+                  size: 11,
+                  color: hovered || expanded ? t.inkPrimary : t.inkMuted,
+                  reduceMotionOverride: reduceMotionOverride,
+                ),
+              ],
+              spacing: 6,
+              max: true,
+            ),
           ),
         ),
       ),

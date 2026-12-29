@@ -85,9 +85,14 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
     });
     final iconInk = theme.reducedEffects
         ? theme.inkPrimary
-        : BistreAccentOption.readableInk(theme.accentBrass, [
-            theme.bgCanvas,
-          ], theme.inkPrimary);
+        : Color(
+            BistreContrast.ensureContrast(
+              theme.accentBrass.toARGB32(),
+              <int>[theme.bgCanvas.toARGB32()],
+              towardArgb: theme.inkPrimary.toARGB32(),
+              minApcaLc: 60.0,
+            ),
+          );
     final phone = isPhoneWidth(context);
     return const EdgeInsetsDirectional.only(top: 8).pad(
       bistreColumn([
