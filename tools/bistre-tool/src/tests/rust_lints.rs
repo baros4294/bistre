@@ -606,6 +606,83 @@ final _oldBlock = _lib.lookup<NativeFunction<_N>>(
 }
 
 #[test]
+fn missing_c_abi_export_flags_helper_calls_and_static_const_symbols() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_helper_const_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi/runtime.rs"),
+        r#"
+pub extern "C" fn bistre_live_fn() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        r#"
+static const String _symLive = 'bistre_live_fn';
+static const String _symMissing = 'bistre_missing_const';
+void callHelpers(List<int> bytes) {
+  _async0('bistre_missing_helper');
+  _syncBytes1("bistre_missing_sync", bytes);
+}
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(
+        findings.len(),
+        3,
+        "expected 3 missing findings: {findings:?}"
+    );
+    let first = findings.first().ok_or("missing first finding")?;
+    assert_eq!(first.rule, "missing-c-abi-export");
+    assert_eq!(first.line, 3);
+    assert!(first.message.contains("bistre_missing_const"));
+
+    let second = findings.get(1).ok_or("missing second finding")?;
+    assert_eq!(second.rule, "missing-c-abi-export");
+    assert_eq!(second.line, 5);
+    assert!(second.message.contains("bistre_missing_helper"));
+
+    let third = findings.get(2).ok_or("missing third finding")?;
+    assert_eq!(third.rule, "missing-c-abi-export");
+    assert_eq!(third.line, 6);
+    assert!(third.message.contains("bistre_missing_sync"));
+    Ok(())
+}
+
+#[test]
+fn missing_c_abi_export_ignores_library_filenames_prose_and_comments() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_non_symbol_c_abi_test")?;
+    crate::io_util::write_string(
+        &dir.join("crates/bistre-ffi/src/c_abi/audio.rs"),
+        r#"
+pub extern "C" fn bistre_audio_probe() {}
+"#,
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/bridge/api.dart"),
+        r#"
+const libWin = 'bistre_ffi.dll';
+const libLinux = 'libbistre_ffi.so';
+const errMsg = 'bistre_audio_probe failed';
+const nestedQuote = 'failed calling "bistre_not_a_symbol" here';
+// const removedLine = 'bistre_removed';
+/* const removedBlock = "bistre_removed_block"; */
+final probe = _async0('bistre_audio_probe');
+"#,
+    )?;
+
+    let mut findings = Vec::new();
+    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(findings.is_empty(), "unexpected findings: {findings:?}");
+    Ok(())
+}
+
+#[test]
 fn catches_reintroduced_off_worker_in_place_and_unguarded_block_in_place() {
     let bad_calls = "
 use crate::off_worker::in_place;
