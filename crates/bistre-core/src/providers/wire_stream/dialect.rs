@@ -1,6 +1,7 @@
 //! Closed per-dialect SSE accumulator state and bounded Gemini event ID ring window.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use bistre_protocol::ProviderDialect;
 
@@ -12,8 +13,8 @@ pub(crate) const GEMINI_EVENT_ID_WINDOW: usize = 8_192;
 /// Bounded FIFO deduplication window for Gemini Interactions SSE event IDs.
 #[derive(Debug, Default)]
 pub(crate) struct GeminiEventIdWindow {
-    order: VecDeque<String>,
-    set: HashSet<String>,
+    order: VecDeque<Arc<str>>,
+    set: HashSet<Arc<str>>,
 }
 
 impl GeminiEventIdWindow {
@@ -28,9 +29,9 @@ impl GeminiEventIdWindow {
         {
             self.set.remove(&evicted);
         }
-        let owned = ev_id.to_owned();
-        self.order.push_back(owned.clone());
-        self.set.insert(owned);
+        let shared: Arc<str> = Arc::from(ev_id);
+        self.order.push_back(Arc::clone(&shared));
+        self.set.insert(shared);
         false
     }
 

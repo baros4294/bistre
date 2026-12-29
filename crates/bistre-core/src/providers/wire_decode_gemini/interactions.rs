@@ -106,7 +106,7 @@ impl StreamState {
         &mut self,
         frame: &GeminiFrame<'_>,
         is_step_start: bool,
-        out: &mut DecodedFrame,
+        out: &mut DecodedFrame<'_>,
     ) {
         let Some(step) = frame.step.as_ref().or(frame.content.as_ref()) else {
             return;
@@ -124,7 +124,7 @@ impl StreamState {
                     if !initial.is_empty() {
                         self.dialect.gemini_mut().thought_buf.push_str(&initial);
                         if is_step_start {
-                            out.thinking = Some(initial);
+                            out.thinking = Some(Cow::Owned(initial));
                         }
                     }
                 }
@@ -142,7 +142,7 @@ impl StreamState {
                 let mut combined = String::new();
                 extract_model_output_text(step, &mut combined);
                 if !combined.is_empty() {
-                    out.text = Some(combined);
+                    out.text = Some(Cow::Owned(combined));
                 }
             }
             "text" => self.clear_server_tools(),
@@ -196,12 +196,12 @@ impl StreamState {
         }
     }
 
-    pub(super) fn decode_gemini_step_delta(
+    pub(super) fn decode_gemini_step_delta<'a>(
         &mut self,
-        frame: &GeminiFrame<'_>,
-        out: &mut DecodedFrame,
+        frame: &mut GeminiFrame<'a>,
+        out: &mut DecodedFrame<'a>,
     ) {
-        let Some(delta) = frame.delta.as_ref() else {
+        let Some(mut delta) = frame.delta.take() else {
             return;
         };
         for ann in delta.annotations.as_deref().unwrap_or(&[]) {
@@ -218,22 +218,22 @@ impl StreamState {
         }
         match delta.kind.as_deref().unwrap_or("") {
             "text" => {
-                out.text = delta.text.as_deref().map(ToOwned::to_owned);
+                out.text = delta.text.0.take();
             }
             "thought_summary" | "thought" => {
                 if let Some(t) = delta
                     .content
-                    .as_ref()
-                    .and_then(|c| c.text.as_deref())
-                    .or(delta.text.as_deref())
-                    .or(delta.thought.as_deref())
+                    .as_mut()
+                    .and_then(|c| c.text.0.take())
+                    .or_else(|| delta.text.0.take())
+                    .or_else(|| delta.thought.0.take())
                 {
-                    self.dialect.gemini_mut().thought_buf.push_str(t);
-                    out.thinking = Some(t.to_owned());
+                    self.dialect.gemini_mut().thought_buf.push_str(&t);
+                    out.thinking = Some(t);
                 }
             }
-            "arguments_delta" | "arguments" => self.capture_gemini_args_delta(frame, delta),
-            "function_call" => self.capture_gemini_delta_function_call(frame, delta),
+            "arguments_delta" | "arguments" => self.capture_gemini_args_delta(frame, &delta),
+            "function_call" => self.capture_gemini_delta_function_call(frame, &delta),
             _ => {}
         }
     }

@@ -138,36 +138,43 @@ fn process_sse_bytes(
     idle_tracker: &mut StreamIdleTracker,
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<bool> {
-    let frames = match sse.push_frames(bytes) {
-        Ok(frames) => frames,
-        Err(err) => {
-            if state.can_safely_retry() {
-                #[cfg(any(test, feature = "replay-harness"))]
-                {
-                    let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
-                    wire_tap.finish_stream_error(&err, retryable);
-                }
-                return Err(err);
-            }
-            crate::events::warn_err(
-                &err,
-                "stream stopped after output; reply kept as interrupted",
-            );
-            state.out.disposition = StreamDisposition::Interrupted;
-            return Ok(false);
-        }
-    };
-    for frame in frames {
+    let push_res = sse.push_frames_with(bytes, |event, id, data| {
         #[cfg(any(test, feature = "replay-harness"))]
-        wire_tap.push_frame(&frame);
+        {
+            let frame = crate::sse::SseFrame {
+                event: event.map(str::to_owned),
+                id: id.map(str::to_owned),
+                data: data.to_owned(),
+            };
+            wire_tap.push_frame(&frame);
+        }
+        #[cfg(not(any(test, feature = "replay-harness")))]
+        let _ = id;
         let before = state.semantic_delta_count;
-        state.handle_frame(
+        state.handle_payload_with_event(
             wire_dialect,
-            &frame,
+            event,
+            data,
             &mut callbacks.on_delta,
             &mut callbacks.on_thinking,
         );
         idle_tracker.observe_frame(state, before);
+    });
+    if let Err(err) = push_res {
+        if state.can_safely_retry() {
+            #[cfg(any(test, feature = "replay-harness"))]
+            {
+                let retryable = err.key == DiagnosticKey::ProviderStreamInterrupted;
+                wire_tap.finish_stream_error(&err, retryable);
+            }
+            return Err(err);
+        }
+        crate::events::warn_err(
+            &err,
+            "stream stopped after output; reply kept as interrupted",
+        );
+        state.out.disposition = StreamDisposition::Interrupted;
+        return Ok(false);
     }
     Ok(!state.terminal.is_hard())
 }
@@ -180,16 +187,26 @@ fn finish_sse_stream(
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<StreamOutcome> {
     if !state.out.is_cancelled() {
-        for frame in sse.finish_frames() {
+        sse.finish_frames_with(|event, id, data| {
             #[cfg(any(test, feature = "replay-harness"))]
-            wire_tap.push_frame(&frame);
-            state.handle_frame(
+            {
+                let frame = crate::sse::SseFrame {
+                    event: event.map(str::to_owned),
+                    id: id.map(str::to_owned),
+                    data: data.to_owned(),
+                };
+                wire_tap.push_frame(&frame);
+            }
+            #[cfg(not(any(test, feature = "replay-harness")))]
+            let _ = id;
+            state.handle_payload_with_event(
                 wire_dialect,
-                &frame,
+                event,
+                data,
                 &mut callbacks.on_delta,
                 &mut callbacks.on_thinking,
             );
-        }
+        });
     }
     let tail = state.text_norm.finish();
     if !tail.is_empty() {

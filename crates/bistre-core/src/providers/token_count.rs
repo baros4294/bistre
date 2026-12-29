@@ -51,7 +51,7 @@ fn count_headers(dialect: ProviderDialect, options: &StreamRequestOptions<'_>) -
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters keep count-request construction pure and aligned with request_body."
 )]
-pub(crate) fn build_count_wire_request(
+fn build_count_payload_and_key(
     provider: &ProviderProfile,
     model: &str,
     system_prompt: &str,
@@ -59,13 +59,7 @@ pub(crate) fn build_count_wire_request(
     gen_params: &GenerationParams,
     data_dir: Option<&Path>,
     options: &StreamRequestOptions<'_>,
-) -> Option<(WireRequest, TokenCountCacheKey)> {
-    let url = count_tokens_url(
-        provider.dialect,
-        &provider.base_url,
-        model,
-        options.endpoint_path,
-    )?;
+) -> Option<(Vec<u8>, TokenCountCacheKey)> {
     let empty_refs: HashMap<String, String> = HashMap::new();
     let raw_body = match provider.dialect {
         ProviderDialect::Anthropic => request_body::anthropic_messages_body(
@@ -106,23 +100,20 @@ pub(crate) fn build_count_wire_request(
     };
     let count_bytes = build_count_tokens_body(provider.dialect, model, &raw_bytes)?;
     let key = TokenCountCacheKey::from_request(provider.dialect, &provider.id, model, &count_bytes);
-    let wire = WireRequest {
-        dialect: provider.dialect,
-        method: Method::POST,
-        url,
-        headers: count_headers(provider.dialect, options),
-        body: Some(crate::privacy_policy::WireBody::JsonBytes(count_bytes)),
-        auth: options.auth_mode,
-        allow_insecure_http: options.allow_insecure_http,
-    };
-    Some((wire, key))
+    Some((count_bytes, key))
 }
 
 async fn read_bounded_bytes(mut resp: HttpResponse) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     while buf.len() < MAX_COUNT_RESPONSE_BYTES {
         match resp.chunk().await {
-            Ok(Some(chunk)) => buf.extend_from_slice(&chunk),
+            Ok(Some(chunk)) => {
+                let remaining = MAX_COUNT_RESPONSE_BYTES - buf.len();
+                let take = chunk.len().min(remaining);
+                if let Some(slice) = chunk.get(..take) {
+                    buf.extend_from_slice(slice);
+                }
+            }
             Ok(None) => break,
             Err(err) => {
                 tracing::debug!(error = %err, "exact token count response read failed");
@@ -130,7 +121,6 @@ async fn read_bounded_bytes(mut resp: HttpResponse) -> Option<Vec<u8>> {
             }
         }
     }
-    buf.truncate(MAX_COUNT_RESPONSE_BYTES);
     Some(buf)
 }
 
@@ -195,7 +185,13 @@ pub(crate) fn lookup_cached_input_tokens(
     data_dir: Option<&Path>,
     options: &StreamRequestOptions<'_>,
 ) -> Option<u64> {
-    let (_, key) = build_count_wire_request(
+    count_tokens_url(
+        provider.dialect,
+        &provider.base_url,
+        model,
+        options.endpoint_path,
+    )?;
+    let (_, key) = build_count_payload_and_key(
         provider,
         model,
         system_prompt,
@@ -261,7 +257,13 @@ pub(crate) async fn count_exact_input_tokens_with_timeout(
     if provider.requires_api_key() && keys.is_empty() {
         return None;
     }
-    let (wire, cache_key) = build_count_wire_request(
+    let url = count_tokens_url(
+        provider.dialect,
+        &provider.base_url,
+        model,
+        options.endpoint_path,
+    )?;
+    let (count_bytes, cache_key) = build_count_payload_and_key(
         provider,
         model,
         system_prompt,
@@ -273,6 +275,15 @@ pub(crate) async fn count_exact_input_tokens_with_timeout(
     if let Some(cached) = cache.get(&cache_key) {
         return Some(cached);
     }
+    let wire = WireRequest {
+        dialect: provider.dialect,
+        method: Method::POST,
+        url,
+        headers: count_headers(provider.dialect, options),
+        body: Some(crate::privacy_policy::WireBody::JsonBytes(count_bytes)),
+        auth: options.auth_mode,
+        allow_insecure_http: options.allow_insecure_http,
+    };
     let tokens = match tokio::time::timeout(timeout, send_count_request(client, &wire, keys)).await
     {
         Ok(Some(count)) => count,

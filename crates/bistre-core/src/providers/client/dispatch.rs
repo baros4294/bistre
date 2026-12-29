@@ -95,22 +95,34 @@ async fn read_error_body(mut resp: HttpResponse) -> String {
     let _timed_out = tokio::time::timeout(ERROR_BODY_READ_TIMEOUT, async {
         while buf.len() < MAX_ERROR_BODY_SCAN_BYTES {
             match resp.chunk().await {
-                Ok(Some(chunk)) => buf.extend_from_slice(&chunk),
+                Ok(Some(chunk)) => {
+                    let remaining = MAX_ERROR_BODY_SCAN_BYTES - buf.len();
+                    let take = chunk.len().min(remaining);
+                    if let Some(slice) = chunk.get(..take) {
+                        buf.extend_from_slice(slice);
+                    }
+                }
                 Ok(None) | Err(_) => break,
             }
         }
     })
     .await
     .is_err();
-    buf.truncate(MAX_ERROR_BODY_SCAN_BYTES);
     String::from_utf8_lossy(&buf).into_owned()
+}
+
+fn contains_ascii_case_insensitive(haystack: &str, needle: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 fn check_captive_portal(resp: &HttpResponse) -> BistreResult<()> {
     if resp.status().is_success()
         && let Some(val) = resp.headers().get(CONTENT_TYPE)
         && let Ok(ct) = val.to_str()
-        && ct.to_ascii_lowercase().contains("text/html")
+        && contains_ascii_case_insensitive(ct, b"text/html")
     {
         return Err(BistreError::new(DiagnosticKey::NetworkCaptivePortal));
     }

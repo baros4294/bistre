@@ -1,5 +1,6 @@
 //! Single-pass zero-DOM frame decoder for Chat Completions (`CustomOpenAi` and Chat fallback).
 
+use std::borrow::Cow;
 use std::time::Instant;
 
 use bistre_protocol::finish::{
@@ -65,12 +66,12 @@ struct ChatFrame<'a> {
 }
 
 impl StreamState {
-    pub(in crate::providers) fn decode_chat_payload(
+    pub(in crate::providers) fn decode_chat_payload<'a>(
         &mut self,
-        payload: &str,
+        payload: &'a str,
         is_sse_error: bool,
-    ) -> Result<DecodedFrame, serde_json::Error> {
-        let frame: ChatFrame<'_> = serde_json::from_str(payload)?;
+    ) -> Result<DecodedFrame<'a>, serde_json::Error> {
+        let mut frame: ChatFrame<'a> = serde_json::from_str(payload)?;
         let mut out = DecodedFrame::default();
         let kind_opt = frame.kind.as_deref();
         if frame.error.as_ref().is_some_and(WireError::is_object)
@@ -81,7 +82,11 @@ impl StreamState {
         if let Some(u) = frame.usage.as_ref() {
             merge_openai_usage(u, &mut self.out.usage);
         }
-        self.decode_chat_choice(frame.usage.is_some(), frame.choices.as_deref(), &mut out);
+        self.decode_chat_choice(
+            frame.usage.is_some(),
+            frame.choices.as_deref_mut(),
+            &mut out,
+        );
         out.finish = classify_chat_finish(&frame, is_sse_error);
         if matches!(out.finish, Some(FinishKind::Error { .. })) {
             out.error_message =
@@ -91,33 +96,34 @@ impl StreamState {
         Ok(out)
     }
 
-    pub(super) fn decode_chat_choice(
+    pub(super) fn decode_chat_choice<'a>(
         &mut self,
         has_usage: bool,
-        choices: Option<&[ChatChoice<'_>]>,
-        out: &mut DecodedFrame,
+        choices: Option<&mut [ChatChoice<'a>]>,
+        out: &mut DecodedFrame<'a>,
     ) {
         if has_usage {
             self.out.usage_completeness = UsageCompleteness::Final;
         }
-        let Some(choice) = choices.and_then(|c| c.first()) else {
+        let Some(choice) = choices.and_then(|c| c.first_mut()) else {
             return;
         };
         if choice.finish_reason.as_deref().is_some() {
             out.soft_terminal = true;
         }
-        let delta = choice.delta.as_ref();
-        let message = choice.message.as_ref();
-        if message.is_some() && delta.is_none() {
+        let has_delta = choice.delta.is_some();
+        if choice.message.is_some() && !has_delta {
             self.out.response_framing = ResponseFraming::PlainJson;
         }
-        if let Some(content) = delta
-            .and_then(|d| d.content.as_deref())
-            .or_else(|| message.and_then(|m| m.content.as_deref()))
+        if let Some(content) = choice
+            .delta
+            .as_mut()
+            .and_then(|d| d.content.0.take())
+            .or_else(|| choice.message.as_mut().and_then(|m| m.content.0.take()))
         {
-            out.text = Some(content.to_owned());
+            out.text = Some(content);
         }
-        let Some(holder) = delta.or(message) else {
+        let Some(holder) = choice.delta.as_mut().or(choice.message.as_mut()) else {
             return;
         };
         if let Some(anns) = holder.annotations.as_deref() {
@@ -127,8 +133,9 @@ impl StreamState {
         }
         let plain_reasoning = holder
             .reasoning_content
-            .as_deref()
-            .or(holder.reasoning.as_deref());
+            .0
+            .take()
+            .or_else(|| holder.reasoning.0.take());
         let need_detail_thinking = out.thinking.is_none() && plain_reasoning.is_none();
         let mut detail_thinking = String::new();
         if let Some(list) = holder.reasoning_details.as_deref() {
@@ -139,10 +146,7 @@ impl StreamState {
             }
         }
         if out.thinking.is_none() {
-            let text = match plain_reasoning {
-                Some(plain) => plain.to_owned(),
-                None => detail_thinking,
-            };
+            let text = plain_reasoning.unwrap_or(Cow::Owned(detail_thinking));
             if !text.is_empty() && !crate::reasoning_details::is_placeholder(&text) {
                 out.thinking = Some(text);
             }

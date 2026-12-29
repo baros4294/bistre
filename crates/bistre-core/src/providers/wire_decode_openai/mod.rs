@@ -15,7 +15,7 @@ use super::wire_parse::{
 };
 use super::wire_stream::{
     CallSlotKey, DecodedFrame, OPENAI_HOSTED_TOOL_TYPES, ResponseFraming, StreamState,
-    UsageCompleteness, is_openai_hosted_tool_type,
+    UsageCompleteness, assign_opt_str, is_openai_hosted_tool_type,
 };
 use crate::finish::FinishKind;
 use chat::ChatChoice;
@@ -91,12 +91,12 @@ struct OpenAiFrame<'a> {
 }
 
 impl StreamState {
-    pub(super) fn decode_openai_payload(
+    pub(super) fn decode_openai_payload<'a>(
         &mut self,
-        payload: &str,
+        payload: &'a str,
         is_sse_error: bool,
-    ) -> Result<DecodedFrame, serde_json::Error> {
-        let frame: OpenAiFrame<'_> = serde_json::from_str(payload)?;
+    ) -> Result<DecodedFrame<'a>, serde_json::Error> {
+        let mut frame: OpenAiFrame<'a> = serde_json::from_str(payload)?;
         if frame
             .sequence_number
             .get()
@@ -126,7 +126,7 @@ impl StreamState {
             })
             .filter(|s| !s.is_empty())
         {
-            self.out.provider_response_id = Some(id.to_owned());
+            assign_opt_str(&mut self.out.provider_response_id, id);
         }
         merge_service_tier_str(
             frame
@@ -154,10 +154,10 @@ impl StreamState {
         }
         match kind {
             "response.output_text.delta" => {
-                out.text = frame.delta.as_deref().map(ToOwned::to_owned);
+                out.text = frame.delta.0.take();
             }
             "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
-                out.thinking = frame.delta.as_deref().map(ToOwned::to_owned);
+                out.thinking = frame.delta.0.take();
             }
             "response.output_item.added" => self.handle_openai_item_added(&frame),
             "response.function_call_arguments.delta" => self.handle_openai_args_delta(&frame),
@@ -175,8 +175,9 @@ impl StreamState {
                     count_openai_paid_calls(outputs, &mut self.out.usage);
                 }
             }
-            _ => self.decode_openai_plain_or_chat(&frame, &mut out),
+            _ => self.decode_openai_plain_or_chat(&mut frame, &mut out),
         }
+        let kind = frame.kind.as_deref().unwrap_or("");
         out.finish = classify_openai_finish(&frame, kind, is_sse_error);
         if matches!(out.finish, Some(FinishKind::Error { .. })) {
             out.error_message = extract_error_message(
@@ -189,7 +190,11 @@ impl StreamState {
         Ok(out)
     }
 
-    fn decode_openai_plain_or_chat(&mut self, frame: &OpenAiFrame<'_>, out: &mut DecodedFrame) {
+    fn decode_openai_plain_or_chat<'a>(
+        &mut self,
+        frame: &mut OpenAiFrame<'a>,
+        out: &mut DecodedFrame<'a>,
+    ) {
         if matches!(
             frame.status.as_deref(),
             Some("completed" | "incomplete" | "failed")
@@ -204,7 +209,7 @@ impl StreamState {
             self.out.usage_completeness = UsageCompleteness::Final;
             self.process_openai_plain_outputs(outputs, out);
         }
-        self.decode_chat_choice(frame.usage.is_some(), frame.choices.as_deref(), out);
+        self.decode_chat_choice(frame.usage.is_some(), frame.choices.as_deref_mut(), out);
     }
 
     fn handle_openai_item_added(&mut self, frame: &OpenAiFrame<'_>) {

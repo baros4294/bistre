@@ -38,7 +38,7 @@ pub(super) fn opt_usize_index(v: Option<u64>, default: usize) -> usize {
 pub(crate) fn extract_sse_delta(dialect: ProviderDialect, json_str: &str) -> Option<String> {
     let mut state = StreamState::default();
     match state.decode_payload_once(dialect, false, json_str) {
-        Ok(d) => d.text,
+        Ok(d) => d.text.map(std::borrow::Cow::into_owned),
         Err(_) => None,
     }
 }
@@ -57,7 +57,7 @@ pub(crate) fn extract_sse_thinking_delta(
 ) -> Option<String> {
     let mut state = StreamState::default();
     match state.decode_payload_once(dialect, false, json_str) {
-        Ok(d) => d.thinking,
+        Ok(d) => d.thinking.map(std::borrow::Cow::into_owned),
         Err(_) => None,
     }
 }

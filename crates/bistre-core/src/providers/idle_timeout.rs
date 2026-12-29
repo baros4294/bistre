@@ -90,13 +90,18 @@ impl StreamIdleTracker {
 
     /// Updates semantic phase and server-tool phase after processing one SSE frame.
     pub(crate) fn observe_frame(&mut self, state: &crate::wire_stream::StreamState, before: u64) {
+        let semantic_advanced =
+            state.semantic_delta_count > before && state.last_semantic_phase.is_some();
+        let active_tool = state.has_active_server_tools();
+        let tool_transition = active_tool != (self.phase == IdlePhase::InServerTool);
+        if !semantic_advanced && !tool_transition {
+            return;
+        }
         let now = Instant::now();
-        if state.semantic_delta_count > before
-            && let Some(phase) = state.last_semantic_phase
-        {
+        if semantic_advanced && let Some(phase) = state.last_semantic_phase {
             self.on_semantic_phase(phase, now);
         }
-        self.observe_server_tool(state.has_active_server_tools(), now);
+        self.observe_server_tool(active_tool, now);
     }
 
     /// Transitions into `InServerTool` or restores the prior semantic phase on completion.

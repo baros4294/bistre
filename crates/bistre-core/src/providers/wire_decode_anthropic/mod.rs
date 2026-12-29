@@ -8,17 +8,17 @@ use bistre_protocol::finish::{
 };
 
 use super::wire_parse::{merge_anthropic_usage, opt_usize_index};
-use super::wire_stream::{DecodedFrame, StreamState, UsageCompleteness};
+use super::wire_stream::{DecodedFrame, StreamState, UsageCompleteness, assign_opt_str};
 use crate::finish::FinishKind;
 use wire::{AnthropicEventKind, AnthropicFrame, AnthropicMessageField};
 
 impl StreamState {
-    pub(super) fn decode_anthropic_payload(
+    pub(super) fn decode_anthropic_payload<'a>(
         &mut self,
-        payload: &str,
+        payload: &'a str,
         is_sse_error: bool,
-    ) -> Result<DecodedFrame, serde_json::Error> {
-        let frame: AnthropicFrame<'_> = serde_json::from_str(payload)?;
+    ) -> Result<DecodedFrame<'a>, serde_json::Error> {
+        let mut frame: AnthropicFrame<'a> = serde_json::from_str(payload)?;
         let mut out = DecodedFrame::default();
         let kind_opt = frame.kind.as_deref();
         if frame.error.as_ref().is_some_and(WireError::is_object)
@@ -51,7 +51,7 @@ impl StreamState {
         match AnthropicEventKind::parse(kind_raw) {
             AnthropicEventKind::MessageStart => {
                 if let Some(id) = msg_start.and_then(|m| m.id.as_deref()) {
-                    self.out.provider_response_id = Some(id.to_owned());
+                    assign_opt_str(&mut self.out.provider_response_id, id);
                 }
             }
             AnthropicEventKind::ContentBlockStart => {
@@ -60,12 +60,9 @@ impl StreamState {
                 }
             }
             AnthropicEventKind::ContentBlockDelta => {
-                if let Some(delta) = frame.delta.as_ref() {
-                    self.decode_anthropic_block_delta(
-                        opt_usize_index(frame.index.get(), 0),
-                        delta,
-                        &mut out,
-                    );
+                let idx = opt_usize_index(frame.index.get(), 0);
+                if let Some(delta) = frame.delta.as_mut() {
+                    self.decode_anthropic_block_delta(idx, delta, &mut out);
                 }
             }
             AnthropicEventKind::ContentBlockStop => {
