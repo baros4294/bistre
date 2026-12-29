@@ -206,12 +206,15 @@ class EngineModelCatalogInfo {
     this.cachedInputPerMtokMicros,
     this.cacheWritePerMtokMicros,
     this.cacheWrite1hPerMtokMicros,
+    this.reasoningPerMtokMicros,
     this.reasoning,
+    this.supportsTools,
     this.effortLevels = const [],
     this.writesText = true,
     this.writesImages = false,
     this.writesVideo = false,
     this.writesAudio = false,
+    this.writesEmbeddings = false,
     this.defaultVoice,
     this.aspectRatios = const [],
     this.resolutions = const [],
@@ -225,8 +228,11 @@ class EngineModelCatalogInfo {
   final int? contextWindow, maxOutputTokens, inputPerMtokMicros;
   final int? outputPerMtokMicros, cachedInputPerMtokMicros;
   final int? cacheWritePerMtokMicros, cacheWrite1hPerMtokMicros;
-  final bool? reasoning, readsImages, readsAudio, readsVideo, readsPdf;
+  final int? reasoningPerMtokMicros;
+  final bool? reasoning, supportsTools;
+  final bool? readsImages, readsAudio, readsVideo, readsPdf;
   final bool writesText, writesImages, writesVideo, writesAudio;
+  final bool writesEmbeddings;
   final String? defaultVoice;
   final List<String> effortLevels, aspectRatios, resolutions;
   final List<int> durationsS;
@@ -238,6 +244,19 @@ class EngineModelCatalogInfo {
       aspectRatios.isNotEmpty ||
       resolutions.isNotEmpty ||
       durationsS.isNotEmpty;
+
+  /// Canonical per-model `outputKind` override matching this catalog entry's output modalities.
+  String get detectedOutputKind {
+    if (writesEmbeddings && !writesText) return 'embeddings';
+    if (writesText && writesImages) return 'text_image';
+    if (writesText && writesAudio) return 'text_audio';
+    if (writesText && writesVideo) return 'text_video';
+    if (!writesText && writesVideo) return 'video';
+    if (!writesText && writesImages) return 'image';
+    if (!writesText && writesAudio) return 'audio';
+    if (writesText) return 'text';
+    return '';
+  }
 
   static EngineModelCatalogInfo fromWireMap(Map<String, Object?> m) {
     final rawDur = m['durations_s'];
@@ -251,12 +270,15 @@ class EngineModelCatalogInfo {
       cacheWrite1hPerMtokMicros: wireOptInt(
         m['cache_write_1h_per_mtok_micros'],
       ),
+      reasoningPerMtokMicros: wireOptInt(m['reasoning_per_mtok_micros']),
       reasoning: wireOptBool(m['reasoning']),
+      supportsTools: wireOptBool(m['supports_tools']),
       effortLevels: wireStrList(m['effort_levels']),
       writesText: wireBool(m['writes_text'], true),
       writesImages: wireBool(m['writes_images']),
       writesVideo: wireBool(m['writes_video']),
       writesAudio: wireBool(m['writes_audio']),
+      writesEmbeddings: wireBool(m['writes_embeddings']),
       defaultVoice: m['default_voice'] as String?,
       aspectRatios: wireStrList(m['aspect_ratios']),
       resolutions: wireStrList(m['resolutions']),
@@ -284,12 +306,16 @@ class EngineModelCatalogInfo {
       'cache_write_per_mtok_micros': cacheWritePerMtokMicros,
     if (cacheWrite1hPerMtokMicros != null)
       'cache_write_1h_per_mtok_micros': cacheWrite1hPerMtokMicros,
+    if (reasoningPerMtokMicros != null)
+      'reasoning_per_mtok_micros': reasoningPerMtokMicros,
     if (reasoning != null) 'reasoning': reasoning,
+    if (supportsTools != null) 'supports_tools': supportsTools,
     if (effortLevels.isNotEmpty) 'effort_levels': effortLevels,
     'writes_text': writesText,
     if (writesImages) 'writes_images': writesImages,
     if (writesVideo) 'writes_video': writesVideo,
     if (writesAudio) 'writes_audio': writesAudio,
+    if (writesEmbeddings) 'writes_embeddings': writesEmbeddings,
     if (defaultVoice != null) 'default_voice': defaultVoice,
     if (aspectRatios.isNotEmpty) 'aspect_ratios': aspectRatios,
     if (resolutions.isNotEmpty) 'resolutions': resolutions,

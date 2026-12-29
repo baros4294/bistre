@@ -102,9 +102,15 @@ class CatalogStore extends ChangeNotifier {
   List<EngineProject> projects = const [];
 
   int? contextLimit;
+  int contextLimitEpoch = 0;
   String contextLimitModel = '';
   EngineModelCatalogInfo? modelInfo;
+  final Map<String, EngineModelCatalogInfo> catalogInfoByKey =
+      <String, EngineModelCatalogInfo>{};
   DefaultModelsConfig defaultModels = const DefaultModelsConfig();
+
+  EngineModelCatalogInfo? catalogInfoFor(String providerId, String modelId) =>
+      catalogInfoByKey['$providerId\n$modelId'];
 
   EngineStorageStats? storageStats;
   List<EngineStorageFileEntry> storageFiles = const [];
@@ -158,6 +164,7 @@ class CatalogStore extends ChangeNotifier {
   }
 
   int providerKeysRevision = 0;
+  int providerAdvancedRevision = 0;
 
   bool _disposed = false;
 

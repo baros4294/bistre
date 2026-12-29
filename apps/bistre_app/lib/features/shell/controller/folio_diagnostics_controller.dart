@@ -97,22 +97,26 @@ class FolioDiagnosticsController {
     if (pid.isEmpty || model.isEmpty || key == _cat.contextLimitModel) {
       return;
     }
+    final epoch = ++_cat.contextLimitEpoch;
     _cat
       ..contextLimitModel = key
       ..contextLimit = null
-      ..modelInfo = null;
+      ..modelInfo = _cat.catalogInfoFor(pid, model);
     void fetch<T>(String tag, Future<T> future, void Function(T) assign) =>
         unawaited(
           future
               .then((v) {
-                if (_cat.contextLimitModel != key) return;
+                if (_cat.contextLimitModel != key ||
+                    _cat.contextLimitEpoch != epoch) {
+                  return;
+                }
                 assign(v);
                 _folio.notify(StoreMask.provider);
               })
               .catchError((Object e) => _folio.noteNonFatal(tag, e)),
         );
     fetch('model_info', _gw.lookupModelCatalogInfo(pid, model), (v) {
-      _cat.modelInfo = v;
+      if (v != null) _cat.modelInfo = v;
     });
     fetch('context_limit', _gw.modelContextTokens(pid, model), (v) {
       _cat.contextLimit = v;

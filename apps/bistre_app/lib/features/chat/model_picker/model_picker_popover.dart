@@ -87,10 +87,19 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         if (p.isReady) (p, ctrl.modelsForProvider(p.id)),
     ];
     for (final (p, loaded) in ready) {
+      final def = p.defaultModel.trim();
+      final defCat = loaded.isEmpty && def.isNotEmpty
+          ? ctrl.catalog.catalogInfoFor(p.id, def)
+          : null;
       keyBuf
-        ..write('${p.id}:${p.defaultModel}:${loaded.length}:')
+        ..write(
+          '${p.id}:$def:${modelCatalogSignature(defCat)}:${loaded.length}:',
+        )
         ..writeAll(
-          loaded.map((m) => '${m.id}=${modelCatalogSignature(m.catalog)}'),
+          loaded.map(
+            (m) =>
+                '${m.id}=${modelCatalogSignature(m.catalog ?? ctrl.catalog.catalogInfoFor(p.id, m.id))}',
+          ),
           ',',
         )
         ..write('|');
@@ -110,9 +119,14 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final out = <ModelPickerOption>[
       for (final (p, loaded) in ready)
         if (loaded.isNotEmpty)
-          for (final m in loaded) makeOpt(p, m.id, m.catalog)
+          for (final m in loaded)
+            makeOpt(
+              p,
+              m.id,
+              m.catalog ?? ctrl.catalog.catalogInfoFor(p.id, m.id),
+            )
         else if (p.defaultModel.trim() case final def when def.isNotEmpty)
-          makeOpt(p, def, null),
+          makeOpt(p, def, ctrl.catalog.catalogInfoFor(p.id, def)),
     ];
     _cachedOptions = out;
     _cachedOptionsKey = sig;

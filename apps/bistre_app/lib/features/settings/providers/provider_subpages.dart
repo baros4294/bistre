@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/thinking_control.dart';
+import '../../chat/model_picker/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
 import '../shared/settings_ledger_widgets.dart';
@@ -478,6 +479,7 @@ class _ProviderModelConfigSubpageState
   List<TextEditingController> get _ctrls => _fields.ctrls;
   List<FocusNode> get _focus => _fields.focus;
   String _outputKind = '';
+  EngineModelCatalogInfo? _catalogInfo;
   final List<L10nKey?> _errors = List<L10nKey?>.filled(_fieldCount, null);
 
   void _clearAllErrors() => _errors.fillRange(0, _errors.length, null);
@@ -490,7 +492,26 @@ class _ProviderModelConfigSubpageState
     ('audio', L10nKey.settingsModelOutputAudio),
     ('text_image', L10nKey.settingsModelOutputTextImage),
     ('text_audio', L10nKey.settingsModelOutputTextAudio),
+    ('text_video', L10nKey.settingsModelOutputTextVideo),
+    ('embeddings', L10nKey.settingsModelOutputEmbeddings),
   ];
+
+  EngineModelCatalogInfo? _cachedCatalogInfo() {
+    final models =
+        widget.controller.catalog.modelsByProvider[widget.provider.id];
+    if (models != null) {
+      for (final m in models) {
+        if (m.id == widget.modelId && m.catalog != null) return m.catalog;
+      }
+    }
+    return widget.controller.catalog.catalogInfoFor(
+      widget.provider.id,
+      widget.modelId,
+    );
+  }
+
+  bool _hasUserEdits = false;
+  int _lookupEpoch = 0;
 
   void _syncFromConfig() {
     final c = widget.config;
@@ -508,6 +529,8 @@ class _ProviderModelConfigSubpageState
       _ctrls[i].text = values[i];
     }
     _outputKind = c.outputKind;
+    _catalogInfo = _cachedCatalogInfo();
+    _hasUserEdits = false;
     _clearAllErrors();
   }
 
@@ -520,10 +543,20 @@ class _ProviderModelConfigSubpageState
   @override
   void didUpdateWidget(covariant ProviderModelConfigSubpage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.provider.id != widget.provider.id ||
-        oldWidget.modelId != widget.modelId ||
-        (!oldWidget.configLoaded && widget.configLoaded)) {
+    final switched =
+        oldWidget.provider.id != widget.provider.id ||
+        oldWidget.modelId != widget.modelId;
+    if (switched) {
+      _lookupEpoch++;
+      _fillingCatalog = false;
+    }
+    if (switched ||
+        (!oldWidget.configLoaded && widget.configLoaded) ||
+        (!_hasUserEdits && oldWidget.config != widget.config)) {
       _syncFromConfig();
+    } else if (_catalogInfo == null) {
+      final cached = _cachedCatalogInfo();
+      if (cached != null) _catalogInfo = cached;
     }
   }
 
@@ -537,45 +570,62 @@ class _ProviderModelConfigSubpageState
 
   Future<void> _fillFromCatalog() async {
     if (_fillingCatalog) return;
+    final epoch = ++_lookupEpoch;
     setState(() => _fillingCatalog = true);
     try {
-      final info = await widget.controller.modelCatalogController
+      final result = await widget.controller.modelCatalogController
           .lookupModelCatalogInfo(widget.provider.id, widget.modelId);
-      if (!mounted) return;
-      if (info == null) {
-        widget.controller.showToast(L10nKey.toastCatalogNotFound);
-        return;
+      if (!mounted || _lookupEpoch != epoch) return;
+      switch (result) {
+        case CatalogLookupFailed():
+          return;
+        case CatalogLookupNotFound():
+          widget.controller.showToast(L10nKey.toastCatalogNotFound);
+          return;
+        case CatalogLookupFound(:final info):
+          _applyCatalogInfo(info);
+          widget.controller.showToast(L10nKey.toastCatalogFilled);
       }
-      final micros = <int?>[
-        info.inputPerMtokMicros,
-        info.outputPerMtokMicros,
-        info.cachedInputPerMtokMicros,
-        info.cacheWritePerMtokMicros,
-        info.cacheWrite1hPerMtokMicros,
-      ];
-      setState(() {
-        if (info.contextWindow != null && info.contextWindow! > 0) {
-          _ctrls[0].text = '${info.contextWindow}';
-        }
-        if (info.maxOutputTokens != null && info.maxOutputTokens! > 0) {
-          _ctrls[1].text = '${info.maxOutputTokens}';
-        }
-        for (var i = 0; i < micros.length; i++) {
-          final m = micros[i];
-          if (m != null) {
-            _ctrls[i + 2].text = formatMicrosUsd(
-              m,
-              exact: true,
-              includeSymbol: false,
-            );
-          }
-        }
-        _clearAllErrors();
-      });
-      widget.controller.showToast(L10nKey.toastCatalogFilled);
     } finally {
-      if (mounted) setState(() => _fillingCatalog = false);
+      if (mounted && _lookupEpoch == epoch) {
+        setState(() => _fillingCatalog = false);
+      }
     }
+  }
+
+  void _applyCatalogInfo(EngineModelCatalogInfo info) {
+    final micros = <int?>[
+      info.inputPerMtokMicros,
+      info.outputPerMtokMicros,
+      info.cachedInputPerMtokMicros,
+      info.cacheWritePerMtokMicros,
+      info.cacheWrite1hPerMtokMicros,
+      info.reasoningPerMtokMicros,
+    ];
+    final detectedKind = info.detectedOutputKind;
+    setState(() {
+      if (info.contextWindow != null && info.contextWindow! > 0) {
+        _ctrls[0].text = '${info.contextWindow}';
+      }
+      if (info.maxOutputTokens != null && info.maxOutputTokens! > 0) {
+        _ctrls[1].text = '${info.maxOutputTokens}';
+      }
+      if (detectedKind.isNotEmpty) {
+        _outputKind = detectedKind;
+      }
+      for (var i = 0; i < micros.length; i++) {
+        final m = micros[i];
+        if (m != null) {
+          _ctrls[i + 2].text = formatMicrosUsd(
+            m,
+            exact: true,
+            includeSymbol: false,
+          );
+        }
+      }
+      _catalogInfo = info;
+      _clearAllErrors();
+    });
   }
 
   void _save() {
@@ -624,13 +674,21 @@ class _ProviderModelConfigSubpageState
     focus: _focus[i],
     placeholder: l10n.t(ph),
     errorText: _errors[i] == null ? null : l10n.t(_errors[i]!),
-    onChanged: (_) =>
-        _errors[i] != null ? setState(() => _errors[i] = null) : null,
+    onChanged: (_) {
+      _hasUserEdits = true;
+      if (_errors[i] != null) setState(() => _errors[i] = null);
+    },
   );
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final capabilities = buildModelCapabilityIndicators(
+      theme,
+      l10n,
+      _catalogInfo,
+    );
 
     return bistreColumn([
       SettingsSubpageHeader(
@@ -664,9 +722,22 @@ class _ProviderModelConfigSubpageState
             label: l10n.t(L10nKey.settingsModelOutputKind),
             selected: _outputKind,
             searchable: true,
-            onSelected: (v) => setState(() => _outputKind = v),
+            onSelected: (v) => setState(() {
+              _hasUserEdits = true;
+              _outputKind = v;
+            }),
             options: settingsDropdownOptions(l10n, _outputKinds),
           ),
+          if (capabilities.isNotEmpty)
+            BistreSettingRow(
+              label: l10n.t(L10nKey.settingsModelCapabilitiesLabel),
+              bottom: Wrap(
+                key: const ValueKey('model_catalog_capabilities'),
+                spacing: BistreSpacing.s12,
+                runSpacing: BistreSpacing.s4,
+                children: capabilities,
+              ),
+            ),
         ],
       ),
       BistreSettingsSection(

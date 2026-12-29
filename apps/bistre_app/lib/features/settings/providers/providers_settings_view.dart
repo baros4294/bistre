@@ -70,6 +70,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   bool _advLoaded = false;
   List<String> _storedKeys = const [];
   int _lastKeysRevision = -1;
+  int _lastAdvRevision = -1;
   final Set<int> _revealedKeyIndices = {};
   String _syncedName = '';
   String _syncedBaseUrl = '';
@@ -97,6 +98,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   @override
   void initState() {
     super.initState();
+    _lastAdvRevision = widget.controller.catalog.providerAdvancedRevision;
     _syncSelection();
     _maybeScrollToPendingSection(fromBuildPhase: true);
   }
@@ -194,6 +196,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       _lastKeysRevision = rev;
       if (_selectedId != null) unawaited(_reloadStoredKeys(_selectedId!));
     }
+    final advRev = widget.controller.catalog.providerAdvancedRevision;
+    if (advRev != _lastAdvRevision) {
+      _lastAdvRevision = advRev;
+      if (_selectedId != null) {
+        unawaited(_reloadProviderAdvanced(_selectedId!, epoch: _advLoadEpoch));
+      }
+    }
     if (changed) setState(() {});
   }
 
@@ -269,6 +278,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     _editingModelId = null;
     _advConfig = const ProviderAdvancedConfig();
     _advLoaded = false;
+    _lastAdvRevision = widget.controller.catalog.providerAdvancedRevision;
     _applyProviderFields(p);
     for (final f in const [
       _ProviderField.apiKey,
@@ -285,16 +295,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       widget.controller.modelCatalogController.ensureCachedModelsLoaded(p.id),
     );
     unawaited(_reloadStoredKeys(p.id, epoch: epoch));
-    unawaited(
-      widget.controller.loadProviderAdvanced(p.id).then((cfg) {
-        if (mounted && _selectedId == p.id && _advLoadEpoch == epoch) {
-          setState(() {
-            _advConfig = cfg;
-            _advLoaded = true;
-          });
-        }
-      }),
-    );
+    unawaited(_reloadProviderAdvanced(p.id, epoch: epoch));
     unawaited(
       widget.controller.providerCatalogController
           .loadProviderOverrides(p.id)
@@ -331,6 +332,19 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         _syncedName = nextName;
         _syncedBaseUrl = nextUrl;
         _syncedModel = nextModel;
+      });
+    }
+  }
+
+  Future<void> _reloadProviderAdvanced(
+    String providerId, {
+    required int epoch,
+  }) async {
+    final cfg = await widget.controller.loadProviderAdvanced(providerId);
+    if (mounted && _selectedId == providerId && _advLoadEpoch == epoch) {
+      setState(() {
+        _advConfig = cfg;
+        _advLoaded = true;
       });
     }
   }

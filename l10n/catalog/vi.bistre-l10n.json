@@ -2920,6 +2920,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "chat.model.cap.embeddings": {
+      "message": "Nhúng",
+      "context": "Compact capability badge for models that output vector embeddings",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
     "chat.model.cap.image": {
       "message": "Hình ảnh",
       "context": "Compact capability badge for models that generate images",
@@ -2939,6 +2946,13 @@
       "context": "Compact capability badge for reasoning models",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "chat.model.cap.tools": {
+      "message": "Công cụ",
+      "context": "Compact capability badge for models that support tool calling",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "chat.model.cap.video": {
@@ -8214,6 +8228,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.model.capabilities_label": {
+      "message": "Khả năng",
+      "context": "Row label showing detected model capabilities and modalities",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.model.context_limit": {
       "message": "Giới hạn ngữ cảnh (token)",
       "context": "Model context window limit field",
@@ -8270,6 +8291,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "settings.model.output_embeddings": {
+      "message": "Nhúng",
+      "context": "Embeddings-only model output kind",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
     "settings.model.output_image": {
       "message": "Hình ảnh",
       "context": "Image-only model output kind",
@@ -8301,6 +8329,13 @@
     "settings.model.output_text_image": {
       "message": "Văn bản + Ảnh",
       "context": "Multimodal text and image output kind",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.model.output_text_video": {
+      "message": "Văn bản + Video",
+      "context": "Multimodal text and video output kind",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

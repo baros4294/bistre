@@ -1041,3 +1041,164 @@ fn streaming_parser_handles_numeric_vs_string_pricing_and_count_bounds() {
         assert_eq!(second.rates.max_output_tokens, None);
     }
 }
+
+#[test]
+fn universal_catalog_parses_multimodal_stt_tts_video_embeddings_and_tools() {
+    let openrouter = json!({"data": [
+        {
+            "id": "vendor/omni-chat",
+            "top_provider": {"context_length": 256_000, "max_completion_tokens": 32_768},
+            "architecture": {
+                "input_modalities": ["text", "image", "audio", "video", "file"],
+                "output_modalities": ["text"]
+            },
+            "supported_parameters": ["include_reasoning", "tool_choice"],
+            "pricing": {
+                "prompt": "0.000002",
+                "completion": "0.000008",
+                "internal_reasoning": "0.000012"
+            }
+        },
+        {
+            "id": "vendor/stt-model",
+            "context_length": 0,
+            "architecture": {
+                "modality": "audio->transcription",
+                "input_modalities": ["audio"],
+                "output_modalities": ["transcription"]
+            },
+            "pricing": {"prompt": "0.000027", "completion": "0"}
+        },
+        {
+            "id": "vendor/embed-model",
+            "context_length": 8_192,
+            "architecture": {
+                "modality": "text+image->embeddings"
+            },
+            "pricing": {"prompt": "0.0000002", "completion": "0"}
+        },
+        {
+            "id": "vendor/text-video-model",
+            "context_length": 131_072,
+            "architecture": {
+                "input_modalities": ["text", "image", "video"],
+                "output_modalities": ["text", "video"]
+            },
+            "pricing": {"prompt": "0.0000015", "completion": "0.000009"}
+        }
+    ]});
+    let mut table = RateTable::default();
+    table.merge_gaps(parse(&openrouter));
+
+    let omni = table.lookup(ANY, "vendor/omni-chat");
+    assert_eq!(omni.as_ref().and_then(|r| r.context_tokens), Some(256_000));
+    assert_eq!(omni.as_ref().and_then(|r| r.reasoning), Some(true));
+    assert_eq!(omni.as_ref().and_then(|r| r.supports_tools), Some(true));
+    assert_eq!(
+        omni.as_ref().and_then(|r| r.reasoning_per_mtok),
+        Some(12_000_000)
+    );
+    assert_eq!(
+        omni.as_ref().and_then(|r| r.input_modalities),
+        Some(ModalitySet::of(&[
+            Modality::Text,
+            Modality::Image,
+            Modality::Audio,
+            Modality::Video,
+            Modality::File,
+        ]))
+    );
+
+    let stt = table.lookup(ANY, "vendor/stt-model");
+    assert_eq!(
+        stt.as_ref().and_then(|r| r.input_modalities),
+        Some(ModalitySet::of(&[Modality::Audio]))
+    );
+    assert_eq!(
+        stt.as_ref().and_then(|r| r.output_modalities),
+        Some(ModalitySet::of(&[Modality::Text]))
+    );
+
+    let embed = table.lookup(ANY, "vendor/embed-model");
+    assert_eq!(embed.as_ref().and_then(|r| r.context_tokens), Some(8_192));
+    assert_eq!(embed.as_ref().map(|r| r.input_per_mtok), Some(200_000));
+    assert_eq!(
+        embed.as_ref().and_then(|r| r.input_modalities),
+        Some(ModalitySet::of(&[Modality::Text, Modality::Image]))
+    );
+    assert_eq!(
+        embed.as_ref().and_then(|r| r.output_modalities),
+        Some(ModalitySet::of(&[Modality::Embedding]))
+    );
+
+    let tv = table.lookup(ANY, "vendor/text-video-model");
+    assert_eq!(
+        tv.as_ref().and_then(|r| r.output_modalities),
+        Some(ModalitySet::of(&[Modality::Text, Modality::Video]))
+    );
+}
+
+#[tokio::test]
+async fn complete_sync_with_result_populates_rates_and_surfaces_errors() {
+    let registry = PricingRegistry::new();
+    let body = br#"{"data":[{"id":"vendor/cold-model","context_length":64000,"pricing":{"prompt":"0.000001","completion":"0.000002"}}]}"#.to_vec();
+    registry.complete_sync_with_result(Ok(body)).await;
+    assert_eq!(
+        registry
+            .rates_for(ANY, "vendor/cold-model")
+            .await
+            .and_then(|r| r.context_tokens),
+        Some(64_000)
+    );
+
+    let err_registry = PricingRegistry::new();
+    err_registry
+        .complete_sync_with_result(Err(bistre_protocol::BistreError::with_detail(
+            bistre_protocol::DiagnosticKey::ProviderRequestFailed,
+            "network_down",
+        )))
+        .await;
+    assert!(
+        err_registry
+            .rates_for(ANY, "vendor/cold-model")
+            .await
+            .is_none()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn cold_cache_refresh_waits_beyond_turn_timeout_and_propagates_errors() {
+    let registry = std::sync::Arc::new(PricingRegistry::new());
+    let rx = registry.begin_sync_for_test();
+    let bg = std::sync::Arc::clone(&registry);
+    let body = br#"{"data":[{"id":"vendor/slow-cold-model","context_length":128000,"pricing":{"prompt":"0.000001","completion":"0.000002"}}]}"#.to_vec();
+    crate::task_spawn::spawn_erased(async move {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        bg.complete_sync_with_result(Ok(body)).await;
+    });
+    assert!(registry.wait_for_sync(rx).await.is_ok());
+    assert_eq!(
+        registry
+            .rates_for(ANY, "vendor/slow-cold-model")
+            .await
+            .and_then(|r| r.context_tokens),
+        Some(128_000)
+    );
+
+    let rx_err = registry.begin_sync_for_test();
+    let bg_err = std::sync::Arc::clone(&registry);
+    crate::task_spawn::spawn_erased(async move {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        bg_err
+            .complete_sync_with_result(Err(bistre_protocol::BistreError::with_detail(
+                bistre_protocol::DiagnosticKey::ProviderRequestFailed,
+                "catalog_fetch",
+            )))
+            .await;
+    });
+    let err = registry.wait_for_sync(rx_err).await;
+    assert_eq!(
+        err.err().and_then(|e| e.detail_code),
+        Some("catalog_fetch".to_owned())
+    );
+}

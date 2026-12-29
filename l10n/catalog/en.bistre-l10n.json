@@ -2920,6 +2920,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "chat.model.cap.embeddings": {
+      "message": "Embeddings",
+      "context": "Compact capability badge for models that output vector embeddings",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "placeholders": {}
+    },
     "chat.model.cap.image": {
       "message": "Image",
       "context": "Compact capability badge for models that generate images",
@@ -2939,6 +2946,13 @@
       "context": "Compact capability badge for thinking/reasoning models",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "chat.model.cap.tools": {
+      "message": "Tools",
+      "context": "Compact capability badge for models that support tool calling",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "chat.model.cap.video": {
@@ -8214,6 +8228,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.model.capabilities_label": {
+      "message": "Capabilities",
+      "context": "Row label showing detected model capabilities and modalities",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.model.context_limit": {
       "message": "Conversation limit (tokens)",
       "context": "Model context window limit field",
@@ -8270,6 +8291,13 @@
       "max_chars": 16,
       "context": "Use catalog output modality automatically"
     },
+    "settings.model.output_embeddings": {
+      "placeholders": {},
+      "message": "Embeddings",
+      "tone": "concise_action",
+      "max_chars": 18,
+      "context": "Embeddings-only model output kind"
+    },
     "settings.model.output_image": {
       "placeholders": {},
       "message": "Image",
@@ -8304,6 +8332,13 @@
       "tone": "concise_action",
       "max_chars": 24,
       "context": "Multimodal text and image output kind"
+    },
+    "settings.model.output_text_video": {
+      "placeholders": {},
+      "message": "Text + Video",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "context": "Multimodal text and video output kind"
     },
     "settings.model.output_video": {
       "placeholders": {},

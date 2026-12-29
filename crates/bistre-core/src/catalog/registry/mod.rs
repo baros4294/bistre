@@ -30,11 +30,13 @@ pub(crate) use table::{CatalogEntry, CatalogScope, ModelExtras, RateTable};
 /// Freshness window for a successful sync.
 pub(crate) const REGISTRY_TTL: Duration = Duration::from_hours(24);
 /// Version of the on-disk price cache; a different version is ignored and rebuilt.
-pub(crate) const PRICE_CACHE_FORMAT: u32 = 11;
+pub(crate) const PRICE_CACHE_FORMAT: u32 = 12;
 /// Cooldown after a sync that yielded no rates.
 pub(crate) const REGISTRY_FAILURE_COOLDOWN: Duration = Duration::from_mins(1);
-/// Maximum wait for one model's rate.
+/// Maximum wait for one model's rate during a turn.
 pub(crate) const REGISTRY_MODEL_WAIT: Duration = Duration::from_millis(2_500);
+/// Maximum wait for an explicit user-triggered catalog refresh.
+pub(crate) const REGISTRY_REFRESH_WAIT: Duration = Duration::from_secs(30);
 pub(super) const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 
 /// Single live catalog source: `OpenRouter`'s unified model list (pricing, context windows,
@@ -50,6 +52,7 @@ pub enum Modality {
     Audio,
     Video,
     File,
+    Embedding,
 }
 
 impl Modality {
@@ -60,18 +63,20 @@ impl Modality {
             Self::Audio => 4,
             Self::Video => 8,
             Self::File => 16,
+            Self::Embedding => 32,
         }
     }
 
-    /// A catalog's name for it (`speech` is spoken audio); other names (`embeddings`,
-    /// `rerank`) are not content.
+    /// Maps a catalog modality name to a [`Modality`] (`speech` is spoken audio,
+    /// `transcription` is text output from audio, `embeddings` is vector output).
     fn from_catalog_name(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "text" => Some(Self::Text),
+            "text" | "transcription" => Some(Self::Text),
             "image" => Some(Self::Image),
             "audio" | "speech" => Some(Self::Audio),
             "video" => Some(Self::Video),
             "file" | "pdf" => Some(Self::File),
+            "embedding" | "embeddings" => Some(Self::Embedding),
             _ => None,
         }
     }

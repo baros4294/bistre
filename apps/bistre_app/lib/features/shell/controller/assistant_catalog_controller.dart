@@ -93,6 +93,15 @@ class AssistantCatalogController {
       }
       await _reloadAssistants();
       await selectAssistant(created.id);
+      if (defaultProviderId.trim().isNotEmpty &&
+          defaultModelId.trim().isNotEmpty) {
+        unawaited(
+          _folio.modelCatalogController.autoFillModelFromCatalog(
+            defaultProviderId,
+            defaultModelId,
+          ),
+        );
+      }
       _folio.showToast(L10nKey.toastAssistantCreated);
     });
   }
@@ -134,6 +143,13 @@ class AssistantCatalogController {
         await saveAssistantTools(assistantId, toolConfig);
       }
       await _reloadAssistants();
+      final pid = defaultProviderId?.trim() ?? '';
+      final mid = defaultModelId?.trim() ?? '';
+      if (pid.isNotEmpty && mid.isNotEmpty) {
+        unawaited(
+          _folio.modelCatalogController.autoFillModelFromCatalog(pid, mid),
+        );
+      }
       _folio.showToast(L10nKey.toastAssistantUpdated);
       _folio.notify(StoreMask.provider);
     });

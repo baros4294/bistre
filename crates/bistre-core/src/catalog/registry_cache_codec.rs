@@ -24,7 +24,7 @@ const MAX_NAMESPACES: usize = 4_096;
 const MAX_STRING_LEN: usize = 4_096;
 const MAX_EXTRAS_VEC_LEN: usize = 1_024;
 
-const VALID_MODALITY_BITS: u8 = 0x1F;
+const VALID_MODALITY_BITS: u8 = 0x3F;
 const VALID_EFFORT_BITS: u8 = 0x7F;
 
 const RATE_CACHED_INPUT: u32 = 1 << 0;
@@ -47,7 +47,9 @@ const RATE_AUDIO_OUT: u32 = 1 << 16;
 const RATE_PER_SEARCH: u32 = 1 << 17;
 const RATE_PER_CODE_SESSION: u32 = 1 << 18;
 const RATE_TIERS: u32 = 1 << 19;
-const VALID_RATE_FLAGS: u32 = (1 << 20) - 1;
+const RATE_TOOLS_PRESENT: u32 = 1 << 20;
+const RATE_TOOLS_TRUE: u32 = 1 << 21;
+const VALID_RATE_FLAGS: u32 = (1 << 22) - 1;
 
 const TIER_PRIORITY_IN: u16 = 1 << 0;
 const TIER_PRIORITY_OUT: u16 = 1 << 1;
@@ -196,6 +198,11 @@ impl Encoder {
         let mut f = match r.reasoning {
             Some(true) => RATE_REASONING_PRESENT | RATE_REASONING_TRUE,
             Some(false) => RATE_REASONING_PRESENT,
+            None => 0,
+        };
+        f |= match r.supports_tools {
+            Some(true) => RATE_TOOLS_PRESENT | RATE_TOOLS_TRUE,
+            Some(false) => RATE_TOOLS_PRESENT,
             None => 0,
         };
         self.push_le(r.input_per_mtok.to_le_bytes());
@@ -410,7 +417,12 @@ impl<'a> Decoder<'a> {
         let f = self.read_u32()?;
         let has_reasoning = f & RATE_REASONING_PRESENT != 0;
         let is_reasoning = f & RATE_REASONING_TRUE != 0;
-        if (f & !VALID_RATE_FLAGS != 0) || (is_reasoning && !has_reasoning) {
+        let has_tools = f & RATE_TOOLS_PRESENT != 0;
+        let is_tools = f & RATE_TOOLS_TRUE != 0;
+        if (f & !VALID_RATE_FLAGS != 0)
+            || (is_reasoning && !has_reasoning)
+            || (is_tools && !has_tools)
+        {
             return Err(());
         }
         Ok(ModelRates {
@@ -422,6 +434,7 @@ impl<'a> Decoder<'a> {
             reasoning_per_mtok: self.opt_i64(f & RATE_REASONING_PER_MTOK != 0)?,
             context_tokens: self.opt_u32(f & RATE_CONTEXT_TOKENS != 0)?,
             reasoning: has_reasoning.then_some(is_reasoning),
+            supports_tools: has_tools.then_some(is_tools),
             effort_levels: self.opt_effort(f & RATE_EFFORT_LEVELS != 0)?,
             max_output_tokens: self.opt_u32(f & RATE_MAX_OUTPUT_TOKENS != 0)?,
             input_modalities: self.opt_modality(f & RATE_INPUT_MODALITIES != 0)?,
