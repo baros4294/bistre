@@ -2,6 +2,7 @@
 //!
 //! Subcommands:
 //! - `bistre-tool check [--staged] [--with-fmt] [--json]`
+//! - `bistre-tool generate-flutter-shards [--shards <N>]`
 //! - `bistre-tool i18n-check [--json]`
 //! - `bistre-tool i18n-gen`
 //! - `bistre-tool verify-elf <path>`
@@ -25,7 +26,7 @@ use bistre_tool::verify_apk::{VerifyApkOptions, verify_apk};
 use bistre_tool::version::{
     ReleaseBump, ReleasePrepareOptions, prepare_release, read_app_version, write_app_version,
 };
-use bistre_tool::{Finding, run_check};
+use bistre_tool::{DEFAULT_FLUTTER_SHARDS, Finding, generate_flutter_shards, run_check};
 
 fn main() -> ExitCode {
     match dispatch() {
@@ -66,6 +67,7 @@ fn dispatch() -> Result<usize, String> {
             let findings = run_check(&root, staged, with_fmt)?;
             emit_findings(&findings, json)
         }
+        "generate-flutter-shards" => handle_generate_flutter_shards(&root, rest),
         "i18n-check" => {
             let json = rest.iter().any(|a| a == "--json");
             let findings = check_i18n(&root);
@@ -110,6 +112,44 @@ fn dispatch() -> Result<usize, String> {
             "unknown subcommand `{other}` (run `bistre-tool --help`)"
         )),
     }
+}
+
+fn handle_generate_flutter_shards(root: &Path, args: &[String]) -> Result<usize, String> {
+    let mut shard_count = DEFAULT_FLUTTER_SHARDS;
+    let mut idx = 0_usize;
+    while let Some(arg) = args.get(idx).map(String::as_str) {
+        match arg {
+            "--shards" => {
+                idx += 1;
+                let val = args
+                    .get(idx)
+                    .ok_or_else(|| "option `--shards` requires a positive integer".to_owned())?;
+                shard_count = val
+                    .parse::<usize>()
+                    .map_err(|err| format!("invalid `--shards` value `{val}`: {err}"))?;
+                if shard_count == 0 {
+                    return Err("option `--shards` must be >= 1".to_owned());
+                }
+            }
+            other => {
+                return Err(format!("unknown generate-flutter-shards option `{other}`"));
+            }
+        }
+        idx += 1;
+    }
+
+    let report = generate_flutter_shards(root, shard_count)?;
+    let mut out = io::stdout().lock();
+    writeln!(
+        out,
+        "generated {} Flutter test shard(s) covering {} suite(s) ({} updated, {} removed)",
+        report.shard_count,
+        report.total_suites,
+        report.written.len(),
+        report.removed.len()
+    )
+    .map_err(|e| format!("stdout write failed: {e}"))?;
+    Ok(0)
 }
 
 fn handle_verify_apk(args: &[String]) -> Result<usize, String> {
@@ -388,6 +428,7 @@ fn print_usage() -> Result<(), String> {
         "bistre-tool - consolidated Bistre developer CLI\n\n\
          Subcommands:\n\
            check [--staged] [--with-fmt] [--json]   Run AST, text, version, and i18n checks\n\
+           generate-flutter-shards [--shards <N>]   Generate deterministic Flutter test shard files\n\
            i18n-check [--json]                      Validate l10n catalogs and generated assets\n\
            i18n-gen                                 Regenerate l10n Dart keys and compact assets\n\
            verify-elf <path>                        Verify Android 15+ 16 KiB ELF PT_LOAD alignment\n\
