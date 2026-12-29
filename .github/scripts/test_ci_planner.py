@@ -1235,7 +1235,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(pr_out["rust_windows"], "false")
         self.assertEqual(pr_out["rust_test"], "false")
         self.assertEqual(json.loads(pr_out["rust_test_matrix"]), [])
-        self.assertEqual(json.loads(pr_out["rust_os_matrix"]), ["ubuntu-24.04", "windows-2025"])
+        self.assertEqual(json.loads(pr_out["rust_os_matrix"]), ["ubuntu-24.04"])
 
         # Normal FFI PR still selects rust-linux and keeps rust_os_matrix scoped to Linux.
         ffi_pr_plan = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], NO_FLAGS, is_main_commit=False)

@@ -686,7 +686,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         *(["windows-2025"] if rust_windows else []),
     ]
     if ffi_roundtrip and not rust_os:
-        rust_os = ["ubuntu-24.04", "windows-2025"]
+        rust_os = ["ubuntu-24.04"]
     rust_test_matrix = [
         *(
             [
