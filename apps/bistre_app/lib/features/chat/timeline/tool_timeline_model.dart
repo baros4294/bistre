@@ -12,6 +12,7 @@ import '../../../bridge/display_frame.dart'
         projectDiffFrameOrNull;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../platform/host_memory.dart' show BoundedByteLruCache;
 
 /// Immutable representation of a workspace or MCP tool activity row inside a run.
 class ToolActivityEntry {
@@ -138,31 +139,28 @@ String? diffLineRangeLabel(String? diffText) =>
     ? null
     : projectDiffFrame(diffText).lineRange;
 
-/// Bounded 64-entry LRU cache keyed by `(callId, payloadHash, length)`.
-final class _TimelineMemoLru<V> {
-  static const int maxEntries = 64;
-  final _map = <(String, int, int), ({String raw, V value})>{};
+final _timelineMemo =
+    BoundedByteLruCache<(int, String, int, int), ({String raw, Object? value})>(
+      name: 'timeline_memo',
+      maxEntries: 96,
+      maxBytes: 256 * 1024,
+    );
 
-  int get length => _map.length;
-  void clear() => _map.clear();
-
-  V resolve(String callId, String raw, V Function(String) compute) {
-    final key = (callId, raw.hashCode, raw.length);
-    final hit = _map.remove(key);
-    if (hit != null && hit.raw == raw) {
-      _map[key] = hit;
-      return hit.value;
-    }
-    final value = compute(raw);
-    if (_map.length >= maxEntries) _map.remove(_map.keys.first);
-    _map[key] = (raw: raw, value: value);
-    return value;
-  }
+V _resolveMemo<V>(
+  int kind,
+  String callId,
+  String raw,
+  V Function(String) compute, [
+  int Function(V)? extraBytes,
+]) {
+  final key = (kind, callId, raw.hashCode, raw.length);
+  final hit = _timelineMemo.get(key);
+  if (hit != null && hit.raw == raw) return hit.value as V;
+  final value = compute(raw);
+  final bytes = raw.length * 2 + 128 + (extraBytes?.call(value) ?? 0);
+  _timelineMemo.put(key, (raw: raw, value: value), bytes: bytes);
+  return value;
 }
-
-final _argsMemo = _TimelineMemoLru<Map<String, Object?>>();
-final _diffFrameMemo = _TimelineMemoLru<DiffDisplayFrame>();
-final _outputMemo = _TimelineMemoLru<Object?>();
 
 int _debugDiffParseCount = 0;
 int _debugArgsDecodeCount = 0;
@@ -174,21 +172,21 @@ int get debugDiffParseCount => _debugDiffParseCount;
 int get debugArgsDecodeCount => _debugArgsDecodeCount;
 
 @visibleForTesting
-int get debugTimelineMemoEntries =>
-    _argsMemo.length + _diffFrameMemo.length + _outputMemo.length;
+int get debugTimelineMemoEntries => _timelineMemo.length;
+
+@visibleForTesting
+int get debugTimelineMemoBytes => _timelineMemo.currentBytes;
 
 /// Clears bounded timeline JSON/diff memoization caches (called on OS memory pressure).
 void clearTimelineMemoCaches() {
-  _argsMemo.clear();
-  _diffFrameMemo.clear();
-  _outputMemo.clear();
+  _timelineMemo.clear();
   _debugDiffParseCount = _debugArgsDecodeCount = 0;
 }
 
 /// Memoized JSON decode of tool call `argumentsJson` keyed by `(callId, payloadHash)`.
 Map<String, Object?> memoizedDecodeToolArgs(String callId, String raw) {
   if (raw.trim().isEmpty) return const <String, Object?>{};
-  return _argsMemo.resolve(callId, raw, (s) {
+  return _resolveMemo(0, callId, raw, (s) {
     _debugArgsDecodeCount++;
     try {
       final v = jsonDecode(s);
@@ -200,17 +198,15 @@ Map<String, Object?> memoizedDecodeToolArgs(String callId, String raw) {
 }
 
 /// Memoizes parsed structured tool output (for example web search hits) keyed by `(callId, payloadHash)`.
-V memoizedToolOutput<V>(String callId, String raw, V Function(String) parse) {
-  if (raw.isEmpty) return parse(raw);
-  return _outputMemo.resolve(callId, raw, (s) => parse(s)) as V;
-}
+V memoizedToolOutput<V>(String callId, String raw, V Function(String) parse) =>
+    raw.isEmpty ? parse(raw) : _resolveMemo(1, callId, raw, parse);
 
 /// Memoized Rust-projected [DiffDisplayFrame] keyed by `(callId, payloadHash)`.
 DiffDisplayFrame memoizedDiffFrame(String callId, String diffText) =>
-    _diffFrameMemo.resolve(callId, diffText, (s) {
+    _resolveMemo(2, callId, diffText, (s) {
       _debugDiffParseCount++;
       return projectDiffFrame(s);
-    });
+    }, (frame) => frame.lines.length * 48 + frame.splitRows.length * 64);
 
 ({int added, int removed}) memoizedDiffLineCounts(
   String callId,

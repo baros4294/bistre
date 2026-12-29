@@ -1,37 +1,52 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/theme/bistre_theme.dart';
+import '../../../platform/host_memory.dart' show BoundedByteLruCache;
 
-final Map<String, _CodeHighlightStyles> _codeStyleCache = {};
-const int _kMaxCodeStyleCacheEntries = 32;
+const int _kMaxCodeStyleCacheEntries = 16;
+const int _kMaxCodeStyleCacheBytes = 8 * 1024;
+const int _kEstimatedCodeStyleBytes = 512;
 BistreThemeData? _lastStyleTheme;
 String? _lastStyleSyntaxOverride;
 String _lastStyleCacheKey = '';
 _CodeHighlightStyles? _lastStyleEntry;
 
-/// Hard UTF-16 byte budget for cached syntax-highlighted code spans (`1 MiB`).
-const int kMaxCodeSpanCacheBytes = 1024 * 1024;
-const int _kMaxCodeSpanCacheEntries = 512;
-
-typedef _CodeSpanKey = (String styleKey, String lang, String source);
-
-final Map<_CodeSpanKey, ({TextSpan span, int bytes})> _codeSpanCache =
-    <_CodeSpanKey, ({TextSpan span, int bytes})>{};
-int _codeSpanCacheBytes = 0;
-
-/// Clears cached syntax highlight styles and spans on system memory pressure.
-void clearSyntaxHighlightCaches() {
-  _codeStyleCache.clear();
-  _codeSpanCache.clear();
-  _codeSpanCacheBytes = 0;
+void _resetLastStyleMemo() {
   _lastStyleTheme = null;
   _lastStyleSyntaxOverride = null;
   _lastStyleCacheKey = '';
   _lastStyleEntry = null;
 }
 
+final BoundedByteLruCache<String, _CodeHighlightStyles> _codeStyleCache =
+    BoundedByteLruCache<String, _CodeHighlightStyles>(
+      name: 'code_highlight_styles',
+      maxEntries: _kMaxCodeStyleCacheEntries,
+      maxBytes: _kMaxCodeStyleCacheBytes,
+      onClear: _resetLastStyleMemo,
+    );
+
+/// Hard UTF-16 byte budget for cached syntax-highlighted code spans (`256 KiB`).
+const int kMaxCodeSpanCacheBytes = 256 * 1024;
+const int _kMaxCodeSpanCacheEntries = 128;
+
+typedef _CodeSpanKey = (String styleKey, String lang, String source);
+
+final BoundedByteLruCache<_CodeSpanKey, TextSpan> _codeSpanCache =
+    BoundedByteLruCache<_CodeSpanKey, TextSpan>(
+      name: 'code_highlight_spans',
+      maxEntries: _kMaxCodeSpanCacheEntries,
+      maxBytes: kMaxCodeSpanCacheBytes,
+    );
+
+/// Clears cached syntax highlight styles and spans on system memory pressure.
+void clearSyntaxHighlightCaches() {
+  _codeStyleCache.clear();
+  _codeSpanCache.clear();
+}
+
 @visibleForTesting
-int get debugCodeSpanCacheBytes => _codeSpanCacheBytes;
+int get debugCodeSpanCacheBytes => _codeSpanCache.currentBytes;
 
 @visibleForTesting
 int get debugCodeSpanCacheEntries => _codeSpanCache.length;
@@ -85,15 +100,14 @@ final class _CodeHighlightStyles {
       '${rawPalette.id}:${surface.toARGB32().toRadixString(16)}:'
       '${theme.reducedEffects ? 'hc' : 'std'}:'
       '${theme.typography.monoFontFamily}:${theme.typography.baseFontSizePx}';
-  final styles = _codeStyleCache.putIfAbsent(cacheKey, () {
-    if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
-      _codeStyleCache.remove(_codeStyleCache.keys.first);
-    }
-    return _CodeHighlightStyles(
+  var styles = _codeStyleCache.get(cacheKey);
+  if (styles == null) {
+    styles = _CodeHighlightStyles(
       rawPalette.resolvedOn(surface, minRatio: minRatio),
       theme.typography,
     );
-  });
+    _codeStyleCache.put(cacheKey, styles, bytes: _kEstimatedCodeStyleBytes);
+  }
   _lastStyleTheme = theme;
   _lastStyleSyntaxOverride = syntaxThemeIdOverride;
   _lastStyleCacheKey = cacheKey;
@@ -122,11 +136,8 @@ TextSpan highlightCodeSpans(
   final lang = language.trim().toLowerCase();
   final spanCacheKey = cacheResult ? (cacheKey, lang, source) : null;
   if (spanCacheKey != null) {
-    final cachedEntry = _codeSpanCache.remove(spanCacheKey);
-    if (cachedEntry != null) {
-      _codeSpanCache[spanCacheKey] = cachedEntry;
-      return cachedEntry.span;
-    }
+    final cachedSpan = _codeSpanCache.get(spanCacheKey);
+    if (cachedSpan != null) return cachedSpan;
   }
 
   final spans = _tokenizeCode(
@@ -136,17 +147,8 @@ TextSpan highlightCodeSpans(
     dashComments: _usesDashComments(lang),
   );
   final result = TextSpan(style: styles.base, children: spans);
-  final sourceBytes = source.length * 2;
-  if (spanCacheKey != null && sourceBytes <= kMaxCodeSpanCacheBytes) {
-    while (_codeSpanCache.isNotEmpty &&
-        (_codeSpanCache.length >= _kMaxCodeSpanCacheEntries ||
-            _codeSpanCacheBytes + sourceBytes > kMaxCodeSpanCacheBytes)) {
-      final oldestKey = _codeSpanCache.keys.first;
-      final evicted = _codeSpanCache.remove(oldestKey);
-      if (evicted != null) _codeSpanCacheBytes -= evicted.bytes;
-    }
-    _codeSpanCache[spanCacheKey] = (span: result, bytes: sourceBytes);
-    _codeSpanCacheBytes += sourceBytes;
+  if (spanCacheKey != null) {
+    _codeSpanCache.put(spanCacheKey, result, bytes: source.length * 2);
   }
   return result;
 }

@@ -9,8 +9,10 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
+import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_frame_cache.dart';
+import 'package:bistre_app/features/chat/timeline/tool_timeline_model.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_catalogs.g.dart';
@@ -590,6 +592,193 @@ void main() {
     final resolved = MarkdownFrameCache.resolve('Hello **world**');
     expect(resolved.blocks, hasLength(1));
     expect(MarkdownFrameCache.debugFfiProjectionCount, 0);
+  });
+
+  test('BoundedByteLruCache enforces per-cache and global transient budgets while sparing retained caches', () {
+    final mgr = IdleMemoryManager.instance;
+    mgr.resetForTest();
+    mgr.clearTransientCaches();
+    mgr.transientPoolMaxBytesOverride = 500;
+
+    final evictedA = <String>[];
+    final cacheA = BoundedByteLruCache<String, String>(
+      name: 'test_transient_a',
+      maxEntries: 3,
+      maxBytes: 400,
+      onEvict: evictedA.add,
+    );
+    final cacheB = BoundedByteLruCache<String, String>(
+      name: 'test_transient_b',
+      maxEntries: 3,
+      maxBytes: 400,
+    );
+    final retained = BoundedByteLruCache<String, String>(
+      name: 'test_retained_ui',
+      maxEntries: 4,
+      maxBytes: 400,
+      evictOnIdle: false,
+    );
+    addTearDown(() {
+      cacheA.clear();
+      cacheB.clear();
+      retained.clear();
+      mgr.unregisterCacheForTest(cacheA);
+      mgr.unregisterCacheForTest(cacheB);
+      mgr.unregisterCacheForTest(retained);
+      mgr.resetForTest();
+    });
+
+    expect(retained.put('icon1', 'vec1', bytes: 200), isTrue);
+    expect(cacheA.put('a1', 'v1', bytes: 150), isTrue);
+    expect(cacheA.put('a2', 'v2', bytes: 150), isTrue);
+    // Promote a1 so a2 becomes the oldest entry in cacheA.
+    expect(cacheA.get('a1'), 'v1');
+    // Oversized entry is rejected without evicting existing entries.
+    expect(cacheA.put('huge', 'vhuge', bytes: 450), isFalse);
+    expect(cacheA.length, 2);
+
+    // Inserting 300 bytes into cacheB exceeds the 500-byte global transient pool
+    // and must evict the oldest entry from cacheA (a2), never retained.
+    expect(cacheB.put('b1', 'vb1', bytes: 300), isTrue);
+    expect(evictedA, <String>['v2']);
+    expect(cacheA.peek('a1'), 'v1');
+    expect(cacheB.peek('b1'), 'vb1');
+    expect(mgr.transientCacheBytes, lessThanOrEqualTo(500));
+    expect(retained.peek('icon1'), 'vec1');
+
+    mgr.clearTransientCaches();
+    expect(cacheA.length, 0);
+    expect(cacheB.length, 0);
+    expect(mgr.transientCacheBytes, 0);
+    expect(retained.peek('icon1'), 'vec1');
+  });
+
+  test('IdleMemoryManager.runIdleCompaction evicts unified transient Dart caches and supports clean re-population', () async {
+    final mgr = IdleMemoryManager.instance;
+    mgr.resetForTest();
+    addTearDown(() {
+      mgr.resetForTest();
+      MarkdownFrameCache.clear();
+      clearSyntaxHighlightCaches();
+      clearTimelineMemoCaches();
+    });
+    MarkdownFrameCache.clear();
+    clearSyntaxHighlightCaches();
+    clearTimelineMemoCaches();
+
+    MarkdownFrameCache.resolve('# Title\n\nParagraph text.');
+    highlightCodeSpans(
+      'fn main() { let x = 1; }',
+      BistreThemeData.warmSepia,
+      language: 'rust',
+    );
+    memoizedDecodeToolArgs('call-1', '{"path":"lib/main.dart"}');
+    memoizedDiffFrame('call-2', '@@ -1,1 +1,1 @@\n-old\n+new\n');
+
+    expect(MarkdownFrameCache.debugEntries, greaterThan(0));
+    expect(debugCodeSpanCacheEntries, greaterThan(0));
+    expect(debugTimelineMemoEntries, greaterThan(0));
+    expect(debugTimelineMemoBytes, greaterThan(0));
+    expect(mgr.transientCacheBytes, greaterThan(0));
+
+    await mgr.runIdleCompaction(
+      isActive: () => true,
+      clearDartCaches: () {},
+      reclaimEngineMemory: () async {},
+      trimHost: false,
+    );
+
+    expect(MarkdownFrameCache.debugEntries, 0);
+    expect(MarkdownFrameCache.debugBytes, 0);
+    expect(debugCodeSpanCacheEntries, 0);
+    expect(debugCodeSpanCacheBytes, 0);
+    expect(debugTimelineMemoEntries, 0);
+    expect(debugTimelineMemoBytes, 0);
+    expect(mgr.transientCacheBytes, 0);
+
+    // Re-population after idle eviction works cleanly and caches again.
+    final frame = MarkdownFrameCache.resolve('# Title\n\nParagraph text.');
+    final span = highlightCodeSpans(
+      'fn main() { let x = 1; }',
+      BistreThemeData.warmSepia,
+      language: 'rust',
+    );
+    final args = memoizedDecodeToolArgs('call-1', '{"path":"lib/main.dart"}');
+    expect(frame.blocks, isNotEmpty);
+    expect(span.toPlainText(), 'fn main() { let x = 1; }');
+    expect(args['path'], 'lib/main.dart');
+    expect(MarkdownFrameCache.debugEntries, 1);
+    expect(debugCodeSpanCacheEntries, 1);
+    expect(debugTimelineMemoEntries, 1);
+  });
+
+  testWidgets(
+    'IdleMemoryManager.runIdleCompaction preserves visible foreground EngravedIcon pictures while clearing transient caches',
+    (tester) async {
+      final mgr = IdleMemoryManager.instance;
+      mgr.resetForTest();
+      clearEngravedVectorPictureCache();
+      MarkdownFrameCache.clear();
+      clearSyntaxHighlightCaches();
+      addTearDown(() {
+        mgr.resetForTest();
+        MarkdownFrameCache.clear();
+        clearSyntaxHighlightCaches();
+      });
+
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: EngravedIcon(
+              assetPath: 'assets/icons/bistre_icon.vec',
+              semanticsLabel: 'Bistre',
+              size: 20,
+              color: Color(0xFF222222),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+
+      MarkdownFrameCache.resolve('# Active\n\nTransient frame.');
+      highlightCodeSpans('let y = 2;', BistreThemeData.warmSepia);
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
+      expect(mgr.retainedCacheBytes, greaterThan(0));
+      expect(mgr.transientCacheBytes, greaterThan(0));
+
+      await mgr.runIdleCompaction(
+        isActive: () => true,
+        clearDartCaches: () {},
+        reclaimEngineMemory: () async {},
+        trimHost: false,
+      );
+      await tester.pump();
+
+      expect(MarkdownFrameCache.debugEntries, 0);
+      expect(debugCodeSpanCacheEntries, 0);
+      expect(mgr.transientCacheBytes, 0);
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
+      expect(
+        EngravedIcon.cachedPicture('assets/icons/bistre_icon.vec'),
+        isNotNull,
+      );
+      expect(mgr.retainedCacheBytes, greaterThan(0));
+    },
+  );
+
+  test('tightened desktop image, GPU, and transient Dart cache caps stay within Phase 4 budgets', () {
+    expect(kDesktopImageCacheMaxCount, lessThanOrEqualTo(24));
+    expect(kDesktopImageCacheMaxBytes, lessThanOrEqualTo(4 * 1024 * 1024));
+    expect(kGpuResourceCacheNormalBytes, lessThanOrEqualTo(10 * 1024 * 1024));
+    expect(kGpuResourceCacheLowMemoryBytes, lessThanOrEqualTo(8 * 1024 * 1024));
+    expect(kGpuResourceCacheIdleBytes, lessThanOrEqualTo(1024 * 1024));
+    expect(kTransientCachePoolMaxBytes, lessThanOrEqualTo(512 * 1024));
+    expect(MarkdownFrameCache.kMaxCacheBytes, lessThanOrEqualTo(256 * 1024));
+    expect(kMaxCodeSpanCacheBytes, lessThanOrEqualTo(256 * 1024));
   });
 
   testWidgets(

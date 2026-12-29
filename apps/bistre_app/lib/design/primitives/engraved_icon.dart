@@ -4,6 +4,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
+import '../../platform/host_memory.dart' show BoundedByteLruCache;
+
 /// Optional inherited tint override for monochrome `EngravedIcon`s (e.g. disabled buttons)
 /// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
 class BistreIconTintScope extends InheritedWidget {
@@ -50,7 +52,7 @@ class EngravedIcon extends StatefulWidget {
 
   /// Returns a previously loaded `.vec` [PictureInfo] synchronously if cached.
   static PictureInfo? cachedPicture(String assetPath) =>
-      _EngravedIconState._pictureCache[assetPath];
+      _EngravedIconState._pictureCache.peek(assetPath);
 
   /// Loads and caches a `.vec` [PictureInfo] for direct `RenderBox` canvas painting.
   static Future<PictureInfo?> loadPicture(
@@ -78,6 +80,7 @@ class EngravedIcon extends StatefulWidget {
       canvas.translate(rect.left, rect.top);
     }
     _VectorPicturePainter(
+      assetPath: assetPath,
       pictureInfo: pictureInfo,
       pictureGeneration: _EngravedIconState._pictureGeneration,
       devicePixelRatio: devicePixelRatio,
@@ -96,7 +99,18 @@ class EngravedIcon extends StatefulWidget {
 
 class _EngravedIconState extends State<EngravedIcon> {
   static const int _kMaxPictureEntries = 64;
-  static final Map<String, PictureInfo> _pictureCache = {};
+  static const int _kEstimatedPictureBytes = 4 * 1024;
+  static const int _kMaxPictureBytes =
+      _kMaxPictureEntries * _kEstimatedPictureBytes;
+
+  static final BoundedByteLruCache<String, PictureInfo> _pictureCache =
+      BoundedByteLruCache<String, PictureInfo>(
+        name: 'engraved_vector_pictures',
+        maxEntries: _kMaxPictureEntries,
+        maxBytes: _kMaxPictureBytes,
+        evictOnIdle: false,
+        onEvict: _disposePictureWhenIdle,
+      );
   static final Map<String, Future<PictureInfo>> _inFlight =
       <String, Future<PictureInfo>>{};
   static int _pictureGeneration = 0;
@@ -111,42 +125,28 @@ class _EngravedIconState extends State<EngravedIcon> {
     }
   }
 
+  static void _disposePictureWhenIdle(PictureInfo info) {
+    _runWhenIdle(info.picture.dispose);
+  }
+
   /// Disposes every cached `PictureInfo`, deferring via `addPostFrameCallback`
   /// when called during an active paint frame so live painters never draw a
   /// disposed `ui.Picture`.
   static void clearPictureCache() {
     _pictureGeneration++;
-    if (_pictureCache.isEmpty) return;
-    final doomed = _pictureCache.values.toList(growable: false);
     _pictureCache.clear();
-    _runWhenIdle(() {
-      for (final info in doomed) {
-        info.picture.dispose();
-      }
-    });
   }
 
   static void _putPicture(String path, PictureInfo loaded) {
-    final prev = _pictureCache.remove(path);
-    _pictureCache[path] = loaded;
-    if (prev != null && !identical(prev, loaded)) {
-      _runWhenIdle(prev.picture.dispose);
-    }
-    while (_pictureCache.length > _kMaxPictureEntries) {
-      final evicted = _pictureCache.remove(_pictureCache.keys.first);
-      if (evicted != null) _runWhenIdle(evicted.picture.dispose);
-    }
+    _pictureCache.put(path, loaded, bytes: _kEstimatedPictureBytes);
   }
 
   static Future<PictureInfo?> loadPicture(
     String path, [
     BuildContext? context,
   ]) async {
-    final cached = _pictureCache.remove(path);
-    if (cached != null) {
-      _pictureCache[path] = cached;
-      return cached;
-    }
+    final cached = _pictureCache.get(path);
+    if (cached != null) return cached;
     try {
       return await _inFlight.putIfAbsent(path, () async {
         try {
@@ -187,13 +187,13 @@ class _EngravedIconState extends State<EngravedIcon> {
     if (_loadedPath == path &&
         _picturePath == path &&
         _pictureInfo != null &&
-        _pictureGen == _pictureGeneration) {
+        _pictureGen == _pictureGeneration &&
+        identical(_pictureCache.peek(path), _pictureInfo)) {
       return;
     }
     _loadedPath = path;
-    final cached = _pictureCache.remove(path);
+    final cached = _pictureCache.get(path);
     if (cached != null) {
-      _pictureCache[path] = cached;
       _pictureInfo = cached;
       _picturePath = path;
       _pictureGen = _pictureGeneration;
@@ -209,7 +209,7 @@ class _EngravedIconState extends State<EngravedIcon> {
   Future<void> _loadAndApply(String path) async {
     final info = await loadPicture(path, context);
     if (info == null || !mounted || widget.assetPath != path) return;
-    if (!identical(_pictureCache[path], info)) return;
+    if (!identical(_pictureCache.peek(path), info)) return;
     setState(() {
       _pictureInfo = info;
       _picturePath = path;
@@ -219,12 +219,7 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   @override
   Widget build(BuildContext context) {
-    final cached = _pictureCache[widget.assetPath];
-    final info =
-        cached ??
-        (_picturePath == widget.assetPath && _pictureGen == _pictureGeneration
-            ? _pictureInfo
-            : null);
+    final info = _pictureCache.peek(widget.assetPath);
     if (info == null && !_inFlight.containsKey(widget.assetPath)) {
       unawaited(_loadAndApply(widget.assetPath));
     }
@@ -237,6 +232,7 @@ class _EngravedIconState extends State<EngravedIcon> {
           : CustomPaint(
               size: Size.square(widget.size),
               painter: _VectorPicturePainter(
+                assetPath: widget.assetPath,
                 pictureInfo: info,
                 pictureGeneration: _pictureGeneration,
                 devicePixelRatio: dpr,
@@ -251,12 +247,14 @@ class _EngravedIconState extends State<EngravedIcon> {
 
 class _VectorPicturePainter extends CustomPainter {
   const _VectorPicturePainter({
+    required this.assetPath,
     required this.pictureInfo,
     required this.pictureGeneration,
     required this.devicePixelRatio,
     this.color,
   });
 
+  final String assetPath;
   final PictureInfo pictureInfo;
   final int pictureGeneration;
   final double devicePixelRatio;
@@ -264,7 +262,13 @@ class _VectorPicturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (pictureGeneration != _EngravedIconState._pictureGeneration) return;
+    if (pictureGeneration != _EngravedIconState._pictureGeneration ||
+        !identical(
+          _EngravedIconState._pictureCache.peek(assetPath),
+          pictureInfo,
+        )) {
+      return;
+    }
     final srcSize = pictureInfo.size;
     if (!size.isFinite ||
         size.isEmpty ||
