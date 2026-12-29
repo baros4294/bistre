@@ -6,11 +6,11 @@ use std::path::Path;
 use crate::io_util::{self, read_string_opt};
 use crate::{
     AUDITED_BLOCK_IN_PLACE_FILES, AUDITED_UNSAFE_FILES, Finding, async_blocking, hardcode_checks,
-    normalize_posix_rel, text_checks,
+    json_dom_checks, normalize_posix_rel, text_checks,
 };
 
-/// Verifies every static file-path entry in `bistre-tool`'s own guard allowlists and
-/// `tools/bistre_lints/lib/src/*.dart` allowlists exists under `repo_root`.
+/// Verifies every static file-path and directory-prefix entry in `bistre-tool`'s own guard
+/// allowlists and `tools/bistre_lints/lib/src/*.dart` allowlists exists under `repo_root`.
 pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
     check_allowlist_paths(
         repo_root,
@@ -56,7 +56,47 @@ pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding
         hardcode_checks::PRESETS_BASELINE_ALLOWLIST.iter().copied(),
         findings,
     );
+    check_allowlist_dirs(
+        repo_root,
+        "tools/bistre-tool/src/json_dom_checks.rs",
+        "GUARDED_HOT_PATH_PREFIXES",
+        json_dom_checks::GUARDED_HOT_PATH_PREFIXES.iter().copied(),
+        findings,
+    );
+    check_allowlist_paths(
+        repo_root,
+        "tools/bistre-tool/src/json_dom_checks.rs",
+        "GUARDED_HOT_PATH_FILES",
+        json_dom_checks::GUARDED_HOT_PATH_FILES.iter().copied(),
+        findings,
+    );
     check_dart_lint_allowlists(repo_root, findings);
+}
+
+pub(crate) fn check_allowlist_dirs<'a>(
+    repo_root: &Path,
+    owner_file: &str,
+    list_name: &str,
+    dirs: impl IntoIterator<Item = &'a str>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut seen = BTreeSet::new();
+    for rel in dirs {
+        if !seen.insert(rel) {
+            continue;
+        }
+        if !io_util::path_is_dir(&repo_root.join(rel)) {
+            findings.push(Finding::error(
+                owner_file,
+                1,
+                "stale-guard-allowlist",
+                format!("Allowlist `{list_name}` references missing directory `{rel}`."),
+                format!(
+                    "Remove the stale `{rel}` entry from `{list_name}` in `{owner_file}` or update it to the new directory."
+                ),
+            ));
+        }
+    }
 }
 
 pub(crate) fn check_allowlist_paths<'a>(
