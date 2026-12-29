@@ -2,9 +2,6 @@
 
 #include <cstdint>
 #include <limits>
-#ifdef __GLIBC__
-#include <malloc.h>
-#endif
 
 #include "host_media.h"
 #include "host_mic.h"
@@ -22,8 +19,8 @@ struct DesktopHostChannel {
   FlMethodChannel* channel = nullptr;
   GtkNativeDialog* active_dialog = nullptr;
   FlMethodCall* active_dialog_call = nullptr;
-  guint trim_idle_id = 0;
-  FlMethodCall* trim_call = nullptr;
+  DesktopHostMethodHandler app_handler = nullptr;
+  gpointer app_user_data = nullptr;
   GQueue* pending_handoffs = nullptr;
 };
 
@@ -55,13 +52,7 @@ void clear_pending_handoffs(DesktopHostChannel* host) {
 }
 
 void respond_checked(FlMethodCall* call, FlMethodResponse* response, const char* context) {
-  if (call == nullptr || response == nullptr) return;
-  g_autoptr(GError) error = nullptr;
-  if (!fl_method_call_respond(call, response, &error)) {
-    g_warning("bistre/desktop_host %s reply failed: %s",
-              context,
-              error != nullptr ? error->message : "unknown");
-  }
+  desktop_host_channel_respond(call, response, context);
 }
 
 const gchar* string_arg(FlValue* args, const gchar* key) {
@@ -204,26 +195,6 @@ gboolean copy_picture(FlValue* args) {
   // on compositor ext-data-control support.
   gtk_clipboard_store(clipboard);
   return TRUE;
-}
-
-// Runs after queued GTK/engine platform work drains so freed pages return to Linux.
-gboolean complete_trim_host_memory_cb(gpointer user_data) {
-  auto* host = static_cast<DesktopHostChannel*>(user_data);
-  if (host == nullptr) return G_SOURCE_REMOVE;
-  host->trim_idle_id = 0;
-  FlMethodCall* call = host->trim_call;
-  host->trim_call = nullptr;
-#ifdef __GLIBC__
-  malloc_trim(0);
-#endif
-  if (call != nullptr) {
-    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
-    g_autoptr(FlMethodResponse) response =
-        FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
-    respond_checked(call, response, "trim");
-    g_object_unref(call);
-  }
-  return G_SOURCE_REMOVE;
 }
 
 FlMethodResponse* build_window_bounds_response(GtkWindow* window) {
@@ -406,17 +377,8 @@ void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_
     start_choose_file(host, window, call, args, GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
     return;
   }
-  if (g_strcmp0(method, "trimHostMemory") == 0) {
-    if (host->trim_idle_id != 0) {
-      g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
-      g_autoptr(FlMethodResponse) response =
-          FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
-      respond_checked(call, response, "trim coalesced");
-      return;
-    }
-    host->trim_call = FL_METHOD_CALL(g_object_ref(call));
-    host->trim_idle_id = g_idle_add_full(G_PRIORITY_LOW, complete_trim_host_memory_cb,
-                                         host, nullptr);
+  if (host->app_handler != nullptr &&
+      host->app_handler(method, call, host->app_user_data)) {
     return;
   }
   g_autoptr(FlMethodResponse) response =
@@ -476,11 +438,27 @@ void mic_chunk_cb(const gchar* base64, gpointer user_data) {
 
 }  // namespace
 
+void desktop_host_channel_respond(FlMethodCall* call,
+                                  FlMethodResponse* response,
+                                  const char* context) {
+  if (call == nullptr || response == nullptr) return;
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(call, response, &error)) {
+    g_warning("bistre/desktop_host %s reply failed: %s",
+              context,
+              error != nullptr ? error->message : "unknown");
+  }
+}
+
 DesktopHostChannel* desktop_host_channel_attach(GtkWindow* window,
                                                 FlView* view,
-                                                FlEngine* engine) {
+                                                FlEngine* engine,
+                                                DesktopHostMethodHandler app_handler,
+                                                gpointer app_user_data) {
   auto* host = new DesktopHostChannel();
   host->window = window;
+  host->app_handler = app_handler;
+  host->app_user_data = app_user_data;
   g_weak_ref_init(&host->view_ref, view);
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
@@ -500,18 +478,9 @@ DesktopHostChannel* desktop_host_channel_attach(GtkWindow* window,
 void desktop_host_channel_destroy(DesktopHostChannel* host) {
   if (host == nullptr) return;
   host->window = nullptr;
+  host->app_handler = nullptr;
+  host->app_user_data = nullptr;
 
-  if (host->trim_idle_id != 0) {
-    g_source_remove(host->trim_idle_id);
-    host->trim_idle_id = 0;
-  }
-  if (host->trim_call != nullptr) {
-    g_autoptr(FlValue) cancelled = fl_value_new_bool(FALSE);
-    g_autoptr(FlMethodResponse) response =
-        FL_METHOD_RESPONSE(fl_method_success_response_new(cancelled));
-    respond_checked(host->trim_call, response, "trim teardown");
-    g_clear_object(&host->trim_call);
-  }
   if (host->active_dialog != nullptr) {
     g_signal_handlers_disconnect_by_data(host->active_dialog, host);
     gtk_native_dialog_hide(host->active_dialog);
