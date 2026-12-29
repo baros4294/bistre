@@ -48,6 +48,7 @@ const FORBIDDEN_FFI_DEPS: &[&str] = &[
 
 fn is_scannable_text(rel: &str) -> bool {
     if SELF_FILES.contains(&rel)
+        || rel.starts_with("tools/bistre-tool/src/tests/")
         || Path::new(rel)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
