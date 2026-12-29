@@ -247,10 +247,11 @@ void main() {
   );
 
   testWidgets(
-    'post-settle idle compaction notifies memory pressure, lowers Skia cap, and restores on interaction',
+    'desktop post-settle and foreground idle compaction preserve visible icons, images, and GPU cache',
     (tester) async {
       IdleMemoryManager.instance.resetForTest();
       addTearDown(IdleMemoryManager.instance.resetForTest);
+      clearEngravedVectorPictureCache();
 
       final img = await tester.runAsync(() async {
         final rec = ui.PictureRecorder();
@@ -277,21 +278,23 @@ void main() {
 
       final order = <String>[];
       final maintenanceGate = Completer<void>();
-      IdleMemoryManager.instance.waitForAndroidMaintenanceOverride = () async {
-        order.add('wait_maintenance_start');
-        await maintenanceGate.future;
-        order.add('wait_maintenance_done');
-      };
-      IdleMemoryManager.instance.notifyMemoryPressureOverride = () {
-        order.add('memory_pressure');
-      };
-      IdleMemoryManager.instance.configureGpuCacheOverride =
-          ({required bool lowMemory, required bool idle}) async {
-            order.add(idle ? 'gpu_idle' : 'gpu_active');
-          };
-      IdleMemoryManager.instance.trimHostMemoryOverride = () async {
-        order.add('trim_host');
-      };
+      IdleMemoryManager.instance
+        ..isAndroidOverride = false
+        ..waitForAndroidMaintenanceOverride = () async {
+          order.add('wait_maintenance_start');
+          await maintenanceGate.future;
+          order.add('wait_maintenance_done');
+        }
+        ..notifyMemoryPressureOverride = () {
+          order.add('memory_pressure');
+        }
+        ..configureGpuCacheOverride =
+            ({required bool lowMemory, required bool idle}) async {
+              order.add(idle ? 'gpu_idle' : 'gpu_active');
+            }
+        ..trimHostMemoryOverride = () async {
+          order.add('trim_host');
+        };
 
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.seedThread(title: 'Post-boot reclaim');
@@ -307,43 +310,82 @@ void main() {
         '/tmp/test',
         deferPostBoot: true,
       );
-      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: EngravedIcon(
+              assetPath: 'assets/icons/bistre_icon.vec',
+              semanticsLabel: 'Bistre',
+              size: 20,
+              color: Color(0xFF222222),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
       await tester.pump(Duration.zero);
       await _drainMicrotasks();
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
 
-      // Must wait for Android maintenance gate before compacting.
+      // Must wait for maintenance gate before compacting.
       expect(order, <String>['wait_maintenance_start']);
 
       maintenanceGate.complete();
       await _drainMicrotasks();
       await tester.pump();
 
+      // Foreground desktop post-settle compaction must NOT fire memoryPressure,
+      // slash Skia GPU cache, evict cached images, or dispose visible vector icons.
       expect(order, <String>[
         'wait_maintenance_start',
         'wait_maintenance_done',
-        'memory_pressure',
-        'gpu_idle',
         'reclaim_engine',
         'trim_host',
       ]);
+      expect(PaintingBinding.instance.imageCache.currentSize, greaterThan(0));
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
+
+      // Foreground secondary evictIdleCaches() must also preserve live UI caches.
+      order.clear();
+      ctrl.lifecycleController.evictIdleCaches();
+      await _drainMicrotasks();
+      expect(order, <String>['reclaim_engine', 'trim_host']);
+      expect(PaintingBinding.instance.imageCache.currentSize, greaterThan(0));
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
+
+      // Hidden/paused eviction trims offscreen image cache & GPU cache, preserves
+      // mounted vector icons, and restores GPU cap on user interaction.
+      order.clear();
+      ctrl.lifecycleController.evictIdleCaches(
+        clearImageCache: true,
+        trimGpuCache: true,
+      );
+      await _drainMicrotasks();
+      expect(order, <String>['gpu_idle', 'reclaim_engine', 'trim_host']);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
-      expect(PaintingBinding.instance.imageCache.liveImageCount, 0);
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
       expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isTrue);
 
       IdleMemoryManager.instance.notifyUserInteraction();
       expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
       expect(order.last, 'gpu_active');
 
-      // OS/engine memory-pressure callback must evict caches and reclaim SQLite
+      // OS/engine memory-pressure callback must evict offscreen caches and reclaim SQLite
       // without re-invoking trimHostMemory (avoiding a notifyLowMemoryWarning loop).
       order.clear();
       ctrl.lifecycleController.evictIdleCaches(
         clearImageCache: true,
-        clearLiveImages: true,
+        trimGpuCache: true,
         trimHost: false,
       );
       await _drainMicrotasks();
       expect(order, <String>['gpu_idle', 'reclaim_engine']);
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
     },
   );
 
@@ -377,6 +419,8 @@ void main() {
         isActive: () => true,
         clearDartCaches: () => order.add('clear_dart'),
         reclaimEngineMemory: () async => order.add('reclaim_engine'),
+        notifyMemoryPressure: true,
+        trimGpuCache: true,
       );
       await _drainMicrotasks();
 

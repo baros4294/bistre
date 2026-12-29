@@ -2,7 +2,6 @@
 
 #include <commctrl.h>
 #include <malloc.h>
-#include <psapi.h>
 #include <shellapi.h>
 #include <windows.h>
 
@@ -678,7 +677,6 @@ void FlutterWindow::HandleDesktopHostCall(
     auto trim_os_heaps = []() {
       _heapmin();
       HeapCompact(GetProcessHeap(), 0);
-      EmptyWorkingSet(GetCurrentProcess());
     };
     if (flutter_controller_ != nullptr &&
         flutter_controller_->engine() != nullptr) {
