@@ -37,7 +37,7 @@ import '../settings/settings_full_width_layout_test.dart' as s34;
 import '../settings/settings_providers_test.dart' as s35;
 import '../settings/unify_theme_onboarding_selectors_test.dart' as s36;
 import '../settings/wave67_settings_providers_mcp_workspace_test.dart' as s37;
-import '../settings_studio_alignment_test.dart' as s47;
+import '../settings_studio_alignment_test.dart' as s48;
 import '../shell/catalog_controller_sloc_test.dart' as s38;
 import '../shell/pasted_attachment_privacy_test.dart' as s39;
 import '../shell/shell_resize_and_table_layout_test.dart' as s40;
@@ -48,7 +48,7 @@ import '../shell/wave57_sidebar_bulk_search_test.dart' as s44;
 import '../studio/wave33_studio_workbench_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 2 (47 suites).
+/// Balanced Flutter test shard 2 (48 suites).
 const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s01.main),
   ShardSuite('audio_voice_ui_alignment_test.dart', s47.main),
@@ -101,7 +101,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'settings/wave67_settings_providers_mcp_workspace_test.dart',
     s37.main,
   ),
-  ShardSuite('settings_studio_alignment_test.dart', s47.main),
+  ShardSuite('settings_studio_alignment_test.dart', s48.main),
   ShardSuite('shell/catalog_controller_sloc_test.dart', s38.main),
   ShardSuite('shell/pasted_attachment_privacy_test.dart', s39.main),
   ShardSuite('shell/shell_resize_and_table_layout_test.dart', s40.main),
