@@ -18,13 +18,6 @@ class ForbidHardcodedPresetsAndTemplatesRule extends AnalysisRule {
     severity: DiagnosticSeverity.ERROR,
   );
 
-  /// Narrow pre-migration baseline allowlist.
-  /// Phase 2 removes this allowlist once legacy starter prompt template options
-  /// are removed from the assistant workbench.
-  static const Set<String> baselineAllowlist = <String>{
-    'apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart',
-  };
-
   static const List<String> _forbiddenExtraPresetHosts = <String>[
     'api.deepseek.com',
     'api.groq.com',
@@ -65,8 +58,6 @@ class ForbidHardcodedPresetsAndTemplatesRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final rel = repoRelativePath(normalizedRulePath(context));
-    if (baselineAllowlist.contains(rel)) return;
     final visitor = _HardcodedPresetTemplateVisitor(this);
     registry.addSimpleStringLiteral(this, visitor);
     registry.addFunctionDeclaration(this, visitor);
@@ -75,8 +66,7 @@ class ForbidHardcodedPresetsAndTemplatesRule extends AnalysisRule {
   }
 
   /// Pure helper exposed for unit tests and plugin visitor.
-  static bool isForbiddenLiteral(String value, {String? filePath}) {
-    if (_isExemptPath(filePath)) return false;
+  static bool isForbiddenLiteral(String value) {
     final lower = value.toLowerCase();
     for (final host in _forbiddenExtraPresetHosts) {
       if (lower.contains(host)) return true;
@@ -85,16 +75,8 @@ class ForbidHardcodedPresetsAndTemplatesRule extends AnalysisRule {
   }
 
   /// Pure helper exposed for unit tests and plugin visitor.
-  static bool isForbiddenIdentifier(String name, {String? filePath}) {
-    if (_isExemptPath(filePath)) return false;
+  static bool isForbiddenIdentifier(String name) {
     return _forbiddenTemplateIdentifiers.contains(name);
-  }
-
-  static bool _isExemptPath(String? filePath) {
-    if (filePath == null) return false;
-    return baselineAllowlist.contains(
-      repoRelativePath(filePath.replaceAll('\\', '/')),
-    );
   }
 }
 
