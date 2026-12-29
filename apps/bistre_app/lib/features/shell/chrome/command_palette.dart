@@ -30,7 +30,7 @@ class CommandPaletteHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PaletteOverlayHost(
-    listenable: controller,
+    listenable: controller.stores.panes,
     isOpen: () => controller.commandPaletteOpen,
     reduceMotionOverride: () => controller.reduceMotionOverride,
     builder: (visible, onExitComplete) => CommandPalette(

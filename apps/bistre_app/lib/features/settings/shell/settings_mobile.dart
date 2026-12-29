@@ -36,21 +36,26 @@ import 'updates_storage_settings_view.dart';
 /// - Android back and a start-edge swipe step back: search, then page, then close;
 /// - root and pages cross-fade, keeping matching setting labels under each card while searching.
 mixin MobileSettingsMixin on State<SettingsWorkspace> {
-  final TextEditingController _mobileQuery = TextEditingController();
-  final FocusNode _mobileQueryFocus = FocusNode();
-  final FocusNode _mobileRootHeaderFocus = FocusNode(
-    debugLabel: 'settings_mobile_root_header',
-  );
-  final FocusNode _mobilePageHeaderFocus = FocusNode(
-    debugLabel: 'settings_mobile_page_header',
-  );
-  late final Map<SettingsTab, FocusNode> _mobileCardFocusNodes =
-      <SettingsTab, FocusNode>{
+  TextEditingController? _mobileQuery;
+  FocusNode? _mobileQueryFocus;
+  FocusNode? _mobileRootHeaderFocus;
+  FocusNode? _mobilePageHeaderFocus;
+  Map<SettingsTab, FocusNode>? _mobileCardFocusNodes;
+  SettingsTab? _lastOpenedMobileTab;
+  final Set<SettingsTab> _expandedMobileSearchTabs = <SettingsTab>{};
+
+  TextEditingController _ensureMobileQuery() =>
+      _mobileQuery ??= TextEditingController();
+  FocusNode _ensureMobileQueryFocus() => _mobileQueryFocus ??= FocusNode();
+  FocusNode _ensureMobileRootHeaderFocus() => _mobileRootHeaderFocus ??=
+      FocusNode(debugLabel: 'settings_mobile_root_header');
+  FocusNode _ensureMobilePageHeaderFocus() => _mobilePageHeaderFocus ??=
+      FocusNode(debugLabel: 'settings_mobile_page_header');
+  Map<SettingsTab, FocusNode> _ensureMobileCardFocusNodes() =>
+      _mobileCardFocusNodes ??= <SettingsTab, FocusNode>{
         for (final t in kSettingsTabs)
           t.$1: FocusNode(debugLabel: 'settings_mobile_card_${t.$1.name}'),
       };
-  SettingsTab? _lastOpenedMobileTab;
-  final Set<SettingsTab> _expandedMobileSearchTabs = <SettingsTab>{};
 
   /// The open page, or null at the root list. A general "open Settings" lands on the list;
   /// an explicit link to a specific page (including Providers) opens that page directly.
@@ -71,11 +76,11 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   bool wideLayout = true;
 
   void disposeMobile() => disposeNotifiers(<ChangeNotifier>[
-    _mobileQuery,
-    _mobileQueryFocus,
-    _mobileRootHeaderFocus,
-    _mobilePageHeaderFocus,
-    ..._mobileCardFocusNodes.values,
+    ?_mobileQuery,
+    ?_mobileQueryFocus,
+    ?_mobileRootHeaderFocus,
+    ?_mobilePageHeaderFocus,
+    ...?_mobileCardFocusNodes?.values,
   ]);
 
   void _closeMobilePage() {
@@ -83,16 +88,16 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     setState(() {
       _mobilePage = null;
     });
-    final target = returnTab != null ? _mobileCardFocusNodes[returnTab] : null;
-    restoreFocusNextFrame(target ?? _mobileRootHeaderFocus);
+    final target = returnTab == null ? null : _mobileCardFocusNodes?[returnTab];
+    restoreFocusNextFrame(target ?? _ensureMobileRootHeaderFocus());
   }
 
   /// One step back (search, then page); false when already at the root.
   bool stepBack() {
     if (wideLayout) return false;
-    if (_mobileQuery.text.isNotEmpty) {
+    if (_mobileQuery?.text.isNotEmpty ?? false) {
       setState(() {
-        _mobileQuery.clear();
+        _mobileQuery?.clear();
         _expandedMobileSearchTabs.clear();
       });
       return true;
@@ -115,10 +120,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     );
     setState(() {
       _mobilePage = tab;
-      _mobileQuery.clear();
+      _mobileQuery?.clear();
       _expandedMobileSearchTabs.clear();
     });
-    restoreFocusNextFrame(_mobilePageHeaderFocus);
+    restoreFocusNextFrame(_ensureMobilePageHeaderFocus());
   }
 
   void _openMobileMatch(SettingsSearchMatch match) =>
@@ -137,7 +142,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       _mobilePage = ctrl.settingsTab;
     }
     final page = _mobilePage;
-    final q = _mobileQuery.text.trim().toLowerCase();
+    final queryCtrl = _ensureMobileQuery();
+    final q = queryCtrl.text.trim().toLowerCase();
     final rtl = Directionality.of(context) == TextDirection.rtl;
     // At large text scales the page name gets its own row instead of ellipsizing beside buttons.
     final stackTitle = textScaleOf(context) >= 1.3;
@@ -166,7 +172,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           role: InkTextRole.titleMedium,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          focusNode: _mobileRootHeaderFocus,
+          focusNode: _ensureMobileRootHeaderFocus(),
         ).flexible,
       ],
       spacing: BistreSpacing.s8,
@@ -206,8 +212,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
             if (page == null)
               buildSettingsSearchField(
                 l10n,
-                controller: _mobileQuery,
-                focusNode: _mobileQueryFocus,
+                controller: queryCtrl,
+                focusNode: _ensureMobileQueryFocus(),
                 placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
                 onChanged: () => setState(_expandedMobileSearchTabs.clear),
               ),
@@ -248,7 +254,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                   : null,
               onAction: q.isNotEmpty
                   ? () {
-                      _mobileQuery.clear();
+                      queryCtrl.clear();
                       setState(_expandedMobileSearchTabs.clear);
                     }
                   : null,
@@ -359,7 +365,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           summary: _summary(l10n, t.$1),
           matches: matches,
           selected: _lastOpenedMobileTab == t.$1,
-          focusNode: _mobileCardFocusNodes[t.$1],
+          focusNode: _ensureMobileCardFocusNodes()[t.$1],
           expanded: _expandedMobileSearchTabs.contains(t.$1),
           onToggleExpanded: () => setState(() {
             if (!_expandedMobileSearchTabs.add(t.$1)) {
@@ -386,7 +392,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         role: InkTextRole.labelStrong,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        focusNode: _mobilePageHeaderFocus,
+        focusNode: _ensureMobilePageHeaderFocus(),
       ).exp,
     ],
     spacing: BistreSpacing.s8,

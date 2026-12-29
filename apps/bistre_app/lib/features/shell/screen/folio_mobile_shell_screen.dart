@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/listenable_selector.dart';
 import '../../../app/shell_notifiers.dart' show ToastTone;
 import '../../../design/motion/folio_toast_banner.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
@@ -199,29 +200,27 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ListenableBuilder(
+        ListenableSelector<bool>(
           listenable: ctrl.stores.modal,
+          selector: () => ctrl.settingsOpen,
           child: drawerHost,
-          builder: (context, base) {
-            final settingsOpen = ctrl.settingsOpen;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Offstage(
-                  offstage: settingsOpen,
-                  child: TickerMode(enabled: !settingsOpen, child: base!),
-                ),
-                if (settingsOpen)
-                  ListenableBuilder(
-                    listenable: ctrl.stores.settings,
-                    builder: (context, _) => MobileSettingsScreen(
-                      controller: ctrl,
-                      onRegisterBackHandler: (h) => _settingsBackHandler = h,
-                    ),
+          builder: (context, settingsOpen, base) => Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(
+                offstage: settingsOpen,
+                child: TickerMode(enabled: !settingsOpen, child: base!),
+              ),
+              if (settingsOpen)
+                ListenableBuilder(
+                  listenable: ctrl.stores.settings,
+                  builder: (context, _) => MobileSettingsScreen(
+                    controller: ctrl,
+                    onRegisterBackHandler: (h) => _settingsBackHandler = h,
                   ),
-              ],
-            );
-          },
+                ),
+            ],
+          ),
         ),
         _buildToast(theme, l10n, ctrl),
       ],

@@ -38,28 +38,54 @@ class InlineTitleEditor extends StatefulWidget {
 class _InlineTitleEditorState extends State<InlineTitleEditor> {
   static const double _maxWidth = 420;
 
-  final TextEditingController _ctrl = TextEditingController();
-  final FocusNode _focus = FocusNode(debugLabel: 'title-rename');
+  TextEditingController? _ctrl;
+  FocusNode? _focus;
+  final List<ChangeNotifier> _pendingDispose = <ChangeNotifier>[];
   final FocusNode _triggerFocus = FocusNode(debugLabel: 'title-rename-trigger');
   bool _editing = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_onFocusChange);
+  void _releaseEditorControllers({required bool defer}) {
+    final focus = _focus;
+    final ctrl = _ctrl;
+    _focus = null;
+    _ctrl = null;
+    focus?.removeListener(_onFocusChange);
+    if (!defer) {
+      focus?.dispose();
+      ctrl?.dispose();
+      return;
+    }
+    if (focus != null) _pendingDispose.add(focus);
+    if (ctrl != null) _pendingDispose.add(ctrl);
+    if (_pendingDispose.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _flushPendingDispose(),
+      );
+    }
+  }
+
+  void _flushPendingDispose() {
+    if (_pendingDispose.isEmpty) return;
+    final items = List<ChangeNotifier>.of(_pendingDispose);
+    _pendingDispose.clear();
+    for (final item in items) {
+      item.dispose();
+    }
   }
 
   @override
   void dispose() {
-    _focus.removeListener(_onFocusChange);
-    _ctrl.dispose();
-    _focus.dispose();
+    _releaseEditorControllers(defer: false);
+    _flushPendingDispose();
     _triggerFocus.dispose();
     super.dispose();
   }
 
   void _start() {
-    _ctrl.value = TextEditingValue(
+    final ctrl = _ctrl ??= TextEditingController();
+    final focus = _focus ??= FocusNode(debugLabel: 'title-rename')
+      ..addListener(_onFocusChange);
+    ctrl.value = TextEditingValue(
       text: widget.title,
       selection: TextSelection(
         baseOffset: 0,
@@ -68,18 +94,20 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
     );
     setState(() => _editing = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _editing) _focus.requestFocus();
+      if (mounted && _editing) focus.requestFocus();
     });
   }
 
   void _onFocusChange() {
-    if (_editing && !_focus.hasFocus)
+    if (_editing && !(_focus?.hasFocus ?? false)) {
       _finish(commit: true, onlyIfUnclaimed: true);
+    }
   }
 
   void _finish({required bool commit, bool onlyIfUnclaimed = false}) {
     if (!_editing) return;
-    final next = _ctrl.text.trim();
+    final next = _ctrl?.text.trim() ?? '';
+    _releaseEditorControllers(defer: true);
     setState(() => _editing = false);
     restoreFocusNextFrame(_triggerFocus, onlyIfUnclaimed: onlyIfUnclaimed);
     if (commit && next.isNotEmpty && next != widget.title) {
@@ -89,7 +117,10 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_editing) return widget.displayBuilder(context, _start, _triggerFocus);
+    final ctrl = _ctrl, focus = _focus;
+    if (!_editing || ctrl == null || focus == null) {
+      return widget.displayBuilder(context, _start, _triggerFocus);
+    }
     return ConstrainedBox(
       constraints: const BoxConstraints(minWidth: 140, maxWidth: _maxWidth),
       child: Focus(
@@ -97,15 +128,15 @@ class _InlineTitleEditorState extends State<InlineTitleEditor> {
         onKeyEvent: (_, event) {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape &&
-              !isImeComposing(_ctrl.value)) {
+              !isImeComposing(ctrl.value)) {
             _finish(commit: false);
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
         },
         child: QuillInput(
-          controller: _ctrl,
-          focusNode: _focus,
+          controller: ctrl,
+          focusNode: focus,
           placeholder: widget.placeholder,
           semanticsLabel: widget.placeholder,
           maxLines: 1,

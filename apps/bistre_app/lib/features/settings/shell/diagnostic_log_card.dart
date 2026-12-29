@@ -36,8 +36,8 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
   bool _expanded = false, _loading = false;
   String _logText = '', _query = '', _parsedSignature = '';
   DiagnosticLogFilter _filter = DiagnosticLogFilter.all;
-  final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
+  TextEditingController? _searchCtrl;
+  FocusNode? _searchFocus;
 
   ParsedDiagnosticReport _parsed = const ParsedDiagnosticReport(
     metadata: <String, String>{},
@@ -46,7 +46,32 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
   FuzzySearchIndex<DiagnosticLogEntry>? _entryIndex;
 
   @override
-  Listenable get listenedController => widget.controller;
+  Listenable get listenedController => widget.controller.stores.panes;
+
+  TextEditingController _ensureSearchCtrl() =>
+      _searchCtrl ??= TextEditingController();
+
+  FocusNode _ensureSearchFocus() => _searchFocus ??= FocusNode();
+
+  void _clearParsedLog() {
+    _searchCtrl?.clear();
+    _logText = '';
+    _query = '';
+    _parsedSignature = '';
+    _parsed = const ParsedDiagnosticReport(
+      metadata: <String, String>{},
+      entries: <DiagnosticLogEntry>[],
+    );
+    _entryIndex = null;
+  }
+
+  void _releaseExpandedState() {
+    _clearParsedLog();
+    _searchCtrl?.dispose();
+    _searchCtrl = null;
+    _searchFocus?.dispose();
+    _searchFocus = null;
+  }
 
   @override
   void onListenedControllerChanged() {
@@ -67,8 +92,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
 
   @override
   void dispose() {
-    _searchCtrl.dispose();
-    _searchFocus.dispose();
+    _releaseExpandedState();
     super.dispose();
   }
 
@@ -108,7 +132,10 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
 
   Future<void> _toggle() async {
     final next = !_expanded;
-    setState(() => _expanded = next);
+    setState(() {
+      _expanded = next;
+      if (!next) _clearParsedLog();
+    });
     if (next) await _refresh();
   }
 
@@ -197,11 +224,6 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final parsed = _ensureParsed(l10n);
-    final filtered = _entryIndex!.search(
-      _query,
-      where: (e) => matchesDiagnosticFilter(e, _filter),
-    );
     return bistreColumn([
       BistreSettingRow(
         anchorKey: 'updates.diagnostic_log',
@@ -243,39 +265,52 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
       DisclosureReveal(
         open: _expanded,
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        child: BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14)
-            .pad(
-              bistreColumn([
-                const FolioDivider(),
-                if (_loading)
-                  LiveHairlineActivityRule(
-                    color: theme.accentBrass,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                  ),
-                DiagnosticLogLedger(
-                  metadata: parsed.metadata,
-                  entries: filtered,
-                  counts: diagnosticFilterCounts(parsed.entries),
-                  totalEntries: parsed.entries.length,
-                  filter: _filter,
-                  query: _query,
-                  loading: _loading,
-                  hasRawLog: _logText.isNotEmpty,
-                  searchController: _searchCtrl,
-                  searchFocus: _searchFocus,
+        childBuilder: (_) {
+          final parsed = _ensureParsed(l10n);
+          final filtered = _entryIndex!.search(
+            _query,
+            where: (e) => matchesDiagnosticFilter(e, _filter),
+          );
+          final searchCtrl = _ensureSearchCtrl();
+          final searchFocus = _ensureSearchFocus();
+          return BistreSpacing.steb(
+            BistreSpacing.s16,
+            0,
+            BistreSpacing.s16,
+            14,
+          ).pad(
+            bistreColumn([
+              const FolioDivider(),
+              if (_loading)
+                LiveHairlineActivityRule(
+                  color: theme.accentBrass,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onFilterChanged: (next) => setState(() => _filter = next),
-                  onQueryChanged: (q) => setState(() => _query = q),
-                  onClearSearch: () {
-                    _searchCtrl.clear();
-                    setState(() => _query = '');
-                    _searchFocus.requestFocus();
-                  },
                 ),
-                const FolioDivider(),
-                _buildFooterActions(l10n),
-              ], spacing: 8),
-            ),
+              DiagnosticLogLedger(
+                metadata: parsed.metadata,
+                entries: filtered,
+                counts: diagnosticFilterCounts(parsed.entries),
+                totalEntries: parsed.entries.length,
+                filter: _filter,
+                query: _query,
+                loading: _loading,
+                hasRawLog: _logText.isNotEmpty,
+                searchController: searchCtrl,
+                searchFocus: searchFocus,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onFilterChanged: (next) => setState(() => _filter = next),
+                onQueryChanged: (q) => setState(() => _query = q),
+                onClearSearch: () {
+                  searchCtrl.clear();
+                  setState(() => _query = '');
+                  searchFocus.requestFocus();
+                },
+              ),
+              const FolioDivider(),
+              _buildFooterActions(l10n),
+            ], spacing: 8),
+          );
+        },
       ),
     ]);
   }

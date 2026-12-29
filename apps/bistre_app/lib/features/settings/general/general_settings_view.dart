@@ -121,9 +121,7 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
                 reduceMotionOverride: ctrl.reduceMotionOverride,
                 onToggle: () =>
                     shortcutsOpen ? closeSubpage() : openSubpage(true),
-                child: shortcutsOpen
-                    ? widget.shortcutsBuilder!(ctrl)
-                    : const SizedBox.shrink(),
+                childBuilder: (_) => widget.shortcutsBuilder!(ctrl),
               ),
             ],
           ),

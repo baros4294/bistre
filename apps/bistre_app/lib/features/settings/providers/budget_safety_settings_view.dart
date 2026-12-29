@@ -268,7 +268,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   bottom: DisclosureReveal(
                     open: showCustom,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
-                    child: _buildDailyLimitInput(ctx, l10n),
+                    childBuilder: (_) => _buildDailyLimitInput(ctx, l10n),
                   ),
                 );
               },

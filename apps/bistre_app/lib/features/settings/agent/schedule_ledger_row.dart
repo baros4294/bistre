@@ -225,7 +225,7 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
   ) => DisclosureReveal(
     open: _expanded,
     reduceMotionOverride: widget.controller.reduceMotionOverride,
-    child: BistreSpacing.only(t: BistreSpacing.s8).pad(
+    childBuilder: (_) => BistreSpacing.only(t: BistreSpacing.s8).pad(
       bistreColumn([
         const FolioDivider(),
         bistreRow(

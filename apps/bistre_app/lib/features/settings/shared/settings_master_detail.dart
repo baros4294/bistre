@@ -257,12 +257,16 @@ class SettingsExpandableSection extends StatelessWidget {
     required this.label,
     required this.expanded,
     required this.onToggle,
-    required this.child,
+    this.child,
+    this.childBuilder,
     this.description,
     this.icon,
     this.anchorKey,
     this.reduceMotionOverride = false,
-  });
+  }) : assert(
+         (child != null) != (childBuilder != null),
+         'Provide exactly one of child or childBuilder.',
+       );
 
   final Key? headerKey;
   final String label;
@@ -270,7 +274,8 @@ class SettingsExpandableSection extends StatelessWidget {
   final BistreUiIcon? icon;
   final bool expanded, reduceMotionOverride;
   final VoidCallback onToggle;
-  final Widget child;
+  final Widget? child;
+  final WidgetBuilder? childBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -335,9 +340,9 @@ class SettingsExpandableSection extends StatelessWidget {
       DisclosureReveal(
         open: expanded,
         reduceMotionOverride: reduceMotionOverride,
-        childBuilder: (_) => Padding(
+        childBuilder: (ctx) => Padding(
           padding: const EdgeInsetsDirectional.only(top: 12, bottom: 16),
-          child: child,
+          child: childBuilder != null ? childBuilder!(ctx) : child!,
         ),
       ),
     ], max: true);

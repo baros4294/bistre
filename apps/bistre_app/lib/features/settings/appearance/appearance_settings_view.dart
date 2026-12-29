@@ -255,7 +255,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             bottom: DisclosureReveal(
               open: s.accentPreset == 'custom',
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: bistreColumn([
+              childBuilder: (_) => bistreColumn([
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -362,14 +362,12 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           reduceMotionOverride: ctrl.reduceMotionOverride,
           onToggle: () =>
               activeSubpage == true ? closeSubpage() : openSubpage(true),
-          child: activeSubpage == true
-              ? bistreColumn([
-                  AppearanceThemeCustomizer(controller: ctrl),
-                  BistreSettingsSection(
-                    children: [buildSyntaxThemeRow(context, ctrl)],
-                  ),
-                ], spacing: 14)
-              : const SizedBox.shrink(),
+          childBuilder: (_) => bistreColumn([
+            AppearanceThemeCustomizer(controller: ctrl),
+            BistreSettingsSection(
+              children: [buildSyntaxThemeRow(context, ctrl)],
+            ),
+          ], spacing: 14),
         ),
       ],
     );

@@ -176,55 +176,54 @@ extension _FolioShellPanes on _FolioShellScreenState {
     BistreLocalizationController l10n,
     FolioController ctrl,
     Widget mainArea,
-  ) {
-    final desktopSidebar = _buildDesktopSidebar(l10n, ctrl);
-    return ColoredBox(
-      color: theme.bgCanvas,
-      child: Builder(
-        builder: (context) {
-          final isWide = ViewportLayoutScope.isWideOf(context);
-          _nav.syncIsWide(isWide);
-          if (isWide) {
-            return ValueListenableBuilder<bool>(
-              valueListenable: ctrl.sidebarOpenNotifier,
-              child: mainArea,
-              builder: (context, open, child) => SidebarDock(
-                open: open,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                minDockedContentWidth: theme.typography.readingWidthPx,
-                onDismissOverlay: ctrl.toggleSidebar,
-                sidebar: desktopSidebar,
-                child: child!,
-              ),
-            );
-          }
-          return ListenableSelector<(bool, bool)>(
-            listenable: ctrl.stores.modal,
-            selector: () {
-              final snap = _resolveSnap(ctrl, isWide: false);
-              return (!snap.excludeWorkspaceSubtree, snap.reduceMotion);
-            },
-            child: ColoredBox(color: theme.bgCanvas, child: mainArea),
-            builder: (context, m, body) => InteractiveSidebarHost(
-              controller: _nav.mobileDrawer,
-              gestureEnabled: m.$1,
-              reduceMotionOverride: m.$2,
-              sidebarBuilder: (_) => ListenableBuilder(
-                listenable: ctrl.stores.sidebar,
-                builder: (_, _) => FolioSidebar(
-                  controller: ctrl,
-                  width: double.infinity,
-                  onSelectThreadComplete: _nav.mobileDrawer.close,
-                  onCloseSidebar: _nav.mobileDrawer.close,
-                ),
-              ),
-              child: body!,
+  ) => ColoredBox(
+    color: theme.bgCanvas,
+    child: Builder(
+      builder: (context) {
+        final isWide = ViewportLayoutScope.isWideOf(context);
+        _nav.syncIsWide(isWide);
+        if (isWide) {
+          Widget? cachedSidebar;
+          return ValueListenableBuilder<bool>(
+            valueListenable: ctrl.sidebarOpenNotifier,
+            child: mainArea,
+            builder: (context, open, child) => SidebarDock(
+              open: open,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              minDockedContentWidth: theme.typography.readingWidthPx,
+              onDismissOverlay: ctrl.toggleSidebar,
+              sidebarBuilder: (_) =>
+                  cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
+              child: child!,
             ),
           );
-        },
-      ),
-    );
-  }
+        }
+        return ListenableSelector<(bool, bool)>(
+          listenable: ctrl.stores.modal,
+          selector: () {
+            final snap = _resolveSnap(ctrl, isWide: false);
+            return (!snap.excludeWorkspaceSubtree, snap.reduceMotion);
+          },
+          child: ColoredBox(color: theme.bgCanvas, child: mainArea),
+          builder: (context, m, body) => InteractiveSidebarHost(
+            controller: _nav.mobileDrawer,
+            gestureEnabled: m.$1,
+            reduceMotionOverride: m.$2,
+            sidebarBuilder: (_) => ListenableBuilder(
+              listenable: ctrl.stores.sidebar,
+              builder: (_, _) => FolioSidebar(
+                controller: ctrl,
+                width: double.infinity,
+                onSelectThreadComplete: _nav.mobileDrawer.close,
+                onCloseSidebar: _nav.mobileDrawer.close,
+              ),
+            ),
+            child: body!,
+          ),
+        );
+      },
+    ),
+  );
 
   Widget _buildShellHeader(
     BuildContext context,
@@ -298,16 +297,12 @@ extension _FolioShellPanes on _FolioShellScreenState {
         ),
       ),
       const FolioDivider(),
-      BistreSpacing.sym(hPad).pad(
-        InlineFindBarHost(
-          visible: ctrl.searchPanelOpen,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          controller: ctrl,
-          textController: _searchController,
-          focusNode: _searchFocus,
-          onClose: _toggleSearch,
-          onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
-        ),
+      ?_inlineFind.buildSlot(
+        hPad: hPad,
+        ctrl: ctrl,
+        onClose: _toggleSearch,
+        onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
+        onDismissed: _dismissInlineFind,
       ),
     ]);
   }

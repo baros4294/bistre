@@ -243,7 +243,7 @@ class _ProviderDiagnosticsLedgerState extends State<ProviderDiagnosticsLedger> {
             DisclosureReveal(
               open: _expanded,
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: Padding(
+              childBuilder: (_) => Padding(
                 key: const Key('provider_diagnostics_details'),
                 padding: const EdgeInsetsDirectional.only(top: 8),
                 child: bistreColumn([

@@ -245,7 +245,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                           _expandedSkillPath == sk.path &&
                           _expandedSkillBody.isNotEmpty,
                       reduceMotionOverride: reduceMotion,
-                      child: bistreColumn([
+                      childBuilder: (_) => bistreColumn([
                         BistreSpacing.xy(0, 8).pad(const FolioDivider()),
                         SingleChildScrollView(
                           child: InkText(
