@@ -1,140 +1,21 @@
-import 'dart:collection' show LinkedHashMap;
-
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart';
-import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'markdown_code_card.dart'
+    show
+        buildArtifactCopyButton,
+        buildHoverFocusRegion,
+        resolveArtifactActionInk;
+import 'markdown_frame_cache.dart' show MarkdownTableColumnCache;
 import 'markdown_inline_spans.dart';
 
-/// Bounded LRU cache of measured GFM table column widths.
-abstract final class MarkdownTableColumnCache {
-  static const int _kMaxCacheEntries = 32;
-  static const double _kCellHorizontalPad = 32.0;
-
-  static final LinkedHashMap<
-    (TableDisplayBlock, double, double, String),
-    List<double>
-  >
-  _cache =
-      LinkedHashMap<
-        (TableDisplayBlock, double, double, String),
-        List<double>
-      >();
-
-  static int get debugEntries => _cache.length;
-
-  static void clear() => _cache.clear();
-
-  static List<double> resolve(
-    TableDisplayBlock block, {
-    required TextStyle headerStyle,
-    required TextStyle cellStyle,
-    required double textScale,
-    required double maxCellWidth,
-    required TextDirection textDirection,
-  }) {
-    final key = (
-      block,
-      textScale,
-      cellStyle.fontSize ?? 14.0,
-      cellStyle.fontFamily ?? '',
-    );
-    final cached = _cache.remove(key);
-    if (cached != null) {
-      _cache[key] = cached;
-      return cached;
-    }
-    final widths = _measureColumns(
-      block,
-      headerStyle: headerStyle,
-      cellStyle: cellStyle,
-      textScale: textScale,
-      maxCellWidth: maxCellWidth,
-      textDirection: textDirection,
-    );
-    if (_cache.length >= _kMaxCacheEntries) {
-      _cache.remove(_cache.keys.first);
-    }
-    _cache[key] = widths;
-    return widths;
-  }
-
-  static List<double> _measureColumns(
-    TableDisplayBlock block, {
-    required TextStyle headerStyle,
-    required TextStyle cellStyle,
-    required double textScale,
-    required double maxCellWidth,
-    required TextDirection textDirection,
-  }) {
-    final colCount = block.header.length;
-    final maxColWidth = maxCellWidth + _kCellHorizontalPad;
-    final painter = TextPainter(
-      textDirection: textDirection,
-      textScaler: TextScaler.linear(textScale),
-      maxLines: 1,
-    );
-    final widths = List<double>.filled(colCount, _kCellHorizontalPad);
-    try {
-      for (var col = 0; col < colCount; col++) {
-        var best = _measureSingleLine(
-          painter,
-          block.header[col].plain,
-          headerStyle,
-        );
-        final (longestA, longestB) = _twoLongestCellTexts(block.rows, col);
-        for (final sample in [?longestA, ?longestB]) {
-          final w = _measureSingleLine(painter, sample, cellStyle);
-          if (w > best) best = w;
-        }
-        widths[col] = (best + _kCellHorizontalPad).clamp(
-          _kCellHorizontalPad,
-          maxColWidth,
-        );
-      }
-    } finally {
-      painter.dispose();
-    }
-    return widths;
-  }
-
-  static (String?, String?) _twoLongestCellTexts(
-    List<List<DisplayTableCell>> rows,
-    int col,
-  ) {
-    String? longestA;
-    String? longestB;
-    for (final row in rows) {
-      if (col >= row.length) continue;
-      final text = row[col].plain;
-      if (longestA == null || text.length > longestA.length) {
-        longestB = longestA;
-        longestA = text;
-      } else if (longestB == null || text.length > longestB.length) {
-        longestB = text;
-      }
-    }
-    return (longestA, longestB);
-  }
-
-  static double _measureSingleLine(
-    TextPainter painter,
-    String text,
-    TextStyle style,
-  ) {
-    if (text.isEmpty) return 0.0;
-    painter
-      ..text = TextSpan(text: text, style: style)
-      ..layout();
-    return painter.maxIntrinsicWidth;
-  }
-}
+export 'markdown_frame_cache.dart' show MarkdownTableColumnCache;
 
 /// Open architectural hairline GFM table with cached fixed column widths,
 /// subtle desktop row hover highlights, and quiet CSV/Markdown copy controls.
@@ -157,18 +38,14 @@ class MarkdownTableCard extends StatefulWidget {
 }
 
 class _MarkdownTableCardState extends State<MarkdownTableCard> {
+  static final RegExp _kNumericMetric = RegExp(
+    r'^[<>=\+\-\u00B1~$\u20AC\u00A3]?\s*[0-9][0-9,\._:/\s%a-zA-Z]*$',
+  );
+
   int? _hoveredRow;
   bool _hoveredCard = false;
   bool _focusWithin = false;
   bool _copied = false;
-
-  void _setHoveredRow(int? row) {
-    if (_hoveredRow != row) setState(() => _hoveredRow = row);
-  }
-
-  void _clearHoveredRow(int row) {
-    if (_hoveredRow == row) setState(() => _hoveredRow = null);
-  }
 
   bool _isNumericColumn(int col) {
     var nonEmpty = 0;
@@ -190,6 +67,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.maybeOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final phone = isPhoneWidth(context);
     final headerStyle =
         BistreTypography.labelStrong(
           theme.inkPrimary,
@@ -212,6 +90,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     final columnWidths = _computeColumnWidths(
       context,
       theme,
+      phone: phone,
       headerStyle: headerStyle,
       cellStyle: cellStyle,
       textScale: textScale,
@@ -224,68 +103,62 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
         ? theme.borderControl
         : theme.borderControl.withValues(alpha: theme.isDark ? 0.50 : 0.44);
     final actionsProminent =
-        isPhoneWidth(context) ||
+        phone ||
         theme.reducedEffects ||
         _hoveredCard ||
         _focusWithin ||
         _copied;
+    final ruleSide = BorderSide(
+      color: outerRule,
+      width: theme.reducedEffects ? 1.5 : 1.0,
+    );
 
-    return MouseRegion(
-      onEnter: (_) {
-        if (!_hoveredCard) setState(() => _hoveredCard = true);
-      },
-      onExit: (_) {
-        if (_hoveredCard || _hoveredRow != null) {
+    return buildHoverFocusRegion(
+      includeFocusSemantics: true,
+      onHoverChanged: (v) {
+        if (v) {
+          if (!_hoveredCard) setState(() => _hoveredCard = true);
+        } else if (_hoveredCard || _hoveredRow != null) {
           setState(() {
             _hoveredCard = false;
             _hoveredRow = null;
           });
         }
       },
-      child: Focus(
-        skipTraversal: true,
-        canRequestFocus: false,
-        onFocusChange: (hasFocus) {
-          if (_focusWithin != hasFocus) {
-            setState(() => _focusWithin = hasFocus);
-          }
-        },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildUtilityStrip(theme, l10n, prominent: actionsProminent),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: outerRule,
-                    width: theme.reducedEffects ? 1.5 : 1.0,
-                  ),
-                  bottom: BorderSide(
-                    color: outerRule,
-                    width: theme.reducedEffects ? 1.5 : 1.0,
-                  ),
-                ),
-              ),
-              child: FocusableHorizontalScroller(
-                fadeColor: theme.bgCanvas,
-                borderRadius: BistreRadius.tiny,
-                child: _buildTable(
-                  context,
-                  theme,
-                  l10n,
-                  columnWidths: columnWidths,
-                  numericCols: numericCols,
-                  headerStyle: headerStyle,
-                  cellStyle: cellStyle,
-                  textScale: textScale,
-                  maxCellWidth: maxCellWidth,
-                ),
+      onFocusChanged: (v) {
+        if (_focusWithin != v) setState(() => _focusWithin = v);
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildUtilityStrip(
+            theme,
+            l10n,
+            phone: phone,
+            prominent: actionsProminent,
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: ruleSide, bottom: ruleSide),
+            ),
+            child: FocusableHorizontalScroller(
+              fadeColor: theme.bgCanvas,
+              borderRadius: BistreRadius.tiny,
+              child: _buildTable(
+                context,
+                theme,
+                l10n,
+                columnWidths: columnWidths,
+                numericCols: numericCols,
+                headerStyle: headerStyle,
+                cellStyle: cellStyle,
+                textScale: textScale,
+                maxCellWidth: maxCellWidth,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -293,6 +166,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
   Map<int, TableColumnWidth> _computeColumnWidths(
     BuildContext context,
     BistreThemeData theme, {
+    required bool phone,
     required TextStyle headerStyle,
     required TextStyle cellStyle,
     required double textScale,
@@ -311,13 +185,8 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
       BistreSpacing.readingWidthMin,
       BistreSpacing.readingWidthMax,
     );
-    final minTableWidth = isPhoneWidth(context)
-        ? 0.0
-        : (readingWidth - 2 * BistreSpacing.s24);
-    var totalWidth = 0.0;
-    for (final w in colWidths) {
-      totalWidth += w;
-    }
+    final minTableWidth = phone ? 0.0 : (readingWidth - 2 * BistreSpacing.s24);
+    final totalWidth = colWidths.fold<double>(0.0, (a, b) => a + b);
     final equalShare = totalWidth < minTableWidth
         ? minTableWidth / colCount
         : 0.0;
@@ -338,25 +207,25 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
         l10n.t(L10nKey.chatTableDimensions, {'rows': rows, 'cols': cols}),
       ]);
     }
-    final rowLabel = rows == 1 ? '1 row' : '$rows rows';
-    final colLabel = cols == 1 ? '1 col' : '$cols cols';
-    return 'Table · $rowLabel × $colLabel';
+    return 'Table · ${rows == 1 ? '1 row' : '$rows rows'} × ${cols == 1 ? '1 col' : '$cols cols'}';
   }
 
   Widget _buildUtilityStrip(
     BistreThemeData theme,
     BistreLocalizationController? l10n, {
+    required bool phone,
     required bool prominent,
   }) {
-    final restInk = BistreAccentOption.readableInk(theme.inkMuted, <Color>[
+    final actionInk = resolveArtifactActionInk(
+      theme,
       theme.bgCanvas,
-    ], theme.inkPrimary);
-    final prominentInk = BistreAccentOption.readableInk(
-      theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
-      <Color>[theme.bgCanvas],
-      theme.inkPrimary,
+      prominent: prominent,
     );
-    final actionInk = prominent ? prominentInk : restInk;
+    final copiedLabel = l10n?.t(L10nKey.chatActionCopied) ?? 'Copied';
+    void onCopied(bool v) {
+      if (_copied != v && mounted) setState(() => _copied = v);
+    }
+
     return SelectionContainer.disabled(
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(2, 2, 0, 5),
@@ -371,32 +240,24 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
             tabularFigures: true,
           ).exp,
           bistreRow([
-            BistreCopyIconButton(
+            buildArtifactCopyButton(
               icon: BistreUiIcon.exportIcon,
-              dimension: 26,
-              color: actionInk,
-              copiedColor: theme.statusOk,
-              deferChrome: true,
+              theme: theme,
+              ink: actionInk,
+              phone: phone,
               semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
-              copiedSemanticsLabel:
-                  l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-              onCopiedChanged: (v) {
-                if (_copied != v && mounted) setState(() => _copied = v);
-              },
+              copiedSemanticsLabel: copiedLabel,
+              onCopiedChanged: onCopied,
               onCopy: () => widget.onCopyCode(widget.block.csv),
             ),
-            BistreCopyIconButton(
-              dimension: 26,
-              color: actionInk,
-              copiedColor: theme.statusOk,
-              deferChrome: true,
+            buildArtifactCopyButton(
+              theme: theme,
+              ink: actionInk,
+              phone: phone,
               semanticsLabel:
                   l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
-              copiedSemanticsLabel:
-                  l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-              onCopiedChanged: (v) {
-                if (_copied != v && mounted) setState(() => _copied = v);
-              },
+              copiedSemanticsLabel: copiedLabel,
+              onCopiedChanged: onCopied,
               onCopy: () => widget.onCopyCode(widget.block.markdown),
             ),
           ], spacing: 2),
@@ -466,8 +327,12 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
             children: [
               for (var col = 0; col < colCount; col++)
                 MouseRegion(
-                  onEnter: (_) => _setHoveredRow(r),
-                  onExit: (_) => _clearHoveredRow(r),
+                  onEnter: (_) {
+                    if (_hoveredRow != r) setState(() => _hoveredRow = r);
+                  },
+                  onExit: (_) {
+                    if (_hoveredRow == r) setState(() => _hoveredRow = null);
+                  },
                   child: Semantics(
                     container: true,
                     label: widget.block.header[col].plain.isEmpty
@@ -495,10 +360,6 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
       ],
     );
   }
-
-  static final RegExp _kNumericMetric = RegExp(
-    r'^[<>=\+\-\u00B1~$\u20AC\u00A3]?\s*[0-9][0-9,\._:/\s%a-zA-Z]*$',
-  );
 
   Widget _buildCell(
     BuildContext context,
