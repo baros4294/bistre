@@ -145,7 +145,11 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
         &doc,
         &mut self_findings,
     );
-    crate::text_checks::scan_text_file("tools/bistre-tool/src/tests.rs", &doc, &mut self_findings);
+    crate::text_checks::scan_text_file(
+        "tools/bistre-tool/src/tests/slop_and_text.rs",
+        &doc,
+        &mut self_findings,
+    );
     assert!(
         self_findings.is_empty(),
         "self files must not self-trigger: {self_findings:?}"
@@ -819,4 +823,80 @@ fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_ro
             .any(|f| f.rule == "no-canned-prompt-templates"),
         "system_prompt_workbench.dart must not bypass no-canned-prompt-templates: {workbench_findings:?}"
     );
+}
+
+#[test]
+fn stale_guard_allowlist_passes_on_real_repo() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut findings = Vec::new();
+    crate::check_stale_guard_allowlists(&repo_root, &mut findings);
+    assert!(
+        findings.is_empty(),
+        "every static allowlist entry in bistre-tool must exist on disk: {findings:?}"
+    );
+}
+
+#[test]
+fn stale_guard_allowlist_reports_missing_paths_with_fix_hint() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("stale_guard_allowlist_test")?;
+    crate::io_util::write_string(&root.join("crates/demo/src/live.rs"), "// live\n")?;
+
+    let mut findings = Vec::new();
+    crate::check_allowlist_paths(
+        &root,
+        "tools/bistre-tool/src/text_checks.rs",
+        "SELF_FILES",
+        [
+            "crates/demo/src/live.rs",
+            "tools/bistre-tool/src/tests.rs",
+            "tools/bistre-tool/src/tests.rs",
+        ],
+        &mut findings,
+    );
+    assert_eq!(
+        findings.len(),
+        1,
+        "expected 1 deduplicated finding: {findings:?}"
+    );
+    let Some(first) = findings.first() else {
+        let _cleanup = std::fs::remove_dir_all(&root);
+        return Err("missing expected stale-guard-allowlist finding".to_owned());
+    };
+    assert_eq!(first.rule, "stale-guard-allowlist");
+    assert_eq!(first.file, "tools/bistre-tool/src/text_checks.rs");
+    assert!(
+        first.message.contains("SELF_FILES")
+            && first.message.contains("tools/bistre-tool/src/tests.rs"),
+        "unexpected message: {}",
+        first.message
+    );
+    assert!(
+        first.fix_hint.contains("SELF_FILES")
+            && first
+                .fix_hint
+                .contains("tools/bistre-tool/src/text_checks.rs"),
+        "expected actionable fix_hint naming list and owner file: {}",
+        first.fix_hint
+    );
+
+    let mut all_missing = Vec::new();
+    crate::check_stale_guard_allowlists(&root, &mut all_missing);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    for list_name in [
+        "AUDITED_UNSAFE_FILES",
+        "AUDITED_BLOCK_IN_PLACE_FILES",
+        "AUDITED_PROTOCOL_PARSE_TYPES",
+        "SELF_FILES",
+        "AUDITED_ESCAPED_EM_DASH_FILES",
+        "PRESETS_BASELINE_ALLOWLIST",
+    ] {
+        assert!(
+            all_missing
+                .iter()
+                .any(|f| f.rule == "stale-guard-allowlist" && f.message.contains(list_name)),
+            "expected stale-guard-allowlist finding for {list_name}: {all_missing:?}"
+        );
+    }
+    Ok(())
 }
