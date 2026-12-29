@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bistre_app/app/desktop_self_test.dart';
+import 'package:bistre_app/bridge/api.dart';
 import 'package:bistre_app/bridge/engine_records.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -170,7 +171,34 @@ void main() {
   });
 
   group('runDesktopSelfTest', () {
-    test('passes end-to-end on headless Linux with structured PlatformException on mic', () async {
+    DesktopAudioProbeAdapter makeOkProbe({
+      List<String>? calls,
+      void Function(List<int> wav)? onPlayWav,
+      Future<void> Function()? onPlayError,
+      Future<void> Function()? onMicError,
+    }) => DesktopAudioProbeAdapter(
+      listDevices: () async {
+        calls?.add('listDevices');
+        return const <DesktopAudioDevice>[];
+      },
+      setVolume: ({required double volume, required bool muted}) async {
+        calls?.add('setVolume($volume,$muted)');
+        return DesktopAudioVolume(volume: volume, muted: muted);
+      },
+      playWavBytes: (wavBytes, {required bool waitForCompletion}) async {
+        calls?.add('playWavBytes');
+        onPlayWav?.call(wavBytes);
+        if (onPlayError != null) await onPlayError();
+      },
+      stopPlayback: () async => calls?.add('stopPlayback'),
+      startMicCapture: ({required onFrame, required onError}) async {
+        calls?.add('startMicCapture');
+        if (onMicError != null) await onMicError();
+      },
+      stopMicCapture: () async => calls?.add('stopMicCapture'),
+    );
+
+    test('passes end-to-end on headless Linux with structured FFI no-device errors', () async {
       final gateway = _SelfTestFakeGateway();
       final calls = <String>[];
       var stoppedDaemon = false;
@@ -179,16 +207,15 @@ void main() {
       final report = await runDesktopSelfTest(
         gateway: gateway,
         platformOverride: 'linux',
-        invokeHost: (method, [arguments]) async {
-          calls.add(method);
-          if (method == 'startMicCapture') {
-            throw PlatformException(
-              code: 'linux_mic_no_utility',
-              message: 'No audio capture utility on headless runner',
-            );
-          }
-          return true;
-        },
+        audioProbe: makeOkProbe(
+          calls: calls,
+          onPlayError: () => Future<void>.error(
+            'Audio playback failed: No active output device. Connect speakers or headphones and try again.',
+          ),
+          onMicError: () => Future<void>.error(
+            'Microphone capture failed: No default input device. Connect a microphone and try again.',
+          ),
+        ),
         stopTempDaemon: (_) async => stoppedDaemon = true,
         deleteTempDir: (_) async => deletedTempDir = true,
       );
@@ -197,12 +224,14 @@ void main() {
       expect(report.steps.map((s) => s.name), <String>[
         'daemon_health',
         'vault_roundtrip',
-        'audio_channel_parity',
+        'audio_ffi_probe',
       ]);
       expect(report.steps.every((s) => s.passed), isTrue);
       expect(calls, <String>[
-        'stopAudioPlayback',
-        'stopMicCapture',
+        'listDevices',
+        'setVolume(0.5,true)',
+        'setVolume(1.0,false)',
+        'playWavBytes',
         'startMicCapture',
       ]);
       expect(gateway.deletedProviders, <String>['prov_self_test_1']);
@@ -219,7 +248,7 @@ void main() {
       expect(decoded['platform'], 'linux');
     });
 
-    test('exercises playWavBytes on Windows and accepts headless WASAPI PlatformException', () async {
+    test('exercises 5 ms silent WAV playback and mic capture on Windows via Rust FFI', () async {
       final gateway = _SelfTestFakeGateway();
       final calls = <String>[];
       Uint8List? capturedWav;
@@ -228,32 +257,21 @@ void main() {
         gateway: gateway,
         platformOverride: 'windows',
         dataDirOverride: '/tmp/explicit-dir',
-        invokeHost: (method, [arguments]) async {
-          calls.add(method);
-          if (method == 'startMicCapture') {
-            throw PlatformException(
-              code: 'wasapi_get_default_capture_endpoint',
-              message: 'No capture endpoint',
-            );
-          }
-          if (method == 'playWavBytes') {
-            final map = arguments! as Map<String, Object?>;
-            capturedWav = map['bytes']! as Uint8List;
-            throw PlatformException(
-              code: 'wasapi_get_default_endpoint',
-              message: 'No render endpoint',
-            );
-          }
-          return true;
-        },
+        audioProbe: makeOkProbe(
+          calls: calls,
+          onPlayWav: (wav) => capturedWav = Uint8List.fromList(wav),
+        ),
       );
 
       expect(report.passed, isTrue);
       expect(calls, <String>[
-        'stopAudioPlayback',
-        'stopMicCapture',
-        'startMicCapture',
+        'listDevices',
+        'setVolume(0.5,true)',
+        'setVolume(1.0,false)',
         'playWavBytes',
+        'stopPlayback',
+        'startMicCapture',
+        'stopMicCapture',
       ]);
       expect(capturedWav, isNotNull);
       expect(capturedWav!.length, 44 + 160);
@@ -261,29 +279,31 @@ void main() {
       expect(ascii.decode(capturedWav!.sublist(8, 12)), 'WAVE');
     });
 
-    test('fails audio_channel_parity on MissingPluginException', () async {
-      final gateway = _SelfTestFakeGateway();
+    test(
+      'fails audio_ffi_probe on MissingPluginException or unstructured error',
+      () async {
+        final gateway = _SelfTestFakeGateway();
 
-      final report = await runDesktopSelfTest(
-        gateway: gateway,
-        platformOverride: 'linux',
-        dataDirOverride: '/tmp/explicit-dir',
-        invokeHost: (method, [arguments]) async {
-          if (method == 'startMicCapture') {
-            throw MissingPluginException('No implementation found');
-          }
-          return true;
-        },
-      );
+        final report = await runDesktopSelfTest(
+          gateway: gateway,
+          platformOverride: 'linux',
+          dataDirOverride: '/tmp/explicit-dir',
+          audioProbe: makeOkProbe(
+            onMicError: () => Future<void>.error(
+              MissingPluginException('No implementation found'),
+            ),
+          ),
+        );
 
-      expect(report.passed, isFalse);
-      final audioStep = report.steps.firstWhere(
-        (s) => s.name == 'audio_channel_parity',
-      );
-      expect(audioStep.passed, isFalse);
-      expect(audioStep.detail, contains('MissingPluginException'));
-      expect(gateway.shutdownCalled, isTrue);
-    });
+        expect(report.passed, isFalse);
+        final audioStep = report.steps.firstWhere(
+          (s) => s.name == 'audio_ffi_probe',
+        );
+        expect(audioStep.passed, isFalse);
+        expect(audioStep.detail, contains('MissingPluginException'));
+        expect(gateway.shutdownCalled, isTrue);
+      },
+    );
 
     test(
       'fails daemon_health and skips vault_roundtrip when daemon init throws',
@@ -294,7 +314,7 @@ void main() {
         final report = await runDesktopSelfTest(
           gateway: gateway,
           platformOverride: 'linux',
-          invokeHost: (method, [arguments]) async => true,
+          audioProbe: makeOkProbe(),
           stopTempDaemon: (_) async {},
           deleteTempDir: (_) async => deletedTempDir = true,
         );
@@ -317,7 +337,7 @@ void main() {
         gateway: gateway,
         platformOverride: 'linux',
         dataDirOverride: '/tmp/explicit-dir',
-        invokeHost: (method, [arguments]) async => true,
+        audioProbe: makeOkProbe(),
       );
 
       expect(report.passed, isFalse);
@@ -350,7 +370,7 @@ void main() {
           gateway: gateway,
           platformOverride: 'linux',
           dataDirOverride: '/tmp/explicit-dir',
-          invokeHost: (method, [arguments]) async => true,
+          audioProbe: makeOkProbe(),
         );
 
         expect(report.passed, isFalse);

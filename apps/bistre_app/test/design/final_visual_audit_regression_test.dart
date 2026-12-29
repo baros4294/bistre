@@ -5,6 +5,7 @@ import 'package:bistre_app/features/chat/feed/scroll_to_latest_pill.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -218,12 +219,14 @@ void main() {
   testWidgets(
     'Desktop toast never overlaps centered empty-chat composer or populated live voice pill',
     (tester) async {
-      mockHostChannel(tester, (call) {
-        if (call.method == 'startMicCapture' ||
-            call.method == 'stopMicCapture') {
-          return true;
-        }
-        return null;
+      debugDesktopStartMicCaptureOverride = ({
+        required onFrame,
+        required onError,
+      }) async => true;
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
       });
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.settings = gw.settings.copyWith(otaAutoCheck: false);
@@ -301,12 +304,14 @@ void main() {
   testWidgets(
     'Mobile scroll-to-latest button stays trailing-aligned above live voice pill',
     (tester) async {
-      mockHostChannel(tester, (call) {
-        if (call.method == 'startMicCapture' ||
-            call.method == 'stopMicCapture') {
-          return true;
-        }
-        return null;
+      debugDesktopStartMicCaptureOverride = ({
+        required onFrame,
+        required onError,
+      }) async => true;
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
       });
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.settings = gw.settings.copyWith(otaAutoCheck: false);

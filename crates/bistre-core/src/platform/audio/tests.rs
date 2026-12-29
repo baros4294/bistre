@@ -1,0 +1,285 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
+
+use bistre_protocol::lock_or_recover;
+
+use super::pcm::{
+    CAPTURE_CHUNK_BYTES, CAPTURE_SAMPLE_RATE_HZ, PcmFormat, PcmSampleKind,
+    StreamingCaptureResampler, build_silent_wav, compute_pcm16_rms_level, convert_pcm,
+    parse_wav_buffer,
+};
+use super::{
+    AudioBackend, AudioDeviceInfo, AudioDeviceKind, AudioError, AudioErrorKind, CaptureState,
+    CaptureStream, DesktopAudioEngine, MicEvent, PlaybackState,
+};
+
+struct MockBackend {
+    devices: Vec<AudioDeviceInfo>,
+    play_error: Mutex<Option<AudioError>>,
+    capture_open_error: Mutex<Option<AudioError>>,
+    capture_read_error: Mutex<Option<AudioError>>,
+    play_count: AtomicUsize,
+    last_gain_bits: Mutex<f32>,
+    play_barrier: Mutex<Option<Arc<Barrier>>>,
+    capture_chunks_to_emit: usize,
+}
+
+impl MockBackend {
+    fn ok() -> Self {
+        Self {
+            devices: vec![
+                AudioDeviceInfo {
+                    id: "out-0".to_owned(),
+                    name: "Mock Speakers".to_owned(),
+                    kind: AudioDeviceKind::Output,
+                    is_default: true,
+                },
+                AudioDeviceInfo {
+                    id: "in-0".to_owned(),
+                    name: "Mock Mic".to_owned(),
+                    kind: AudioDeviceKind::Input,
+                    is_default: true,
+                },
+            ],
+            play_error: Mutex::new(None),
+            capture_open_error: Mutex::new(None),
+            capture_read_error: Mutex::new(None),
+            play_count: AtomicUsize::new(0),
+            last_gain_bits: Mutex::new(1.0),
+            play_barrier: Mutex::new(None),
+            capture_chunks_to_emit: 3,
+        }
+    }
+}
+
+struct MockCapture {
+    remaining: usize,
+    read_error: Option<AudioError>,
+    closed: Arc<AtomicBool>,
+}
+
+impl CaptureStream for MockCapture {
+    fn read_pcm16_mono(
+        &mut self,
+        stop_flag: &AtomicBool,
+        out_pcm: &mut Vec<u8>,
+    ) -> Result<(), AudioError> {
+        if stop_flag.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        if let Some(err) = self.read_error.take() {
+            return Err(err);
+        }
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            let sample_bytes = 8_000_i16.to_le_bytes();
+            for _ in 0..(CAPTURE_CHUNK_BYTES / 2) {
+                out_pcm.extend_from_slice(&sample_bytes);
+            }
+            return Ok(());
+        }
+        thread::yield_now();
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        self.closed.store(true, Ordering::Release);
+    }
+}
+
+impl AudioBackend for MockBackend {
+    fn name(&self) -> &'static str {
+        "mock"
+    }
+
+    fn list_devices(&self) -> Result<Vec<AudioDeviceInfo>, AudioError> {
+        Ok(self.devices.clone())
+    }
+
+    fn play_pcm(
+        &self,
+        _format: PcmFormat,
+        _pcm: &[u8],
+        gain: f32,
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), AudioError> {
+        *lock_or_recover(&self.last_gain_bits, "mock_gain") = gain;
+        if let Some(barrier) = lock_or_recover(&self.play_barrier, "mock_barrier").clone() {
+            barrier.wait();
+            while !is_cancelled() {
+                thread::yield_now();
+            }
+            return Ok(());
+        }
+        if let Some(err) = lock_or_recover(&self.play_error, "mock_play_err").clone() {
+            return Err(err);
+        }
+        self.play_count.fetch_add(1, Ordering::AcqRel);
+        Ok(())
+    }
+
+    fn open_capture(&self) -> Result<Box<dyn CaptureStream>, AudioError> {
+        if let Some(err) = lock_or_recover(&self.capture_open_error, "mock_cap_err").clone() {
+            return Err(err);
+        }
+        let read_error = lock_or_recover(&self.capture_read_error, "mock_cap_read_err").clone();
+        Ok(Box::new(MockCapture {
+            remaining: self.capture_chunks_to_emit,
+            read_error,
+            closed: Arc::new(AtomicBool::new(false)),
+        }))
+    }
+}
+
+#[test]
+fn wav_parser_accepts_valid_pcm_and_rejects_corrupt_headers() {
+    let valid = build_silent_wav(10);
+    let parsed = parse_wav_buffer(&valid);
+    assert!(parsed.is_ok());
+    if let Ok(wav) = parsed {
+        assert_eq!(wav.format.sample_rate, CAPTURE_SAMPLE_RATE_HZ);
+        assert_eq!(wav.format.channels, 1);
+        assert_eq!(wav.format.sample_kind, PcmSampleKind::S16);
+        assert_eq!(wav.data_size, 320);
+    }
+
+    assert!(parse_wav_buffer(&[]).is_err());
+    assert!(parse_wav_buffer(b"NOT_A_WAV_HEADER_AT_ALL_00000000000000000000").is_err());
+
+    let mut bad_tag = valid.clone();
+    if let Some(slot) = bad_tag.get_mut(20..22) {
+        slot.copy_from_slice(&0x0007_u16.to_le_bytes());
+    }
+    assert!(parse_wav_buffer(&bad_tag).is_err());
+}
+
+#[test]
+fn pcm_conversion_remix_resampling_gain_and_rms_metering() {
+    let Some(src_fmt) = PcmFormat::new(PcmSampleKind::S16, 1, 16_000) else {
+        return;
+    };
+    let Some(dst_fmt) = PcmFormat::new(PcmSampleKind::S16, 2, 32_000) else {
+        return;
+    };
+    let mut src = Vec::new();
+    for _ in 0..160 {
+        src.extend_from_slice(&16_000_i16.to_le_bytes());
+    }
+    let converted = convert_pcm(src_fmt, &src, dst_fmt, 0.5);
+    assert_eq!(converted.len(), 320 * 4);
+    let muted = convert_pcm(src_fmt, &src, dst_fmt, 0.0);
+    assert!(muted.iter().all(|&b| b == 0));
+
+    let silent = vec![0_u8; 320];
+    assert!(compute_pcm16_rms_level(&silent) < 0.001);
+    assert!(compute_pcm16_rms_level(&src) > 0.5);
+
+    let Some(cap_in) = PcmFormat::new(PcmSampleKind::F32, 2, 48_000) else {
+        return;
+    };
+    let mut resampler = StreamingCaptureResampler::new(cap_in, CAPTURE_SAMPLE_RATE_HZ);
+    let mut packet = Vec::new();
+    for _ in 0..480 {
+        packet.extend_from_slice(&0.5_f32.to_le_bytes());
+        packet.extend_from_slice(&0.5_f32.to_le_bytes());
+    }
+    let mut out = Vec::new();
+    resampler.process_frames(&packet, 480, false, &mut out);
+    assert_eq!(out.len(), 160 * 2);
+}
+
+#[test]
+fn engine_state_machine_volume_playback_cancellation_and_teardown() {
+    let engine = DesktopAudioEngine::new(MockBackend::ok());
+    assert_eq!(engine.playback_state(), PlaybackState::Idle);
+    assert_eq!(engine.capture_state(), CaptureState::Idle);
+
+    let vol = engine.set_volume(0.4, false);
+    assert!((vol.volume - 0.4).abs() < 1e-6);
+    assert!(!vol.muted);
+
+    let wav = build_silent_wav(10);
+    let played = engine.play_wav_bytes(&wav, true);
+    assert!(matches!(played, Ok(true)));
+    assert_eq!(engine.playback_state(), PlaybackState::Idle);
+
+    let invalid = engine.play_wav_bytes(b"short", true);
+    assert!(matches!(invalid, Err(ref e) if e.kind == AudioErrorKind::InvalidWav));
+    if let Err(err) = invalid {
+        let msg = err.to_string();
+        assert!(msg.contains(": ") && msg.contains(". "));
+    }
+
+    engine.shutdown();
+    let after_shutdown = engine.play_wav_bytes(&wav, true);
+    assert!(matches!(after_shutdown, Err(ref e) if e.kind == AudioErrorKind::ShuttingDown));
+}
+
+#[test]
+fn engine_propagates_no_device_permission_and_mid_capture_unplug_errors() {
+    let backend = MockBackend::ok();
+    *lock_or_recover(&backend.play_error, "set_play_err") =
+        Some(AudioError::no_output_device("No speakers attached"));
+    *lock_or_recover(&backend.capture_open_error, "set_cap_err") = Some(
+        AudioError::permission_denied("OS privacy policy denied mic"),
+    );
+    let engine = DesktopAudioEngine::new(backend);
+
+    let play_err = engine.play_wav_bytes(&build_silent_wav(5), true);
+    assert!(matches!(play_err, Err(ref e) if e.kind == AudioErrorKind::NoOutputDevice));
+    let cap_err = engine.start_mic_capture(Box::new(|_| true));
+    assert!(matches!(cap_err, Err(ref e) if e.kind == AudioErrorKind::PermissionDenied));
+    engine.shutdown();
+
+    let unplug_backend = MockBackend::ok();
+    *lock_or_recover(&unplug_backend.capture_read_error, "set_unplug") =
+        Some(AudioError::device_unplugged(true, "USB mic unplugged"));
+    let unplug_engine = DesktopAudioEngine::new(unplug_backend);
+    let seen_unplug = Arc::new(AtomicBool::new(false));
+    let seen_clone = Arc::clone(&seen_unplug);
+    let started = unplug_engine.start_mic_capture(Box::new(move |ev| {
+        if let MicEvent::Error(err) = ev
+            && err.kind == AudioErrorKind::DeviceUnplugged
+        {
+            seen_clone.store(true, Ordering::Release);
+        }
+        true
+    }));
+    assert!(matches!(started, Ok(true)));
+    for _ in 0..200 {
+        if seen_unplug.load(Ordering::Acquire) {
+            break;
+        }
+        thread::yield_now();
+    }
+    unplug_engine.stop_mic_capture();
+    assert!(seen_unplug.load(Ordering::Acquire));
+    unplug_engine.shutdown();
+}
+
+#[test]
+fn engine_concurrent_start_stop_cancellation_and_probe() {
+    let backend = MockBackend::ok();
+    let barrier = Arc::new(Barrier::new(2));
+    *lock_or_recover(&backend.play_barrier, "set_barrier") = Some(Arc::clone(&barrier));
+    let engine = Arc::new(DesktopAudioEngine::new(backend));
+
+    let eng_play = Arc::clone(&engine);
+    let wav = build_silent_wav(10);
+    let join = thread::spawn(move || eng_play.play_wav_bytes(&wav, true));
+    barrier.wait();
+    engine.stop_playback();
+    let outcome = join.join();
+    assert!(matches!(outcome, Ok(Ok(false))));
+    engine.shutdown();
+
+    let probe_engine = DesktopAudioEngine::new(MockBackend::ok());
+    let report = probe_engine.probe_self_test();
+    assert_eq!(report.backend, "mock");
+    assert_eq!(report.output_devices, 1);
+    assert_eq!(report.input_devices, 1);
+    assert_eq!(report.playback, "ok");
+    assert_eq!(report.capture, "ok");
+    probe_engine.shutdown();
+}

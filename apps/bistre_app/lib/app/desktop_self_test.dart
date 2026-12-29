@@ -2,16 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/bistre_engine.dart';
 import '../platform/desktop_host.dart';
-import '../platform/host_channel.dart';
 import 'desktop_self_test_probes.dart';
 
 export 'desktop_self_test_probes.dart'
-    show DesktopSelfTestStep, HostChannelInvoke;
+    show DesktopAudioProbeAdapter, DesktopSelfTestStep, HostChannelInvoke;
 
 /// Structured report emitted by headless desktop `--self-test` execution.
 class DesktopSelfTestReport {
@@ -74,10 +72,10 @@ Future<int> runDesktopSelfTestEntrypoint(List<String> args) async {
 /// Executes real production desktop initialization checks:
 /// 1. Embedded daemon startup/attach and health verification over FFI/IPC.
 /// 2. Platform vault key roundtrip (Windows DPAPI / Linux key + XChaCha20-Poly1305).
-/// 3. Native `bistre/desktop_host` audio/mic handler registration parity.
+/// 3. Unified Rust FFI desktop audio probe (device list, volume, WAV playback, mic capture).
 Future<DesktopSelfTestReport> runDesktopSelfTest({
   BistreEngineGateway? gateway,
-  HostChannelInvoke? invokeHost,
+  DesktopAudioProbeAdapter? audioProbe,
   String? dataDirOverride,
   String? platformOverride,
   Future<void> Function(String dataDir)? stopTempDaemon,
@@ -86,7 +84,7 @@ Future<DesktopSelfTestReport> runDesktopSelfTest({
   final totalWatch = Stopwatch()..start();
   final platform = platformOverride ?? Platform.operatingSystem;
   final effectiveGateway = gateway ?? FrbBistreEngineGateway();
-  final effectiveInvoke = invokeHost ?? _defaultInvokeHost;
+  final effectiveAudio = audioProbe ?? DesktopAudioProbeAdapter.live();
   final steps = <DesktopSelfTestStep>[];
 
   final (dataDir, ownsTempDir) = await _resolveSelfTestDataDir(dataDirOverride);
@@ -106,7 +104,7 @@ Future<DesktopSelfTestReport> runDesktopSelfTest({
               detail: 'skipped because daemon_health failed',
             ),
     );
-    steps.add(await runAudioChannelParityStep(effectiveInvoke, platform));
+    steps.add(await runAudioFfiProbeStep(effectiveAudio, platform));
   } finally {
     await _cleanupSelfTestRuntime(
       gateway: effectiveGateway,
@@ -134,10 +132,6 @@ Future<(String, bool)> _resolveSelfTestDataDir(String? override) async {
   final dir = await Directory.systemTemp.createTemp('bistre_self_test_');
   return (dir.path, true);
 }
-
-Future<Object?> _defaultInvokeHost(String method, [Object? arguments]) =>
-    const MethodChannel(kBistreHostChannelName)
-        .invokeMethod<Object?>(method, arguments);
 
 Future<void> _cleanupSelfTestRuntime({
   required BistreEngineGateway gateway,

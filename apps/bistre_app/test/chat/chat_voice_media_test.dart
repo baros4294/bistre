@@ -15,6 +15,7 @@ import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
+import 'package:bistre_app/platform/desktop_host_helpers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -442,6 +443,11 @@ void main() {
     (tester) async {
       final synthGate = Completer<Uint8List>();
       final spoken = <String>[];
+      debugDesktopPlayWavOverride = (
+        _, {
+        required bool waitForCompletion,
+      }) async => false;
+      addTearDown(() => debugDesktopPlayWavOverride = null);
       mockHostChannel(tester, (call) {
         if (call.method == 'playWavBytes') return false;
         if (call.method == 'speakTextAloud') {

@@ -29,6 +29,12 @@ zeroize.workspace = true
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 bistre-ipc-client.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 bistre-crypto.workspace = true
 tempfile.workspace = true

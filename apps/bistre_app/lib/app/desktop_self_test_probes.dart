@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import '../bridge/api.dart' as core;
 import '../bridge/bistre_engine.dart';
 
 /// Invokes a method on the native `bistre/desktop_host` platform channel.
@@ -12,6 +13,50 @@ typedef HostChannelInvoke = Future<Object?> Function(
   String method, [
   Object? arguments,
 ]);
+
+/// Adapter for probing the unified Rust FFI desktop audio engine during `--self-test`.
+class DesktopAudioProbeAdapter {
+  const DesktopAudioProbeAdapter({
+    required this.listDevices,
+    required this.setVolume,
+    required this.playWavBytes,
+    required this.stopPlayback,
+    required this.startMicCapture,
+    required this.stopMicCapture,
+  });
+
+  factory DesktopAudioProbeAdapter.live() => DesktopAudioProbeAdapter(
+    listDevices: core.audioListDevices,
+    setVolume: core.audioSetVolume,
+    playWavBytes: (wavBytes, {required bool waitForCompletion}) =>
+        core.audioPlayWavBytes(
+          wavBytes: wavBytes,
+          waitForCompletion: waitForCompletion,
+        ),
+    stopPlayback: core.audioStopPlayback,
+    startMicCapture: core.audioStartMicCapture,
+    stopMicCapture: core.audioStopMicCapture,
+  );
+
+  final Future<List<core.DesktopAudioDevice>> Function() listDevices;
+  final Future<core.DesktopAudioVolume> Function({
+    required double volume,
+    required bool muted,
+  })
+  setVolume;
+  final Future<void> Function(
+    List<int> wavBytes, {
+    required bool waitForCompletion,
+  })
+  playWavBytes;
+  final Future<void> Function() stopPlayback;
+  final Future<void> Function({
+    required void Function(Uint8List pcm16, double rmsLevel) onFrame,
+    required void Function(String error) onError,
+  })
+  startMicCapture;
+  final Future<void> Function() stopMicCapture;
+}
 
 /// Result of a single desktop `--self-test` verification step.
 class DesktopSelfTestStep {
@@ -137,46 +182,70 @@ Future<DesktopSelfTestStep> runVaultRoundtripStep(
   }
 });
 
-/// Verifies native `bistre/desktop_host` audio and microphone handler registration parity.
-Future<DesktopSelfTestStep> runAudioChannelParityStep(
-  HostChannelInvoke invokeHost,
+bool _isExpectedHeadlessAudioError(String message) =>
+    message.contains('Audio playback failed:') ||
+    message.contains('Microphone capture failed:') ||
+    message.contains('Microphone permission denied:');
+
+/// Exercises the unified Rust FFI desktop audio engine (device enumeration,
+/// volume/mute roundtrip, 5 ms silent WAV playback, stop, and mic start/stop).
+///
+/// Accepts structured `<Failure>: <Cause>. <Fix>` headless errors when no audio
+/// hardware is attached, and fails on `MissingPluginException`, `UnsupportedError`,
+/// or unstructured failures.
+Future<DesktopSelfTestStep> runAudioFfiProbeStep(
+  DesktopAudioProbeAdapter audio,
   String platform,
-) => _timedStep('audio_channel_parity', () async {
-  await invokeHost('stopAudioPlayback');
-  await invokeHost('stopMicCapture');
-  final notes = <String>[
-    'stopAudioPlayback=ok',
-    'stopMicCapture=ok',
-    await _probeMicStart(invokeHost),
-    if (platform == 'windows') await _probeWindowsWavPlayback(invokeHost),
-  ];
-  return (true, notes.join('; '));
-});
+) => _timedStep('audio_ffi_probe', () async {
+  final devices = await audio.listDevices();
+  final outputs = devices.where((d) => d.kind == 'output').length;
+  final inputs = devices.where((d) => d.kind == 'input').length;
 
-Future<String> _probeMicStart(HostChannelInvoke invokeHost) async {
+  final muted = await audio.setVolume(volume: 0.5, muted: true);
+  final restored = await audio.setVolume(volume: 1.0, muted: false);
+  if (!muted.muted || restored.muted) {
+    return (false, 'volume state roundtrip mismatch');
+  }
+
+  String playbackNote;
   try {
-    final started = await invokeHost('startMicCapture');
-    if (started == true) {
-      await invokeHost('stopMicCapture');
-      return 'startMicCapture=started_and_stopped';
+    await audio.playWavBytes(_buildSilentWavBytes(), waitForCompletion: true);
+    await audio.stopPlayback();
+    playbackNote = 'playback=ok';
+  } on MissingPluginException {
+    rethrow;
+  } on UnsupportedError {
+    rethrow;
+  } on Object catch (error) {
+    final msg = '$error';
+    if (!_isExpectedHeadlessAudioError(msg)) {
+      return (false, 'unstructured playback error: $msg');
     }
-    return 'startMicCapture=returned_$started';
-  } on PlatformException catch (error) {
-    return 'startMicCapture=headless_platform_error(${error.code})';
+    playbackNote = 'playback=headless_no_device';
   }
-}
 
-Future<String> _probeWindowsWavPlayback(HostChannelInvoke invokeHost) async {
+  String captureNote;
   try {
-    final played = await invokeHost('playWavBytes', <String, Object?>{
-      'bytes': _buildSilentWavBytes(),
-    });
-    await invokeHost('stopAudioPlayback');
-    return 'playWavBytes=returned_$played';
-  } on PlatformException catch (error) {
-    return 'playWavBytes=headless_platform_error(${error.code})';
+    await audio.startMicCapture(onFrame: (_, _) {}, onError: (_) {});
+    await audio.stopMicCapture();
+    captureNote = 'capture=started_and_stopped';
+  } on MissingPluginException {
+    rethrow;
+  } on UnsupportedError {
+    rethrow;
+  } on Object catch (error) {
+    final msg = '$error';
+    if (!_isExpectedHeadlessAudioError(msg)) {
+      return (false, 'unstructured capture error: $msg');
+    }
+    captureNote = 'capture=headless_no_device';
   }
-}
+
+  return (
+    true,
+    'platform=$platform outputs=$outputs inputs=$inputs $playbackNote $captureNote',
+  );
+});
 
 /// Builds a minimal valid 16 kHz mono 16-bit PCM WAV buffer (5 ms of silence).
 Uint8List _buildSilentWavBytes() {

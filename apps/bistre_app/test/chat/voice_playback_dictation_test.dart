@@ -23,39 +23,39 @@ import '../support/test_helpers.dart';
 
 void main() {
   testWidgets(
-    'playLinuxWavBytesImpl serializes streamed chunks and stopAudioPlayback cancels queued ones',
+    'playDesktopWavBytesImpl forwards WAV chunks and stopAudioPlayback invokes desktop stop',
     (tester) async {
       mockHostChannel(
         tester,
         (call) => call.method == 'stopAudioPlayback' ? true : null,
       );
       final played = <int>[];
-      final firstGate = Completer<bool>();
-      debugLinuxPlayWavOverride = (bytes) {
-        played.add(bytes.first);
-        if (bytes.first == 1) return firstGate.future;
-        return Future<bool>.value(true);
+      var stopCalls = 0;
+      debugDesktopPlayWavOverride =
+          (bytes, {required bool waitForCompletion}) async {
+            played.add(bytes.first);
+            return true;
+          };
+      debugDesktopStopPlaybackOverride = () async {
+        stopCalls++;
       };
-      addTearDown(() => debugLinuxPlayWavOverride = null);
+      addTearDown(() {
+        debugDesktopPlayWavOverride = null;
+        debugDesktopStopPlaybackOverride = null;
+      });
 
-      expect(await playLinuxWavBytesImpl(const <int>[]), isFalse);
-      final ok1 = await playLinuxWavBytesImpl(const <int>[1, 2, 3]);
-      final ok2 = await playLinuxWavBytesImpl(const <int>[2, 3, 4]);
-      final ok3 = await playLinuxWavBytesImpl(const <int>[3, 4, 5]);
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      expect((ok1, ok2, ok3), (true, true, true));
-      expect(played, [1]);
+      expect(await playDesktopWavBytesImpl(const <int>[]), isFalse);
+      final ok1 = await playDesktopWavBytesImpl(const <int>[1, 2, 3]);
+      final ok2 = await playDesktopWavBytesImpl(const <int>[2, 3, 4]);
+      expect((ok1, ok2), (true, true));
+      expect(played, [1, 2]);
 
       await BistreDesktopHost.stopAudioPlayback();
-      firstGate.complete(true);
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      expect(played, [1]);
+      expect(stopCalls, 1);
 
-      final ok4 = await playLinuxWavBytesImpl(const <int>[4, 5, 6]);
-      final ok5 = await playLinuxWavBytesImpl(const <int>[5, 6, 7]);
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      expect((ok4, ok5), (true, true));
-      expect(played, [1, 4, 5]);
+      final ok3 = await playDesktopWavBytesImpl(const <int>[4, 5, 6]);
+      expect(ok3, isTrue);
+      expect(played, [1, 2, 4]);
     },
   );
 
@@ -65,14 +65,18 @@ void main() {
       final startSessionGate = Completer<String>();
       final startMicGate = Completer<bool>();
       var stopMicCalls = 0;
-      mockHostChannel(tester, (call) {
-        if (call.method == 'startMicCapture') return startMicGate.future;
-        if (call.method == 'stopMicCapture') {
-          stopMicCalls++;
-          return true;
-        }
-        return null;
+      debugDesktopStartMicCaptureOverride = ({
+        required onFrame,
+        required onError,
+      }) => startMicGate.future;
+      debugDesktopStopMicCaptureOverride = () async {
+        stopMicCalls++;
+      };
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
       });
+      mockHostChannel(tester, (call) => null);
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.on<String>('startLiveVoiceSession', (_) => startSessionGate.future);
 
@@ -115,17 +119,23 @@ void main() {
     (tester) async {
       var micStarted = 0;
       var micStopped = 0;
+      void Function(Uint8List pcm16, double rmsLevel)? capturedOnFrame;
+      debugDesktopStartMicCaptureOverride =
+          ({required onFrame, required onError}) async {
+            micStarted++;
+            capturedOnFrame = onFrame;
+            return true;
+          };
+      debugDesktopStopMicCaptureOverride = () async {
+        micStopped++;
+      };
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
       mockHostChannel(tester, (call) {
         if (call.method == 'dictateVoiceOnce') {
           return '__bistre_status:mic_unavailable';
-        }
-        if (call.method == 'startMicCapture') {
-          micStarted++;
-          return true;
-        }
-        if (call.method == 'stopMicCapture') {
-          micStopped++;
-          return true;
         }
         return null;
       });
@@ -137,14 +147,7 @@ void main() {
         await tester.pump();
         expect(micStarted, 1);
 
-        final pcmChunk = base64Encode(Uint8List(16000));
-        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-          'bistre/desktop_host',
-          const StandardMethodCodec().encodeMethodCall(
-            MethodCall('onMicPcmChunk', pcmChunk),
-          ),
-          (_) {},
-        );
+        capturedOnFrame?.call(Uint8List(16000), 0.25);
         await ctrl.voiceController.stopDictation();
         final heard = await tester.runAsync(() => dictateFuture);
         expect(heard, 'hello fallback');
@@ -337,10 +340,16 @@ void main() {
   testWidgets(
     'Live Voice transcript chunks update FloatingVoicePill without rebuilding PassageItem or composer controls',
     (tester) async {
-      mockHostChannel(
-        tester,
-        (call) => call.method == 'startMicCapture' ? true : null,
-      );
+      debugDesktopStartMicCaptureOverride = ({
+        required onFrame,
+        required onError,
+      }) async => true;
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
+      mockHostChannel(tester, (call) => null);
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final thread = gw.seedThread(title: 'Voice stream');
       final u1 = gw.seedNode(
@@ -427,10 +436,16 @@ void main() {
     'FloatingVoicePill Live Voice error renders Retry, Settings, End Live, and single HoverHint',
     (tester) async {
       var micStarts = false;
-      mockHostChannel(
-        tester,
-        (call) => call.method == 'startMicCapture' ? micStarts : null,
-      );
+      debugDesktopStartMicCaptureOverride = ({
+        required onFrame,
+        required onError,
+      }) async => micStarts;
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
+      mockHostChannel(tester, (call) => null);
       await withShell(tester, (shell) async {
         final ctrl = shell.controller;
         await ctrl.voiceController.toggleLiveVoiceSession();
@@ -509,10 +524,16 @@ void main() {
     'FloatingVoicePill Live Voice error stays single-row across phone, desktop, RTL, and 200% text',
     (tester) async {
       await tester.runAsync(LazyFontGate.arabic.ensureLoaded);
-      mockHostChannel(
-        tester,
-        (call) => call.method == 'startMicCapture' ? false : null,
-      );
+      debugDesktopStartMicCaptureOverride = ({
+        required onFrame,
+        required onError,
+      }) async => false;
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
+      mockHostChannel(tester, (call) => null);
       await withShell(tester, layout: ShellLayout.phone, (shell) async {
         final ctrl = shell.controller;
         for (final (layout, locale, scale) in const [
@@ -638,7 +659,16 @@ void main() {
     t,
   ) async {
     var micStarts = false;
-    mockHostChannel(t, (c) => c.method == 'startMicCapture' ? micStarts : null);
+    debugDesktopStartMicCaptureOverride = ({
+      required onFrame,
+      required onError,
+    }) async => micStarts;
+    debugDesktopStopMicCaptureOverride = () async {};
+    addTearDown(() {
+      debugDesktopStartMicCaptureOverride = null;
+      debugDesktopStopMicCaptureOverride = null;
+    });
+    mockHostChannel(t, (c) => null);
     await withShell(t, (s) async {
       final c = s.controller;
       await c.voiceController.toggleLiveVoiceSession();
@@ -696,15 +726,21 @@ void main() {
         BistreDesktopHost.canDictate || BistreDesktopHost.canCaptureMic,
       );
       var micStarted = 0;
+      debugDesktopStartMicCaptureOverride =
+          ({required onFrame, required onError}) async {
+            micStarted++;
+            return true;
+          };
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
       mockHostChannel(tester, (call) {
         if (call.method == 'dictateVoiceOnce') {
           return '__bistre_status:mic_unavailable';
         }
-        if (call.method == 'startMicCapture') {
-          micStarted++;
-          return true;
-        }
-        return call.method == 'stopMicCapture' ? true : null;
+        return null;
       });
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.on<String>('transcribeDictationAudio', (_) async => 'dictated note');
@@ -935,12 +971,18 @@ void main() {
 }
 
 void _mockFallbackDictationHost(WidgetTester tester) {
+  debugDesktopStartMicCaptureOverride = ({
+    required onFrame,
+    required onError,
+  }) async => true;
+  debugDesktopStopMicCaptureOverride = () async {};
+  addTearDown(() {
+    debugDesktopStartMicCaptureOverride = null;
+    debugDesktopStopMicCaptureOverride = null;
+  });
   mockHostChannel(tester, (call) {
     if (call.method == 'dictateVoiceOnce') {
       return '__bistre_status:mic_unavailable';
-    }
-    if (call.method == 'startMicCapture' || call.method == 'stopMicCapture') {
-      return true;
     }
     return null;
   });

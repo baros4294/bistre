@@ -38,15 +38,38 @@ Future<bool> invokeChannelBool(
   return ok;
 }
 
-typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
+typedef DesktopPlayWavFn = Future<bool> Function(
+  Uint8List wavBytes, {
+  required bool waitForCompletion,
+});
+typedef DesktopStartMicFn = Future<bool> Function({
+  required void Function(Uint8List pcm16, double rmsLevel) onFrame,
+  required void Function(String error) onError,
+});
 
 @visibleForTesting
-LinuxPlayWavFn? debugLinuxPlayWavOverride;
+DesktopPlayWavFn? debugDesktopPlayWavOverride;
 
-int _linuxWavGeneration = 0;
-Future<void> _linuxWavTail = Future<void>.value();
-int _linuxWavQueued = 0;
-const int _kMaxLinuxQueuedWavChunks = 64;
+@visibleForTesting
+Future<void> Function()? debugDesktopStopPlaybackOverride;
+
+@visibleForTesting
+DesktopStartMicFn? debugDesktopStartMicCaptureOverride;
+
+@visibleForTesting
+Future<void> Function()? debugDesktopStopMicCaptureOverride;
+
+@visibleForTesting
+Future<core.DesktopAudioVolume> Function({
+  required double volume,
+  required bool muted,
+})?
+debugDesktopSetVolumeOverride;
+
+@visibleForTesting
+Future<List<core.DesktopAudioDevice>> Function()?
+debugDesktopListDevicesOverride;
+
 const MethodChannel _kPhoneUseChannel = MethodChannel('bistre/phone_use');
 
 Future<bool> playWavBytesImpl(
@@ -59,13 +82,13 @@ Future<bool> playWavBytesImpl(
     recordHostAudioFailure('playWavBytes', 'wav_empty');
     return Future<bool>.value(false);
   }
-  if (kTargetIsLinux) {
-    return playLinuxWavBytesImpl(
+  if (kTargetIsDesktop) {
+    return playDesktopWavBytesImpl(
       wavBytes,
       waitForCompletion: waitForCompletion,
     );
   }
-  if (kTargetIsWindows || kTargetIsAndroid) {
+  if (kTargetIsAndroid) {
     return invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
       'bytes': Uint8List.fromList(wavBytes),
       'waitForCompletion': waitForCompletion,
@@ -75,40 +98,118 @@ Future<bool> playWavBytesImpl(
   return Future<bool>.value(false);
 }
 
-Future<bool> playLinuxWavBytesImpl(
+bool _desktopPlaybackActive = false;
+bool _desktopMicActive = false;
+
+Future<bool> playDesktopWavBytesImpl(
   List<int> wavBytes, {
   bool waitForCompletion = false,
 }) async {
   if (wavBytes.isEmpty) return false;
   final bytes = wavBytes is Uint8List ? wavBytes : Uint8List.fromList(wavBytes);
-  final play =
-      debugLinuxPlayWavOverride ??
-      (Uint8List data) => core.linuxPlayWavBytes(wavBytes: data);
-  if (waitForCompletion) {
-    final gen = ++_linuxWavGeneration;
-    _linuxWavQueued = 0;
-    try {
-      return await play(bytes) && _linuxWavGeneration == gen;
-    } on Object catch (e) {
-      recordHostAudioError('playWavBytes', e);
-      debugPrint('[bistre] linuxPlayWavBytes failed: $e');
-      return false;
+  try {
+    if (debugDesktopPlayWavOverride case final hook?) {
+      final ok = await hook(bytes, waitForCompletion: waitForCompletion);
+      if (!ok && lastHostAudioError == null) {
+        recordHostAudioFailure('playWavBytes', 'playWavBytes_returned_false');
+      }
+      return ok;
+    }
+    _desktopPlaybackActive = true;
+    await core.audioPlayWavBytes(
+      wavBytes: bytes,
+      waitForCompletion: waitForCompletion,
+    );
+    return true;
+  } on Object catch (e) {
+    recordHostAudioError('playWavBytes', e);
+    debugPrint('[bistre] audioPlayWavBytes failed: $e');
+    return false;
+  }
+}
+
+Future<bool> startDesktopMicCaptureImpl({
+  required void Function(String pcmBase64) onPcmBase64,
+  required void Function(double rmsLevel) onLevel,
+  required void Function(String error) onError,
+}) async {
+  void handleFrame(Uint8List pcm16, double rmsLevel) {
+    onLevel(rmsLevel);
+    if (pcm16.isNotEmpty) {
+      onPcmBase64(base64Encode(pcm16));
     }
   }
-  if (_linuxWavQueued >= _kMaxLinuxQueuedWavChunks) return false;
-  final gen = _linuxWavGeneration;
-  _linuxWavQueued++;
-  _linuxWavTail = _linuxWavTail.then((_) async {
-    _linuxWavQueued = (_linuxWavQueued - 1).clamp(0, _kMaxLinuxQueuedWavChunks);
-    if (_linuxWavGeneration != gen) return;
-    try {
-      await play(bytes);
-    } on Object catch (e) {
-      recordHostAudioError('playWavBytes', e);
-      debugPrint('[bistre] linuxPlayWavBytes failed: $e');
+
+  void handleError(String error) {
+    recordHostAudioError('startMicCapture', error);
+    onError(error);
+  }
+
+  try {
+    if (debugDesktopStartMicCaptureOverride case final hook?) {
+      final ok = await hook(onFrame: handleFrame, onError: handleError);
+      if (!ok && lastHostAudioError == null) {
+        recordHostAudioFailure(
+          'startMicCapture',
+          'startMicCapture_returned_false',
+        );
+      }
+      return ok;
     }
-  });
-  return true;
+    _desktopMicActive = true;
+    await core.audioStartMicCapture(onFrame: handleFrame, onError: handleError);
+    return true;
+  } on Object catch (e) {
+    _desktopMicActive = false;
+    recordHostAudioError('startMicCapture', e);
+    debugPrint('[bistre] audioStartMicCapture failed: $e');
+    return false;
+  }
+}
+
+Future<void> stopDesktopMicCaptureImpl() async {
+  try {
+    if (debugDesktopStopMicCaptureOverride case final hook?) {
+      await hook();
+      return;
+    }
+    if (!_desktopMicActive || !core.BistreNativeBridge.isInitialized) return;
+    _desktopMicActive = false;
+    await core.audioStopMicCapture();
+  } on Object catch (e) {
+    debugPrint('[bistre] audioStopMicCapture failed: $e');
+  }
+}
+
+Future<core.DesktopAudioVolume?> setDesktopAudioVolumeImpl({
+  required double volume,
+  bool muted = false,
+}) async {
+  if (!kTargetIsDesktop) return null;
+  try {
+    if (debugDesktopSetVolumeOverride case final hook?) {
+      return await hook(volume: volume, muted: muted);
+    }
+    return await core.audioSetVolume(volume: volume, muted: muted);
+  } on Object catch (e) {
+    recordHostAudioError('setAudioVolume', e);
+    debugPrint('[bistre] audioSetVolume failed: $e');
+    return null;
+  }
+}
+
+Future<List<core.DesktopAudioDevice>> listDesktopAudioDevicesImpl() async {
+  if (!kTargetIsDesktop) return const <core.DesktopAudioDevice>[];
+  try {
+    if (debugDesktopListDevicesOverride case final hook?) {
+      return await hook();
+    }
+    return await core.audioListDevices();
+  } on Object catch (e) {
+    recordHostAudioError('listAudioDevices', e);
+    debugPrint('[bistre] audioListDevices failed: $e');
+    return const <core.DesktopAudioDevice>[];
+  }
 }
 
 String linuxAutostartEntryImpl(String executable) {
@@ -155,8 +256,19 @@ Future<bool> speakTextAloudImpl(
 }
 
 Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
-  _linuxWavGeneration++;
-  _linuxWavQueued = 0;
+  if (kTargetIsDesktop) {
+    try {
+      if (debugDesktopStopPlaybackOverride case final hook?) {
+        await hook();
+      } else if (_desktopPlaybackActive &&
+          core.BistreNativeBridge.isInitialized) {
+        _desktopPlaybackActive = false;
+        await core.audioStopPlayback();
+      }
+    } on Object catch (e) {
+      debugPrint('[bistre] audioStopPlayback failed: $e');
+    }
+  }
   if (kTargetIsLinux) {
     try {
       await core.linuxHostCall(action: 'stop_speaking', argsJson: '{}');

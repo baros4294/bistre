@@ -149,8 +149,43 @@ Future<String> linuxHostCall({
 }) =>
     _requireRuntime((b) => b.linuxHostCall(action: action, argsJson: argsJson));
 
-Future<bool> linuxPlayWavBytes({required List<int> wavBytes}) =>
-    _requireRuntime((b) => b.linuxPlayWavBytes(wavBytes: wavBytes));
-
 Future<ClipboardAttachments> linuxClipboardAttachments() =>
     _requireRuntime((b) => b.linuxClipboardAttachments());
+
+Future<void> audioPlayWavBytes({
+  required List<int> wavBytes,
+  bool waitForCompletion = true,
+}) => BistreNativeBridge.ensureInitialized().audioPlayWavBytes(
+  wavBytes: wavBytes,
+  waitForCompletion: waitForCompletion,
+);
+
+Future<void> audioStopPlayback() =>
+    BistreNativeBridge.ensureInitialized().audioStopPlayback();
+
+Future<DesktopAudioVolume> audioSetVolume({
+  required double volume,
+  bool muted = false,
+}) => BistreNativeBridge.ensureInitialized().audioSetVolume(
+  volume: volume,
+  muted: muted,
+);
+
+Future<List<DesktopAudioDevice>> audioListDevices() =>
+    BistreNativeBridge.ensureInitialized().audioListDevices();
+
+Future<void> audioStartMicCapture({
+  required void Function(Uint8List pcm16, double rmsLevel) onFrame,
+  required void Function(String error) onError,
+  void Function()? onEnded,
+}) => BistreNativeBridge.ensureInitialized().audioStartMicCapture(
+  onFrame: onFrame,
+  onError: onError,
+  onEnded: onEnded,
+);
+
+Future<void> audioStopMicCapture() =>
+    BistreNativeBridge.ensureInitialized().audioStopMicCapture();
+
+Future<DesktopAudioProbeReport> audioProbe() =>
+    BistreNativeBridge.ensureInitialized().audioProbe();

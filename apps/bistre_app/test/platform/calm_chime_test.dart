@@ -154,13 +154,14 @@ void main() {
       final played = <Uint8List>[];
       var systemQuiet = true;
       BistreDesktopHost.debugIsSystemQuietOverride = () async => systemQuiet;
-      debugLinuxPlayWavOverride = (bytes) async {
-        played.add(bytes);
-        return true;
-      };
+      debugDesktopPlayWavOverride =
+          (bytes, {required bool waitForCompletion}) async {
+            played.add(bytes);
+            return true;
+          };
       addTearDown(() {
         BistreDesktopHost.debugIsSystemQuietOverride = null;
-        debugLinuxPlayWavOverride = null;
+        debugDesktopPlayWavOverride = null;
       });
       mockHostChannel(tester, (call) {
         if (call.method == 'isWindowFocused') return false;

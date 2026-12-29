@@ -45,6 +45,8 @@ pub use media::{attachments, remote_cleanup};
 #[cfg(feature = "desktop-host")]
 #[doc(hidden)]
 pub use ota::release_cli::run_ota_manifest_cli;
+#[cfg(any(windows, target_os = "linux"))]
+pub use platform::audio;
 #[cfg(feature = "desktop-host")]
 pub use platform::desktop_helpers;
 #[cfg(target_os = "android")]

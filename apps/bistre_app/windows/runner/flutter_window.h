@@ -9,11 +9,12 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
-#include "host_audio_channel.h"
 #include "host_media.h"
+#include "host_speech.h"
 #include "win32_window.h"
 
 // Returns empty string for the default data dir, or "_<16-hex>" for an isolated BISTRE_DATA_DIR.
@@ -44,7 +45,8 @@ class FlutterWindow : public Win32Window {
  private:
   void RegisterDesktopHostChannel();
   HostMedia* EnsureMedia();
-  HostAudioChannel* EnsureAudioChannel();
+  HostSpeech* EnsureSpeech();
+  void ResolvePendingSpeech(uint32_t expected_gen, bool ok, bool any_gen = false);
   void EmitWindowBoundsChanged();
   void EnsureTrayIcon(bool enable);
   void ShowTrayBalloon(const std::wstring& title, const std::wstring& body,
@@ -63,7 +65,10 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> host_channel_;
   std::unique_ptr<HostMedia> media_;
-  std::unique_ptr<HostAudioChannel> audio_channel_;
+  std::unique_ptr<HostSpeech> speech_;
+  std::mutex speech_result_mutex_;
+  uint32_t pending_speech_gen_ = 0;
+  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> pending_speech_result_;
   bool headless_self_test_ = false;
   bool has_shown_ = false;
   // Open maximized by default on first launch until saved bounds say otherwise.

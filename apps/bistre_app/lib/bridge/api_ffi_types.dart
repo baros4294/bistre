@@ -160,6 +160,42 @@ typedef _Async4Dart = void Function(
   int len4,
   Pointer<NativeFunction<_AsyncCbNative>> cb,
 );
+typedef _Async1FlagNative = Void Function(
+  Uint64 reqId,
+  Pointer<Uint8> p,
+  IntPtr len,
+  Uint8 flag,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
+typedef _Async1FlagDart = void Function(
+  int reqId,
+  Pointer<Uint8> p,
+  int len,
+  int flag,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
+typedef _AsyncFloatFlagNative = Void Function(
+  Uint64 reqId,
+  Float volume,
+  Uint8 muted,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
+typedef _AsyncFloatFlagDart = void Function(
+  int reqId,
+  double volume,
+  int muted,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
+typedef _AsyncEventCbNative = Void Function(
+  Uint64 reqId,
+  Pointer<NativeFunction<_EventCbNative>> eventCb,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
+typedef _AsyncEventCbDart = void Function(
+  int reqId,
+  Pointer<NativeFunction<_EventCbNative>> eventCb,
+  Pointer<NativeFunction<_AsyncCbNative>> cb,
+);
 typedef _SubscribeNative = Void Function(
   Pointer<NativeFunction<_EventCbNative>> cb,
 );
@@ -170,6 +206,9 @@ typedef _SubscribeDart = void Function(
 const int _kStatusOk = 0;
 const int _kStatusNone = 2;
 const int _kEventClosed = 255;
+const int _kMicEventPcmFrame = 0;
+const int _kMicEventEnded = 1;
+const int _kMicEventError = 2;
 
 /// Files or raw PNG bytes retrieved from the Linux clipboard.
 class ClipboardAttachments {

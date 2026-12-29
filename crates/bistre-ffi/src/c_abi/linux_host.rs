@@ -1,10 +1,10 @@
-//! Linux desktop host, WAV playback, and clipboard attachment C-ABI exports.
+//! Linux desktop host and clipboard attachment C-ABI exports.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::{
-    BistreAsyncCallback, STATUS_ERR, read_bytes, read_utf8, report_panic, result_bytes,
-    result_string, spawn_async, string_to_buf,
+    BistreAsyncCallback, STATUS_ERR, read_utf8, report_panic, result_bytes, result_string,
+    spawn_async, string_to_buf,
 };
 use crate::api;
 
@@ -36,35 +36,6 @@ pub unsafe extern "C" fn bistre_linux_host_call(
                 cb(req_id, STATUS_ERR, buf.ptr, buf.len);
             }
         }
-    }))
-    .is_err()
-    {
-        report_panic(req_id, cb);
-    }
-}
-
-/// Plays a short RIFF/WAVE clip on Linux.
-///
-/// # Safety
-/// `wav_ptr` must be valid for `wav_len` bytes for the duration of the call.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_linux_play_wav_bytes(
-    req_id: u64,
-    wav_ptr: *const u8,
-    wav_len: usize,
-    cb: BistreAsyncCallback,
-) {
-    if catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let wav = unsafe { read_bytes(wav_ptr, wav_len) };
-        spawn_async(req_id, cb, async move {
-            result_bytes(
-                api::linux_play_wav_bytes(wav)
-                    .await
-                    .map(|ok| vec![u8::from(ok)]),
-            )
-        });
     }))
     .is_err()
     {
