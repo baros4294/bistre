@@ -15,10 +15,48 @@ use super::{
     is_path_reparse_or_symlink, normalize_windows_verbatim,
 };
 
-/// Resolves `child` strictly inside `parent_root`, rejecting any symlink or Windows reparse
-/// point on every path segment between the canonical parent root and the child directory.
+fn is_windows_verbatim_drive(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() >= 7
+        && bytes.starts_with(br"\\?\")
+        && bytes.get(4).is_some_and(u8::is_ascii_alphabetic)
+        && bytes.get(5) == Some(&b':')
+        && bytes.get(6) == Some(&b'\\')
+}
+
+fn validate_not_unc_or_device(path: &Path) -> io::Result<()> {
+    let raw = path.to_string_lossy();
+    if raw.contains('\0') {
+        return Err(invalid("invalid_path_component"));
+    }
+    if raw.starts_with("//") {
+        return Err(denied("unc_or_device_path_rejected"));
+    }
+    if raw.starts_with(r"\\") && !is_windows_verbatim_drive(&raw) {
+        return Err(denied("unc_or_device_path_rejected"));
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        if let Some(Component::Prefix(prefix)) = path.components().next()
+            && matches!(
+                prefix.kind(),
+                Prefix::UNC(_, _) | Prefix::VerbatimUNC(_, _) | Prefix::DeviceNS(_)
+            )
+        {
+            return Err(denied("unc_or_device_path_rejected"));
+        }
+    }
+    Ok(())
+}
+
+/// Resolves `child` strictly inside `parent_root`, rejecting any symlink, mount-point, UNC/device
+/// path, or Windows reparse point on every path segment between the canonical parent root and the
+/// child directory.
 /// Returns the canonical child directory path guaranteed to be equal to or inside `canon_parent`.
 pub fn resolve_confined_dir(parent_root: &Path, child: &Path) -> io::Result<PathBuf> {
+    validate_not_unc_or_device(parent_root)?;
+    validate_not_unc_or_device(child)?;
     let canon_parent = normalize_windows_verbatim(std::fs::canonicalize(parent_root)?);
     if !std::fs::metadata(&canon_parent)?.is_dir() {
         return Err(invalid("parent_not_a_directory"));
@@ -51,6 +89,7 @@ pub fn resolve_confined_dir(parent_root: &Path, child: &Path) -> io::Result<Path
 /// junction/reparse point in any component, returning `(File, handle_verified_relative_path)`.
 #[cfg(feature = "cap-fs")]
 pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
+    validate_not_unc_or_device(root)?;
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
     reject_reparse_segments(
@@ -100,6 +139,7 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
 /// junction/reparse point in any component, returning `(File, handle_verified_relative_path)`.
 #[cfg(not(feature = "cap-fs"))]
 pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
+    validate_not_unc_or_device(root)?;
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
     reject_reparse_segments(
@@ -180,9 +220,9 @@ fn relative_paths_match(expected: &Path, actual: &Path) -> bool {
 /// Windows junction directory component.
 #[cfg(feature = "cap-fs")]
 pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
+    validate_not_unc_or_device(root)?;
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
-    #[cfg(windows)]
     reject_reparse_segments(&canon_root, &parts, false)?;
     let clean_rel = join_parts(Path::new(""), &parts);
     let dir = Dir::open_ambient_dir(&canon_root, ambient_authority())?;
@@ -200,6 +240,7 @@ pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
 /// Windows junction directory component.
 #[cfg(not(feature = "cap-fs"))]
 pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
+    validate_not_unc_or_device(root)?;
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
     reject_reparse_segments(&canon_root, &parts, false)?;
@@ -233,13 +274,27 @@ fn reject_reparse_segments(
     parts: &[OsString],
     allow_missing_leaf: bool,
 ) -> io::Result<()> {
+    #[cfg(unix)]
+    let root_dev = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(canon_root)?.dev()
+    };
     let mut cur = canon_root.to_path_buf();
     for (idx, part) in parts.iter().enumerate() {
         cur.push(part);
         let is_last = idx + 1 == parts.len();
         match is_path_reparse_or_symlink(&cur) {
             Ok(true) => return Err(denied("symlink_rejected")),
-            Ok(false) => {}
+            Ok(false) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    let meta = std::fs::symlink_metadata(&cur)?;
+                    if meta.is_dir() && meta.dev() != root_dev {
+                        return Err(denied("mount_point_rejected"));
+                    }
+                }
+            }
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 if allow_missing_leaf && is_last {
                     break;
@@ -253,12 +308,17 @@ fn reject_reparse_segments(
 }
 
 fn collect_relative_parts(rel: &Path) -> io::Result<Vec<OsString>> {
+    validate_not_unc_or_device(rel)?;
     let mut parts = Vec::new();
     for comp in rel.components() {
         match comp {
             Component::Normal(seg) => {
-                if seg.is_empty() || seg.to_string_lossy().contains('\0') {
+                let text = seg.to_string_lossy();
+                if seg.is_empty() || text.contains('\0') {
                     return Err(invalid("invalid_path_component"));
+                }
+                if text.contains('\\') || text.contains(':') {
+                    return Err(denied("path_traversal_rejected"));
                 }
                 parts.push(seg.to_os_string());
             }

@@ -236,3 +236,55 @@ fn spawn_detached_daemon_with_readiness_reports_ready_early_exit_and_timeout() -
     assert_eq!(outcome, super::DaemonReadinessOutcome::TimedOut);
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn kill_process_group_rejects_reserved_and_overflow_pgids() {
+    assert!(!super::kill_process_group(0));
+    assert!(!super::kill_process_group(1));
+    assert!(!super::kill_process_group(u32::MAX));
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[test]
+fn spawn_detached_daemon_rejects_relative_empty_and_traversal_paths() -> std::io::Result<()> {
+    use std::path::Path;
+
+    let dir = tempfile::tempdir()?;
+    let rel_err = super::spawn_detached_daemon(Path::new("relative/daemon"), dir.path());
+    assert!(rel_err.is_err());
+    assert_eq!(
+        rel_err.as_ref().err().map(std::io::Error::kind),
+        Some(std::io::ErrorKind::InvalidInput)
+    );
+
+    let empty_exe = super::spawn_detached_daemon(Path::new(""), dir.path());
+    assert!(empty_exe.is_err());
+
+    let empty_dir = super::spawn_detached_daemon(Path::new("/bin/true"), Path::new(""));
+    assert!(empty_dir.is_err());
+
+    let trav_exe = super::spawn_detached_daemon(Path::new("/tmp/../bin/true"), dir.path());
+    assert_eq!(
+        trav_exe.as_ref().err().map(std::io::Error::kind),
+        Some(std::io::ErrorKind::PermissionDenied)
+    );
+
+    let trav_dir =
+        super::spawn_detached_daemon(Path::new("/bin/true"), &dir.path().join("../escape"));
+    assert_eq!(
+        trav_dir.as_ref().err().map(std::io::Error::kind),
+        Some(std::io::ErrorKind::PermissionDenied)
+    );
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[test]
+fn daemon_ready_notifier_rejects_stdio_negative_and_closed_fds() {
+    for invalid_fd in [None, Some(-1), Some(0), Some(1), Some(2), Some(999_999)] {
+        let mut notifier = super::DaemonReadyNotifier::from_raw_fd(invalid_fd);
+        assert!(format!("{notifier:?}").contains("None"));
+        notifier.notify();
+    }
+}
