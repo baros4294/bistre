@@ -4,7 +4,6 @@
 use std::ffi::OsString;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use bistre_protocol::{
     BistreResult, DiagnosticKey, STORAGE_DETAIL_CORRUPT, atomic_write_bytes_private,
@@ -15,9 +14,10 @@ use super::{append_os_suffix, err_detail};
 
 /// Suffix for the private clean-shutdown sidecar sentinel (`<db_path>.clean`).
 pub const CLEAN_SHUTDOWN_SENTINEL_SUFFIX: &str = ".clean";
-const CLEAN_SENTINEL_MAGIC: &[u8; 4] = b"BCN2";
+const CLEAN_SENTINEL_MAGIC: &[u8; 4] = b"BCN3";
 const CLEAN_SENTINEL_LEN: usize = 37;
 const SQLITE_HEADER_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+const SQLITE_HEADER_LEN: usize = 100;
 
 /// Returns the path to the private clean-shutdown sidecar sentinel (`<db_path>.clean`).
 #[must_use]
@@ -25,7 +25,7 @@ pub fn clean_shutdown_sentinel_path(db_path: &Path) -> PathBuf {
     append_os_suffix(db_path, CLEAN_SHUTDOWN_SENTINEL_SUFFIX)
 }
 
-/// Verified metadata extracted from `<db_path>.clean` and the 64-byte SQLite file header.
+/// Verified metadata extracted from `<db_path>.clean` and the 100-byte SQLite file header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CleanBootSentinel {
     pub(crate) latest_cursor: u64,
@@ -34,12 +34,13 @@ pub(crate) struct CleanBootSentinel {
     pub(crate) user_version: u32,
 }
 
+/// Fingerprint of SQLite header fields that change on writes, checkpoints, or schema edits:
+/// bytes 24..44 (`change_counter`, `db_size_pages`, freelist trunk/count, `schema_cookie`)
+/// plus bytes 92..96 (`version_valid_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DbHeaderStamp {
-    change_counter: [u8; 4],
-    file_len: u64,
-    mtime_secs: u64,
-    mtime_nanos: u32,
+    header_fields: [u8; 20],
+    version_valid_for: [u8; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,10 +54,8 @@ impl CleanSentinelRecord {
     fn encode(self) -> [u8; CLEAN_SENTINEL_LEN] {
         let mut out = [0_u8; CLEAN_SENTINEL_LEN];
         out[0..4].copy_from_slice(CLEAN_SENTINEL_MAGIC);
-        out[4..8].copy_from_slice(&self.stamp.change_counter);
-        out[8..16].copy_from_slice(&self.stamp.file_len.to_be_bytes());
-        out[16..24].copy_from_slice(&self.stamp.mtime_secs.to_be_bytes());
-        out[24..28].copy_from_slice(&self.stamp.mtime_nanos.to_be_bytes());
+        out[4..24].copy_from_slice(&self.stamp.header_fields);
+        out[24..28].copy_from_slice(&self.stamp.version_valid_for);
         out[28..36].copy_from_slice(&self.latest_cursor.to_be_bytes());
         out[36] = u8::from(self.fts_stale);
         out
@@ -70,16 +69,12 @@ impl CleanSentinelRecord {
         if &arr[0..4] != CLEAN_SENTINEL_MAGIC || arr[36] > 1 {
             return None;
         }
+        let mut header_fields = [0_u8; 20];
+        header_fields.copy_from_slice(&arr[4..24]);
         Some(Self {
             stamp: DbHeaderStamp {
-                change_counter: [arr[4], arr[5], arr[6], arr[7]],
-                file_len: u64::from_be_bytes([
-                    arr[8], arr[9], arr[10], arr[11], arr[12], arr[13], arr[14], arr[15],
-                ]),
-                mtime_secs: u64::from_be_bytes([
-                    arr[16], arr[17], arr[18], arr[19], arr[20], arr[21], arr[22], arr[23],
-                ]),
-                mtime_nanos: u32::from_be_bytes([arr[24], arr[25], arr[26], arr[27]]),
+                header_fields,
+                version_valid_for: [arr[24], arr[25], arr[26], arr[27]],
             },
             latest_cursor: u64::from_be_bytes([
                 arr[28], arr[29], arr[30], arr[31], arr[32], arr[33], arr[34], arr[35],
@@ -91,8 +86,7 @@ impl CleanSentinelRecord {
 
 fn read_db_header_info(db_path: &Path) -> std::io::Result<Option<(DbHeaderStamp, bool, u32)>> {
     let mut file = std::fs::File::open(db_path)?;
-    let meta = file.metadata()?;
-    let mut hdr = [0_u8; 64];
+    let mut hdr = [0_u8; SQLITE_HEADER_LEN];
     if let Err(err) = file.read_exact(&mut hdr) {
         if err.kind() == std::io::ErrorKind::UnexpectedEof {
             return Ok(None);
@@ -102,15 +96,11 @@ fn read_db_header_info(db_path: &Path) -> std::io::Result<Option<(DbHeaderStamp,
     if &hdr[..16] != SQLITE_HEADER_MAGIC {
         return Ok(None);
     }
-    let mtime = match meta.modified()?.duration_since(std::time::UNIX_EPOCH) {
-        Ok(d) => d,
-        Err(_) => Duration::ZERO,
-    };
+    let mut header_fields = [0_u8; 20];
+    header_fields.copy_from_slice(&hdr[24..44]);
     let stamp = DbHeaderStamp {
-        change_counter: [hdr[24], hdr[25], hdr[26], hdr[27]],
-        file_len: meta.len(),
-        mtime_secs: mtime.as_secs(),
-        mtime_nanos: mtime.subsec_nanos(),
+        header_fields,
+        version_valid_for: [hdr[92], hdr[93], hdr[94], hdr[95]],
     };
     let wal_mode = hdr[18] == 2 && hdr[19] == 2;
     let user_version = u32::from_be_bytes([hdr[60], hdr[61], hdr[62], hdr[63]]);
@@ -121,7 +111,14 @@ fn read_db_header_info(db_path: &Path) -> std::io::Result<Option<(DbHeaderStamp,
 /// 16-byte SQLite header magic.
 #[cfg(test)]
 pub(crate) fn read_sqlite_change_counter(db_path: &Path) -> std::io::Result<Option<[u8; 4]>> {
-    Ok(read_db_header_info(db_path)?.map(|(stamp, _, _)| stamp.change_counter))
+    Ok(read_db_header_info(db_path)?.map(|(stamp, _, _)| {
+        [
+            stamp.header_fields[0],
+            stamp.header_fields[1],
+            stamp.header_fields[2],
+            stamp.header_fields[3],
+        ]
+    }))
 }
 
 fn wal_path_is_absent_or_empty(wal_path: &Path) -> bool {
@@ -194,25 +191,23 @@ fn read_clean_sentinel_bytes(sentinel_path: &Path) -> SentinelReadOutcome {
             return SentinelReadOutcome::Invalid;
         }
     };
-    let expected_len = u64::try_from(CLEAN_SENTINEL_LEN).unwrap_or(0);
-    let meta = match file.metadata() {
-        Ok(m) => m,
-        Err(err) => {
-            tracing::debug!(error = %err, "clean sentinel fstat failed; failing closed");
-            return SentinelReadOutcome::Invalid;
+    let mut buf = [0_u8; CLEAN_SENTINEL_LEN + 1];
+    let n = loop {
+        match file.read(&mut buf) {
+            Ok(read_len) => break read_len,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => {
+                tracing::debug!(error = %err, "clean sentinel read failed; failing closed");
+                return SentinelReadOutcome::Invalid;
+            }
         }
     };
-    if !meta.is_file() || meta.len() != expected_len {
+    if n != CLEAN_SENTINEL_LEN {
         return SentinelReadOutcome::Invalid;
     }
-    let mut buf = [0_u8; CLEAN_SENTINEL_LEN];
-    match file.read_exact(&mut buf) {
-        Ok(()) => SentinelReadOutcome::Valid(buf),
-        Err(err) => {
-            tracing::debug!(error = %err, "clean sentinel read failed; failing closed");
-            SentinelReadOutcome::Invalid
-        }
-    }
+    let mut out = [0_u8; CLEAN_SENTINEL_LEN];
+    out.copy_from_slice(&buf[..CLEAN_SENTINEL_LEN]);
+    SentinelReadOutcome::Valid(out)
 }
 
 #[cfg(not(unix))]
@@ -319,4 +314,58 @@ pub fn inject_orphan_node_for_test(db_path: &Path) -> BistreResult<()> {
         write_clean_shutdown_sentinel(db_path, 0, false)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn sentinel_rejects_oversized_legacy_and_truncated_files() -> TestResult {
+        let dir = tempdir()?;
+        let db_path = dir.path().join("sentinel_unit.sqlite");
+        let sentinel = clean_shutdown_sentinel_path(&db_path);
+
+        let mut hdr = [0_u8; SQLITE_HEADER_LEN];
+        hdr[..16].copy_from_slice(SQLITE_HEADER_MAGIC);
+        hdr[18] = 2;
+        hdr[19] = 2;
+        hdr[24..28].copy_from_slice(&42_u32.to_be_bytes());
+        hdr[60..64].copy_from_slice(&1_u32.to_be_bytes());
+        hdr[92..96].copy_from_slice(&42_u32.to_be_bytes());
+        bistre_protocol::atomic_write_bytes(&db_path, &hdr)?;
+
+        write_clean_shutdown_sentinel(&db_path, 77, true)?;
+        let consumed = consume_clean_shutdown_sentinel(&db_path)
+            .ok_or("expected valid BCN3 sentinel to be consumed")?;
+        assert_eq!(consumed.latest_cursor, 77);
+        assert!(consumed.fts_stale);
+        assert!(consumed.wal_mode);
+        assert_eq!(consumed.user_version, 1);
+
+        // Oversized sentinel (38 bytes) must fail closed and be unlinked.
+        let mut oversized = [0_u8; CLEAN_SENTINEL_LEN + 1];
+        oversized[..4].copy_from_slice(CLEAN_SENTINEL_MAGIC);
+        bistre_protocol::atomic_write_bytes(&sentinel, &oversized)?;
+        assert!(consume_clean_shutdown_sentinel(&db_path).is_none());
+        assert!(matches!(
+            std::fs::symlink_metadata(&sentinel),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound
+        ));
+
+        // Legacy BCN2 magic must fail closed and be unlinked.
+        let mut legacy = [0_u8; CLEAN_SENTINEL_LEN];
+        legacy[..4].copy_from_slice(b"BCN2");
+        bistre_protocol::atomic_write_bytes(&sentinel, &legacy)?;
+        assert!(consume_clean_shutdown_sentinel(&db_path).is_none());
+
+        // Truncated DB (< 100 bytes) must fail closed even with a sentinel present.
+        write_clean_shutdown_sentinel(&db_path, 5, false)?;
+        bistre_protocol::atomic_write_bytes(&db_path, &hdr[..64])?;
+        assert!(consume_clean_shutdown_sentinel(&db_path).is_none());
+        Ok(())
+    }
 }
