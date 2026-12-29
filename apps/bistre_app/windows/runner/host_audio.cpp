@@ -14,6 +14,7 @@ namespace {
 constexpr DWORD kRenderEventWaitMs = 200;
 constexpr DWORD kCaptureEventWaitMs = 200;
 constexpr int kMaxStalledDrainWaits = 15;
+constexpr int kMaxStalledWriteWaits = 15;
 constexpr REFERENCE_TIME kDefaultPeriod100Ns = 100000;  // 10 ms
 constexpr REFERENCE_TIME kMinBuffer100Ns = 400000;      // 40 ms
 
@@ -45,16 +46,31 @@ void ReleaseDeviceList(std::vector<IMMDevice*>* devices) {
   devices->clear();
 }
 
-WAVEFORMATEX BuildStandardStereoWaveFormat(bool ieee_float) {
+WAVEFORMATEX BuildStandardStereoPcm16WaveFormat(uint32_t sample_rate) {
   WAVEFORMATEX wfx{};
-  wfx.wFormatTag = ieee_float ? WAVE_FORMAT_IEEE_FLOAT : WAVE_FORMAT_PCM;
+  wfx.wFormatTag = WAVE_FORMAT_PCM;
   wfx.nChannels = 2;
-  wfx.nSamplesPerSec = 48000;
-  wfx.wBitsPerSample = ieee_float ? 32 : 16;
+  wfx.nSamplesPerSec = sample_rate;
+  wfx.wBitsPerSample = 16;
   wfx.nBlockAlign = static_cast<WORD>(wfx.nChannels * (wfx.wBitsPerSample / 8));
   wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
   wfx.cbSize = 0;
   return wfx;
+}
+
+WAVEFORMATEXTENSIBLE BuildExtensibleStereoFloatWaveFormat(uint32_t sample_rate) {
+  WAVEFORMATEXTENSIBLE ext{};
+  ext.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+  ext.Format.nChannels = 2;
+  ext.Format.nSamplesPerSec = sample_rate;
+  ext.Format.wBitsPerSample = 32;
+  ext.Format.nBlockAlign = 8;
+  ext.Format.nAvgBytesPerSec = sample_rate * ext.Format.nBlockAlign;
+  ext.Format.cbSize = 22;
+  ext.Samples.wValidBitsPerSample = 32;
+  ext.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+  ext.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+  return ext;
 }
 
 template <typename T>
@@ -187,7 +203,8 @@ AudioResult AudioResult::Fail(const char* fail_stage,
 
 bool IsRecoverableWasapiError(HRESULT hr) {
   return hr == AUDCLNT_E_DEVICE_INVALIDATED ||
-         hr == AUDCLNT_E_SERVICE_NOT_RUNNING;
+         hr == AUDCLNT_E_SERVICE_NOT_RUNNING ||
+         hr == RPC_E_DISCONNECTED;
 }
 
 WAVEFORMATEX BuildCaptureWaveFormat() {
@@ -470,7 +487,8 @@ AudioResult HostAudio::InitializeSharedClient(IMMDevice* device,
 
   // Stage 1: endpoint native MixFormat (preferred: avoids Windows DMO resamplers).
   ScopedCoTaskWaveFormat mix_fmt;
-  if (SUCCEEDED(client->GetMixFormat(&mix_fmt.ptr)) && mix_fmt.ptr != nullptr &&
+  const HRESULT mix_hr = client->GetMixFormat(&mix_fmt.ptr);
+  if (SUCCEEDED(mix_hr) && mix_fmt.ptr != nullptr &&
       WaveFormatExToPcmFormat(mix_fmt.ptr, &chosen_pcm)) {
     if (try_init_format(mix_fmt.ptr, 0, &use_event, &last_hr)) {
       *out_client = client;
@@ -479,14 +497,22 @@ AudioResult HostAudio::InitializeSharedClient(IMMDevice* device,
       *out_poll_ms = poll_ms;
       return AudioResult::Ok();
     }
+  } else if (FAILED(mix_hr)) {
+    last_hr = mix_hr;
   }
 
-  // Stage 2: probe IsFormatSupported with clip format and standard 48 kHz stereo
-  // formats (handles Spatial Audio / APO endpoints whose raw MixFormat fails).
+  // Stage 2: probe IsFormatSupported with clip format and standard 48/44.1 kHz
+  // stereo formats (handles Spatial Audio / APO endpoints whose raw MixFormat fails).
   const WAVEFORMATEX fallback_wfx = PcmFormatToWaveFormatEx(fallback_format);
-  const WAVEFORMATEX stereo_f32 = BuildStandardStereoWaveFormat(true);
-  const WAVEFORMATEX stereo_s16 = BuildStandardStereoWaveFormat(false);
-  const WAVEFORMATEX* probes[3] = {&fallback_wfx, &stereo_f32, &stereo_s16};
+  const WAVEFORMATEXTENSIBLE stereo_f32_48 =
+      BuildExtensibleStereoFloatWaveFormat(48000);
+  const WAVEFORMATEXTENSIBLE stereo_f32_44 =
+      BuildExtensibleStereoFloatWaveFormat(44100);
+  const WAVEFORMATEX stereo_s16_48 = BuildStandardStereoPcm16WaveFormat(48000);
+  const WAVEFORMATEX stereo_s16_44 = BuildStandardStereoPcm16WaveFormat(44100);
+  const WAVEFORMATEX* probes[5] = {
+      &fallback_wfx, &stereo_f32_48.Format, &stereo_f32_44.Format,
+      &stereo_s16_48, &stereo_s16_44};
 
   for (const WAVEFORMATEX* probe_wfx : probes) {
     if (client == nullptr && FAILED(activate(&client))) {
@@ -522,7 +548,8 @@ AudioResult HostAudio::InitializeSharedClient(IMMDevice* device,
   // conversion (for example Bluetooth HFP SCO or virtual audio devices).
   constexpr DWORD kAutoConvertFlags =
       AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-  const WAVEFORMATEX* auto_candidates[2] = {&fallback_wfx, &stereo_s16};
+  const WAVEFORMATEX* auto_candidates[3] = {
+      &fallback_wfx, &stereo_s16_48, &stereo_s16_44};
   for (const WAVEFORMATEX* auto_wfx : auto_candidates) {
     PcmFormat auto_pcm{};
     if (!WaveFormatExToPcmFormat(auto_wfx, &auto_pcm)) {
@@ -955,8 +982,17 @@ void HostAudio::RenderWorkerLoop() {
     }
 
     if (stream.client == nullptr) {
-      const AudioResult open_res =
+      ResetEvent(audio_event);
+      AudioResult open_res =
           OpenRenderStream(enumerator, item.format, audio_event, &stream);
+      if (!open_res.ok && IsRecoverableWasapiError(open_res.hr)) {
+        SafeRelease(&enumerator);
+        if (SUCCEEDED(CreateEnumerator(&enumerator)) && enumerator != nullptr) {
+          ResetEvent(audio_event);
+          open_res =
+              OpenRenderStream(enumerator, item.format, audio_event, &stream);
+        }
+      }
       if (!open_res.ok) {
         NotifyOnce(item.on_complete, open_res);
         continue;
@@ -972,10 +1008,11 @@ void HostAudio::RenderWorkerLoop() {
       continue;
     }
 
-    const size_t frame_bytes = stream.format.block_align;
-    const size_t total_frames = converted.size() / frame_bytes;
+    size_t frame_bytes = stream.format.block_align;
+    size_t total_frames = converted.size() / frame_bytes;
     size_t written_frames = 0;
     bool recovered_once = false;
+    int stalled_writes = 0;
     AudioResult write_res = AudioResult::Ok();
 
     while (written_frames < total_frames && !IsRenderCancelled(item.generation)) {
@@ -990,12 +1027,16 @@ void HostAudio::RenderWorkerLoop() {
         BYTE* dst = nullptr;
         fail_stage = "wasapi_render_get_buffer";
         hr = stream.render->GetBuffer(to_write, &dst);
+        if (SUCCEEDED(hr) && dst == nullptr) {
+          hr = E_POINTER;
+        }
         if (SUCCEEDED(hr) && dst != nullptr) {
           std::memcpy(dst, converted.data() + written_frames * frame_bytes,
                       static_cast<size_t>(to_write) * frame_bytes);
           fail_stage = "wasapi_render_release_buffer";
           hr = stream.render->ReleaseBuffer(to_write, 0);
           if (SUCCEEDED(hr)) {
+            stalled_writes = 0;
             written_frames += to_write;
             if (!stream.started) {
               fail_stage = "wasapi_start_render";
@@ -1021,6 +1062,7 @@ void HostAudio::RenderWorkerLoop() {
         if (!recovered_once && IsRecoverableWasapiError(hr) &&
             !IsRenderCancelled(item.generation)) {
           recovered_once = true;
+          ResetEvent(audio_event);
           const AudioResult reopen_res =
               OpenRenderStream(enumerator, item.format, audio_event, &stream);
           if (reopen_res.ok) {
@@ -1030,14 +1072,26 @@ void HostAudio::RenderWorkerLoop() {
               write_res = AudioResult::Fail("wasapi_render_convert", E_INVALIDARG);
               break;
             }
-            // Restart from frame 0 if stream format changed on recovery.
+            // Recompute frame geometry because the recovered endpoint may use
+            // a different sample rate, channel count, or sample format.
+            frame_bytes = stream.format.block_align;
+            total_frames = converted.size() / frame_bytes;
             written_frames = 0;
+            stalled_writes = 0;
             continue;
           }
           write_res = reopen_res;
         } else {
           write_res = AudioResult::Fail(fail_stage, hr);
         }
+        break;
+      }
+
+      if (++stalled_writes >= kMaxStalledWriteWaits) {
+        close_stream();
+        write_res = AudioResult::Fail(
+            "wasapi_render_stalled", HRESULT_FROM_WIN32(ERROR_TIMEOUT),
+            "audio render buffer did not advance");
         break;
       }
 
@@ -1135,8 +1189,16 @@ void HostAudio::CaptureWorkerLoop() {
     }
 
     CaptureStream stream{};
-    const AudioResult open_res =
+    ResetEvent(audio_event);
+    AudioResult open_res =
         OpenCaptureStream(enumerator, audio_event, &stream);
+    if (!open_res.ok && IsRecoverableWasapiError(open_res.hr)) {
+      SafeRelease(&enumerator);
+      if (SUCCEEDED(CreateEnumerator(&enumerator)) && enumerator != nullptr) {
+        ResetEvent(audio_event);
+        open_res = OpenCaptureStream(enumerator, audio_event, &stream);
+      }
+    }
     if (!open_res.ok) {
       NotifyOnce(req.on_started, open_res);
       continue;
