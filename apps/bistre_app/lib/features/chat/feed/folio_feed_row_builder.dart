@@ -303,7 +303,7 @@ Widget _buildPassageItem(
   final id = node.id;
   final isAst = row.kind == 'assistant_turn' || row.role == 'assistant';
   final text = row.body;
-  final actions = row.actions.toSet();
+  final actions = row.actions;
   bool has(String action) => actions.contains(action);
   final mutations = ctrl.messageMutationController;
   final branches = ctrl.threadBranchController;

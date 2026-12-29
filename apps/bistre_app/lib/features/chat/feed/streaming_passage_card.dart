@@ -5,8 +5,7 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../settings/shared/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/controller/live_turn_notifier.dart'
-    show LiveTurn, LiveTurnNotifier;
+import '../../shell/controller/live_turn_notifier.dart' show LiveTurnNotifier;
 import '../markdown/markdown_folio_view.dart';
 import '../timeline/live_run_status_bar.dart';
 import '../timeline/tool_approval_controls.dart' show ToolApprovalResponder;
@@ -75,11 +74,7 @@ Widget buildStreamingPassageCard(
       child: _StreamingPassageHost(
         liveTurn: controller.liveTurn,
         showThinkingCards: prefs.showThinkingCards,
-        builder: (context, turn, hasText, hasLiveThinking, thinkingVersion) {
-          final liveThinkingRope = hasLiveThinking ? turn?.thinkingRope : null;
-          final liveThinking = hasLiveThinking && liveThinkingRope == null
-              ? (turn?.thinking ?? '')
-              : '';
+        builder: (context, nodeId, hasText, hasLiveThinking) {
           final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
           final rawHeaderRow = hasActivity
               ? Row(children: [staticHeaderPrefix.flexible])
@@ -95,18 +90,13 @@ Widget buildStreamingPassageCard(
                 );
           final contentChildren = <Widget>[
             if (hasActivity)
-              UnifiedThinkingToolDrawer(
+              _StreamingThinkingDrawerHost(
+                liveTurn: controller.liveTurn,
+                showThinkingCards: prefs.showThinkingCards,
                 steps: combinedSteps,
-                liveThinking: liveThinking,
-                liveThinkingRope: liveThinkingRope,
-                liveThinkingVersion: thinkingVersion,
-                liveThinkingStreamId: hasLiveThinking ? turn?.nodeId : null,
                 totalDurationMs: committedDurationMs,
-                isStreaming: true,
                 hasSignature: hasSignature,
-                autoCollapse: prefs.autoCollapseThinking,
-                renderMath: prefs.renderMathFormulas,
-                foldCodeBlocks: prefs.autoCollapseCodeBlocks,
+                prefs: prefs,
                 reduceMotionOverride: reduceMotionOverride,
                 liveStatusWidget: liveStatusWidget,
                 peekFadeColor: theme.bgCanvas,
@@ -123,7 +113,7 @@ Widget buildStreamingPassageCard(
             if (hasText)
               MarkdownFolioView(
                 markdown: '',
-                streamId: turn?.nodeId,
+                streamId: nodeId,
                 liveTurnListenable: controller.liveTurn,
                 onCopyCode: onCopyCode,
                 onOpenLink: onOpenLink ?? controller.openLink,
@@ -156,10 +146,9 @@ class _StreamingPassageHost extends StatefulWidget {
   final bool showThinkingCards;
   final Widget Function(
     BuildContext context,
-    LiveTurn? turn,
+    String? nodeId,
     bool hasText,
     bool hasLiveThinking,
-    int thinkingVersion,
   )
   builder;
 
@@ -169,7 +158,6 @@ class _StreamingPassageHost extends StatefulWidget {
 
 class _StreamingPassageHostState extends State<_StreamingPassageHost> {
   bool _hasText = false, _hasLiveThinking = false;
-  int _thinkingVersion = 0;
   String? _nodeId;
 
   @override
@@ -199,16 +187,13 @@ class _StreamingPassageHostState extends State<_StreamingPassageHost> {
     final turn = widget.liveTurn.value;
     final nextText = turn?.hasText ?? false;
     final nextThink = widget.showThinkingCards && (turn?.hasThinking ?? false);
-    final nextThinkVer = nextThink ? turn!.thinkingVersion : 0;
     final nextId = turn?.nodeId;
     final changed =
         nextText != _hasText ||
         nextThink != _hasLiveThinking ||
-        nextThinkVer != _thinkingVersion ||
         nextId != _nodeId;
     _hasText = nextText;
     _hasLiveThinking = nextThink;
-    _thinkingVersion = nextThinkVer;
     _nodeId = nextId;
     return changed;
   }
@@ -218,11 +203,125 @@ class _StreamingPassageHostState extends State<_StreamingPassageHost> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(
-    context,
-    widget.liveTurn.value,
-    _hasText,
-    _hasLiveThinking,
-    _thinkingVersion,
-  );
+  Widget build(BuildContext context) =>
+      widget.builder(context, _nodeId, _hasText, _hasLiveThinking);
+}
+
+class _StreamingThinkingDrawerHost extends StatefulWidget {
+  const _StreamingThinkingDrawerHost({
+    required this.liveTurn,
+    required this.showThinkingCards,
+    required this.steps,
+    required this.totalDurationMs,
+    required this.hasSignature,
+    required this.prefs,
+    required this.reduceMotionOverride,
+    required this.liveStatusWidget,
+    required this.peekFadeColor,
+    required this.onCopyCode,
+    required this.onQuoteThinking,
+    required this.onToolApproval,
+    required this.onRewindCheckpoint,
+    required this.onOpenLink,
+    required this.onOpenAttachment,
+    required this.attachmentPathResolver,
+  });
+
+  final LiveTurnNotifier liveTurn;
+  final bool showThinkingCards, hasSignature, reduceMotionOverride;
+  final List<TurnTimelineStep> steps;
+  final int totalDurationMs;
+  final UiDisplayPrefs prefs;
+  final Widget liveStatusWidget;
+  final Color peekFadeColor;
+  final ValueChanged<String> onCopyCode;
+  final ValueChanged<String>? onQuoteThinking, onRewindCheckpoint, onOpenLink;
+  final ToolApprovalResponder? onToolApproval;
+  final ValueChanged<EngineNodeAttachment> onOpenAttachment;
+  final String Function(EngineNodeAttachment) attachmentPathResolver;
+
+  @override
+  State<_StreamingThinkingDrawerHost> createState() =>
+      _StreamingThinkingDrawerHostState();
+}
+
+class _StreamingThinkingDrawerHostState
+    extends State<_StreamingThinkingDrawerHost> {
+  int _thinkingVersion = 0;
+  bool _hasLiveThinking = false;
+  String? _nodeId;
+
+  @override
+  void initState() {
+    super.initState();
+    _capture();
+    widget.liveTurn.addListener(_onTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingThinkingDrawerHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.liveTurn != widget.liveTurn) {
+      oldWidget.liveTurn.removeListener(_onTick);
+      widget.liveTurn.addListener(_onTick);
+    }
+    _capture();
+  }
+
+  @override
+  void dispose() {
+    widget.liveTurn.removeListener(_onTick);
+    super.dispose();
+  }
+
+  bool _capture() {
+    final turn = widget.liveTurn.value;
+    final nextThink = widget.showThinkingCards && (turn?.hasThinking ?? false);
+    final nextVer = nextThink ? turn!.thinkingVersion : 0;
+    final nextId = turn?.nodeId;
+    final changed =
+        nextThink != _hasLiveThinking ||
+        nextVer != _thinkingVersion ||
+        nextId != _nodeId;
+    _hasLiveThinking = nextThink;
+    _thinkingVersion = nextVer;
+    _nodeId = nextId;
+    return changed;
+  }
+
+  void _onTick() {
+    if (_capture() && mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final turn = widget.liveTurn.value;
+    final liveThinkingRope = _hasLiveThinking ? turn?.thinkingRope : null;
+    final liveThinking = _hasLiveThinking && liveThinkingRope == null
+        ? (turn?.thinking ?? '')
+        : '';
+    return UnifiedThinkingToolDrawer(
+      steps: widget.steps,
+      liveThinking: liveThinking,
+      liveThinkingRope: liveThinkingRope,
+      liveThinkingVersion: _thinkingVersion,
+      liveThinkingStreamId: _hasLiveThinking ? _nodeId : null,
+      totalDurationMs: widget.totalDurationMs,
+      isStreaming: true,
+      hasSignature: widget.hasSignature,
+      autoCollapse: widget.prefs.autoCollapseThinking,
+      renderMath: widget.prefs.renderMathFormulas,
+      foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      liveStatusWidget: widget.liveStatusWidget,
+      peekFadeColor: widget.peekFadeColor,
+      onCopyCode: widget.onCopyCode,
+      onQuoteThinking: widget.onQuoteThinking,
+      onToolApproval: widget.onToolApproval,
+      onRewindCheckpoint: widget.onRewindCheckpoint,
+      onOpenLink: widget.onOpenLink,
+      onOpenAttachment: widget.onOpenAttachment,
+      attachmentPathResolver: widget.attachmentPathResolver,
+    );
+  }
 }

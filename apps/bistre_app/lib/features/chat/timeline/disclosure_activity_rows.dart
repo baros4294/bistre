@@ -63,7 +63,7 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
       onToggle: () => setState(() => _open = !_open),
       color: theme.inkMuted,
       reduceMotionOverride: widget.reduceMotionOverride,
-      child: bistreColumn([
+      childBuilder: (_) => bistreColumn([
         MarkdownFolioView(
           markdown: widget.text,
           onCopyCode: widget.onCopyCode,
@@ -122,7 +122,7 @@ class GroupedActionRowState extends State<GroupedActionRow> {
       color: theme.inkSecondary,
       leadingIcon: widget.icon,
       reduceMotionOverride: widget.reduceMotionOverride,
-      child: bistreColumn([
+      childBuilder: (_) => bistreColumn([
         for (final entry in widget.entries)
           ToolTimelineRow(
             key: ValueKey(entry.id),
@@ -143,7 +143,7 @@ Widget _disclosureActivityRow(
   required bool open,
   required VoidCallback onToggle,
   required Color color,
-  required Widget child,
+  required WidgetBuilder childBuilder,
   BistreUiIcon? leadingIcon,
   bool reduceMotionOverride = false,
 }) {
@@ -183,12 +183,12 @@ Widget _disclosureActivityRow(
     DisclosureReveal(
       open: open,
       reduceMotionOverride: reduceMotionOverride,
-      child: BistreSpacing.only(s: 6, t: 4).pad(
+      childBuilder: (ctx) => BistreSpacing.only(s: 6, t: 4).pad(
         DecoratedBox(
           decoration: BoxDecoration(
             border: BorderDirectional(start: BorderSide(color: guideColor)),
           ),
-          child: BistreSpacing.only(s: 10).pad(child),
+          child: BistreSpacing.only(s: 10).pad(childBuilder(ctx)),
         ),
       ),
     ),

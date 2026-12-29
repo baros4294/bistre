@@ -232,12 +232,19 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     FolioController ctrl,
   ) {
     final proj = _coordinator.matchingProjection;
-    final hasStreamingRow = proj.rows.any((r) => r.kind == 'streaming_turn');
+    final rawRows = proj.rows;
+    var hasStreamingRow = false;
+    for (var i = rawRows.length - 1; i >= 0; i--) {
+      if (rawRows[i].kind == 'streaming_turn') {
+        hasStreamingRow = true;
+        break;
+      }
+    }
     final rows = (!ctrl.isStreaming && hasStreamingRow)
-        ? proj.rows
+        ? rawRows
               .where((r) => r.kind != 'streaming_turn')
               .toList(growable: false)
-        : proj.rows;
+        : rawRows;
     if (rows.isEmpty && ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
@@ -295,9 +302,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           itemBuilder: (ctx, i) {
             final row = i < rows.length ? rows[i] : null;
             final rowId = row?.id ?? '__streaming_turn__';
-            return KeyedSubtree(
+            if (row == null || row.kind == 'streaming_turn') {
+              return KeyedSubtree(
+                key: ValueKey<String>(rowId),
+                child: buildFolioFeedRow(ctx, rowCtx, i),
+              );
+            }
+            return _MemoizedFeedRow(
               key: ValueKey<String>(rowId),
-              child: buildFolioFeedRow(ctx, rowCtx, i),
+              rowCtx: rowCtx,
+              row: row,
+              index: i,
             );
           },
         ),
@@ -307,6 +322,77 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           child: SizedBox(height: kFeedBottomOverlaySlot),
         ),
       ],
+    );
+  }
+}
+
+class _MemoizedFeedRow extends StatefulWidget {
+  const _MemoizedFeedRow({
+    super.key,
+    required this.rowCtx,
+    required this.row,
+    required this.index,
+  });
+
+  final FolioFeedRowContext rowCtx;
+  final EngineRenderRow row;
+  final int index;
+
+  @override
+  State<_MemoizedFeedRow> createState() => _MemoizedFeedRowState();
+}
+
+class _MemoizedFeedRowState extends State<_MemoizedFeedRow> {
+  Object? _cacheKey;
+  Widget? _cachedChild;
+
+  Object _computeKey(BuildContext context) {
+    final rowCtx = widget.rowCtx;
+    final ctrl = rowCtx.controller;
+    final row = widget.row;
+    final pager = row.branchPager;
+    final isComparing =
+        pager != null && ctrl.isComparingBranch(pager.parentKey);
+    final isRevealTarget =
+        rowCtx.revealNodeId != null && row.matchesNodeId(rowCtx.revealNodeId!);
+    final isAst = row.kind == 'assistant_turn' || row.role == 'assistant';
+    final nodeId = row.nodeId;
+    final sources = isAst && nodeId != null
+        ? ctrl.threadBranchController.groundingFor(nodeId)
+        : const <EngineGroundingSource>[];
+    return (
+      row,
+      rowCtx.projection.threadId,
+      isComparing,
+      row.kind == 'branch_fold_banner' &&
+          ctrl.threadBranchController.isUnfoldingBranch(row.key),
+      rowCtx.isPhoneTouch && widget.index + 2 >= rowCtx.itemCount,
+      isRevealTarget,
+      isRevealTarget ? rowCtx.revealCompare : false,
+      isRevealTarget ? rowCtx.revealSeq : 0,
+      rowCtx.appendedRowKey == row.key,
+      ctrl.showTokenMetrics,
+      ctrl.uiPrefs,
+      ctrl.reduceMotionOverride,
+      rowCtx.userName,
+      ctrl.profileAvatarPath,
+      rowCtx.assistantName,
+      rowCtx.activeProvider,
+      sources,
+      rowCtx.l10n.currentCatalog,
+      row.style.isPinnedContextStart ? BistreTheme.of(context) : null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key = _computeKey(context);
+    if (_cachedChild != null && _cacheKey == key) return _cachedChild!;
+    _cacheKey = key;
+    return _cachedChild = buildFolioFeedRow(
+      context,
+      widget.rowCtx,
+      widget.index,
     );
   }
 }
