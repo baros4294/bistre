@@ -1281,6 +1281,74 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         doc_plan = ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS, is_main_commit=False)
         self.assertEqual(json.loads(ci_planner.format_outputs(doc_plan)["rust_os_matrix"]), [])
 
+    def test_plan_single_pr_code_tree_txt_files_do_not_bypass_ci(self) -> None:
+        baseline_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/android/app/src/main/baseline-prof.txt"], NO_FLAGS
+        )
+        self.assertEqual(
+            baseline_plan["selected_jobs"],
+            ["guard-and-lint", "android-arm64-16kb"],
+        )
+        self.assertTrue(baseline_plan["android_perf"])
+        self.assertEqual(ci_planner.format_outputs(baseline_plan)["android_perf"], "true")
+
+        for linux_cmake in (
+            "apps/bistre_app/linux/runner/CMakeLists.txt",
+            "apps/bistre_app/linux/flutter/CMakeLists.txt",
+        ):
+            linux_plan = ci_planner.plan_single_pr([linux_cmake], NO_FLAGS)
+            self.assertEqual(
+                linux_plan["selected_jobs"],
+                ["guard-and-lint", "flutter-desktop-linux"],
+                f"Expected guard-and-lint + flutter-desktop-linux for {linux_cmake}",
+            )
+
+        windows_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/windows/flutter/CMakeLists.txt"], NO_FLAGS
+        )
+        self.assertEqual(
+            windows_plan["selected_jobs"],
+            ["guard-and-lint", "flutter-desktop-windows"],
+        )
+
+        fonts_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/assets/fonts/sha256sums.txt"], NO_FLAGS
+        )
+        self.assertEqual(
+            fonts_plan["selected_jobs"],
+            ["guard-and-lint", "flutter-test-linux"],
+        )
+
+    def test_plan_single_pr_guarded_docs_match_bistre_tool_collect_doc_files(self) -> None:
+        for guarded_doc in (
+            "SOUL.md",
+            "SECURITY.md",
+            "THIRD_PARTY_NOTICES.md",
+            ".agents/skills/plan/SKILL.md",
+        ):
+            plan = ci_planner.plan_single_pr([guarded_doc], NO_FLAGS)
+            self.assertEqual(
+                plan["selected_jobs"],
+                ["guard-and-lint"],
+                f"Expected guard-and-lint for {guarded_doc}",
+            )
+
+        self.assertEqual(
+            ci_planner.plan_single_pr(["docs/NOTES.md"], NO_FLAGS)["selected_jobs"],
+            [],
+        )
+
+    def test_plan_single_pr_main_android_dart_triggers_android_perf(self) -> None:
+        pr_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main_android.dart"], NO_FLAGS)
+        self.assertTrue(pr_plan["android_perf"])
+        self.assertEqual(ci_planner.format_outputs(pr_plan)["android_perf"], "true")
+
+        main_plan = ci_planner.plan_single_pr(
+            ["apps/bistre_app/lib/main_android.dart"], NO_FLAGS, is_main_commit=True
+        )
+        self.assertTrue(main_plan["android_perf"])
+        self.assertEqual(ci_planner.format_outputs(main_plan)["android_perf"], "true")
+
 
 if __name__ == "__main__":
     unittest.main()
