@@ -147,18 +147,16 @@ impl PowerCoordinator {
 
     /// Updates active sleep-guard preferences and re-applies immediately if runs are in flight.
     pub fn update_policy(&self, next: PowerLeasePolicy) -> PowerGuardStatus {
-        {
-            let mut state = lock_or_recover(&self.state, "power_state");
-            state.policy = next;
-            if state.active_leases > 0 {
-                if next.keep_awake_while_running {
-                    self.try_acquire_locked(&mut state);
-                } else {
-                    self.release_locked(&mut state, false);
-                }
+        let mut state = lock_or_recover(&self.state, "power_state");
+        state.policy = next;
+        if state.active_leases > 0 {
+            if next.keep_awake_while_running {
+                self.try_acquire_locked(&mut state);
+            } else {
+                self.release_locked(&mut state, false);
             }
         }
-        self.status()
+        self.status_from_locked(&state)
     }
 
     /// Acquires a run-scoped sleep lease. Drops release automatically when the final run ends.
@@ -171,7 +169,7 @@ impl PowerCoordinator {
 
     /// Gives back one run's keep-awake while the run waits for the user: an
     /// approval can wait for hours, and the machine may sleep meanwhile. Dropping the pause
-    /// takes the lease again.
+    /// takes the lease again only if a lease was actually paused.
     pub fn pause_for_user(self: &Arc<Self>) -> PowerUserPause {
         let reason = self.release_one();
         PowerUserPause {
@@ -195,14 +193,17 @@ impl PowerCoordinator {
         }
     }
 
-    fn release_one(&self) -> String {
+    fn release_one(&self) -> Option<String> {
         let mut state = lock_or_recover(&self.state, "power_state");
+        if state.active_leases == 0 {
+            return None;
+        }
         let prev_reason = state.reason.clone();
-        state.active_leases = state.active_leases.saturating_sub(1);
+        state.active_leases -= 1;
         if state.active_leases == 0 {
             self.release_locked(&mut state, true);
         }
-        prev_reason
+        Some(prev_reason)
     }
 
     /// Records whether desktop IPC is currently backed by persistent `bistre-daemon`.
@@ -253,9 +254,7 @@ impl PowerCoordinator {
         self.events_tx.subscribe()
     }
 
-    /// Returns a live status snapshot for UI telemetry-free indicators.
-    pub fn status(&self) -> PowerGuardStatus {
-        let state = lock_or_recover(&self.state, "power_state");
+    fn status_from_locked(&self, state: &PowerLeaseState) -> PowerGuardStatus {
         PowerGuardStatus {
             platform: self.backend.platform_name().to_owned(),
             keep_awake_active: state.keep_awake_active,
@@ -268,6 +267,12 @@ impl PowerCoordinator {
             active_run_count: state.active_leases,
         }
     }
+
+    /// Returns a live status snapshot for UI telemetry-free indicators.
+    pub fn status(&self) -> PowerGuardStatus {
+        let state = lock_or_recover(&self.state, "power_state");
+        self.status_from_locked(&state)
+    }
 }
 
 /// RAII lease releasing OS sleep inhibition automatically when an agent run finishes or drops.
@@ -278,7 +283,7 @@ pub struct PowerRunLease {
 
 impl Drop for PowerRunLease {
     fn drop(&mut self) {
-        self.coordinator.release_one();
+        let _released = self.coordinator.release_one();
     }
 }
 
@@ -286,13 +291,14 @@ impl Drop for PowerRunLease {
 #[derive(Debug)]
 pub struct PowerUserPause {
     coordinator: Arc<PowerCoordinator>,
-    reason: String,
+    reason: Option<String>,
 }
 
 impl Drop for PowerUserPause {
     fn drop(&mut self) {
-        self.coordinator
-            .add_lease(&std::mem::take(&mut self.reason));
+        if let Some(reason) = self.reason.take() {
+            self.coordinator.add_lease(&reason);
+        }
     }
 }
 
@@ -387,5 +393,43 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn pause_without_active_lease_does_not_leak_and_policy_toggles_cleanly() {
+        let coord = PowerCoordinator::new(Arc::new(NoopPowerGuardBackend));
+        let idle_pause = coord.pause_for_user();
+        drop(idle_pause);
+        assert_eq!(coord.status().active_run_count, 0);
+        assert!(!coord.status().keep_awake_active);
+
+        let lease1 = coord.acquire_run_lease("run-1");
+        let lease2 = coord.acquire_run_lease("run-2");
+        assert_eq!(coord.status().active_run_count, 2);
+        assert!(coord.status().keep_awake_active);
+
+        let pause = coord.pause_for_user();
+        assert_eq!(coord.status().active_run_count, 1);
+        drop(pause);
+        assert_eq!(coord.status().active_run_count, 2);
+
+        let off = coord.update_policy(PowerLeasePolicy {
+            keep_awake_while_running: false,
+            windows_keep_awake_on_battery: false,
+        });
+        assert!(!off.keep_awake_active);
+        assert_eq!(off.active_run_count, 2);
+
+        let on = coord.update_policy(PowerLeasePolicy {
+            keep_awake_while_running: true,
+            windows_keep_awake_on_battery: true,
+        });
+        assert!(on.keep_awake_active);
+        assert!(on.battery_override_active);
+
+        drop(lease1);
+        drop(lease2);
+        assert_eq!(coord.status().active_run_count, 0);
+        assert!(!coord.status().keep_awake_active);
     }
 }
