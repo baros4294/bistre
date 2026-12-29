@@ -97,12 +97,14 @@ void main() {
   });
 
   testWidgets(
-    'desktop smooth wheel burst progresses monotonically on every 16 ms VSYNC frame with single scroll lifecycle and low jank',
+    'desktop smooth wheel burst progresses monotonically on every 16 ms VSYNC frame with single scroll lifecycle and zero rebuild churn',
     (WidgetTester tester) async {
       final sc = ScrollController();
       addTearDown(sc.dispose);
       var scrollStarts = 0;
       var scrollEnds = 0;
+      var hostBuilds = 0;
+      var itemBuilds = 0;
       final mouse = TestPointer(1, PointerDeviceKind.mouse);
 
       await tester.pumpWidget(
@@ -110,22 +112,29 @@ void main() {
           textDirection: TextDirection.ltr,
           child: MediaQuery(
             data: const MediaQueryData(size: Size(1200, 720)),
-            child: ScrollConfiguration(
-              behavior: const BistreScrollBehavior(),
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (n) {
-                  if (n is ScrollStartNotification) scrollStarts++;
-                  if (n is ScrollEndNotification) scrollEnds++;
-                  return false;
-                },
-                child: ListView.builder(
-                  controller: sc,
-                  itemCount: 300,
-                  itemExtent: 44,
-                  itemBuilder: (_, i) =>
-                      SizedBox(height: 44, child: Text('row-$i')),
-                ),
-              ),
+            child: Builder(
+              builder: (_) {
+                hostBuilds++;
+                return ScrollConfiguration(
+                  behavior: const BistreScrollBehavior(),
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (n) {
+                      if (n is ScrollStartNotification) scrollStarts++;
+                      if (n is ScrollEndNotification) scrollEnds++;
+                      return false;
+                    },
+                    child: ListView.builder(
+                      controller: sc,
+                      itemCount: 300,
+                      itemExtent: 44,
+                      itemBuilder: (_, i) {
+                        itemBuilds++;
+                        return SizedBox(height: 44, child: Text('row-$i'));
+                      },
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -133,47 +142,36 @@ void main() {
 
       final center = tester.getCenter(find.byType(ListView));
       mouse.hover(center);
-      final watch = Stopwatch();
-      final frameMs = <double>[];
+      itemBuilds = 0;
       var prevOffset = sc.offset;
       var stalledBurstFrames = 0;
+      var regressedCoastFrames = 0;
       var maxOffset = 0.0;
 
       for (var i = 0; i < 10; i++) {
         await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
-        watch
-          ..reset()
-          ..start();
         await tester.pump(const Duration(milliseconds: 16));
-        watch.stop();
-        frameMs.add(watch.elapsedMicroseconds / 1000.0);
         if (sc.offset <= prevOffset) stalledBurstFrames++;
         if (sc.offset > maxOffset) maxOffset = sc.offset;
         prevOffset = sc.offset;
       }
 
       for (var i = 0; i < 36; i++) {
-        watch
-          ..reset()
-          ..start();
         await tester.pump(const Duration(milliseconds: 16));
-        watch.stop();
-        frameMs.add(watch.elapsedMicroseconds / 1000.0);
+        if (sc.offset < prevOffset) regressedCoastFrames++;
         if (sc.offset > maxOffset) maxOffset = sc.offset;
+        prevOffset = sc.offset;
       }
       await tester.pumpAndSettle();
 
-      final summary = ScenarioJankSummary.fromDurations(
-        'smooth_wheel_vsync_burst',
-        frameMs,
-      );
       expect(stalledBurstFrames, 0);
+      expect(regressedCoastFrames, 0);
       expect(scrollStarts, 1);
       expect(scrollEnds, 1);
+      expect(hostBuilds, 1);
+      expect(itemBuilds, lessThanOrEqualTo(36));
       expect(maxOffset, lessThanOrEqualTo(1200.5));
       expect(sc.offset, closeTo(1200.0, 1.0));
-      expect(summary.jankPct, lessThan(10.0));
-      expect(summary.p99Ms, lessThan(25.0));
     },
   );
 

@@ -7,7 +7,6 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
-import '../motion/disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 import '../theme/bistre_theme.dart';
 
 /// Smoothly interpolates discrete desktop mouse-wheel notches using a persistent
@@ -91,17 +90,21 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
     return 1.0 / hz;
   }
 
-  bool _canHandle(PointerScrollEvent event) {
-    final pos = _position;
-    if (pos == null || !pos.physics.shouldAcceptUserOffset(pos)) return false;
+  double? _acceptedDelta(ScrollPosition pos, PointerScrollEvent event) {
+    if (!pos.physics.shouldAcceptUserOffset(pos)) return null;
     final delta = _deltaForEvent(event);
-    if (delta == 0.0) return false;
+    if (delta == 0.0) return null;
     final base = _baseOffsetFor(pos, event, delta);
     final target = (base + delta).clamp(
       pos.minScrollExtent,
       pos.maxScrollExtent,
     );
-    return (target - pos.pixels).abs() > 0.01;
+    return (target - pos.pixels).abs() > 0.01 ? delta : null;
+  }
+
+  bool _canHandle(PointerScrollEvent event) {
+    final pos = _position;
+    return pos != null && _acceptedDelta(pos, event) != null;
   }
 
   void _cancelActivity() {
@@ -113,8 +116,9 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
 
   bool _handleScroll(PointerScrollEvent event) {
     final pos = _position;
-    if (pos == null || !_canHandle(event)) return false;
-    final delta = _deltaForEvent(event);
+    if (pos == null) return false;
+    final delta = _acceptedDelta(pos, event);
+    if (delta == null) return false;
     final reduce = BistreMotion.shouldReduceMotion(context);
     if (reduce ||
         event.kind == PointerDeviceKind.trackpad ||
@@ -221,6 +225,7 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
   }
 
   static const double _wheelSpringStiffness = 260.0;
+  static final double _wheelSpringOmega = math.sqrt(_wheelSpringStiffness);
   static const double _maxStepSec = 0.05;
   static const Tolerance _wheelTolerance = Tolerance(
     distance: 0.5,
@@ -311,15 +316,12 @@ class _SmoothWheelScrollActivity extends ScrollActivity {
       return;
     }
 
-    final sim = CriticallyDampedSpringSimulation(
-      stiffness: _wheelSpringStiffness,
-      start: current,
-      end: _target,
-      velocity: _velocity,
-      tolerance: _wheelTolerance,
-    );
-    var next = sim.x(dt);
-    var nextVel = sim.dx(dt);
+    final y0 = current - _target;
+    final b = _velocity + _wheelSpringOmega * y0;
+    final yTerm = y0 + b * dt;
+    final decay = math.exp(-_wheelSpringOmega * dt);
+    var next = _target + yTerm * decay;
+    var nextVel = (b - _wheelSpringOmega * yTerm) * decay;
     final dir = remaining.sign;
     if (dir != 0.0 && (next - _target).sign == dir) {
       next = _target;
@@ -428,6 +430,20 @@ class _RenderSmoothWheelBox extends RenderProxyBox {
       <_RenderSmoothWheelBox>[];
 
   static void _resolve(PointerEvent event) {
+    final count = _candidates.length;
+    if (count == 0) {
+      _activeEvent = null;
+      return;
+    }
+    if (count == 1) {
+      final box = _candidates[0];
+      _candidates.clear();
+      _activeEvent = null;
+      if (event is PointerScrollEvent && box.attached && box.onHandle(event)) {
+        event.respond(allowPlatformDefault: false);
+      }
+      return;
+    }
     final candidates = List<_RenderSmoothWheelBox>.of(_candidates);
     _candidates.clear();
     _activeEvent = null;
