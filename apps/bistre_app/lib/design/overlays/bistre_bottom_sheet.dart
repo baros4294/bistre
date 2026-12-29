@@ -48,17 +48,9 @@ class BistreBottomSheet extends StatefulWidget {
 
   /// Downward flick velocity threshold (logical px/s) that commits dismissal.
   static const double flingDismissVelocityPxPerSec = 420.0;
-
-  /// Fractional sheet height drag threshold that commits dismissal when released slowly.
   static const double dismissHeightFraction = 0.28;
-
-  /// Maximum logical px drag distance required to commit dismissal on tall sheets.
   static const double maxDismissThresholdPx = 120.0;
-
-  /// Maximum upward rubber-band overscroll distance (logical px) at the top detent.
   static const double maxUpwardOverscrollPx = 14.0;
-
-  /// Maximum sheet width on tablet viewports (>= 600 dp).
   static const double tabletMaxWidth = 560.0;
 
   @override

@@ -29,6 +29,7 @@ import '../l10n/localized_surfaces_suite.dart' as s27;
 import '../markdown/markdown_math_rich_test.dart' as s28;
 import '../markdown/markdown_streaming_test.dart' as s29;
 import '../markdown/wave75_editorial_math_mermaid_citations_test.dart' as s30;
+import '../overlays_onboarding_motion_test.dart' as s47;
 import '../platform/calm_chime_test.dart' as s31;
 import '../search/search_fuzzy_test.dart' as s32;
 import '../settings/agent_dialog_rpc_ledger_hardening_test.dart' as s33;
@@ -46,7 +47,7 @@ import '../shell/wave57_sidebar_bulk_search_test.dart' as s44;
 import '../studio/wave33_studio_workbench_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 2 (46 suites).
+/// Balanced Flutter test shard 2 (47 suites).
 const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s01.main),
   ShardSuite('bridge/snapshot_bin_test.dart', s02.main),
@@ -88,6 +89,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'markdown/wave75_editorial_math_mermaid_citations_test.dart',
     s30.main,
   ),
+  ShardSuite('overlays_onboarding_motion_test.dart', s47.main),
   ShardSuite('platform/calm_chime_test.dart', s31.main),
   ShardSuite('search/search_fuzzy_test.dart', s32.main),
   ShardSuite('settings/agent_dialog_rpc_ledger_hardening_test.dart', s33.main),

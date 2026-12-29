@@ -12,8 +12,10 @@ import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'hover_hint.dart';
 import 'overlay_focus_trap.dart';
+import 'popover_geometry.dart';
 
 export 'overlay_focus_trap.dart';
+export 'popover_geometry.dart';
 
 /// Safely resolves the localized dismiss label (`shell.dismiss`) even in bare widget tests.
 String? overlayDismissLabel(BuildContext context) => context
@@ -44,8 +46,6 @@ Widget overlayDismissBackdrop(
 );
 
 /// Restores keyboard focus to [node] on the next frame if it is still mounted and focusable.
-/// When [onlyIfUnclaimed] is true, skips restoration if another focusable node has already
-/// claimed primary focus (for example, when an action opens a dialog or focuses an input).
 void restoreFocusNextFrame(FocusNode? node, {bool onlyIfUnclaimed = false}) {
   if (node == null) return;
   WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -60,9 +60,7 @@ void restoreFocusNextFrame(FocusNode? node, {bool onlyIfUnclaimed = false}) {
   });
 }
 
-/// Keeps an anchored popover on screen: a popover that starts (or ends) at its trigger can run
-/// past the window edge on a phone. [popoverWidthFor] caps the width to the window, and
-/// [popoverShiftFor] returns the horizontal offset that moves the popover back inside.
+/// Effectful shell over [PopoverGeometry] that reads `MediaQuery` and `RenderBox` bounds.
 abstract final class PopoverPlacement {
   /// Space kept between a popover and the window edge.
   static const double margin = 12;
@@ -76,23 +74,18 @@ abstract final class PopoverPlacement {
     return box is RenderBox && box.hasSize && box.attached ? box : null;
   }
 
-  /// [preferred] scaled for the current text size (up to [kMaxTextScaledWidthFactor])
-  /// when [scaleWithText] is true, then capped to the window width less the margins.
   static double popoverWidthFor(
     BuildContext context,
     double preferred, {
     bool scaleWithText = true,
-  }) => math.max(
-    0,
-    math.min(
-      scaleWithText ? textScaledWidth(context, preferred) : preferred,
-      MediaQuery.sizeOf(context).width - 2 * margin,
-    ),
+  }) => PopoverGeometry.popoverWidth(
+    preferredWidth: scaleWithText
+        ? textScaledWidth(context, preferred)
+        : preferred,
+    viewportWidth: MediaQuery.sizeOf(context).width,
+    margin: margin,
   );
 
-  /// Horizontal offset for a popover of [width] whose start ([alignStart]) or end edge is
-  /// aligned with the same edge of the trigger owning [anchor], so it stays fully on screen.
-  /// Zero until the trigger has been laid out.
   static double popoverShiftFor(
     BuildContext anchor, {
     required double width,
@@ -100,22 +93,17 @@ abstract final class PopoverPlacement {
   }) {
     final box = _mountedBox(anchor);
     if (box == null) return 0;
-    final screen = MediaQuery.sizeOf(anchor).width;
-    final rtl = Directionality.of(anchor) == TextDirection.rtl;
-    final left = box.localToGlobal(Offset.zero).dx;
-    final right = left + box.size.width;
-    // The popover's left edge as anchored.
-    final atLeft = alignStart != rtl;
-    final placed = atLeft ? left : right - width;
-    final maxLeft = math.max(margin, screen - margin - width);
-    final clamped = placed.clamp(margin, maxLeft);
-    return clamped - placed;
+    return PopoverGeometry.horizontalShift(
+      anchorLeft: box.localToGlobal(Offset.zero).dx,
+      anchorWidth: box.size.width,
+      popoverWidth: width,
+      viewportWidth: MediaQuery.sizeOf(anchor).width,
+      margin: margin,
+      alignStart: alignStart,
+      rtl: Directionality.of(anchor) == TextDirection.rtl,
+    );
   }
 
-  /// Vertical placement for a popover anchored to [anchor]: opens above by default, or
-  /// flips below when the trigger sits near the middle/top of the window (e.g. centered
-  /// empty-chat composer) with more room underneath, and caps height to stay clear of the
-  /// soft keyboard (`viewInsets.bottom`), status bar (`padding.top`), and app header bar.
   static ({bool openBelow, double maxHeight}) verticalPlacementFor(
     BuildContext anchor, {
     BuildContext? verticalAnchor,
@@ -141,38 +129,24 @@ abstract final class PopoverPlacement {
         ? math.max(padding.top + margin, bodyTop + margin)
         : padding.top + headerReserve + margin;
     final box = _mountedBox(anchor);
-    if (box == null) {
-      return (
-        openBelow: preferBelow,
-        maxHeight: math.min(
-          preferredMaxHeight,
-          math.max(0.0, (usableBottom - usableTop) * 0.7),
-        ),
-      );
-    }
-    final topY = box.localToGlobal(Offset.zero).dy;
-    final bottomY = topY + box.size.height;
-    final aboveTopY =
-        _mountedBox(verticalAnchor)?.localToGlobal(Offset.zero).dy ?? topY;
-    final spaceAbove = math.max(0.0, aboveTopY - usableTop - verticalGap);
-    final spaceBelow = math.max(
-      0.0,
-      usableBottom - bottomY - margin - verticalGap,
-    );
-    final openBelow = preferBelow
-        ? (spaceBelow >= math.min(preferredMaxHeight, 280.0) ||
-              spaceBelow >= spaceAbove)
-        : preferAbove
-        ? spaceAbove < 140 && spaceBelow > spaceAbove
-        : spaceAbove < minAboveBeforeFlip && spaceBelow > spaceAbove;
-    final avail = openBelow ? spaceBelow : spaceAbove;
-    return (
-      openBelow: openBelow,
-      maxHeight: math.min(preferredMaxHeight, math.max(0.0, avail)),
+    final topY = box?.localToGlobal(Offset.zero).dy;
+    return PopoverGeometry.verticalPlacement(
+      usableTop: usableTop,
+      usableBottom: usableBottom,
+      anchorTop: topY,
+      anchorBottom: topY != null ? topY + box!.size.height : null,
+      verticalAnchorTop: _mountedBox(verticalAnchor)
+          ?.localToGlobal(Offset.zero)
+          .dy,
+      preferredMaxHeight: preferredMaxHeight,
+      minAboveBeforeFlip: minAboveBeforeFlip,
+      preferAbove: preferAbove,
+      preferBelow: preferBelow,
+      verticalGap: verticalGap,
+      margin: margin,
     );
   }
 
-  /// Places a popover beside a vertical rail anchor ([anchorContext]), clamped to safe viewport bounds.
   static ({double width, double maxHeight, Offset offset}) sidePlacementFor(
     BuildContext context, {
     required BuildContext? anchorContext,
@@ -182,53 +156,25 @@ abstract final class PopoverPlacement {
     required double preferredMaxHeight,
     required double gap,
   }) {
-    final size = MediaQuery.sizeOf(context);
-    final padding = MediaQuery.paddingOf(context);
-    final viewInsets = MediaQuery.viewInsetsOf(context);
-    final rtl = dir == TextDirection.rtl;
-    final minX = math.max(margin, padding.left + margin);
-    final maxX = math.max(
-      minX,
-      size.width - math.max(margin, padding.right + margin),
-    );
-    final fullW = math.max(0.0, maxX - minX);
-    final minY = padding.top + margin;
-    final maxY = math.max(
-      minY,
-      size.height - math.max(padding.bottom, viewInsets.bottom) - margin,
-    );
-    final maxH = math.min(preferredMaxHeight, math.max(0.0, maxY - minY));
-    final baseDx = rtl ? gap : -gap;
     final box = _mountedBox(anchorContext);
-    if (box == null) {
-      return (
-        width: math.min(preferredWidth, fullW),
-        maxHeight: maxH,
-        offset: Offset(baseDx, 0),
-      );
-    }
-    final origin = box.localToGlobal(Offset.zero);
-    final railEnd = origin.dx + box.size.width;
-    final beside = rtl ? maxX - (railEnd + gap) : origin.dx - gap - minX;
-    final width = math.min(
-      preferredWidth,
-      beside >= minBesideWidth ? beside : fullW,
-    );
-    final placedX = rtl ? railEnd + gap : origin.dx - gap - width;
-    final clampedX = placedX.clamp(minX, math.max(minX, maxX - width));
-    final centerY = origin.dy + box.size.height / 2;
-    final clampedY = maxY - minY >= maxH
-        ? centerY.clamp(minY + maxH / 2, maxY - maxH / 2)
-        : (minY + maxY) / 2;
-    return (
-      width: width,
-      maxHeight: maxH,
-      offset: Offset(baseDx + clampedX - placedX, clampedY - centerY),
+    return PopoverGeometry.sidePlacement(
+      viewportSize: MediaQuery.sizeOf(context),
+      viewportPadding: MediaQuery.paddingOf(context),
+      keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+      direction: dir,
+      anchorRect: box == null
+          ? null
+          : box.localToGlobal(Offset.zero) & box.size,
+      preferredWidth: preferredWidth,
+      minBesideWidth: minBesideWidth,
+      preferredMaxHeight: preferredMaxHeight,
+      gap: gap,
+      margin: margin,
     );
   }
 }
 
-/// Reusable anchored popover shell owning `LayerLink`, accessible dismiss scrim, placement math,
+/// Reusable anchored popover shell owning `LayerLink`, dismiss scrim, placement math,
 /// `AnchoredPopoverRegistry`, `FocusScope` trap + focus restore, `BlockSemantics`, and chrome.
 class BistreAnchoredPopover extends StatefulWidget {
   const BistreAnchoredPopover({
@@ -319,11 +265,8 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
           ?.localToGlobal(Offset.zero);
       final vOrigin = PopoverPlacement._mountedBox(widget.verticalAnchorContext)
           ?.localToGlobal(Offset.zero);
-      final anchorMoved =
-          _lastAnchorOrigin != null && tOrigin != _lastAnchorOrigin;
-      final verticalMoved =
-          _lastVerticalOrigin != null && vOrigin != _lastVerticalOrigin;
-      if (anchorMoved || verticalMoved) {
+      if ((_lastAnchorOrigin != null && tOrigin != _lastAnchorOrigin) ||
+          (_lastVerticalOrigin != null && vOrigin != _lastVerticalOrigin)) {
         setState(() {});
       }
     });
@@ -383,15 +326,6 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     super.dispose();
   }
 
-  Widget _buildBackdrop(BistreThemeData theme, bool phone) => Positioned.fill(
-    child: overlayDismissBackdrop(
-      context,
-      onDismiss: _dismiss,
-      dismissOnSecondaryTap: true,
-      color: phone ? theme.scrim.withValues(alpha: 0.45) : null,
-    ),
-  );
-
   AlignmentDirectional _anchorEdge(bool below, bool target) {
     final bottom = target ? below : !below;
     if (widget.alignStart) {
@@ -402,17 +336,6 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     return bottom
         ? AlignmentDirectional.bottomEnd
         : AlignmentDirectional.topEnd;
-  }
-
-  Widget _wrapSurface(Widget surface) {
-    final onHover = widget.onSurfaceHoverChanged;
-    if (onHover == null) return surface;
-    return MouseRegion(
-      opaque: false,
-      onEnter: (_) => onHover(true),
-      onExit: (_) => onHover(false),
-      child: surface,
-    );
   }
 
   ({BoxConstraints box, double shift, double verticalOffset, bool openBelow})
@@ -482,33 +405,40 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     final parentAnim = FolioOverlayFade.maybeAnimationOf(context);
+    Widget inner = ConstrainedBox(
+      constraints: p.box,
+      child: FolioSurface(
+        key: widget.surfaceKey,
+        tone: FolioTone.elevated,
+        borderRadius: widget.borderRadius,
+        padding: widget.scrollable
+            ? EdgeInsetsDirectional.zero
+            : widget.padding,
+        boxShadow: folioFloatingShadows(theme),
+        child: widget.scrollable
+            ? ScrollEdgeFade.singleChild(
+                fadeColor: theme.bgElevated,
+                padding: widget.padding,
+                child: widget.child,
+              )
+            : widget.child,
+      ),
+    );
+    if (widget.onSurfaceHoverChanged case final onHover?) {
+      inner = MouseRegion(
+        opaque: false,
+        onEnter: (_) => onHover(true),
+        onExit: (_) => onHover(false),
+        child: inner,
+      );
+    }
     final surface = BistreOverlayFocusTrap(
       focusScopeNode: _scope,
       debugLabel: 'bistre_anchored_popover',
       autofocus: widget.autofocus,
       restoreFocus: false,
       onDismiss: _dismiss,
-      child: _wrapSurface(
-        ConstrainedBox(
-          constraints: p.box,
-          child: FolioSurface(
-            key: widget.surfaceKey,
-            tone: FolioTone.elevated,
-            borderRadius: widget.borderRadius,
-            padding: widget.scrollable
-                ? EdgeInsetsDirectional.zero
-                : widget.padding,
-            boxShadow: folioFloatingShadows(theme),
-            child: widget.scrollable
-                ? ScrollEdgeFade.singleChild(
-                    fadeColor: theme.bgElevated,
-                    padding: widget.padding,
-                    child: widget.child,
-                  )
-                : widget.child,
-          ),
-        ),
-      ),
+      child: inner,
     );
     final dyBegin = p.openBelow ? -0.025 : 0.025;
     final animatedSurface = reduce
@@ -521,9 +451,8 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
               builder: (_, child) {
                 final t = parentAnim.value;
                 final s = 0.95 + 0.05 * t;
-                final dy = dyBegin * (1.0 - t);
                 return FractionalTranslation(
-                  translation: Offset(0, dy),
+                  translation: Offset(0, dyBegin * (1.0 - t)),
                   child: Transform(
                     alignment: followerAnchor,
                     transform: s == 1.0
@@ -541,7 +470,6 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
               beginScale: 0.95,
               scaleAlignment: followerAnchor,
               fade: true,
-              duration: BistreMotion.arriving,
               reduceMotionOverride: widget.reduceMotionOverride,
               child: surface,
             ),
@@ -557,7 +485,19 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     if (!widget.autofocus) return Stack(children: [follower]);
     return modalRouteSemantics(
       child: Stack(
-        children: [_buildBackdrop(theme, isPhoneWidth(context)), follower],
+        children: [
+          Positioned.fill(
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: _dismiss,
+              dismissOnSecondaryTap: true,
+              color: isPhoneWidth(context)
+                  ? theme.scrim.withValues(alpha: 0.45)
+                  : null,
+            ),
+          ),
+          follower,
+        ],
       ),
     );
   }
