@@ -2,99 +2,13 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'bistre_contrast.dart';
-import 'bistre_oklch.dart';
+import 'bistre_palettes.dart';
 import 'bistre_theme_metrics.dart';
+
 export 'bistre_contrast.dart';
 export 'bistre_oklch.dart';
+export 'bistre_palettes.dart';
 export 'bistre_theme_metrics.dart';
-
-/// HSV and OKLCH color-space helper and gradient stop provider for [BistreColorPicker].
-///
-/// Keeps all raw `Color` / `HSVColor` math strictly inside `bistre_theme.dart`.
-@immutable
-class BistreHsv {
-  const BistreHsv({
-    required this.hue,
-    required this.saturation,
-    required this.value,
-  });
-
-  final double hue, saturation, value;
-
-  factory BistreHsv.fromColor(Color color) {
-    final hsv = HSVColor.fromColor(color);
-    return BistreHsv(
-      hue: hsv.hue,
-      saturation: hsv.saturation,
-      value: hsv.value,
-    );
-  }
-
-  Color toColor() => HSVColor.fromAHSV(
-    1.0,
-    hue.clamp(0.0, 360.0),
-    saturation.clamp(0.0, 1.0),
-    value.clamp(0.0, 1.0),
-  ).toColor();
-
-  String toHex() => colorToHex(toColor());
-
-  static String colorToHex(Color c) =>
-      '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
-
-  static BistreOklch oklchFromColor(Color color) =>
-      BistreOklch.fromArgb(color.toARGB32());
-
-  static Color oklchToColor(BistreOklch oklch) => Color(oklch.toArgb());
-
-  static List<Color> oklchLightnessRampColors(
-    double chroma,
-    double hue, {
-    int stops = 9,
-  }) => <Color>[
-    for (var i = 0; i < stops; i++)
-      Color(BistreOklch(i / (stops - 1), chroma, hue).toArgb()),
-  ];
-
-  static List<Color> hueSpectrumColors() => const <Color>[
-    Color(0xFFFF0000),
-    Color(0xFFFFFF00),
-    Color(0xFF00FF00),
-    Color(0xFF00FFFF),
-    Color(0xFF0000FF),
-    Color(0xFFFF00FF),
-    Color(0xFFFF0000),
-  ];
-
-  List<Color> svHorizontalColors() => <Color>[
-    const Color(0xFFFFFFFF),
-    HSVColor.fromAHSV(1.0, hue.clamp(0.0, 360.0), 1.0, 1.0).toColor(),
-  ];
-
-  static List<Color> svVerticalOverlayColors() => const <Color>[
-    Color(0x00000000),
-    Color(0xFF000000),
-  ];
-
-  static Color pickerThumbStroke(Color swatch) =>
-      BistreAccentOption.highContrastInkOn(swatch);
-
-  static Color lerpColor(Color a, Color b, double t) => Color.lerp(a, b, t)!;
-
-  static Color blendOver(Color foreground, Color background) =>
-      Color.alphaBlend(foreground, background);
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is BistreHsv &&
-          other.hue == hue &&
-          other.saturation == saturation &&
-          other.value == value);
-
-  @override
-  int get hashCode => Object.hash(hue, saturation, value);
-}
 
 /// Curated Sepia Atelier accent presets plus custom user hex support.
 @immutable
@@ -108,7 +22,7 @@ class BistreAccentOption {
   });
 
   factory BistreAccentOption._p(String id, String hex) {
-    final c = _hexColors(hex);
+    final c = parseHexColorCsv(hex);
     return BistreAccentOption(
       id: id,
       dayPrimary: c[0],
@@ -136,17 +50,14 @@ class BistreAccentOption {
   static BistreAccentOption byId(String id) =>
       presets.firstWhere((p) => p.id == id, orElse: () => presets.first);
 
-  /// Parses `#RRGGBB` or `RRGGBB` into a `Color`, returning `null` when invalid.
   static Color? tryParseHex(String raw) {
     final argb = BistreContrast.tryParseHexArgb(raw);
     return argb == null ? null : Color(argb);
   }
 
-  /// `onFillInk`: selects warm ivory or dark ink on filled accent pills enforcing WCAG >= 4.5.
   static Color highContrastInkOn(Color bg) =>
       Color(BistreContrast.bestOnFill(bg.toARGB32()));
 
-  /// Opaque pressed/hovered fill for primary controls meeting WCAG >= [minRatio] (W3C G18).
   static Color opaqueStateFill(
     Color fill, {
     required Color onFill,
@@ -161,16 +72,12 @@ class BistreAccentOption {
     ),
   );
 
-  /// WCAG 2.2 contrast ratio between two opaque colors.
   static double contrastRatio(Color a, Color b) =>
       BistreContrast.contrastRatio(a.toARGB32(), b.toARGB32());
 
-  /// Absolute APCA `|Lc|` magnitude (`0..108`).
   static double apcaAbsLc(Color text, Color background) =>
       BistreContrast.apcaAbsLc(text.toARGB32(), background.toARGB32());
 
-  /// `readableInk`: nudges [ink] toward [toward] until it meets [minRatio] across
-  /// every surface in [surfaces] (`docs/DESIGN.md` §2, 4-surface auto-contrast).
   static Color readableInk(
     Color ink,
     List<Color> surfaces,
@@ -186,7 +93,7 @@ class BistreAccentOption {
   );
 }
 
-/// Calibrated Sepia Book color tokens anchored to `apps/bistre_app/assets/icons/bistre-icon.svg` (ADR-0011).
+/// Calibrated Sepia Book color tokens anchored to `apps/bistre_app/assets/icons/bistre-icon.svg`.
 /// Every text/background pair is mathematically verified WCAG AA (>=4.5:1) or AAA (>=7.5:1).
 @immutable
 class BistreThemeData {
@@ -217,7 +124,7 @@ class BistreThemeData {
   }) : _borderControl = borderControl;
 
   factory BistreThemeData._p(bool isDark, String hex) {
-    final c = _hexColors(hex);
+    final c = parseHexColorCsv(hex);
     return BistreThemeData(
       isDark: isDark,
       bgCanvas: c[0],
@@ -242,31 +149,19 @@ class BistreThemeData {
     );
   }
 
-  final bool isDark;
+  final bool isDark, reducedEffects;
   final Color bgCanvas, bgSurface, bgElevated, inkPrimary, inkSecondary;
   final Color inkMuted, accentWax, onAccentWax, accentBrass, statusOk;
   final Color statusWarn, statusErr, borderHairline;
-  final Color? _borderControl;
-
-  /// Interactive control outline meeting WCAG 1.4.11 (`>= 3.0:1`, `>= 3.5:1` in high contrast).
-  Color get borderControl => _borderControl ?? borderHairline;
+  final Color? _borderControl, codeBg;
   final Color selectionFill, hoverTint, scrim, windowBorder;
   final BistreTypographyConfig typography;
-
-  /// Low-memory mode: overlay drop shadows are skipped (`docs/DESIGN.md` §8).
-  final bool reducedEffects;
-
-  /// Active code block syntax theme id (`sepia_warm`, `github_light`, `espresso_amber`, `slate_dark`).
   final String syntaxThemeId;
 
-  /// Perceptually harmonized code-card background derived in OKLab from [bgCanvas].
-  final Color? codeBg;
-
-  /// Effective syntax theme id for token highlighting.
+  Color get borderControl => _borderControl ?? borderHairline;
   String get effectiveSyntaxThemeId => syntaxThemeId;
 
-  /// Resolves a complete theme combining the chosen color preset (or Light/Dark default),
-  /// user accent preset or custom hex, and user typography preferences.
+  /// Resolves a complete theme combining color preset, accent, typography, and contrast overrides.
   static BistreThemeData resolve({
     required bool isDark,
     String themeId = '',
@@ -277,154 +172,17 @@ class BistreThemeData {
     String syntaxThemeId = '',
     BistreCustomThemeOverrides customTheme = BistreCustomThemeOverrides.empty,
     bool highContrast = false,
-  }) {
-    final preset = BistreThemePreset.resolvePreset(themeId, isDark: isDark);
-    final base = preset.theme;
-
-    Color? optHex(String? hex) =>
-        hex == null ? null : BistreAccentOption.tryParseHex(hex);
-
-    final customCanvas = optHex(customTheme.bgCanvas);
-    final bgCanvas = customCanvas ?? base.bgCanvas;
-    final bgSurface = optHex(customTheme.bgSurface) ?? base.bgSurface;
-    final bgElevated = optHex(customTheme.bgElevated) ?? base.bgElevated;
-    final effectiveDark = customCanvas != null
-        ? BistreContrast.isDarkBackground(customCanvas.toARGB32())
-        : base.isDark;
-
-    final customAccent = accentPreset == 'custom'
-        ? BistreAccentOption.tryParseHex(customAccentHex)
-        : null;
-    var isCustomAccent = customAccent != null;
-    final opt = accentPreset != 'preset' && accentPreset != 'custom'
-        ? BistreAccentOption.byId(accentPreset)
-        : null;
-    var primaryAccent =
-        customAccent ??
-        (opt == null
-            ? base.accentWax
-            : (effectiveDark ? opt.nightPrimary : opt.dayPrimary));
-    var brassAccent =
-        customAccent ??
-        (opt == null
-            ? base.accentBrass
-            : (effectiveDark ? opt.nightBrass : opt.dayBrass));
-
-    if (optHex(customTheme.accentWax) case final wax?) {
-      primaryAccent = wax;
-      brassAccent = wax;
-      isCustomAccent = true;
-    }
-    if (optHex(customTheme.accentBrass) case final brass?) {
-      brassAccent = brass;
-      isCustomAccent = false;
-    }
-
-    final ct = customTheme;
-    final fb = effectiveDark ? warmDark : warmSepia;
-    Color raw(String? hex, Color fallback) => optHex(hex) ?? fallback;
-    final rawBorderHairline = raw(ct.borderHairline, base.borderHairline);
-
-    final hasCustomSurface = customCanvas != null || ct.inkPrimary != null;
-    int pick(String? hex, Color baseCol, Color alt) =>
-        (optHex(hex) ?? (customCanvas == null ? baseCol : alt)).toARGB32();
-    final rawBorderControl =
-        optHex(ct.borderHairline) ??
-        (customCanvas == null ? base.borderControl : fb.borderControl);
-
-    final solved = (ct.autoContrast || highContrast)
-        ? BistreContrast.solveThemeTokens(
-            isDark: effectiveDark,
-            highContrast: highContrast,
-            isCustomAccent: isCustomAccent,
-            hasCustomSurface: hasCustomSurface,
-            bgCanvas: bgCanvas.toARGB32(),
-            bgSurface: bgSurface.toARGB32(),
-            bgElevated: bgElevated.toARGB32(),
-            baseHoverTint: base.hoverTint.toARGB32(),
-            inkPrimary: pick(ct.inkPrimary, base.inkPrimary, fb.inkPrimary),
-            inkSecondary: pick(
-              ct.inkSecondary,
-              base.inkSecondary,
-              fb.inkSecondary,
-            ),
-            inkMuted: pick(ct.inkMuted, base.inkMuted, fb.inkMuted),
-            accentWax: primaryAccent.toARGB32(),
-            accentBrass: brassAccent.toARGB32(),
-            statusOk: pick(ct.statusOk, base.statusOk, fb.statusOk),
-            statusWarn: pick(ct.statusWarn, base.statusWarn, fb.statusWarn),
-            statusErr: pick(ct.statusErr, base.statusErr, fb.statusErr),
-            borderHairline: rawBorderHairline.toARGB32(),
-            borderControl: rawBorderControl.toARGB32(),
-          )
-        : null;
-    Color tok(int? solvedArgb, Color fallback) =>
-        solvedArgb == null ? fallback : Color(solvedArgb);
-    final inkPrimary = tok(
-      solved?.inkPrimary,
-      raw(ct.inkPrimary, base.inkPrimary),
-    );
-    final accentWax = tok(solved?.accentWax, primaryAccent);
-    final accentBrass = tok(solved?.accentBrass, brassAccent);
-    final codeBg = base.codeBg != null && customCanvas == null
-        ? base.codeBg
-        : (solved == null
-              ? null
-              : Color(
-                  BistreContrast.deriveCodeSurface(
-                    bgCanvas.toARGB32(),
-                    bgSurface.toARGB32(),
-                    isDark: effectiveDark,
-                  ),
-                ));
-
-    final scrim = customCanvas != null
-        ? (effectiveDark
-              ? const Color(0x990A0908)
-              : inkPrimary.withValues(alpha: 0.32))
-        : base.scrim;
-    final windowBorder = customCanvas != null
-        ? Color.lerp(bgCanvas, inkPrimary, effectiveDark ? 0.16 : 0.18)!
-        : base.windowBorder;
-    return BistreThemeData(
-      isDark: effectiveDark,
-      bgCanvas: bgCanvas,
-      bgSurface: bgSurface,
-      bgElevated: bgElevated,
-      inkPrimary: inkPrimary,
-      inkSecondary: tok(
-        solved?.inkSecondary,
-        raw(ct.inkSecondary, base.inkSecondary),
-      ),
-      inkMuted: tok(solved?.inkMuted, raw(ct.inkMuted, base.inkMuted)),
-      accentWax: accentWax,
-      onAccentWax: solved == null
-          ? BistreAccentOption.highContrastInkOn(primaryAccent)
-          : Color(solved.onAccentWax),
-      accentBrass: accentBrass,
-      statusOk: tok(solved?.statusOk, raw(ct.statusOk, base.statusOk)),
-      statusWarn: tok(solved?.statusWarn, raw(ct.statusWarn, base.statusWarn)),
-      statusErr: tok(solved?.statusErr, raw(ct.statusErr, base.statusErr)),
-      borderHairline: tok(solved?.borderHairline, rawBorderHairline),
-      borderControl: tok(solved?.borderControl, rawBorderControl),
-      selectionFill: accentBrass.withValues(
-        alpha: highContrast
-            ? (effectiveDark ? 0.32 : 0.26)
-            : (effectiveDark ? 0.24 : 0.22),
-      ),
-      hoverTint: solved != null
-          ? Color(solved.hoverTint)
-          : (hasCustomSurface
-                ? inkPrimary.withValues(alpha: 0.08)
-                : base.hoverTint),
-      scrim: scrim,
-      windowBorder: windowBorder,
-      typography: typography,
-      reducedEffects: reducedEffects || highContrast,
-      syntaxThemeId: syntaxThemeId,
-      codeBg: codeBg,
-    );
-  }
+  }) => resolveBistreThemeData(
+    isDark: isDark,
+    themeId: themeId,
+    accentPreset: accentPreset,
+    customAccentHex: customAccentHex,
+    typography: typography,
+    reducedEffects: reducedEffects,
+    syntaxThemeId: syntaxThemeId,
+    customTheme: customTheme,
+    highContrast: highContrast,
+  );
 
   static final Map<(bool, bool, Color, Color), List<BoxShadow>> _shadowCache =
       <(bool, bool, Color, Color), List<BoxShadow>>{};
@@ -436,25 +194,19 @@ class BistreThemeData {
   ) {
     if (reducedEffects) return const <BoxShadow>[];
     final key = (floating, isDark, scrim, inkPrimary);
-    return _shadowCache[key] ??= () {
-      if (_shadowCache.length >= 16) _shadowCache.clear();
-      final s = isDark ? dark : light;
-      final tint = isDark ? scrim : inkPrimary;
-      return List<BoxShadow>.unmodifiable(<BoxShadow>[
-        BoxShadow(
-          color: tint.withValues(alpha: s.$1),
-          blurRadius: s.$2,
-          offset: Offset(0, s.$3),
-        ),
-      ]);
-    }();
+    final cached = _shadowCache[key];
+    if (cached != null) return cached;
+    if (_shadowCache.length >= 16) _shadowCache.clear();
+    final s = isDark ? dark : light;
+    final color = (isDark ? scrim : inkPrimary).withValues(alpha: s.$1);
+    return _shadowCache[key] = List<BoxShadow>.unmodifiable(<BoxShadow>[
+      BoxShadow(color: color, blurRadius: s.$2, offset: Offset(0, s.$3)),
+    ]);
   }
 
-  /// Warm ambient shadow for elevated cards and active controls (cached).
   List<BoxShadow> get cardShadow =>
       _cachedShadow(false, (0.34, 10, 3), (0.06, 10, 3));
 
-  /// Architectural shadow for floating composer, popovers, and drawers (cached).
   List<BoxShadow> get floatingShadow =>
       _cachedShadow(true, (0.36, 16, 6), (0.09, 16, 6));
 
@@ -504,36 +256,26 @@ class BistreThemeData {
     codeBg: Color(0xFF161514),
   );
 
-  /// Canonical distinct color for a context breakdown segment (`messages`, `system_prompt`, ...).
   Color contextSegmentColor(String kind) =>
       Color(BistreContrast.contextSegmentArgb(kind, isDark: isDark));
 
-  /// Canonical distinct color for a local storage footprint segment (`database`, `attachments`, `cache`, `other`).
   Color storageSegmentColor(String kind) =>
       Color(BistreContrast.storageSegmentArgb(kind, isDark: isDark));
 
-  /// Recessed warm sepia/soot unfilled track for the radial context gauge ring.
   Color get contextRingTrack => Color(isDark ? 0xFF4F4943 : 0xFFCAC0B2);
 
-  /// Semantic recessed well fill derived from [hostSurface]: strictly darker
-  /// than [hostSurface] in both Light (shaded toward [inkPrimary]) and Dark /
-  /// Pure Black presets (shaded toward opaque [scrim]), eliminating inverted
-  /// bright washes in dark themes.
   Color recessedSurfaceOn(
     Color hostSurface, {
     double lightDepth = 0.055,
     double darkDepth = 0.42,
-  }) {
-    final target = isDark ? scrim.withValues(alpha: 1.0) : inkPrimary;
-    return Color.lerp(hostSurface, target, isDark ? darkDepth : lightDepth)!;
-  }
+  }) => Color.lerp(
+    hostSurface,
+    isDark ? scrim.withValues(alpha: 1.0) : inkPrimary,
+    isDark ? darkDepth : lightDepth,
+  )!;
 
-  /// Default recessed surface recessed below [bgSurface].
   Color get bgRecessed => recessedSurfaceOn(bgSurface);
 
-  /// Returns an opaque theme surface when [reducedEffects] is true, or
-  /// [surface] at [darkAlpha]/[lightAlpha] (optionally alpha-blended over
-  /// [blendOver]) otherwise.
   Color surfaceWash(
     Color surface, {
     required double darkAlpha,
@@ -548,8 +290,6 @@ class BistreThemeData {
     return blendOver == null ? tinted : BistreHsv.blendOver(tinted, blendOver);
   }
 
-  /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
-  /// palette is selected, and the selected palette surface otherwise.
   Color get codeCardSurface => syntaxThemeId.isEmpty
       ? (codeBg ??
             (isDark
@@ -593,7 +333,6 @@ class BistreThemeData {
 }
 
 /// Curated color themes with plain everyday names and WCAG-verified contrast ratios.
-/// everyday names and automatic 4-surface WCAG AA contrast via [BistreThemeData.resolve].
 @immutable
 class BistreThemePreset {
   const BistreThemePreset({required this.id, required this.theme});
@@ -620,13 +359,11 @@ class BistreThemePreset {
         ),
       ]);
 
-  /// Maps a stored preset ID to one of the 4 curated Sepia Book presets.
   static String migratePresetId(String id) => switch (id) {
     'day' || 'sepia' || 'night' || 'pure_black' => id,
     _ => 'day',
   };
 
-  /// Normalizes a persisted `AppSettings.theme` value, keeping `'system'` intact.
   static String normalizeSettingTheme(String id) =>
       id == 'system' ? 'system' : migratePresetId(id);
 
@@ -649,99 +386,6 @@ class BistreThemePreset {
       : migratePresetId(themeId);
 }
 
-/// Distinct WCAG-checked syntax highlighting token palettes (`sepia_warm`, `github_light`,
-/// `espresso_amber`, `slate_dark`) shared by Settings live preview and chat code fences.
-class BistreSyntaxPalette {
-  const BistreSyntaxPalette({
-    required this.id,
-    required this.background,
-    required this.base,
-    required this.comment,
-    required this.string,
-    required this.keyword,
-    required this.typeOrNumber,
-    required this.function,
-  });
-
-  factory BistreSyntaxPalette._p(String id, String hex) {
-    final c = _hexColors(hex);
-    return BistreSyntaxPalette(
-      id: id,
-      background: c[0],
-      base: c[1],
-      comment: c[2],
-      string: c[3],
-      keyword: c[4],
-      typeOrNumber: c[5],
-      function: c[6],
-    );
-  }
-
-  final String id;
-  final Color background,
-      base,
-      comment,
-      string,
-      keyword,
-      typeOrNumber,
-      function;
-
-  static final BistreSyntaxPalette sepiaWarm = BistreSyntaxPalette._p(
-    'sepia_warm',
-    'FFF0EDE8,FF1C1814,FF59524C,FF1F5D3C,FF74421B,FF6F430C,FF23497C',
-  );
-  static final BistreSyntaxPalette githubLight = BistreSyntaxPalette._p(
-    'github_light',
-    'FFF6F8FA,FF1F2328,FF57606A,FF0A3069,FFCF222E,FF0550AE,FF6639BA',
-  );
-  static final BistreSyntaxPalette espressoAmber = BistreSyntaxPalette._p(
-    'espresso_amber',
-    'FF141312,FFE6E1DB,FF9C968F,FF86C49D,FFD6A675,FFE5BC80,FF88B8E6',
-  );
-  static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
-    'slate_dark',
-    'FF141820,FFE6EDF3,FF919BA6,FFA5D6FF,FFFF7B72,FF79C0FF,FFD2A8FF',
-  );
-
-  static BistreSyntaxPalette forId(String id, {required bool isDark}) =>
-      switch (id) {
-        'sepia_warm' => sepiaWarm,
-        'github_light' => githubLight,
-        'espresso_amber' => espressoAmber,
-        'slate_dark' => slateDark,
-        _ => isDark ? espressoAmber : sepiaWarm,
-      };
-
-  /// Returns a palette whose tokens all satisfy WCAG >= [minRatio] on [surface].
-  BistreSyntaxPalette resolvedOn(Color surface, {double minRatio = 4.5}) {
-    final bg = surface.toARGB32();
-    final solved = BistreContrast.solveSyntaxTokens(
-      bg,
-      base.toARGB32(),
-      comment.toARGB32(),
-      string.toARGB32(),
-      keyword.toARGB32(),
-      typeOrNumber.toARGB32(),
-      minRatio: minRatio,
-    );
-    final fn = BistreContrast.solveSyntaxToken(
-      bg,
-      function.toARGB32(),
-      minRatio: minRatio,
-    );
-    return BistreSyntaxPalette(
-      id: id,
-      background: surface,
-      base: Color(solved.$1),
-      comment: Color(solved.$2),
-      string: Color(solved.$3),
-      keyword: Color(solved.$4),
-      typeOrNumber: Color(solved.$5),
-      function: Color(fn),
-    );
-  }
-}
-
 class BistreTheme extends InheritedWidget {
   const BistreTheme({super.key, required this.data, required super.child});
 
@@ -759,7 +403,3 @@ class BistreTheme extends InheritedWidget {
   @override
   bool updateShouldNotify(BistreTheme oldWidget) => data != oldWidget.data;
 }
-
-List<Color> _hexColors(String csv) => <Color>[
-  for (final part in csv.split(',')) Color(int.parse(part, radix: 16)),
-];

@@ -7,62 +7,23 @@ import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/layout/label_control_layout.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
-import '../../design/motion/disclosure_reveal.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/tool_approval_controls.dart';
+import '../chat/timeline/tool_timeline_view.dart';
+import '../shell/controller/folio_controller.dart';
 import 'subagent_models.dart';
+import 'subagent_transcript_step.dart';
+
+export 'subagent_transcript_step.dart';
 
 /// Localizes an optional diagnostic key or raw error message, returning `''` when absent.
 String localizeSubagentErrorKey(BistreLocalizationController l, String? key) =>
     key != null && key.isNotEmpty ? l.tRawKey(key) : '';
-
-BistreStatusShape _subagentRunStatusShape(EngineRunStatus status) =>
-    switch (status) {
-      EngineRunStatus.completed => BistreStatusShape.filledCheck,
-      EngineRunStatus.failed ||
-      EngineRunStatus.indeterminateHalt ||
-      EngineRunStatus.conflictPreserved => BistreStatusShape.triangle,
-      EngineRunStatus.waitingApproval ||
-      EngineRunStatus.waitingForTasks ||
-      EngineRunStatus.reviewPending ||
-      EngineRunStatus.backoffWait => BistreStatusShape.dot,
-      EngineRunStatus.stopped ||
-      EngineRunStatus.interrupted ||
-      EngineRunStatus.cancelled ||
-      EngineRunStatus.incomplete ||
-      EngineRunStatus.sleepPaused => BistreStatusShape.dash,
-      EngineRunStatus.running => BistreStatusShape.ring,
-    };
-
-BistreStatusShape _subagentStepStatusShape(
-  String status, {
-  bool errorFlag = false,
-}) {
-  if (errorFlag) return BistreStatusShape.triangle;
-  final normalized = status.trim().toLowerCase();
-  if (normalized == 'ok') return BistreStatusShape.filledCheck;
-  if (normalized == 'error' || normalized == 'timed_out') {
-    return BistreStatusShape.triangle;
-  }
-  return switch (EngineRunStatus.tryParse(normalized)) {
-    final parsed? => _subagentRunStatusShape(parsed),
-    null => BistreStatusShape.ring,
-  };
-}
-
-Widget _subagentLivePulse(
-  Color color, {
-  required bool reduceMotionOverride,
-  double size = 7,
-}) => StreamingPulseDot(
-  color: color,
-  size: size,
-  reduceMotionOverride: reduceMotionOverride,
-);
 
 /// Header bar for [SubagentLiveDrawer]: title, Stop/Continue, Close,
 /// live status, parent -> child handoff hierarchy, tabular telemetry, and conflict action.
@@ -94,16 +55,18 @@ Widget buildSubagentDrawerHeader(
       context != null &&
       MediaQuery.textScalerOf(context).scale(14) >= 22 &&
       MediaQuery.sizeOf(context).width < 380;
-  final controlAction = _subagentHeaderTextAction(
-    theme,
+  final controlAction = EngravedButton(
     label: l10n.t(
       run.isActive
           ? L10nKey.subagentActionStop
           : L10nKey.subagentActionContinue,
     ),
-    color: run.isActive ? theme.statusErr : theme.accentWax,
-    busy: sendingControl,
-    onPressed: () => unawaited(onControl(run.isActive ? 'stop' : 'continue')),
+    compact: true,
+    borderless: true,
+    destructive: run.isActive,
+    onPressed: sendingControl
+        ? null
+        : () => unawaited(onControl(run.isActive ? 'stop' : 'continue')),
   );
   return ColoredBox(
     color: theme.reducedEffects
@@ -132,13 +95,13 @@ Widget buildSubagentDrawerHeader(
             if (compactActionWrap) controlAction,
             bistreRow([
               if (run.isActive)
-                _subagentLivePulse(
+                buildSubagentLivePulse(
                   statusColor,
                   reduceMotionOverride: reduceMotion,
                 )
               else
                 BistreStatusMark(
-                  shape: _subagentRunStatusShape(run.status),
+                  shape: subagentRunStatusShape(run.status),
                   color: statusColor,
                   size: 9,
                 ),
@@ -212,20 +175,6 @@ Widget _buildHandoffBreadcrumb(
     center: true,
   );
 }
-
-Widget _subagentHeaderTextAction(
-  BistreThemeData theme, {
-  required String label,
-  required Color color,
-  required bool busy,
-  required VoidCallback onPressed,
-}) => EngravedButton(
-  label: label,
-  compact: true,
-  borderless: true,
-  destructive: color == theme.statusErr,
-  onPressed: busy ? null : onPressed,
-);
 
 /// Pinned inline error strip pairing a geometric [BistreStatusMark], localized message,
 /// optional Retry/Dismiss actions, and optional sibling [BistreLiveStatus.announcer].
@@ -304,328 +253,120 @@ class SubagentInlineErrorBanner extends StatelessWidget {
   }
 }
 
-/// GPU-composited VSYNC reveal for newly arriving subagent transcript steps.
-/// Static initial steps mount settled at `1.0`; reduced motion snaps in `0 ms`.
-class SubagentStepReveal extends StatefulWidget {
-  const SubagentStepReveal({
-    super.key,
-    required this.child,
-    this.animateOnMount = false,
-    this.reduceMotionOverride = false,
+/// Shared approval band with directional rubric rail and sibling [BistreLiveStatus.announcer].
+Widget buildSubagentApprovalCard(
+  BuildContext context,
+  FolioController ctrl,
+  String profile,
+  ToolActivityEntry ap, {
+  VoidCallback? onInspect,
+}) {
+  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
+  final inspectLbl = l10n.t(L10nKey.subagentActionInspect);
+  final banner = l10n.t(L10nKey.subagentApprovalBanner, {
+    'name': profile,
+    'tool': bidiIsolateLtr(ap.toolName),
   });
-
-  final Widget child;
-  final bool animateOnMount, reduceMotionOverride;
-
-  @override
-  State<SubagentStepReveal> createState() => _SubagentStepRevealState();
-}
-
-class _SubagentStepRevealState extends State<SubagentStepReveal>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: BistreMotion.micro,
-    value: widget.animateOnMount ? 0.0 : 1.0,
+  final rawAccent = resolveToolApprovalRiskAccent(
+    theme,
+    ap,
+    standardColor: theme.statusWarn,
   );
-  late final Animation<double> _opacity = CurvedAnimation(
-    parent: _ctrl,
-    curve: BistreMotion.easeOut,
+  Color readable(Color raw) => BistreAccentOption.readableInk(
+    raw,
+    <Color>[theme.bgElevated],
+    theme.inkPrimary,
+    minRatio: theme.reducedEffects ? 7.0 : 4.5,
   );
-  late final Animation<Offset> _slide = Tween<Offset>(
-    begin: const Offset(0, 0.06),
-    end: Offset.zero,
-  ).animate(_opacity);
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    if (!widget.animateOnMount) return;
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (reduced) {
-      _ctrl.value = 1.0;
-    } else {
-      unawaited(_ctrl.forward());
-    }
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_ctrl.value == 1.0 && !_ctrl.isAnimating) return widget.child;
-    return RepaintBoundary(
-      child: FadeTransition(
-        opacity: _opacity,
-        child: SlideTransition(position: _slide, child: widget.child),
-      ),
-    );
-  }
-}
-
-/// Hairline-separated step row for two-stage bounded subagent transcript inspection.
-class SubagentStepRow extends StatelessWidget {
-  const SubagentStepRow({
-    super.key,
-    required this.row,
-    required this.open,
-    required this.entries,
-    required this.onToggle,
-    this.loading = false,
-    this.reduceMotionOverride = false,
-    this.errorMessage,
-    this.onRetry,
-  });
-
-  final EngineSubagentTranscriptIndexRow row;
-  final bool open, loading, reduceMotionOverride;
-  final List<EngineSubagentTranscriptEntry>? entries;
-  final VoidCallback onToggle;
-  final VoidCallback? onRetry;
-  final String? errorMessage;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    final stepTitle = l.t(L10nKey.subagentDrawerStepLabel, {'step': row.step});
-    final sub = row.toolName != null && row.toolName!.isNotEmpty
-        ? bidiIsolateLtr(row.toolName!)
-        : l.t(subagentEventTypeKey(row.eventType));
-    final rawTarget = row.targetSummary?.trim();
-    final target = rawTarget != null && rawTarget.isNotEmpty
-        ? bidiIsolateLtr(rawTarget)
-        : null;
-    final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
-    final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
-    final sShape = _subagentStepStatusShape(
-      row.status,
-      errorFlag: row.errorFlag,
-    );
-    final isRunning = !row.errorFlag && row.status.toLowerCase() == 'running';
-    final microDur = BistreMotion.microDuration(
-      context,
-      reduceMotionOverride: reduceMotionOverride,
-    );
-    final rowBg = open
-        ? (t.reducedEffects ? t.bgSurface : t.bgSurface.withValues(alpha: 0.55))
-        : null;
-
-    return ColoredBox(
-      color: rowBg ?? const Color(0x00000000),
-      child: bistreColumn([
-        PressableArea(
-          label: l.joinMeta([stepTitle, sub, ?target, sLabel]),
-          expanded: open,
-          selected: open,
-          borderRadius: BorderRadius.zero,
-          onPressed: onToggle,
-          child:
-              BistreSpacing.steb(
-                16,
-                target != null ? 9 : 7,
-                14,
-                target != null ? 9 : 7,
-              ).pad(
-                bistreRow(
-                  [
-                    AnimatedSwitcher(
-                      duration: microDur,
-                      switchInCurve: BistreMotion.easeOut,
-                      switchOutCurve: BistreMotion.easeIn,
-                      transitionBuilder: (child, anim) => ScaleTransition(
-                        scale: Tween<double>(
-                          begin: 0.82,
-                          end: 1.0,
-                        ).animate(anim),
-                        child: FadeTransition(opacity: anim, child: child),
-                      ),
-                      child: isRunning
-                          ? KeyedSubtree(
-                              key: const ValueKey<String>('running'),
-                              child: _subagentLivePulse(
-                                sColor,
-                                reduceMotionOverride:
-                                    reduceMotionOverride || t.reducedEffects,
-                              ),
-                            )
-                          : BistreStatusMark(
-                              key: ValueKey<BistreStatusShape>(sShape),
-                              shape: sShape,
-                              color: sColor,
-                              size: 9,
-                            ),
-                    ),
-                    Expanded(
-                      flex: 2,
-                      child: bistreColumn(
-                        [
-                          InkText.compact(
-                            l.joinMeta([stepTitle, sub]),
-                            color: t.inkPrimary,
-                            singleLine: true,
-                            tabularFigures: true,
-                          ),
-                          if (target != null)
-                            InkText.caption(
-                              target,
-                              color: t.inkMuted,
-                              singleLine: true,
-                            ),
-                        ],
-                        spacing: 2,
-                        start: true,
-                      ),
-                    ),
-                    Flexible(
-                      child: InkText.caption(
-                        sLabel,
-                        color: sColor,
-                        fontWeight: FontWeight.w500,
-                        singleLine: true,
-                      ),
-                    ),
-                    RepaintBoundary(
-                      child: AnimatedRotation(
-                        turns: open ? 0.5 : 0.0,
-                        duration: microDur,
-                        curve: BistreMotion.easeOut,
-                        child: BistreIcon(
-                          BistreUiIcon.chevronDown,
-                          size: 12,
-                          color: t.inkMuted,
-                        ),
-                      ),
-                    ),
-                  ],
-                  spacing: 8,
-                  max: true,
-                ).constrain(minHeight: 32),
-              ),
-        ),
-        DisclosureReveal(
-          open: open,
-          reduceMotionOverride: reduceMotionOverride,
-          child: _buildDisclosureBody(t, l),
-        ),
-      ]),
-    );
-  }
-
-  Widget _buildDisclosureBody(
-    BistreThemeData t,
-    BistreLocalizationController l,
-  ) => BistreSpacing.steb(20, 2, 16, 12).pad(
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(
-            color: t.reducedEffects ? t.borderControl : t.borderHairline,
-          ),
-        ),
-      ),
-      child: BistreSpacing.only(s: 12).pad(
-        bistreColumn([
-          if (loading)
-            BistreLiveStatus(
-              announcement: l.t(L10nKey.asyncPanelLoading),
-              child: FolioProgressBar(
-                progress: null,
-                reduceMotionOverride: reduceMotionOverride,
-              ),
-            )
-          else if (errorMessage case final err? when err.isNotEmpty)
-            SubagentInlineErrorBanner(message: err, onRetry: onRetry)
-          else if (entries == null)
-            InkText.caption(
-              l.t(L10nKey.subagentDrawerExpandStep),
-              color: t.inkMuted,
-            )
-          else
-            for (var i = 0; i < entries!.length; i++) ...[
-              if (i > 0) const FolioDivider(),
-              _buildEntrySlice(t, l, entries![i]),
+  final accent = readable(rawAccent), inspectInk = readable(theme.accentWax);
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  return BistreSpacing.only(t: 8).pad(
+    BistreLiveStatus.beside(
+      announcement: banner,
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.card,
+        border: hairline,
+        padding: BistreSpacing.steb(14, 10, 14, 10),
+        child: bistreColumn([
+          bistreRow(
+            [
+              BistreUiIcon.shield.glyph(14, accent),
+              InkText.label(banner, color: theme.inkPrimary).exp,
+              if (onInspect != null)
+                AdaptiveTapTarget(
+                  compact: true,
+                  child: PressableArea(
+                    label: inspectLbl,
+                    onPressed: onInspect,
+                    child: bistreRow([
+                      InkText.caption(inspectLbl, color: inspectInk),
+                      BistreUiIcon.chevronEnd.glyph(11, inspectInk),
+                    ], spacing: 4),
+                  ),
+                ),
             ],
-        ], spacing: 8),
+            spacing: 8,
+            max: true,
+          ),
+          ToolApprovalPreview(entry: ap, compact: true, frameless: true),
+          ToolApprovalControls(
+            entry: ap,
+            isActiveApproval: false,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onToolApproval: (id, d, {feedback, saveAllowlist = false}) =>
+                ctrl.toolApprovalController.respondToolApproval(
+                  id,
+                  d,
+                  threadId: ap.threadId,
+                  runId: ap.runId,
+                  scoped: true,
+                  feedback: feedback,
+                  saveAllowlist: saveAllowlist,
+                ),
+          ),
+        ], spacing: 10),
       ),
     ),
   );
-
-  Widget _buildEntrySlice(
-    BistreThemeData t,
-    BistreLocalizationController l,
-    EngineSubagentTranscriptEntry entry,
-  ) {
-    final role = entry.role.toLowerCase();
-    final isUser = role == 'user';
-    final actorLabel = switch (role) {
-      'user' => l.t(L10nKey.subagentActorYou),
-      'orchestrator' => l.t(L10nKey.subagentHeldByOrchestrator),
-      _ => null,
-    };
-    final isTool = entry.toolName != null;
-    final contentWidget = InkText(
-      entry.content,
-      role: isTool ? InkTextRole.codeBlock : InkTextRole.bodyCompact,
-      color: t.inkPrimary,
-    );
-    return bistreColumn(
-      [
-        if (actorLabel != null)
-          bistreRow([
-            BistreStatusMark(
-              shape: isUser ? BistreStatusShape.dot : BistreStatusShape.ring,
-              color: isUser ? t.accentBrass : t.inkMuted,
-              size: 7,
-            ),
-            InkText.caption(
-              actorLabel,
-              color: isUser ? t.accentBrass : t.inkSecondary,
-              fontWeight: FontWeight.w500,
-            ),
-          ], spacing: 6),
-        if (isTool)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: t.surfaceWash(
-                t.codeCardSurface,
-                darkAlpha: 0.45,
-                lightAlpha: 0.6,
-                highContrastSurface: t.bgSurface,
-              ),
-              border: Border(
-                top: BorderSide(
-                  color: t.reducedEffects ? t.borderControl : t.borderHairline,
-                ),
-                bottom: BorderSide(
-                  color: t.reducedEffects ? t.borderControl : t.borderHairline,
-                ),
-              ),
-            ),
-            child: BistreSpacing.xy(8, 7).pad(contentWidget),
-          )
-        else
-          contentWidget,
-        if (entry.truncated)
-          InkText.caption(
-            l.t(L10nKey.subagentDrawerTruncated),
-            color: t.inkMuted,
-          ),
-      ],
-      spacing: 5,
-      start: true,
-    );
-  }
 }
+
+/// Modal right-edge drawer shell for standalone [SubagentLiveDrawer] overlays.
+Widget buildSubagentModalBackdrop(
+  BistreThemeData theme, {
+  required bool reduceMotionOverride,
+  required VoidCallback onDismiss,
+  required Widget panel,
+}) => FolioModalBackdrop(
+  debugLabel: 'subagent_live_drawer',
+  registerInPopoverRegistry: true,
+  reduceMotionOverride: reduceMotionOverride,
+  alignment: AlignmentDirectional.centerEnd,
+  duration: BistreMotion.travelling,
+  slideBeginOffset: const Offset(1, 0),
+  onDismiss: onDismiss,
+  child: GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    excludeFromSemantics: true,
+    onTap: () {},
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgElevated,
+        boxShadow: theme.reducedEffects ? null : theme.floatingShadow,
+        border: BorderDirectional(
+          start: BorderSide(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+          ),
+        ),
+      ),
+      child: panel,
+    ).constrain(maxWidth: 460),
+  ),
+);
 
 /// IME-safe Direct Subagent Composer for guiding, interrupting, or redirecting a subagent.
 class SubagentDirectComposer extends StatelessWidget {

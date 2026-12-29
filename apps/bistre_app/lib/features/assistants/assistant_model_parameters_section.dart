@@ -13,6 +13,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../settings/providers/model_picker_field.dart';
 import '../shell/controller/folio_controller.dart';
+import 'assistant_editor_helpers.dart';
 
 /// Model routing and collapsible sampling parameters section for the Assistant
 /// Editor, with harmonized selector heights, LTR technical inputs, and a
@@ -74,8 +75,9 @@ class AssistantModelParametersSection extends StatelessWidget {
     required FocusNode focusNode,
     String? errorText,
     required VoidCallback onSubmitted,
-  }) => bistreColumn([
-    InkText.label(label, color: theme.inkSecondary, singleLine: true),
+  }) => buildAssistantLabeledField(
+    theme,
+    label,
     QuillInput(
       key: inputKey,
       controller: ctrl,
@@ -88,7 +90,8 @@ class AssistantModelParametersSection extends StatelessWidget {
       onChanged: (_) => onFieldChanged(),
       onSubmitted: onSubmitted,
     ),
-  ], spacing: BistreSpacing.s4);
+    singleLineLabel: true,
+  );
 
   Widget _buildSamplingFields(
     BistreThemeData theme,
@@ -207,33 +210,13 @@ class AssistantModelParametersSection extends StatelessWidget {
             ),
           ).exp,
           if (hasCustomSampling)
-            AdaptiveTapTarget(
-              compact: true,
-              child: BistreInteractive(
-                key: const Key('assistant_editor_sampling_reset_btn'),
-                onTap: onResetSampling,
-                semanticsLabel: l10n.t(
-                  L10nKey.settingsAssistantsCapabilitiesReset,
-                ),
-                builder: (_, hovered, focused) => EaseDecoration(
-                  decoration: bistreBox(
-                    color: hovered ? theme.hoverTint : null,
-                    radius: BistreRadius.chip,
-                    borderColor: focused
-                        ? theme.accentBrass
-                        : (theme.reducedEffects ? theme.borderControl : null),
-                    borderWidth: focused ? 1.5 : 1,
-                  ),
-                  child: BistreSpacing.xy(6, 4).pad(
-                    InkText.caption(
-                      l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
-                      color: theme.inkSecondary,
-                      fontWeight: FontWeight.w500,
-                      singleLine: true,
-                    ),
-                  ),
-                ),
-              ),
+            buildAssistantQuietAction(
+              theme,
+              key: const Key('assistant_editor_sampling_reset_btn'),
+              label: l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
+              onTap: onResetSampling,
+              padding: BistreSpacing.xy(6, 4),
+              reduceMotionOverride: controller.reduceMotionOverride,
             ),
         ],
         spacing: BistreSpacing.s4,
@@ -279,11 +262,9 @@ class AssistantModelParametersSection extends StatelessWidget {
       for (final p in controller.providers)
         BistreDropdownOption<String>(value: p.id, label: p.name),
     ];
-    final providerField = bistreColumn([
-      InkText.label(
-        l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-        color: theme.inkSecondary,
-      ),
+    final providerField = buildAssistantLabeledField(
+      theme,
+      l10n.t(L10nKey.settingsAssistantsDefaultProvider),
       BistreDropdown<String>(
         key: const Key('assistant_editor_provider_dropdown'),
         expand: true,
@@ -296,12 +277,10 @@ class AssistantModelParametersSection extends StatelessWidget {
         reduceMotionOverride: controller.reduceMotionOverride,
         onSelected: onProviderChanged,
       ),
-    ], spacing: BistreSpacing.s4);
-    final modelField = bistreColumn([
-      InkText.label(
-        l10n.t(L10nKey.settingsAssistantsDefaultModel),
-        color: theme.inkSecondary,
-      ),
+    );
+    final modelField = buildAssistantLabeledField(
+      theme,
+      l10n.t(L10nKey.settingsAssistantsDefaultModel),
       ModelPickerField(
         key: const Key('assistant_editor_model_input'),
         controller: controller,
@@ -313,7 +292,7 @@ class AssistantModelParametersSection extends StatelessWidget {
         semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
         onSelectedModel: (_) => onFieldChanged(),
       ),
-    ], spacing: BistreSpacing.s4);
+    );
 
     return bistreColumn([
       if (wideSplit) ...[

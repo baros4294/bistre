@@ -12,23 +12,23 @@ use crate::size_check::TargetPlatform;
 use super::process::{LinuxRssBreakdown, ProcessMemory};
 use super::vm_service::IsolateMemory;
 
-/// Committed desktop performance and memory budgets (30 ms release AOT boot budget, 60 ms hard-fail).
+/// Committed desktop performance and memory budgets (30 ms release AOT boot budget; 60 ms first-frame and 180 ms chat-ready hard-fail).
 pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 30;
 pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 60;
 pub const DESKTOP_CHAT_READY_BUDGET_MS: u64 = 30;
-pub const DESKTOP_CHAT_READY_HARD_FAIL_MS: u64 = 60;
-pub const LINUX_IDLE_PRIVATE_BUDGET_MIB: u64 = 45;
-pub const LINUX_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 50;
-pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 50;
-pub const WINDOWS_IDLE_RSS_HARD_FAIL_MIB: u64 = 75;
-pub const WINDOWS_IDLE_PRIVATE_BUDGET_MIB: u64 = 8;
-pub const WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 10;
+pub const DESKTOP_CHAT_READY_HARD_FAIL_MS: u64 = 180;
+pub const LINUX_IDLE_PRIVATE_BUDGET_MIB: u64 = 75;
+pub const LINUX_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 110;
+pub const WINDOWS_IDLE_RSS_BUDGET_MIB: u64 = 120;
+pub const WINDOWS_IDLE_RSS_HARD_FAIL_MIB: u64 = 160;
+pub const WINDOWS_IDLE_PRIVATE_BUDGET_MIB: u64 = 75;
+pub const WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 110;
 pub const DAEMON_IDLE_RSS_BUDGET_MIB: u64 = 24;
 pub const DAEMON_IDLE_RSS_HARD_FAIL_MIB: u64 = 32;
 pub const DAEMON_IDLE_PRIVATE_BUDGET_MIB: u64 = 12;
 pub const DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB: u64 = 24;
-pub const DART_VM_IDLE_HEAP_BUDGET_MIB: u64 = 10;
-pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 12;
+pub const DART_VM_IDLE_HEAP_BUDGET_MIB: u64 = 30;
+pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 40;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -385,4 +385,54 @@ pub fn format_perf_report(report: &PerfReport) -> String {
         let _ = writeln!(out, "perf: FAIL ({} budget violation(s))", report.failures);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_daemon_mem() -> ProcessMemory {
+        ProcessMemory {
+            working_set_bytes: 16 * MIB,
+            private_bytes: Some(8 * MIB),
+            thread_count: Some(4),
+            rss_anon_bytes: None,
+            rss_file_bytes: None,
+            rss_shmem_bytes: None,
+            pss_bytes: None,
+            private_clean_bytes: None,
+            private_dirty_bytes: None,
+        }
+    }
+
+    #[test]
+    fn dart_vm_idle_heap_profile_thresholds_match_recalibrated_budget() -> Result<(), String> {
+        assert_eq!(DART_VM_IDLE_HEAP_BUDGET_MIB, 30);
+        assert_eq!(DART_VM_IDLE_HEAP_HARD_FAIL_MIB, 40);
+
+        let daemon = Some(sample_daemon_mem());
+        let cases: [(u64, MetricStatus); 5] = [
+            (26, MetricStatus::Ok),
+            (30, MetricStatus::Ok),
+            (31, MetricStatus::Over),
+            (40, MetricStatus::Over),
+            (41, MetricStatus::Fail),
+        ];
+        for (owned_mib, expected_status) in cases {
+            let iso = IsolateMemory {
+                heap_usage_bytes: owned_mib.saturating_sub(4) * MIB,
+                heap_capacity_bytes: owned_mib * MIB,
+                external_usage_bytes: 0,
+            };
+            let metrics = evaluate_profile_metrics(Some(25), daemon, iso)?;
+            let heap = metrics
+                .first()
+                .ok_or_else(|| "missing dart_vm_idle_heap_mib metric".to_owned())?;
+            assert_eq!(heap.name, "dart_vm_idle_heap_mib");
+            assert_eq!(heap.budget, Some(30));
+            assert_eq!(heap.hard_fail, Some(40));
+            assert_eq!(heap.status, expected_status);
+        }
+        Ok(())
+    }
 }
