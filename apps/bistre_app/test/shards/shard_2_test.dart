@@ -12,7 +12,7 @@ import '../chat/wave47_composer_dock_attachments_popover_test.dart' as s10;
 import '../chat/wave63_streaming_timeline_scroll_test.dart' as s11;
 import '../chat/wave79_gallery_lightbox_audio_file_craft_test.dart' as s12;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
-import '../design/controls_theme_alignment_test.dart' as s50;
+import '../design/controls_theme_alignment_test.dart' as s51;
 import '../design/design_inputs_access_test.dart' as s14;
 import '../design/final_visual_audit_regression_test.dart' as s15;
 import '../design/icon_centering_test.dart' as s46;
@@ -51,7 +51,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s45;
 import '../studio_subagents_assistants_alignment_test.dart' as s50;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 2 (50 suites).
+/// Balanced Flutter test shard 2 (51 suites).
 const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s01.main),
   ShardSuite('audio_voice_ui_alignment_test.dart', s47.main),
@@ -73,7 +73,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     s12.main,
   ),
   ShardSuite('design/bidi_primitives_overlays_test.dart', s13.main),
-  ShardSuite('design/controls_theme_alignment_test.dart', s50.main),
+  ShardSuite('design/controls_theme_alignment_test.dart', s51.main),
   ShardSuite('design/design_inputs_access_test.dart', s14.main),
   ShardSuite('design/final_visual_audit_regression_test.dart', s15.main),
   ShardSuite('design/icon_centering_test.dart', s46.main),
