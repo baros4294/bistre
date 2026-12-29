@@ -1047,7 +1047,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let ok = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        10,
+        30,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1057,7 +1057,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let over = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        11,
+        31,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1067,7 +1067,7 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
     let fail = evaluate_metric(
         "dart_vm_idle_heap_mib",
         "profile",
-        13,
+        41,
         "MiB",
         Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
         Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
@@ -1703,6 +1703,71 @@ fn flutter_test_shards_normalizes_windows_separators() {
         r"chat\missing_test.dart",
         &shards
     ));
+}
+
+#[test]
+fn flutter_test_shards_rejects_duplicate_import_aliases() -> Result<(), String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "target/tmp_shard_duplicate_alias_{}",
+        std::process::id()
+    ));
+    let _cleanup_prev = std::fs::remove_dir_all(&root);
+    let test_root = root.join("apps/bistre_app/test");
+
+    crate::io_util::write_string(
+        &test_root.join("shards/shard_1_test.dart"),
+        concat!(
+            "import '../a_test.dart' as s01;\n",
+            "import 'shard_harness.dart';\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &test_root.join("shards/shard_2_test.dart"),
+        concat!(
+            "// import '../commented_test.dart' as s47;\n",
+            "import '../b_test.dart' as s01;\n",
+            "import '../audio_voice_ui_alignment_test.dart' as s47;\n",
+            "import \"../settings_studio_alignment_test.dart\" as s47;\n",
+            "import '../multiline_test.dart'\n",
+            "    deferred as s01;\n",
+        ),
+    )?;
+    for rel in [
+        "a_test.dart",
+        "b_test.dart",
+        "audio_voice_ui_alignment_test.dart",
+        "settings_studio_alignment_test.dart",
+        "multiline_test.dart",
+    ] {
+        crate::io_util::write_string(&test_root.join(rel), "void main() {}\n")?;
+    }
+
+    let mut findings = Vec::new();
+    crate::check_flutter_test_shards(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/shards/shard_2_test.dart"
+                && f.line == 4
+                && f.rule == "flutter-test-shard-duplicate-alias"
+                && f.message.contains("`s47`")
+                && f.message.contains("line 3")
+        }),
+        "expected duplicate s47 finding on line 4, got: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == "apps/bistre_app/test/shards/shard_2_test.dart"
+                && f.line == 5
+                && f.rule == "flutter-test-shard-duplicate-alias"
+                && f.message.contains("`s01`")
+                && f.message.contains("line 2")
+        }),
+        "expected duplicate s01 finding on line 5, got: {findings:?}"
+    );
+    Ok(())
 }
 
 #[test]
