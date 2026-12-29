@@ -74,9 +74,12 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> JoinHandle<()> {
             match power_rx.recv().await {
                 Ok(evt) => {
                     let eng = Arc::clone(&engine);
-                    let res = spawn_blocking_erased(move || eng.reconcile_power_event(evt)).await;
-                    if !matches!(res, Ok(Ok(_))) {
-                        tracing::warn!(?res, "power event failed");
+                    match spawn_blocking_erased(move || eng.reconcile_power_event(evt)).await {
+                        Ok(Ok(_)) => {}
+                        Ok(Err(err)) => {
+                            tracing::warn!(key = err.key.as_key(), "power event failed");
+                        }
+                        Err(err) => tracing::warn!(error = %err, "power event task failed"),
                     }
                 }
                 Err(RecvError::Lagged(skipped)) => tracing::warn!(skipped, "power listener lagged"),
@@ -113,7 +116,18 @@ async fn spawn_resident_tasks(
         Arc::clone(shutdown_tx),
     );
     if ipc_ready_rx.await.is_err() {
-        tracing::error!(outcome = ?ipc_task.await, "IPC listener failed before readiness");
+        match ipc_task.await {
+            Ok(Err(err)) => {
+                tracing::error!(
+                    key = err.key.as_key(),
+                    "IPC listener failed before readiness"
+                );
+            }
+            Err(err) => {
+                tracing::error!(error = %err, "IPC listener task panicked before readiness");
+            }
+            Ok(Ok(())) => tracing::error!("IPC listener exited before readiness"),
+        }
         return Err(ExitCode::FAILURE);
     }
     ready_notifier.notify();
@@ -195,6 +209,8 @@ pub(crate) async fn run_resident(
     );
 
     tracing::info!(data_dir = %cli.data_dir.display(), %endpoint, active_scoped = cli.active_scoped, "bistre-daemon ready");
+    drop(cli);
+    drop(endpoint);
 
     tokio::select! {
         () = wait_for_os_shutdown_signal() => tracing::info!("shutdown signal received"),
@@ -229,8 +245,12 @@ async fn drain_daemon(
     let mut exit_code = ExitCode::SUCCESS;
     match timeout(budget.ipc_task_timeout(), tasks.ipc_task).await {
         Ok(Ok(Ok(()))) => {}
-        Ok(failed) => {
-            tracing::error!(?failed, "IPC server terminated with error");
+        Ok(Ok(Err(err))) => {
+            tracing::error!(key = err.key.as_key(), "IPC server terminated with error");
+            exit_code = ExitCode::FAILURE;
+        }
+        Ok(Err(err)) => {
+            tracing::error!(error = %err, "IPC server task failed");
             exit_code = ExitCode::FAILURE;
         }
         Err(_) => tracing::warn!("IPC server drain exceeded shutdown budget"),

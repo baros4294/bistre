@@ -172,6 +172,7 @@ async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::e
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: None,
+        reclaim_count: None,
     }));
     flush_housekeeping_event_bus(&tx).await?;
 
@@ -247,6 +248,7 @@ async fn tray_active_change_wakes_housekeeping() -> Result<(), Box<dyn std::erro
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: None,
+        reclaim_count: None,
     };
     assert!(!ctx.is_idle_async().await);
     tray_tx.send_replace(false);
@@ -438,8 +440,8 @@ async fn active_daemon_stays_alive_for_bg_task_and_exits_after_finish()
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: Some(Duration::from_millis(40)),
+        reclaim_count: None,
     }));
-
     // Wait well past idle_wait_override while background task is running with active_runs == 0.
     tokio::time::sleep(Duration::from_millis(120)).await;
     assert!(!*shutdown_rx.borrow());
@@ -550,6 +552,7 @@ async fn active_daemon_stays_alive_across_suspend_resume_and_exits_on_completion
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: Some(Duration::from_millis(40)),
+        reclaim_count: None,
     }));
 
     // Host suspends: durable run parks as SleepPaused while active_runs == 0.
@@ -583,6 +586,73 @@ async fn active_daemon_stays_alive_across_suspend_resume_and_exits_on_completion
     handle.await?;
     drop(release_tx);
     server.await?;
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn lifecycle_wake_reclaims_idle_memory_without_app_activity()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+    let apps = Arc::new(AttachedApps::default());
+    let (shutdown_tx, _shutdown_rx) = watch::channel(false);
+    let (_tray_tx, tray_rx) = watch::channel(false);
+    let (tx, rx) = tokio::sync::broadcast::channel::<EngineEvent>(16);
+    let reclaim_count = Arc::new(AtomicUsize::new(0));
+
+    let handle = bistre_core::task_spawn::spawn_erased(run_housekeeping_loop(HousekeepingLoop {
+        engine: Arc::clone(&engine),
+        data_dir: dir.path().to_path_buf(),
+        shutdown: Arc::new(shutdown_tx),
+        apps: Arc::clone(&apps),
+        active_scoped: false,
+        tray_active: tray_rx,
+        events: rx,
+        cron_wake: Arc::new(Notify::new()),
+        cron_epoch: || 0,
+        initial_delay: Duration::ZERO,
+        idle_wait_override: None,
+        reclaim_count: Some(Arc::clone(&reclaim_count)),
+    }));
+    flush_housekeeping_event_bus(&tx).await?;
+    assert_eq!(reclaim_count.load(Ordering::SeqCst), 1);
+
+    let activity_before = apps.last_activity_ms();
+    engine
+        .storage()
+        .set_kv_meta("quiescence-probe".to_owned(), "active".to_owned())?;
+
+    tx.send(EngineEvent::RunFinished {
+        thread_id: "t-headless".to_owned(),
+        node_id: "n-headless".to_owned(),
+        cancelled: false,
+        failed: false,
+    })?;
+    flush_housekeeping_event_bus(&tx).await?;
+
+    let mut reclaimed = false;
+    for _ in 0..200 {
+        if reclaim_count.load(Ordering::SeqCst) >= 2 {
+            reclaimed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        reclaimed,
+        "quiescence housekeeping must reclaim idle memory after RunFinished without app activity"
+    );
+    assert_eq!(apps.last_activity_ms(), activity_before);
+    assert_eq!(
+        engine.storage().get_kv_meta("quiescence-probe")?,
+        Some("active".to_owned())
+    );
+
+    drop(tx);
+    handle.await?;
     engine.shutdown().await?;
     Ok(())
 }

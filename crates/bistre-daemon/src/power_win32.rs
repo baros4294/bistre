@@ -283,6 +283,8 @@ mod win32_ffi {
         let (c, t, s) = (cls.as_ptr(), title.as_ptr(), wui::WS_OVERLAPPED);
         // SAFETY: Hidden top-level window (never `HWND_MESSAGE`, which skips WM_ENDSESSION).
         let hwnd = unsafe { wui::CreateWindowExW(0, c, t, s, 0, 0, 0, 0, nh, nh, nh, np) };
+        drop(cls);
+        drop(title);
         if hwnd.is_null() {
             notify(false);
             return;
