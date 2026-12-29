@@ -23,7 +23,7 @@ bistre-protocol = { workspace = true, features = ["markdown"] }
 parking_lot.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
-tracing.workspace = true
+tracing = { workspace = true, features = ["release_max_level_off"] }
 zeroize.workspace = true
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
@@ -42,4 +42,3 @@ tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni-sys.workspace = true
-tracing = { workspace = true, features = ["release_max_level_off"] }
