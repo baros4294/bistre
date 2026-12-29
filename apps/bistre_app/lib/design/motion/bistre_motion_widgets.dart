@@ -10,6 +10,7 @@ import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 import 'disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
+import 'drawer_motion_core.dart' show ClampedUnitAnimation;
 
 export '../overlays/bistre_bottom_sheet.dart';
 export '../overlays/bistre_modal_dialog.dart';
@@ -17,8 +18,9 @@ export 'folio_activity_indicators.dart';
 export 'folio_toast_banner.dart';
 export 'folio_top_banner.dart';
 
-/// Analytical critically damped spring curve (`b^2 = 4mk`, zero overshoot) for
-/// `PageRoute` transitions whose linear `[0, 1]` controller is owned by `Navigator`.
+part 'folio_modal_backdrop.dart';
+
+/// Analytical critically damped spring curve (`b^2 = 4mk`, zero overshoot).
 class CriticallyDampedSpringCurve extends Curve {
   const CriticallyDampedSpringCurve({
     required this.stiffness,
@@ -50,20 +52,7 @@ class CriticallyDampedSpringCurve extends Curve {
   }
 }
 
-class _ClampedUnitSpring extends Animation<double>
-    with AnimationWithParentMixin<double> {
-  _ClampedUnitSpring(this.parent);
-
-  @override
-  final Animation<double> parent;
-
-  @override
-  double get value => parent.value.clamp(0.0, 1.0);
-}
-
-/// Shared critically damped spring driver (`0..1` unit progress) matching
-/// `SidebarDock` physics, with mid-flight velocity continuity and `0 ms` snap
-/// under reduced motion.
+/// Shared critically damped spring driver (`0..1` unit progress) with velocity continuity.
 class CriticallyDampedMotionDriver {
   CriticallyDampedMotionDriver({
     required TickerProvider vsync,
@@ -78,7 +67,7 @@ class CriticallyDampedMotionDriver {
          vsync: vsync,
          value: initialValue,
        ) {
-    animation = _ClampedUnitSpring(_ctrl);
+    animation = ClampedUnitAnimation(_ctrl);
   }
 
   static final SpringDescription _kDefaultOpenSpring =
@@ -119,8 +108,7 @@ class CriticallyDampedMotionDriver {
     final gen = ++_generation;
     _target = target;
     if (reduced) {
-      if (_ctrl.isAnimating) _ctrl.stop();
-      _ctrl.value = target;
+      snapTo(target);
       return;
     }
     final start =
@@ -128,32 +116,34 @@ class CriticallyDampedMotionDriver {
     if (from != null) _ctrl.value = start;
     if ((start - target).abs() <= tolerance.distance &&
         (velocity ?? _ctrl.velocity).abs() <= tolerance.velocity) {
-      if (_ctrl.isAnimating) _ctrl.stop();
-      _ctrl.value = target;
+      snapTo(target);
       final settled = onSettled;
       if (settled != null) {
+        final settledGen = _generation;
         scheduleMicrotask(() {
-          if (_disposed || gen != _generation) return;
-          settled(target);
+          if (!_disposed && settledGen == _generation) settled(target);
         });
       }
       return;
     }
     final desc = spring ?? (target >= start ? openSpring : closeSpring);
-    final sim = CriticallyDampedSpringSimulation(
-      stiffness: desc.stiffness,
-      mass: desc.mass,
-      start: start,
-      end: target,
-      velocity: velocity ?? _ctrl.velocity,
-      tolerance: tolerance,
-    );
     unawaited(
-      _ctrl.animateWith(sim).then((_) {
-        if (_disposed || gen != _generation) return;
-        _ctrl.value = target;
-        onSettled?.call(target);
-      }),
+      _ctrl
+          .animateWith(
+            CriticallyDampedSpringSimulation(
+              stiffness: desc.stiffness,
+              mass: desc.mass,
+              start: start,
+              end: target,
+              velocity: velocity ?? _ctrl.velocity,
+              tolerance: tolerance,
+            ),
+          )
+          .then((_) {
+            if (_disposed || gen != _generation) return;
+            _ctrl.value = target;
+            onSettled?.call(target);
+          }),
     );
   }
 
@@ -163,6 +153,12 @@ class CriticallyDampedMotionDriver {
     _ctrl.dispose();
   }
 }
+
+bool _reduceMotion(BuildContext context, bool override) =>
+    BistreMotion.shouldReduceMotion(context, reduceMotionOverride: override);
+
+Animation<T> _unitTween<T>(Animation<double> a, T begin, T end) =>
+    Tween<T>(begin: begin, end: end).animate(a);
 
 Widget _wrapMotionLayer(
   BuildContext context, {
@@ -225,27 +221,19 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin {
   late final CriticallyDampedMotionDriver _driver =
       CriticallyDampedMotionDriver(vsync: this);
-  late final Animation<Offset> _slide = Tween<Offset>(
-    begin: widget.beginOffset,
-    end: Offset.zero,
-  ).animate(_driver.animation);
-  late final Animation<double> _scale = Tween<double>(
-    begin: widget.beginScale,
-    end: 1.0,
-  ).animate(_driver.animation);
-  late final Animation<double> _opacity = widget.beginOpacity <= 0.0
+  late final _slide = _unitTween(
+    _driver.animation,
+    widget.beginOffset,
+    Offset.zero,
+  );
+  late final _scale = _unitTween(_driver.animation, widget.beginScale, 1.0);
+  late final _opacity = widget.beginOpacity <= 0.0
       ? _driver.animation
-      : Tween<double>(
-          begin: widget.beginOpacity,
-          end: 1.0,
-        ).animate(_driver.animation);
+      : _unitTween(_driver.animation, widget.beginOpacity, 1.0);
   Timer? _delayTimer;
   bool _started = false;
 
-  bool get _reduce => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
-  );
+  bool get _reduce => _reduceMotion(context, widget.reduceMotionOverride);
 
   void _sync() {
     if (_reduce || widget.duration == Duration.zero) {
@@ -286,17 +274,16 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (_reduce) return widget.child;
-    return _wrapMotionLayer(
-      context,
-      child: widget.child,
-      scale: widget.beginScale != 1.0 ? _scale : null,
-      scaleAlignment: widget.scaleAlignment,
-      slide: widget.beginOffset != Offset.zero ? _slide : null,
-      opacity: widget.fade ? _opacity : null,
-    );
-  }
+  Widget build(BuildContext context) => _reduce
+      ? widget.child
+      : _wrapMotionLayer(
+          context,
+          child: widget.child,
+          scale: widget.beginScale != 1.0 ? _scale : null,
+          scaleAlignment: widget.scaleAlignment,
+          slide: widget.beginOffset != Offset.zero ? _slide : null,
+          opacity: widget.fade ? _opacity : null,
+        );
 }
 
 /// GPU-composited critically damped entrance/exit wrapper for inline banners.
@@ -330,24 +317,18 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
           if (t <= 0.0 && !widget.visible && mounted) setState(() {});
         },
       );
-  late final Animation<Offset> _slide = Tween<Offset>(
-    begin: widget.beginOffset,
-    end: Offset.zero,
-  ).animate(_driver.animation);
+  late final _slide = _unitTween(
+    _driver.animation,
+    widget.beginOffset,
+    Offset.zero,
+  );
   bool _initialized = false;
 
-  bool get _reduce => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
-  );
+  bool get _reduce => _reduceMotion(context, widget.reduceMotionOverride);
 
   void _sync({required bool wasVisible}) {
-    if (widget.child == null) {
-      _driver.snapTo(0.0);
-      return;
-    }
-    if (_reduce) {
-      _driver.snapTo(widget.visible ? 1.0 : 0.0);
+    if (widget.child == null || _reduce) {
+      _driver.snapTo(widget.child != null && widget.visible ? 1.0 : 0.0);
       return;
     }
     if (widget.visible && (!wasVisible || !_initialized)) {
@@ -390,249 +371,18 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
           )
         : active;
     if (_reduce) return content;
-    return _wrapMotionLayer(
-      context,
-      child: content,
-      slide: _slide,
-      opacity: _driver.animation,
-    );
-  }
-}
-
-/// GPU-composited modal scrim + critically damped scale/slide/fade sheet with Escape &
-/// backdrop dismissal. Animates scrim via direct color alpha (zero full-screen `saveLayer`).
-class FolioModalBackdrop extends StatefulWidget {
-  const FolioModalBackdrop({
-    super.key,
-    required this.onDismiss,
-    required this.child,
-    this.reduceMotionOverride = false,
-    this.alignment = AlignmentDirectional.center,
-    this.scaleAlignment = Alignment.center,
-    this.visible = true,
-    this.onExitComplete,
-    this.duration,
-    this.slideBeginOffset,
-    this.debugLabel = 'modal',
-    this.registerInPopoverRegistry = false,
-    this.safeAreaBottom = true,
-    this.safeAreaHorizontal = true,
-    this.dragDismissProgress,
-  });
-
-  final VoidCallback? onDismiss, onExitComplete;
-  final Widget child;
-  final bool reduceMotionOverride,
-      registerInPopoverRegistry,
-      visible,
-      safeAreaBottom,
-      safeAreaHorizontal;
-  final AlignmentGeometry alignment, scaleAlignment;
-  final Duration? duration;
-  final Offset? slideBeginOffset;
-  final String debugLabel;
-  final ValueListenable<double>? dragDismissProgress;
-
-  @override
-  State<FolioModalBackdrop> createState() => _FolioModalBackdropState();
-}
-
-class _FolioModalBackdropState extends State<FolioModalBackdrop>
-    with SingleTickerProviderStateMixin {
-  CriticallyDampedMotionDriver? _driver;
-  CurvedAnimation? _routeFade;
-  Animation<double>? _boundRouteAnim;
-  bool _standaloneStarted = false, _exitNotified = false;
-  late final int _overlayDepth;
-
-  bool get _reduce => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _overlayDepth = HoverHint.beginOverlay();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncDriver();
-  }
-
-  @override
-  void didUpdateWidget(covariant FolioModalBackdrop oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncDriver();
-  }
-
-  void _syncDriver() {
-    final route = ModalRoute.of(context);
-    final routeAnim = route is BistreModalRoute ? route.animation : null;
-    if (routeAnim != null) {
-      if (_boundRouteAnim != routeAnim) {
-        _routeFade?.dispose();
-        _boundRouteAnim = routeAnim;
-        _routeFade = CurvedAnimation(
-          parent: routeAnim,
-          curve: CriticallyDampedSpringCurve.open,
-          reverseCurve: CriticallyDampedSpringCurve.close,
-        );
-      }
-      return;
-    }
-    if (_boundRouteAnim != null) {
-      _routeFade?.dispose();
-      _routeFade = null;
-      _boundRouteAnim = null;
-    }
-    final drv = _driver ??= CriticallyDampedMotionDriver(
-      vsync: this,
-      onSettled: (t) {
-        if (t <= 0.0 && !_exitNotified && mounted && !widget.visible) {
-          _exitNotified = true;
-          widget.onExitComplete?.call();
-        }
-      },
-    );
-    if (_reduce || widget.duration == Duration.zero) {
-      drv.snapTo(widget.visible ? 1.0 : 0.0);
-      _standaloneStarted = true;
-      if (widget.visible) {
-        _exitNotified = false;
-      } else if (!_exitNotified) {
-        _exitNotified = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !widget.visible) widget.onExitComplete?.call();
-        });
-      }
-      return;
-    }
-    if (!widget.visible) {
-      if (drv.target != 0.0 || drv.value > 0.0) {
-        drv.animateTo(0.0, reduced: false);
-      }
-      return;
-    }
-    _exitNotified = false;
-    if (!_standaloneStarted || drv.target != 1.0) {
-      _standaloneStarted = true;
-      drv.animateTo(1.0, reduced: false);
-    }
-  }
-
-  @override
-  void dispose() {
-    _routeFade?.dispose();
-    _driver?.dispose();
-    HoverHint.endOverlay();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final dir = Directionality.maybeOf(context);
-    final reduce = _reduce;
-    final progress = reduce
-        ? kAlwaysCompleteAnimation
-        : (_routeFade ?? _driver?.animation ?? kAlwaysCompleteAnimation);
-    final slideBegin = widget.slideBeginOffset;
-    final scaleAlign = widget.scaleAlignment.resolve(dir);
-    final dySign = scaleAlign.y < 0 ? -0.018 : 0.018;
-    final motionChild = FadeTransition(
-      opacity: progress,
-      alwaysIncludeSemantics: true,
-      child: reduce
-          ? widget.child
-          : AnimatedBuilder(
-              animation: progress,
-              child: widget.child,
-              builder: (_, child) {
-                final t = progress.value;
-                if (slideBegin != null) {
-                  final dx = slideBegin.dx * (1.0 - t);
-                  final dy = slideBegin.dy * (1.0 - t);
-                  return FractionalTranslation(
-                    translation: Offset(
-                      dir == TextDirection.rtl ? -dx : dx,
-                      dy,
-                    ),
-                    child: child,
-                  );
-                }
-                final s = 0.96 + 0.04 * t;
-                return FractionalTranslation(
-                  translation: Offset(0, dySign * (1.0 - t)),
-                  child: Transform(
-                    alignment: scaleAlign,
-                    transform: s == 1.0
-                        ? Matrix4.identity()
-                        : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
-                    child: child,
-                  ),
-                );
-              },
-            ),
-    );
-    final drag = widget.dragDismissProgress;
-    final scrimChild = reduce && drag == null
-        ? ColoredBox(color: theme.scrim)
-        : RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: drag == null
-                  ? progress
-                  : Listenable.merge([progress, drag]),
-              builder: (_, _) {
-                final dragFade = drag == null
-                    ? 1.0
-                    : (1.0 - drag.value).clamp(0.0, 1.0);
-                return ColoredBox(
-                  color: theme.scrim.withValues(
-                    alpha: theme.scrim.a * progress.value * dragFade,
-                  ),
-                );
-              },
-            ),
-          );
-    return IgnorePointer(
-      ignoring: !widget.visible,
-      child: modalRouteSemantics(
-        child: BistreOverlayFocusTrap(
-          debugLabel: widget.debugLabel,
-          registerInPopoverRegistry: widget.registerInPopoverRegistry,
-          onDismiss: widget.visible ? widget.onDismiss : null,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              overlayDismissBackdrop(
-                context,
-                onDismiss: widget.visible ? widget.onDismiss : null,
-                child: scrimChild,
-              ),
-              HoverHint.overlayScope(
-                depth: _overlayDepth,
-                child: BistreSafeArea(
-                  start: widget.safeAreaHorizontal,
-                  end: widget.safeAreaHorizontal,
-                  bottom: widget.safeAreaBottom,
-                  includeKeyboard: widget.safeAreaBottom,
-                  child: RepaintBoundary(child: motionChild)
-                      .align(widget.alignment),
-                ),
-              ),
-            ],
-          ),
-        ),
+    return RepaintBoundary(
+      child: _wrapMotionLayer(
+        context,
+        child: content,
+        slide: _slide,
+        opacity: _driver.animation,
       ),
     );
   }
 }
 
-/// GPU-composited critically damped continuity transition for onboarding steps,
-/// thread switches, and shell destinations. Starts settled (`1.0`) on mount.
+/// GPU-composited critically damped continuity transition starting settled (`1.0`).
 class FolioSwitchTransition extends StatefulWidget {
   const FolioSwitchTransition({
     super.key,
@@ -663,30 +413,24 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
         initialValue: 1.0,
         openSpring: BistreMotion.hoverLiftSpring,
       );
-  late Animation<Offset> _slide = _buildSlide();
-  late Animation<double> _opacity = _buildOpacity();
-
-  Animation<Offset> _buildSlide() => Tween<Offset>(
-    begin: widget.beginOffset,
-    end: Offset.zero,
-  ).animate(_driver.animation);
-
-  Animation<double> _buildOpacity() => Tween<double>(
-    begin: widget.beginOpacity,
-    end: 1.0,
-  ).animate(_driver.animation);
-
-  bool get _reduce => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
+  late var _slide = _unitTween(
+    _driver.animation,
+    widget.beginOffset,
+    Offset.zero,
   );
+  late var _opacity = _unitTween(_driver.animation, widget.beginOpacity, 1.0);
+
+  bool get _reduce => _reduceMotion(context, widget.reduceMotionOverride);
 
   @override
   void didUpdateWidget(covariant FolioSwitchTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.beginOffset != widget.beginOffset) _slide = _buildSlide();
-    if (oldWidget.beginOpacity != widget.beginOpacity)
-      _opacity = _buildOpacity();
+    if (oldWidget.beginOffset != widget.beginOffset) {
+      _slide = _unitTween(_driver.animation, widget.beginOffset, Offset.zero);
+    }
+    if (oldWidget.beginOpacity != widget.beginOpacity) {
+      _opacity = _unitTween(_driver.animation, widget.beginOpacity, 1.0);
+    }
     if (oldWidget.transitionKey == widget.transitionKey) return;
     _driver.animateTo(1.0, reduced: _reduce, from: 0.0, velocity: 0.0);
   }
@@ -704,13 +448,12 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (_reduce) return widget.child;
-    return _wrapMotionLayer(
-      context,
-      child: widget.child,
-      slide: widget.beginOffset != Offset.zero ? _slide : null,
-      opacity: widget.beginOpacity < 1.0 ? _opacity : null,
-    );
-  }
+  Widget build(BuildContext context) => _reduce
+      ? widget.child
+      : _wrapMotionLayer(
+          context,
+          child: widget.child,
+          slide: widget.beginOffset != Offset.zero ? _slide : null,
+          opacity: widget.beginOpacity < 1.0 ? _opacity : null,
+        );
 }
