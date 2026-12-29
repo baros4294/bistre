@@ -3,35 +3,31 @@
 //! until the app closes or the server list changes. It asks only for `toolsListChanged`, and
 //! change notices coalesce over [`LIST_CHANGED_DEBOUNCE`] before relisting in the background
 //! (`mcp_refresh`). A server that does not acknowledge `toolsListChanged`, answers with an error
-//! or a `4xx`, or fails [`MAX_LISTEN_FAILURES`] opens in a row is not asked again until its
-//! address or token changes. Stdio servers get the same request on their session (`mcp_stdio`).
+//! or a `4xx`, or fails repeated opens in a row is not asked again until its address or token
+//! changes. Stdio servers get the same request on their session (`mcp_stdio`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_crypto::LocalSecretVault;
-use bistre_protocol::finish::{OptBool, OptStr};
 use bistre_protocol::{BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
-use serde::Deserialize;
-use serde::de::IgnoredAny;
 #[cfg(test)]
 use serde_json::Value;
 
 use crate::mcp::http_transport::is_content_type;
+use crate::mcp::mcp_listen_wire::{
+    ListenAction, ListenBackoffState, drain_sse_payloads, parse_json_listen_response,
+};
 use crate::mcp::mcp_support::{CancelBridgeGuard, mcp_err};
 use crate::mcp::{McpHttpTransport, McpServerConfig};
 use crate::mcp_era::{HttpEra, auth_epoch, cached_http_era, http_era_key};
 
+pub(crate) use crate::mcp::mcp_listen_wire::StreamEnd;
+
 /// Longest one listen stream stays open before it is opened again (its request timeout).
 pub(crate) const LISTEN_STREAM_MAX: Duration = Duration::from_hours(1);
-
-/// First wait before a stream is opened again; it doubles per reopen up to
-/// [`LISTEN_RETRY_MAX`] and starts over after a stream that stayed open [`LISTEN_STEADY`].
-const LISTEN_RETRY_MIN: Duration = Duration::from_secs(5);
-const LISTEN_RETRY_MAX: Duration = Duration::from_mins(10);
-const LISTEN_STEADY: Duration = Duration::from_mins(10);
 
 /// Coalescing window for bursts of `notifications/tools/list_changed` notices.
 pub(crate) const LIST_CHANGED_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -40,13 +36,10 @@ const LIST_CHANGED_MAX_WAIT: Duration = Duration::from_secs(1);
 /// Bounded debounce signal queue depth.
 const DEBOUNCE_QUEUE: usize = 16;
 
-/// Failed opens in a row after which a server is not listened to until it changes.
-const MAX_LISTEN_FAILURES: u32 = 8;
-
 /// Most servers listened to (and remembered as declined) at once.
 const MAX_LISTENERS: usize = 64;
 
-/// Most bytes read from one stream before it is opened again.
+/// Most bytes read from one stream before it is opened again (or rejected for JSON bodies).
 const MAX_LISTEN_STREAM_BYTES: usize = 4 * 1024 * 1024;
 
 /// The listen request's JSON-RPC id, which its notices carry as their subscription id.
@@ -63,17 +56,6 @@ static LISTENERS: LazyLock<Mutex<HashMap<String, Listener>>> =
 /// Server id -> declined fingerprint, not asked again until address, token, or epoch changes.
 static DECLINED: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// How a stream ended.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum StreamEnd {
-    /// The server closed it (or its time or byte limit passed): open it again.
-    Ended,
-    /// The server returned `401 Unauthorized`: attempt OAuth 2.1 refresh before declining.
-    Unauthorized,
-    /// The server does not send tool list changes on a listen stream: stop.
-    Declined,
-}
 
 /// What a listener was started from; a change (including token rotation epoch) starts a
 /// new one.
@@ -216,8 +198,7 @@ async fn listen_loop(
     bearer: Option<String>,
     print: String,
 ) {
-    let mut wait = LISTEN_RETRY_MIN;
-    let mut failures = 0_u32;
+    let mut backoff = ListenBackoffState::default();
     let mut last_event_id: Option<String> = None;
     let current_bearer = Arc::new(Mutex::new(bearer));
     let (change_tx, change_rx) = tokio::sync::mpsc::channel(DEBOUNCE_QUEUE);
@@ -255,252 +236,24 @@ async fn listen_loop(
     loop {
         let opened = Instant::now();
         let active_bearer = lock_or_recover(&current_bearer, "mcp_listen_bearer").clone();
-        match listen_once(
+        let outcome = listen_once(
             &transport,
             &server,
             active_bearer.as_deref(),
             &mut last_event_id,
             &on_change,
         )
-        .await
-        {
-            Ok(StreamEnd::Declined) => {
-                tracing::info!(server = %server.id, "mcp server sends no tool list changes");
+        .await;
+        match backoff.on_outcome(&server.id, outcome, opened.elapsed()) {
+            ListenAction::StopDeclined | ListenAction::StopUnauthorized => {
                 decline(&server.id, print);
                 return;
             }
-            Ok(StreamEnd::Unauthorized) => {
-                tracing::info!(
-                    server = %server.id,
-                    "mcp listen stream unauthorized; stopping listener"
-                );
-                decline(&server.id, print);
-                return;
-            }
-            Ok(StreamEnd::Ended) => {
-                failures = 0;
-                if opened.elapsed() >= LISTEN_STEADY {
-                    wait = LISTEN_RETRY_MIN;
-                }
-            }
-            Err(err) => {
-                if record_listen_failure(&server.id, &mut failures, &err, "stream") {
-                    decline(&server.id, print);
-                    return;
-                }
+            ListenAction::RetryAfter(delay) => {
+                tokio::time::sleep(delay).await;
             }
         }
-        tokio::time::sleep(wait).await;
-        wait = wait.saturating_mul(2).min(LISTEN_RETRY_MAX);
     }
-}
-
-fn record_listen_failure(
-    server_id: &str,
-    failures: &mut u32,
-    err: &bistre_protocol::BistreError,
-    phase: &str,
-) -> bool {
-    *failures = failures.saturating_add(1);
-    tracing::warn!(
-        key = err.key.as_key(),
-        detail = err.detail_code.as_deref().unwrap_or_default(),
-        server = %server_id,
-        failures = *failures,
-        phase,
-        "mcp listen failed"
-    );
-    *failures >= MAX_LISTEN_FAILURES
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ListenNotifications {
-    #[serde(rename = "toolsListChanged")]
-    tools_list_changed: OptBool,
-}
-
-enum ListenNotifField {
-    Object(ListenNotifications),
-    Other(IgnoredAny),
-}
-
-impl<'de> Deserialize<'de> for ListenNotifField {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct NotifVisitor;
-        impl<'de> serde::de::Visitor<'de> for NotifVisitor {
-            type Value = ListenNotifField;
-
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a notifications object or ignored JSON value")
-            }
-
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                map: A,
-            ) -> Result<Self::Value, A::Error> {
-                ListenNotifications::deserialize(serde::de::value::MapAccessDeserializer::new(map))
-                    .map(ListenNotifField::Object)
-            }
-
-            fn visit_bool<E: serde::de::Error>(self, _v: bool) -> Result<Self::Value, E> {
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-            fn visit_i64<E: serde::de::Error>(self, _v: i64) -> Result<Self::Value, E> {
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-            fn visit_u64<E: serde::de::Error>(self, _v: u64) -> Result<Self::Value, E> {
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-            fn visit_f64<E: serde::de::Error>(self, _v: f64) -> Result<Self::Value, E> {
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-            fn visit_str<E: serde::de::Error>(self, _v: &str) -> Result<Self::Value, E> {
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(ListenNotifField::Other(IgnoredAny))
-            }
-        }
-        deserializer.deserialize_any(NotifVisitor)
-    }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ListenParams {
-    notifications: Option<ListenNotifField>,
-}
-
-enum ListenParamsField {
-    Object(ListenParams),
-    Other(IgnoredAny),
-}
-
-impl<'de> Deserialize<'de> for ListenParamsField {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ParamsVisitor;
-        impl<'de> serde::de::Visitor<'de> for ParamsVisitor {
-            type Value = ListenParamsField;
-
-            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str("a params object or ignored JSON value")
-            }
-
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                map: A,
-            ) -> Result<Self::Value, A::Error> {
-                ListenParams::deserialize(serde::de::value::MapAccessDeserializer::new(map))
-                    .map(ListenParamsField::Object)
-            }
-
-            fn visit_bool<E: serde::de::Error>(self, _v: bool) -> Result<Self::Value, E> {
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-            fn visit_i64<E: serde::de::Error>(self, _v: i64) -> Result<Self::Value, E> {
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-            fn visit_u64<E: serde::de::Error>(self, _v: u64) -> Result<Self::Value, E> {
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-            fn visit_f64<E: serde::de::Error>(self, _v: f64) -> Result<Self::Value, E> {
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-            fn visit_str<E: serde::de::Error>(self, _v: &str) -> Result<Self::Value, E> {
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(ListenParamsField::Other(IgnoredAny))
-            }
-        }
-        deserializer.deserialize_any(ParamsVisitor)
-    }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
-struct ListenEnvelope<'a> {
-    method: OptStr<'a>,
-    params: Option<ListenParamsField>,
-    #[serde(rename = "error", deserialize_with = "deserialize_present")]
-    has_error: bool,
-    #[serde(rename = "result", deserialize_with = "deserialize_present")]
-    has_result: bool,
-}
-
-fn deserialize_present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    IgnoredAny::deserialize(d).map(|_| true)
-}
-
-/// What one stream message means: `None` to keep reading.
-fn on_message(
-    msg: &ListenEnvelope<'_>,
-    acked: &mut bool,
-    on_change: &(dyn Fn() + Sync),
-) -> Option<StreamEnd> {
-    match msg.method.as_deref() {
-        Some("notifications/subscriptions/acknowledged") => {
-            *acked = true;
-            let tools_ok = matches!(
-                msg.params.as_ref(),
-                Some(ListenParamsField::Object(p))
-                    if matches!(
-                        p.notifications.as_ref(),
-                        Some(ListenNotifField::Object(n)) if n.tools_list_changed.is_true()
-                    )
-            );
-            (!tools_ok).then_some(StreamEnd::Declined)
-        }
-        Some("notifications/tools/list_changed") => {
-            on_change();
-            None
-        }
-        None if msg.has_error => Some(StreamEnd::Declined),
-        None if msg.has_result => Some(StreamEnd::Ended),
-        _ => None,
-    }
-}
-
-fn drain_sse_payloads(
-    payloads: &[String],
-    framer: &crate::sse::SseFramer,
-    last_event_id: &mut Option<String>,
-    acked: &mut bool,
-    on_change: &(dyn Fn() + Sync),
-) -> Option<StreamEnd> {
-    if let Some(eid) = framer.last_event_id() {
-        *last_event_id = Some(eid.to_owned());
-    }
-    payloads
-        .iter()
-        .find_map(|p| match serde_json::from_str::<ListenEnvelope<'_>>(p) {
-            Ok(msg) => on_message(&msg, acked, on_change),
-            Err(err) => {
-                tracing::debug!(%err, "mcp listen event is not json");
-                None
-            }
-        })
 }
 
 /// Opens one listen stream and reads it until it ends, calling `on_change` per tool list
@@ -530,11 +283,18 @@ pub(crate) async fn listen_once(
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
             Err(err) if acked && err.is_timeout() => return Ok(StreamEnd::Ended),
-            Err(_) => return Err(mcp_err("mcp_listen_read")),
+            Err(err) => {
+                tracing::debug!(%err, server = %server.id, "mcp listen stream read failed");
+                return Err(mcp_err("mcp_listen_read"));
+            }
         };
         read_bytes = read_bytes.saturating_add(chunk.len());
         if read_bytes > MAX_LISTEN_STREAM_BYTES {
-            return Ok(StreamEnd::Ended);
+            return if is_json {
+                Err(mcp_err("mcp_listen_too_large"))
+            } else {
+                Ok(StreamEnd::Ended)
+            };
         }
         if is_json {
             json_body.extend_from_slice(&chunk);
@@ -548,10 +308,7 @@ pub(crate) async fn listen_once(
         }
     }
     if is_json {
-        let text = std::str::from_utf8(&json_body).map_err(|_| mcp_err("mcp_listen_json"))?;
-        let msg: ListenEnvelope<'_> =
-            serde_json::from_str(text).map_err(|_| mcp_err("mcp_listen_json"))?;
-        return Ok(on_message(&msg, &mut acked, on_change).unwrap_or(StreamEnd::Ended));
+        return parse_json_listen_response(&json_body, &mut acked, on_change);
     }
     let tail = framer.finish();
     if let Some(end) = drain_sse_payloads(&tail, &framer, last_event_id, &mut acked, on_change) {

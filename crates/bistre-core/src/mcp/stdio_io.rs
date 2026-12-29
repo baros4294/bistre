@@ -310,7 +310,12 @@ impl StdioTransport {
             request_id: id,
             armed: true,
         };
-        if let Err(err) = self.send_raw_line(line).await {
+        let send_res = tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(stdio_err("mcp_cancelled")),
+            res = self.send_raw_line(line) => res,
+        };
+        if let Err(err) = send_res {
             cancel_guard.armed = false;
             lock_or_recover(&self.shared.pending, "mcp_stdio_pending").remove(&id);
             return Err(err);
@@ -453,9 +458,15 @@ async fn handle_stdout_line(
                 .id
                 .and_then(|raw| crate::ok_opt(raw.get().trim().parse::<u64>()))
                 && let Some(tx) = lock_or_recover(&shared.pending, "mcp_stdio_pending").remove(&id)
-                && let Ok(resp) = serde_json::from_str::<JsonRpcResponse>(trimmed)
             {
-                drop(tx.send(resp.into_result()));
+                let outcome = match serde_json::from_str::<JsonRpcResponse>(trimmed) {
+                    Ok(resp) => resp.into_result(),
+                    Err(err) => {
+                        tracing::warn!(%err, request_id = id, "mcp stdio response failed json decode");
+                        Err(stdio_err("mcp_json"))
+                    }
+                };
+                drop(tx.send(outcome));
             }
             true
         }

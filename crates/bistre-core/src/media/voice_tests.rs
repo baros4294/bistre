@@ -1,5 +1,8 @@
 //! Unit tests for TTS synthesis/pricing, Live Voice targets/WS framing, resampling, and billing.
 
+use std::time::Duration;
+
+use base64::Engine as _;
 use bistre_protocol::EngineEvent;
 use serde_json::{Value, json};
 

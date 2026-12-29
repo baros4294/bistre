@@ -32,6 +32,9 @@ use super::live_voice_ws::{
     LiveByteReader, LiveByteStream, LiveByteWriter, run_ws_reader, write_ws_frame, ws_handshake,
 };
 pub(crate) use super::live_voice_ws::{LiveOutbound, LiveVoiceSessionConfig};
+#[cfg(any(not(windows), feature = "desktop-host"))]
+use super::live_voice_ws_codec::WS_CLOSE_NORMAL_PAYLOAD;
+use super::live_voice_ws_codec::format_live_voice_error;
 use super::media_gen_http::key_attempt_slots;
 use super::stt_billing::LiveVoiceBilling;
 use crate::voice::{
@@ -101,7 +104,9 @@ impl LiveFrameTransport for Rfc6455Transport {
     }
 
     fn send_close(&mut self) -> TransportFut<'_> {
-        Box::pin(async move { write_ws_frame(&mut self.writer, 0x8, &[]).await })
+        Box::pin(
+            async move { write_ws_frame(&mut self.writer, 0x8, &WS_CLOSE_NORMAL_PAYLOAD).await },
+        )
     }
 }
 
@@ -163,7 +168,10 @@ impl LiveVoiceManager {
             lock_or_recover(&mgr.sessions, "live_voice_sessions").remove(&sid);
             match res {
                 Ok(()) => emit_live_state(&events_tx, &sid, "closed", None),
-                Err(err) => emit_live_state(&events_tx, &sid, "error", Some(err.to_string())),
+                Err(err) => {
+                    let formatted = format_live_voice_error(&err);
+                    emit_live_state(&events_tx, &sid, "error", Some(formatted));
+                }
             }
         });
         sessions.insert(
@@ -392,6 +400,16 @@ async fn send_close_gracefully(transport: &mut dyn LiveFrameTransport, session_i
     }
 }
 
+async fn finish_local_close(
+    transport: &mut dyn LiveFrameTransport,
+    state: &mut LiveStreamState,
+    session_id: &str,
+    events_tx: &broadcast::Sender<EngineEvent>,
+) {
+    state.on_barge_in(session_id, false, events_tx);
+    send_close_gracefully(transport, session_id).await;
+}
+
 async fn dispatch_inbound_action(
     transport: &mut dyn LiveFrameTransport,
     action: InboundAction,
@@ -406,13 +424,15 @@ async fn dispatch_inbound_action(
 
 async fn dispatch_outbound_msg(
     transport: &mut dyn LiveFrameTransport,
-    dialect: ProviderDialect,
+    params: &LiveSessionParams<'_>,
     msg: LiveOutbound,
+    state: &mut LiveStreamState,
+    events_tx: &broadcast::Sender<EngineEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<bool> {
     match msg {
         LiveOutbound::PcmChunk(b64) => {
-            let (payload, raw_len) = build_live_audio_payload(dialect, &b64)?;
+            let (payload, raw_len) = build_live_audio_payload(params.dialect, &b64)?;
             if let Some(b) = billing {
                 b.record_input_pcm(raw_len);
             }
@@ -420,7 +440,7 @@ async fn dispatch_outbound_msg(
             Ok(true)
         }
         LiveOutbound::Close => {
-            send_close_gracefully(transport, "").await;
+            finish_local_close(transport, state, params.session_id, events_tx).await;
             Ok(false)
         }
     }
@@ -454,12 +474,12 @@ pub(crate) async fn drive_live_protocol(
 
     let result = loop {
         if *close_rx.borrow() {
-            send_close_gracefully(&mut *transport, params.session_id).await;
+            finish_local_close(&mut *transport, &mut state, params.session_id, events_tx).await;
             break Ok(());
         }
         tokio::select! {
             () = wait_for_close(close_rx) => {
-                send_close_gracefully(&mut *transport, params.session_id).await;
+                finish_local_close(&mut *transport, &mut state, params.session_id, events_tx).await;
                 break Ok(());
             }
             inbound = inbound_rx.recv() => {
@@ -479,7 +499,14 @@ pub(crate) async fn drive_live_protocol(
             outbound = rx.recv() => {
                 idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
                 let msg = outbound.unwrap_or(LiveOutbound::Close);
-                match dispatch_outbound_msg(&mut *transport, params.dialect, msg, billing.as_deref_mut()).await {
+                match dispatch_outbound_msg(
+                    &mut *transport,
+                    params,
+                    msg,
+                    &mut state,
+                    events_tx,
+                    billing.as_deref_mut(),
+                ).await {
                     Ok(true) => {}
                     Ok(false) => break Ok(()),
                     Err(err) => break Err(err),

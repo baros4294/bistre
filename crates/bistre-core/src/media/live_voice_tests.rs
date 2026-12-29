@@ -470,3 +470,121 @@ async fn forced_driver_abort_aborts_reader_via_raii_guard() -> TestResult {
     assert_reader_cancelled(&log).await?;
     Ok(())
 }
+
+/// Loopback TCP server sends an abnormal Close frame (1008 Policy Violation); the manager must
+/// propagate a structured `<Failure>: <Cause>. <Fix>` error detail instead of reporting `closed`.
+#[tokio::test]
+async fn loopback_abnormal_close_frame_emits_structured_error_state() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let server_task = crate::task_spawn::spawn_erased_value(async move {
+        let (mut socket, _) = listener.accept().await.map_err(|e| e.to_string())?;
+        server_ws_handshake(&mut socket).await?;
+        let _setup = read_client_frame(&mut socket).await?;
+        let mut close_payload = 1008_u16.to_be_bytes().to_vec();
+        close_payload.extend_from_slice(b"quota_exceeded");
+        let mut frame = vec![0x88, u8::try_from(close_payload.len()).unwrap_or(0)];
+        frame.extend_from_slice(&close_payload);
+        socket
+            .write_all(&frame)
+            .await
+            .map_err(|e| format!("write close: {e}"))?;
+        socket.flush().await.map_err(|e| format!("flush: {e}"))
+    });
+
+    let mgr = Arc::new(LiveVoiceManager::new());
+    let (events_tx, mut events_rx) = broadcast::channel(32);
+    let _sid = mgr.start_session(loopback_session_cfg(port), events_tx)?;
+    wait_for_state(&mut events_rx, "listening").await?;
+
+    let err_detail = tokio::time::timeout(TEST_TIMEOUT, async {
+        loop {
+            if let Ok(EngineEvent::LiveVoiceState { state, detail, .. }) = events_rx.recv().await
+                && state == "error"
+            {
+                return detail;
+            }
+        }
+    })
+    .await?
+    .ok_or("expected structured error detail")?;
+    assert!(err_detail.contains("Live voice disconnected:"));
+    assert!(err_detail.contains("1008"));
+    assert!(err_detail.contains("quota_exceeded"));
+    assert!(err_detail.contains('.'));
+    server_task.await??;
+    Ok(())
+}
+
+/// Loopback TCP server sends an RFC 6455 violating frame (non-zero RSV1 bit); the decoder must
+/// fail closed and surface a structured `<Failure>: <Cause>. <Fix>` error.
+#[tokio::test]
+async fn loopback_malformed_rsv_frame_fails_closed_with_structured_error() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let server_task = crate::task_spawn::spawn_erased_value(async move {
+        let (mut socket, _) = listener.accept().await.map_err(|e| e.to_string())?;
+        server_ws_handshake(&mut socket).await?;
+        let _setup = read_client_frame(&mut socket).await?;
+        // FIN=1, RSV1=1 (0x40), opcode=text (0x1), len=2 ("{}")
+        socket
+            .write_all(&[0xC1, 0x02, b'{', b'}'])
+            .await
+            .map_err(|e| format!("write bad rsv: {e}"))?;
+        socket.flush().await.map_err(|e| format!("flush: {e}"))
+    });
+
+    let mgr = Arc::new(LiveVoiceManager::new());
+    let (events_tx, mut events_rx) = broadcast::channel(32);
+    let _sid = mgr.start_session(loopback_session_cfg(port), events_tx)?;
+    wait_for_state(&mut events_rx, "listening").await?;
+
+    let err_detail = tokio::time::timeout(TEST_TIMEOUT, async {
+        loop {
+            if let Ok(EngineEvent::LiveVoiceState { state, detail, .. }) = events_rx.recv().await
+                && state == "error"
+            {
+                return detail;
+            }
+        }
+    })
+    .await?
+    .ok_or("expected structured error detail")?;
+    assert!(err_detail.contains("Live voice stream interrupted:"));
+    assert!(err_detail.contains("ws_reserved_bits"));
+    server_task.await??;
+    Ok(())
+}
+
+/// Mid-utterance `stop_session` while model audio is streaming emits `interrupted` + `closed`
+/// and sends a valid RFC 6455 normal Close frame (`1000`).
+#[tokio::test]
+async fn loopback_mid_utterance_cancel_sends_normal_close_1000() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let server_task = crate::task_spawn::spawn_erased_value(async move {
+        let (mut socket, _) = listener.accept().await.map_err(|e| e.to_string())?;
+        server_ws_handshake(&mut socket).await?;
+        let _setup = read_client_frame(&mut socket).await?;
+        let pcm = vec![0x22_u8; super::STREAM_CHUNK_PCM_BYTES];
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&pcm);
+        let delta = format!(r#"{{"type":"response.output_audio.delta","delta":"{b64}"}}"#);
+        write_server_text_frame(&mut socket, &delta).await?;
+        let close = tokio::time::timeout(TEST_TIMEOUT, read_client_frame(&mut socket))
+            .await
+            .map_err(|_| "timed out waiting for close frame".to_owned())??;
+        Ok::<Option<(u8, Vec<u8>)>, String>(close)
+    });
+
+    let mgr = Arc::new(LiveVoiceManager::new());
+    let (events_tx, mut events_rx) = broadcast::channel(32);
+    let sid = mgr.start_session(loopback_session_cfg(port), events_tx)?;
+    wait_for_state(&mut events_rx, "speaking").await?;
+    mgr.stop_session(&sid);
+    wait_for_state(&mut events_rx, "interrupted").await?;
+    wait_for_state(&mut events_rx, "closed").await?;
+
+    let close = server_task.await??;
+    assert_eq!(close, Some((0x8, 1000_u16.to_be_bytes().to_vec())));
+    Ok(())
+}
