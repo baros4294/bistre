@@ -1,11 +1,53 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
+import '../../l10n/bistre_localizations.dart';
+import '../../l10n/l10n_keys.g.dart';
+import '../shell/controller/folio_controller.dart';
 import 'studio_telemetry_widgets.dart';
+
+/// Footer strip showing keep-awake status and Android battery exemption action.
+Widget buildStudioKeepAwakeFooter(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  bool isAwake,
+  bool needsBatteryAction,
+  FolioController controller,
+) => BistreSpacing.steb(14, 9, 12, 9).pad(
+  bistreRow(
+    [
+      BistreUiIcon.awake.glyph(
+        13,
+        isAwake ? theme.accentBrass : theme.inkMuted,
+      ),
+      InkText.caption(
+        isAwake
+            ? l10n.t(L10nKey.studioPowerActive)
+            : l10n.t(L10nKey.studioPowerGuardTitle),
+        color: theme.inkSecondary,
+        singleLine: true,
+      ).exp,
+      if (needsBatteryAction)
+        EngravedButton(
+          label: l10n.t(L10nKey.settingsSleepAndroidBatteryAllow),
+          compact: true,
+          onPressed: () => unawaited(
+            controller.hostHandoffController
+                .requestAndroidBatteryUnrestricted(),
+          ),
+        ),
+    ],
+    spacing: 8,
+    max: true,
+  ),
+);
 
 /// Section heading with trailing tabular-figures count for Studio overview groups.
 Widget studioSectionHeader(
