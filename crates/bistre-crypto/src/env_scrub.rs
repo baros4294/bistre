@@ -30,7 +30,12 @@ pub const SCRUBBED_EXACT_ENV_VARS: &[&str] = &[
     "NPM_TOKEN",
     "CARGO_REGISTRY_TOKEN",
     "LD_PRELOAD",
+    "LD_AUDIT",
+    "LD_DEBUG",
     "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "DYLD_FRAMEWORK_PATH",
+    "BASH_ENV",
 ];
 
 /// Base secret environment variable suffixes scrubbed from both detached daemon launches and

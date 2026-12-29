@@ -135,3 +135,84 @@ fn resolve_confined_dir_rejects_parent_escape_and_internal_symlink() -> io::Resu
     assert_eq!(same, std::fs::canonicalize(root.path())?);
     Ok(())
 }
+
+#[test]
+fn open_confined_rejects_unc_device_backslash_and_ads_paths() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    write_test_file(&dir.path().join("ok.txt"), b"ok")?;
+
+    for bad_rel in [
+        r"..\ok.txt",
+        r"sub\..\..\ok.txt",
+        r"\\server\share\file.txt",
+        "//server/share/file.txt",
+        r"\\.\PhysicalDrive0",
+        r"\\?\UNC\server\share\file.txt",
+        "ok.txt:hidden_stream",
+        "C:ok.txt",
+    ] {
+        let err = open_confined(dir.path(), Path::new(bad_rel), ConfinedOpen::Read);
+        assert!(err.is_err(), "expected rejection for rel {bad_rel:?}");
+    }
+
+    for bad_root in [
+        "//server/share",
+        r"\\server\share",
+        r"\\.\PhysicalDrive0",
+        r"\\?\UNC\server\share",
+    ] {
+        let err = open_confined(Path::new(bad_root), Path::new("ok.txt"), ConfinedOpen::Read);
+        assert!(err.is_err(), "expected rejection for root {bad_root:?}");
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn open_confined_rejects_symlink_leaf_and_symlink_parent_escape() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let root = tempfile::tempdir()?;
+    let outside = tempfile::tempdir()?;
+    let secret = outside.path().join("secret.txt");
+    write_test_file(&secret, b"classified")?;
+
+    symlink(&secret, root.path().join("leaf_link.txt"))?;
+    symlink(outside.path(), root.path().join("dir_link"))?;
+
+    assert!(open_confined(root.path(), Path::new("leaf_link.txt"), ConfinedOpen::Read).is_err());
+    assert!(
+        open_confined(
+            root.path(),
+            Path::new("dir_link/secret.txt"),
+            ConfinedOpen::Read
+        )
+        .is_err()
+    );
+    assert!(
+        open_confined(
+            root.path(),
+            Path::new("dir_link/new.txt"),
+            ConfinedOpen::CreateNew { private: true }
+        )
+        .is_err()
+    );
+    assert!(std::fs::symlink_metadata(outside.path().join("new.txt")).is_err());
+    Ok(())
+}
+
+#[test]
+fn normalize_windows_verbatim_handles_drive_unc_and_unix_paths() {
+    use std::path::PathBuf;
+
+    let unix = PathBuf::from("/tmp/bistre/workspace");
+    assert_eq!(super::normalize_windows_verbatim(unix.clone()), unix);
+
+    let verbatim_drive = PathBuf::from(r"\\?\C:\Users\bistre\vault");
+    let norm_drive = super::normalize_windows_verbatim(verbatim_drive);
+    if cfg!(windows) {
+        assert_eq!(norm_drive, PathBuf::from(r"C:\Users\bistre\vault"));
+    } else {
+        assert_eq!(norm_drive, PathBuf::from(r"\\?\C:\Users\bistre\vault"));
+    }
+}
