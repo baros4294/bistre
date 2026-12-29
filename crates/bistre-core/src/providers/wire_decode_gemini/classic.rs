@@ -1,5 +1,7 @@
 //! Classic Gemini `generateContent` candidate, parts, and function-call decoding (zero-DOM).
 
+use std::borrow::Cow;
+
 use bistre_protocol::finish::{OptBool, OptStr};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -86,7 +88,7 @@ impl StreamState {
         &mut self,
         has_usage_meta: bool,
         cand: &GeminiCandidate<'_>,
-        out: &mut DecodedFrame,
+        out: &mut DecodedFrame<'_>,
     ) {
         if let Some(reason) = cand.finish_reason.as_deref() {
             out.soft_terminal = true;
@@ -137,7 +139,7 @@ impl StreamState {
     fn decode_gemini_classic_parts(
         &mut self,
         parts: &[GeminiClassicPart<'_>],
-        out: &mut DecodedFrame,
+        out: &mut DecodedFrame<'_>,
     ) {
         let (mut combined_text, mut combined_thought) = (String::new(), String::new());
         for part in parts {
@@ -198,10 +200,10 @@ impl StreamState {
             }
         }
         if out.text.is_none() && !combined_text.is_empty() {
-            out.text = Some(combined_text);
+            out.text = Some(Cow::Owned(combined_text));
         }
         if out.thinking.is_none() && !combined_thought.is_empty() {
-            out.thinking = Some(combined_thought);
+            out.thinking = Some(Cow::Owned(combined_thought));
         }
     }
 

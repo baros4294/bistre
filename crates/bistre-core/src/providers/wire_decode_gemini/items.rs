@@ -215,7 +215,7 @@ impl StreamState {
     pub(super) fn decode_gemini_interaction_items(
         &mut self,
         items: &[GeminiStep<'_>],
-        out: &mut DecodedFrame,
+        out: &mut DecodedFrame<'_>,
     ) {
         let (mut call_steps, mut result_steps): (usize, usize) = (0, 0);
         let (mut combined_text, mut combined_thought) = (String::new(), String::new());
@@ -273,10 +273,10 @@ impl StreamState {
             self.out.usage.web_searches = self.out.usage.web_searches.max(count);
         }
         if out.text.is_none() && !combined_text.is_empty() {
-            out.text = Some(combined_text);
+            out.text = Some(Cow::Owned(combined_text));
         }
         if out.thinking.is_none() && !combined_thought.is_empty() {
-            out.thinking = Some(combined_thought);
+            out.thinking = Some(Cow::Owned(combined_thought));
         }
     }
 

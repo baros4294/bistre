@@ -24,6 +24,7 @@ use bistre_protocol::{DiagnosticKey, UsageMetrics};
 use serde_json::Value;
 
 pub(crate) use dialect::DialectAccumulator;
+pub(in crate::providers) use outcome::assign_opt_str;
 pub(crate) use outcome::{
     ActiveServerTools, CallSlotKey, GeminiPartialCallAcc, OPENAI_HOSTED_TOOL_TYPES, OpenAiToolAcc,
     is_openai_hosted_tool_type,

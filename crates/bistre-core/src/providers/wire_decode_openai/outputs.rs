@@ -1,5 +1,6 @@
 //! `OpenAI` Responses output item, reasoning block, tool call, and paid-call decoding (zero-DOM).
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use bistre_protocol::finish::OptStr;
@@ -23,7 +24,7 @@ impl StreamState {
     pub(super) fn process_openai_plain_outputs(
         &mut self,
         outputs: &[OpenAiOutputItem<'_>],
-        out: &mut DecodedFrame,
+        out: &mut DecodedFrame<'_>,
     ) {
         let mut paid = PaidCallCounter::default();
         let mut plain_text = String::new();
@@ -69,10 +70,10 @@ impl StreamState {
         }
         paid.apply(&mut self.out.usage);
         if !plain_text.is_empty() {
-            out.text = Some(plain_text);
+            out.text = Some(Cow::Owned(plain_text));
         }
         if !plain_thinking.is_empty() {
-            out.thinking = Some(plain_thinking);
+            out.thinking = Some(Cow::Owned(plain_thinking));
         }
     }
 

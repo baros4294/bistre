@@ -1,6 +1,7 @@
 //! Stream outcome payload, per-frame decode flags, slot accumulators, and hosted server-tool
 //! lifecycle ledger.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
@@ -142,18 +143,18 @@ impl StreamOutcome {
     reason = "Independent single-pass frame decode flags."
 )]
 #[derive(Debug, Default)]
-pub(in crate::providers) struct DecodedFrame {
+pub(in crate::providers) struct DecodedFrame<'a> {
     pub(in crate::providers) duplicate: bool,
     pub(in crate::providers) soft_terminal: bool,
     pub(in crate::providers) hard_terminal: bool,
     pub(in crate::providers) is_gemini_summary: bool,
-    pub(in crate::providers) thinking: Option<String>,
-    pub(in crate::providers) text: Option<String>,
+    pub(in crate::providers) thinking: Option<Cow<'a, str>>,
+    pub(in crate::providers) text: Option<Cow<'a, str>>,
     pub(in crate::providers) finish: Option<FinishKind>,
     pub(in crate::providers) error_message: Option<String>,
 }
 
-impl DecodedFrame {
+impl DecodedFrame<'_> {
     pub(in crate::providers) fn duplicate() -> Self {
         Self {
             duplicate: true,
@@ -164,6 +165,17 @@ impl DecodedFrame {
     pub(in crate::providers) fn mark_hard(&mut self) {
         self.soft_terminal = true;
         self.hard_terminal = true;
+    }
+}
+
+/// Updates an optional owned string in place, reusing capacity and skipping copies when unchanged.
+pub(in crate::providers) fn assign_opt_str(slot: &mut Option<String>, value: &str) {
+    if let Some(existing) = slot.as_mut() {
+        if existing != value {
+            value.clone_into(existing);
+        }
+    } else {
+        *slot = Some(value.to_owned());
     }
 }
 

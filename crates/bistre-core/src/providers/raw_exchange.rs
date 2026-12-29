@@ -115,6 +115,9 @@ impl RawLog {
         let (prefix, prefix_clipped) = bounded_utf8_prefix(bytes, scan_limit);
         let mut request_body = scrub_share_codes(prefix.as_ref());
         let truncated = prefix_clipped | clip(&mut request_body, MAX_RAW_BYTES);
+        if truncated && request_body.capacity() > MAX_RAW_BYTES {
+            request_body.shrink_to(MAX_RAW_BYTES);
+        }
         let mut log = lock_or_recover(&self.0, "raw_exchanges");
         log.retain(|e| e.request_id != request_id);
         if log.len() >= MAX_RAW_EXCHANGES {
@@ -143,12 +146,18 @@ impl RawLog {
         let Some(entry) = log.iter_mut().rev().find(|e| e.request_id == request_id) else {
             return;
         };
-        if entry.response.len() >= MAX_RAW_BYTES {
+        let remaining = MAX_RAW_BYTES.saturating_sub(entry.response.len());
+        if remaining == 0 {
             entry.truncated = true;
             return;
         }
-        entry.response.push_str(&String::from_utf8_lossy(bytes));
-        entry.truncated |= clip(&mut entry.response, MAX_RAW_BYTES);
+        let (prefix, prefix_clipped) = bounded_utf8_prefix(bytes, remaining);
+        entry.response.push_str(prefix.as_ref());
+        let clipped = prefix_clipped | clip(&mut entry.response, MAX_RAW_BYTES);
+        if clipped && entry.response.capacity() > MAX_RAW_BYTES {
+            entry.response.shrink_to(MAX_RAW_BYTES);
+        }
+        entry.truncated |= clipped;
     }
 
     fn get(&self, request_id: &str) -> Option<RawExchange> {
@@ -162,7 +171,9 @@ impl RawLog {
     }
 
     fn clear(&self) {
-        lock_or_recover(&self.0, "raw_exchanges").clear();
+        let mut log = lock_or_recover(&self.0, "raw_exchanges");
+        log.clear();
+        log.shrink_to_fit();
     }
 }
 
@@ -340,5 +351,37 @@ mod tests {
             scrub_share_codes("a ai-provider:v1:AAA+1/2= b ai-provider:v1:BBB_3-4."),
             "a [REDACTED] b [REDACTED]."
         );
+    }
+
+    #[test]
+    fn append_response_caps_retained_capacity_and_clear_releases_ring() -> Result<(), &'static str>
+    {
+        let log = RawLog::default();
+        log.record_request(
+            "req_cap",
+            "https://api.example.invalid/v1",
+            &serde_json::json!({ "ok": true }),
+        );
+        let huge_chunk = vec![b'a'; MAX_RAW_BYTES * 4];
+        log.append_response("req_cap", &huge_chunk);
+        {
+            let guard = lock_or_recover(&log.0, "raw_exchanges");
+            let entry = guard
+                .iter()
+                .find(|e| e.request_id == "req_cap")
+                .ok_or("entry")?;
+            assert!(entry.truncated);
+            assert_eq!(entry.response.len(), MAX_RAW_BYTES);
+            assert!(
+                entry.response.capacity() <= MAX_RAW_BYTES + 4096,
+                "oversized chunk should not leave multi-MiB capacity retained: {}",
+                entry.response.capacity()
+            );
+        }
+        log.clear();
+        let guard = lock_or_recover(&log.0, "raw_exchanges");
+        assert!(guard.is_empty());
+        assert_eq!(guard.capacity(), 0);
+        Ok(())
     }
 }

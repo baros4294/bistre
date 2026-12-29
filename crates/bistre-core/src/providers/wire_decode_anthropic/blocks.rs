@@ -1,9 +1,12 @@
 //! Anthropic content-block accumulator, delta application, plain-JSON decoding,
 //! and reasoning/tool-call block promotion.
 
+use std::borrow::Cow;
+
 use super::super::wire_parse::{absorb_wire_annotation, is_non_empty_json_object};
 use super::super::wire_stream::{
     AnthropicBlockAcc, DecodedFrame, ResponseFraming, StreamState, UsageCompleteness,
+    assign_opt_str,
 };
 use super::wire::{
     AnthropicBlockContent, AnthropicContentBlock, AnthropicDelta, AnthropicDeltaKind,
@@ -81,11 +84,11 @@ impl StreamState {
         self.dialect.anthropic_mut().blocks.insert(idx, acc);
     }
 
-    pub(super) fn decode_anthropic_block_delta(
+    pub(super) fn decode_anthropic_block_delta<'a>(
         &mut self,
         idx: usize,
-        delta: &AnthropicDelta<'_>,
-        out: &mut DecodedFrame,
+        delta: &mut AnthropicDelta<'a>,
+        out: &mut DecodedFrame<'a>,
     ) {
         if let Some(c) = delta.citation.as_ref() {
             absorb_wire_annotation(&mut self.grounding, c);
@@ -97,12 +100,12 @@ impl StreamState {
         }
         match AnthropicDeltaKind::parse(delta.kind.as_deref().unwrap_or("")) {
             AnthropicDeltaKind::Text => {
-                out.text = delta.text.as_deref().map(ToOwned::to_owned);
+                out.text = delta.text.0.take();
             }
             AnthropicDeltaKind::Thinking => {
-                if let Some(t) = delta.thinking.as_deref() {
-                    self.dialect.anthropic_mut().append_thinking_delta(idx, t);
-                    out.thinking = Some(t.to_owned());
+                if let Some(t) = delta.thinking.0.take() {
+                    self.dialect.anthropic_mut().append_thinking_delta(idx, &t);
+                    out.thinking = Some(t);
                 }
             }
             AnthropicDeltaKind::Signature => {
@@ -129,7 +132,7 @@ impl StreamState {
     pub(super) fn decode_anthropic_plain_message(
         &mut self,
         frame: &AnthropicFrame<'_>,
-        out: &mut DecodedFrame,
+        out: &mut DecodedFrame<'_>,
     ) {
         if frame.stop_reason.as_deref().is_some() {
             out.soft_terminal = true;
@@ -137,7 +140,7 @@ impl StreamState {
         self.out.response_framing = ResponseFraming::PlainJson;
         self.out.usage_completeness = UsageCompleteness::Final;
         if let Some(id) = frame.id.as_deref() {
-            self.out.provider_response_id = Some(id.to_owned());
+            assign_opt_str(&mut self.out.provider_response_id, id);
         }
         let Some(blocks) = frame.content.as_deref() else {
             return;
@@ -199,10 +202,10 @@ impl StreamState {
             }
         }
         if !plain_text.is_empty() {
-            out.text = Some(plain_text);
+            out.text = Some(Cow::Owned(plain_text));
         }
         if !plain_thinking.is_empty() {
-            out.thinking = Some(plain_thinking);
+            out.thinking = Some(Cow::Owned(plain_thinking));
         }
     }
 

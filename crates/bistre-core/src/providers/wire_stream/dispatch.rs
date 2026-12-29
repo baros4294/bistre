@@ -28,12 +28,12 @@ struct UnknownFrame<'a> {
 }
 
 impl StreamState {
-    pub(in crate::providers) fn decode_payload_once(
+    pub(in crate::providers) fn decode_payload_once<'a>(
         &mut self,
         dialect: ProviderDialect,
         is_sse_error: bool,
-        payload: &str,
-    ) -> Result<DecodedFrame, serde_json::Error> {
+        payload: &'a str,
+    ) -> Result<DecodedFrame<'a>, serde_json::Error> {
         match dialect {
             ProviderDialect::OpenAi => self.decode_openai_payload(payload, is_sse_error),
             ProviderDialect::Anthropic => self.decode_anthropic_payload(payload, is_sse_error),
@@ -158,7 +158,10 @@ impl StreamState {
         self.handle_payload_inner(dialect, None, payload, false, on_delta, on_thinking);
     }
 
-    fn handle_payload_with_event<F: FnMut(&str) + Send, T: FnMut(&str) + Send>(
+    pub(in crate::providers) fn handle_payload_with_event<
+        F: FnMut(&str) + Send,
+        T: FnMut(&str) + Send,
+    >(
         &mut self,
         dialect: ProviderDialect,
         sse_event: Option<&str>,
@@ -238,7 +241,7 @@ impl StreamState {
         }) {
             self.emit_thinking_delta(&thought, on_thinking);
         }
-        let spoken = self.media.absorb(dialect, payload);
+        let spoken = self.media.absorb(dialect, payload).map(Cow::Owned);
         let text_delta = decoded.text.and_then(|d| {
             if dialect == ProviderDialect::GoogleGemini {
                 dedup_gemini_delta(
@@ -259,7 +262,7 @@ impl StreamState {
 fn decode_unknown_payload(
     payload: &str,
     is_sse_error: bool,
-) -> Result<DecodedFrame, serde_json::Error> {
+) -> Result<DecodedFrame<'_>, serde_json::Error> {
     let frame: UnknownFrame<'_> = serde_json::from_str(payload)?;
     let mut out = DecodedFrame::default();
     let kind_opt = frame.kind.as_deref();

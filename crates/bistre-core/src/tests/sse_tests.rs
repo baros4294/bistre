@@ -465,3 +465,84 @@ fn trailing_cr_and_unterminated_coalesced_events_flush_at_eof() -> BistreResult<
     assert_eq!(framer.finish_frames(), Vec::<SseFrame>::new());
     Ok(())
 }
+
+#[test]
+fn sse_framer_shrinks_scratch_after_large_frame_and_releases_on_finish() -> BistreResult<()> {
+    let mut framer = SseFramer::new();
+    let payload = "x".repeat(256 * 1024);
+    let large_frame = format!("data: {{\"blob\":\"{payload}\"}}\n\n");
+    let emitted = framer.push_frames(large_frame.as_bytes())?;
+    assert_eq!(emitted.len(), 1);
+    assert!(
+        framer.retained_scratch_capacity() <= 64 * 1024,
+        "scratch buffers should shrink after draining a large frame, got {} bytes",
+        framer.retained_scratch_capacity()
+    );
+    // Split-chunk large line exercises pending buffer growth and subsequent shrink.
+    let (left, right) = large_frame.as_bytes().split_at(large_frame.len() / 2);
+    let mut split_frames = Vec::new();
+    framer.push_frames_with(left, |ev, id, data| {
+        split_frames.push(SseFrame {
+            event: ev.map(str::to_owned),
+            id: id.map(str::to_owned),
+            data: data.to_owned(),
+        });
+    })?;
+    framer.push_frames_with(right, |ev, id, data| {
+        split_frames.push(SseFrame {
+            event: ev.map(str::to_owned),
+            id: id.map(str::to_owned),
+            data: data.to_owned(),
+        });
+    })?;
+    assert_eq!(split_frames, emitted);
+    assert!(
+        framer.retained_scratch_capacity() <= 64 * 1024,
+        "pending buffer should shrink after draining a split large frame, got {} bytes",
+        framer.retained_scratch_capacity()
+    );
+    assert_eq!(framer.finish_frames(), Vec::<SseFrame>::new());
+    assert_eq!(
+        framer.retained_scratch_capacity(),
+        0,
+        "finish_frames must release all scratch buffers"
+    );
+    Ok(())
+}
+
+#[test]
+fn push_frames_with_matches_push_frames_across_multiline_and_utf8_splits() -> BistreResult<()> {
+    let stream = concat!(
+        "\u{FEFF}event: message\n",
+        "id: ev-1\n",
+        "data: {\"a\":\"\u{1EA1}\"\n",
+        "data: ,\"b\":2}\n\n",
+        "data: {\"c\":3}\r\n",
+        "data: {\"d\":4}\r\n\r\n",
+    )
+    .as_bytes();
+    let expected = collect_typed_frames(&[stream])?.0;
+    for chunk_size in [1_usize, 3, 7, 19, stream.len()] {
+        let mut framer = SseFramer::new();
+        let mut got = Vec::new();
+        for chunk in stream.chunks(chunk_size) {
+            framer.push_frames_with(chunk, |ev, id, data| {
+                got.push(SseFrame {
+                    event: ev.map(str::to_owned),
+                    id: id.map(str::to_owned),
+                    data: data.to_owned(),
+                });
+            })?;
+        }
+        framer.finish_frames_with(|ev, id, data| {
+            got.push(SseFrame {
+                event: ev.map(str::to_owned),
+                id: id.map(str::to_owned),
+                data: data.to_owned(),
+            });
+        });
+        assert_eq!(got, expected, "chunk_size={chunk_size}");
+        assert_eq!(framer.retained_scratch_capacity(), 0);
+    }
+    Ok(())
+}

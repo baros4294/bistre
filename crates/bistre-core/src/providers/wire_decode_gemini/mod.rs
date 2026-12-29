@@ -8,6 +8,8 @@ mod partial_args;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
+
 use bistre_protocol::finish::{
     OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
     finish_from_gemini_interaction_status, finish_from_gemini_reason,
@@ -18,7 +20,7 @@ use serde::Deserialize;
 pub(crate) use partial_args::apply_gemini_partial_entry;
 
 use super::wire_parse::{WireUsage, merge_gemini_usage, merge_service_tier_str};
-use super::wire_stream::{DecodedFrame, StreamState};
+use super::wire_stream::{DecodedFrame, StreamState, assign_opt_str};
 use crate::finish::FinishKind;
 use crate::replay_policy::ReasoningBlock;
 use classic::GeminiCandidate;
@@ -65,11 +67,11 @@ struct GeminiFrame<'a> {
     candidates: Option<Vec<GeminiCandidate<'a>>>,
 }
 
-pub(super) fn dedup_gemini_delta(
+pub(super) fn dedup_gemini_delta<'a>(
     streamed: &mut String,
-    incoming: String,
+    incoming: Cow<'a, str>,
     is_summary: bool,
-) -> Option<String> {
+) -> Option<Cow<'a, str>> {
     if !is_summary || streamed.is_empty() {
         streamed.push_str(&incoming);
         return Some(incoming);
@@ -79,7 +81,7 @@ pub(super) fn dedup_gemini_delta(
         .filter(|s| !s.is_empty())
         .map(|s| {
             streamed.push_str(s);
-            s.to_owned()
+            Cow::Owned(s.to_owned())
         })
 }
 
@@ -93,16 +95,16 @@ impl StreamState {
         {
             return true;
         }
-        self.out.last_event_id = Some(ev_id.to_owned());
+        assign_opt_str(&mut self.out.last_event_id, ev_id);
         false
     }
 
-    pub(super) fn decode_gemini_payload(
+    pub(super) fn decode_gemini_payload<'a>(
         &mut self,
-        payload: &str,
+        payload: &'a str,
         is_sse_error: bool,
-    ) -> Result<DecodedFrame, serde_json::Error> {
-        let frame: GeminiFrame<'_> = serde_json::from_str(payload)?;
+    ) -> Result<DecodedFrame<'a>, serde_json::Error> {
+        let mut frame: GeminiFrame<'a> = serde_json::from_str(payload)?;
         let event_type_opt = frame.event_type.as_deref();
         if event_type_opt.is_some()
             && let Some(ev_id) = frame
@@ -133,7 +135,7 @@ impl StreamState {
             })
             .filter(|s| !s.is_empty())
         {
-            self.out.provider_response_id = Some(id.to_owned());
+            assign_opt_str(&mut self.out.provider_response_id, id);
         }
         merge_service_tier_str(
             frame
@@ -167,7 +169,7 @@ impl StreamState {
                 self.decode_gemini_step_start(&frame, event_type == "step.start", &mut out);
             }
             "step.stop" | "content.stop" => self.capture_gemini_step_stop(&frame),
-            "step.delta" | "content.delta" => self.decode_gemini_step_delta(&frame, &mut out),
+            "step.delta" | "content.delta" => self.decode_gemini_step_delta(&mut frame, &mut out),
             "interaction.completed" | "interaction.complete" | "interaction.requires_action" => {
                 out.mark_hard();
                 self.clear_server_tools();
@@ -183,6 +185,7 @@ impl StreamState {
             }
             _ => {}
         }
+        let event_type = frame.event_type.as_deref().unwrap_or("");
         self.decode_gemini_summary_and_classic(&frame, event_type, &mut out);
         if drain_pending_calls {
             let pending = core::mem::take(&mut self.dialect.gemini_mut().calls_by_slot);
@@ -202,11 +205,11 @@ impl StreamState {
         Ok(out)
     }
 
-    fn decode_gemini_summary_and_classic(
+    fn decode_gemini_summary_and_classic<'a>(
         &mut self,
-        frame: &GeminiFrame<'_>,
+        frame: &GeminiFrame<'a>,
         event_type: &str,
-        out: &mut DecodedFrame,
+        out: &mut DecodedFrame<'a>,
     ) {
         let steps_slice = frame
             .interaction
