@@ -375,7 +375,13 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     canvas.drawRRect(thumbRRect, Paint()..color = thumbFill);
 
     // Crisp 1 px thumb hairline perimeter.
-    final offStroke = enabled ? theme.borderControl : theme.borderHairline;
+    final offStroke = !enabled
+        ? theme.borderHairline
+        : hovered
+        ? (theme.reducedEffects
+              ? theme.borderControl
+              : theme.accentBrass.withValues(alpha: theme.isDark ? 0.65 : 0.55))
+        : theme.borderControl;
     final onStroke = enabled
         ? (theme.reducedEffects
               ? theme.borderControl
