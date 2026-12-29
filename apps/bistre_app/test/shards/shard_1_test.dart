@@ -39,13 +39,14 @@ import '../shell/binary_thin_shell_test.dart' as s38;
 import '../shell/lazy_boot_idle_eviction_test.dart' as s39;
 import '../shell/shell_mobile_nav_test.dart' as s40;
 import '../shell/shell_state_reducer_test.dart' as s41;
+import '../shell/sidebar_chat_layout_sync_test.dart' as s46;
 import '../shell/thread_snapshot_and_cache_test.dart' as s42;
 import '../shell/wave30_assistant_mcp_redesign_test.dart' as s43;
 import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s44;
 import '../studio/studio_subagents_editorial_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 1 (45 suites).
+/// Balanced Flutter test shard 1 (46 suites).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s01.main),
   ShardSuite('bridge/render_projection_bin_test.dart', s02.main),
@@ -97,6 +98,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('shell/lazy_boot_idle_eviction_test.dart', s39.main),
   ShardSuite('shell/shell_mobile_nav_test.dart', s40.main),
   ShardSuite('shell/shell_state_reducer_test.dart', s41.main),
+  ShardSuite('shell/sidebar_chat_layout_sync_test.dart', s46.main),
   ShardSuite('shell/thread_snapshot_and_cache_test.dart', s42.main),
   ShardSuite('shell/wave30_assistant_mcp_redesign_test.dart', s43.main),
   ShardSuite('shell/wave54_mobile_tablet_ergonomics_test.dart', s44.main),

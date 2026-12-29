@@ -360,8 +360,13 @@ void main() {
       setDockState(() => open = false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
-      expect(tester.getSize(find.byKey(const Key('w74_content'))).width, 1280);
+      final midSidebar = tester.getRect(find.byKey(const Key('w74_sidebar')));
+      final midContent = tester.getRect(find.byKey(const Key('w74_content')));
+      expect(midContent.width, greaterThan(1020));
+      expect(midContent.width, lessThan(1280));
+      expect(midContent.left, closeTo(midSidebar.right, 0.5));
       await tester.pumpAndSettle();
+      expect(tester.getSize(find.byKey(const Key('w74_content'))).width, 1280);
       expect(tester.takeException(), isNull);
 
       setDockState(() {
