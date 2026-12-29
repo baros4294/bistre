@@ -372,16 +372,24 @@ class _EarlierMessagesButtonState extends State<EarlierMessagesButton> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    return BistreSpacing.xy(0, BistreSpacing.s12).pad(
-      EngravedButton(
-        label: l10n.t(L10nKey.chatShowEarlierMessages),
-        compact: true,
-        onPressed: _loading ? null : () => unawaited(_load()),
-      ).centered,
-    );
-  }
+  Widget build(BuildContext context) =>
+      BistreSpacing.xy(0, BistreSpacing.s12).pad(
+        bistreRow(
+          [
+            const FolioDivider().exp,
+            EngravedButton(
+              label: BistreLocalizations.of(context)
+                  .t(L10nKey.chatShowEarlierMessages),
+              icon: BistreUiIcon.chevronUp,
+              compact: true,
+              onPressed: _loading ? null : () => unawaited(_load()),
+            ),
+            const FolioDivider().exp,
+          ],
+          spacing: BistreSpacing.s12,
+          max: true,
+        ),
+      );
 }
 
 final _nullSpeakingNode = ValueNotifier<String?>(null);

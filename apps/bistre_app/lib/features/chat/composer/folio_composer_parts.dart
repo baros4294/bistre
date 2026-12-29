@@ -192,7 +192,7 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
     final l10n = BistreLocalizations.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final detail = widget.reasonDetail?.trim() ?? '';
-    final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
+    final bg = theme.bgElevated;
     final accent = BistreAccentOption.readableInk(
       theme.statusWarn,
       <Color>[bg, theme.bgCanvas],

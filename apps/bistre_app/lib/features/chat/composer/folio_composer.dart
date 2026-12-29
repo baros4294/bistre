@@ -196,7 +196,7 @@ class _FolioComposerState extends State<FolioComposer> {
           frameless: true,
           showFocusBorder: false,
           scrollEdgeFade: true,
-          scrollEdgeFadeColor: theme.bgSurface,
+          scrollEdgeFadeColor: theme.bgElevated,
           contentInsertionConfiguration: _contentInsertion,
           onSubmitted: () => unawaited(_session.submit(l10n)),
           onChanged: _session.handleTextChanged,
@@ -298,16 +298,20 @@ class _FolioComposerState extends State<FolioComposer> {
     final keyboardOpen =
         ViewportLayoutScope.keyboardOpenOf(context) ||
         MediaQuery.viewInsetsOf(context).bottom > 0;
+    final reduceMotion = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    );
     final sheet = RepaintBoundary(
       child: ComposerPopoverAnchorScope(
         sheetKey: _sheetKey,
         child: ListenableBuilder(
           listenable: widget.focusNode,
-          builder: (_, child) => bistreComposerSheet(
+          builder: (_, child) => bistreComposerSheetHalo(
             theme,
-            key: _sheetKey,
+            sheetKey: _sheetKey,
             focused: widget.focusNode.hasFocus,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
+            reduceMotion: reduceMotion,
             child: child!,
           ),
           child: _buildSheetBody(
