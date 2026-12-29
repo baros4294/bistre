@@ -9,11 +9,8 @@ import '../theme/bistre_theme.dart';
 
 export 'bistre_bottom_sheet.dart';
 
-/// Opaque page route driving critically damped fade + micro-slide transitions
-/// (`BistreMotion.open` forward, `BistreMotion.close` reverse) with `0 ms` snap
-/// under [BistreMotion.shouldReduceMotion].
-class BistrePageRoute<T> extends PageRoute<T> {
-  BistrePageRoute({
+abstract class _BistreBaseRoute<T> extends PageRoute<T> {
+  _BistreBaseRoute({
     required this.pageBuilder,
     this.reduceMotion = false,
     super.settings,
@@ -21,6 +18,32 @@ class BistrePageRoute<T> extends PageRoute<T> {
 
   final WidgetBuilder pageBuilder;
   final bool reduceMotion;
+
+  @override
+  Color? get barrierColor => null;
+  @override
+  String? get barrierLabel => null;
+  @override
+  bool get maintainState => true;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => pageBuilder(context);
+}
+
+/// Opaque page route driving critically damped fade + micro-slide transitions
+/// (`BistreMotion.open` forward, `BistreMotion.close` reverse) with `0 ms` snap
+/// under [BistreMotion.shouldReduceMotion].
+class BistrePageRoute<T> extends _BistreBaseRoute<T> {
+  BistrePageRoute({
+    required super.pageBuilder,
+    super.reduceMotion,
+    super.settings,
+  });
+
   CurvedAnimation? _curvedAnimation;
   Animation<double>? _curvedParent;
 
@@ -46,28 +69,11 @@ class BistrePageRoute<T> extends PageRoute<T> {
   }
 
   @override
-  Color? get barrierColor => null;
-
-  @override
-  String? get barrierLabel => null;
-
-  @override
-  bool get maintainState => true;
-
-  @override
   Duration get transitionDuration =>
       reduceMotion ? Duration.zero : BistreMotion.open;
-
   @override
   Duration get reverseTransitionDuration =>
       reduceMotion ? Duration.zero : BistreMotion.close;
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) => pageBuilder(context);
 
   @override
   Widget buildTransitions(
@@ -99,45 +105,23 @@ class BistrePageRoute<T> extends PageRoute<T> {
 
 /// Opaque-free modal route driving GPU-composited push and pop transitions in
 /// coordination with [FolioModalBackdrop] while honoring [BistreMotion.shouldReduceMotion].
-class BistreModalRoute<T> extends PageRoute<T> {
+class BistreModalRoute<T> extends _BistreBaseRoute<T> {
   BistreModalRoute({
-    required this.pageBuilder,
-    this.reduceMotion = false,
+    required super.pageBuilder,
+    super.reduceMotion,
     super.settings,
   });
 
-  final WidgetBuilder pageBuilder;
-  final bool reduceMotion;
-
   @override
   bool get opaque => false;
-
   @override
   bool get barrierDismissible => false;
-
-  @override
-  Color? get barrierColor => null;
-
-  @override
-  String? get barrierLabel => null;
-
-  @override
-  bool get maintainState => true;
-
   @override
   Duration get transitionDuration =>
       reduceMotion ? Duration.zero : BistreMotion.arriving;
-
   @override
   Duration get reverseTransitionDuration =>
       reduceMotion ? Duration.zero : BistreMotion.leaving;
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) => pageBuilder(context);
 
   @override
   Widget buildTransitions(
@@ -234,33 +218,28 @@ class _BistreConfirmDialog extends StatefulWidget {
 
 class _BistreConfirmDialogState extends State<_BistreConfirmDialog> {
   final FocusNode _cancelFocus = FocusNode(debugLabel: 'confirm_cancel');
-  final FocusNode _confirmFocus = FocusNode(debugLabel: 'confirm_accept');
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_cancelFocus.hasFocus && !_confirmFocus.hasFocus) {
-        _cancelFocus.requestFocus();
-      }
+      if (mounted && !_cancelFocus.hasFocus) _cancelFocus.requestFocus();
     });
   }
 
   @override
   void dispose() {
     _cancelFocus.dispose();
-    _confirmFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final accent = widget.destructive ? theme.statusErr : theme.accentBrass;
     return BistreModalDialog(
       title: widget.title,
       icon: BistreUiIcon.shield,
-      iconColor: accent,
+      iconColor: widget.destructive ? theme.statusErr : theme.accentBrass,
       accentRailColor: widget.destructive ? theme.statusErr : null,
       closeLabel: widget.cancelLabel,
       maxWidth: 420,
@@ -279,7 +258,6 @@ class _BistreConfirmDialogState extends State<_BistreConfirmDialog> {
           ),
           EngravedButton(
             key: const Key('bistre_confirm_accept'),
-            focusNode: _confirmFocus,
             label: widget.confirmLabel,
             compact: true,
             destructive: widget.destructive,
@@ -343,6 +321,16 @@ class BistreModalDialog extends StatelessWidget {
       recessedHeader,
       registerInPopoverRegistry;
 
+  List<Widget> _footerSlots({required bool padFooter}) => [
+    if (footer != null) ...[
+      if (showDivider || showFooterDivider) const FolioDivider(),
+      if (padFooter)
+        BistreSpacing.xy(BistreSpacing.s16, 12).pad(footer!)
+      else
+        footer!,
+    ],
+  ];
+
   Widget _buildDesktopSurface(BistreThemeData theme, Widget header) {
     final Widget body = recessedHeader
         ? ClipRRect(
@@ -364,20 +352,14 @@ class BistreModalDialog extends StatelessWidget {
               ),
               const FolioDivider(),
               padding.pad(child).flexible,
-              if (footer != null) ...[
-                if (showDivider || showFooterDivider) const FolioDivider(),
-                BistreSpacing.xy(BistreSpacing.s16, 12).pad(footer!),
-              ],
+              ..._footerSlots(padFooter: true),
             ]),
           )
         : bistreColumn([
             header,
             if (showDivider) const FolioDivider(),
             child.flexible,
-            if (footer != null) ...[
-              if (showDivider || showFooterDivider) const FolioDivider(),
-              footer!,
-            ],
+            ..._footerSlots(padFooter: false),
           ], spacing: BistreSpacing.s12);
     final surface = FolioSurface(
       tone: FolioTone.elevated,

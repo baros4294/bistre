@@ -200,10 +200,78 @@ String? _rangeForEntry(
 bool isWebTool(String name) =>
     const {'web_search', 'web_fetch', 'fetch'}.contains(name.toLowerCase());
 
+class _ToolTally {
+  final Set<String> editedFiles = <String>{}, readFiles = <String>{};
+  int shell = 0, read = 0, search = 0, web = 0, skill = 0, agent = 0;
+  String? firstShellCmd, firstReadFile;
+  ToolActivityEntry? leadOtherTool;
+}
+
+_ToolTally _tallyToolSteps(List<ToolActivityEntry> tools) {
+  final tally = _ToolTally();
+  for (final t in tools) {
+    final lower = t.toolName.toLowerCase();
+    final args = memoizedDecodeToolArgs(t.id, t.argumentsJson);
+    if (isEditTool(lower)) {
+      final base = shortBasename(
+        (args['path'] ?? args['from'] ?? '').toString(),
+      );
+      tally.editedFiles.add(base.isEmpty ? t.id : base);
+    } else if (isShellTool(lower)) {
+      tally.shell++;
+      tally.firstShellCmd ??= clipText(
+        (args['command'] as String? ?? '').trim().replaceAll('\n', ' '),
+        40,
+      );
+    } else if (isReadTool(lower)) {
+      tally.read++;
+      final base = shortBasename((args['path'] ?? '').toString());
+      if (base.isNotEmpty) {
+        tally.readFiles.add(base);
+        tally.firstReadFile ??= base;
+      }
+    } else if (isSearchOrListTool(lower)) {
+      tally.search++;
+    } else if (isWebTool(lower)) {
+      tally.web++;
+    } else if (lower == 'skill_load') {
+      tally.skill++;
+    } else if (lower == 'agent_delegate') {
+      tally.agent++;
+    } else {
+      tally.leadOtherTool ??= t;
+    }
+  }
+  return tally;
+}
+
+List<String> _explorationParts(
+  _ToolTally tally,
+  BistreLocalizationController l10n, {
+  required bool useFileNoun,
+}) {
+  final fileCount = tally.readFiles.isNotEmpty
+      ? tally.readFiles.length
+      : tally.read;
+  return [
+    if (fileCount > 0)
+      l10n.t(
+        useFileNoun
+            ? L10nKey.chatActivityFilesCount
+            : L10nKey.chatActivityReadsCount,
+        {'count': useFileNoun ? fileCount : tally.read},
+      ),
+    for (final (n, key) in [
+      (tally.search, L10nKey.chatActivitySearchesCount),
+      (tally.web, L10nKey.chatActivityWebSearchesCount),
+      (tally.skill, L10nKey.chatActivitySkillsCount),
+      (tally.agent, L10nKey.chatActivityAgentsCount),
+    ])
+      if (n > 0) l10n.t(key, {'count': n}),
+  ];
+}
+
 /// Consequence-ranked collapsed timeline header (`edit > run > tool > explore`, ADR-0022).
-///
-/// Uses ICU-pluralized category counts (`Explored 7 files, 3 searches, 2 web searches`) and
-/// unified duration formatting (`>60s` -> `Xm Ys`, `>60m` -> `Xh Ym`).
 String consequenceHeaderLabel({
   required List<TurnTimelineStep> steps,
   required int totalDurationMs,
@@ -224,137 +292,66 @@ String consequenceHeaderLabel({
     }
     return tr(L10nKey.chatThinkingLabel);
   }
-
-  final editedFiles = <String>{};
-  final readFiles = <String>{};
-  var shellCount = 0, readCount = 0, searchCount = 0, webCount = 0;
-  var skillCount = 0, agentCount = 0;
-  String? firstShellCmd, firstReadFile;
-  ToolActivityEntry? leadOtherTool;
-
-  for (final t in tools) {
-    final lower = t.toolName.toLowerCase();
-    final args = memoizedDecodeToolArgs(t.id, t.argumentsJson);
-    if (isEditTool(lower)) {
-      final base = shortBasename(
-        (args['path'] ?? args['from'] ?? '').toString(),
-      );
-      editedFiles.add(base.isEmpty ? t.id : base);
-    } else if (isShellTool(lower)) {
-      shellCount++;
-      firstShellCmd ??= clipText(
-        (args['command'] as String? ?? '').trim().replaceAll('\n', ' '),
-        40,
-      );
-    } else if (isReadTool(lower)) {
-      readCount++;
-      final base = shortBasename((args['path'] ?? '').toString());
-      if (base.isNotEmpty) {
-        readFiles.add(base);
-        firstReadFile ??= base;
-      }
-    } else if (isSearchOrListTool(lower)) {
-      searchCount++;
-    } else if (isWebTool(lower)) {
-      webCount++;
-    } else if (lower == 'skill_load') {
-      skillCount++;
-    } else if (lower == 'agent_delegate') {
-      agentCount++;
-    } else {
-      leadOtherTool ??= t;
-    }
-  }
-
-  List<String> explorationParts({required bool useFileNoun}) {
-    final fileCount = readFiles.isNotEmpty ? readFiles.length : readCount;
-    return [
-      if (fileCount > 0)
-        tr(
-          useFileNoun
-              ? L10nKey.chatActivityFilesCount
-              : L10nKey.chatActivityReadsCount,
-          {'count': useFileNoun ? fileCount : readCount},
-        ),
-      for (final (n, key) in [
-        (searchCount, L10nKey.chatActivitySearchesCount),
-        (webCount, L10nKey.chatActivityWebSearchesCount),
-        (skillCount, L10nKey.chatActivitySkillsCount),
-        (agentCount, L10nKey.chatActivityAgentsCount),
-      ])
-        if (n > 0) tr(key, {'count': n}),
-    ];
-  }
-
+  final tally = _tallyToolSteps(tools);
   final iso = l10n.isolateLtr;
   final secondary = <String>[];
   String lead;
-  if (editedFiles.isNotEmpty) {
-    lead = editedFiles.length == 1
-        ? tr(L10nKey.chatActivityEditedFile, {'file': iso(editedFiles.first)})
-        : tr(L10nKey.chatActivityEditedFiles, {'count': editedFiles.length});
-    if (shellCount > 0) {
-      secondary.add(tr(L10nKey.chatActivityRanCommands, {'count': shellCount}));
+  if (tally.editedFiles.isNotEmpty) {
+    lead = tally.editedFiles.length == 1
+        ? tr(L10nKey.chatActivityEditedFile, {
+            'file': iso(tally.editedFiles.first),
+          })
+        : tr(L10nKey.chatActivityEditedFiles, {
+            'count': tally.editedFiles.length,
+          });
+    if (tally.shell > 0) {
+      secondary.add(
+        tr(L10nKey.chatActivityRanCommands, {'count': tally.shell}),
+      );
     }
-    secondary.addAll(explorationParts(useFileNoun: false));
-  } else if (shellCount > 0) {
-    lead = shellCount == 1 && firstShellCmd != null && firstShellCmd.isNotEmpty
-        ? tr(L10nKey.chatActivityRanCommand, {'command': iso(firstShellCmd)})
-        : tr(L10nKey.chatActivityRanCommands, {'count': shellCount});
-    secondary.addAll(explorationParts(useFileNoun: false));
-  } else if (leadOtherTool != null) {
-    final args = memoizedDecodeToolArgs(
-      leadOtherTool.id,
-      leadOtherTool.argumentsJson,
-    );
-    final label = humanToolName(leadOtherTool.toolName, l10n, args: args);
-    final target = extractToolTarget(leadOtherTool, args);
+    secondary.addAll(_explorationParts(tally, l10n, useFileNoun: false));
+  } else if (tally.shell > 0) {
+    final cmd = tally.firstShellCmd;
+    lead = tally.shell == 1 && cmd != null && cmd.isNotEmpty
+        ? tr(L10nKey.chatActivityRanCommand, {'command': iso(cmd)})
+        : tr(L10nKey.chatActivityRanCommands, {'count': tally.shell});
+    secondary.addAll(_explorationParts(tally, l10n, useFileNoun: false));
+  } else if (tally.leadOtherTool case final other?) {
+    final args = memoizedDecodeToolArgs(other.id, other.argumentsJson);
+    final label = humanToolName(other.toolName, l10n, args: args);
+    final target = extractToolTarget(other, args);
     lead = target.isEmpty ? label : '$label ${iso(target)}';
-    secondary.addAll(explorationParts(useFileNoun: false));
-  } else if (readCount == 1 &&
-      searchCount == 0 &&
-      webCount == 0 &&
-      skillCount == 0 &&
-      agentCount == 0 &&
-      firstReadFile != null &&
-      firstReadFile.isNotEmpty) {
-    lead = '${tr(L10nKey.toolNameRead)} ${iso(firstReadFile)}';
+    secondary.addAll(_explorationParts(tally, l10n, useFileNoun: false));
+  } else if (tally.read == 1 &&
+      tally.search + tally.web + tally.skill + tally.agent == 0 &&
+      (tally.firstReadFile?.isNotEmpty ?? false)) {
+    lead = '${tr(L10nKey.toolNameRead)} ${iso(tally.firstReadFile!)}';
   } else {
-    final parts = explorationParts(useFileNoun: true);
+    final parts = _explorationParts(tally, l10n, useFileNoun: true);
     lead = parts.isEmpty
         ? tr(L10nKey.chatActivityExplored)
         : tr(L10nKey.chatActivityExploredSummary, {'items': parts.join(', ')});
   }
-
   return secondary.isEmpty ? lead : l10n.joinMeta([lead, secondary.join(', ')]);
 }
 
-/// Counts non-empty match or file rows in `glob`, `grep`, or `fs_list` output.
+/// Counts non-empty match or file rows in `glob`, `grep`, `fs_list`, or `history_search` output.
 int? countMatchLines(String toolName, String outputText) {
   final clean = outputText.trim();
   if (clean.isEmpty) return 0;
-  final lower = toolName.toLowerCase();
-  if (lower == 'glob' ||
-      lower == 'fs_list' ||
-      lower == 'list' ||
-      lower == 'grep') {
-    final lines = clean
-        .split('\n')
-        .map((l) => l.trim())
-        .where(
-          (l) =>
-              l.isNotEmpty &&
-              !l.startsWith('... (') &&
-              !l.startsWith('[truncated') &&
-              !l.startsWith('No matches'),
-        )
-        .toList(growable: false);
-    if (clean.startsWith('No matches') || clean.startsWith('No files')) {
-      return 0;
-    }
-    return lines.length;
-  }
-  return null;
+  if (!isSearchOrListTool(toolName)) return null;
+  if (clean.startsWith('No matches') || clean.startsWith('No files')) return 0;
+  return clean
+      .split('\n')
+      .map((l) => l.trim())
+      .where(
+        (l) =>
+            l.isNotEmpty &&
+            !l.startsWith('... (') &&
+            !l.startsWith('[truncated') &&
+            !l.startsWith('No matches'),
+      )
+      .length;
 }
 
 final RegExp _kMdLinkRe = RegExp(r'\[([^\]]+)\]\((https?://[^\s)]+)\)');
@@ -382,19 +379,17 @@ List<ParsedWebSearchHit> parseWebSearchResults(String outputText) {
   if (clean.startsWith('{') || clean.startsWith('[')) {
     try {
       final decoded = jsonDecode(clean);
-      final List<Object?>? items = decoded is List<Object?>
+      final items = decoded is List<Object?>
           ? decoded
-          : (decoded is Map<String, Object?> &&
-                decoded['results'] is List<Object?>)
+          : (decoded is Map<String, Object?> && decoded['results'] is List)
           ? decoded['results']! as List<Object?>
           : null;
       if (items != null) {
-        for (final item in items) {
-          if (item is Map<String, Object?>) {
-            final url = (item['url'] ?? item['link'] ?? '').toString();
-            final title = (item['title'] ?? '').toString();
-            addHit(url, title);
-          }
+        for (final item in items.whereType<Map<String, Object?>>()) {
+          addHit(
+            (item['url'] ?? item['link'] ?? '').toString(),
+            (item['title'] ?? '').toString(),
+          );
         }
         if (hits.isNotEmpty) return hits;
       }
