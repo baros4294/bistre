@@ -91,7 +91,12 @@ final class ShellStoreBindings {
         catalog,
         session.settingsDiagnosticRevision,
       ]),
-      windowTitle = Listenable.merge([thread, prefs, prefs.panelRevision]),
+      windowTitle = Listenable.merge([
+        thread,
+        session.sidebarRunRevision,
+        prefs,
+        prefs.panelRevision,
+      ]),
       modelPicker = Listenable.merge([catalog, prefs]);
 
   final SessionStore _session;

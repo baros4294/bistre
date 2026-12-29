@@ -340,6 +340,37 @@ final class ModelPickerCatalogIndex {
     return counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
   }
 
+  /// Live match counts per provider against [query] (resetting vendor filter on provider pick).
+  ({int total, Map<String, int> byProvider}) providerMatchCounts({
+    required String query,
+  }) {
+    final hits = search(query: query, providerFilter: '', vendorFilter: '');
+    final counts = <String, int>{};
+    for (final o in hits) {
+      counts[o.provider.id] = (counts[o.provider.id] ?? 0) + 1;
+    }
+    return (total: hits.length, byProvider: counts);
+  }
+
+  /// Live match counts per vendor family (lowercased key) against [query] and [providerFilter].
+  ({int total, Map<String, int> byVendor}) vendorMatchCounts({
+    required String query,
+    required String providerFilter,
+  }) {
+    final hits = search(
+      query: query,
+      providerFilter: providerFilter,
+      vendorFilter: '',
+    );
+    final counts = <String, int>{};
+    for (final o in hits) {
+      if (o.vendorGroup.isEmpty) continue;
+      final key = o.vendorGroup.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return (total: hits.length, byVendor: counts);
+  }
+
   List<ModelPickerOption> search({
     required String query,
     required String providerFilter,

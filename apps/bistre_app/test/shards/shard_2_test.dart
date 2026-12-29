@@ -12,7 +12,7 @@ import '../chat/wave47_composer_dock_attachments_popover_test.dart' as s10;
 import '../chat/wave63_streaming_timeline_scroll_test.dart' as s11;
 import '../chat/wave79_gallery_lightbox_audio_file_craft_test.dart' as s12;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
-import '../design/controls_theme_alignment_test.dart' as s51;
+import '../design/controls_theme_alignment_test.dart' as s50;
 import '../design/design_inputs_access_test.dart' as s14;
 import '../design/final_visual_audit_regression_test.dart' as s15;
 import '../design/icon_centering_test.dart' as s46;
@@ -27,6 +27,7 @@ import '../design/wave76_chrome_sheets_toast_kinetics_test.dart' as s23;
 import '../design/wave82_memory_ledger_pinboard_craft_test.dart' as s24;
 import '../design/widget_architecture_simplification_test.dart' as s25;
 import '../gateway/engine_events_test.dart' as s26;
+import '../journeys/phase2_daily_user_journeys_test.dart' as s52;
 import '../l10n/localized_surfaces_suite.dart' as s27;
 import '../markdown/markdown_math_rich_test.dart' as s28;
 import '../markdown/markdown_streaming_test.dart' as s29;
@@ -51,7 +52,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s45;
 import '../studio_subagents_assistants_alignment_test.dart' as s51;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 2 (51 suites).
+/// Balanced Flutter test shard 2 (52 suites).
 const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s01.main),
   ShardSuite('audio_voice_ui_alignment_test.dart', s47.main),
@@ -73,7 +74,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     s12.main,
   ),
   ShardSuite('design/bidi_primitives_overlays_test.dart', s13.main),
-  ShardSuite('design/controls_theme_alignment_test.dart', s51.main),
+  ShardSuite('design/controls_theme_alignment_test.dart', s50.main),
   ShardSuite('design/design_inputs_access_test.dart', s14.main),
   ShardSuite('design/final_visual_audit_regression_test.dart', s15.main),
   ShardSuite('design/icon_centering_test.dart', s46.main),
@@ -88,6 +89,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('design/wave82_memory_ledger_pinboard_craft_test.dart', s24.main),
   ShardSuite('design/widget_architecture_simplification_test.dart', s25.main),
   ShardSuite('gateway/engine_events_test.dart', s26.main),
+  ShardSuite('journeys/phase2_daily_user_journeys_test.dart', s52.main),
   ShardSuite('l10n/localized_surfaces_suite.dart', s27.main),
   ShardSuite('markdown/markdown_math_rich_test.dart', s28.main),
   ShardSuite('markdown/markdown_streaming_test.dart', s29.main),
