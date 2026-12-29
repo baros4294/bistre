@@ -142,7 +142,7 @@ mixin SessionDiagnosticsMixin {
     connectivityPhase = ConnectivityPhase.reconnecting;
     reconnectRetryAt = retryAt;
     reconnectAttempt = attempt;
-    connectivityChangedAt = sessionClock();
+    connectivityChangedAt = DateTime.now();
     _bumpDiag(connectivityRevision);
   }
 
@@ -150,7 +150,7 @@ mixin SessionDiagnosticsMixin {
     eventStreamDisconnected = true;
     connectivityPhase = ConnectivityPhase.offline;
     reconnectRetryAt = null;
-    connectivityChangedAt = sessionClock();
+    connectivityChangedAt = DateTime.now();
     setDiagnosticFor(
       null,
       key == 'diag.runtime.not_initialized' ? 'diag.daemon.disconnected' : key,
@@ -164,7 +164,7 @@ mixin SessionDiagnosticsMixin {
     connectivityPhase = ConnectivityPhase.connected;
     reconnectRetryAt = null;
     reconnectAttempt = 0;
-    connectivityChangedAt = sessionClock();
+    connectivityChangedAt = DateTime.now();
     eventResubscribesLeft = maxEventResubscribes;
     clearDisconnectDiagnostic();
     onConnectivityRestored();
@@ -195,7 +195,7 @@ mixin SessionDiagnosticsMixin {
       return;
     }
     _backoffByThread[threadId] = ThreadBackoffState(
-      retryAt: sessionClock().add(Duration(milliseconds: ms)),
+      retryAt: DateTime.now().add(Duration(milliseconds: ms)),
       attempt: int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? ''),
       reasonDetail: _reReason.firstMatch(raw)?.group(1),
     );

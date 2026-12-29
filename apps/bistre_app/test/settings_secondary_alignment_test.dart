@@ -75,10 +75,23 @@ void main() {
       (1, 1, 1, 1, 0),
     );
 
+    final beforeBackoff = DateTime.now();
+    store.recordBackoffFromDetail(
+      'thread-1',
+      'retry_in_ms=12000;attempt=2;reason=diag.provider.rate_limited',
+    );
+    final backoff = store.backoffFor('thread-1');
+    expect(backoff?.retryAt, isNotNull);
+    expect(
+      backoff!.retryAt!.isAfter(beforeBackoff.add(const Duration(seconds: 10))),
+      isTrue,
+    );
+    expect(threadDiagHits, 2);
+
     store.upsertStartedRun('thread-1', 'node-1', 1000);
     expect(
       (bootHits, connHits, settingsDiagHits, threadDiagHits, runProjHits),
-      (1, 1, 1, 1, 1),
+      (1, 1, 1, 2, 1),
     );
     expect(rootHits, 0);
 
