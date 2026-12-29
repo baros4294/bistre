@@ -336,19 +336,23 @@ class ModelCatalogController {
       pid,
     );
     if (_ses.disposed || _autoFillEpoch[pid] != epoch) return;
-    var effectiveOverride = cfg.modelOverrides[mid];
-    if (effectiveOverride == null) {
-      effectiveOverride = const ModelConfigOverride().applyCatalogInfo(info);
+    final existing = cfg.modelOverrides[mid];
+    final effectiveOverride = existing == null
+        ? const ModelConfigOverride().applyCatalogInfo(info)
+        : existing.fillMissingFromCatalog(info);
+    if (existing == null || effectiveOverride != existing) {
       final nextMap = Map<String, ModelConfigOverride>.from(cfg.modelOverrides)
         ..[mid] = effectiveOverride;
       await _folio.providerCatalogController.saveProviderAdvanced(
         pid,
         cfg.copyWith(modelOverrides: nextMap),
+        invalidateContextLimit: false,
       );
       if (_ses.disposed || _autoFillEpoch[pid] != epoch) return;
     }
     if (_folio.activeProvider?.id == pid && _folio.activeModelId == mid) {
       _cat
+        ..contextLimitEpoch = _cat.contextLimitEpoch + 1
         ..contextLimitModel = '$pid\n$mid'
         ..modelInfo = info
         ..contextLimit = effectiveOverride.contextLimit;

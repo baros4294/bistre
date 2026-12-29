@@ -102,6 +102,7 @@ class CatalogStore extends ChangeNotifier {
   List<EngineProject> projects = const [];
 
   int? contextLimit;
+  int contextLimitEpoch = 0;
   String contextLimitModel = '';
   EngineModelCatalogInfo? modelInfo;
   final Map<String, EngineModelCatalogInfo> catalogInfoByKey =

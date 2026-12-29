@@ -64,6 +64,49 @@ class ModelConfigOverride {
     );
   }
 
+  /// Populates only unset or default fields from [info], preserving explicit user overrides.
+  ModelConfigOverride fillMissingFromCatalog(EngineModelCatalogInfo info) {
+    const defaults = ModelConfigOverride();
+    final detectedKind = info.detectedOutputKind;
+    String fillPrice(String current, int? micros) =>
+        current.isEmpty ? _fmtPrice(micros, current) : current;
+    return ModelConfigOverride(
+      contextLimit:
+          contextLimit == defaults.contextLimit &&
+              info.contextWindow != null &&
+              info.contextWindow! > 0
+          ? info.contextWindow!
+          : contextLimit,
+      maxOutputTokens:
+          maxOutputTokens == defaults.maxOutputTokens &&
+              info.maxOutputTokens != null &&
+              info.maxOutputTokens! > 0
+          ? info.maxOutputTokens!
+          : maxOutputTokens,
+      inputPerMillion: fillPrice(inputPerMillion, info.inputPerMtokMicros),
+      outputPerMillion: fillPrice(outputPerMillion, info.outputPerMtokMicros),
+      cacheReadPerMillion: fillPrice(
+        cacheReadPerMillion,
+        info.cachedInputPerMtokMicros,
+      ),
+      cacheWritePerMillion: fillPrice(
+        cacheWritePerMillion,
+        info.cacheWritePerMtokMicros,
+      ),
+      cacheWriteLongPerMillion: fillPrice(
+        cacheWriteLongPerMillion,
+        info.cacheWrite1hPerMtokMicros,
+      ),
+      reasoningPerMillion: fillPrice(
+        reasoningPerMillion,
+        info.reasoningPerMtokMicros,
+      ),
+      outputKind: outputKind.isEmpty && detectedKind.isNotEmpty
+          ? detectedKind
+          : outputKind,
+    );
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

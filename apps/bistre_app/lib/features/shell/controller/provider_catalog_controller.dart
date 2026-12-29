@@ -403,15 +403,13 @@ class ProviderCatalogController {
 
   Future<bool> saveProviderAdvanced(
     String providerId,
-    ProviderAdvancedConfig cfg,
-  ) async {
-    final ok = await persistControllerKv(
-      _folio,
-      'provider.adv:$providerId',
-      jsonEncode(cfg.toWireMap()),
-    );
+    ProviderAdvancedConfig cfg, {
+    bool invalidateContextLimit = true,
+  }) async {
+    final key = 'provider.adv:$providerId', body = jsonEncode(cfg.toWireMap());
+    final ok = await persistControllerKv(_folio, key, body);
     if (ok && !_ses.disposed) {
-      _cat.contextLimitModel = '';
+      if (invalidateContextLimit) _cat.contextLimitModel = '';
       _cat.providerAdvancedRevision++;
       _folio.notify(StoreMask.provider);
     }

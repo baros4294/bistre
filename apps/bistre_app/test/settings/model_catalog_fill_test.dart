@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -344,6 +345,7 @@ void main() {
         t,
         iconButtonByLabel(l.t(L10nKey.providerModelSettings)),
       );
+      await t.pumpAndSettle();
       expect(
         find.text(l.t(L10nKey.settingsModelOutputTextImage)),
         findsOneWidget,
@@ -469,5 +471,210 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(c.session.settingsDiagnostic, isNull);
     expect(c.toast.value?.key, isNot(L10nKey.toastCatalogNotFound));
+  });
+
+  testWidgets(
+    'selecting a model in the composer bar model selector auto-fills catalog metadata on cold cache',
+    (t) async {
+      final refreshGate = Completer<void>();
+      var catalogReady = false;
+      const proInfo = EngineModelCatalogInfo(
+        contextWindow: 256000,
+        maxOutputTokens: 32768,
+        inputPerMtokMicros: 2500000,
+        outputPerMtokMicros: 10000000,
+        reasoningPerMtokMicros: 15000000,
+        reasoning: true,
+        supportsTools: true,
+        readsImages: true,
+        writesImages: true,
+      );
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+        ..on<EngineModelCatalogInfo?>(
+          'lookupModelCatalogInfo',
+          (c) => catalogReady && c.arg(1) == kTestProModel ? proInfo : null,
+        )
+        ..on<int?>('modelContextTokens', (_) => null)
+        ..on<void>('refreshPrices', (_) async {
+          await refreshGate.future;
+          catalogReady = true;
+        });
+      final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        c.dispose();
+        await gw.shutdown();
+      });
+      await c.lifecycleController.bootstrap('/tmp/bistre_test');
+      c.catalog.modelsByProvider['openai'] = const <EngineProviderModel>[
+        EngineProviderModel(id: kTestChatModel, displayName: kTestChatModel),
+        EngineProviderModel(id: kTestProModel, displayName: kTestProModel),
+      ];
+      await pumpFresh(
+        t,
+        Align(
+          alignment: Alignment.bottomLeft,
+          child: ListenableBuilder(
+            listenable: c.stores.composer,
+            builder: (_, _) => ComposerModelPill(controller: c),
+          ),
+        ),
+        size: const Size(960, 720),
+        settle: true,
+      );
+
+      await t.tap(find.byKey(const Key('composer_model_switcher')));
+      await t.pumpAndSettle();
+      await t.tap(find.text(kTestProModel).first);
+      await t.pump();
+      expect(gw.callsTo('refreshPrices').length, 1);
+
+      refreshGate.complete();
+      await t.pumpAndSettle();
+
+      expect((c.session.settingsDiagnostic, c.lastDiagnosticKey), (null, null));
+      expect(c.toast.value?.key, isNot(L10nKey.toastCatalogNotFound));
+      final adv = ProviderAdvancedConfig.fromWireMap(
+        jsonDecode(gw.kvMeta['provider.adv:openai']!) as Map<String, Object?>,
+      );
+      final ov = adv.modelOverrides[kTestProModel];
+      expect(
+        (ov?.contextLimit, ov?.maxOutputTokens, ov?.outputKind),
+        (256000, 32768, 'text_image'),
+      );
+      expect(
+        (ov?.inputPerMillion, ov?.outputPerMillion, ov?.reasoningPerMillion),
+        ('2.50', '10.00', '15.00'),
+      );
+      expect(
+        (
+          c.activeContextLimit,
+          c.activeModelInfo?.reasoning,
+          c.activeModelInfo?.supportsTools,
+          c.activeModelInfo?.readsImages,
+          c.activeModelInfo?.writesImages,
+        ),
+        (256000, true, true, true, true),
+      );
+      expect(find.textContaining('\u00B7'), findsOneWidget);
+    },
+  );
+
+  test('rapid composer bar model switches ignore stale lookups and stale context fetches', () async {
+    final slowMini = Completer<EngineModelCatalogInfo?>();
+    final slowContext = Completer<int?>();
+    const miniInfo = EngineModelCatalogInfo(
+      contextWindow: 16000,
+      maxOutputTokens: 2048,
+      writesText: false,
+      writesAudio: true,
+    );
+    const proInfo = EngineModelCatalogInfo(
+      contextWindow: 512000,
+      maxOutputTokens: 16384,
+      writesText: false,
+      writesVideo: true,
+      supportsTools: true,
+    );
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<EngineModelCatalogInfo?>('lookupModelCatalogInfo', (c) {
+        if (c.arg(1) == kTestMiniModel) return slowMini.future;
+        if (c.arg(1) == kTestProModel) return proInfo;
+        return null;
+      })
+      ..on<int?>('modelContextTokens', (_) => slowContext.future);
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      if (!slowMini.isCompleted) slowMini.complete(null);
+      if (!slowContext.isCompleted) slowContext.complete(null);
+      c.dispose();
+      await gw.shutdown();
+    });
+    await c.lifecycleController.bootstrap('/tmp/bistre_test');
+
+    await c.providerCatalogController.setActiveProviderAndModel(
+      'openai',
+      kTestMiniModel,
+      forOpenChat: true,
+    );
+    // Trigger composer context fetch while mini is active, then switch rapidly to pro.
+    expect(c.activeContextLimitOrFetch, isNull);
+    await c.providerCatalogController.setActiveProviderAndModel(
+      'openai',
+      kTestProModel,
+      forOpenChat: true,
+    );
+    expect(c.activeContextLimitOrFetch, isNull);
+    await Future<void>.delayed(Duration.zero);
+    slowMini.complete(miniInfo);
+    slowContext.complete(null);
+    await Future<void>.delayed(Duration.zero);
+
+    final adv = ProviderAdvancedConfig.fromWireMap(
+      jsonDecode(gw.kvMeta['provider.adv:openai']!) as Map<String, Object?>,
+    );
+    expect(adv.modelOverrides.containsKey(kTestMiniModel), isFalse);
+    expect(
+      (
+        adv.modelOverrides[kTestProModel]?.contextLimit,
+        adv.modelOverrides[kTestProModel]?.outputKind,
+      ),
+      (512000, 'video'),
+    );
+    expect(
+      (
+        c.activeContextLimit,
+        c.activeModelInfo?.writesVideo,
+        c.activeModelInfo?.writesAudio,
+      ),
+      (512000, true, false),
+    );
+  });
+
+  test('composer bar auto-fill populates missing catalog fields without overwriting custom overrides', () async {
+    const proInfo = EngineModelCatalogInfo(
+      contextWindow: 256000,
+      maxOutputTokens: 32768,
+      inputPerMtokMicros: 2500000,
+      outputPerMtokMicros: 10000000,
+      writesImages: true,
+    );
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true)
+      ..on<EngineModelCatalogInfo?>(
+        'lookupModelCatalogInfo',
+        (c) => c.arg(1) == kTestProModel ? proInfo : null,
+      );
+    gw.kvMeta['provider.adv:openai'] = jsonEncode(
+      const ProviderAdvancedConfig(
+        modelOverrides: <String, ModelConfigOverride>{
+          kTestProModel: ModelConfigOverride(
+            contextLimit: 64000,
+            inputPerMillion: '1.25',
+          ),
+        },
+      ).toWireMap(),
+    );
+    final c = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(() async {
+      c.dispose();
+      await gw.shutdown();
+    });
+    await c.lifecycleController.bootstrap('/tmp/bistre_test');
+
+    await c.providerCatalogController.setActiveProviderAndModel(
+      'openai',
+      kTestProModel,
+      forOpenChat: true,
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    final adv = ProviderAdvancedConfig.fromWireMap(
+      jsonDecode(gw.kvMeta['provider.adv:openai']!) as Map<String, Object?>,
+    );
+    final ov = adv.modelOverrides[kTestProModel];
+    expect(
+      (ov?.contextLimit, ov?.maxOutputTokens, ov?.outputKind),
+      (64000, 32768, 'text_image'),
+    );
+    expect((ov?.inputPerMillion, ov?.outputPerMillion), ('1.25', '10.00'));
   });
 }
