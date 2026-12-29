@@ -21,8 +21,6 @@ use crate::mcp::mcp_wire::{
     SessionParams, ToolCallParams, WithModernMeta,
 };
 pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
-#[cfg(test)]
-use crate::mcp::sanitize::parse_mcp_call_result_raw;
 pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
 use crate::mcp::{MCP_CALL_TIMEOUT, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig};
@@ -248,6 +246,9 @@ async fn get_or_spawn_session(
         () = cancel.cancelled() => return Err(stdio_err("mcp_cancelled")),
         g = slot.init_lock.lock() => g,
     };
+    if slot.closed.load(Ordering::SeqCst) {
+        return Err(stdio_err("mcp_stdio_closed"));
+    }
     if let Some(sess) = try_reuse_live_session_locked(&slot, &fingerprint, cancel).await {
         return Ok((Arc::clone(&slot), sess, true));
     }
@@ -438,57 +439,6 @@ pub(crate) async fn call_stdio_mcp_tool_with_env(
         resolved_env,
     };
     crate::mcp_tasks::resolve_call_output(&resp, &mut rpc, data_dir, cancel).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use base64::Engine as _;
-    use serde_json::json;
-    use std::time::Instant;
-    use tempfile::tempdir;
-
-    #[test]
-    fn stdio_restart_budget_caps_at_three_starts_per_ten_minutes() {
-        let id = "budget-test-srv";
-        reset_stdio_restart_budget(id);
-        let t0 = Instant::now();
-        assert!(record_stdio_start(id, t0).is_ok());
-        assert!(record_stdio_start(id, t0 + Duration::from_secs(10)).is_ok());
-        assert!(record_stdio_start(id, t0 + Duration::from_secs(20)).is_ok());
-        let fourth = record_stdio_start(id, t0 + Duration::from_secs(30));
-        let code = fourth.err().and_then(|e| e.detail_code);
-        assert_eq!(code.as_deref(), Some("mcp_restart_budget_exhausted"));
-        assert!(record_stdio_start(id, t0 + Duration::from_secs(605)).is_ok());
-        reset_stdio_restart_budget(id);
-    }
-
-    #[test]
-    fn rich_content_persists_image_attachment() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempdir()?;
-        let png_b64 =
-            base64::engine::general_purpose::STANDARD.encode([137_u8, 80, 78, 71, 13, 10, 26, 10]);
-        let payload = serde_json::value::RawValue::from_string(
-            json!({
-                "isError": false,
-                "content": [
-                    { "type": "text", "text": "Captured viewport" },
-                    { "type": "image", "mimeType": "image/png", "data": png_b64 }
-                ]
-            })
-            .to_string(),
-        )?;
-        let parsed = parse_mcp_call_result_raw(&payload, Some(dir.path()))?;
-        assert!(!parsed.is_error);
-        assert!(parsed.text.contains("Captured viewport"));
-        assert_eq!(parsed.media_attachments.len(), 1);
-        let first_mime = parsed
-            .media_attachments
-            .first()
-            .map(|a| a.mime_type.as_str());
-        assert_eq!(first_mime, Some("image/png"));
-        Ok(())
-    }
 }
 
 #[cfg(test)]

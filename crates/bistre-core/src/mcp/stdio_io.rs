@@ -5,30 +5,31 @@
 //! plus JSON-RPC request-ID demuxing so caller cancellation never corrupts `BufReader` framing
 //! and concurrent calls never head-of-line block.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreResult, lock_or_recover};
-use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use serde::Serialize;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::mcp::mcp_wire::{JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
+use crate::mcp::stdio_framing::run_reader_task;
+#[cfg(test)]
+use crate::mcp::stdio_framing::{
+    MAX_QUARANTINED_STDOUT_LINES, handle_stdout_line, read_bounded_line,
+};
 use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
 use crate::process_util::{
     ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
-    ContainedStdout, apply_user_env_overlay, no_window_command, spawn_contained_with_stdio,
+    apply_user_env_overlay, no_window_command, spawn_contained_with_stdio,
 };
 pub(crate) use crate::tool_spill::err_mcp as stdio_err;
 use crate::{internal_err, invalid_input};
 
-const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
 pub(crate) const MAX_STDIO_LINE_BYTES: usize = MAX_MCP_HTTP_RESPONSE_BYTES;
 const MAX_PENDING_STDIO_REQUESTS: usize = 64;
 const STDIO_WRITER_QUEUE: usize = 64;
@@ -54,22 +55,22 @@ impl Drop for KillOnDrop {
     }
 }
 
-enum WriterCmd {
+pub(super) enum WriterCmd {
     Line(String),
     Close,
 }
 
 /// Shared state accessed by background reader/writer tasks without forming an `Arc` cycle.
-struct SharedTransport {
-    server_id: String,
-    alive: AtomicBool,
-    pending: PendingMap,
-    quarantined_stdout: Mutex<Vec<String>>,
+pub(super) struct SharedTransport {
+    pub(super) server_id: String,
+    pub(super) alive: AtomicBool,
+    pub(super) pending: PendingMap,
+    pub(super) quarantined_stdout: Mutex<Vec<String>>,
     child_state: Mutex<Option<ChildState>>,
 }
 
 impl SharedTransport {
-    fn fail_all(&self, detail: &str, kill_now: bool) {
+    pub(super) fn fail_all(&self, detail: &str, kill_now: bool) {
         self.alive.store(false, Ordering::SeqCst);
         let waiters: Vec<_> = lock_or_recover(&self.pending, "mcp_stdio_pending")
             .drain()
@@ -238,6 +239,9 @@ impl StdioTransport {
     }
 
     async fn send_raw_line(&self, line: String) -> BistreResult<()> {
+        if line.len() > MAX_STDIO_LINE_BYTES.saturating_add(1) {
+            return Err(stdio_err("mcp_stdio_line_too_long"));
+        }
         if !self.shared.alive.load(Ordering::SeqCst) {
             return Err(stdio_err("mcp_stdio_eof"));
         }
@@ -299,6 +303,9 @@ impl StdioTransport {
         let (tx, rx) = oneshot::channel();
         {
             let mut map = lock_or_recover(&self.shared.pending, "mcp_stdio_pending");
+            if !self.shared.alive.load(Ordering::SeqCst) {
+                return Err(stdio_err("mcp_stdio_eof"));
+            }
             if map.len() >= MAX_PENDING_STDIO_REQUESTS {
                 return Err(stdio_err("mcp_stdio_too_many_inflight"));
             }
@@ -371,143 +378,6 @@ async fn run_writer_task(
     drop(stdin);
 }
 
-async fn run_reader_task(
-    mut stdout: BufReader<ContainedStdout>,
-    writer_tx: mpsc::Sender<WriterCmd>,
-    shared: Arc<SharedTransport>,
-) {
-    let mut raw = Vec::new();
-    loop {
-        raw.clear();
-        match read_bounded_line(&mut stdout, &mut raw).await {
-            Ok(true) => {
-                let line = String::from_utf8_lossy(&raw);
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-                if !handle_stdout_line(trimmed, &writer_tx, &shared).await {
-                    shared.fail_all("mcp_stdio_write", true);
-                    break;
-                }
-            }
-            Ok(false) => {
-                shared.fail_all("mcp_stdio_eof", true);
-                break;
-            }
-            Err(err) => {
-                let code = err.detail_code.as_deref().unwrap_or("mcp_stdio_read");
-                shared.fail_all(code, true);
-                break;
-            }
-        }
-    }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
-struct StdioEnvelope<'a> {
-    #[serde(borrow)]
-    method: Option<&'a RawValue>,
-    #[serde(borrow)]
-    id: Option<&'a RawValue>,
-}
-
-async fn handle_stdout_line(
-    trimmed: &str,
-    writer_tx: &mpsc::Sender<WriterCmd>,
-    shared: &SharedTransport,
-) -> bool {
-    if !trimmed.starts_with('{') {
-        if serde_json::from_str::<IgnoredAny>(trimmed).is_err() {
-            let mut q = lock_or_recover(&shared.quarantined_stdout, "mcp_stdio_quarantine");
-            if q.len() < MAX_QUARANTINED_STDOUT_LINES {
-                q.push(trimmed.to_owned());
-            }
-        }
-        return true;
-    }
-    match serde_json::from_str::<StdioEnvelope<'_>>(trimmed) {
-        Ok(env) if env.method.is_some() => {
-            let method = env
-                .method
-                .and_then(|raw| crate::ok_opt(serde_json::from_str::<Cow<'_, str>>(raw.get())));
-            if method.as_deref() == Some("notifications/tools/list_changed") {
-                crate::mcp_refresh::note_list_changed(&shared.server_id);
-            }
-            if let (Some(req_id), Some(m)) = (env.id, method.as_deref()) {
-                let raw_id = req_id.get();
-                let line = if m == "ping" {
-                    format!("{{\"jsonrpc\":\"2.0\",\"id\":{raw_id},\"result\":{{}}}}\n")
-                } else {
-                    format!(
-                        "{{\"jsonrpc\":\"2.0\",\"id\":{raw_id},\"error\":{{\"code\":-32601,\"message\":\"Method not found\"}}}}\n"
-                    )
-                };
-                return tokio::time::timeout(
-                    STDIO_WRITE_TIMEOUT,
-                    writer_tx.send(WriterCmd::Line(line)),
-                )
-                .await
-                .is_ok_and(|res| res.is_ok());
-            }
-            true
-        }
-        Ok(env) => {
-            if let Some(id) = env
-                .id
-                .and_then(|raw| crate::ok_opt(raw.get().trim().parse::<u64>()))
-                && let Some(tx) = lock_or_recover(&shared.pending, "mcp_stdio_pending").remove(&id)
-            {
-                let outcome = match serde_json::from_str::<JsonRpcResponse>(trimmed) {
-                    Ok(resp) => resp.into_result(),
-                    Err(err) => {
-                        tracing::warn!(%err, request_id = id, "mcp stdio response failed json decode");
-                        Err(stdio_err("mcp_json"))
-                    }
-                };
-                drop(tx.send(outcome));
-            }
-            true
-        }
-        Err(_) => {
-            let mut q = lock_or_recover(&shared.quarantined_stdout, "mcp_stdio_quarantine");
-            if q.len() < MAX_QUARANTINED_STDOUT_LINES {
-                q.push(trimmed.to_owned());
-            }
-            true
-        }
-    }
-}
-
-async fn read_bounded_line<R: tokio::io::AsyncRead + Unpin>(
-    stdout: &mut BufReader<R>,
-    out: &mut Vec<u8>,
-) -> BistreResult<bool> {
-    loop {
-        let buf = stdout
-            .fill_buf()
-            .await
-            .map_err(|_| stdio_err("mcp_stdio_read"))?;
-        if buf.is_empty() {
-            return Ok(!out.is_empty());
-        }
-        let (take, done) = buf
-            .iter()
-            .position(|&b| b == b'\n')
-            .map_or((buf.len(), false), |pos| (pos + 1, true));
-        if out.len().saturating_add(take) > MAX_STDIO_LINE_BYTES.saturating_add(1) {
-            return Err(stdio_err("mcp_stdio_line_too_long"));
-        }
-        out.extend_from_slice(buf.get(..take).unwrap_or(buf));
-        stdout.consume(take);
-        if done {
-            out.pop();
-            return Ok(true);
-        }
-    }
-}
-
 /// Removes the dropped caller's waiter and notifies the server with `notifications/cancelled`
 /// without blocking or corrupting the background `BufReader` (`D2-3`).
 struct CancelOnDrop {
@@ -530,6 +400,9 @@ impl Drop for CancelOnDrop {
             return;
         }
         lock_or_recover(&self.shared.pending, "mcp_stdio_pending").remove(&self.request_id);
+        if !self.shared.alive.load(Ordering::SeqCst) {
+            return;
+        }
         let notice = JsonRpcNotification::with_params(
             "notifications/cancelled",
             CancelNotificationParams {

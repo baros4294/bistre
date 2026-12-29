@@ -850,3 +850,56 @@ fn current_thread_build_request_and_run_offload_storage_without_starving_worker(
         Ok(())
     })
 }
+
+#[tokio::test]
+async fn pre_cancelled_media_turn_returns_stopped_with_zero_cost() -> TestResult {
+    let server = MockServer::start(Vec::new()).await?;
+    let chat = paid_chat(&server, "painter-cancelled").await?;
+    let user = chat
+        .engine
+        .append_node(
+            chat.thread_id.clone(),
+            None,
+            NodeRole::User,
+            "draw a mountain".to_owned(),
+            None,
+        )
+        .await?;
+    let provider = chat
+        .engine
+        .storage
+        .get_provider(&chat.provider_id)?
+        .ok_or("missing provider")?;
+    let services = chat
+        .engine
+        .stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let (events_tx, _) = broadcast::channel(8);
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
+    crate::providers::trigger_cancel(&cancel_flag);
+    let keys = crate::test_support::keys(&["sk-test"]);
+    let turn = MediaTurn {
+        storage: &chat.engine.storage,
+        services: &services,
+        events_tx: &events_tx,
+        cancel_flag: &cancel_flag,
+        thread_id: &chat.thread_id,
+        run_id: "run-pre-cancelled",
+        parent_id: &user.id,
+        provider: &provider,
+        keys: &keys,
+        model: "painter-cancelled",
+        rates: ModelRates {
+            output_modalities: Some(writes(&[Modality::Image])),
+            per_image_micros: Some(40_000),
+            ..ModelRates::default()
+        },
+    };
+
+    let (cancelled, failed, cost) = run(&turn, MediaRoute::Image).await;
+    assert!(cancelled);
+    assert!(failed.is_none());
+    assert_eq!(cost, MoneyMicros::ZERO);
+    let nodes = chat.engine.list_nodes(chat.thread_id.clone()).await?;
+    assert_eq!(nodes.len(), 1);
+    Ok(())
+}

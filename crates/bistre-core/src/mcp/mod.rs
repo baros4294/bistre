@@ -2,6 +2,7 @@ pub(crate) mod agent_dispatch;
 mod client;
 pub(crate) mod http_era_store;
 mod http_session;
+mod http_session_lifecycle;
 mod http_sse;
 mod http_transport;
 pub(crate) mod mcp_engine;
@@ -19,6 +20,8 @@ pub(crate) mod mcp_vault;
 pub(crate) mod mcp_wire;
 pub(crate) mod sanitize;
 mod sanitize_output;
+#[cfg(feature = "desktop-host")]
+mod stdio_framing;
 #[cfg(feature = "desktop-host")]
 mod stdio_io;
 

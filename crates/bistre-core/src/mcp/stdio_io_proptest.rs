@@ -74,3 +74,59 @@ proptest! {
         prop_assert!(quarantine_len <= MAX_QUARANTINED_STDOUT_LINES);
     }
 }
+
+#[tokio::test]
+async fn read_bounded_line_rejects_oversized_eof_without_newline()
+-> Result<(), Box<dyn std::error::Error>> {
+    let payload = vec![b'a'; super::MAX_STDIO_LINE_BYTES + 1];
+    let mut reader = BufReader::new(std::io::Cursor::new(payload));
+    let mut out = Vec::new();
+    let err = read_bounded_line(&mut reader, &mut out)
+        .await
+        .err()
+        .ok_or("oversized EOF line without newline must be rejected")?;
+    assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_line_too_long"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn handle_stdout_line_quarantines_malformed_method_and_invalid_request_id()
+-> Result<(), Box<dyn std::error::Error>> {
+    let shared = test_shared_transport();
+    let (tx, mut rx) = mpsc::channel(8);
+
+    assert!(handle_stdout_line(r#"{"method":123,"id":1}"#, &tx, &shared).await);
+    assert!(handle_stdout_line(r#"{"method":"ping","id":{"bad":true}}"#, &tx, &shared).await);
+    assert!(handle_stdout_line(r#"{"method":"ping","id":true}"#, &tx, &shared).await);
+    assert!(handle_stdout_line(r#"{"method":"ping","id":null}"#, &tx, &shared).await);
+    assert!(
+        rx.try_recv().is_err(),
+        "invalid requests must not emit replies"
+    );
+
+    let q = bistre_protocol::lock_or_recover(&shared.quarantined_stdout, "test_q");
+    assert_eq!(q.len(), 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn handle_stdout_line_propagates_jsonrpc_error_to_pending_waiter()
+-> Result<(), Box<dyn std::error::Error>> {
+    let shared = test_shared_transport();
+    let (writer_tx, _writer_rx) = mpsc::channel(8);
+    let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
+    bistre_protocol::lock_or_recover(&shared.pending, "test_pending").insert(42, resp_tx);
+
+    let wire = r#"{"jsonrpc":"2.0","id":42,"error":{"code":-32602,"message":"bad args"}}"#;
+    assert!(handle_stdout_line(wire, &writer_tx, &shared).await);
+
+    let outcome = resp_rx.await?;
+    let err = outcome
+        .err()
+        .ok_or("JSON-RPC error frame must fail waiter")?;
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("mcp_rpc_error_-32602;reason=bad args")
+    );
+    Ok(())
+}

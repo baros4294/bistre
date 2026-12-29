@@ -588,3 +588,68 @@ async fn loopback_mid_utterance_cancel_sends_normal_close_1000() -> TestResult {
     assert_eq!(close, Some((0x8, 1000_u16.to_be_bytes().to_vec())));
     Ok(())
 }
+
+struct HangingCloseTransport {
+    log: Arc<Mutex<MockTransportLog>>,
+}
+
+impl LiveFrameTransport for HangingCloseTransport {
+    fn spawn_reader(&mut self, _tx: mpsc::Sender<WsReaderMsg>) -> Option<AbortHandle> {
+        let handle = crate::task_spawn::spawn_erased(std::future::pending::<()>());
+        let abort = handle.abort_handle();
+        lock_or_recover(&self.log, "mock_log").reader_handle = Some(handle);
+        Some(abort)
+    }
+
+    fn send_text(&mut self, text: String) -> TransportFut<'_> {
+        lock_or_recover(&self.log, "mock_log").sent_texts.push(text);
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn send_pong(&mut self, _payload: Vec<u8>) -> TransportFut<'_> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn send_close(&mut self) -> TransportFut<'_> {
+        lock_or_recover(&self.log, "mock_log").close_count += 1;
+        Box::pin(std::future::pending())
+    }
+}
+
+/// A stalled `send_close` on local close must time out within `LIVE_CLOSE_FRAME_TIMEOUT` so
+/// `drive_live_protocol` returns cleanly and aborts the reader via RAII.
+#[tokio::test]
+async fn drive_live_protocol_bounds_stalled_close_frame_and_aborts_reader() -> TestResult {
+    let log = Arc::new(Mutex::new(MockTransportLog::default()));
+    let transport = HangingCloseTransport {
+        log: Arc::clone(&log),
+    };
+    let params = LiveSessionParams {
+        session_id: "live-stalled-close",
+        dialect: ProviderDialect::OpenAi,
+        model: "test-live-model",
+        voice: "alloy",
+        system_prompt: "",
+    };
+    let (_tx, mut rx) = mpsc::channel(LIVE_VOICE_CHANNEL_CAP);
+    let (close_tx, mut close_rx) = watch::channel(false);
+    let (events_tx, _events_rx) = broadcast::channel(16);
+
+    close_tx.send(true)?;
+    let res = tokio::time::timeout(
+        Duration::from_secs(3),
+        drive_live_protocol(
+            Box::new(transport),
+            &params,
+            &mut rx,
+            &mut close_rx,
+            &events_tx,
+            None,
+        ),
+    )
+    .await?;
+    assert!(res.is_ok());
+    assert_eq!(lock_or_recover(&log, "mock_log").close_count, 1);
+    assert_reader_cancelled(&log).await?;
+    Ok(())
+}

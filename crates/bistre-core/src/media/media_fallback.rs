@@ -1,41 +1,33 @@
 //! Audio and video attachment fallbacks for models that do not natively read audio/video.
 
+mod audio_stt;
 mod video_extract;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ProviderDialect,
-    ProviderProfile, StoredAttachment, UsageMetrics,
-};
+use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect, ProviderProfile, StoredAttachment};
 use bistre_storage::StorageHandle;
 use serde::de::IgnoredAny;
 use serde::{Serialize, ser::SerializeMap};
 use serde_json::value::RawValue;
 use tokio::sync::Semaphore;
 
-use super::attachment_multipart::read_attachment_bytes_capped;
 use super::attachment_upload::join_all_ordered;
-use super::media_gen_http::MediaHttpConfig;
-use super::media_stt_http::{transcribe_gemini_audio, transcribe_openai_audio};
-use super::stt_billing::{SttReservation, resolve_stt_model};
-use crate::attachments::{
-    MAX_ATTACHMENT_BYTES, dialect_supports_attachment_natively, parse_node_attachments,
-};
-use crate::credentials::KeyRing;
+use crate::attachments::{dialect_supports_attachment_natively, parse_node_attachments};
 use crate::privacy_policy::FallbackPolicy;
-use crate::registry::{Modality, ModalitySet, ModelRates};
+use crate::registry::{Modality, ModalitySet};
+pub(crate) use audio_stt::transcribe_ephemeral_wav;
+use audio_stt::{SttRunner, load_fallback_policy_and_stt, transcribe_audio_cached};
 
 #[cfg(all(test, unix))]
 pub(crate) use video_extract::override_ffmpeg_for_test;
 use video_extract::{
-    cache_dir_for, extract_video_audio_cached, extract_video_keyframes_cached, format_video_note,
+    extract_video_audio_cached, extract_video_keyframes_cached, format_video_note,
     rename_keyframes_for_video,
 };
 
-const MAX_TRANSCRIPT_BYTES: usize = 64 * 1024;
 const MAX_CONCURRENT_STT: usize = 4;
 const MAX_CONCURRENT_FFMPEG: usize = 2;
 
@@ -69,12 +61,20 @@ struct FallbackPlanCfg {
 
 impl FallbackPlanCfg {
     fn classify(self, att: &StoredAttachment) -> Option<FallbackMediaKind> {
-        if dialect_supports_attachment_natively(att, self.dialect, self.openrouter, self.reads) {
+        if att.blake3_hex.is_empty()
+            || dialect_supports_attachment_natively(att, self.dialect, self.openrouter, self.reads)
+        {
             return None;
         }
-        if att.mime_type.starts_with("audio/") {
+        let mime = att.mime_type.trim().as_bytes();
+        if mime
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case(b"audio/"))
+        {
             Some(FallbackMediaKind::Audio)
-        } else if att.mime_type.starts_with("video/")
+        } else if mime
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case(b"video/"))
             && self.accepts_images
             && !self.policy.private_requests
         {
@@ -83,40 +83,6 @@ impl FallbackPlanCfg {
             None
         }
     }
-}
-
-struct PreparedStt {
-    provider: ProviderProfile,
-    keys: KeyRing,
-    model: String,
-    cfg: MediaHttpConfig,
-}
-
-#[derive(Clone, Copy)]
-struct SttRunner<'a> {
-    storage: &'a Arc<StorageHandle>,
-    client: &'a crate::http_clients::HttpClient,
-    stt: Option<&'a PreparedStt>,
-    policy: FallbackPolicy,
-    stt_sem: &'a Semaphore,
-}
-
-async fn load_fallback_policy_and_stt(
-    storage: &Arc<StorageHandle>,
-    fallback_audio_provider: Option<(&ProviderProfile, &str)>,
-) -> Option<(FallbackPolicy, Option<PreparedStt>)> {
-    let st_init = Arc::clone(storage);
-    let fb_owned = fallback_audio_provider.map(|(p, k)| (p.clone(), k.to_owned()));
-    crate::events::ok_or_warn(
-        crate::off_worker::blocking(move || {
-            let fb_ref = fb_owned.as_ref().map(|(p, k)| (p, k.as_str()));
-            let policy = FallbackPolicy::load(&st_init, fb_ref.map(|(p, _)| p.id.as_str()));
-            let stt = prepare_stt(&st_init, fb_ref);
-            Ok((policy, stt))
-        })
-        .await,
-        "media fallback preparation failed",
-    )
 }
 
 /// Applies audio transcription and video keyframe extraction fallbacks to `history` in place
@@ -194,27 +160,6 @@ pub(crate) async fn prepare_history_media_fallbacks(
         .collect();
     apply_results(history, plan, &completed, &mut out);
     out
-}
-
-fn prepare_stt(
-    storage: &StorageHandle,
-    provider_and_key: Option<(&ProviderProfile, &str)>,
-) -> Option<PreparedStt> {
-    let (provider, api_key) = provider_and_key?;
-    let keys = KeyRing::from_vault_text(api_key);
-    if keys.is_empty() && provider.requires_api_key() {
-        return None;
-    }
-    let model = resolve_stt_model(storage, provider, None)?;
-    let Ok(cfg) = MediaHttpConfig::load(storage, provider) else {
-        return None;
-    };
-    Some(PreparedStt {
-        provider: provider.clone(),
-        keys,
-        model,
-        cfg,
-    })
 }
 
 fn apply_results(
@@ -321,228 +266,5 @@ fn apply_node_fallback_updates(
     }
 }
 
-async fn call_stt_trimmed(
-    client: &crate::http_clients::HttpClient,
-    stt: &PreparedStt,
-    att: &StoredAttachment,
-    bytes: &[u8],
-) -> BistreResult<(Option<u64>, UsageMetrics, String)> {
-    let (provider, keys, model, cfg) = (&stt.provider, &stt.keys, &stt.model, &stt.cfg);
-    let resp = match cfg.dialect {
-        ProviderDialect::OpenAi | ProviderDialect::CustomOpenAi => {
-            transcribe_openai_audio(client, provider, keys, model, att, bytes, cfg).await?
-        }
-        ProviderDialect::GoogleGemini => {
-            transcribe_gemini_audio(client, provider, keys, model, att, bytes, cfg).await?
-        }
-        ProviderDialect::Anthropic | ProviderDialect::Unknown => {
-            return Err(crate::tool_spill::err_provider("stt_unsupported_dialect"));
-        }
-    };
-    let trimmed: String = resp
-        .text
-        .trim()
-        .chars()
-        .take(MAX_TRANSCRIPT_BYTES)
-        .collect();
-    if trimmed.is_empty() {
-        return Err(crate::tool_spill::err_provider("stt_empty_text"));
-    }
-    Ok((resp.reported_seconds, resp.usage, trimmed))
-}
-
-async fn reserve_and_transcribe(
-    storage: &Arc<StorageHandle>,
-    client: &crate::http_clients::HttpClient,
-    stt: &PreparedStt,
-    catalog_rates: Option<ModelRates>,
-    att: &StoredAttachment,
-    bytes: &[u8],
-) -> BistreResult<String> {
-    let reservation = SttReservation::reserve_async(
-        storage,
-        &stt.provider,
-        &stt.model,
-        catalog_rates,
-        &att.mime_type,
-        bytes,
-    )
-    .await?;
-    match call_stt_trimmed(client, stt, att, bytes).await {
-        Ok((secs, usage, text)) => {
-            reservation.settle_async(secs, &usage, &text).await;
-            Ok(text)
-        }
-        Err(err) => {
-            reservation.release_async().await;
-            Err(err)
-        }
-    }
-}
-
-fn read_cached_transcript(path: &Path) -> Option<String> {
-    match bistre_protocol::read_bounded_to_string(path, MAX_TRANSCRIPT_BYTES) {
-        Ok(cached) if !cached.trim().is_empty() => Some(cached),
-        Ok(_) => None,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-        Err(err) => {
-            tracing::debug!(%err, "audio transcript cache read skipped");
-            None
-        }
-    }
-}
-
-async fn transcribe_audio_cached(
-    data_dir: &Path,
-    att: &StoredAttachment,
-    runner: SttRunner<'_>,
-) -> Option<String> {
-    let cache_path = cache_dir_for(data_dir, &att.blake3_hex).join("transcript.txt");
-    if !runner.policy.private_requests {
-        let read_path = cache_path.clone();
-        if let Some(cached) = crate::events::ok_or_debug(
-            crate::off_worker::blocking(move || Ok(read_cached_transcript(&read_path))).await,
-            "audio transcript cache lookup skipped",
-        )
-        .flatten()
-        {
-            return Some(cached);
-        }
-    }
-    let stt = runner.stt?;
-    let (dir, att_owned) = (data_dir.to_path_buf(), att.clone());
-    let bytes = crate::events::ok_or_debug(
-        crate::off_worker::blocking(move || Ok(read_attachment_bytes_capped(&dir, &att_owned)))
-            .await,
-        "audio attachment read skipped",
-    )
-    .flatten()?;
-    let Ok(permit) = runner.stt_sem.acquire().await else {
-        return None;
-    };
-    let res = reserve_and_transcribe(runner.storage, runner.client, stt, None, att, &bytes).await;
-    drop(permit);
-    let trimmed = crate::events::ok_or_warn(res, "audio fallback transcription skipped")?;
-    if !runner.policy.private_requests {
-        let payload = trimmed.as_bytes().to_vec();
-        if let Err(err) = crate::off_worker::blocking(move || {
-            bistre_protocol::atomic_write_bytes(&cache_path, &payload)
-                .map_err(|e| crate::tool_spill::err_internal(format!("transcript_cache_write:{e}")))
-        })
-        .await
-        {
-            crate::events::debug_err(&err, "audio transcript cache write skipped");
-        }
-    }
-    Some(trimmed)
-}
-
-/// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
-/// audio-capable provider with audio-duration Wallet Shield billing and zero disk persistence.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable dictation STT parameters keep billing and transport isolated."
-)]
-pub(crate) async fn transcribe_ephemeral_wav(
-    storage: &Arc<StorageHandle>,
-    client: &crate::http_clients::HttpClient,
-    provider: &ProviderProfile,
-    keys: &KeyRing,
-    model: &str,
-    catalog_rates: Option<ModelRates>,
-    wav_bytes: &[u8],
-) -> BistreResult<String> {
-    let len = u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX);
-    if wav_bytes.is_empty() || len > MAX_ATTACHMENT_BYTES {
-        return Err(crate::tool_spill::err_invalid("dictation_invalid_wav"));
-    }
-    if keys.is_empty() && provider.requires_api_key() {
-        return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
-    }
-    let att = StoredAttachment {
-        id: String::new(),
-        name: "dictation.wav".to_owned(),
-        mime_type: "audio/wav".to_owned(),
-        blake3_hex: String::new(),
-        blob_rel_path: String::new(),
-        size_bytes: len,
-    };
-    let (st_cfg, prov_cfg) = (Arc::clone(storage), provider.clone());
-    let cfg =
-        crate::off_worker::blocking(move || MediaHttpConfig::load(&st_cfg, &prov_cfg)).await?;
-    let stt = PreparedStt {
-        provider: provider.clone(),
-        keys: keys.clone(),
-        model: model.to_owned(),
-        cfg,
-    };
-    reserve_and_transcribe(storage, client, &stt, catalog_rates, &att, wav_bytes).await
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_attachment(id: &str, name: &str) -> StoredAttachment {
-        StoredAttachment {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            mime_type: "image/png".to_owned(),
-            blake3_hex: "aa".repeat(32),
-            blob_rel_path: format!("blobs/{id}.png"),
-            size_bytes: 42,
-        }
-    }
-
-    fn sample_user_node(meta: Option<&str>) -> NodeRecord {
-        NodeRecord {
-            id: "n1".to_owned(),
-            thread_id: "t1".to_owned(),
-            parent_id: None,
-            role: NodeRole::User,
-            content: "hello".to_owned(),
-            provider_meta_json: meta.map(str::to_owned),
-            created_at_ms: 1,
-        }
-    }
-
-    #[test]
-    fn apply_node_fallback_updates_preserves_exact_metadata_wire_format()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let kept = sample_attachment("a1", "kept.png");
-        let extra = sample_attachment("a2", "frame1.png");
-        let mut node = sample_user_node(Some(
-            r#"{"z_flag":true,"attachments":[{"old":1}],"a_nested":{"k":"v"}}"#,
-        ));
-        apply_node_fallback_updates(
-            &mut node,
-            vec![kept.clone()],
-            vec![extra.clone()],
-            &["[Audio transcript of clip.mp3]\nhello".to_owned()],
-        );
-        let expected_atts = serde_json::to_string(&[kept, extra])?;
-        assert_eq!(
-            node.provider_meta_json.as_deref(),
-            Some(
-                format!(
-                    r#"{{"attachments":{expected_atts},"a_nested":{{"k":"v"}},"z_flag":true}}"#
-                )
-                .as_str()
-            )
-        );
-        assert_eq!(
-            node.content,
-            "hello\n\n[Audio transcript of clip.mp3]\nhello"
-        );
-
-        let mut non_object = sample_user_node(Some("[1,2,3]"));
-        apply_node_fallback_updates(
-            &mut non_object,
-            Vec::new(),
-            Vec::new(),
-            &["note".to_owned()],
-        );
-        assert_eq!(non_object.provider_meta_json.as_deref(), Some("[1,2,3]"));
-        Ok(())
-    }
-}
+mod tests;

@@ -298,6 +298,9 @@ async fn load_resumable_video_job(
 }
 
 async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {
+    if turn.cancel_flag.is_stopped() {
+        return Ok(Produced::Stopped(MoneyMicros::ZERO));
+    }
     let request = build_request(turn)
         .await
         .map_err(|e| (e, MoneyMicros::ZERO))?;

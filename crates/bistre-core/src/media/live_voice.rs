@@ -4,8 +4,6 @@
 
 use std::{
     collections::HashMap,
-    future::Future,
-    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -26,41 +24,26 @@ use super::live_voice_codec::{
 };
 #[cfg(test)]
 pub(crate) use super::live_voice_codec::{LiveStreamState, STREAM_CHUNK_PCM_BYTES};
+pub(crate) use super::live_voice_transport::LiveFrameTransport;
+#[cfg(any(windows, test))]
+pub(crate) use super::live_voice_transport::TransportFut;
+use super::live_voice_transport::connect_transport;
 use super::live_voice_ws::WsReaderMsg;
-#[cfg(any(not(windows), feature = "desktop-host"))]
-use super::live_voice_ws::{
-    LiveByteReader, LiveByteStream, LiveByteWriter, run_ws_reader, write_ws_frame, ws_handshake,
-};
 pub(crate) use super::live_voice_ws::{LiveOutbound, LiveVoiceSessionConfig};
-#[cfg(any(not(windows), feature = "desktop-host"))]
-use super::live_voice_ws_codec::WS_CLOSE_NORMAL_PAYLOAD;
 use super::live_voice_ws_codec::format_live_voice_error;
 use super::media_gen_http::key_attempt_slots;
 use super::stt_billing::LiveVoiceBilling;
-use crate::voice::{
-    LIVE_VOICE_CHANNEL_CAP, LiveTarget, live_ws_target_with_auth, voice_or_default,
-};
+use crate::voice::{LIVE_VOICE_CHANNEL_CAP, live_ws_target_with_auth, voice_or_default};
 use crate::{credentials::is_key_failover_status, events::emit};
 
-/// Upper bound for TCP connect, TLS handshake, and `WebSocket` HTTP upgrade.
-const LIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Idle deadline for a silent `WebSocket` so half-open sockets never leak tasks.
 const LIVE_IDLE_TIMEOUT: Duration = Duration::from_mins(3);
 /// Bounded graceful teardown window before falling back to aborting the driver task.
 const LIVE_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Upper bound for writing the outbound close frame so billing settlement runs before abort.
+const LIVE_CLOSE_FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 /// Bounded reader-to-driver `WebSocket` frame queue capacity.
 const WS_INBOUND_QUEUE_CAP: usize = 64;
-
-/// Boxed future returned by [`LiveFrameTransport`] outbound frame operations.
-pub(crate) type TransportFut<'a> = Pin<Box<dyn Future<Output = BistreResult<()>> + Send + 'a>>;
-
-/// Unified WebSocket frame transport shared by RFC 6455 split streams and `WinHTTP`.
-pub(crate) trait LiveFrameTransport: Send {
-    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<AbortHandle>;
-    fn send_text(&mut self, text: String) -> TransportFut<'_>;
-    fn send_pong(&mut self, payload: Vec<u8>) -> TransportFut<'_>;
-    fn send_close(&mut self) -> TransportFut<'_>;
-}
 
 /// Immutable protocol parameters for one connected live voice session.
 pub(crate) struct LiveSessionParams<'a> {
@@ -79,34 +62,6 @@ impl Drop for AbortOnDrop {
         if let Some(handle) = self.0.take() {
             handle.abort();
         }
-    }
-}
-
-#[cfg(any(not(windows), feature = "desktop-host"))]
-struct Rfc6455Transport {
-    reader: Option<LiveByteReader>,
-    writer: LiveByteWriter,
-}
-
-#[cfg(any(not(windows), feature = "desktop-host"))]
-impl LiveFrameTransport for Rfc6455Transport {
-    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<AbortHandle> {
-        let reader = self.reader.take()?;
-        Some(crate::task_spawn::spawn_erased(run_ws_reader(reader, tx)).abort_handle())
-    }
-
-    fn send_text(&mut self, text: String) -> TransportFut<'_> {
-        Box::pin(async move { write_ws_frame(&mut self.writer, 0x1, text.as_bytes()).await })
-    }
-
-    fn send_pong(&mut self, payload: Vec<u8>) -> TransportFut<'_> {
-        Box::pin(async move { write_ws_frame(&mut self.writer, 0xA, &payload).await })
-    }
-
-    fn send_close(&mut self) -> TransportFut<'_> {
-        Box::pin(
-            async move { write_ws_frame(&mut self.writer, 0x8, &WS_CLOSE_NORMAL_PAYLOAD).await },
-        )
     }
 }
 
@@ -313,78 +268,6 @@ pub(crate) async fn run_live_voice_ws(
     Err(last_err)
 }
 
-#[cfg(all(windows, not(feature = "desktop-host")))]
-async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFrameTransport>> {
-    if target.is_tls {
-        let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
-        return Ok(Box::new(ws));
-    }
-    Err(crate::tool_spill::err_invalid(
-        "live_insecure_ws_unsupported",
-    ))
-}
-
-#[cfg(any(not(windows), feature = "desktop-host"))]
-async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFrameTransport>> {
-    let mut stream: LiveByteStream = if target.is_tls {
-        #[cfg(windows)]
-        {
-            let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
-            return Ok(Box::new(ws));
-        }
-        #[cfg(target_os = "android")]
-        {
-            crate::http_clients::connect_tls_stream(&target.host, target.port, LIVE_CONNECT_TIMEOUT)
-                .await?
-        }
-        #[cfg(all(not(windows), not(target_os = "android")))]
-        {
-            LiveByteStream::from_async_io(
-                crate::http_clients::connect_tls_stream(
-                    &target.host,
-                    target.port,
-                    LIVE_CONNECT_TIMEOUT,
-                )
-                .await?,
-            )
-        }
-    } else {
-        #[cfg(feature = "desktop-host")]
-        {
-            let tcp = tokio::time::timeout(
-                LIVE_CONNECT_TIMEOUT,
-                tokio::net::TcpStream::connect((target.host.as_str(), target.port)),
-            )
-            .await
-            .map_err(|_| crate::tool_spill::err_provider("live_tcp_timeout"))?
-            .map_err(|_| crate::tool_spill::err_provider("live_tcp"))?;
-            LiveByteStream::from_async_io(tcp)
-        }
-        #[cfg(not(feature = "desktop-host"))]
-        {
-            return Err(crate::tool_spill::err_invalid(
-                "live_insecure_ws_unsupported",
-            ));
-        }
-    };
-    tokio::time::timeout(
-        LIVE_CONNECT_TIMEOUT,
-        ws_handshake(
-            &mut stream,
-            &target.host,
-            &target.path_and_query,
-            &target.headers,
-        ),
-    )
-    .await
-    .map_err(|_| crate::tool_spill::err_provider("ws_handshake_timeout"))??;
-    let (reader, writer) = stream.into_split();
-    Ok(Box::new(Rfc6455Transport {
-        reader: Some(reader),
-        writer,
-    }))
-}
-
 async fn wait_for_close(close_rx: &mut watch::Receiver<bool>) {
     if *close_rx.borrow() {
         return;
@@ -395,8 +278,10 @@ async fn wait_for_close(close_rx: &mut watch::Receiver<bool>) {
 }
 
 async fn send_close_gracefully(transport: &mut dyn LiveFrameTransport, session_id: &str) {
-    if let Err(err) = transport.send_close().await {
-        tracing::debug!(session_id, error = ?err, "live voice close frame failed");
+    match tokio::time::timeout(LIVE_CLOSE_FRAME_TIMEOUT, transport.send_close()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => tracing::debug!(session_id, error = ?err, "live voice close frame failed"),
+        Err(_) => tracing::debug!(session_id, "live voice close frame timed out"),
     }
 }
 
@@ -478,6 +363,7 @@ pub(crate) async fn drive_live_protocol(
             break Ok(());
         }
         tokio::select! {
+            biased;
             () = wait_for_close(close_rx) => {
                 finish_local_close(&mut *transport, &mut state, params.session_id, events_tx).await;
                 break Ok(());
@@ -514,12 +400,14 @@ pub(crate) async fn drive_live_protocol(
             }
             () = tokio::time::sleep_until(idle_deadline) => {
                 tracing::debug!(session_id = params.session_id, "live voice session idle timeout reached");
+                finish_local_close(&mut *transport, &mut state, params.session_id, events_tx).await;
                 break Ok(());
             }
         }
         if let Some(b) = billing.as_deref()
             && let Err(err) = b.check_daily_ceiling()
         {
+            finish_local_close(&mut *transport, &mut state, params.session_id, events_tx).await;
             break Err(err);
         }
     };
