@@ -5,6 +5,11 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
   static bool get _isDesktopAudioSupported =>
       Platform.isWindows || Platform.isLinux;
 
+  _Async0Dart _desktopAudioAsync0(String sym) {
+    if (!_isDesktopAudioSupported) throw UnsupportedError(sym);
+    return _async0(sym);
+  }
+
   Future<void> audioPlayWavBytes({
     required List<int> wavBytes,
     bool waitForCompletion = true,
@@ -18,11 +23,9 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
     );
   }
 
-  Future<void> audioStopPlayback() {
-    final fn = _audioStopPlayback;
-    if (fn == null) throw UnsupportedError('bistre_audio_stop_playback');
-    return _expectVoid(_invokeAsync(fn));
-  }
+  Future<void> audioStopPlayback() => _expectVoid(
+    _invokeAsync(_desktopAudioAsync0(BistreNativeBridge._symAudioStopPlayback)),
+  );
 
   Future<DesktopAudioVolume> audioSetVolume({
     required double volume,
@@ -44,9 +47,11 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
   }
 
   Future<List<DesktopAudioDevice>> audioListDevices() async {
-    final fn = _audioListDevices;
-    if (fn == null) throw UnsupportedError('bistre_audio_list_devices');
-    final raw = await _expectString(_invokeAsync(fn));
+    final raw = await _expectString(
+      _invokeAsync(
+        _desktopAudioAsync0(BistreNativeBridge._symAudioListDevices),
+      ),
+    );
     final decoded = jsonDecode(raw);
     if (decoded is! List<Object?>) {
       throw const FormatException(
@@ -69,6 +74,12 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
     _micCallable?.close();
     _micCallable = null;
     NativeCallable<_EventCbNative>? callable;
+    void closeCallable() {
+      if (identical(_micCallable, callable)) _micCallable = null;
+      callable?.close();
+      callable = null;
+    }
+
     callable = NativeCallable<_EventCbNative>.listener((
       int kind,
       Pointer<Uint8> ptr,
@@ -82,18 +93,10 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
         final pcm = bytes.length > 4 ? bytes.sublist(4) : Uint8List(0);
         onFrame(pcm, rms);
       } else if (kind == _kMicEventEnded) {
-        if (identical(_micCallable, callable)) {
-          _micCallable = null;
-        }
-        callable?.close();
-        callable = null;
+        closeCallable();
         onEnded?.call();
       } else if (kind == _kMicEventError) {
-        if (identical(_micCallable, callable)) {
-          _micCallable = null;
-        }
-        callable?.close();
-        callable = null;
+        closeCallable();
         final msg = bytes.isEmpty
             ? 'Microphone capture failed: Native audio error. Retry starting capture.'
             : utf8.decode(bytes, allowMalformed: true);
@@ -106,18 +109,13 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
         _invokeAsync((id, cb) => fn(id, callable!.nativeFunction, cb)),
       );
     } catch (_) {
-      if (identical(_micCallable, callable)) {
-        _micCallable = null;
-      }
-      callable?.close();
-      callable = null;
+      closeCallable();
       rethrow;
     }
   }
 
   Future<void> audioStopMicCapture() async {
-    final fn = _audioStopMicCapture;
-    if (fn == null) throw UnsupportedError('bistre_audio_stop_mic_capture');
+    final fn = _desktopAudioAsync0(BistreNativeBridge._symAudioStopMicCapture);
     try {
       await _expectVoid(_invokeAsync(fn));
     } finally {
@@ -127,9 +125,9 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
   }
 
   Future<DesktopAudioProbeReport> audioProbe() async {
-    final fn = _audioProbe;
-    if (fn == null) throw UnsupportedError('bistre_audio_probe');
-    final raw = await _expectString(_invokeAsync(fn));
+    final raw = await _expectString(
+      _invokeAsync(_desktopAudioAsync0(BistreNativeBridge._symAudioProbe)),
+    );
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, Object?>) {
       throw const FormatException(

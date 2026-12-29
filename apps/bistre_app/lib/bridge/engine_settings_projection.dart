@@ -4,18 +4,20 @@ import '../design/theme/bistre_contrast.dart';
 import '../features/shell/controller/ui_display_prefs.dart';
 import 'bin_reader.dart';
 import 'engine_records.dart';
+import 'snapshot_bin_fields.dart' show readSettingsBin;
 
 const int _kSettingsBinVersion = 1;
 
-String _readTab(BinReader r) => switch (r.readU8()) {
-  0 => 'general',
-  1 => 'appearance',
-  2 => 'default_models',
-  3 => 'trust',
-  4 => 'agent',
-  5 => 'data',
-  _ => 'unknown',
-};
+const List<String> _kSettingsTabs = <String>[
+  'general',
+  'appearance',
+  'default_models',
+  'trust',
+  'agent',
+  'data',
+];
+
+String _readTab(BinReader r) => r.readTagOr(_kSettingsTabs, 'unknown');
 
 /// Target platform visibility for a projected setting row.
 enum EngineSettingPlatform {
@@ -35,21 +37,27 @@ enum EngineChoicePresentation {
   searchableDropdown,
 }
 
-EngineSettingPlatform _readPlatform(BinReader r) => switch (r.readU8()) {
-  0 => EngineSettingPlatform.desktop,
-  1 => EngineSettingPlatform.desktopNonWayland,
-  2 => EngineSettingPlatform.windows,
-  3 => EngineSettingPlatform.android,
-  4 => EngineSettingPlatform.desktopOrAndroid,
-  _ => EngineSettingPlatform.all,
-};
+const List<EngineSettingPlatform> _kSettingsPlatforms = <EngineSettingPlatform>[
+  EngineSettingPlatform.desktop,
+  EngineSettingPlatform.desktopNonWayland,
+  EngineSettingPlatform.windows,
+  EngineSettingPlatform.android,
+  EngineSettingPlatform.desktopOrAndroid,
+];
 
-EngineChoicePresentation _readPresentation(BinReader r) => switch (r.readU8()) {
-  0 => EngineChoicePresentation.segmented,
-  1 => EngineChoicePresentation.optionList,
-  3 => EngineChoicePresentation.searchableDropdown,
-  _ => EngineChoicePresentation.dropdown,
-};
+const List<EngineChoicePresentation> _kChoicePresentations =
+    <EngineChoicePresentation>[
+      EngineChoicePresentation.segmented,
+      EngineChoicePresentation.optionList,
+      EngineChoicePresentation.dropdown,
+      EngineChoicePresentation.searchableDropdown,
+    ];
+
+EngineSettingPlatform _readPlatform(BinReader r) =>
+    r.readTagOr(_kSettingsPlatforms, EngineSettingPlatform.all);
+
+EngineChoicePresentation _readPresentation(BinReader r) =>
+    r.readTagOr(_kChoicePresentations, EngineChoicePresentation.dropdown);
 
 /// Selectable option projected by Rust for a choice setting control.
 class EngineSettingChoice {
@@ -244,7 +252,7 @@ class EngineSettingMutationResult {
   factory EngineSettingMutationResult.fromBin(Uint8List bytes) {
     final r = BinReader(bytes);
     r.expectVersion(_kSettingsBinVersion);
-    final settings = _readAppSettings(r);
+    final settings = readSettingsBin(r, tagEnums: false);
     final uiPrefs = readUiPrefsBin(r);
     final rawProjection = _readProjectionBody(r);
     r.finish();
@@ -264,33 +272,21 @@ abstract interface class EngineSettingsProjectionGateway {
   );
 }
 
+EngineSettingChoice _readChoice(BinReader r) => EngineSettingChoice(
+  value: r.readString(),
+  labelKey: r.readString(),
+  literalLabel: r.readOptString(),
+  icon: r.readOptString(),
+  searchTerms: r.readStrings(),
+);
+
 EngineSettingControlSpec _readControl(BinReader r) => switch (r.readU8()) {
   0 => EngineToggleControlSpec(value: r.readBool()),
-  1 => () {
-    final value = r.readString();
-    final presentation = _readPresentation(r);
-    final n = r.readLen();
-    final choices = List<EngineSettingChoice>.generate(
-      n,
-      (_) => EngineSettingChoice(
-        value: r.readString(),
-        labelKey: r.readString(),
-        literalLabel: r.readOptString(),
-        icon: r.readOptString(),
-        searchTerms: List<String>.generate(
-          r.readLen(),
-          (_) => r.readString(),
-          growable: false,
-        ),
-      ),
-      growable: false,
-    );
-    return EngineChoiceControlSpec(
-      value: value,
-      presentation: presentation,
-      choices: choices,
-    );
-  }(),
+  1 => EngineChoiceControlSpec(
+    value: r.readString(),
+    presentation: _readPresentation(r),
+    choices: r.readList(_readChoice),
+  ),
   2 => EngineSliderControlSpec(
     value: r.readI64(),
     min: r.readI64(),
@@ -314,85 +310,31 @@ EngineSettingControlSpec _readControl(BinReader r) => switch (r.readU8()) {
   _ => throw const FormatException('settings_control_tag'),
 };
 
-EngineSettingsProjection _readProjectionBody(BinReader r) {
-  final schemaVersion = r.readU32();
-  final secLen = r.readLen();
-  final sections = List<EngineSettingSectionSpec>.generate(secLen, (_) {
-    final id = r.readString();
-    final tab = _readTab(r);
-    final titleKey = r.readString();
-    final rowLen = r.readLen();
-    final rows = List<EngineSettingRowSpec>.generate(
-      rowLen,
-      (_) => EngineSettingRowSpec(
-        id: r.readString(),
-        anchorKey: r.readString(),
-        tab: _readTab(r),
-        sectionId: r.readString(),
-        labelKey: r.readString(),
-        descriptionKey: r.readOptString(),
-        platform: _readPlatform(r),
-        control: _readControl(r),
-        slashVerb: r.readOptString(),
-      ),
-      growable: false,
-    );
-    return EngineSettingSectionSpec(
-      id: id,
-      tab: tab,
-      titleKey: titleKey,
-      rows: rows,
-    );
-  }, growable: false);
-  return EngineSettingsProjection(
-    schemaVersion: schemaVersion,
-    sections: sections,
-  );
-}
-
-EngineSettings _readAppSettings(BinReader r) => EngineSettings(
-  theme: r.readString(),
-  locale: r.readString(),
-  trustPreset: r.readString(),
-  walletDailyCeilingMicros: r.readOptI64(),
-  providerStatelessDefault: r.readBool(),
-  fontSizePx: r.readU32(),
-  lineHeightBps: r.readU32(),
-  readingWidthPx: r.readU32(),
-  proseFontFamily: r.readString(),
-  proseFontPath: r.readString(),
-  monoFontFamily: r.readString(),
-  monoFontPath: r.readString(),
-  accentPreset: r.readString(),
-  customAccentHex: r.readString(),
-  sidebarOpen: r.readBool(),
-  sendOnEnter: r.readBool(),
-  reduceMotionOverride: r.readBool(),
-  showTokenMetrics: r.readBool(),
-  activeProviderId: r.readString(),
-  activeModelId: r.readString(),
-  otaFeedUrl: r.readString(),
-  otaChannel: r.readString(),
-  otaAutoCheck: r.readBool(),
-  windowBoundsJson: r.readString(),
-  customShortcutsJson: r.readString(),
-  keepAwakeWhileRunning: r.readBool(),
-  windowsKeepAwakeOnBattery: r.readBool(),
-  daemonKeepAliveWhenActive: r.readBool(),
-  unattendedPolicy: r.readString(),
-  reasoningEffort: r.readString(),
-  termuxBridgeEnabled: r.readBool(),
-  codeWrapMode: r.readString(),
-  pricingAutoRefresh: r.readBool(),
-  userDisplayName: r.readString(),
-  autoCompactAtPercent: r.readU8(),
-  persistentMode: r.readBool(),
-  userAvatarPath: r.readString(),
-  androidKeepReady: r.readBool(),
-  disabledThinkingLevels: r.readStrings(),
-  maskWindowTitleAndNotifications: r.readBool(),
-  clockFormat: r.readString(),
+EngineSettingRowSpec _readSettingRow(BinReader r) => EngineSettingRowSpec(
+  id: r.readString(),
+  anchorKey: r.readString(),
+  tab: _readTab(r),
+  sectionId: r.readString(),
+  labelKey: r.readString(),
+  descriptionKey: r.readOptString(),
+  platform: _readPlatform(r),
+  control: _readControl(r),
+  slashVerb: r.readOptString(),
 );
+
+EngineSettingSectionSpec _readSettingSection(BinReader r) =>
+    EngineSettingSectionSpec(
+      id: r.readString(),
+      tab: _readTab(r),
+      titleKey: r.readString(),
+      rows: r.readList(_readSettingRow),
+    );
+
+EngineSettingsProjection _readProjectionBody(BinReader r) =>
+    EngineSettingsProjection(
+      schemaVersion: r.readU32(),
+      sections: r.readList(_readSettingSection),
+    );
 
 /// Decodes a binary [UiDisplayPrefs] payload shared by settings mutations and `boot_snapshot`.
 UiDisplayPrefs readUiPrefsBin(BinReader r) => UiDisplayPrefs(

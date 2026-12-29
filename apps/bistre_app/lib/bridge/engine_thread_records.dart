@@ -149,6 +149,14 @@ EngineNodeAttachment _attachmentFromMap(Map<String, Object?> m) =>
       blobRelPath: m['blob_rel_path'] as String? ?? '',
     );
 
+List<EngineNodeAttachment> _attachmentsFromList(Object? raw) =>
+    raw is List<Object?>
+    ? <EngineNodeAttachment>[
+        for (final e in raw)
+          if (e is Map<String, Object?>) _attachmentFromMap(e),
+      ]
+    : const <EngineNodeAttachment>[];
+
 typedef EngineSearchHighlightRange = ({int start, int end});
 
 class EngineSearchHit {
@@ -190,22 +198,7 @@ enum EngineRunStatus {
 
   final String wireValue;
 
-  bool get isActive => switch (this) {
-    running ||
-    waitingApproval ||
-    waitingForTasks ||
-    backoffWait ||
-    sleepPaused => true,
-    indeterminateHalt ||
-    completed ||
-    incomplete ||
-    cancelled ||
-    stopped ||
-    interrupted ||
-    reviewPending ||
-    conflictPreserved ||
-    failed => false,
-  };
+  bool get isActive => index <= sleepPaused.index;
 
   /// Parses a wire or legacy run status string (case-insensitive), or returns null.
   static EngineRunStatus? tryParse(String raw) =>
@@ -297,25 +290,14 @@ class EngineSteeringMessage {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is List<Object?>) {
-        return (
-          [
-            for (final e in decoded)
-              if (e is Map<String, Object?>) _attachmentFromMap(e),
-          ],
-          0,
-        );
+        return (_attachmentsFromList(decoded), 0);
       }
       if (decoded is Map<String, Object?>) {
-        final rawAtts = decoded['attachments'];
         final rawCtx = decoded['context_attachments'];
-        final atts = rawAtts is List<Object?>
-            ? [
-                for (final e in rawAtts)
-                  if (e is Map<String, Object?>) _attachmentFromMap(e),
-              ]
-            : const <EngineNodeAttachment>[];
-        final ctxCount = rawCtx is List<Object?> ? rawCtx.length : 0;
-        return (atts, ctxCount);
+        return (
+          _attachmentsFromList(decoded['attachments']),
+          rawCtx is List<Object?> ? rawCtx.length : 0,
+        );
       }
     } on FormatException {
       return (const <EngineNodeAttachment>[], 0);

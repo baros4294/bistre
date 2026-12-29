@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'bin_reader.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
-import 'engine_records.dart';
+import 'history_bin.dart' show readProjectedNode;
 import 'snapshot_bin_fields.dart';
 
 /// Decodes compact little-endian binary `EventFrame` (`kind = 4`) payloads for
@@ -19,7 +19,10 @@ BistreEvent decodeEngineEventBin(Uint8List bytes) {
       envelope: env,
     ),
     2 => _readRunFinished(r, env),
-    3 => NodeCommittedEvent(_readProjectedNode(r), envelope: env),
+    3 => NodeCommittedEvent(
+      readProjectedNode(r, tagEnums: false),
+      envelope: env,
+    ),
     4 => _readToolExecutionUpdated(r, env),
     5 => DiagnosticRaisedEvent(
       key: r.readString(),
@@ -57,7 +60,7 @@ BistreEvent _readColdEvent(BinReader r, int opcode, EventEnvelope env) =>
         callId: r.readString(),
         toolName: r.readString(),
         argumentsJson: r.readString(),
-        riskTier: _readRiskTier(r),
+        riskTier: readRiskTierBin(r),
         allowlistPrefix: r.readOptString(),
         envelope: env,
       ),
@@ -154,14 +157,6 @@ RunFinishedEvent _readRunFinished(BinReader r, EventEnvelope env) {
   );
 }
 
-String _readRiskTier(BinReader r) => switch (r.readU8()) {
-  0 => 'tier0_read_only',
-  1 => 'tier1_reversible_edit',
-  2 => 'tier2_external_side_effect',
-  3 => 'tier3_blocked',
-  _ => throw const FormatException('binary_risk_tier'),
-};
-
 ToolExecutionUpdatedEvent _readToolExecutionUpdated(
   BinReader r,
   EventEnvelope env,
@@ -171,7 +166,7 @@ ToolExecutionUpdatedEvent _readToolExecutionUpdated(
   callId: r.readString(),
   toolName: r.readString(),
   argumentsJson: r.readString(),
-  riskTier: _readRiskTier(r),
+  riskTier: readRiskTierBin(r),
   status: r.readString(),
   summary: r.readString(),
   outputText: r.readString(),
@@ -180,42 +175,3 @@ ToolExecutionUpdatedEvent _readToolExecutionUpdated(
   durationMs: r.readI64(),
   envelope: env,
 );
-
-EngineNode _readProjectedNode(BinReader r) {
-  final id = r.readString();
-  final threadId = r.readString();
-  final parentId = r.readOptString();
-  final role = r.readString();
-  final content = r.readString();
-  final providerMetaJson = r.readOptString();
-  final createdAtMs = r.readI64();
-  final attachments = r.readList(
-    (r) => EngineNodeAttachment(
-      name: r.readString(),
-      mimeType: r.readString(),
-      sizeBytes: r.readU64(),
-      blobRelPath: r.readString(),
-    ),
-  );
-  final contextChips = r.readList(
-    (r) => EngineContextChip(
-      kind: r.readString(),
-      target: r.readString(),
-      label: r.readString(),
-      truncated: r.readBool(),
-    ),
-  );
-  return EngineNode(
-    id: id,
-    threadId: threadId,
-    parentId: parentId,
-    role: role,
-    content: content,
-    providerMetaJson: providerMetaJson,
-    createdAtMs: createdAtMs,
-    attachments: attachments,
-    contextChips: contextChips,
-    interrupted: r.readBool(),
-    truncated: r.readBool(),
-  );
-}

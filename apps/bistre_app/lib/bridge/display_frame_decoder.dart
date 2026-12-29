@@ -7,64 +7,62 @@ import 'display_frame.dart';
 
 const int _kBinWireVersion = 1;
 
-TextDirection? _readTextDir(BinReader r) => switch (r.readU8()) {
-  1 => TextDirection.ltr,
-  2 => TextDirection.rtl,
-  _ => null,
-};
+const List<TextDirection?> _kTextDirs = <TextDirection?>[
+  null,
+  TextDirection.ltr,
+  TextDirection.rtl,
+];
+const List<CalloutKind?> _kCalloutKinds = <CalloutKind?>[
+  null,
+  CalloutKind.note,
+  CalloutKind.tip,
+  CalloutKind.important,
+  CalloutKind.warning,
+  CalloutKind.caution,
+];
+const List<DisplayRunKind> _kRunKinds = <DisplayRunKind>[
+  DisplayRunKind.text,
+  DisplayRunKind.code,
+  DisplayRunKind.latex,
+  DisplayRunKind.link,
+  DisplayRunKind.image,
+  DisplayRunKind.softBreak,
+  DisplayRunKind.hardBreak,
+];
+const List<DiffLineKind> _kDiffKinds = <DiffLineKind>[
+  DiffLineKind.header,
+  DiffLineKind.hunk,
+  DiffLineKind.added,
+  DiffLineKind.removed,
+  DiffLineKind.context,
+];
+const List<TextAlign> _kTableAligns = <TextAlign>[
+  TextAlign.start,
+  TextAlign.start,
+  TextAlign.center,
+  TextAlign.end,
+];
 
-CalloutKind? _readCallout(BinReader r) => switch (r.readU8()) {
-  0 => null,
-  1 => CalloutKind.note,
-  2 => CalloutKind.tip,
-  3 => CalloutKind.important,
-  4 => CalloutKind.warning,
-  5 => CalloutKind.caution,
-  _ => CalloutKind.unknown,
-};
+TextDirection? _readTextDir(BinReader r) => r.readTagOr(_kTextDirs, null);
 
-DisplayRunKind _readRunKind(BinReader r) => switch (r.readU8()) {
-  0 => DisplayRunKind.text,
-  1 => DisplayRunKind.code,
-  2 => DisplayRunKind.latex,
-  3 => DisplayRunKind.link,
-  4 => DisplayRunKind.image,
-  5 => DisplayRunKind.softBreak,
-  6 => DisplayRunKind.hardBreak,
-  _ => DisplayRunKind.unknown,
-};
+CalloutKind? _readCallout(BinReader r) =>
+    r.readTagOr(_kCalloutKinds, CalloutKind.unknown);
 
-DiffLineKind _readDiffKind(BinReader r) => switch (r.readU8()) {
-  0 => DiffLineKind.header,
-  1 => DiffLineKind.hunk,
-  2 => DiffLineKind.added,
-  3 => DiffLineKind.removed,
-  4 => DiffLineKind.context,
-  _ => DiffLineKind.unknown,
-};
+DiffLineKind _readDiffKind(BinReader r) =>
+    r.readTagOr(_kDiffKinds, DiffLineKind.unknown);
 
-TextAlign _readAlign(BinReader r) => switch (r.readU8()) {
-  2 => TextAlign.center,
-  3 => TextAlign.end,
-  _ => TextAlign.start,
-};
+TextAlign _readAlign(BinReader r) =>
+    r.readTagOr(_kTableAligns, TextAlign.start);
 
-List<T> _readList<T>(BinReader r, T Function() readItem) {
-  final n = r.readLen();
-  if (n == 0) return List<T>.empty();
-  return List<T>.generate(n, (_) => readItem(), growable: false);
-}
-
-List<DisplayRun> _readRuns(BinReader r) => _readList(
-  r,
-  () => DisplayRun(
-    kind: _readRunKind(r),
-    style: r.readU8(),
-    text: r.readString(),
-    url: r.readOptString(),
-    title: r.readOptString(),
-  ),
+DisplayRun _readRun(BinReader r) => DisplayRun(
+  kind: r.readTagOr(_kRunKinds, DisplayRunKind.unknown),
+  style: r.readU8(),
+  text: r.readString(),
+  url: r.readOptString(),
+  title: r.readOptString(),
 );
+
+List<DisplayRun> _readRuns(BinReader r) => r.readList(_readRun);
 
 DisplayTableCell _readTableCell(BinReader r) => DisplayTableCell(
   dir: _readTextDir(r),
@@ -72,54 +70,45 @@ DisplayTableCell _readTableCell(BinReader r) => DisplayTableCell(
   runs: _readRuns(r),
 );
 
+List<DisplayTableCell> _readTableRow(BinReader r) => r.readList(_readTableCell);
+
+ProjectedDiffLine _readDiffLine(BinReader r) =>
+    ProjectedDiffLine(kind: _readDiffKind(r), text: r.readString());
+
+ProjectedSplitDiffRow _readSplitDiffRow(BinReader r) => ProjectedSplitDiffRow(
+  left: r.readOptString(),
+  right: r.readOptString(),
+  leftKind: _readDiffKind(r),
+  rightKind: _readDiffKind(r),
+  isHeader: r.readBool(),
+);
+
 DiffDisplayFrame _readDiffBody(BinReader r) {
   r.readU32(); // schema_version
-  final added = r.readU32();
-  final removed = r.readU32();
-  final lineRange = r.readOptString();
-  final lines = _readList(
-    r,
-    () => ProjectedDiffLine(kind: _readDiffKind(r), text: r.readString()),
-  );
-  final splitRows = _readList(
-    r,
-    () => ProjectedSplitDiffRow(
-      left: r.readOptString(),
-      right: r.readOptString(),
-      leftKind: _readDiffKind(r),
-      rightKind: _readDiffKind(r),
-      isHeader: r.readBool(),
-    ),
-  );
   return DiffDisplayFrame(
-    added: added,
-    removed: removed,
-    lineRange: lineRange,
-    lines: lines,
-    splitRows: splitRows,
+    added: r.readU32(),
+    removed: r.readU32(),
+    lineRange: r.readOptString(),
+    lines: r.readList(_readDiffLine),
+    splitRows: r.readList(_readSplitDiffRow),
   );
 }
 
-ListDisplayBlock _readListBlock(String id, BinReader r) {
-  final ordered = r.readBool();
-  final start = r.readU64();
-  final items = _readList(r, () {
-    final checked = switch (r.readU8()) {
-      0 => null,
-      1 => false,
-      2 => true,
-      _ => throw const FormatException('display_list_checked_tag'),
-    };
-    return DisplayListItem(checked: checked, blocks: _readBlocks(r));
-  });
-  return ListDisplayBlock(id: id, ordered: ordered, start: start, items: items);
-}
+DisplayListItem _readListItem(BinReader r) =>
+    DisplayListItem(checked: r.readOptBool(), blocks: _readBlocks(r));
+
+ListDisplayBlock _readListBlock(String id, BinReader r) => ListDisplayBlock(
+  id: id,
+  ordered: r.readBool(),
+  start: r.readU64(),
+  items: r.readList(_readListItem),
+);
 
 TableDisplayBlock _readTableBlock(String id, BinReader r) => TableDisplayBlock(
   id: id,
-  alignments: _readList(r, () => _readAlign(r)),
-  header: _readList(r, () => _readTableCell(r)),
-  rows: _readList(r, () => _readList(r, () => _readTableCell(r))),
+  alignments: r.readList(_readAlign),
+  header: r.readList(_readTableCell),
+  rows: r.readList(_readTableRow),
   csv: r.readString(),
   markdown: r.readString(),
 );

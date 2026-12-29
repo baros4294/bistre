@@ -365,30 +365,35 @@ final class _StreamProjectorScratchPool {
   Pointer<IntPtr> _writtenPtr = nullptr;
   int allocCount = 0;
 
-  void _ensureInCapacity(int minBytes) {
-    if (minBytes <= _inCap && _inPtr != nullptr) return;
-    var nextCap = _inCap == 0 ? _kInitialCap : _inCap * 2;
+  (Pointer<Uint8>, int, Uint8List) _growBuffer(
+    Pointer<Uint8> ptr,
+    int cap,
+    int minBytes,
+  ) {
+    var nextCap = cap == 0 ? _kInitialCap : cap * 2;
     while (nextCap < minBytes) {
       nextCap *= 2;
     }
-    if (_inPtr != nullptr && _inCap > 0) _free(_inPtr, _inCap);
-    _inPtr = _alloc(nextCap);
-    _inCap = nextCap;
-    _inView = _inPtr.asTypedList(nextCap);
+    if (ptr != nullptr && cap > 0) _free(ptr, cap);
+    final nextPtr = _alloc(nextCap);
     allocCount++;
+    return (nextPtr, nextCap, nextPtr.asTypedList(nextCap));
+  }
+
+  void _ensureInCapacity(int minBytes) {
+    if (minBytes <= _inCap && _inPtr != nullptr && _inView != null) return;
+    final (ptr, cap, view) = _growBuffer(_inPtr, _inCap, minBytes);
+    _inPtr = ptr;
+    _inCap = cap;
+    _inView = view;
   }
 
   void _ensureOutCapacity(int minBytes) {
-    if (minBytes <= _outCap && _outPtr != nullptr) return;
-    var nextCap = _outCap == 0 ? _kInitialCap : _outCap * 2;
-    while (nextCap < minBytes) {
-      nextCap *= 2;
-    }
-    if (_outPtr != nullptr && _outCap > 0) _free(_outPtr, _outCap);
-    _outPtr = _alloc(nextCap);
-    _outCap = nextCap;
-    _outView = _outPtr.asTypedList(nextCap);
-    allocCount++;
+    if (minBytes <= _outCap && _outPtr != nullptr && _outView != null) return;
+    final (ptr, cap, view) = _growBuffer(_outPtr, _outCap, minBytes);
+    _outPtr = ptr;
+    _outCap = cap;
+    _outView = view;
   }
 
   int _encodeUtf8IntoInput(String value) {
