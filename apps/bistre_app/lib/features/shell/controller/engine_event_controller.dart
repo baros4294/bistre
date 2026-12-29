@@ -327,8 +327,22 @@ class EngineEventController {
     }
     _folio.invalidateContextUsage();
     if (event.domain == 'skills') runRefreshSkillsState(_folio);
+    if (event.domain == 'vault') unawaited(_refreshVaultState());
     _folio.notify(StoreMask.threadCtx);
   }
+
+  Future<void> _refreshVaultState() =>
+      _folio.nonFatalVoid('vault_refresh', () async {
+        if (_inactive) return;
+        final (providers, health) = await (
+          _gw.listProviders(),
+          _gw.getHealth(),
+        ).wait;
+        if (_inactive) return;
+        _folio.catalog.providers = providers;
+        _ses.health = health;
+        _folio.notify(StoreMask.providerSync);
+      });
 
   Future<void> _reconcileEventsLagged() async {
     final tid = _ts.activeThread?.id;

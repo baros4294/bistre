@@ -10,25 +10,10 @@ use bistre_storage::StorageHandle;
 
 use crate::{
     InProcessEngine, PowerLeasePolicy, credentials,
-    events::{emit, emit_diag, ok_or_warn},
+    engine::execution_target::hydrate_provider_with_vault,
+    events::{emit, emit_diag},
     off_worker::off_worker,
 };
-
-fn hydrate_provider_with_vault(
-    vault: &LocalSecretVault,
-    mut profile: ProviderProfile,
-) -> ProviderProfile {
-    let has_key = ok_or_warn(
-        vault.contains(&InProcessEngine::vault_key(&profile.id)),
-        "vault contains lookup failed",
-    )
-    .unwrap_or(false);
-    profile.has_api_key = has_key;
-    if !has_key {
-        profile.key_hint.clear();
-    }
-    profile
-}
 
 fn store_provider_keys_sync(
     storage: &StorageHandle,

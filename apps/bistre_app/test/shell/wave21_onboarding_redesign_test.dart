@@ -191,4 +191,51 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'Configured provider enters chat directly on cold start without onboarding blocking composer',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(tester, gw: gw, (s) async {
+        configureTestView(tester, const Size(1280, 820));
+        await tester.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(
+          find.byKey(const ValueKey('first_run_setup_card')),
+          findsNothing,
+        );
+        expect(find.byType(ProviderQuickSetupCard), findsNothing);
+        expect(find.byType(FolioComposer), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Vault invalidation event rehydrates providers and dismisses onboarding after locked start',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      await withShell(tester, gw: gw, (s) async {
+        configureTestView(tester, const Size(1280, 820));
+        await tester.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isFalse);
+        expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
+        expect(find.byType(FolioComposer), findsNothing);
+
+        await gw.setProviderApiKey(
+          providerId: 'openai',
+          apiKey: 'sk-unlocked-vault-key',
+        );
+        gw.emit(const ContextStateInvalidatedEvent(domain: 'vault'));
+        await tester.pumpAndSettle();
+
+        expect(s.controller.hasConfiguredProvider, isTrue);
+        expect(find.byType(ProviderQuickSetupCard), findsNothing);
+        expect(find.byType(FolioComposer), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
 }

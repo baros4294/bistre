@@ -455,17 +455,23 @@ impl InProcessEngine {
         }))
     }
 
+    pub(crate) fn has_pending_vault_key(&self) -> bool {
+        bistre_protocol::lock_or_recover(&self.pending_vault_key, "pending_vault_key").is_some()
+    }
+
+    pub(crate) fn vault_file_exists_on_disk(&self) -> bool {
+        bistre_crypto::vault_file_exists_for_key(&self.data_dir, self.has_pending_vault_key())
+    }
+
     /// Returns `(VaultState, Option<detail>)` without opening or allocating `LocalSecretVault`
     /// when no vault file exists on disk yet.
     pub(crate) fn vault_state_detail(&self) -> (bistre_protocol::VaultState, Option<String>) {
         if let Some(vault) = self.vault.get() {
             return vault.state_detail();
         }
-        if !bistre_crypto::local_vault_exists(&self.data_dir) {
-            let has_key = cfg!(windows)
-                || bistre_protocol::lock_or_recover(&self.pending_vault_key, "pending_vault_key")
-                    .is_some();
-            return if has_key {
+        let has_pending_key = self.has_pending_vault_key();
+        if !bistre_crypto::vault_file_exists_for_key(&self.data_dir, has_pending_key) {
+            return if cfg!(windows) || has_pending_key {
                 (bistre_protocol::VaultState::Unlocked, None)
             } else {
                 (
