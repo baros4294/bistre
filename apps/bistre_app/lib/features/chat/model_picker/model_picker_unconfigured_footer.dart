@@ -8,17 +8,29 @@ Widget buildManageProvidersRow(
 }) => BistreInteractive(
   semanticsLabel: label,
   onTap: onTap,
-  builder: (_, hovered, _) => bistrePanel(
-    hovered ? theme.hoverTint : null,
-    radius: BistreRadius.control,
-    padding: BistreSpacing.xy(10, 8),
-    child: bistreRow(
-      [
-        const BistreIcon.accent(BistreUiIcon.settings, size: 14),
-        InkText.label(label, color: theme.accentBrass, singleLine: true).exp,
-      ],
-      spacing: 8,
-      max: true,
+  builder: (_, hovered, focused) => EaseDecoration(
+    decoration: BoxDecoration(
+      color: hovered || focused ? theme.hoverTint : null,
+      borderRadius: BistreRadius.control,
+      border: Border.all(
+        color: focused
+            ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+            : const Color(0x00000000),
+      ),
+    ),
+    child: BistreSpacing.xy(10, 8).pad(
+      bistreRow(
+        [
+          const BistreIcon.accent(BistreUiIcon.settings, size: 14),
+          InkText.label(label, color: theme.accentBrass, singleLine: true).exp,
+          BistreUiIcon.chevronEnd.glyph(
+            12,
+            hovered || focused ? theme.accentBrass : theme.inkMuted,
+          ),
+        ],
+        spacing: 8,
+        max: true,
+      ),
     ),
   ),
 );
@@ -42,19 +54,44 @@ Widget _railTile(
   expanded: expanded,
   onHoverChanged: onHoverChanged,
   onTap: onTap,
-  builder: (_, hovered, focused) => EaseDecoration(
-    decoration: activeRailDecoration(
-      theme,
-      selected: selected,
-      hovered: hovered,
-      highlighted: highlighted || focused,
-    ),
-    child: Align(
-      alignment: AlignmentDirectional.centerStart,
-      heightFactor: 1,
-      child: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad).pad(child),
-    ).constrain(minHeight: minHeight),
-  ),
+  builder: (_, hovered, focused) {
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentWax;
+    return ClipRRect(
+      borderRadius: BistreRadius.control,
+      child: Stack(
+        children: [
+          EaseDecoration(
+            decoration: activeRailDecoration(
+              theme,
+              selected: selected,
+              hovered: hovered,
+              highlighted: highlighted || focused,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              heightFactor: 1,
+              child: BistreSpacing.only(
+                s: selected ? 12 : 10,
+                e: 8,
+                t: vPad,
+                b: vPad,
+              ).pad(child),
+            ).constrain(minHeight: minHeight),
+          ),
+          if (selected)
+            PositionedDirectional(
+              start: 0,
+              top: 5,
+              bottom: 5,
+              width: 2.5,
+              child: ColoredBox(color: railColor),
+            ),
+        ],
+      ),
+    );
+  },
 );
 
 /// Collapsed footer disclosure in [ModelPickerPopover] listing unconfigured (`!p.isReady`) providers.
@@ -202,6 +239,52 @@ List<Widget> _optionIndicators(
   ];
 }
 
+Widget _buildModelNameText(
+  BistreThemeData theme,
+  String modelId, {
+  required bool selected,
+}) {
+  final slash = modelId.indexOf('/');
+  if (slash <= 0 || slash + 1 >= modelId.length) {
+    return InkText.compact(
+      modelId,
+      color: selected ? theme.accentWax : theme.inkPrimary,
+      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      singleLine: true,
+    );
+  }
+  final prefix = modelId.substring(0, slash + 1);
+  final name = modelId.substring(slash + 1);
+  final base = BistreTypography.bodyCompact(
+    selected ? theme.accentWax : theme.inkPrimary,
+    config: theme.typography,
+  );
+  return Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: prefix,
+          style: base.copyWith(
+            color: selected
+                ? theme.accentWax.withValues(alpha: 0.72)
+                : theme.inkMuted,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+        TextSpan(
+          text: name,
+          style: base.copyWith(
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ],
+    ),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    textDirection: TextDirection.ltr,
+  );
+}
+
 /// Selectable ready-model row inside [ModelPickerPopover] with 2.5 px start-edge
 /// active rail, unboxed optical capability indicators, and aligned tabular ledger columns.
 Widget buildModelPickerOptionRow(
@@ -219,7 +302,14 @@ Widget buildModelPickerOptionRow(
 }) {
   final provider = option.provider, modelId = option.modelId;
   final indicators = _optionIndicators(theme, l10n, option, showProviderBadge);
-  final ledger = buildModelLedgerColumns(
+  final wideLedgerWidget = buildModelLedgerColumns(
+    theme,
+    catalog: option.catalog,
+    isLocal: provider.isLocal,
+    compact: true,
+    reserveColumns: true,
+  );
+  final compactLedgerWidget = buildModelLedgerColumns(
     theme,
     catalog: option.catalog,
     isLocal: provider.isLocal,
@@ -238,27 +328,28 @@ Widget buildModelPickerOptionRow(
     LayoutBuilder(
       builder: (context, constraints) {
         final wideLedger =
-            ledger != null &&
+            wideLedgerWidget != null &&
             constraints.maxWidth >= 320 &&
             textScaleOf(context) < 1.5;
-        final sub = [...indicators, if (!wideLedger && ledger != null) ledger];
+        final sub = [
+          ...indicators,
+          if (!wideLedger && compactLedgerWidget != null) compactLedgerWidget,
+        ];
         return bistreRow(
           [
             BistreSpacing.only(t: sub.isNotEmpty ? 2 : 0)
                 .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
             bistreColumn([
-              InkText.compact(
-                modelId,
-                color: selected ? theme.accentBrass : theme.inkPrimary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                singleLine: true,
-              ),
+              _buildModelNameText(theme, modelId, selected: selected),
               if (sub.isNotEmpty)
                 BistreSpacing.only(t: 3)
                     .pad(bistreWrap(sub, spacing: 8, runSpacing: 2)),
             ]).exp,
-            if (wideLedger) ledger,
-            if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
+            if (wideLedger) wideLedgerWidget,
+            if (selected)
+              const BistreIcon.accent(BistreUiIcon.check, size: 13)
+            else if (wideLedger)
+              const SizedBox(width: 13),
             if (onToggleFavorite != null)
               AdaptiveTapTarget(
                 child: BistreIconButton(

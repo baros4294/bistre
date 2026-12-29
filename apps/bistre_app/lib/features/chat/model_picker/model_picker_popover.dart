@@ -59,6 +59,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final _queryFocus = FocusNode(debugLabel: 'model_picker_search');
   final _reasoningFocus = FocusNode(debugLabel: 'model_picker_reasoning');
   final _listScroll = ScrollController();
+  final _emptyKey = GlobalKey();
   final _catalogIndex = ModelPickerCatalogIndex();
   String _providerFilter = '', _vendorFilter = '', _openFilterMenu = '';
   bool _unconfiguredOpen = false, _keyboardHighlight = false;
@@ -320,11 +321,14 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       highlightedOption: hlOpt,
     );
     final footer = _buildFooter(theme, l10n, unconfigured);
-    final empty = buildModelPickerEmptyState(
-      l10n,
-      query: query,
-      hasFilter: hasFilter,
-      onClearFilters: _clearFilters,
+    final empty = KeyedSubtree(
+      key: _emptyKey,
+      child: buildModelPickerEmptyState(
+        l10n,
+        query: query,
+        hasFilter: hasFilter,
+        onClearFilters: _clearFilters,
+      ),
     );
     final rowMinH = (isTouchViewport(context) || isCompactViewport(context))
         ? 44.0

@@ -176,7 +176,7 @@ Widget buildRewindBlastRadiusFooter(
       l.t(L10nKey.rewindFilesCount, {'count': '$effectiveFiles'}),
   ];
   final conflictNote = effectiveFiles > 0 && conflictCount > 0
-      ? '$overwriteCount/$conflictCount ${l.t(L10nKey.rewindConflictOverwrite).toLowerCase()}'
+      ? '${l.isolateLtr('$overwriteCount/$conflictCount')} ${l.t(L10nKey.rewindConflictOverwrite).toLowerCase()}'
       : null;
 
   final scopeControl = BistreSegmentedControl<EngineRewindMode>(
