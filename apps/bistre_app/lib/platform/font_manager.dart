@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
+import 'host_memory.dart' show BoundedByteLruCache;
 import 'target_platform.dart';
 
 /// Descriptor for a locally installed or user-selected font file.
@@ -25,7 +26,13 @@ class LocalFontEntry {
 class BistreFontManager {
   BistreFontManager._();
 
-  static final Map<String, String> _loadedPathToFamily = {};
+  static final BoundedByteLruCache<String, String> _loadedPathToFamily =
+      BoundedByteLruCache<String, String>(
+        name: 'loaded_font_paths',
+        maxEntries: 64,
+        maxBytes: 16 * 1024,
+        evictOnIdle: false,
+      );
   static List<LocalFontEntry>? _cachedSystemFonts;
 
   @visibleForTesting
@@ -76,7 +83,7 @@ class BistreFontManager {
   }) async {
     final trimmed = filePath.trim();
     if (trimmed.isEmpty || !_isFontFile(trimmed)) return null;
-    if (_loadedPathToFamily[trimmed] case final cached?) return cached;
+    if (_loadedPathToFamily.get(trimmed) case final cached?) return cached;
     final bytes = await readBoundedFontBytes(File(trimmed), maxBytes: maxBytes);
     if (bytes == null) return null;
     final pref = preferredFamily?.trim() ?? '';
@@ -85,7 +92,12 @@ class BistreFontManager {
     await (FontLoader(
       familyKey,
     )..addFont(Future<ByteData>.value(ByteData.sublistView(bytes)))).load();
-    return _loadedPathToFamily[trimmed] = familyKey;
+    _loadedPathToFamily.put(
+      trimmed,
+      familyKey,
+      bytes: (trimmed.length + familyKey.length) * 2 + 32,
+    );
+    return familyKey;
   }
 
   /// Scans OS system font directories cleanly off the frame path, returning deduplicated

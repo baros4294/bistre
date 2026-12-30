@@ -5,6 +5,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import '../layout/label_control_layout.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
@@ -52,7 +53,12 @@ class BistreSegmentedControl<T> extends StatefulWidget {
   final bool expand, reduceMotionOverride;
   final String? semanticsLabel;
 
-  static final Map<Object, double> _widthCache = <Object, double>{};
+  static final BoundedByteLruCache<Object, double> _widthCache =
+      BoundedByteLruCache<Object, double>(
+        name: 'segmented_width',
+        maxEntries: 64,
+        maxBytes: 8 * 1024,
+      );
 
   static void debugClearWidthCache() => _widthCache.clear();
 
@@ -207,7 +213,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       dir,
       hasLeading,
     );
-    if (BistreSegmentedControl._widthCache[key] case final cached?) {
+    if (BistreSegmentedControl._widthCache.get(key) case final cached?) {
       return cached;
     }
     final width =
@@ -218,9 +224,8 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           textScaler: scaler,
         ) +
         (hasLeading ? 20.0 : 0.0);
-    final cache = BistreSegmentedControl._widthCache;
-    if (cache.length >= 64) cache.remove(cache.keys.first);
-    return cache[key] = width;
+    BistreSegmentedControl._widthCache.put(key, width, bytes: 96);
+    return width;
   }
 
   double _chromeFor(double padH, double extra) =>

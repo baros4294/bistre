@@ -2,7 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -13,6 +14,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../model_picker/model_picker_popover.dart';
+import 'composer_phone_controls.dart' show buildComposerInteractivePill;
 import 'composer_popover_anchor.dart';
 import 'thinking_control.dart';
 
@@ -79,6 +81,10 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final maxW = widget.compact
         ? 96.0
         : (textScaleOf(context) >= 1.5 ? 164.0 : 220.0);
+    final reducedMotion = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    );
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
       controller: _popoverCtrl,
@@ -104,14 +110,6 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             focusBorderRadius: BistreRadius.r6,
             onTap: _popoverCtrl.toggle,
             builder: (_, hovered, _) {
-              final openFill = theme.reducedEffects
-                  ? theme.hoverTint
-                  : BistreHsv.blendOver(
-                      theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.16 : 0.10,
-                      ),
-                      theme.bgElevated,
-                    );
               final pressedFill = theme.reducedEffects
                   ? theme.hoverTint
                   : BistreHsv.blendOver(
@@ -120,28 +118,19 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         alpha: theme.isDark ? 0.55 : 0.65,
                       ),
                     );
-              final Color? bg = open
-                  ? openFill
-                  : _pressed
-                  ? pressedFill
-                  : hovered
-                  ? theme.hoverTint
-                  : null;
-              final Border? border = open
-                  ? Border.all(color: theme.accentBrass)
-                  : (hovered || _pressed) && theme.reducedEffects
-                  ? Border.all(color: theme.borderControl)
-                  : null;
               return Listener(
                 onPointerDown: (_) => _setPressed(true),
                 onPointerUp: (_) => _setPressed(false),
                 onPointerCancel: (_) => _setPressed(false),
-                child: EaseDecoration(
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BistreRadius.chip,
-                    border: border,
-                  ),
+                child: buildComposerInteractivePill(
+                  theme,
+                  open: open,
+                  hovered: hovered,
+                  reducedMotion: reducedMotion,
+                  accent: theme.accentBrass,
+                  restFill: _pressed ? pressedFill : null,
+                  bordered:
+                      open || ((hovered || _pressed) && theme.reducedEffects),
                   child: BistreSpacing.steb(6, 5, 6, 5).pad(
                     bistreRow([
                       LabIcon(
@@ -176,8 +165,13 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         overflow: TextOverflow.ellipsis,
                         textDirection: TextDirection.ltr,
                       ).constrain(maxWidth: maxW).flexible,
-                      (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-                          .glyph(11, theme.inkMuted),
+                      VSyncDisclosureChevron(
+                        open: open,
+                        vertical: true,
+                        size: 11,
+                        color: theme.inkMuted,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                      ),
                     ], spacing: 6),
                   ),
                 ).constrain(minHeight: 30),

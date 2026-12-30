@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import 'bistre_contrast.dart';
 import 'bistre_palettes.dart';
 import 'bistre_theme_metrics.dart';
@@ -193,8 +194,13 @@ class BistreThemeData {
     highContrast: highContrast,
   );
 
-  static final Map<(bool, bool, Color, Color), List<BoxShadow>> _shadowCache =
-      <(bool, bool, Color, Color), List<BoxShadow>>{};
+  static final BoundedByteLruCache<(bool, bool, Color, Color), List<BoxShadow>>
+  _shadowCache =
+      BoundedByteLruCache<(bool, bool, Color, Color), List<BoxShadow>>(
+        name: 'theme_shadows',
+        maxEntries: 16,
+        maxBytes: 4 * 1024,
+      );
 
   List<BoxShadow> _cachedShadow(
     bool floating,
@@ -203,14 +209,14 @@ class BistreThemeData {
   ) {
     if (reducedEffects) return const <BoxShadow>[];
     final key = (floating, isDark, scrim, inkPrimary);
-    final cached = _shadowCache[key];
-    if (cached != null) return cached;
-    if (_shadowCache.length >= 16) _shadowCache.clear();
+    if (_shadowCache.get(key) case final cached?) return cached;
     final s = isDark ? dark : light;
     final color = (isDark ? scrim : inkPrimary).withValues(alpha: s.$1);
-    return _shadowCache[key] = List<BoxShadow>.unmodifiable(<BoxShadow>[
+    final shadows = List<BoxShadow>.unmodifiable(<BoxShadow>[
       BoxShadow(color: color, blurRadius: s.$2, offset: Offset(0, s.$3)),
     ]);
+    _shadowCache.put(key, shadows, bytes: 128);
+    return shadows;
   }
 
   List<BoxShadow> get cardShadow =>

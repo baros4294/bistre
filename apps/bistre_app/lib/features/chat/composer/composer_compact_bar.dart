@@ -22,7 +22,7 @@ extension _FolioComposerBars on _FolioComposerState {
           hasTextListenable: _session.hasNonEmptyText,
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
-          dictating: voice.dictatingActive,
+          dictating: voice.dictatingActive || voice.dictatingTranscribing,
           canDictate: BistreHostBridge.canDictateOrCaptureMic,
           canCaptureMic: BistreHostBridge.canCaptureMic,
           liveVoiceActive: voice.liveVoiceActive,

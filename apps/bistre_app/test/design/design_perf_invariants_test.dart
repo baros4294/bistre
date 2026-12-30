@@ -1,8 +1,11 @@
 import 'package:bistre_app/design/controls/bistre_focus_ring.dart';
+import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/primitives/ink_text_style.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/platform/calm_chime.dart';
+import 'package:bistre_app/platform/desktop_host_notifications.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -110,5 +113,27 @@ void main() {
     expect(a.hashCode, equals(b.hashCode));
     expect(BistreCustomThemeOverrides.empty.isEmpty, isTrue);
     expect(a.isEmpty, isFalse);
+  });
+
+  test('scrollbar, notification, chime caches enforce deterministic bounds', () {
+    for (var i = 0; i < 40; i++) {
+      final hex = '#${(0x203040 + i * 0x010101).toRadixString(16)}';
+      final t = BistreThemeData.resolve(
+        isDark: false,
+        accentPreset: 'custom',
+        customAccentHex: hex,
+      );
+      expect(BistreScrollbar.resolveThumbColor(t, hovered: true), isNotNull);
+    }
+    expect(DesktopHostNotifications.claimFailureAlert('t-0', 'k0'), isTrue);
+    expect(DesktopHostNotifications.claimFailureAlert('t-0', 'k0'), isFalse);
+    for (var i = 1; i <= 130; i++) {
+      DesktopHostNotifications.claimFailureAlert('t-$i', 'k$i');
+    }
+    // t-0 was evicted past the 128-entry LRU bound, so it can be claimed again.
+    expect(DesktopHostNotifications.claimFailureAlert('t-0', 'k0'), isTrue);
+    DesktopHostNotifications.clearFailureAlertForThread('t-0');
+    final wav = CalmChime.wavBytes();
+    expect(identical(wav, CalmChime.wavBytes()), isTrue);
   });
 }

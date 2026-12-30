@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
+import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import '../theme/bistre_theme.dart';
 import 'bistre_smooth_wheel_scroll.dart';
 
@@ -30,7 +31,12 @@ class BistreScrollbar extends StatelessWidget {
   final bool interactive;
   final bool hovered;
 
-  static final Map<int, Color> _thumbCache = <int, Color>{};
+  static final BoundedByteLruCache<int, Color> _thumbCache =
+      BoundedByteLruCache<int, Color>(
+        name: 'scrollbar_thumb',
+        maxEntries: 32,
+        maxBytes: 4 * 1024,
+      );
 
   /// Resolves the scrollbar thumb color meeting WCAG 2.2 AA non-text contrast
   /// against both `bgCanvas` and `bgSurface`.
@@ -46,15 +52,15 @@ class BistreScrollbar extends StatelessWidget {
       base.toARGB32(),
       theme.reducedEffects,
     );
-    return _thumbCache.putIfAbsent(
-      key,
-      () => BistreAccentOption.readableInk(
-        base,
-        <Color>[theme.bgCanvas, theme.bgSurface],
-        theme.inkPrimary,
-        minRatio: theme.reducedEffects ? 3.5 : 3.0,
-      ),
+    if (_thumbCache.get(key) case final cached?) return cached;
+    final resolved = BistreAccentOption.readableInk(
+      base,
+      <Color>[theme.bgCanvas, theme.bgSurface],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 3.5 : 3.0,
     );
+    _thumbCache.put(key, resolved, bytes: 64);
+    return resolved;
   }
 
   /// Resolves the VSYNC fade duration (`Duration.zero` under reduced motion).
