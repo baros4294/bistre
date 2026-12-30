@@ -12,6 +12,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -1881,14 +1882,78 @@ class _DemoRecorder {
       }
       return;
     }
+    final firstIdx = frameCount - 1;
+    final firstPath =
+        '${outDir.path}/frame_${firstIdx.toString().padLeft(4, '0')}.png';
     for (var i = 1; i < remaining; i++) {
       pointer?.advanceFrame();
       caption?.advanceFrame();
       await tester.pump(_kFrameStep);
       final idx = frameCount++;
       final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
-      File('${outDir.path}/$name').writeAsBytesSync(firstBytes);
+      _linkOrCopyHeldFrame(firstPath, '${outDir.path}/$name', firstBytes);
     }
+  }
+
+  static void _linkOrCopyHeldFrame(
+    String sourcePath,
+    String targetPath,
+    Uint8List fallbackBytes,
+  ) {
+    if (_tryHardLink(sourcePath, targetPath)) return;
+    File(targetPath).writeAsBytesSync(fallbackBytes);
+  }
+
+  static bool _tryHardLink(String sourcePath, String targetPath) {
+    if (!Platform.isLinux && !Platform.isMacOS) return false;
+    final funcs = _posixLinkFuncs;
+    if (funcs == null) return false;
+    final srcPtr = _allocCString(funcs.malloc, sourcePath);
+    final dstPtr = _allocCString(funcs.malloc, targetPath);
+    try {
+      if (srcPtr == ffi.nullptr || dstPtr == ffi.nullptr) return false;
+      return funcs.link(srcPtr, dstPtr) == 0;
+    } finally {
+      if (srcPtr != ffi.nullptr) funcs.free(srcPtr);
+      if (dstPtr != ffi.nullptr) funcs.free(dstPtr);
+    }
+  }
+
+  static ffi.Pointer<ffi.Uint8> _allocCString(
+    _PosixMalloc mallocFn,
+    String value,
+  ) {
+    final encoded = utf8.encode(value);
+    final ptr = mallocFn(encoded.length + 1);
+    if (ptr == ffi.nullptr) return ffi.nullptr;
+    final buf = ptr.asTypedList(encoded.length + 1);
+    buf.setAll(0, encoded);
+    buf[encoded.length] = 0;
+    return ptr;
+  }
+
+  static final _PosixLinkFuncs? _posixLinkFuncs = _loadPosixLinkFuncs();
+
+  static _PosixLinkFuncs? _loadPosixLinkFuncs() {
+    if (!Platform.isLinux && !Platform.isMacOS) return null;
+    final proc = ffi.DynamicLibrary.process();
+    return _PosixLinkFuncs(
+      link: proc
+          .lookupFunction<
+            ffi.Int32 Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint8>),
+            int Function(ffi.Pointer<ffi.Uint8>, ffi.Pointer<ffi.Uint8>)
+          >('link'),
+      malloc: proc
+          .lookupFunction<
+            ffi.Pointer<ffi.Uint8> Function(ffi.Size),
+            ffi.Pointer<ffi.Uint8> Function(int)
+          >('malloc'),
+      free: proc
+          .lookupFunction<
+            ffi.Void Function(ffi.Pointer<ffi.Uint8>),
+            void Function(ffi.Pointer<ffi.Uint8>)
+          >('free'),
+    );
   }
 
   Future<Uint8List?> captureFrame() async {
@@ -1913,4 +1978,23 @@ class _DemoRecorder {
     });
     return bytes;
   }
+}
+
+typedef _PosixLink = int Function(
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+);
+typedef _PosixMalloc = ffi.Pointer<ffi.Uint8> Function(int);
+typedef _PosixFree = void Function(ffi.Pointer<ffi.Uint8>);
+
+class _PosixLinkFuncs {
+  const _PosixLinkFuncs({
+    required this.link,
+    required this.malloc,
+    required this.free,
+  });
+
+  final _PosixLink link;
+  final _PosixMalloc malloc;
+  final _PosixFree free;
 }

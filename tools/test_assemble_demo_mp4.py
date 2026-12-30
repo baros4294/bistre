@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -125,7 +126,7 @@ class CommandConstructionTests(unittest.TestCase):
             ("-color_trc", "bt709"),
             ("-color_range", "pc"),
             ("-r", "60"),
-            ("-preset", "slow"),
+            ("-preset", "medium"),
             ("-crf", "1"),
             ("-maxrate", "25M"),
             ("-bufsize", "50M"),
@@ -207,6 +208,45 @@ class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):
             with self.assertRaises(mod.DemoMp4Error) as ctx2:
                 mod.audit_source_frames(root, start_number=0, frame_count=3)
             self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
+
+    def test_audit_source_frames_deduplicates_hardlinks_and_copied_duplicates(self) -> None:
+        if mod.Image is None:
+            raise unittest.SkipTest("Pillow is required for PNG audit deduplication test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frame0 = root / "frame_0000.png"
+            _write_synthetic_png(frame0, blank=False, shift=0)
+            os.link(frame0, root / "frame_0001.png")
+            shutil.copyfile(frame0, root / "frame_0002.png")
+            _write_synthetic_png(root / "frame_0003.png", blank=False, shift=4)
+            os.link(frame0, root / "frame_0004.png")
+
+            open_args: list[object] = []
+            real_open = mod.Image.open
+
+            def spy_open(fp: object, *args: object, **kwargs: object) -> object:
+                open_args.append(fp)
+                return real_open(fp, *args, **kwargs)
+
+            with mock.patch.object(mod.Image, "open", side_effect=spy_open):
+                summary = mod.audit_source_frames(
+                    root, start_number=0, frame_count=5, check_loop_wrap=False
+                )
+
+            self.assertEqual(summary["frame_count"], 5)
+            self.assertEqual(summary["blank_frames"], 0)
+            self.assertEqual(len(open_args), 2)
+            self.assertTrue(all(isinstance(arg, io.BytesIO) for arg in open_args))
+
+    def test_audit_source_frames_flags_hardlinked_blank_frames(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frame0 = root / "frame_0000.png"
+            _write_synthetic_png(frame0, blank=True)
+            os.link(frame0, root / "frame_0001.png")
+            with self.assertRaises(mod.DemoMp4Error) as ctx:
+                mod.audit_source_frames(root, start_number=0, frame_count=2, check_loop_wrap=False)
+            self.assertIn("detected 2 blank source frame(s)", str(ctx.exception))
 
     def test_encode_mp4_always_encodes_at_crf_1_without_size_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -385,19 +425,47 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                 mod.compute_image_max_stddev(rich_png), mod.BLANK_STDDEV_THRESHOLD
             )
 
-    def test_extract_and_audit_keyframes_fails_closed_on_blank_or_loop_mismatch(self) -> None:
+    def test_extract_and_audit_keyframes_single_pass_and_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             mp4 = root / "demo.mp4"
             mp4.write_bytes(b"mp4")
             kf_dir = root / "keyframes"
+            seen_cmds: list[list[str]] = []
+
+            def fake_extract_valid(
+                cmd: list[str], *, binary_stdout: bool = False
+            ) -> subprocess.CompletedProcess[str]:
+                seen_cmds.append(list(cmd))
+                out_pattern = Path(cmd[-1])
+                for pos in (1, 2, 3):
+                    _write_synthetic_png(
+                        out_pattern.parent / f"_keyframe_pass_{pos:02d}.png",
+                        blank=False,
+                    )
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with mock.patch.object(mod, "_run_tool", side_effect=fake_extract_valid):
+                results, loop_diff = mod.extract_and_audit_keyframes(
+                    mp4, kf_dir, total_frames=12, supports_fps_mode=True
+                )
+            self.assertEqual(len(seen_cmds), 1)
+            vf_arg = seen_cmds[0][seen_cmds[0].index("-vf") + 1]
+            self.assertEqual(vf_arg, r"select=eq(n\,0)+eq(n\,6)+eq(n\,11)")
+            self.assertEqual(seen_cmds[0][seen_cmds[0].index("-frames:v") + 1], "3")
+            self.assertEqual([label for label, _, _ in results], ["start", "mid", "settled"])
+            self.assertEqual(loop_diff, 0.0)
+            self.assertEqual(list(kf_dir.glob("_keyframe_pass_*.png")), [])
 
             def fake_extract_blank(
                 cmd: list[str], *, binary_stdout: bool = False
             ) -> subprocess.CompletedProcess[str]:
-                out_path = Path(cmd[-1])
-                is_blank = out_path.name == "keyframe_mid.png"
-                _write_synthetic_png(out_path, blank=is_blank)
+                out_pattern = Path(cmd[-1])
+                for pos in (1, 2, 3):
+                    _write_synthetic_png(
+                        out_pattern.parent / f"_keyframe_pass_{pos:02d}.png",
+                        blank=(pos == 2),
+                    )
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with mock.patch.object(mod, "_run_tool", side_effect=fake_extract_blank):
@@ -411,9 +479,14 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
             def fake_extract_mismatch(
                 cmd: list[str], *, binary_stdout: bool = False
             ) -> subprocess.CompletedProcess[str]:
-                out_path = Path(cmd[-1])
-                shift = 4 if out_path.name == "keyframe_settled.png" else 0
-                _write_synthetic_png(out_path, blank=False, shift=shift)
+                out_pattern = Path(cmd[-1])
+                for pos in (1, 2, 3):
+                    shift = 4 if pos == 3 else 0
+                    _write_synthetic_png(
+                        out_pattern.parent / f"_keyframe_pass_{pos:02d}.png",
+                        blank=False,
+                        shift=shift,
+                    )
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with mock.patch.object(mod, "_run_tool", side_effect=fake_extract_mismatch):

@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import concurrent.futures
+import hashlib
+import io
 import json
 import math
+import os
+import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -104,6 +109,22 @@ def _decode_rgb24(
     return proc.stdout or b""
 
 
+def _compute_image_max_stddev_from_bytes(
+    raw: bytes,
+    image_path: Path,
+    ffmpeg_bin: str = "ffmpeg",
+    *,
+    run_tool: ToolRunner = _default_run_tool,
+) -> float:
+    """Return max RGB channel stddev from in-memory PNG bytes via Pillow, or ffmpeg fallback."""
+    if Image is not None and ImageStat is not None:
+        with Image.open(io.BytesIO(raw)) as img:
+            return float(max(ImageStat.Stat(img.convert("RGB")).stddev))
+    return _rgb24_max_stddev(
+        _decode_rgb24(image_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
+    )
+
+
 def compute_image_max_stddev(
     image_path: Path,
     ffmpeg_bin: str = "ffmpeg",
@@ -159,21 +180,38 @@ def audit_source_frames(
 ) -> dict[str, Any]:
     """Audit source PNG frames for blank frames, loop wrap continuity, and captions.json."""
     blank_frames: list[tuple[int, float]] = []
-    last_bytes: bytes | None = None
-    last_stddev = 0.0
+    inode_to_digest: dict[tuple[int, int], bytes] = {}
+    frame_digests: list[tuple[int, bytes]] = []
+    futures: dict[bytes, concurrent.futures.Future[float]] = {}
+    max_workers = max(1, min(frame_count, os.cpu_count() or 4))
 
-    for offset in range(frame_count):
-        idx = start_number + offset
-        path = frames_dir / f"frame_{idx:04d}.png"
-        raw = path.read_bytes()
-        if raw == last_bytes:
-            stddev = last_stddev
-        else:
-            stddev = compute_image_max_stddev(
-                path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool
-            )
-            last_bytes = raw
-            last_stddev = stddev
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for offset in range(frame_count):
+            idx = start_number + offset
+            path = frames_dir / f"frame_{idx:04d}.png"
+            st = path.stat()
+            inode_key = (st.st_dev, st.st_ino) if st.st_ino != 0 else None
+            if inode_key is not None and inode_key in inode_to_digest:
+                frame_digests.append((idx, inode_to_digest[inode_key]))
+                continue
+            raw = path.read_bytes()
+            digest = hashlib.blake2b(raw, digest_size=16).digest()
+            if inode_key is not None:
+                inode_to_digest[inode_key] = digest
+            frame_digests.append((idx, digest))
+            if digest not in futures:
+                futures[digest] = pool.submit(
+                    _compute_image_max_stddev_from_bytes,
+                    raw,
+                    path,
+                    ffmpeg_bin=ffmpeg_bin,
+                    run_tool=run_tool,
+                )
+
+        stddevs = {digest: fut.result() for digest, fut in futures.items()}
+
+    for idx, digest in frame_digests:
+        stddev = stddevs[digest]
         if stddev < BLANK_STDDEV_THRESHOLD:
             blank_frames.append((idx, stddev))
 
@@ -395,16 +433,22 @@ def keyframe_indices(total_frames: int) -> list[tuple[str, int]]:
     return [("start", 0), ("mid", total_frames // 2), ("settled", total_frames - 1)]
 
 
-def _extract_single_keyframe(
+def _extract_keyframes_single_pass(
     mp4_path: Path,
-    out_path: Path,
+    keyframes_dir: Path,
+    targets: Sequence[tuple[str, int]],
     *,
-    label: str,
-    frame_idx: int,
     passthrough_args: Sequence[str],
     ffmpeg_bin: str,
     run_tool: ToolRunner,
-) -> float:
+) -> dict[str, Path]:
+    """Extract all requested keyframes in one ffmpeg decode pass and map to labeled PNG paths."""
+    unique_indices = sorted({frame_idx for _, frame_idx in targets})
+    select_expr = "+".join(f"eq(n\\,{frame_idx})" for frame_idx in unique_indices)
+    temp_pattern = keyframes_dir / "_keyframe_pass_%02d.png"
+    for stale in keyframes_dir.glob("_keyframe_pass_*.png"):
+        stale.unlink()
+
     cmd = [
         ffmpeg_bin,
         "-hide_banner",
@@ -412,19 +456,44 @@ def _extract_single_keyframe(
         "-i",
         str(mp4_path),
         "-vf",
-        f"select=eq(n\\,{frame_idx})",
+        f"select={select_expr}",
         *passthrough_args,
         "-frames:v",
-        "1",
-        str(out_path),
+        str(len(unique_indices)),
+        str(temp_pattern),
     ]
     proc = run_tool(cmd)
-    if proc.returncode != 0 or not out_path.is_file():
+    if proc.returncode != 0:
         stderr_tail = (proc.stderr or "").strip()[-1000:]
         raise DemoMp4Error(
-            f"Failed to extract {label} keyframe (index {frame_idx}): {stderr_tail}"
+            f"Failed to extract keyframes ({unique_indices}): {stderr_tail}"
         )
-    return compute_image_max_stddev(out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
+
+    raw_by_index: dict[int, Path] = {}
+    for pos, frame_idx in enumerate(unique_indices, start=1):
+        raw_path = keyframes_dir / f"_keyframe_pass_{pos:02d}.png"
+        if not raw_path.is_file():
+            raise DemoMp4Error(
+                f"Failed to extract keyframe at index {frame_idx}: missing {raw_path.name}"
+            )
+        raw_by_index[frame_idx] = raw_path
+
+    remaining_uses: dict[int, int] = {}
+    for _, frame_idx in targets:
+        remaining_uses[frame_idx] = remaining_uses.get(frame_idx, 0) + 1
+
+    extracted_paths: dict[str, Path] = {}
+    for label, frame_idx in targets:
+        out_path = keyframes_dir / f"keyframe_{label}.png"
+        raw_path = raw_by_index[frame_idx]
+        remaining_uses[frame_idx] -= 1
+        if remaining_uses[frame_idx] == 0:
+            raw_path.replace(out_path)
+        else:
+            shutil.copyfile(raw_path, out_path)
+        extracted_paths[label] = out_path
+
+    return extracted_paths
 
 
 def _check_keyframe_color_fidelity(
@@ -476,19 +545,22 @@ def extract_and_audit_keyframes(
     color_drifts: list[str] = []
     extracted_paths: dict[str, Path] = {}
 
-    for label, frame_idx in keyframe_indices(total_frames):
-        out_path = keyframes_dir / f"keyframe_{label}.png"
-        stddev = _extract_single_keyframe(
-            mp4_path,
-            out_path,
-            label=label,
-            frame_idx=frame_idx,
-            passthrough_args=passthrough_args,
-            ffmpeg_bin=ffmpeg_bin,
-            run_tool=run_tool,
+    targets = keyframe_indices(total_frames)
+    extracted_paths = _extract_keyframes_single_pass(
+        mp4_path,
+        keyframes_dir,
+        targets,
+        passthrough_args=passthrough_args,
+        ffmpeg_bin=ffmpeg_bin,
+        run_tool=run_tool,
+    )
+
+    for label, frame_idx in targets:
+        out_path = extracted_paths[label]
+        stddev = compute_image_max_stddev(
+            out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool
         )
         results.append((label, out_path, stddev))
-        extracted_paths[label] = out_path
         if stddev < BLANK_STDDEV_THRESHOLD:
             blank_frames.append((label, out_path, stddev))
 

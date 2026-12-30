@@ -9,7 +9,9 @@ import pathlib
 import re
 import stat
 import subprocess
+import sys
 import tempfile
+import textwrap
 import tomllib
 import unittest
 
@@ -934,7 +936,13 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn("release.yml", audited_workflows)
         self.assertEqual(violations, [], "\n".join(violations))
 
-    def _assert_ffi_and_flutter_cache_invariants(self, workflow_name: str, wf_text: str) -> None:
+    def _assert_ffi_and_flutter_cache_invariants(
+        self,
+        workflow_name: str,
+        wf_text: str,
+        *,
+        allow_ffi_cache_save: bool = False,
+    ) -> None:
         expected_hash_inputs = default_linux_workspace_deps(
             "bistre-ffi"
         ) | {"Cargo.toml", "Cargo.lock"}
@@ -959,29 +967,38 @@ class InstallRustScriptTests(unittest.TestCase):
             r"key:\s*bistre-ffi-debug-v2-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.toolchain\.outputs\.rust_version\s*\}\}-\$\{\{\s*hashFiles\(([^)]+)\)\s*\}\}"
         )
         key_matches = re.findall(key_pattern, wf_text)
+        expected_key_count = 2 if allow_ffi_cache_save else 1
         self.assertEqual(
             len(key_matches),
-            1,
-            f"{workflow_name} must restore bistre-ffi-debug-v2 once with steps.toolchain.outputs.rust_version",
+            expected_key_count,
+            f"{workflow_name} must reference bistre-ffi-debug-v2 {expected_key_count} time(s) with steps.toolchain.outputs.rust_version",
         )
-        parsed_args = set(re.findall(r"'([^']+)'", key_matches[0]))
-        self.assertEqual(
-            parsed_args,
-            expected_hash_inputs,
-            f"{workflow_name} bistre-ffi-debug-v2 hashFiles must match bistre-ffi default Linux workspace deps",
-        )
-        self.assertIn("if: steps.ffi-lib-cache.outputs.cache-hit != 'true'", wf_text)
+        for match in key_matches:
+            parsed_args = set(re.findall(r"'([^']+)'", match))
+            self.assertEqual(
+                parsed_args,
+                expected_hash_inputs,
+                f"{workflow_name} bistre-ffi-debug-v2 hashFiles must match bistre-ffi default Linux workspace deps",
+            )
+        self.assertIn("steps.ffi-lib-cache.outputs.cache-hit != 'true'", wf_text)
         self.assertIn("./.github/actions/setup-rust", wf_text)
         self.assertIn("RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}", wf_text)
         self.assertIn("cache-shared-key: rust-fortress-v5-ubuntu-24.04", wf_text)
         self.assertIn('cache-workspace-crates: "false"', wf_text)
         self.assertIn('cache-save-if: "false"', wf_text)
         self.assertIn("cargo build --locked -p bistre-ffi", wf_text)
-        self.assertNotIn(
-            "actions/cache/save@",
-            wf_text,
-            f"{workflow_name} must remain read-only on bistre-ffi-debug-v2",
-        )
+        if allow_ffi_cache_save:
+            self.assertEqual(
+                wf_text.count("actions/cache/save@"),
+                1,
+                f"{workflow_name} must save bistre-ffi-debug-v2 once in prepare-ffi",
+            )
+        else:
+            self.assertNotIn(
+                "actions/cache/save@",
+                wf_text,
+                f"{workflow_name} must remain read-only on bistre-ffi-debug-v2",
+            )
 
     def test_publish_demo_assets_workflow_enforces_rebuild_only_invariants(self) -> None:
         wf_text = (REPO_ROOT / ".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8")
@@ -993,17 +1010,86 @@ class InstallRustScriptTests(unittest.TestCase):
             wf_text,
         )
         self.assertIn('python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"', wf_text)
+        prepare_job = wf_text.split("  prepare-ffi:\n", 1)[1].split("  capture-and-encode:\n", 1)[0]
         capture_job = wf_text.split("  capture-and-encode:\n", 1)[1].split("  publish:\n", 1)[0]
-        self.assertIn("    name: Capture Demo (${{ matrix.preset }})\n", capture_job)
+        publish_job = wf_text.split("  publish:\n", 1)[1]
+        self.assertIn("should_run: ${{ steps.filter.outputs.should_run }}\n", prepare_job)
+        self.assertIn("name: bistre-ffi-debug-linux\n", prepare_job)
+        self.assertIn("retention-days: 1\n", prepare_job)
+        self.assertIn("cargo build --locked -p bistre-ffi", prepare_job)
+        self.assertIn("    name: Capture Demo\n", capture_job)
+        self.assertIn("    needs: [prepare-ffi]\n", capture_job)
+        self.assertIn("    if: needs.prepare-ffi.outputs.should_run == 'true'\n", capture_job)
         self.assertIn("        preset: [desktop, mobile]\n", capture_job)
         self.assertNotIn("        include:\n", capture_job)
         self.assertNotIn("test_name:", capture_job)
+        self.assertNotIn("cargo build", capture_job)
+        self.assertIn("name: bistre-ffi-debug-linux\n", capture_job)
+        self.assertIn("    needs: [prepare-ffi, capture-and-encode]\n", publish_job)
+        self.assertIn("    if: needs.prepare-ffi.outputs.should_run == 'true'\n", publish_job)
         self.assertIn("bistre-demo-desktop.png", wf_text)
         self.assertIn("bistre-demo-mobile.png", wf_text)
         self.assertIn("bistre-demo-60fps.mp4", wf_text)
         self.assertIn("bistre-demo-mobile-60fps.mp4", wf_text)
         self.assertIn('git -C "$tmp_repo" push --force "$origin_url" "HEAD:refs/heads/assets"', wf_text)
-        self._assert_ffi_and_flutter_cache_invariants("publish-demo-assets.yml", wf_text)
+        self._assert_ffi_and_flutter_cache_invariants(
+            "publish-demo-assets.yml", wf_text, allow_ffi_cache_save=True
+        )
+        # Verify the embedded prepare-ffi diff-filter script on synthetic git commits.
+        filter_match = re.search(
+            r"python3 - <<'PY'\n(.*?)\n\s+PY\n", prepare_job, flags=re.DOTALL
+        )
+        self.assertIsNotNone(filter_match, "prepare-ffi must embed the Python diff filter")
+        filter_script = textwrap.dedent(filter_match.group(1))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = pathlib.Path(tmp_dir)
+            subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+            pubspec = repo / "apps" / "bistre_app" / "pubspec.yaml"
+            pubspec.parent.mkdir(parents=True, exist_ok=True)
+            pubspec.write_text("name: bistre_app\nversion: 3.0.2+35\ndependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
+            (repo / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "base"], cwd=repo, check=True, capture_output=True)
+            sha_base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+            # Commit 1: version-only pubspec.yaml + unrelated CHANGELOG.md (release bump) -> should_run=false.
+            pubspec.write_text("name: bistre_app\nversion: 3.1.0+36\ndependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
+            (repo / "CHANGELOG.md").write_text("# Changelog\n- v3.1.0\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-am", "chore(release): prepare v3.1.0"], cwd=repo, check=True, capture_output=True)
+            sha_release = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+            # Commit 2: dependency edit in pubspec.yaml -> should_run=true.
+            pubspec.write_text("name: bistre_app\nversion: 3.1.0+36\ndependencies:\n  flutter:\n    sdk: flutter\n  vector_graphics: ^1.3.1\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-am", "feat: add dep"], cwd=repo, check=True, capture_output=True)
+            sha_dep = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+            def run_filter(event_name: str, before: str, head: str) -> str:
+                out_file = repo / "github_output.txt"
+                out_file.write_text("", encoding="utf-8")
+                env = dict(os.environ)
+                env.update(
+                    {
+                        "EVENT_NAME": event_name,
+                        "BEFORE_SHA": before,
+                        "HEAD_SHA": head,
+                        "GITHUB_OUTPUT": str(out_file),
+                    }
+                )
+                subprocess.run(
+                    [sys.executable, "-c", filter_script],
+                    cwd=repo,
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                return out_file.read_text(encoding="utf-8").strip()
+
+            self.assertEqual(run_filter("push", sha_base, sha_release), "should_run=false")
+            self.assertEqual(run_filter("push", sha_release, sha_dep), "should_run=true")
+            self.assertEqual(run_filter("workflow_dispatch", sha_base, sha_release), "should_run=true")
         for retired in (
             "steps.mode",
             "mode=bootstrap",
