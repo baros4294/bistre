@@ -57,15 +57,8 @@ abstract class _VoiceControllerBase {
     if (!_ses.disposed) _folio.hostHandoffController.syncAndroidVoiceService();
   }
 
-  void _setLiveVoiceTranscript(String text, {required bool isUser}) =>
-      _med.setLiveVoiceTranscript(text, isUser: isUser);
-
-  void _pushVoiceAmplitude(double raw) => _med.pushVoiceAmplitude(raw);
-
   @visibleForTesting
   void pushVoiceAmplitudeForTest(double raw) => _med.pushVoiceAmplitude(raw);
-
-  void _resetVoiceAmplitude() => _med.resetVoiceAmplitude();
 
   void _showMicUnavailable([String? detail]) => _folio.showToast(
     L10nKey.voiceDictateMicUnavailable,
@@ -121,11 +114,13 @@ abstract class _VoiceControllerBase {
     int seq, {
     bool allowCancelled = true,
     void Function(String delta)? onCommitChunk,
+    void Function(String partial)? onPartial,
   }) async {
     final text = await readHostDictationWithPartials(
       media: _med,
       isActive: () => !_ses.disposed && _ses.chatState.dictationSeq == seq,
       statusPrefix: _kDictateStatusPrefix,
+      onPartial: onPartial,
     );
     if (_ses.disposed || _ses.chatState.dictationSeq != seq) return null;
     if (text.startsWith(_kDictateStatusPrefix)) {
@@ -180,17 +175,16 @@ abstract class _VoiceControllerBase {
       if (force) _ses.chatState.dictationSeq++;
       return;
     }
-    if (!committing) _ses.chatState.dictationSeq++;
+    if (!committing) {
+      _ses.chatState.dictationSeq++;
+      _med.fireDictationCancel();
+    }
     final committingFallback =
         pending != null && !pending.isCompleted && committing;
     _ses.chatState
       ..dictationFallbackCompleter = null
       ..dictationPaused = pause;
-    _med
-      ..dictatingActive = false
-      ..dictatingTranscribing = committingFallback;
-    if (!committingFallback) _med.setDictationPreview('');
-    _resetVoiceAmplitude();
+    _med.endDictationUi(committingFallback: committingFallback);
     _notifyVoiceControls();
     if (pending != null && !pending.isCompleted) {
       pending.complete(committing);
@@ -212,6 +206,8 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
 
   Future<String?> dictateVoiceOnce({
     void Function(String delta)? onCommitChunk,
+    void Function(String partial)? onPartial,
+    VoidCallback? onCancel,
   }) async {
     if (_ses.disposed) return null;
     if (_med.dictatingActive) {
@@ -222,15 +218,20 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
     if (_ses.disposed) return null;
     final seq = ++_ses.chatState.dictationSeq;
     _ses.chatState.dictationPaused = false;
-    _med.clearDictationUi();
-    _med.dictatingActive = true;
+    _med.beginDictationUi(seq, onCancel);
     _folio.showToast(L10nKey.voicePillListeningToast);
     _notifyVoiceControls();
     try {
-      return await _resolveDictationText(seq, onCommitChunk: onCommitChunk);
+      return await _resolveDictationText(
+        seq,
+        onCommitChunk: onCommitChunk,
+        onPartial: onPartial,
+      );
     } finally {
-      if (_ses.chatState.dictationSeq == seq) {
-        _med.clearDictationUi(endActive: true);
+      if (_med.finishDictationUi(
+        seq,
+        currentSeq: _ses.chatState.dictationSeq,
+      )) {
         _notifyVoiceControls();
       }
     }

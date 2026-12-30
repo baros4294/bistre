@@ -1151,7 +1151,166 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'live dictation partials stream into composer with composing style and commit cleanly on Stop',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(tester, gw: gw, (s) async {
+        final pendingHost = Completer<String?>();
+        s.controller.media.debugDictateHostOverride = () => pendingHost.future;
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        ComposerTextEditingController ctrl() =>
+            tester.widget<EditableText>(input).controller
+                as ComposerTextEditingController;
+
+        await tester.tap(mic);
+        await tester.pump();
+
+        await _sendDictationPartial(tester, 'hello');
+        await tester.pump();
+        expect(ctrl().text, 'hello');
+        expect(ctrl().dictationPartialRange, const TextRange(start: 0, end: 5));
+        final partialSpan = ctrl().buildTextSpan(
+          context: tester.element(input),
+          style: const TextStyle(),
+          withComposing: true,
+        );
+        expect(
+          (partialSpan.children!.single as TextSpan).style?.fontStyle,
+          FontStyle.italic,
+        );
+
+        await _sendDictationPartial(tester, 'hello world');
+        await tester.pump();
+        expect(ctrl().text, 'hello world');
+        expect(
+          ctrl().dictationPartialRange,
+          const TextRange(start: 0, end: 11),
+        );
+
+        await tester.tap(mic);
+        await tester.pump();
+        pendingHost.complete('hello world today');
+        await tester.pumpAndSettle();
+        expect(ctrl().text, 'hello world today');
+        expect(ctrl().dictationPartialRange, TextRange.empty);
+        await s.controller.flushPendingDraft();
+        expect(gw.drafts[s.controller.activeThread!.id], 'hello world today');
+      });
+    },
+  );
+
+  testWidgets(
+    'live dictation partials preserve pre-existing draft text before and after cursor',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(tester, gw: gw, (s) async {
+        final pendingHost = Completer<String?>();
+        s.controller.media.debugDictateHostOverride = () => pendingHost.future;
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        ComposerTextEditingController ctrl() =>
+            tester.widget<EditableText>(input).controller
+                as ComposerTextEditingController;
+
+        await tester.enterText(input, 'Prefix suffix');
+        await tester.pump();
+        ctrl().selection = const TextSelection.collapsed(offset: 6);
+        await tester.pump();
+
+        await tester.tap(mic);
+        await tester.pump();
+        await _sendDictationPartial(tester, 'spoken');
+        await tester.pump();
+        expect(ctrl().text, 'Prefix spoken suffix');
+        expect(
+          ctrl().dictationPartialRange,
+          const TextRange(start: 7, end: 13),
+        );
+
+        await _sendDictationPartial(tester, 'spoken words');
+        await tester.pump();
+        expect(ctrl().text, 'Prefix spoken words suffix');
+
+        pendingHost.complete('spoken words');
+        await tester.pumpAndSettle();
+        expect(ctrl().text, 'Prefix spoken words suffix');
+        expect(ctrl().dictationPartialRange, TextRange.empty);
+      });
+    },
+  );
+
+  testWidgets(
+    'cancelDictation and thread switch remove uncommitted live partial span cleanly',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(tester, gw: gw, (s) async {
+        var pendingHost = Completer<String?>();
+        s.controller.media.debugDictateHostOverride = () => pendingHost.future;
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        ComposerTextEditingController ctrl() =>
+            tester.widget<EditableText>(input).controller
+                as ComposerTextEditingController;
+
+        final threadAId = s.controller.activeThread!.id;
+        await tester.enterText(input, 'Keep draft');
+        await tester.pump();
+        await s.controller.flushPendingDraft();
+
+        await tester.tap(mic);
+        await tester.pump();
+        await _sendDictationPartial(tester, 'temporary words');
+        await tester.pump();
+        expect(ctrl().text, 'Keep draft temporary words');
+        expect(ctrl().dictationPartialRange.isCollapsed, isFalse);
+
+        await s.controller.voiceController.cancelDictation();
+        await tester.pump();
+        expect(ctrl().text, 'Keep draft');
+        expect(ctrl().dictationPartialRange, TextRange.empty);
+        pendingHost.complete('__bistre_status:cancelled');
+        await tester.pumpAndSettle();
+        expect(ctrl().text, 'Keep draft');
+
+        pendingHost = Completer<String?>();
+        await tester.tap(mic);
+        await tester.pump();
+        await _sendDictationPartial(tester, 'unsaved tail');
+        await tester.pump();
+        expect(ctrl().text, 'Keep draft unsaved tail');
+
+        await s.controller.createNewFolio();
+        await tester.pumpAndSettle();
+        pendingHost.complete('__bistre_status:cancelled');
+        await tester.pumpAndSettle();
+        expect(ctrl().text, isEmpty);
+        expect(ctrl().dictationPartialRange, TextRange.empty);
+        expect(gw.drafts[threadAId], 'Keep draft');
+      });
+    },
+  );
 }
+
+Future<void> _sendDictationPartial(WidgetTester tester, String text) =>
+    tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'bistre/desktop_host',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('onDictationPartial', text),
+      ),
+      (_) {},
+    );
 
 Uint8List _tonePcm16(int sampleValue, int sampleCount) {
   final pcm = Uint8List(sampleCount * 2);

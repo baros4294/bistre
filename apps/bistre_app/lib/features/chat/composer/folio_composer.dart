@@ -34,6 +34,7 @@ import 'shared_todo_ledger_bar.dart';
 import 'thinking_control.dart' show isExplicitThinkingValue;
 
 part 'composer_compact_bar.dart';
+part 'composer_dictation_span.dart';
 part 'composer_input_session.dart';
 
 /// Unified floating composer sheet respecting the user reading width:

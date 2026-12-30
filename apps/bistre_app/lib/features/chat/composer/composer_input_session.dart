@@ -20,7 +20,7 @@ class ComposerInputSession {
   final FocusNode focusNode;
   final bool Function() isMounted;
 
-  final textController = TextEditingController();
+  final textController = ComposerTextEditingController();
   final hasNonEmptyText = ValueNotifier(false);
   final triggerState = ValueNotifier(kEmptyComposerTrigger);
   final restoredDraftBannerVisible = ValueNotifier(false);
@@ -28,6 +28,14 @@ class ComposerInputSession {
   final DraftBreakdownDebouncer _draftBreakdown;
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
+
+  late final ComposerDictationSpan _dictationSpan = ComposerDictationSpan(
+    controller: controller,
+    textController: textController,
+    isMounted: isMounted,
+    onFallbackAppend: (clean) => appendDraft(clean, ' '),
+    onTextChanged: handleTextChanged,
+  );
 
   String _lastDraftText = '';
   String? _sentWhileComposing;
@@ -84,6 +92,8 @@ class ComposerInputSession {
     final text = textController.text;
     hasNonEmptyText.value = text.trim().isNotEmpty;
     if (text.isEmpty && isMounted()) restoredDraftBannerVisible.value = false;
+    if (_dictationSpan.isApplying) return;
+    if (_dictationSpan.hasSpan) _dictationSpan.clear();
     if (text == _lastDraftText) return;
     _lastDraftText = text;
     controller.composerDraftController.scheduleDraftSave(text);
@@ -161,6 +171,7 @@ class ComposerInputSession {
     if (epoch == _syncedDraftEpoch) return;
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = insert?.epoch ?? 0;
+    _dictationSpan.clear();
     final restored = _lastDraftText = controller.restoredDraft;
     restoredDraftBannerVisible.value = hasNonEmptyText.value = restored
         .trim()
@@ -172,6 +183,7 @@ class ComposerInputSession {
 
   void discardRestoredDraft() {
     clearTriggerMenu();
+    _dictationSpan.clear();
     _sentWhileComposing = null;
     _lastDraftText = '';
     textController.value = TextEditingValue.empty;
@@ -183,6 +195,7 @@ class ComposerInputSession {
 
   void clearSentText(String sent, {bool armStaleGuard = false}) {
     clearTriggerMenu();
+    _dictationSpan.clear();
     if (isMounted()) restoredDraftBannerVisible.value = false;
     final value = textController.value;
     if (!armStaleGuard && isImeComposing(value)) {
@@ -206,39 +219,7 @@ class ComposerInputSession {
     _setAndNotify(cur.isEmpty ? text : '$cur$sep$text', focus: focus);
   }
 
-  Future<void> dictate() async {
-    final threadId = controller.activeThread?.id;
-    final epoch = controller.draftEpoch;
-    var insertedAny = false;
-    final text = await controller.voiceController.dictateVoiceOnce(
-      onCommitChunk: (delta) {
-        if (!canApplyAsyncComposerInsert(
-          controller,
-          textController,
-          isMounted,
-          threadId,
-          epoch,
-          requireEmpty: false,
-        )) {
-          return;
-        }
-        insertedAny = true;
-        appendDraft(delta, ' ');
-      },
-    );
-    if (!insertedAny &&
-        text != null &&
-        canApplyAsyncComposerInsert(
-          controller,
-          textController,
-          isMounted,
-          threadId,
-          epoch,
-          requireEmpty: false,
-        )) {
-      appendDraft(text, ' ');
-    }
-  }
+  Future<void> dictate() => _dictationSpan.dictate();
 
   Future<void> pullQueuedToComposer({String? steeringId}) async {
     final msg = await controller.sessionOpsController

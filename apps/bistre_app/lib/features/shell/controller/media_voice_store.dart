@@ -4,7 +4,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
-    show ChangeNotifier, ValueChanged, ValueNotifier, VoidCallback;
+    show
+        ChangeNotifier,
+        ValueChanged,
+        ValueNotifier,
+        VoidCallback,
+        visibleForTesting;
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../platform/calm_chime.dart';
@@ -37,6 +42,50 @@ class MediaVoiceStore extends ChangeNotifier {
 
   static const String _kFallbackThreadKey = '__none__';
   static const double _kAmplitudeDeadband = 0.008;
+
+  int _dictationCancelSeq = -1;
+  VoidCallback? _onDictationCancel;
+
+  @visibleForTesting
+  Future<String?> Function()? debugDictateHostOverride;
+
+  void beginDictationUi(int seq, VoidCallback? onCancel) {
+    _dictationCancelSeq = seq;
+    _onDictationCancel = onCancel;
+    clearDictationUi();
+    dictatingActive = true;
+  }
+
+  void fireDictationCancel() {
+    final cb = _onDictationCancel;
+    _onDictationCancel = null;
+    _dictationCancelSeq = -1;
+    cb?.call();
+  }
+
+  bool finishDictationUi(int seq, {required int currentSeq}) {
+    if (_dictationCancelSeq == seq) {
+      _onDictationCancel = null;
+      _dictationCancelSeq = -1;
+    }
+    if (currentSeq != seq) return false;
+    clearDictationUi(endActive: true);
+    return true;
+  }
+
+  void endDictationUi({required bool committingFallback}) {
+    dictatingActive = false;
+    dictatingTranscribing = committingFallback;
+    if (!committingFallback) setDictationPreview('');
+    resetVoiceAmplitude();
+  }
+
+  void clearLiveVoiceUi() {
+    liveVoiceSessionId = null;
+    liveVoiceState = 'idle';
+    liveVoiceError = null;
+    setLiveVoiceTranscript('', isUser: false);
+  }
 
   void setLiveVoiceTranscript(String text, {required bool isUser}) {
     if (_disposed ||
@@ -399,17 +448,25 @@ Future<Uint8List?> streamDictationMicPcm({
   return vad.flushTail() ?? Uint8List(0);
 }
 
-/// Reads OS dictation text while forwarding live partial results to [media].
+/// Reads OS dictation text while forwarding live partial results to [media]
+/// and optional [onPartial] listener.
 Future<String> readHostDictationWithPartials({
   required MediaVoiceStore media,
   required bool Function() isActive,
   required String statusPrefix,
+  void Function(String partial)? onPartial,
+  Future<String?> Function()? dictateHost,
 }) async {
   final detach = BistreHostBridge.attachDictationPartialListener((p) {
-    if (isActive()) media.setDictationPreview(p);
+    if (!isActive()) return;
+    media.setDictationPreview(p);
+    onPartial?.call(p);
   });
   try {
-    final raw = !BistreHostBridge.canDictate && BistreHostBridge.canCaptureMic
+    final host = dictateHost ?? media.debugDictateHostOverride;
+    final raw = host != null
+        ? await host()
+        : !BistreHostBridge.canDictate && BistreHostBridge.canCaptureMic
         ? '${statusPrefix}mic_unavailable'
         : await BistreHostBridge.dictateVoiceOnce();
     return (raw ?? '').trim();
