@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/shell_notifiers.dart' show ToastTone;
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -38,38 +39,52 @@ bool canApplyAsyncComposerInsert(
     (!requireEmpty || textController.text.isEmpty) &&
     !isImeComposing(textController.value);
 
-FutureOr<void> Function()? _bareCommandAction(
+typedef _BareCommandResolution = ({
+  FutureOr<void> Function()? run,
+  L10nKey? blockedNotice,
+});
+
+_BareCommandResolution? _bareCommandAction(
   String trimmed,
   FolioController ctrl,
   BistreLocalizationController l10n,
-) {
-  final canAct = !ctrl.isStreaming && ctrl.visibleBranchNodes.isNotEmpty;
-  return switch (trimmed) {
-    '/compare' => ctrl.toggleLatestForkCompare,
-    '/diff' => ctrl.openStudioDiff,
-    '/clear' => ctrl.createNewFolio,
-    '/rewind' => () {
-      if (!ctrl.isStreaming &&
-          ctrl.visibleBranchNodes.any((n) => n.role == 'user')) {
-        ctrl.openRewindMenu();
-      }
-    },
-    '/fork' =>
-      () => canAct
-          ? ctrl.threadController.branchIntoNewChat(
+) => switch (trimmed) {
+  '/compare' => (run: ctrl.toggleLatestForkCompare, blockedNotice: null),
+  '/diff' => (run: ctrl.openStudioDiff, blockedNotice: null),
+  '/clear' => (run: ctrl.createNewFolio, blockedNotice: null),
+  '/rewind' =>
+    ctrl.isStreaming
+        ? (run: null, blockedNotice: L10nKey.composerSlashBusyStreaming)
+        : !ctrl.visibleBranchNodes.any((n) => n.role == 'user')
+        ? (run: null, blockedNotice: L10nKey.rewindEmptyTurns)
+        : (run: ctrl.openRewindMenu, blockedNotice: null),
+  '/fork' =>
+    ctrl.isStreaming
+        ? (run: null, blockedNotice: L10nKey.composerSlashBusyStreaming)
+        : ctrl.visibleBranchNodes.isEmpty
+        ? (run: null, blockedNotice: L10nKey.composerSlashForkEmpty)
+        : (
+            run: () => ctrl.threadController.branchIntoNewChat(
               ctrl.visibleBranchNodes.last.id,
-            )
-          : null,
-    '/continue' => () {
-      if (!canAct) return null;
-      final last = ctrl.lastVisibleByRole('assistant');
-      return last != null
-          ? ctrl.messageMutationController.continueTurn(last)
-          : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage));
-    },
-    _ => null,
-  };
-}
+            ),
+            blockedNotice: null,
+          ),
+  '/continue' =>
+    ctrl.isStreaming
+        ? (run: null, blockedNotice: L10nKey.composerSlashBusyStreaming)
+        : ctrl.visibleBranchNodes.isEmpty
+        ? (run: null, blockedNotice: L10nKey.composerSlashContinueEmpty)
+        : (
+            run: () {
+              final last = ctrl.lastVisibleByRole('assistant');
+              return last != null
+                  ? ctrl.messageMutationController.continueTurn(last)
+                  : ctrl.submitPassage(l10n.t(L10nKey.chatFixContinueMessage));
+            },
+            blockedNotice: null,
+          ),
+  _ => null,
+};
 
 /// Runs bare slash commands, enabled `/<skill>` tokens, and argument commands
 /// (`/btw <question>`, `/guide <direction>`, `/draft [note]`).
@@ -98,8 +113,12 @@ Future<bool> runComposerArgumentCommand({
   if (trimmed.startsWith('/') && !trimmed.contains(' ')) {
     final bare = _bareCommandAction(trimmed, ctrl, l10n);
     if (bare != null) {
+      if (bare.blockedNotice case final notice?) {
+        ctrl.showToast(notice, tone: ToastTone.warn);
+        return true;
+      }
       clearSentText(text);
-      await bare();
+      await bare.run!();
       return true;
     }
     final skill = ctrl.catalog.enabledInvokableSkills

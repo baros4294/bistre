@@ -38,6 +38,15 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
+  'upsertMemoryEntry': _c(
+    const EngineMemoryEntry(
+      id: 'mem_stub_1',
+      scope: 'global',
+      scopeId: 'default',
+      key: 'note_stub',
+      content: 'Stub memory',
+    ),
+  ),
   'listCronJobs': _empty<EngineCronJob>,
   'startScheduledRun': _c('scheduled_thread_stub'),
   'pendingToolApprovals': _empty<BistreEvent>,

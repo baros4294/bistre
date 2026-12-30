@@ -62,7 +62,7 @@ class SettingsErrorBanner extends StatelessWidget {
       l10n,
       dotColor: theme.statusErr,
       message: l10n.resolveDiagnosticText(diag.key),
-      diagnosticCode: diag.key,
+      diagnosticCode: extractHttpStatusLabel(diag.detail, diag.reason),
       reason: reason != null && reason.isNotEmpty
           ? l10n.formatDiagnosticReason(reason)
           : null,
