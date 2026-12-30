@@ -361,34 +361,17 @@ Widget frameDrawerSurface(
   final border = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
-  Widget card(Color fill, Color stroke, Widget child, {Color? railColor}) =>
-      ClipRRect(
+  Widget card(Color fill, Color stroke, Widget child) => ClipRRect(
+    borderRadius: BistreRadius.card,
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
         borderRadius: BistreRadius.card,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BistreRadius.card,
-            border: Border.all(color: stroke),
-          ),
-          child: ColoredBox(
-            color: fill,
-            child: railColor == null
-                ? child
-                : Stack(
-                    children: [
-                      child,
-                      PositionedDirectional(
-                        start: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: 3.0,
-                        child: ColoredBox(color: railColor),
-                      ),
-                    ],
-                  ),
-          ),
-        ),
-      );
+        border: Border.all(color: stroke),
+      ),
+      child: ColoredBox(color: fill, child: child),
+    ),
+  );
   if (pendingApprovalRisk != null) {
     final accent = switch (pendingApprovalRisk) {
       ToolApprovalRiskLevel.destructive => theme.statusErr,
@@ -418,14 +401,7 @@ Widget frameDrawerSurface(
             accent.withValues(alpha: theme.isDark ? 0.44 : 0.34),
             theme.borderHairline,
           );
-    return card(
-      fill,
-      stroke,
-      BistreSpacing.steb(16, 12, 14, 12).pad(bodyCol),
-      railColor: theme.reducedEffects
-          ? accent
-          : accent.withValues(alpha: theme.isDark ? 0.88 : 0.78),
-    );
+    return card(fill, stroke, BistreSpacing.xy(14, 12).pad(bodyCol));
   }
   if (isLiveToolCard) {
     return card(

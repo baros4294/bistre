@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/action_stream.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_diagnostic_banner.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
 import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
@@ -12,8 +13,11 @@ import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
 import 'package:bistre_app/features/chat/feed/branch_compare_header.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
+import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
+import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/providers/provider_presets.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_thread_tile.dart';
@@ -856,5 +860,156 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
     expect(stepped, 1);
+  });
+
+  testWidgets('Guard 13: disclosure chevrons align to trailing column edge', (
+    tester,
+  ) async {
+    const todo = EngineTodoItemRecord(
+      id: 'todo-1',
+      threadId: 'thread-1',
+      title: 'Inspect WAL checkpoint',
+      status: 'in_progress',
+      updatedAtMs: 1700000000000,
+    );
+    await pumpFresh(
+      tester,
+      Align(
+        alignment: AlignmentDirectional.topStart,
+        child: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s8,
+            children: <Widget>[
+              UnifiedThinkingToolDrawer(
+                key: const Key('guard13_thinking_drawer'),
+                steps: const <TurnTimelineStep>[
+                  ThoughtTimelineStep(
+                    id: 'th-1',
+                    index: 0,
+                    text: 'Checking WAL checkpoint invariants.',
+                    durationMs: 2100,
+                  ),
+                ],
+                totalDurationMs: 2100,
+                reduceMotionOverride: true,
+                onCopyCode: (_) {},
+              ),
+              const SharedTodoLedgerBar(
+                key: Key('guard13_todo_ledger'),
+                todos: <EngineTodoItemRecord>[todo],
+                reduceMotionOverride: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+      size: const Size(640, 320),
+      settle: true,
+    );
+
+    final drawerRect = tester.getRect(
+      find.byKey(const Key('guard13_thinking_drawer')),
+    );
+    final drawerChevron = tester.getRect(
+      find.descendant(
+        of: find.byKey(const Key('guard13_thinking_drawer')),
+        matching: find.byType(VSyncDisclosureChevron),
+      ),
+    );
+    final ledgerChevron = tester.getRect(
+      find.byKey(const Key('shared_todo_header_chevron')),
+    );
+    expect(drawerRect.right - drawerChevron.right, lessThanOrEqualTo(20.0));
+    expect(
+      (drawerChevron.right - ledgerChevron.right).abs(),
+      lessThanOrEqualTo(6.0),
+    );
+  });
+
+  testWidgets('Guard 14: diagnostic banner tints critical errors, aligns row', (
+    tester,
+  ) async {
+    await pumpFresh(
+      tester,
+      Align(
+        alignment: AlignmentDirectional.topStart,
+        child: SizedBox(
+          width: 560,
+          child: Builder(
+            builder: (context) {
+              final theme = BistreTheme.of(context);
+              final l10n = BistreLocalizations.of(context);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: BistreSpacing.s8,
+                children: <Widget>[
+                  buildDiagnosticBannerSurface(
+                    theme,
+                    l10n,
+                    key: const Key('guard14_error_banner'),
+                    dotColor: theme.statusErr,
+                    message: 'Spending limit reached.',
+                    reduceMotionOverride: true,
+                    icon: BistreUiIcon.info,
+                    actions: <Widget>[
+                      EngravedButton(
+                        key: const Key('guard14_btn_raise'),
+                        label: '+1.00',
+                        primary: true,
+                        compact: true,
+                        onPressed: () {},
+                      ),
+                      EngravedButton(
+                        key: const Key('guard14_btn_settings'),
+                        label: 'Limit',
+                        quiet: true,
+                        compact: true,
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  buildDiagnosticBannerSurface(
+                    theme,
+                    l10n,
+                    key: const Key('guard14_info_banner'),
+                    dotColor: theme.accentBrass,
+                    message: 'Retrying request.',
+                    reduceMotionOverride: true,
+                    icon: BistreUiIcon.info,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+      size: const Size(640, 320),
+      settle: true,
+    );
+
+    expectHorizontalCenterAlignment(tester, <Finder>[
+      find.byKey(const Key('guard14_btn_raise')),
+      find.byKey(const Key('guard14_btn_settings')),
+    ]);
+
+    final errBox = tester.widget<DecoratedBox>(
+      find.descendant(
+        of: find.byKey(const Key('guard14_error_banner')),
+        matching: find.byKey(const Key('diagnostic_banner_surface')),
+      ),
+    );
+    final infoBox = tester.widget<DecoratedBox>(
+      find.descendant(
+        of: find.byKey(const Key('guard14_info_banner')),
+        matching: find.byKey(const Key('diagnostic_banner_surface')),
+      ),
+    );
+    final errDec = errBox.decoration as BoxDecoration;
+    final infoDec = infoBox.decoration as BoxDecoration;
+    expect(errDec.color, isNot(equals(infoDec.color)));
+    expect(errDec.border, isNot(equals(infoDec.border)));
   });
 }

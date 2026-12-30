@@ -291,29 +291,7 @@ Widget toolMonoScrollBox(
         borderRadius: BistreRadius.chip,
         border: Border.all(color: stroke),
       ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: bg, borderRadius: BistreRadius.chip),
-        child: startRailColor == null
-            ? content
-            : Stack(
-                children: [
-                  BistreSpacing.only(s: 2).pad(content),
-                  PositionedDirectional(
-                    start: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 2.5,
-                    child: ColoredBox(
-                      color: theme.reducedEffects
-                          ? startRailColor
-                          : startRailColor.withValues(
-                              alpha: theme.isDark ? 0.85 : 0.72,
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-      ),
+      child: ColoredBox(color: bg, child: content),
     ),
   );
 }

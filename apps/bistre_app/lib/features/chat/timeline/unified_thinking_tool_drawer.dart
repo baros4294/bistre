@@ -375,30 +375,36 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         child: BistreSpacing.symV(isLiveToolCard ? 2 : 3).pad(
           bistreRow(
             [
-              pendingRisk != null ? BistreSpacing.only(e: 2).pad(glyph) : glyph,
-              pendingRisk != null
-                  ? Flexible(
-                      flex: 2,
-                      child: InkText.label(
-                        label,
-                        color: _t.inkPrimary,
+              bistreRow([
+                pendingRisk != null
+                    ? BistreSpacing.only(e: 2).pad(glyph)
+                    : glyph,
+                pendingRisk != null
+                    ? Flexible(
+                        flex: 2,
+                        child: InkText.label(
+                          label,
+                          color: _t.inkPrimary,
+                          singleLine: true,
+                        ),
+                      )
+                    : metaText(label, color: labelColor, flex: 2),
+                if (hasLiveStatus)
+                  BistreSpacing.only(s: 2)
+                      .pad(widget.liveStatusWidget!)
+                      .flexible
+                else if (durationLabel.isNotEmpty)
+                  Flexible(
+                    child: BistreSpacing.only(s: 2).pad(
+                      InkText.caption(
+                        durationLabel,
                         singleLine: true,
+                        tabularFigures: true,
+                        textDirection: TextDirection.ltr,
                       ),
-                    )
-                  : metaText(label, color: labelColor, flex: 2),
-              if (hasLiveStatus)
-                BistreSpacing.only(s: 2).pad(widget.liveStatusWidget!).flexible
-              else if (durationLabel.isNotEmpty)
-                Flexible(
-                  child: BistreSpacing.only(s: 2).pad(
-                    InkText.caption(
-                      durationLabel,
-                      singleLine: true,
-                      tabularFigures: true,
-                      textDirection: TextDirection.ltr,
                     ),
                   ),
-                ),
+              ], spacing: 6).exp,
               if (widget.hasSignature)
                 bistreRow([
                   BistreUiIcon.shield.glyph(11, _t.inkMuted),

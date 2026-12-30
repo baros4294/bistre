@@ -51,12 +51,6 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
       'done': summary.done,
       'total': summary.total,
     };
-    final countFill = allDone
-        ? BistreHsv.blendOver(
-            theme.statusOk.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-            theme.bgSurface,
-          )
-        : theme.bgSurface;
     final availHeight = math.max(
       0.0,
       MediaQuery.sizeOf(context).height -
@@ -95,25 +89,14 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
                         color: statusColor,
                         reduceMotionOverride: widget.reduceMotionOverride,
                       ),
-                      DecoratedBox(
+                      InkText.caption(
+                        l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
                         key: const Key('shared_todo_header_badge'),
-                        decoration: BoxDecoration(
-                          color: countFill,
-                          borderRadius: BistreRadius.tiny,
-                        ),
-                        child: BistreSpacing.xy(7, 2).pad(
-                          InkText.caption(
-                            l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
-                            color: allDone
-                                ? theme.statusOk
-                                : theme.inkSecondary,
-                            fontWeight: FontWeight.w600,
-                            singleLine: true,
-                            tabularFigures: true,
-                          ),
-                        ),
+                        color: allDone ? theme.statusOk : theme.inkSecondary,
+                        fontWeight: FontWeight.w600,
+                        singleLine: true,
+                        tabularFigures: true,
                       ),
-                      Container(width: 1, height: 13, color: hairline),
                       InkText.compact(
                         summary.headline.title,
                         key: const Key('shared_todo_header_title'),
@@ -206,21 +189,15 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
               bistreVerticalList(
                 [
                   for (final link in todo.proofLinks)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: theme.bgSurface,
-                        borderRadius: BistreRadius.tiny,
-                      ),
-                      child: BistreSpacing.xy(6, 2).pad(
-                        bistreRow([
-                          BistreUiIcon.document.glyph(10, theme.inkMuted),
-                          InkText.caption(
-                            '${link.kind}: ${link.displayLabel}',
-                            color: theme.inkSecondary,
-                            singleLine: true,
-                          ).flexible,
-                        ], spacing: 4),
-                      ),
+                    BistreSpacing.symV(1).pad(
+                      bistreRow([
+                        BistreUiIcon.document.glyph(10, theme.inkMuted),
+                        InkText.caption(
+                          '${link.kind}: ${link.displayLabel}',
+                          color: theme.inkSecondary,
+                          singleLine: true,
+                        ).flexible,
+                      ], spacing: 5),
                     ),
                 ],
                 key: ValueKey<String>('todo_proof_links_${todo.id}'),

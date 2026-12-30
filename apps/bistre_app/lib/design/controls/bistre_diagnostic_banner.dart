@@ -263,7 +263,40 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       context,
       reduceMotionOverride: _c.reduceMotionOverride,
     );
-    final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
+    final isCritical = _c.dotColor == theme.statusErr;
+    final isWarning = _c.dotColor == theme.statusWarn;
+    final bg = theme.reducedEffects
+        ? theme.bgElevated
+        : isCritical
+        ? theme.surfaceWash(
+            theme.statusErr,
+            darkAlpha: 0.085,
+            lightAlpha: 0.045,
+            blendOver: theme.bgSurface,
+            highContrastSurface: theme.bgElevated,
+          )
+        : isWarning
+        ? theme.surfaceWash(
+            theme.statusWarn,
+            darkAlpha: 0.065,
+            lightAlpha: 0.035,
+            blendOver: theme.bgSurface,
+            highContrastSurface: theme.bgElevated,
+          )
+        : theme.bgSurface;
+    final borderColor = theme.reducedEffects
+        ? (isCritical ? theme.statusErr : theme.borderControl)
+        : isCritical
+        ? BistreHsv.blendOver(
+            theme.statusErr.withValues(alpha: theme.isDark ? 0.42 : 0.32),
+            theme.borderHairline,
+          )
+        : isWarning
+        ? BistreHsv.blendOver(
+            theme.statusWarn.withValues(alpha: theme.isDark ? 0.38 : 0.28),
+            theme.borderHairline,
+          )
+        : theme.borderHairline;
     final readableAccent = BistreAccentOption.readableInk(
       _c.dotColor,
       <Color>[bg, theme.bgCanvas],
@@ -332,9 +365,7 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
         bg,
         key: const Key('diagnostic_banner_surface'),
         radius: BistreRadius.card,
-        border: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
+        border: borderColor,
         padding: BistreSpacing.steb(
           12,
           _c.icon != null ? 8 : 7,

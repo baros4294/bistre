@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/folio_activity_indicators.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -150,6 +152,47 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
         ),
       };
 
+  Widget _sttStatusLine(
+    BistreStatusShape shape,
+    Color color,
+    String text, {
+    FontWeight? weight,
+    int? maxLines,
+  }) => bistreRow([
+    BistreStatusMark(shape: shape, color: color, size: 10),
+    InkText.caption(
+      text,
+      color: color,
+      fontWeight: weight,
+      maxLines: maxLines,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
+    ).flexible,
+  ], spacing: 5);
+
+  Widget _sttActionBtn(
+    Key key,
+    String label,
+    Future<EngineLocalSttStatus> Function() action, {
+    bool primary = false,
+    bool quiet = false,
+    bool destructive = false,
+    bool refreshSettings = false,
+  }) => AdaptiveTapTarget(
+    compact: true,
+    child: EngravedButton(
+      key: key,
+      label: label,
+      compact: true,
+      primary: primary,
+      quiet: quiet,
+      destructive: destructive,
+      onPressed: _busy
+          ? null
+          : () =>
+                unawaited(_runAction(action, refreshSettings: refreshSettings)),
+    ),
+  );
+
   Widget _buildModelStatus(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -163,24 +206,32 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
           'percent': '${model.progress?.percent ?? 0}',
         }),
         fraction: ((model.progress?.percent ?? 0).clamp(0, 100)) / 100.0,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
       ),
-      EngineLocalSttInstallState.verifying => InkText.caption(
+      EngineLocalSttInstallState.verifying => _sttStatusLine(
+        BistreStatusShape.ring,
+        theme.accentBrass,
         t(L10nKey.settingsDefaultModelsSttLocalStateVerifying),
-        color: theme.accentWax,
       ),
-      EngineLocalSttInstallState.installed => InkText.caption(
+      EngineLocalSttInstallState.installed =>
         selected
-            ? t(L10nKey.settingsDefaultModelsSttLocalActionActive)
-            : t(L10nKey.settingsDefaultModelsSttLocalStateInstalled),
-        color: selected ? theme.accentWax : theme.inkMuted,
-      ),
-      EngineLocalSttInstallState.error => InkText.caption(
+            ? _sttStatusLine(
+                BistreStatusShape.filledCheck,
+                theme.statusOk,
+                t(L10nKey.settingsDefaultModelsSttLocalActionActive),
+                weight: FontWeight.w500,
+              )
+            : InkText.caption(
+                t(L10nKey.settingsDefaultModelsSttLocalStateInstalled),
+                color: theme.inkMuted,
+              ),
+      EngineLocalSttInstallState.error => _sttStatusLine(
+        BistreStatusShape.cross,
+        theme.statusErr,
         model.lastError != null && model.lastError!.isNotEmpty
             ? '${t(L10nKey.settingsDefaultModelsSttLocalStateError)}: ${model.lastError}'
             : t(L10nKey.settingsDefaultModelsSttLocalStateError),
-        color: theme.statusErr,
         maxLines: 2,
-        overflow: TextOverflow.ellipsis,
       ),
       EngineLocalSttInstallState.notInstalled => InkText.caption(
         t(L10nKey.settingsDefaultModelsSttLocalStateNotInstalled),
@@ -199,59 +250,37 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
     return switch (model.state) {
       EngineLocalSttInstallState.downloading ||
       EngineLocalSttInstallState.verifying => <Widget>[
-        EngravedButton(
-          key: ValueKey('local_stt_cancel_${model.id}'),
-          label: t(L10nKey.settingsDefaultModelsSttLocalActionCancel),
-          compact: true,
+        _sttActionBtn(
+          ValueKey('local_stt_cancel_${model.id}'),
+          t(L10nKey.settingsDefaultModelsSttLocalActionCancel),
+          () => gw.localSttCancelDownload(model.id),
           quiet: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() => gw.localSttCancelDownload(model.id)),
-                ),
         ),
       ],
       EngineLocalSttInstallState.installed => <Widget>[
         if (!selected)
-          EngravedButton(
-            key: ValueKey('local_stt_use_${model.id}'),
-            label: t(L10nKey.settingsDefaultModelsSttLocalActionUse),
-            compact: true,
+          _sttActionBtn(
+            ValueKey('local_stt_use_${model.id}'),
+            t(L10nKey.settingsDefaultModelsSttLocalActionUse),
+            () => gw.localSttSelectModel(model.id),
             primary: true,
-            onPressed: _busy
-                ? null
-                : () => unawaited(
-                    _runAction(
-                      () => gw.localSttSelectModel(model.id),
-                      refreshSettings: true,
-                    ),
-                  ),
+            refreshSettings: true,
           ),
-        EngravedButton(
-          key: ValueKey('local_stt_remove_${model.id}'),
-          label: t(L10nKey.settingsDefaultModelsSttLocalActionRemove),
-          compact: true,
+        _sttActionBtn(
+          ValueKey('local_stt_remove_${model.id}'),
+          t(L10nKey.settingsDefaultModelsSttLocalActionRemove),
+          () => gw.localSttRemoveModel(model.id),
           quiet: true,
           destructive: true,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() => gw.localSttRemoveModel(model.id)),
-                ),
         ),
       ],
       EngineLocalSttInstallState.notInstalled ||
       EngineLocalSttInstallState.error => <Widget>[
-        EngravedButton(
-          key: ValueKey('local_stt_download_${model.id}'),
-          label: t(L10nKey.settingsDefaultModelsSttLocalActionDownload),
-          compact: true,
+        _sttActionBtn(
+          ValueKey('local_stt_download_${model.id}'),
+          t(L10nKey.settingsDefaultModelsSttLocalActionDownload),
+          () => gw.localSttDownloadModel(model.id),
           primary: selected,
-          onPressed: _busy
-              ? null
-              : () => unawaited(
-                  _runAction(() => gw.localSttDownloadModel(model.id)),
-                ),
         ),
       ],
     };
@@ -363,16 +392,11 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
           : LabelControlLayout(
               gap: BistreSpacing.s12,
               label: summary,
-              control: EngravedButton(
-                key: const ValueKey('local_stt_unload_button'),
-                label: t(L10nKey.settingsDefaultModelsSttLocalActionUnload),
-                compact: true,
+              control: _sttActionBtn(
+                const ValueKey('local_stt_unload_button'),
+                t(L10nKey.settingsDefaultModelsSttLocalActionUnload),
+                widget.controller.gateway.localSttUnload,
                 quiet: true,
-                onPressed: _busy
-                    ? null
-                    : () => unawaited(
-                        _runAction(widget.controller.gateway.localSttUnload),
-                      ),
               ),
             ),
     );
@@ -405,10 +429,15 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
 }
 
 class _ProgressStatus extends StatelessWidget {
-  const _ProgressStatus({required this.label, required this.fraction});
+  const _ProgressStatus({
+    required this.label,
+    required this.fraction,
+    this.reduceMotionOverride = false,
+  });
 
   final String label;
   final double fraction;
+  final bool reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -420,20 +449,11 @@ class _ProgressStatus extends StatelessWidget {
         InkText.caption(label, color: theme.inkSecondary, tabularFigures: true),
         const SizedBox(height: BistreSpacing.s4),
         RepaintBoundary(
-          child: Container(
-            height: 3,
-            width: double.infinity,
-            clipBehavior: Clip.hardEdge,
-            decoration: BoxDecoration(
-              color: theme.borderHairline,
-              borderRadius: BorderRadiusDirectional.circular(2),
-            ),
-            alignment: AlignmentDirectional.centerStart,
-            child: FractionallySizedBox(
-              widthFactor: fraction.clamp(0.0, 1.0),
-              heightFactor: 1.0,
-              child: ColoredBox(color: theme.accentWax),
-            ),
+          child: FolioProgressBar(
+            progress: fraction.clamp(0.0, 1.0),
+            height: 3.0,
+            reduceMotionOverride: reduceMotionOverride,
+            semanticsLabel: label,
           ),
         ),
       ],
