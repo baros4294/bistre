@@ -78,7 +78,7 @@ def _run_automerge_with_stub_gh(
     input_pr: str = "42",
     event_name: str = "workflow_dispatch",
     pulls_passes: list[list[list[dict[str, object]]]] | None = None,
-    check_runs_by_sha: dict[str, int] | None = None,
+    check_runs_by_sha: dict[str, int | list[int]] | None = None,
     merge_outcomes_by_pr: dict[str, list[tuple[int, str]]] | None = None,
     pull_details_by_pr: dict[str, list[dict[str, object]]] | None = None,
     max_passes: int | None = None,
@@ -172,7 +172,12 @@ def _run_automerge_with_stub_gh(
             "    pop_outcome('api_checks')\n"
             "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
             "    sha = api_path.split('/commits/', 1)[1].split('/check-runs', 1)[0]\n"
-            "    print(str(data.get('check_runs_by_sha', {}).get(sha, 1)))\n"
+            "    val = data.get('check_runs_by_sha', {}).get(sha, 1)\n"
+            "    if isinstance(val, list):\n"
+            "        for page_count in val:\n"
+            "            print(str(page_count))\n"
+            "    else:\n"
+            "        print(str(val))\n"
             "elif args[:2] == ['pr', 'merge']:\n"
             "    pr_id = args[2] if len(args) > 2 else ''\n"
             "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
@@ -289,7 +294,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(ok_proc.returncode, 0)
         self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 2)
-        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and any("/check-runs" in a for a in c["args"])), 2)
         self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["pr", "merge"]), 2)
         self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["workflow", "run"]), 2)
 
@@ -316,7 +321,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
         self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 2)
-        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and any("/check-runs" in a for a in c["args"])), 2)
         self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["pr", "merge"]), 2)
 
     def test_automerge_fails_fast_on_non_transient_http_4xx(self) -> None:
@@ -337,7 +342,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
             check=False,
         )
         self.assertNotEqual(forbidden_proc.returncode, 0)
-        self.assertEqual(sum(1 for c in forbidden_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 1)
+        self.assertEqual(sum(1 for c in forbidden_calls if c["args"][:1] == ["api"] and any("/check-runs" in a for a in c["args"])), 1)
 
         unprocessable_proc, unprocessable_calls = _run_automerge_with_stub_gh(
             script, "ghp_custom_token", "ghs_fallback_token",
@@ -599,6 +604,94 @@ class AutomergeWorkflowTests(unittest.TestCase):
         merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
         self.assertEqual(merge_prs, ["501"])
         self.assertIn("PR #502 (stitch/unknown-then-dirty @ sha502) has merge conflicts", proc.stdout)
+
+    def test_automerge_filters_main_push_and_schedule_triggers(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        on_block = workflow_text.split("on:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn('branches-ignore: ["main"]', on_block)
+
+        job_block = workflow_text.split("  automerge:\n", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("github.event_name == 'workflow_dispatch'", job_block)
+        self.assertIn("github.event_name == 'workflow_run'", job_block)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", job_block)
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", job_block)
+        self.assertIn("github.event.workflow_run.head_branch != 'main'", job_block)
+
+    def test_automerge_paginates_and_filters_ci_gate_check_runs(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr_page2_pass = _make_stub_pr(601, "stitch/paginated-pass", "sha601")
+        pr_all_pages_zero = _make_stub_pr(602, "stitch/paginated-zero", "sha602")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[[pr_page2_pass, pr_all_pages_zero]], [[pr_all_pages_zero]]],
+            check_runs_by_sha={"sha601": [0, 1], "sha602": [0, 0]},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        check_calls = [c["args"] for c in calls if c["args"][:1] == ["api"] and any("/check-runs" in a for a in c["args"])]
+        self.assertGreaterEqual(len(check_calls), 2)
+        for args in check_calls:
+            self.assertIn("--paginate", args)
+            api_path = next(a for a in args[1:] if not a.startswith("-"))
+            self.assertIn("check_name=ci-gate&per_page=100", api_path)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["601"])
+        self.assertIn("PR #602 (sha602) does not have a passing ci-gate check run; skipping.", proc.stdout)
+
+    def test_automerge_skips_behind_and_blocked_prs_and_rechecks_dependabot(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr_behind = _make_stub_pr(701, "stitch/behind-pr", "sha701")
+        pr_behind_dep = _make_stub_pr(702, "dependabot/cargo/behind-1.0", "sha702", author="dependabot[bot]")
+        pr_blocked = _make_stub_pr(703, "stitch/blocked-pr", "sha703")
+        pr_dep_unblocked = _make_stub_pr(704, "dependabot/cargo/unblocked-1.0", "sha704", author="dependabot[bot]")
+        pr_dep_still_blocked = _make_stub_pr(705, "dependabot/cargo/still-blocked-1.0", "sha705", author="dependabot[bot]")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[
+                [[pr_behind, pr_behind_dep, pr_blocked, pr_dep_unblocked, pr_dep_still_blocked]],
+                [[pr_behind, pr_behind_dep, pr_blocked, pr_dep_still_blocked]],
+            ],
+            pull_details_by_pr={
+                "701": [{"mergeable": True, "mergeable_state": "behind"}],
+                "702": [{"mergeable": True, "mergeable_state": "behind"}],
+                "703": [{"mergeable": True, "mergeable_state": "blocked"}],
+                "704": [
+                    {"mergeable": True, "mergeable_state": "blocked"},
+                    {"mergeable": None, "mergeable_state": "unknown"},
+                    {"mergeable": True, "mergeable_state": "clean"},
+                ],
+                "705": [
+                    {"mergeable": True, "mergeable_state": "blocked"},
+                    {"mergeable": True, "mergeable_state": "blocked"},
+                ],
+            },
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("PR #701 (stitch/behind-pr @ sha701) is behind base branch", proc.stdout)
+        self.assertIn("PR #702 (dependabot/cargo/behind-1.0 @ sha702) is behind base branch", proc.stdout)
+        self.assertIn("PR #703 (stitch/blocked-pr @ sha703) is blocked by branch protection", proc.stdout)
+        self.assertIn("PR #705 (dependabot/cargo/still-blocked-1.0 @ sha705) is still blocked after approval", proc.stdout)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["704"])
+        review_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "review"]]
+        self.assertIn("704", review_prs)
+        self.assertIn("705", review_prs)
+        self.assertNotIn("701", review_prs)
+        self.assertNotIn("702", review_prs)
+        self.assertNotIn("703", review_prs)
 
     def test_release_train_and_cyclonedx_sbom_workflows_enforce_invariants(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
