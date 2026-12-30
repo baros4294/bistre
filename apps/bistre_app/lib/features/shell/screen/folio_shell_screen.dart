@@ -409,6 +409,13 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             child: chatScoped,
             builder: (_, state, base) {
               final (settingsOpen, excludeWorkspace) = state;
+              if (!_wasSettingsOpen && settingsOpen) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && widget.controller.settingsOpen) {
+                    while (AnchoredPopoverRegistry.dismissTop()) {}
+                  }
+                });
+              }
               if (_wasSettingsOpen && !excludeWorkspace) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted &&
