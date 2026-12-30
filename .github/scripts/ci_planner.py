@@ -177,6 +177,7 @@ CI_WORKFLOW_JOB_MAP: Dict[str, _CiWorkflowJobRule] = {
         android_perf=True,
     ),
     "packaging-validate": _CiWorkflowJobRule(jobs=("packaging-validate",)),
+    "warm-release-linux-cache": _CiWorkflowJobRule(),
     "rust-bench-stress": _CiWorkflowJobRule(
         jobs=("rust-linux",),
         rust_full_workspace=True,

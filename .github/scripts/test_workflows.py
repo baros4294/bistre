@@ -1659,6 +1659,88 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"{job_name} must not conditionally disable pub-cache on Windows PRs",
             )
 
+    def test_desktop_rust_unified_target_and_main_cache_warming(self) -> None:
+        import prune_caches
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        save_if_line = next(
+            line for line in desktop_job.splitlines() if "cache-save-if:" in line
+        )
+        self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
+        self.assertIn("github.event_name == 'push'", save_if_line)
+        self.assertIn("github.event_name == 'schedule'", save_if_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", save_if_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch != 'true'", save_if_line)
+        self.assertNotIn("pull_request", save_if_line)
+
+        for wf_name, wf_text in (("ci.yml", ci_text), ("release.yml", release_text)):
+            self.assertNotIn("target-ffi", wf_text, f"{wf_name} must not use uncached target-ffi")
+            self.assertNotIn(
+                "--profile release-ffi",
+                wf_text,
+                f"{wf_name} must build bistre-ffi with --profile release-daemon to reuse target/",
+            )
+
+        self.assertIn("Add-MpPreference -ExclusionPath", desktop_job)
+        release_win = release_text.split("  build-desktop-windows:\n", 1)[1].split(
+            "  build-android:\n", 1
+        )[0]
+        self.assertIn("Add-MpPreference -ExclusionPath", release_win)
+        self.assertIn("save-if: false", release_win)
+
+        warm_job = ci_text.split("  warm-release-linux-cache:\n", 1)[1].split(
+            "  rust-bench-stress:\n", 1
+        )[0]
+        self.assertIn("github.ref == 'refs/heads/main'", warm_job)
+        self.assertIn("github.event_name == 'push'", warm_job)
+        self.assertNotIn("pull_request", warm_job)
+        self.assertIn(
+            "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214",
+            warm_job,
+        )
+        self.assertIn("shared-key: release-linux-glibc231-v3", warm_job)
+        self.assertIn("cache-workspace-crates: false", warm_job)
+        self.assertIn("steps.rust-cache.outputs.cache-hit != 'true'", warm_job)
+        self.assertIn("-p bistre-daemon", warm_job)
+        self.assertIn("-p bistre-ffi", warm_job)
+        self.assertNotIn("-z,pack-relative-relocs", warm_job)
+
+        ci_gate_job = ci_text.split("  ci-gate:\n", 1)[1].split("  prune-caches:\n", 1)[0]
+        self.assertIn("- warm-release-linux-cache\n", ci_gate_job)
+        self.assertIn("optional warm-release-linux-cache ", ci_gate_job)
+
+        self.assertIn("bistre-tool-win-bin-v1-", prune_caches.TOOL_PREFIXES)
+        self.assertTrue(
+            prune_caches.is_protected_cache(
+                "bistre-tool-win-bin-v1-1.100.1-deadbeef12345678"
+            )
+        )
+        gib = 1024**3
+        prune_plan = prune_caches.plan_prune(
+            [
+                {
+                    "id": 10,
+                    "key": "bistre-tool-win-bin-v1-1.100.1-aaaa1111bbbb2222",
+                    "ref": "refs/heads/main",
+                    "size_in_bytes": 100 * 1024**2,
+                    "last_accessed_at": "2026-12-20T00:00:00Z",
+                },
+                {
+                    "id": 11,
+                    "key": "v0-rust-rust-fortress-v5-ubuntu-24.04-aaaa1111-bbbb2222",
+                    "ref": "refs/heads/main",
+                    "size_in_bytes": 9 * gib,
+                    "last_accessed_at": "2026-12-25T00:00:00Z",
+                },
+            ],
+            target_bytes=prune_caches.TARGET_BYTES,
+            hard_cap_bytes=prune_caches.HARD_CAP_BYTES,
+        )
+        self.assertEqual(prune_plan["delete_ids"], [11])
+
 
 if __name__ == "__main__":
     unittest.main()
