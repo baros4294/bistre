@@ -994,7 +994,7 @@ async fn zero_wait_ms_launches_immediate_background_persists_and_delivers_wakeup
     assert!(out.ok);
     assert!(out.output_text.contains("Background task started:"));
     assert!(matches!(
-        rx.try_recv(),
+        rx.try_recv().map(crate::BroadcastEvent::into_event),
         Ok(EngineEvent::BackgroundTaskUpdated { ref task })
             if task.status == BackgroundTaskStatus::Running
     ));
@@ -1120,7 +1120,7 @@ fn promotion_race_with_child_exit_keeps_terminal_status_and_event_order() -> Tes
         let mut seen_terminal = false;
         let mut statuses = Vec::new();
         while let Ok(ev) = rx.try_recv() {
-            if let EngineEvent::BackgroundTaskUpdated { task } = ev {
+            if let EngineEvent::BackgroundTaskUpdated { task } = ev.into_event() {
                 assert!(
                     !(seen_terminal && task.status == BackgroundTaskStatus::Running),
                     "Running event emitted after terminal event: {statuses:?}"
