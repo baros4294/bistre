@@ -25,7 +25,7 @@ env:
 
 jobs:
   ci:
-    name: Verify Full CI Run
+    name: Verify CI
     # The release builds only a commit on which CI already ran every gate and passed: the push
     # to main (or a CI run started by hand on a dry-run branch). Pull request runs may plan
     # jobs out, so they do not count.
@@ -172,7 +172,7 @@ jobs:
           retention-days: 1
 
   build-desktop-linux:
-    name: Build & Attest Desktop (linux-x64)
+    name: Build Desktop (linux-x64)
     needs: [ci]
     runs-on: ubuntu-24.04
     # glibc 2.31 + libstdc++ 3.4.28: binaries run everywhere the declared Linux floor promises.
@@ -385,7 +385,7 @@ jobs:
           retention-days: 30
 
   build-desktop-windows:
-    name: Build & Attest Desktop (windows-x64)
+    name: Build Desktop (windows-x64)
     needs: [ci]
     runs-on: windows-2025
     timeout-minutes: 35
@@ -625,7 +625,7 @@ jobs:
   # The build job never sees the signing key. It builds a debug-signed intermediate that
   # only sign-android re-signs; nothing from this job is published as-is.
   build-android:
-    name: Build Android arm64 APK
+    name: Build Android APK (arm64)
     needs: [ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -766,7 +766,7 @@ jobs:
   # The only job holding the release keystore. It signs in an isolated step, then verifies the
   # post-sign APK budgets, zipalign, 16 KB ELF alignment, and permissions in a secret-free step.
   sign-android:
-    name: sign-android
+    name: Sign Android APK
     # The `release` environment admits only `v*.*.*` tags, so a dry run never reaches the key.
     if: github.ref_type == 'tag'
     needs: [build-android, build-release-tools]
@@ -865,7 +865,7 @@ jobs:
   # Installs what users download, starts it, and removes it again, on a clean runner.
   # Decoupled per platform so Linux smoke tests start immediately when Linux artifacts finish.
   packaging-smoke-linux:
-    name: Packaging Smoke Test (linux-x64)
+    name: Packaging Smoke (linux-x64)
     needs: [build-desktop-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -900,7 +900,7 @@ jobs:
           rpm -qpl dist/bistre-*-linux-x64.rpm | grep -qx /opt/bistre/bistre_app
 
   packaging-smoke-windows:
-    name: Packaging Smoke Test (windows-x64)
+    name: Packaging Smoke (windows-x64)
     needs: [build-desktop-windows]
     runs-on: windows-2025
     timeout-minutes: 15
@@ -1065,7 +1065,7 @@ jobs:
   # Unprivileged manifest assembly job: reuses the Stage 1 `ota_manifest` Rust binary and produces
   # the unsigned OTA manifest + non-empty release notes WITHOUT accessing signing secrets.
   prepare-ota-manifest:
-    name: Assemble OTA Manifest & Release Notes
+    name: Prepare OTA Manifest
     if: github.ref_type == 'tag'
     needs: [build-desktop-linux, build-desktop-windows, packaging-smoke-linux, packaging-smoke-windows, sign-android, build-release-tools, sbom-cyclonedx]
     runs-on: ubuntu-24.04
@@ -1116,8 +1116,8 @@ jobs:
 
   # Isolated release signing & publication job: NEVER restores caches or compiles/runs Cargo
   # while MINISIGN_SECRET_KEY / MINISIGN_PASSWORD / release.key are live.
-  sign-and-publish:
-    name: sign-and-publish
+  publish-release:
+    name: Publish Release
     if: github.ref_type == 'tag'
     needs: [prepare-ota-manifest, build-release-tools]
     runs-on: ubuntu-24.04
@@ -1270,7 +1270,7 @@ jobs:
           bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false
 
   prune-caches:
-    name: Cache Hygiene
+    name: Prune Caches
     needs: [build-desktop-linux, build-desktop-windows, build-android]
     if: always() && !cancelled()
     runs-on: ubuntu-24.04

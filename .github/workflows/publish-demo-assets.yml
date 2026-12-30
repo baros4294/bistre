@@ -210,7 +210,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  capture-and-encode:
+  capture-demo:
     name: Capture Demo
     needs: [prepare-ffi]
     if: needs.prepare-ffi.outputs.should_run == 'true'
@@ -326,7 +326,7 @@ jobs:
 
   publish:
     name: Publish Demo Assets
-    needs: [prepare-ffi, capture-and-encode]
+    needs: [prepare-ffi, capture-demo]
     if: needs.prepare-ffi.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

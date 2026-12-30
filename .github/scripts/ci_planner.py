@@ -144,7 +144,7 @@ class _CiWorkflowJobRule(NamedTuple):
 
 
 CI_WORKFLOW_JOB_MAP: Dict[str, _CiWorkflowJobRule] = {
-    "guard-and-lint": _CiWorkflowJobRule(jobs=("guard-and-lint",)),
+    "repo-guards": _CiWorkflowJobRule(jobs=("repo-guards",)),
     "dart-lint": _CiWorkflowJobRule(dart_guard=True),
     "workflow-security": _CiWorkflowJobRule(jobs=("workflow-security",)),
     "rust-lint-linux": _CiWorkflowJobRule(jobs=("rust-linux",), rust_full_workspace=True),
@@ -209,7 +209,7 @@ WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
 }
 
 ALL_JOBS: List[str] = [
-    "guard-and-lint",
+    "repo-guards",
     "workflow-security",
     "packaging-validate",
     "rust-linux",
@@ -232,33 +232,33 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
     ".github/scripts/_ci_planner_diff.py": set(ALL_JOBS),
     ".github/scripts/provision-android-sdk.sh": {
         "android-arm64-16kb",
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/build-android-ffi.sh": {
         "android-arm64-16kb",
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/run-android-emulator-perf.sh": {
         "android-arm64-16kb",
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/android_meminfo_parser.py": {
         "android-arm64-16kb",
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/gradle-maven-mirror.init.gradle.kts": {
         "android-arm64-16kb",
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/ensure-windows-unzip.sh": {
         "rust-windows",
         "flutter-desktop-windows",
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/install-rust.sh": {
@@ -268,40 +268,40 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "flutter-desktop-linux",
         "flutter-desktop-windows",
         "android-arm64-16kb",
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/with-download-retry.sh": set(ALL_JOBS),
     ".github/scripts/install-actionlint.sh": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/_ci_test_helpers.py": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/test_ci_planner.py": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/test_workflows.py": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/test_android_emulator_perf.py": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/test_repo_configs.py": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/prune_caches.py": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
     ".github/scripts/test_prune_caches.py": {
-        "guard-and-lint",
+        "repo-guards",
         "workflow-security",
     },
 }
@@ -482,7 +482,7 @@ def plan_single_pr(
                     and scoped_ci_jobs
                     and all(job in CI_WORKFLOW_JOB_MAP for job in scoped_ci_jobs)
                 ):
-                    extra_jobs.update(("guard-and-lint", "workflow-security"))
+                    extra_jobs.update(("repo-guards", "workflow-security"))
                     for job_key in scoped_ci_jobs:
                         rule = CI_WORKFLOW_JOB_MAP[job_key]
                         extra_jobs.update(rule.jobs)
@@ -651,7 +651,7 @@ def plan_single_pr(
 
     selected_jobs_set: Set[str] = set(extra_jobs)
     if has_guard_lint or has_supply_chain or has_github or has_packaging:
-        selected_jobs_set.add("guard-and-lint")
+        selected_jobs_set.add("repo-guards")
     if has_github or has_supply_chain or has_workflow_security:
         selected_jobs_set.add("workflow-security")
     if has_packaging:
@@ -679,7 +679,7 @@ def plan_single_pr(
             excluded.discard("rust-windows")
         selected_jobs_set.difference_update(excluded)
     if not selected_jobs_set and files:
-        selected_jobs_set.add("guard-and-lint")
+        selected_jobs_set.add("repo-guards")
     selected_jobs: List[str] = [job for job in ALL_JOBS if job in selected_jobs_set]
 
     rust_selected = "rust-linux" in selected_jobs_set or "rust-windows" in selected_jobs_set
