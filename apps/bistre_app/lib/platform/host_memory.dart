@@ -164,6 +164,25 @@ final class BoundedByteLruCache<K, V> implements ManagedMemoryCache {
     return true;
   }
 
+  /// Removes all entries matching [test], updating byte accounting and
+  /// invoking [_onEvict] for each removed value.
+  int removeWhere(bool Function(K key) test) {
+    if (_entries.isEmpty) return 0;
+    final doomedKeys = <K>[
+      for (final key in _entries.keys)
+        if (test(key)) key,
+    ];
+    if (doomedKeys.isEmpty) return 0;
+    final onEvict = _onEvict;
+    for (final key in doomedKeys) {
+      final removed = _entries.remove(key);
+      if (removed == null) continue;
+      _currentBytes -= removed.bytes;
+      onEvict?.call(removed.value);
+    }
+    return doomedKeys.length;
+  }
+
   @override
   void clear() {
     if (_entries.isNotEmpty) {
@@ -236,15 +255,11 @@ class IdleMemoryManager {
   VoidCallback? notifyMemoryPressureOverride;
 
   @visibleForTesting
-  bool? isAndroidOverride;
-
-  @visibleForTesting
   Future<void> Function()? waitForEngineDrainOverride;
 
   @visibleForTesting
   int? transientPoolMaxBytesOverride;
 
-  bool get isAndroid => isAndroidOverride ?? kTargetIsAndroid;
   bool get isGpuIdleTrimmed => _gpuIdleTrimmed;
   bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
   int get effectiveTransientPoolMaxBytes =>
@@ -413,13 +428,11 @@ class IdleMemoryManager {
     }
     if (!isActive()) return;
 
-    // On Android, trimHostMemory invokes notifyLowMemoryWarning + ART GC in-process;
-    // wait for UI and Raster thread drain before running the final native allocator purge.
-    if (isAndroid) {
-      await _waitForEngineLowMemoryDrain();
-      if (!isActive()) return;
-      await reclaimEngineMemory();
-    }
+    // Wait for UI and Raster thread drain after trimHostMemory before running
+    // the final native allocator purge.
+    await _waitForEngineLowMemoryDrain();
+    if (!isActive()) return;
+    await reclaimEngineMemory();
     if (awaitAndroidMaintenance) {
       debugPrint(
         '[BISTRE_PERF] phase=idle_compaction_done rss_bytes=${ProcessInfo.currentRss}',
@@ -463,7 +476,6 @@ class IdleMemoryManager {
     trimHostMemoryOverride = null;
     configureGpuCacheOverride = null;
     notifyMemoryPressureOverride = null;
-    isAndroidOverride = null;
     waitForEngineDrainOverride = null;
     transientPoolMaxBytesOverride = null;
   }
