@@ -209,8 +209,25 @@ class ComposerInputSession {
   Future<void> dictate() async {
     final threadId = controller.activeThread?.id;
     final epoch = controller.draftEpoch;
-    final text = await controller.voiceController.dictateVoiceOnce();
-    if (text != null &&
+    var insertedAny = false;
+    final text = await controller.voiceController.dictateVoiceOnce(
+      onCommitChunk: (delta) {
+        if (!canApplyAsyncComposerInsert(
+          controller,
+          textController,
+          isMounted,
+          threadId,
+          epoch,
+          requireEmpty: false,
+        )) {
+          return;
+        }
+        insertedAny = true;
+        appendDraft(delta, ' ');
+      },
+    );
+    if (!insertedAny &&
+        text != null &&
         canApplyAsyncComposerInsert(
           controller,
           textController,

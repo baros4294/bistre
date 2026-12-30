@@ -48,12 +48,10 @@ struct SttPreflightEstimate {
     is_local: bool,
 }
 
-fn estimate_stt_preflight(
+fn estimate_stt_preflight_for_duration(
     provider: &ProviderProfile,
-    mime_type: &str,
-    audio_bytes: &[u8],
+    duration_ms: u64,
 ) -> SttPreflightEstimate {
-    let duration_ms = estimate_audio_duration_ms(mime_type, audio_bytes);
     let est_in = audio_duration_to_tokens(duration_ms);
     let est_out = duration_ms
         .div_ceil(1_000)
@@ -64,6 +62,15 @@ fn estimate_stt_preflight(
         est_out,
         is_local: crate::net::is_loopback_url(&provider.base_url),
     }
+}
+
+fn estimate_stt_preflight(
+    provider: &ProviderProfile,
+    mime_type: &str,
+    audio_bytes: &[u8],
+) -> SttPreflightEstimate {
+    let duration_ms = estimate_audio_duration_ms(mime_type, audio_bytes);
+    estimate_stt_preflight_for_duration(provider, duration_ms)
 }
 
 fn reserve_remote_stt_sync(
@@ -121,18 +128,16 @@ pub(crate) struct SttReservation {
 }
 
 impl SttReservation {
-    /// Parses audio duration, enforces Wallet Shield ceiling/pricing fail-closed, and reserves
-    /// spend synchronously (for blocking contexts and non-Tokio tests).
-    #[cfg(test)]
-    pub(crate) fn reserve(
+    /// Enforces Wallet Shield ceiling/pricing fail-closed and reserves spend synchronously for a
+    /// precomputed audio duration (used inside consolidated blocking hops).
+    pub(crate) fn reserve_for_duration(
         storage: &Arc<StorageHandle>,
         provider: &ProviderProfile,
         model_id: &str,
         catalog_rates: Option<ModelRates>,
-        mime_type: &str,
-        audio_bytes: &[u8],
+        duration_ms: u64,
     ) -> BistreResult<Self> {
-        let est = estimate_stt_preflight(provider, mime_type, audio_bytes);
+        let est = estimate_stt_preflight_for_duration(provider, duration_ms);
         let (id, rates, estimated_cost) = if est.is_local {
             (None, None, MoneyMicros::ZERO)
         } else {
@@ -157,6 +162,21 @@ impl SttReservation {
             estimated_cost,
             is_local: est.is_local,
         })
+    }
+
+    /// Parses audio duration, enforces Wallet Shield ceiling/pricing fail-closed, and reserves
+    /// spend synchronously (for blocking contexts and non-Tokio tests).
+    #[cfg(test)]
+    pub(crate) fn reserve(
+        storage: &Arc<StorageHandle>,
+        provider: &ProviderProfile,
+        model_id: &str,
+        catalog_rates: Option<ModelRates>,
+        mime_type: &str,
+        audio_bytes: &[u8],
+    ) -> BistreResult<Self> {
+        let duration_ms = estimate_audio_duration_ms(mime_type, audio_bytes);
+        Self::reserve_for_duration(storage, provider, model_id, catalog_rates, duration_ms)
     }
 
     /// Parses audio duration, enforces Wallet Shield ceiling/pricing fail-closed, and reserves

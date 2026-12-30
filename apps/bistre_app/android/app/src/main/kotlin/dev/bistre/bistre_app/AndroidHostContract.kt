@@ -19,6 +19,7 @@ object AndroidHostContract {
     const val CALLBACK_PENDING_PICKER_RESULT = "onPendingPickerResult"
     const val CALLBACK_FILES_DROPPED = "onFilesDropped"
     const val CALLBACK_MIC_PCM_CHUNK = "onMicPcmChunk"
+    const val CALLBACK_DICTATION_PARTIAL = "onDictationPartial"
     const val CALLBACK_MEDIA_PLAYBACK_FAILED = "onMediaPlaybackFailed"
 
     val DESKTOP_HOST_CALLBACKS: Set<String> = setOf(
@@ -28,6 +29,7 @@ object AndroidHostContract {
         CALLBACK_PENDING_PICKER_RESULT,
         CALLBACK_FILES_DROPPED,
         CALLBACK_MIC_PCM_CHUNK,
+        CALLBACK_DICTATION_PARTIAL,
         CALLBACK_MEDIA_PLAYBACK_FAILED,
     )
 
