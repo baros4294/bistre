@@ -40,15 +40,16 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BackgroundTaskRecord> {
 }
 
 impl StorageHandle {
-    /// Persists a newly spawned background task row.
-    pub fn upsert_background_task(&self, task: BackgroundTaskRecord) -> BistreResult<()> {
+    /// Persists a background task row, ignoring updates once the stored row is terminal.
+    /// Returns `true` when the row was inserted or updated.
+    pub fn upsert_background_task(&self, task: BackgroundTaskRecord) -> BistreResult<bool> {
         self.write(move |conn| {
             exec_cached(
                 conn,
-                "INSERT INTO background_tasks (id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT(id) DO UPDATE SET status = excluded.status, exit_code = excluded.exit_code, output_tail = excluded.output_tail, output_overflow_path = excluded.output_overflow_path, finished_at_ms = excluded.finished_at_ms",
+                "INSERT INTO background_tasks (id, thread_id, run_id, label, command, status, is_daemon, exit_code, output_tail, output_overflow_path, started_at_ms, finished_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT(id) DO UPDATE SET status = excluded.status, exit_code = excluded.exit_code, output_tail = excluded.output_tail, output_overflow_path = excluded.output_overflow_path, finished_at_ms = excluded.finished_at_ms WHERE background_tasks.status = 'running'",
                 params![task.id, task.thread_id, task.run_id, task.label, task.command, task.status.as_str(), i64::from(task.is_daemon), task.exit_code, task.output_tail, task.output_overflow_path, task.started_at_ms, task.finished_at_ms],
             )
-            .map(|_| ())
+            .map(|changed| changed > 0)
         })
     }
 

@@ -28,7 +28,7 @@ pub(crate) mod tools;
 
 pub use agent::agent_tools::{ToolPermission, WireFunctionDef, WireSchema, WireTool};
 #[cfg(feature = "desktop-host")]
-pub use agent::bg_tasks::BackgroundTaskManager;
+pub use agent::bg_tasks::{BackgroundTaskManager, ShellLaunchMode};
 #[cfg(feature = "desktop-host")]
 pub use agent::cron;
 #[cfg(feature = "desktop-host")]

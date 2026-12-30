@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicBool;
+use std::{num::NonZeroU64, sync::atomic::AtomicBool};
 
 use bistre_protocol::{BackgroundTaskStatus, DiagnosticKey};
 
@@ -7,11 +7,19 @@ use super::lifecycle::{
 };
 use super::*;
 use crate::{
-    agent::bg_task_io::{MAX_TAIL_BYTES, OutputAccumulator},
+    agent::{
+        bg_task_io::{MAX_TAIL_BYTES, OutputAccumulator},
+        shell_launch::ShellToolArgs,
+    },
     providers::trigger_cancel,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn sync_mode(wait_ms: u64) -> Result<ShellLaunchMode, &'static str> {
+    let wait_ms = NonZeroU64::new(wait_ms).ok_or("wait_ms must be non-zero")?;
+    Ok(ShellLaunchMode::SyncThenPromote { wait_ms })
+}
 
 fn long_sleep_cmd() -> &'static str {
     if cfg!(windows) {
@@ -158,9 +166,7 @@ async fn short_shell_command_completes_synchronously_without_backgrounding() -> 
             "run-1",
             "echo hello_sync",
             Some("Echo test"),
-            10_000,
-            false,
-            false,
+            sync_mode(10_000)?,
             &cancel,
         )
         .await?;
@@ -189,9 +195,7 @@ async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestRe
             "run-2",
             "echo wake_payload",
             Some("Background echo"),
-            0,
-            true,
-            false,
+            ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         )
         .await?;
@@ -244,9 +248,7 @@ async fn sync_wait_cancellation_kills_child_and_leaves_zero_active_tasks() -> Te
             "run-cancel",
             long_sleep_cmd(),
             Some("Cancel sleep"),
-            10_000,
-            false,
-            false,
+            sync_mode(10_000)?,
             &cancel,
         )
         .await;
@@ -288,9 +290,7 @@ async fn sync_wait_timeout_auto_promotes_and_delivers_wakeup() -> TestResult {
             "run-promote",
             cmd,
             Some("Auto promote"),
-            40,
-            false,
-            false,
+            sync_mode(40)?,
             &cancel,
         )
         .await?;
@@ -334,9 +334,7 @@ async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> Te
             "run-drain",
             long_sleep_cmd(),
             Some("Long sleep"),
-            0,
-            true,
-            false,
+            ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         )
         .await?;
@@ -566,9 +564,7 @@ fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestRes
             "run-offload-force",
             "echo offload_force_ok",
             Some("Offload force"),
-            0,
-            true,
-            false,
+            ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         ))
         .await??;
@@ -630,9 +626,7 @@ fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
             "run-offload-promote",
             cmd,
             Some("Offload promote"),
-            40,
-            false,
-            false,
+            sync_mode(40)?,
             &cancel,
         ));
         assert!(
@@ -828,9 +822,7 @@ async fn dropping_run_or_background_shell_during_initial_persist_cleans_up_task_
                 "run-drop-1",
                 long_sleep_cmd(),
                 Some("Drop during persist"),
-                0,
-                true,
-                false,
+                ShellLaunchMode::ImmediateBackground { is_daemon: false },
                 &cancel_task,
             )
             .await;
@@ -889,7 +881,7 @@ async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_boun
     );
 
     let huge_tail = "y".repeat(MAX_TASK_OUTPUT_TAIL_BYTES + 1024);
-    storage.upsert_background_task(BackgroundTaskRecord {
+    assert!(storage.upsert_background_task(BackgroundTaskRecord {
         id: "task_huge_tail".to_owned(),
         thread_id: thread.id.clone(),
         run_id: Some("run_huge".to_owned()),
@@ -902,7 +894,7 @@ async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_boun
         output_tail: huge_tail,
         output_overflow_path: Some("/outside/not-allowed.log".to_owned()),
         is_daemon: false,
-    })?;
+    })?);
 
     let loaded = mgr
         .read_task_output_for_thread(&thread.id, "task_huge_tail")?
@@ -915,6 +907,280 @@ async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_boun
             .first()
             .is_some_and(|r| r.output_tail.len() <= MAX_TASK_OUTPUT_TAIL_BYTES)
     );
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn shell_launch_mode_normalizes_flags_at_boundary() -> TestResult {
+    assert_eq!(
+        ShellLaunchMode::from_flags(None, None, Some(0)),
+        ShellLaunchMode::ImmediateBackground { is_daemon: false }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(Some(false), Some(true), None),
+        ShellLaunchMode::ImmediateBackground { is_daemon: true }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(None, Some(true), Some(5_000)),
+        ShellLaunchMode::ImmediateBackground { is_daemon: true }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(Some(true), None, Some(5_000)),
+        ShellLaunchMode::ImmediateBackground { is_daemon: false }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(Some(true), Some(true), None),
+        ShellLaunchMode::ImmediateBackground { is_daemon: true }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(None, None, Some(250)),
+        sync_mode(250)?
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(Some(false), Some(false), None),
+        sync_mode(DEFAULT_SHELL_WAIT_MS)?
+    );
+
+    let zero_wait = ShellToolArgs::parse_json(r#"{"command":"echo hi","wait_ms":0}"#)?;
+    assert_eq!(
+        zero_wait.launch_mode(),
+        Some(ShellLaunchMode::ImmediateBackground { is_daemon: false })
+    );
+    let daemon_only = ShellToolArgs::parse_json(r#"{"command":"sleep 5","is_daemon":true}"#)?;
+    assert_eq!(
+        daemon_only.launch_mode(),
+        Some(ShellLaunchMode::ImmediateBackground { is_daemon: true })
+    );
+    let timeout_only = ShellToolArgs::parse_json(r#"{"command":"echo hi","timeout_secs":15}"#)?;
+    assert_eq!(timeout_only.launch_mode(), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn zero_wait_ms_launch_persists_updates_to_completed_and_delivers_wakeup() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_zero_wait.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_zero_wait",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let notifier = mgr.wakeup_notifier(&thread.id);
+    let mode = ShellLaunchMode::from_flags(None, None, Some(0));
+
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-zero-wait",
+            "echo zero_wait_ok",
+            Some("Zero wait"),
+            mode,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+    assert!(out.output_text.contains("Background task started:"));
+
+    let mut wakeups = mgr.drain_wakeups(&thread.id);
+    if wakeups.is_empty() {
+        tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
+        wakeups = mgr.drain_wakeups(&thread.id);
+    }
+    let [wakeup] = wakeups.as_slice() else {
+        return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
+    };
+    assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+    assert!(wakeup.output_tail.contains("zero_wait_ok"));
+    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+
+    let stored = storage
+        .get_background_task(&wakeup.id)?
+        .ok_or("missing SQLite row for zero-wait task")?;
+    assert_eq!(stored.status, BackgroundTaskStatus::Completed);
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn daemon_launch_without_background_flag_returns_immediately_and_omits_wakeup() -> TestResult
+{
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_daemon.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_daemon",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let mode = ShellLaunchMode::from_flags(None, Some(true), None);
+    let started = std::time::Instant::now();
+
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-daemon",
+            "echo daemon_done",
+            Some("Daemon echo"),
+            mode,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(out.output_text.contains("Background task started:"));
+    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+
+    let listed = mgr.list_tasks(Some(&thread.id), 10)?;
+    let [item] = listed.as_slice() else {
+        return Err(format!("expected 1 daemon row, got {}", listed.len()).into());
+    };
+    assert!(item.is_daemon);
+    assert_eq!(item.status, BackgroundTaskStatus::Completed);
+    assert!(mgr.drain_wakeups(&thread.id).is_empty());
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[cfg(feature = "desktop-host")]
+#[test]
+fn promotion_racing_with_child_exit_preserves_terminal_status_and_event_order() -> TestResult {
+    use crate::off_worker::test_util::{BlockingPoolGate, run_with_single_blocking_thread};
+
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bg_promote_race.sqlite"))?;
+        let thread = storage.create_thread(
+            None,
+            "bg_promote_race",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let (tx, mut rx) = broadcast::channel(64);
+        let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+        let cancel = Arc::new(AtomicStopSignal::new());
+        let cmd = if cfg!(windows) {
+            "ping -n 1 127.0.0.1 > NUL && echo race_ok"
+        } else {
+            "sleep 0.06 && echo race_ok"
+        };
+
+        let gate = BlockingPoolGate::acquire()?;
+        let mut fut = Box::pin(mgr.run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-race",
+            cmd,
+            Some("Race task"),
+            sync_mode(15)?,
+            &cancel,
+        ));
+        // Hold the blocking pool long enough for the child process to exit while promotion waits.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(160), &mut fut)
+                .await
+                .is_err()
+        );
+        gate.release().await?;
+        let out = fut.await?;
+        assert!(out.ok);
+        assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+
+        let listed = mgr.list_tasks(Some(&thread.id), 10)?;
+        let [item] = listed.as_slice() else {
+            return Err(format!("expected 1 promoted task, got {}", listed.len()).into());
+        };
+        assert_eq!(item.status, BackgroundTaskStatus::Completed);
+        let read = mgr
+            .read_task_output(&item.id)?
+            .ok_or("missing task from read_task_output")?;
+        assert_eq!(read.status, BackgroundTaskStatus::Completed);
+        let stored = storage
+            .get_background_task(&item.id)?
+            .ok_or("missing task in SQLite")?;
+        assert_eq!(stored.status, BackgroundTaskStatus::Completed);
+
+        let mut saw_terminal = false;
+        while let Ok(ev) = rx.try_recv() {
+            if let EngineEvent::BackgroundTaskUpdated { task } = ev
+                && task.id == item.id
+            {
+                if saw_terminal {
+                    assert_ne!(task.status, BackgroundTaskStatus::Running);
+                }
+                if task.status != BackgroundTaskStatus::Running {
+                    saw_terminal = true;
+                }
+            }
+        }
+        assert!(saw_terminal);
+        storage.shutdown()?;
+        Ok(())
+    })
+}
+
+#[tokio::test]
+async fn fast_exit_near_wait_deadline_never_regresses_row_or_event_order() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_deadline_race.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_deadline_race",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, mut rx) = broadcast::channel(128);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicStopSignal::new());
+
+    for idx in 0..8_u32 {
+        let out = mgr
+            .run_or_background_shell(
+                dir.path(),
+                &thread.id,
+                &format!("run-deadline-{idx}"),
+                "echo deadline_ok",
+                Some("Deadline race"),
+                sync_mode(1)?,
+                &cancel,
+            )
+            .await?;
+        assert!(out.ok);
+    }
+    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+
+    let listed = mgr.list_tasks(Some(&thread.id), 20)?;
+    for item in &listed {
+        assert_eq!(item.status, BackgroundTaskStatus::Completed);
+        let read = mgr
+            .read_task_output(&item.id)?
+            .ok_or("missing task from read_task_output")?;
+        assert_eq!(read.status, BackgroundTaskStatus::Completed);
+    }
+
+    let mut terminal_ids = std::collections::HashSet::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let EngineEvent::BackgroundTaskUpdated { task } = ev {
+            if task.status == BackgroundTaskStatus::Running {
+                assert!(!terminal_ids.contains(&task.id));
+            } else {
+                terminal_ids.insert(task.id);
+            }
+        }
+    }
     storage.shutdown()?;
     Ok(())
 }

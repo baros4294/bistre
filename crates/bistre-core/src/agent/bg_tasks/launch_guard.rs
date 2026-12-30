@@ -1,14 +1,14 @@
 //! Drop guards and abort-safe initial persistence for background shell launches.
 
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 
 use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus, EngineEvent, lock_or_recover};
 
 use super::{
-    BackgroundTaskManager,
+    BackgroundTaskManager, ManagerState,
     lifecycle::{CancelReason, TaskLifecycleEvent},
 };
 use crate::{
@@ -98,11 +98,13 @@ impl Drop for LaunchDropGuard<'_> {
             let storage = Arc::clone(&self.manager.storage);
             let events_tx = self.manager.events_tx.clone();
             let persist = move || {
-                note_write(
+                if note_write(
                     "bg_task_launch_abort",
                     storage.upsert_background_task(rec.clone()),
-                );
-                emit(&events_tx, EngineEvent::BackgroundTaskUpdated { task: rec });
+                ) == Some(true)
+                {
+                    emit(&events_tx, EngineEvent::BackgroundTaskUpdated { task: rec });
+                }
             };
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
                 drop(crate::task_spawn::spawn_blocking_on_erased(
@@ -126,16 +128,20 @@ pub(super) async fn persist_initial_and_emit_async(
         if aborted.load(Ordering::SeqCst) {
             return Ok(false);
         }
-        s.upsert_background_task(to_persist.clone())?;
-        persisted.store(true, Ordering::SeqCst);
+        let inserted = s.upsert_background_task(to_persist.clone())?;
+        persisted.store(inserted, Ordering::SeqCst);
         if aborted.load(Ordering::SeqCst) {
-            let mut killed = to_persist;
-            killed.status = BackgroundTaskStatus::Killed;
-            killed.finished_at_ms = Some(utc_now_unix_ms());
-            s.upsert_background_task(killed)?;
+            if inserted {
+                let mut killed = to_persist;
+                killed.status = BackgroundTaskStatus::Killed;
+                killed.finished_at_ms = Some(utc_now_unix_ms());
+                if !s.upsert_background_task(killed)? {
+                    tracing::debug!("launch abort kill skipped for already terminal row");
+                }
+            }
             return Ok(false);
         }
-        Ok(true)
+        Ok(inserted)
     })
     .await;
     if note_write("bg_task_upsert", res) == Some(true) {
@@ -143,5 +149,53 @@ pub(super) async fn persist_initial_and_emit_async(
             &manager.events_tx,
             EngineEvent::BackgroundTaskUpdated { task: record },
         );
+    }
+}
+
+/// Guarantees process-tree termination and registry cleanup if a supervisor future is aborted.
+pub(super) struct SupervisorDropGuard {
+    pub(super) state: Arc<Mutex<ManagerState>>,
+    pub(super) task_id: String,
+    pub(super) containment: Option<ChildContainment>,
+    pub(super) armed: bool,
+}
+
+impl SupervisorDropGuard {
+    pub(super) fn disarm(&mut self) {
+        self.armed = false;
+    }
+
+    pub(super) fn kill_tree(&self) {
+        if let Some(ref containment) = self.containment
+            && !containment.kill_tree()
+        {
+            tracing::debug!(
+                task_id = %self.task_id,
+                "background task had no containment tree to terminate"
+            );
+        }
+    }
+
+    pub(super) fn release_containment(&mut self) {
+        drop(self.containment.take());
+    }
+}
+
+impl Drop for SupervisorDropGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        self.kill_tree();
+        self.release_containment();
+        let mut guard = lock_or_recover(&self.state, "bg_task_abort_cleanup");
+        if let Some(mut entry) = guard.tasks.remove(&self.task_id) {
+            if let Err(reason) = entry.lifecycle.apply(TaskLifecycleEvent::AbortCleanup) {
+                tracing::debug!(task_id = %self.task_id, reason, "abort cleanup transition skipped");
+            }
+            let mut rec = lock_or_recover(&entry.snapshot, "bg_task_abort_snap");
+            rec.status = BackgroundTaskStatus::Killed;
+            rec.finished_at_ms = Some(utc_now_unix_ms());
+        }
     }
 }

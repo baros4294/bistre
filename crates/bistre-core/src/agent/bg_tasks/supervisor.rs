@@ -15,6 +15,7 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use super::{
     CompletedWakeup, ManagerState, WakeupKind,
+    launch_guard::SupervisorDropGuard,
     lifecycle::{TaskLifecycleEvent, TransitionEffect},
 };
 use crate::{
@@ -24,6 +25,18 @@ use crate::{
     turn_context::utc_now_unix_ms,
 };
 
+/// Outcome returned by the task supervisor when handling a promotion request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PromotionOutcome {
+    /// Supervisor transitioned the task to promoted, persisted `Running`, and emitted the event.
+    Promoted,
+    /// Child already exited or was cancelled before promotion could be accepted.
+    AlreadyFinishing,
+}
+
+/// One-shot acknowledgment channel sent from `wait_for_sync_window` to `supervise_child`.
+pub(super) type PromoteRequest = oneshot::Sender<PromotionOutcome>;
+
 #[cfg(test)]
 pub(super) fn persist_and_emit(
     storage: &StorageHandle,
@@ -31,8 +44,9 @@ pub(super) fn persist_and_emit(
     tag: &'static str,
     task: BackgroundTaskRecord,
 ) {
-    note_write(tag, storage.upsert_background_task(task.clone()));
-    emit(events_tx, EngineEvent::BackgroundTaskUpdated { task });
+    if note_write(tag, storage.upsert_background_task(task.clone())) == Some(true) {
+        emit(events_tx, EngineEvent::BackgroundTaskUpdated { task });
+    }
 }
 
 pub(super) async fn persist_and_emit_async(
@@ -42,11 +56,13 @@ pub(super) async fn persist_and_emit_async(
     task: BackgroundTaskRecord,
 ) {
     let to_persist = task.clone();
-    note_write(
+    let applied = note_write(
         tag,
         crate::off_worker::off_worker(storage, move |s| s.upsert_background_task(to_persist)).await,
     );
-    emit(events_tx, EngineEvent::BackgroundTaskUpdated { task });
+    if applied == Some(true) {
+        emit(events_tx, EngineEvent::BackgroundTaskUpdated { task });
+    }
 }
 
 struct SupervisedResult {
@@ -126,57 +142,9 @@ impl DelayedSupervisorHandle {
     }
 }
 
-/// Guarantees process-tree termination and registry cleanup if a supervisor future is aborted.
-struct SupervisorDropGuard {
-    state: Arc<Mutex<ManagerState>>,
-    task_id: String,
-    containment: Option<ChildContainment>,
-    armed: bool,
-}
-
-impl SupervisorDropGuard {
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-
-    fn kill_tree(&self) {
-        if let Some(ref containment) = self.containment
-            && !containment.kill_tree()
-        {
-            tracing::debug!(
-                task_id = %self.task_id,
-                "background task had no containment tree to terminate"
-            );
-        }
-    }
-
-    fn release_containment(&mut self) {
-        drop(self.containment.take());
-    }
-}
-
-impl Drop for SupervisorDropGuard {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        self.kill_tree();
-        self.release_containment();
-        let mut guard = lock_or_recover(&self.state, "bg_task_abort_cleanup");
-        if let Some(mut entry) = guard.tasks.remove(&self.task_id) {
-            if let Err(reason) = entry.lifecycle.apply(TaskLifecycleEvent::AbortCleanup) {
-                tracing::debug!(task_id = %self.task_id, reason, "abort cleanup transition skipped");
-            }
-            let mut rec = lock_or_recover(&entry.snapshot, "bg_task_abort_snap");
-            rec.status = BackgroundTaskStatus::Killed;
-            rec.finished_at_ms = Some(utc_now_unix_ms());
-        }
-    }
-}
-
 #[expect(
     clippy::too_many_arguments,
-    reason = "Tracks child supervisor task in JoinSet with explicit containment and pipe handles."
+    reason = "Tracks child supervisor task in JoinSet with explicit containment, pipe, and promote handles."
 )]
 pub(super) fn spawn_task_supervisor(
     supervisors: &Mutex<crate::task_spawn::ErasedJoinSet<()>>,
@@ -186,6 +154,7 @@ pub(super) fn spawn_task_supervisor(
     child_stdout: Option<ContainedStdout>,
     child_stderr: Option<ContainedStderr>,
     kill_rx: oneshot::Receiver<()>,
+    promote_rx: Option<oneshot::Receiver<PromoteRequest>>,
 ) {
     let mut set = lock_or_recover(supervisors, "bg_task_supervisors");
     while set.try_join_next().is_some() {}
@@ -203,10 +172,54 @@ pub(super) fn spawn_task_supervisor(
             child_stdout,
             child_stderr,
             kill_rx,
+            promote_rx,
         )
         .await;
         finalize_supervised_task(&sup_ctx, result, Some(&mut drop_guard)).await;
     });
+}
+
+async fn recv_promote(
+    rx: &mut Option<oneshot::Receiver<PromoteRequest>>,
+) -> Option<PromoteRequest> {
+    match rx {
+        Some(ch) => match ch.await {
+            Ok(req) => Some(req),
+            Err(_) => None,
+        },
+        None => std::future::pending().await,
+    }
+}
+
+fn send_promotion_outcome(ack_tx: PromoteRequest, outcome: PromotionOutcome) {
+    if ack_tx.send(outcome).is_err() {
+        tracing::debug!("sync wait caller dropped before receiving promotion outcome");
+    }
+}
+
+async fn handle_promotion_request(
+    ctx: &SupervisorContext,
+    current_tail: &str,
+    ack_tx: PromoteRequest,
+) {
+    let live_rec = {
+        let mut guard = lock_or_recover(&ctx.state, "bg_task_promote_handoff");
+        let Some(entry) = guard.tasks.get_mut(&ctx.task_id) else {
+            send_promotion_outcome(ack_tx, PromotionOutcome::AlreadyFinishing);
+            return;
+        };
+        if let Ok(TransitionEffect::Promoted) = entry.lifecycle.apply(TaskLifecycleEvent::Promote) {
+            ctx.promoted.store(true, Ordering::SeqCst);
+            let mut snap = lock_or_recover(&ctx.snapshot, "bg_task_promote");
+            current_tail.clone_into(&mut snap.output_tail);
+            snap.clone()
+        } else {
+            send_promotion_outcome(ack_tx, PromotionOutcome::AlreadyFinishing);
+            return;
+        }
+    };
+    persist_and_emit_async(&ctx.storage, &ctx.events_tx, "bg_task_promote", live_rec).await;
+    send_promotion_outcome(ack_tx, PromotionOutcome::Promoted);
 }
 
 async fn supervise_child(
@@ -216,6 +229,7 @@ async fn supervise_child(
     stdout: Option<ContainedStdout>,
     stderr: Option<ContainedStderr>,
     mut kill_rx: oneshot::Receiver<()>,
+    mut promote_rx: Option<oneshot::Receiver<PromoteRequest>>,
 ) -> SupervisedResult {
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<Vec<u8>>(64);
     let out_task = crate::task_spawn::spawn_erased(pump_pipe(stdout, chunk_tx.clone()));
@@ -234,6 +248,12 @@ async fn supervise_child(
                 drop_guard.kill_tree();
                 if let Err(err) = child.kill().await {
                     tracing::debug!(%err, "background child already exited on kill");
+                }
+            }
+            promote_req = recv_promote(&mut promote_rx), if promote_rx.is_some() => {
+                promote_rx = None;
+                if let Some(ack_tx) = promote_req {
+                    handle_promotion_request(ctx, &output.ring, ack_tx).await;
                 }
             }
             wait_res = child.wait(), if !child_done => {
@@ -262,6 +282,7 @@ async fn supervise_child(
             }
         }
     }
+    drop(promote_rx);
 
     finish_pipes_and_build_result(
         ctx, drop_guard, out_task, err_task, output, killed, exit_code,

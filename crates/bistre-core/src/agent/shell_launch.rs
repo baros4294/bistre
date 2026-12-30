@@ -2,6 +2,8 @@
 //! Tier-3 shell-interpreter approval policy (`3D-P0-2`/`D1-02`, `D1-05`).
 
 #[cfg(feature = "desktop-host")]
+use std::num::NonZeroU64;
+#[cfg(feature = "desktop-host")]
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -242,6 +244,52 @@ pub(crate) fn should_auto_approve_tool(
     }
 }
 
+/// Normalized launch mode parsed once at the shell boundary.
+#[cfg(feature = "desktop-host")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellLaunchMode {
+    /// Launches immediately in background mode with pre-supervisor persistence.
+    ImmediateBackground { is_daemon: bool },
+    /// Waits synchronously up to `wait_ms` before requesting supervisor promotion.
+    SyncThenPromote { wait_ms: NonZeroU64 },
+}
+
+#[cfg(feature = "desktop-host")]
+impl ShellLaunchMode {
+    /// Normalizes raw shell tool flags into a valid launch mode.
+    #[must_use]
+    pub fn from_flags(
+        background: Option<bool>,
+        is_daemon: Option<bool>,
+        wait_ms: Option<u64>,
+    ) -> Self {
+        let is_daemon = is_daemon.unwrap_or(false);
+        if background.unwrap_or(false) || is_daemon {
+            return Self::ImmediateBackground { is_daemon };
+        }
+        let raw_wait = wait_ms.unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
+        match NonZeroU64::new(raw_wait) {
+            Some(wait_ms) => Self::SyncThenPromote { wait_ms },
+            None => Self::ImmediateBackground { is_daemon: false },
+        }
+    }
+
+    /// Returns `true` when the launched command is a long-lived daemon with no completion wakeup.
+    #[must_use]
+    pub const fn is_daemon(self) -> bool {
+        match self {
+            Self::ImmediateBackground { is_daemon } => is_daemon,
+            Self::SyncThenPromote { .. } => false,
+        }
+    }
+
+    /// Returns `true` when the command starts immediately in background mode.
+    #[must_use]
+    pub const fn is_immediate_background(self) -> bool {
+        matches!(self, Self::ImmediateBackground { .. })
+    }
+}
+
 /// Strongly typed arguments for the `shell` tool, parsed once at the boundary.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub(crate) struct ShellToolArgs {
@@ -268,6 +316,17 @@ impl ShellToolArgs {
         serde_json::from_str(raw_json).map_err(|_| {
             bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::InvalidInput)
         })
+    }
+
+    /// Resolves the managed background-capable launch mode, or `None` for legacy timeout-only runs.
+    #[cfg(feature = "desktop-host")]
+    #[must_use]
+    pub(crate) fn launch_mode(&self) -> Option<ShellLaunchMode> {
+        let managed = self.background.unwrap_or(false)
+            || self.is_daemon.unwrap_or(false)
+            || self.wait_ms.is_some()
+            || self.timeout_secs.is_none();
+        managed.then(|| ShellLaunchMode::from_flags(self.background, self.is_daemon, self.wait_ms))
     }
 }
 
@@ -329,37 +388,26 @@ pub(super) async fn dispatch_shell_tool(
     verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     let shell_args = ShellToolArgs::parse_json(&call.arguments_json)?;
-    if !cfg!(target_os = "android") {
-        let force_bg = shell_args.background.unwrap_or(false);
-        let is_daemon = shell_args.is_daemon.unwrap_or(false);
-        if force_bg
-            || is_daemon
-            || shell_args.wait_ms.is_some()
-            || shell_args.timeout_secs.is_none()
-        {
-            let ws = verified
-                .claims()
-                .workspace_roots
-                .first()
-                .ok_or_else(|| err_not_found("no_workspace"))?;
-            let wait_ms = shell_args
-                .wait_ms
-                .unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
-            return services
-                .bg_tasks
-                .run_or_background_shell(
-                    ws,
-                    thread_id,
-                    run_id,
-                    &shell_args.command,
-                    shell_args.label.as_deref(),
-                    wait_ms,
-                    force_bg,
-                    is_daemon,
-                    helper.cancel_flag,
-                )
-                .await;
-        }
+    if !cfg!(target_os = "android")
+        && let Some(mode) = shell_args.launch_mode()
+    {
+        let ws = verified
+            .claims()
+            .workspace_roots
+            .first()
+            .ok_or_else(|| err_not_found("no_workspace"))?;
+        return services
+            .bg_tasks
+            .run_or_background_shell(
+                ws,
+                thread_id,
+                run_id,
+                &shell_args.command,
+                shell_args.label.as_deref(),
+                mode,
+                helper.cancel_flag,
+            )
+            .await;
     }
     if cfg!(target_os = "android") {
         return dispatch_android_shell(

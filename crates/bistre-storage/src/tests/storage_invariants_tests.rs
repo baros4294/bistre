@@ -669,3 +669,58 @@ fn no_runtime_format_on_static_sql_select_constants() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn upsert_background_task_rejects_regression_from_terminal_states() -> TestResult {
+    use bistre_protocol::{BackgroundTaskRecord, BackgroundTaskStatus};
+
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_monotonic.sqlite"))?;
+    let thread = storage.create_thread(None, "BgMonotonic", ThreadMode::Act, None, None)?;
+
+    let terminal_cases = [
+        ("bg_completed", BackgroundTaskStatus::Completed, Some(0)),
+        ("bg_failed", BackgroundTaskStatus::Failed, Some(1)),
+        ("bg_killed", BackgroundTaskStatus::Killed, None),
+        ("bg_interrupted", BackgroundTaskStatus::Interrupted, None),
+    ];
+
+    for (task_id, terminal_status, exit_code) in terminal_cases {
+        let mut rec = BackgroundTaskRecord {
+            id: task_id.to_owned(),
+            thread_id: thread.id.clone(),
+            run_id: Some("run-1".to_owned()),
+            label: "task".to_owned(),
+            command: "echo hi".to_owned(),
+            status: BackgroundTaskStatus::Running,
+            is_daemon: false,
+            exit_code: None,
+            output_tail: "initial".to_owned(),
+            output_overflow_path: None,
+            started_at_ms: 1_000,
+            finished_at_ms: None,
+        };
+        assert!(storage.upsert_background_task(rec.clone())?);
+
+        rec.output_tail = "progress".to_owned();
+        assert!(storage.upsert_background_task(rec.clone())?);
+
+        let mut terminal = rec.clone();
+        terminal.status = terminal_status;
+        terminal.exit_code = exit_code;
+        terminal.output_tail = "final".to_owned();
+        terminal.finished_at_ms = Some(2_000);
+        assert!(storage.upsert_background_task(terminal)?);
+
+        // Stale running upsert must be rejected and leave the terminal row intact.
+        assert!(!storage.upsert_background_task(rec)?);
+        let stored = storage
+            .get_background_task(task_id)?
+            .ok_or("missing persisted background task")?;
+        assert_eq!(stored.status, terminal_status);
+        assert_eq!(stored.exit_code, exit_code);
+        assert_eq!(stored.output_tail, "final");
+        assert_eq!(stored.finished_at_ms, Some(2_000));
+    }
+    Ok(())
+}
