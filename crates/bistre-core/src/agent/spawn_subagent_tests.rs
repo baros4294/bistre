@@ -182,7 +182,7 @@ impl SubagentFixture {
 }
 
 #[test]
-fn edit_off_excludes_edit_and_write_and_read_only_modes_stay_read_only() {
+fn edit_off_excludes_edit_write_read_only_modes_stay_read_only() {
     let mut catalog = ActiveToolCatalog::default();
     catalog
         .permissions
@@ -210,7 +210,7 @@ fn edit_off_excludes_edit_and_write_and_read_only_modes_stay_read_only() {
 }
 
 #[tokio::test]
-async fn worker_subagent_strict_ask_triggers_approval_and_unattended_skip_denies() -> TestResult {
+async fn worker_subagent_strict_ask_triggers_approval_unattended_skip() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_1",
@@ -429,7 +429,7 @@ async fn cancelling_during_subagent_shell_sleep_aborts_promptly() -> TestResult 
 }
 
 #[tokio::test]
-async fn approval_wait_timeout_cleans_up_pending_approval_and_restores_running() -> TestResult {
+async fn approval_wait_timeout_cleans_up_pending_approval_restores() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_timeout_1",
@@ -493,7 +493,7 @@ async fn approval_wait_timeout_cleans_up_pending_approval_and_restores_running()
 }
 
 #[tokio::test]
-async fn subagent_spills_oversized_tool_output_before_appending_to_history() -> TestResult {
+async fn subagent_spills_oversized_tool_output_before_appending_history() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_big_read",
@@ -894,8 +894,7 @@ async fn subagent_approval_timeout_keeps_parent_running() -> TestResult {
 }
 
 #[tokio::test]
-async fn subagent_capability_narrowing_blocks_widening_and_rejects_missing_parent_token()
--> TestResult {
+async fn subagent_capability_narrowing_blocks_widening_rejects_missing() -> TestResult {
     let server = MockServer::start(vec![text_turn("never called")]).await?;
     let fx = SubagentFixture::open(&server, None).await?;
     fx.engine.storage.save_settings(AppSettings {
@@ -1070,7 +1069,7 @@ async fn dispatch_spawn_subagent_rejects_symlink_workspace_subpath_escape() -> T
 }
 
 #[tokio::test]
-async fn subagent_interactive_approval_reissues_monotonically_without_widening() -> TestResult {
+async fn subagent_interactive_approval_reissues_monotonically_without() -> TestResult {
     let server = MockServer::start(vec![
         tool_turn(
             "sub_w1",
@@ -1360,8 +1359,7 @@ fn build_text_free_subagent_history() -> Vec<bistre_protocol::NodeRecord> {
 }
 
 #[test]
-fn text_free_subagent_tool_turn_replays_valid_anthropic_openai_and_gemini_wire_history()
--> TestResult {
+fn text_free_subagent_tool_turn_replays_valid_anthropic_openai() -> TestResult {
     let normalized = build_text_free_subagent_history();
     assert_eq!(normalized.len(), 4);
     assert_eq!(normalized.first().map(|n| n.role), Some(NodeRole::User));
@@ -1466,8 +1464,7 @@ fn text_free_subagent_tool_turn_replays_valid_anthropic_openai_and_gemini_wire_h
 }
 
 #[tokio::test]
-async fn anthropic_multi_step_subagent_without_preamble_text_sends_structured_tool_turns()
--> TestResult {
+async fn anthropic_multi_step_subagent_without_preamble_text_sends() -> TestResult {
     let step1_sse = concat!(
         "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"read\",\"input\":{}}}\n\n",
         "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"note.txt\\\"}\"}}\n\n",

@@ -26,7 +26,7 @@ fn a_skill_outside_the_workspace_is_a_path_denial() -> TestResult {
 }
 
 #[test]
-fn discovers_skill_frontmatter_and_loads_body_on_demand() -> TestResult {
+fn discovers_skill_frontmatter_loads_body_on_demand() -> TestResult {
     let dir = tempdir()?;
     let skill_dir = dir.path().join(".agents").join("skills").join("review");
     assert!(std::fs::create_dir_all(&skill_dir).is_ok());
@@ -80,7 +80,7 @@ fn write_skill(
 }
 
 #[test]
-fn thread_scoped_discovery_includes_primary_secondary_user_and_app_roots() -> TestResult {
+fn thread_scoped_discovery_includes_primary_secondary_user_app() -> TestResult {
     let data = tempdir()?;
     let ws1 = tempdir()?;
     let ws2 = tempdir()?;
@@ -145,7 +145,7 @@ fn thread_scoped_discovery_includes_primary_secondary_user_and_app_roots() -> Te
 }
 
 #[test]
-fn thread_scoped_body_load_confines_app_user_and_workspace_roots() -> TestResult {
+fn thread_scoped_body_load_confines_app_user_workspace_roots() -> TestResult {
     let data = tempdir()?;
     let home = tempdir()?;
     let outside = tempdir()?;
@@ -208,7 +208,7 @@ fn thread_scoped_body_load_confines_app_user_and_workspace_roots() -> TestResult
 }
 
 #[test]
-fn relative_skill_path_matches_canonical_uncanonicalized_and_rejects_symlinks() -> TestResult {
+fn relative_skill_path_matches_canonical_uncanonicalized_rejects() -> TestResult {
     let base = tempdir()?;
     let root = base.path().join("real").join(".agents").join("skills");
     let skill = write_skill(&root, "global", "global", "User", "Safe body")?;
@@ -299,7 +299,7 @@ fn relative_skill_path_matches_canonical_uncanonicalized_and_rejects_symlinks() 
 }
 
 #[test]
-fn dispatch_skill_load_accepts_slug_and_enforces_global_and_thread_disabled() -> TestResult {
+fn dispatch_skill_load_accepts_slug_enforces_global_thread_disabled() -> TestResult {
     let data = tempdir()?;
     let ws = tempdir()?;
     let storage = bistre_storage::StorageHandle::open(data.path().join("db.sqlite"))?;

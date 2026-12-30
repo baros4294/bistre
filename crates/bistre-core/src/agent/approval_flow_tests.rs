@@ -181,7 +181,7 @@ async fn respond(
 
 /// Two chats paused on the same provider call id. Approving chat A releases only chat A.
 #[tokio::test]
-async fn approving_one_chat_never_releases_another_chat_with_the_same_call_id() -> TestResult {
+async fn approving_one_chat_never_releases_another_chat_with_same_call_id() -> TestResult {
     let ws = Workspace::open()?;
     let server_a = MockServer::start(vec![
         edit_call("call_0", "hello", "from-a"),
@@ -362,7 +362,7 @@ async fn stop_ends_the_run_without_another_request() -> TestResult {
 /// An approval waits as long as the user needs (a virtual day here), never
 /// auto-denies, and costs no polling; cancel still ends it at once.
 #[tokio::test(start_paused = true)]
-async fn an_approval_waits_without_a_time_limit_and_ends_on_cancel() {
+async fn an_approval_waits_without_a_time_limit_ends_on_cancel() {
     use crate::agent_tools::wait_for_decision;
 
     let cancel = crate::providers::AtomicStopSignal::new();
@@ -487,7 +487,7 @@ async fn malformed_tool_arguments_are_an_error_not_an_empty_call() -> TestResult
 /// Workspace hooks never run until the user approves this exact file, and a pre-tool
 /// hook that is unapproved or fails blocks the call.
 #[tokio::test]
-async fn pre_tool_hooks_need_approval_and_a_failing_one_blocks_the_call() -> TestResult {
+async fn pre_tool_hooks_need_approval_a_failing_one_blocks_the_call() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "one"),
@@ -647,7 +647,7 @@ fn tool_turn(call_id: &str, name: &str, args: &serde_json::Value) -> Scripted {
 
 /// A helper reads the workspace with read tools only, and the run gets its summary back.
 #[tokio::test]
-async fn a_helper_reads_with_read_tools_only_and_reports_back() -> TestResult {
+async fn a_helper_reads_with_read_tools_only_reports_back() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         tool_turn(
@@ -711,7 +711,7 @@ async fn a_helper_reads_with_read_tools_only_and_reports_back() -> TestResult {
 /// `ask_user` ends the run without another request, skips the calls after it, and the user's
 /// next message reaches the model as the answer.
 #[tokio::test]
-async fn asking_the_user_ends_the_run_and_the_next_message_answers() -> TestResult {
+async fn asking_the_user_ends_the_run_the_next_message_answers() -> TestResult {
     let ws = Workspace::open()?;
     let ask = serde_json::json!({
         "type": "response.output_item.added",
@@ -813,7 +813,7 @@ fn scheduled_job(policy: UnattendedPolicy, use_worktree: bool) -> CronJobRecord 
 /// Skip & continue: a scheduled run refuses a call that needs approval, never asks, and the
 /// model hears why and answers.
 #[tokio::test]
-async fn a_scheduled_run_under_skip_refuses_approvals_and_goes_on() -> TestResult {
+async fn a_scheduled_run_under_skip_refuses_approvals_goes_on() -> TestResult {
     let ws = Workspace::open()?;
     let server = MockServer::start(vec![
         edit_call("call_1", "hello", "hi"),

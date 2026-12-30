@@ -18,7 +18,7 @@ fn mk_node(id: &str, role: NodeRole, content: &str, meta: Option<Value>) -> Node
 }
 
 #[test]
-fn parses_canonical_and_variant_headings_and_filters_placeholders() {
+fn parses_canonical_variant_headings_filters_placeholders() {
     let text = "\
 Summary intro.
 
@@ -48,7 +48,7 @@ Summary intro.
 }
 
 #[test]
-fn merge_deduplicates_refreshes_order_and_bounds_growth() {
+fn merge_deduplicates_refreshes_order_bounds_growth() {
     let mut ledgers = StageHandoffLedgers::default();
     for i in 0..(MAX_LEDGER_ENTRIES + 5) {
         let batch = StageHandoffLedgers {
@@ -101,7 +101,7 @@ fn rewritten_summary_content_takes_precedence_over_stale_meta() {
 }
 
 #[test]
-fn untrusted_tool_outputs_cannot_inject_ledgers_but_agent_delegate_results_do() {
+fn untrusted_tool_outputs_cannot_inject_ledgers_but_agent() {
     let read_tool = mk_node(
         "t_read",
         NodeRole::Tool,
@@ -127,7 +127,7 @@ fn untrusted_tool_outputs_cannot_inject_ledgers_but_agent_delegate_results_do() 
 }
 
 #[test]
-fn formats_subagent_prompt_and_caps_summary_preserving_ledgers() {
+fn formats_subagent_prompt_caps_summary_preserving_ledgers() {
     let args = json!({
         "solved_locked": ["Keep zero-copy path"],
         "dismissed": ["Regex backtracking fix (already WAI)"]
@@ -269,7 +269,7 @@ fn is_trusted_delegate_tool_matches_dom_across_edge_cases() {
 }
 
 #[test]
-fn zero_dom_stage_handoff_matches_dom_and_beats_dom_on_large_meta() {
+fn zero_dom_stage_handoff_matches_dom_beats_dom_on_large_meta() {
     let bulky_summary_meta = json!({
         "compaction": true,
         "reasoning_blocks": vec!["thought ".repeat(256); 64],

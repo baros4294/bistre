@@ -7,7 +7,7 @@ use serde_json::json;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn todo_tool_crud_and_branch_resolution() -> TestResult {
+fn todo_tool_crud_branch_resolution() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_tool.sqlite"))?;
     let thread = storage.create_thread(None, "todos", ThreadMode::Act, None, None)?;
@@ -23,7 +23,7 @@ fn todo_tool_crud_and_branch_resolution() -> TestResult {
         &storage,
         &thread.id,
         Some(&n1.id),
-        &json!({"action": "create", "title": "Ship Wave 3", "priority": 2}),
+        &json!({"action": "create", "title": "Ship release", "priority": 2}),
     )?;
     assert!(created.ok);
     let parsed: TodoItemRecord = serde_json::from_str(&created.output_text)?;
@@ -47,7 +47,7 @@ fn todo_tool_crud_and_branch_resolution() -> TestResult {
         Some(&n1.id),
         &json!({"action": "list"}),
     )?;
-    assert!(listed.output_text.contains("[x] Ship Wave 3"));
+    assert!(listed.output_text.contains("[x] Ship release"));
     Ok(())
 }
 
@@ -137,7 +137,7 @@ fn todo_tool_blocks_cross_thread_mutations() -> TestResult {
 }
 
 #[test]
-fn todo_tool_rejects_unknown_status_and_clears_completed_anchor_on_reopen() -> TestResult {
+fn todo_tool_rejects_unknown_status_clears_completed_anchor_reopen() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_status.sqlite"))?;
     let thread = storage.create_thread(None, "Status", ThreadMode::Act, None, None)?;
@@ -208,7 +208,7 @@ fn todo_tool_rejects_unknown_status_and_clears_completed_anchor_on_reopen() -> T
 }
 
 #[test]
-fn todo_tool_rejects_malformed_args_and_exposes_schema() -> TestResult {
+fn todo_tool_rejects_malformed_args_exposes_schema() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_malformed.sqlite"))?;
     let thread = storage.create_thread(None, "Malformed", ThreadMode::Act, None, None)?;
@@ -227,7 +227,7 @@ fn todo_tool_rejects_malformed_args_and_exposes_schema() -> TestResult {
 }
 
 #[test]
-fn todo_tool_rejects_invalid_ids_priorities_proof_links_and_silent_coercions() -> TestResult {
+fn todo_tool_rejects_invalid_ids_priorities_proof_links_silent() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("todo_strict.sqlite"))?;
     let thread = storage.create_thread(None, "Strict", ThreadMode::Act, None, None)?;
@@ -291,7 +291,7 @@ fn todo_tool_rejects_invalid_ids_priorities_proof_links_and_silent_coercions() -
 }
 
 #[test]
-fn sort_todos_deterministically_orders_by_position_created_at_and_id() {
+fn sort_todos_deterministically_orders_by_position_created_at_id() {
     let make = |id: &str, position: i64, created_at_ms: i64| TodoItemRecord {
         id: id.to_owned(),
         thread_id: "t".to_owned(),

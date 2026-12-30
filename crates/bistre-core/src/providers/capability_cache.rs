@@ -240,7 +240,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn capability_cache_persists_and_expires_after_24h() -> Result<(), Box<dyn std::error::Error>> {
+    fn capability_cache_persists_expires_after_24h() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cap.db"))?;
         let t0 = 1_700_000_000_000_i64;
@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn capability_cache_tolerates_malformed_entries_and_filters_legacy_key()
+    fn capability_cache_tolerates_malformed_entries_filters_legacy_key()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cap_tolerant.db"))?;

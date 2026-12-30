@@ -142,8 +142,7 @@ fn shell_check_helpers_match_each_shell_kind() {
 }
 
 #[tokio::test]
-async fn multi_file_speculative_edit_commits_and_retains_checkpoints_on_verify_pass() -> TestResult
-{
+async fn multi_file_speculative_edit_commits_retains_checkpoints() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
@@ -194,8 +193,7 @@ async fn multi_file_speculative_edit_commits_and_retains_checkpoints_on_verify_p
 }
 
 #[tokio::test]
-async fn multi_file_speculative_edit_rolls_back_and_prunes_checkpoints_on_verify_failure()
--> TestResult {
+async fn multi_file_speculative_edit_rolls_back_prunes_checkpoints() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
@@ -260,8 +258,7 @@ async fn multi_file_speculative_edit_rolls_back_and_prunes_checkpoints_on_verify
 }
 
 #[tokio::test]
-async fn mid_batch_apply_failure_rolls_back_without_partial_edits_or_orphaned_checkpoints()
--> TestResult {
+async fn mid_batch_apply_failure_rolls_back_without_partial_edits_or() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
@@ -355,7 +352,7 @@ async fn cancellation_during_verification_rolls_back_cleanly() -> TestResult {
 }
 
 #[tokio::test]
-async fn confinement_blocks_traversal_secret_paths_and_secret_verify_commands() -> TestResult {
+async fn confinement_blocks_traversal_secret_paths_secret_verify_commands() -> TestResult {
     let env = setup_env()?;
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
     let (cancel, _guard) = CancellationToken::from_cancel_flag(&cancel_flag);
@@ -420,7 +417,7 @@ async fn confinement_blocks_traversal_secret_paths_and_secret_verify_commands() 
 }
 
 #[tokio::test]
-async fn repeated_same_file_edits_with_recorded_ledger_commit_and_rollback_cleanly() -> TestResult {
+async fn repeated_same_file_edits_recorded_ledger_commit_rollback_cleanly() -> TestResult {
     let pass_cmd = double_edit_pass_cmd_for(preferred_shell());
 
     // Case 1: two sequential edits to src/a.txt commit cleanly when verification passes.
@@ -526,8 +523,7 @@ async fn repeated_same_file_edits_with_recorded_ledger_commit_and_rollback_clean
 }
 
 #[tokio::test]
-async fn overwrite_existing_file_without_prior_read_fails_with_read_before_overwrite() -> TestResult
-{
+async fn overwrite_existing_file_without_prior_read_fails_read_before() -> TestResult {
     let env = setup_env()?;
     let cancel = CancellationToken::new();
     let args = json!({
@@ -571,8 +567,7 @@ async fn overwrite_existing_file_without_prior_read_fails_with_read_before_overw
 }
 
 #[tokio::test]
-async fn external_edit_during_verification_preserves_user_bytes_and_retains_checkpoint()
--> TestResult {
+async fn external_edit_during_verification_preserves_user_bytes() -> TestResult {
     let env = setup_env()?;
     let cancel = CancellationToken::new();
     // Simulate a concurrent user edit to src/a.txt while verification runs, then fail verification.
@@ -822,8 +817,7 @@ fn speculative_edit_prod_submodules_stay_within_sloc_budget() -> TestResult {
 }
 
 #[test]
-fn run_speculative_edit_keeps_current_thread_worker_responsive_on_commit_and_rollback() -> TestResult
-{
+fn run_speculative_edit_keeps_current_thread_worker_responsive() -> TestResult {
     use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let env = setup_env()?;

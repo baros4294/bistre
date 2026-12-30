@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::broadcast;
 
 #[test]
-fn grant_scope_blocks_interpreters_metachars_and_mutating_subcommands() {
+fn grant_scope_blocks_interpreters_metachars_mutating_subcommands() {
     for (cmd, expected) in [
         ("cargo test -p bistre-core", "cargo test"),
         ("git status", "git status"),
@@ -44,7 +44,7 @@ fn grant_scope_blocks_interpreters_metachars_and_mutating_subcommands() {
 }
 
 #[test]
-fn grant_scope_web_fetch_pins_origin_and_first_path_segment() {
+fn grant_scope_web_fetch_pins_origin_first_path_segment() {
     assert_eq!(
         grant_scope(
             "web_fetch",
@@ -72,7 +72,7 @@ fn grant_scope_web_fetch_pins_origin_and_first_path_segment() {
 }
 
 #[test]
-fn approval_memory_web_fetch_rejects_dot_segment_and_encoded_traversal() {
+fn approval_memory_web_fetch_rejects_dot_segment_encoded_traversal() {
     let mut memory = ApprovalMemory::default();
     let approved = json!({"url": "https://example.com/public/index.html"});
     assert!(memory.grant(
@@ -104,7 +104,7 @@ fn approval_memory_web_fetch_rejects_dot_segment_and_encoded_traversal() {
 }
 
 #[test]
-fn approval_memory_end_run_and_forget_thread_isolate_targets() {
+fn approval_memory_end_run_forget_thread_isolate_targets() {
     let mut memory = ApprovalMemory::default();
     let args = json!({"command": "git status"});
 
@@ -134,7 +134,7 @@ fn approval_memory_end_run_and_forget_thread_isolate_targets() {
 }
 
 #[test]
-fn approval_memory_tracks_exact_grants_and_capacity_bounds() {
+fn approval_memory_tracks_exact_grants_capacity_bounds() {
     let mut memory = ApprovalMemory::default();
     let write_a = json!({"path": "a.txt", "content": "one"});
     let write_b = json!({"path": "b.txt", "content": "two"});
@@ -251,7 +251,7 @@ async fn hook_approval_storage_reads_offload_off_current_thread_worker()
 }
 
 #[test]
-fn resolve_hook_roots_for_call_includes_secondary_root_for_glob_pattern() {
+fn resolve_hook_roots_call_includes_secondary_root_glob_pattern() {
     let primary = std::path::PathBuf::from("/workspace/primary");
     let secondary = std::path::PathBuf::from("/workspace/secondary");
     let roots = vec![primary.clone(), secondary.clone()];
@@ -266,7 +266,7 @@ fn resolve_hook_roots_for_call_includes_secondary_root_for_glob_pattern() {
 }
 
 #[test]
-fn shared_workspace_path_keys_table_keeps_hook_roots_and_capability_checks_in_sync() {
+fn shared_workspace_path_keys_table_keeps_hook_roots_capability() {
     let primary = std::path::PathBuf::from("/workspace/primary");
     let secondary = std::path::PathBuf::from("/workspace/secondary");
     let roots = vec![primary.clone(), secondary.clone()];

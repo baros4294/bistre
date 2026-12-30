@@ -274,7 +274,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn goal_flag_predicates_handle_escaped_nested_and_malformed_json() {
+    fn goal_flag_predicates_handle_escaped_nested_malformed_json() {
         let node = |meta: Option<&str>| NodeRecord {
             id: "n".to_owned(),
             thread_id: "t".to_owned(),

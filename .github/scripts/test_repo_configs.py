@@ -57,7 +57,7 @@ class SqliteFlagsConfigTests(unittest.TestCase):
             + "\n".join(violations),
         )
 
-    def test_ci_sqlite_fts5_check_compatible_with_omit_compileoption_diags(self) -> None:
+    def test_ci_sqlite_fts5_check_compatible_omit_compileoption_diags(self) -> None:
         config_path = REPO_ROOT / ".cargo/config.toml"
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
         flags = config.get("env", {}).get("LIBSQLITE3_FLAGS", "")
@@ -77,7 +77,7 @@ class SqliteFlagsConfigTests(unittest.TestCase):
             "flutter-desktop must verify FTS5 via the compiled SQLite fts5_source_id runtime marker",
         )
 
-    def test_flutter_desktop_runs_on_prs_and_main_with_self_test_smoke_gate(self) -> None:
+    def test_flutter_desktop_runs_on_prs_main_with_self_test_smoke_gate(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
         desktop_if = next(
@@ -101,9 +101,8 @@ class SqliteFlagsConfigTests(unittest.TestCase):
         self.assertIn('bistre_app.exe --self-test', desktop_job)
         self.assertNotIn('run_gate "Windows Rust Audio Tests"', desktop_job)
         self.assertNotIn("cargo test --locked -p bistre-core --lib audio", desktop_job)
-        self.assertIn('run_gate "Windows Dart Voice Contract Tests"', desktop_job)
-        self.assertIn("test/chat/voice_playback_dictation_test.dart", desktop_job)
-        self.assertIn("test/platform/windows_audio_contract_test.dart", desktop_job)
+        self.assertNotIn('run_gate "Windows Dart Voice Contract Tests"', desktop_job)
+        self.assertIn("(Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running'", desktop_job)
 
     def test_release_packaging_smoke_uses_self_test_without_blind_sleep(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -166,7 +165,7 @@ def _parse_justfile_recipes(text: str) -> set[str]:
 
 
 class JustfileAndDartTestConfigTests(unittest.TestCase):
-    def test_flutter_test_tags_and_presets_exist_in_dart_test_yaml(self) -> None:
+    def test_flutter_test_tags_presets_exist_in_dart_test_yaml(self) -> None:
         dart_test_yaml = REPO_ROOT / "apps/bistre_app/dart_test.yaml"
         declared_tags, declared_presets = _parse_dart_test_yaml(
             dart_test_yaml.read_text(encoding="utf-8")
@@ -233,7 +232,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
             + "\n".join(violations),
         )
 
-    def test_desktop_perf_workflow_stages_daemon_and_enforces_memory_gates(self) -> None:
+    def test_desktop_perf_workflow_stages_daemon_enforces_memory_gates(self) -> None:
         workflows_dir = REPO_ROOT / ".github/workflows"
         for wf in sorted(p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}):
             self.assertNotIn(
@@ -261,11 +260,10 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         )
         self.assertIn('xvfb-run -a "$tool_bin" perf --mode release\n', ci_text)
         self.assertIn('"$tool_bin" perf --mode release\n', ci_text)
-        self.assertIn("integration_test/ui_frame_jank_trace_test.dart", ci_text)
-        self.assertIn("--dart-define=BISTRE_PERF_TIMING_MODE=build", ci_text)
+        self.assertNotIn("integration_test/ui_frame_jank_trace_test.dart", ci_text)
         self.assertNotIn("integration_test/streaming_perf_test.dart", ci_text)
 
-    def test_desktop_release_builds_strip_debug_info_and_non_runtime_artifacts(self) -> None:
+    def test_desktop_release_builds_strip_debug_info_non_runtime(self) -> None:
         workflows_dir = REPO_ROOT / ".github/workflows"
         for wf_name in ("ci.yml", "release.yml"):
             wf_text = (workflows_dir / wf_name).read_text(encoding="utf-8")
@@ -342,7 +340,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
             linux_cmake,
         )
 
-    def test_plan_single_pr_selects_workflow_security_for_ci_test_asserted_files(self) -> None:
+    def test_plan_single_pr_selects_workflow_security_ci_test(self) -> None:
         size_check_plan = ci_planner.plan_single_pr(
             ["tools/bistre-tool/src/size_check.rs"], NO_FLAGS
         )
@@ -383,7 +381,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
                 f"Non-.github/ file {rel} asserted by .github/scripts/ tests must trigger workflow-security",
             )
 
-    def test_desktop_release_linux_uses_lld_and_calibrated_daemon_ratchets(self) -> None:
+    def test_desktop_release_linux_uses_lld_calibrated_daemon_ratchets(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         size_check_path = REPO_ROOT / "tools/bistre-tool/src/size_check.rs"
@@ -436,7 +434,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         self.assertNotIn("\u2014", desktop_job)
         self.assertNotIn("\u2014", release_text)
 
-    def test_desktop_release_linux_omits_dt_relr_and_guards_staged_elfs(self) -> None:
+    def test_desktop_release_linux_omits_dt_relr_guards_staged_elfs(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         desktop_linux = release_text.split("  build-desktop-linux:\n", 1)[1].split(
             "  build-desktop-windows:\n", 1
@@ -513,7 +511,7 @@ class DenyTomlGuardTests(unittest.TestCase):
 
 
 class NextestConfigTests(unittest.TestCase):
-    def test_nextest_fast_profiles_do_not_exclude_sandbox_confinement_redteam(self) -> None:
+    def test_nextest_fast_profiles_do_not_exclude_sandbox_confinement(self) -> None:
         nextest_text = (REPO_ROOT / ".config/nextest.toml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", nextest_text)
         config = tomllib.loads(nextest_text)
@@ -634,7 +632,7 @@ class InstallRustScriptTests(unittest.TestCase):
             self.assertEqual(calls, [])
             self.assertEqual(github_env.read_text(encoding="utf-8"), "")
 
-    def test_workflows_prevent_lazy_rustup_downloads_and_declare_needed_components(self) -> None:
+    def test_workflows_prevent_lazy_rustup_downloads_declare_needed(self) -> None:
         workflows_dir = REPO_ROOT / ".github/workflows"
         workflow_files = sorted(
             p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
@@ -776,7 +774,7 @@ class InstallRustScriptTests(unittest.TestCase):
             )
         self.assertEqual(violations, [], "\n".join(violations))
 
-    def test_install_rust_resolves_channel_from_toolchain_toml_when_unset(self) -> None:
+    def test_install_rust_resolves_channel_toolchain_toml_unset(self) -> None:
         for env_val, content in (
             (None, '[toolchain]\nchannel = "1.99.3" # pinned\n'),
             ("", '[toolchain]\r\nchannel = "1.99.3"\r\n'),
@@ -994,7 +992,7 @@ class InstallRustScriptTests(unittest.TestCase):
                 f"{workflow_name} must remain read-only on bistre-ffi-debug-v2",
             )
 
-    def test_publish_demo_assets_workflow_enforces_rebuild_only_invariants(self) -> None:
+    def test_publish_demo_assets_workflow_enforces_rebuild_only(self) -> None:
         wf_text = (REPO_ROOT / ".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", wf_text)
         self.assertIn("permissions: {}", wf_text)
@@ -1006,14 +1004,13 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn('python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"', wf_text)
         prepare_job = wf_text.split("  prepare-ffi:\n", 1)[1].split("  capture-demo:\n", 1)[0]
         capture_job = wf_text.split("  capture-demo:\n", 1)[1].split("  publish:\n", 1)[0]
-        self.assertIn("should_run:", prepare_job)
-        self.assertIn("apps/bistre_app/pubspec.yaml", prepare_job)
+        self.assertIn("on:\n  workflow_dispatch:", wf_text)
+        self.assertNotIn("\n  push:\n", wf_text)
         self.assertIn("name: bistre-ffi-debug-linux", prepare_job)
         self.assertIn("actions/upload-artifact@", prepare_job)
         self.assertIn("cargo build --locked -p bistre-ffi", prepare_job)
         self.assertIn("    name: Capture Demo (${{ matrix.label }})\n", capture_job)
         self.assertIn("    needs: [prepare-ffi]\n", capture_job)
-        self.assertIn("    if: needs.prepare-ffi.outputs.should_run == 'true'\n", capture_job)
         self.assertIn("name: bistre-ffi-debug-linux", capture_job)
         self.assertIn("actions/download-artifact@", capture_job)
         self.assertNotIn("cargo build", capture_job)
@@ -1059,7 +1056,7 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertNotIn("wait ", flutter_goldens_job)
         self.assertNotIn("BISTRE_CAPTURE_DEMO", flutter_goldens_job)
 
-    def test_sync_goldens_workflow_enforces_ffi_and_cache_invariants(self) -> None:
+    def test_sync_goldens_workflow_enforces_ffi_cache_invariants(self) -> None:
         wf_text = (REPO_ROOT / ".github/workflows/sync-goldens.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", wf_text)
         self.assertIn("permissions: {}", wf_text)
@@ -1150,7 +1147,7 @@ class InstallRustScriptTests(unittest.TestCase):
             self.assertNotIn("INSERT AFTER", src, f"{name} must not hardcode INSERT AFTER")
             self.assertNotIn("INSERT BEFORE", src, f"{name} must not hardcode INSERT BEFORE")
 
-    def test_release_and_ci_desktop_build_flags_stay_in_sync(self) -> None:
+    def test_release_ci_desktop_build_flags_stay_in_sync(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 

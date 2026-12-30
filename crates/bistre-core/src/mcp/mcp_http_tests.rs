@@ -83,7 +83,7 @@ fn mrtr_cap_scripts() -> Vec<Scripted> {
 }
 
 #[tokio::test]
-async fn stateless_mrtr_auto_pings_resumes_and_enforces_round_cap() -> TestResult {
+async fn stateless_mrtr_auto_pings_resumes_enforces_round_cap() -> TestResult {
     let ping_ir = json!({
         "jsonrpc": "2.0", "id": 3,
         "result": {
@@ -150,7 +150,7 @@ async fn stateless_mrtr_auto_pings_resumes_and_enforces_round_cap() -> TestResul
 }
 
 #[tokio::test]
-async fn legacy_session_deduplicates_init_and_recovers_non_404_expiry() -> TestResult {
+async fn legacy_session_deduplicates_init_recovers_non_404_expiry() -> TestResult {
     let init_ok = json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}});
     let call_ok =
         json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}});
@@ -204,7 +204,7 @@ async fn legacy_session_deduplicates_init_and_recovers_non_404_expiry() -> TestR
 }
 
 #[tokio::test]
-async fn incremental_sse_uppercase_content_type_and_bodiless_delete() -> TestResult {
+async fn incremental_sse_uppercase_content_type_bodiless_delete() -> TestResult {
     let sse = concat!(
         "event: message\n",
         "data: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"fast-sse\"}]}}\n\n",
@@ -251,7 +251,7 @@ async fn incremental_sse_uppercase_content_type_and_bodiless_delete() -> TestRes
 }
 
 #[tokio::test]
-async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult {
+async fn gzip_decompression_bomb_tool_count_cap_fail_closed() -> TestResult {
     let gzip_resp = Scripted {
         status: 200,
         headers: vec![
@@ -315,7 +315,7 @@ async fn gzip_decompression_bomb_and_tool_count_cap_fail_closed() -> TestResult 
 }
 
 #[tokio::test]
-async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> TestResult {
+async fn remote_url_rejects_loopback_token_rotation_evicts_sessions() -> TestResult {
     let _exclusive = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.write().await;
     for url in ["http://127.0.0.1:8080/mcp", "https://localhost/mcp"] {
         let err = validate_remote_mcp_url(url, false)
@@ -365,7 +365,7 @@ async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> Tes
 }
 
 #[tokio::test]
-async fn kv_write_seals_stdio_env_and_settings_export_scrubs_cli_secrets() -> TestResult {
+async fn kv_write_seals_stdio_env_settings_export_scrubs_cli_secrets() -> TestResult {
     let _exclusive = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.write().await;
     let dir = tempdir()?;
     let engine =
@@ -443,7 +443,7 @@ async fn kv_write_seals_stdio_env_and_settings_export_scrubs_cli_secrets() -> Te
 }
 
 #[test]
-fn mcp_headers_blocks_bearer_tokens_on_backslash_authority_http_urls() {
+fn mcp_headers_blocks_bearer_tokens_backslash_authority_http_urls() {
     let spec = McpHeaderSpec {
         method: "tools/list",
         tool_name: None,
@@ -535,7 +535,7 @@ async fn spawn_slow_sse_server(
 }
 
 #[tokio::test(start_paused = true)]
-async fn http_rpc_budgets_fail_fast_for_discover_initialize_and_tools_list() -> TestResult {
+async fn http_rpc_budgets_fail_fast_for_discover_initialize_tools_list() -> TestResult {
     let transport = McpHttpTransport::new();
 
     // 1. Blackholed server/discover fails at 10s (MCP_DISCOVER_PROBE_TIMEOUT).
@@ -583,7 +583,7 @@ async fn http_rpc_budgets_fail_fast_for_discover_initialize_and_tools_list() -> 
 }
 
 #[tokio::test]
-async fn sse_resume_404_and_410_evict_session_and_reinitialize_cleanly() -> TestResult {
+async fn sse_resume_404_410_evict_session_reinitialize_cleanly() -> TestResult {
     let transport = McpHttpTransport::new();
     let init_ok = json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}});
     let call_ok =
@@ -624,7 +624,7 @@ async fn sse_resume_404_and_410_evict_session_and_reinitialize_cleanly() -> Test
 }
 
 #[tokio::test(start_paused = true)]
-async fn sse_resume_enforces_single_shared_deadline_and_byte_cap() -> TestResult {
+async fn sse_resume_enforces_single_shared_deadline_byte_cap() -> TestResult {
     let transport = McpHttpTransport::new();
 
     // 1. Four sequential attempts totaling 12 min must fail at one 10-minute MCP_SSE_MAX_OPEN cap.
@@ -670,7 +670,7 @@ async fn sse_resume_enforces_single_shared_deadline_and_byte_cap() -> TestResult
 }
 
 #[tokio::test]
-async fn sse_resume_200_application_json_decodes_and_validates_req_id() -> TestResult {
+async fn sse_resume_200_application_json_decodes_validates_req_id() -> TestResult {
     let transport = McpHttpTransport::new();
     let dropped_sse =
         "id: evt-9\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n";
@@ -778,7 +778,7 @@ fn vault_bearer_resolution_offloads_off_worker() -> TestResult {
 }
 
 #[tokio::test]
-async fn vault_bearer_rotation_and_revocation_apply_per_request() -> TestResult {
+async fn vault_bearer_rotation_revocation_apply_per_request() -> TestResult {
     use std::sync::Arc;
 
     use bistre_crypto::{LocalSecretVault, VaultKey};
@@ -966,7 +966,7 @@ async fn write_http_resp(
 }
 
 #[tokio::test]
-async fn stale_parallel_call_ok_or_rpc_error_never_overwrites_renewed_session() -> TestResult {
+async fn stale_parallel_call_ok_or_rpc_error_never_overwrites_renewed() -> TestResult {
     use std::sync::Arc;
     use tokio::sync::Notify;
 
@@ -1089,7 +1089,7 @@ async fn stale_parallel_call_ok_or_rpc_error_never_overwrites_renewed_session() 
 }
 
 #[tokio::test]
-async fn stale_parallel_call_error_never_evicts_or_deletes_renewed_session() -> TestResult {
+async fn stale_parallel_call_error_never_evicts_or_deletes_renewed() -> TestResult {
     use std::sync::{Arc, Mutex};
     use tokio::sync::Notify;
 
@@ -1227,7 +1227,7 @@ async fn stale_parallel_call_error_never_evicts_or_deletes_renewed_session() -> 
 }
 
 #[tokio::test]
-async fn concurrent_discovery_serializes_initialize_and_deletes_superseded_session() -> TestResult {
+async fn concurrent_discovery_serializes_initialize_deletes_superseded() -> TestResult {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -1370,7 +1370,7 @@ async fn concurrent_discovery_serializes_initialize_and_deletes_superseded_sessi
 }
 
 #[test]
-fn session_id_validation_rejects_control_chars_whitespace_and_oversized_values() {
+fn session_id_validation_rejects_control_chars_whitespace() {
     assert!(super::is_valid_session_id("sess-123_abc.XYZ"));
     assert!(!super::is_valid_session_id(""));
     assert!(!super::is_valid_session_id("   "));
@@ -1396,7 +1396,7 @@ fn http_rpc_budget_enforces_method_timeout_bounds() {
 }
 
 #[test]
-fn jsonrpc_response_rejects_malformed_json_and_propagates_protocol_errors()
+fn jsonrpc_response_rejects_malformed_json_propagates_protocol()
 -> Result<(), Box<dyn std::error::Error>> {
     let bad = super::JsonRpcResponse::from_json_str("{not-json");
     assert_eq!(

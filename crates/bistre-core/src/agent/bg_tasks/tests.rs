@@ -23,7 +23,7 @@ fn long_sleep_cmd() -> &'static str {
 }
 
 #[test]
-fn lifecycle_replay_covers_normal_completion_and_promotion() -> TestResult {
+fn lifecycle_replay_covers_normal_completion_promotion() -> TestResult {
     let completed = TaskLifecycleMachine::replay(&[
         TaskLifecycleEvent::Start { promoted: false },
         TaskLifecycleEvent::Promote,
@@ -58,7 +58,7 @@ fn lifecycle_replay_covers_normal_completion_and_promotion() -> TestResult {
 }
 
 #[test]
-fn lifecycle_replay_enforces_cancellation_and_rejects_invalid_transitions() -> TestResult {
+fn lifecycle_replay_enforces_cancellation_rejects_invalid() -> TestResult {
     let mut machine = TaskLifecycleMachine::new();
     assert!(machine.apply(TaskLifecycleEvent::Promote).is_err());
     assert!(machine.apply(TaskLifecycleEvent::PipesDrained).is_err());
@@ -100,7 +100,7 @@ fn lifecycle_replay_enforces_cancellation_and_rejects_invalid_transitions() -> T
 }
 
 #[test]
-fn lifecycle_rejects_promotion_after_child_exit_and_supports_abort_cleanup() -> TestResult {
+fn lifecycle_rejects_promotion_after_child_exit_supports_abort() -> TestResult {
     let mut completing = TaskLifecycleMachine::replay(&[
         TaskLifecycleEvent::Start { promoted: false },
         TaskLifecycleEvent::ChildExited { exit_code: Some(0) },
@@ -119,7 +119,7 @@ fn lifecycle_rejects_promotion_after_child_exit_and_supports_abort_cleanup() -> 
 }
 
 #[test]
-fn output_accumulator_bounds_tail_ring_and_full_log() {
+fn output_accumulator_bounds_tail_ring_full_log() {
     let snap = Arc::new(Mutex::new(BackgroundTaskRecord {
         id: "task_bound".to_owned(),
         thread_id: "t1".to_owned(),
@@ -145,7 +145,7 @@ fn output_accumulator_bounds_tail_ring_and_full_log() {
 }
 
 #[tokio::test]
-async fn short_shell_command_completes_synchronously_without_backgrounding() -> TestResult {
+async fn short_shell_command_completes_synchronously_without() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg.sqlite"))?;
     let thread = storage.create_thread(None, "bg", bistre_protocol::ThreadMode::Act, None, None)?;
@@ -171,7 +171,7 @@ async fn short_shell_command_completes_synchronously_without_backgrounding() -> 
 }
 
 #[tokio::test]
-async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestResult {
+async fn background_shell_task_persists_delivers_reactive_wakeup() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg2.sqlite"))?;
     let thread =
@@ -215,7 +215,7 @@ async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestRe
 }
 
 #[tokio::test]
-async fn sync_wait_cancellation_kills_child_and_leaves_zero_active_tasks() -> TestResult {
+async fn sync_wait_cancellation_kills_child_leaves_zero_active_tasks() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_cancel.sqlite"))?;
     let thread = storage.create_thread(
@@ -256,7 +256,7 @@ async fn sync_wait_cancellation_kills_child_and_leaves_zero_active_tasks() -> Te
 }
 
 #[tokio::test]
-async fn sync_wait_timeout_auto_promotes_and_delivers_wakeup() -> TestResult {
+async fn sync_wait_timeout_auto_promotes_delivers_wakeup() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_promote.sqlite"))?;
     let thread = storage.create_thread(
@@ -307,7 +307,7 @@ async fn sync_wait_timeout_auto_promotes_and_delivers_wakeup() -> TestResult {
 }
 
 #[tokio::test]
-async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> TestResult {
+async fn kill_all_drain_flushes_final_killed_record_before_returning() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_drain.sqlite"))?;
     let thread = storage.create_thread(
@@ -346,7 +346,7 @@ async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> Te
 }
 
 #[tokio::test]
-async fn kill_all_and_drain_returns_false_when_supervisor_times_out() -> TestResult {
+async fn kill_all_drain_returns_false_when_supervisor_times_out() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_timeout.sqlite"))?;
     let (tx, _rx) = broadcast::channel(8);
@@ -435,8 +435,7 @@ fn bg_tasks_prod_submodules_stay_within_450_sloc_budget() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn delayed_finalization_after_kill_thread_tasks_persists_killed_without_stale_wakeup() -> TestResult
-{
+fn delayed_finalization_after_kill_thread_tasks_persists_killed() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_epoch.sqlite"))?;
     let thread = storage.create_thread(
@@ -492,8 +491,7 @@ fn delayed_finalization_after_kill_thread_tasks_persists_killed_without_stale_wa
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn delayed_finalization_after_kill_all_suppresses_stale_wakeup_and_single_kill_preserves_it()
--> TestResult {
+fn delayed_finalization_after_kill_all_suppresses_stale_wakeup() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_epoch_all.sqlite"))?;
     let thread = storage.create_thread(
@@ -663,7 +661,7 @@ fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResult {
+fn supervisor_progress_finalization_offload_on_current_thread() -> TestResult {
     use crate::off_worker::test_util::{
         assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };
@@ -732,7 +730,7 @@ fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResul
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn live_task_count_tracks_non_terminal_tasks_and_pending_wakeups() -> TestResult {
+async fn live_task_count_tracks_non_terminal_tasks_pending_wakeups() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(StorageHandle::open(dir.path().join("live_count.sqlite"))?);
     let thread = storage.create_thread(
@@ -764,8 +762,7 @@ async fn live_task_count_tracks_non_terminal_tasks_and_pending_wakeups() -> Test
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn dropping_run_or_background_shell_during_initial_persist_cleans_up_task_and_child()
--> TestResult {
+async fn dropping_run_or_background_shell_during_initial_persist() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(StorageHandle::open(dir.path().join("launch_drop.sqlite"))?);
     let thread = storage.create_thread(
@@ -856,7 +853,7 @@ async fn dropping_run_or_background_shell_during_initial_persist_cleans_up_task_
 }
 
 #[tokio::test]
-async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_bound() -> TestResult {
+async fn send_input_rejects_oversized_payload_read_output_enforces() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(StorageHandle::open(dir.path().join("bg-bounds.db"))?);
     let (events_tx, _) = broadcast::channel(16);
@@ -906,7 +903,7 @@ async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_boun
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn shell_launch_mode_normalizes_background_daemon_and_wait_flags() -> TestResult {
+fn shell_launch_mode_normalizes_background_daemon_wait_flags() -> TestResult {
     use std::num::NonZeroU64;
 
     use crate::agent::shell_launch::ShellToolArgs;
@@ -962,7 +959,7 @@ fn shell_launch_mode_normalizes_background_daemon_and_wait_flags() -> TestResult
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn zero_wait_ms_launches_immediate_background_persists_and_delivers_wakeup() -> TestResult {
+async fn zero_wait_ms_launches_immediate_background_persists_delivers() -> TestResult {
     use crate::agent::shell_launch::ShellToolArgs;
 
     let dir = tempfile::tempdir()?;
@@ -1022,7 +1019,7 @@ async fn zero_wait_ms_launches_immediate_background_persists_and_delivers_wakeup
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn daemon_without_background_returns_immediately_persists_and_omits_wakeup() -> TestResult {
+async fn daemon_without_background_returns_immediately_persists_omits() -> TestResult {
     use std::time::Instant;
 
     use crate::agent::shell_launch::ShellToolArgs;
@@ -1072,7 +1069,7 @@ async fn daemon_without_background_returns_immediately_persists_and_omits_wakeup
 
 #[cfg(feature = "desktop-host")]
 #[test]
-fn promotion_race_with_child_exit_keeps_terminal_status_and_event_order() -> TestResult {
+fn promotion_race_with_child_exit_keeps_terminal_status_event_order() -> TestResult {
     use crate::off_worker::test_util::{BlockingPoolGate, run_with_single_blocking_thread};
 
     run_with_single_blocking_thread(|| async {
@@ -1157,8 +1154,7 @@ fn promotion_race_with_child_exit_keeps_terminal_status_and_event_order() -> Tes
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn persist_and_emit_async_suppresses_event_when_monotonic_upsert_rejects_regression()
--> TestResult {
+async fn persist_emit_async_suppresses_event_monotonic_upsert_rejects() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bg_suppress_event.sqlite"))?;
     let thread = storage.create_thread(

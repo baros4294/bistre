@@ -3,7 +3,7 @@ use bistre_protocol::ThreadMode;
 use bistre_storage::BOOT_THREADS_PAGE_SIZE;
 
 #[tokio::test]
-async fn open_and_boot_snapshot_keep_non_boot_subsystems_uninitialized()
+async fn open_boot_snapshot_keep_non_boot_subsystems_uninitialized()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
@@ -37,7 +37,7 @@ async fn open_and_boot_snapshot_keep_non_boot_subsystems_uninitialized()
 }
 
 #[tokio::test]
-async fn boot_snapshot_hydrates_single_boot_page_and_list_threads_page_paginates()
+async fn boot_snapshot_hydrates_single_boot_page_list_threads_page()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
@@ -78,7 +78,7 @@ async fn boot_snapshot_hydrates_single_boot_page_and_list_threads_page_paginates
 }
 
 #[tokio::test]
-async fn open_defers_boot_housekeeping_and_completes_before_first_run()
+async fn open_defers_boot_housekeeping_completes_before_first_run()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");

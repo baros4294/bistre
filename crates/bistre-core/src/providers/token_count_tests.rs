@@ -50,7 +50,7 @@ fn json_ok(body: &Value) -> Scripted {
 }
 
 #[tokio::test]
-async fn anthropic_count_tokens_sends_official_payload_headers_and_caches_hit() -> TestResult {
+async fn anthropic_count_tokens_sends_official_payload_headers_caches_hit() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({ "input_tokens": 412 }))]).await?;
     let client = crate::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
@@ -121,8 +121,7 @@ async fn anthropic_count_tokens_sends_official_payload_headers_and_caches_hit() 
 }
 
 #[tokio::test]
-async fn gemini_count_tokens_sends_generate_content_request_and_parses_total_tokens() -> TestResult
-{
+async fn gemini_count_tokens_sends_generate_content_request_parses() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({ "totalTokens": 789 }))]).await?;
     let client = crate::http_clients::provider_client()?;
     let cache = ExactTokenCountCache::default();
@@ -174,7 +173,7 @@ async fn gemini_count_tokens_sends_generate_content_request_and_parses_total_tok
 }
 
 #[tokio::test]
-async fn openai_responses_input_tokens_sends_bearer_auth_and_parses_count() -> TestResult {
+async fn openai_responses_input_tokens_sends_bearer_auth_parses_count() -> TestResult {
     let server = MockServer::start(vec![json_ok(&json!({
         "object": "response.input_tokens",
         "input_tokens": 1024
@@ -232,7 +231,7 @@ async fn openai_responses_input_tokens_sends_bearer_auth_and_parses_count() -> T
 }
 
 #[tokio::test]
-async fn falls_back_gracefully_on_http_error_timeout_unauthenticated_and_custom() -> TestResult {
+async fn falls_back_gracefully_http_error_timeout_unauthenticated_custom() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::json(500, &json!({ "error": "server_error" })),
         Scripted::hang(),
@@ -323,7 +322,7 @@ async fn falls_back_gracefully_on_http_error_timeout_unauthenticated_and_custom(
 }
 
 #[tokio::test]
-async fn engine_context_breakdown_uses_exact_provider_count_caches_and_invalidates() -> TestResult {
+async fn engine_context_breakdown_uses_exact_provider_count_caches() -> TestResult {
     let server = MockServer::start(vec![
         json_ok(&json!({ "input_tokens": 2500 })),
         json_ok(&json!({ "input_tokens": 2600 })),

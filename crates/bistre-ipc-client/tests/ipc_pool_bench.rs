@@ -315,7 +315,7 @@ mod unix_bench {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "benchmark; run explicitly with --ignored"]
-    async fn bench_binary_streaming_and_history_wire() -> TestResult {
+    async fn bench_binary_streaming_history_wire() -> TestResult {
         use bistre_ipc_client::client::write_ipc_frame_with_buf;
         use bistre_ipc_client::pool::PersistentFrameReader;
         use bistre_protocol::{

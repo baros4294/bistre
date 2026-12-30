@@ -65,7 +65,7 @@ final class _BinWriter {
 }
 
 void main() {
-  test('decodeThreadsBin decodes all fields, optionals, and empty list', () {
+  test('decodeThreadsBin decodes all fields, optionals, empty list', () {
     final empty = _BinWriter()..u32(0);
     expect(decodeThreadsBin(empty.takeBytes()), isEmpty);
 
@@ -120,38 +120,35 @@ void main() {
     expect(threads[1].createdAtMs, 100);
   });
 
-  test(
-    'decodeTreeOutlineBin decodes roles, optional parentId, and empty list',
-    () {
-      final empty = _BinWriter()..u32(0);
-      expect(decodeTreeOutlineBin(empty.takeBytes()), isEmpty);
+  test('decodeTreeOutlineBin decodes roles, optional parentId, empty list', () {
+    final empty = _BinWriter()..u32(0);
+    expect(decodeTreeOutlineBin(empty.takeBytes()), isEmpty);
 
-      final w = _BinWriter()
-        ..u32(2)
-        ..str('n-1')
-        ..optStr(null)
-        ..u8(1)
-        ..str('Hello preview')
-        ..i64(1000)
-        ..str('n-2')
-        ..optStr('n-1')
-        ..u8(2)
-        ..str('Reply preview')
-        ..i64(2000);
+    final w = _BinWriter()
+      ..u32(2)
+      ..str('n-1')
+      ..optStr(null)
+      ..u8(1)
+      ..str('Hello preview')
+      ..i64(1000)
+      ..str('n-2')
+      ..optStr('n-1')
+      ..u8(2)
+      ..str('Reply preview')
+      ..i64(2000);
 
-      final nodes = decodeTreeOutlineBin(w.takeBytes());
-      expect(nodes.length, 2);
-      expect(nodes[0].id, 'n-1');
-      expect(nodes[0].parentId, isNull);
-      expect(nodes[0].role, 'user');
-      expect(nodes[0].preview, 'Hello preview');
-      expect(nodes[1].parentId, 'n-1');
-      expect(nodes[1].role, 'assistant');
-      expect(nodes[1].createdAtMs, 2000);
-    },
-  );
+    final nodes = decodeTreeOutlineBin(w.takeBytes());
+    expect(nodes.length, 2);
+    expect(nodes[0].id, 'n-1');
+    expect(nodes[0].parentId, isNull);
+    expect(nodes[0].role, 'user');
+    expect(nodes[0].preview, 'Hello preview');
+    expect(nodes[1].parentId, 'n-1');
+    expect(nodes[1].role, 'assistant');
+    expect(nodes[1].createdAtMs, 2000);
+  });
 
-  test('decodeProjectedNodesBin decodes attachments, chips, and flags', () {
+  test('decodeProjectedNodesBin decodes attachments, chips, flags', () {
     final empty = _BinWriter()..u32(0);
     expect(decodeProjectedNodesBin(empty.takeBytes()), isEmpty);
 
@@ -197,55 +194,52 @@ void main() {
     expect(n.truncated, isFalse);
   });
 
-  test(
-    'binary history decoders reject truncated, trailing, and invalid tags',
-    () {
-      final validOutline =
-          (_BinWriter()
-                ..u32(1)
-                ..str('n-1')
-                ..optStr(null)
-                ..u8(1)
-                ..str('hi')
-                ..i64(1))
-              .takeBytes();
+  test('binary history decoders reject truncated, trailing, invalid tags', () {
+    final validOutline =
+        (_BinWriter()
+              ..u32(1)
+              ..str('n-1')
+              ..optStr(null)
+              ..u8(1)
+              ..str('hi')
+              ..i64(1))
+            .takeBytes();
 
-      final withTrailing = Uint8List.fromList(<int>[...validOutline, 0xFF]);
-      final truncated = validOutline.sublist(0, validOutline.length - 1);
+    final withTrailing = Uint8List.fromList(<int>[...validOutline, 0xFF]);
+    final truncated = validOutline.sublist(0, validOutline.length - 1);
 
-      expect(() => decodeTreeOutlineBin(Uint8List(0)), throwsFormatException);
-      expect(() => decodeTreeOutlineBin(withTrailing), throwsFormatException);
-      expect(() => decodeTreeOutlineBin(truncated), throwsFormatException);
+    expect(() => decodeTreeOutlineBin(Uint8List(0)), throwsFormatException);
+    expect(() => decodeTreeOutlineBin(withTrailing), throwsFormatException);
+    expect(() => decodeTreeOutlineBin(truncated), throwsFormatException);
 
-      final badOptTag =
-          (_BinWriter()
-                ..u32(1)
-                ..str('n-1')
-                ..u8(2))
-              .takeBytes();
-      expect(() => decodeTreeOutlineBin(badOptTag), throwsFormatException);
+    final badOptTag =
+        (_BinWriter()
+              ..u32(1)
+              ..str('n-1')
+              ..u8(2))
+            .takeBytes();
+    expect(() => decodeTreeOutlineBin(badOptTag), throwsFormatException);
 
-      final badBoolNode =
-          (_BinWriter()
-                ..u32(1)
-                ..str('n-1')
-                ..str('t-1')
-                ..optStr(null)
-                ..u8(1)
-                ..str('body')
-                ..optStr(null)
-                ..i64(1)
-                ..u32(0)
-                ..u32(0)
-                ..u8(2)
-                ..u8(0))
-              .takeBytes();
-      expect(() => decodeProjectedNodesBin(badBoolNode), throwsFormatException);
-      expect(() => decodeThreadsBin(Uint8List(0)), throwsFormatException);
-    },
-  );
+    final badBoolNode =
+        (_BinWriter()
+              ..u32(1)
+              ..str('n-1')
+              ..str('t-1')
+              ..optStr(null)
+              ..u8(1)
+              ..str('body')
+              ..optStr(null)
+              ..i64(1)
+              ..u32(0)
+              ..u32(0)
+              ..u8(2)
+              ..u8(0))
+            .takeBytes();
+    expect(() => decodeProjectedNodesBin(badBoolNode), throwsFormatException);
+    expect(() => decodeThreadsBin(Uint8List(0)), throwsFormatException);
+  });
 
-  test('decodeAgentRunBin and decodeAgentRunsBin decode fields and reject malformed bytes', () {
+  test('decodeAgentRunBin, decodeAgentRunsBin decode fields, blocks', () {
     final empty = _BinWriter()..u32(0);
     expect(decodeAgentRunsBin(empty.takeBytes()), isEmpty);
 
@@ -320,66 +314,69 @@ void main() {
     );
   });
 
-  test('decodeAgentRunBin decodes all 14 EngineRunStatus wire tags and rejects unknown tags', () {
-    Uint8List encodeRunWithStatusTag(int tag) {
-      final w = _BinWriter()
-        ..str('run-tag-$tag')
-        ..str('t-1')
-        ..optStr(null)
-        ..optStr(null)
-        ..u8(0)
-        ..u8(tag)
-        ..u32(0)
-        ..u32(10)
-        ..u8(0)
-        ..optStr(null)
-        ..optI64(null)
-        ..i64(1000)
-        ..str('')
-        ..str('')
-        ..i64(0)
-        ..optStr(null)
-        ..i64(1000)
-        ..i64(1000)
-        ..u32(0)
-        ..optStr(null)
-        ..optStr(null)
-        ..optStr(null)
-        ..optStr(null)
-        ..optStr(null)
-        ..optStr(null)
-        ..optStr(null);
-      return w.takeBytes();
-    }
+  test(
+    'decodeAgentRunBin decodes all 14 EngineRunStatus wire tags, blocks',
+    () {
+      Uint8List encodeRunWithStatusTag(int tag) {
+        final w = _BinWriter()
+          ..str('run-tag-$tag')
+          ..str('t-1')
+          ..optStr(null)
+          ..optStr(null)
+          ..u8(0)
+          ..u8(tag)
+          ..u32(0)
+          ..u32(10)
+          ..u8(0)
+          ..optStr(null)
+          ..optI64(null)
+          ..i64(1000)
+          ..str('')
+          ..str('')
+          ..i64(0)
+          ..optStr(null)
+          ..i64(1000)
+          ..i64(1000)
+          ..u32(0)
+          ..optStr(null)
+          ..optStr(null)
+          ..optStr(null)
+          ..optStr(null)
+          ..optStr(null)
+          ..optStr(null)
+          ..optStr(null);
+        return w.takeBytes();
+      }
 
-    final decoded = <EngineRunStatus>[
-      for (var tag = 0; tag < EngineRunStatus.values.length; tag++)
-        decodeAgentRunBin(encodeRunWithStatusTag(tag)).status,
-    ];
-    expect(decoded, EngineRunStatus.values);
-    expect([
-      for (final s in decoded) EngineRunStatus.tryParse(s.wireValue),
-    ], EngineRunStatus.values);
-    expect(
-      EngineRunStatus.tryParse('awaiting_approval'),
-      EngineRunStatus.waitingApproval,
-    );
-    expect(EngineRunStatus.tryParse('unknown_status'), isNull);
-    for (final invalidTag in const <int>[14, 255]) {
+      final decoded = <EngineRunStatus>[
+        for (var tag = 0; tag < EngineRunStatus.values.length; tag++)
+          decodeAgentRunBin(encodeRunWithStatusTag(tag)).status,
+      ];
+      expect(decoded, EngineRunStatus.values);
+      expect([
+        for (final s in decoded) EngineRunStatus.tryParse(s.wireValue),
+      ], EngineRunStatus.values);
       expect(
-        () => decodeAgentRunBin(encodeRunWithStatusTag(invalidTag)),
-        throwsA(
-          isA<FormatException>().having(
-            (e) => e.message,
-            'message',
-            'binary_run_status_tag',
-          ),
-        ),
+        EngineRunStatus.tryParse('awaiting_approval'),
+        EngineRunStatus.waitingApproval,
       );
-    }
-  });
+      expect(EngineRunStatus.tryParse('unknown_status'), isNull);
+      for (final invalidTag in const <int>[14, 255]) {
+        expect(
+          () => decodeAgentRunBin(encodeRunWithStatusTag(invalidTag)),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              'binary_run_status_tag',
+            ),
+          ),
+        );
+      }
+    },
+  );
 
-  test('BinReader shared tag, string map, and full/list decode helpers', () {
+  test('BinReader shared tag, string map, full/list decode helpers', () {
     final w = BinWriter()
       ..writeU8(1)
       ..writeU8(1)

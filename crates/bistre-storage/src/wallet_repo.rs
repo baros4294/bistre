@@ -388,7 +388,7 @@ mod tests {
     use super::extract_committed_meta_spend;
 
     #[test]
-    fn extract_meta_spend_handles_valid_unknown_and_wrong_typed_fields() {
+    fn extract_meta_spend_handles_valid_unknown_wrong_typed_fields() {
         let valid = r#"{"request_id":" req-1\u002d0 ","provider_id":"openai","model_id":"test-chat-model","cost_micros":750,"input_tokens":120,"output_tokens":45,"extra":{"nested":[1,2]}}"#;
         let spend =
             extract_committed_meta_spend(valid, "openai", "test-chat-model", Some("req-1-0"));

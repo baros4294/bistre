@@ -24,7 +24,7 @@ fn built_in_prompts_follow_the_prompt_rules() {
 }
 
 #[test]
-fn title_prompt_uses_default_when_empty_and_custom_when_set() {
+fn title_prompt_uses_default_when_empty_custom_when_set() {
     assert_eq!(title_prompt(""), DEFAULT_TITLE_PROMPT);
     assert_eq!(title_prompt("  "), DEFAULT_TITLE_PROMPT);
     assert_eq!(
@@ -34,7 +34,7 @@ fn title_prompt_uses_default_when_empty_and_custom_when_set() {
 }
 
 #[test]
-fn sanitize_generated_title_strips_quotes_headings_and_trailing_punctuation() {
+fn sanitize_generated_title_strips_quotes_headings_trailing() {
     assert_eq!(
         sanitize_generated_title("## \"Rust async error handling.\"\nExtra line"),
         "Rust async error handling"
@@ -90,7 +90,7 @@ async fn gemini_engine_with_thread(
 }
 
 #[tokio::test]
-async fn gemini_title_generation_uses_step_list_1024_budget_and_succeeds_first_try() -> TestResult {
+async fn gemini_title_generation_uses_step_list_1024_budget_succeeds() -> TestResult {
     let sse = concat!(
         "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"thought_summary\",\"content\":{\"text\":\"Picking concise topic\"}}}\n\n",
         "data: {\"event_type\":\"step.delta\",\"delta\":{\"type\":\"text\",\"text\":\"SQLite WAL Concurrent Reads\"}}\n\n",
@@ -252,7 +252,7 @@ fn gemini_text_sse(text: &str) -> Scripted {
 }
 
 #[test]
-fn utility_title_and_translate_run_blocking_io_off_worker() -> TestResult {
+fn utility_title_translate_run_blocking_io_off_worker() -> TestResult {
     use crate::off_worker::test_util::{
         assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };

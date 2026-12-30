@@ -190,7 +190,7 @@ CI_WORKFLOW_JOB_MAP: Dict[str, _CiWorkflowJobRule] = {
 
 WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
     "tools/bistre-tool/src/size_check.rs",
-    "docs/CI_AND_RELEASE.md",
+    "docs/CI_RELEASE.md",
     "crates/bistre-core/src/ota/updater.rs",
     "apps/bistre_app/android/app/src/main/startup-prof.txt",
     "apps/bistre_app/android/app/src/main/AndroidManifest.xml",
@@ -200,7 +200,6 @@ WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
     "apps/bistre_app/windows/CMakeLists.txt",
     "apps/bistre_app/windows/runner/CMakeLists.txt",
     "apps/bistre_app/linux/CMakeLists.txt",
-    "apps/bistre_app/test/platform/host_action_l10n_suite.dart",
     "crates/bistre-daemon/build.rs",
     "crates/bistre-ffi/build.rs",
     "crates/bistre-ffi/build_linker.rs",
@@ -346,9 +345,9 @@ def is_guarded_doc(path: str) -> bool:
         "SECURITY.md",
         "THIRD_PARTY_NOTICES.md",
         "docs/ARCHITECTURE.md",
-        "docs/PROVIDERS_AND_AGENT.md",
+        "docs/PROVIDERS_AGENT.md",
         "docs/UI_DESIGN.md",
-        "docs/CI_AND_RELEASE.md",
+        "docs/CI_RELEASE.md",
     ) or (path.startswith(".agents/skills/") and path.endswith("/SKILL.md"))
 
 
@@ -625,10 +624,7 @@ def plan_single_pr(
             has_flutter_ui = True
             has_guard_lint = True
             has_dart_guard = True
-        if (
-            f == "apps/bistre_app/integration_test/ui_frame_jank_trace_test.dart"
-            or f.startswith("apps/bistre_app/test_driver/")
-        ):
+        if f.startswith("apps/bistre_app/test_driver/"):
             has_desktop_linux = True
             if is_main_commit:
                 has_desktop_windows = True

@@ -9,7 +9,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// Every chat and its files survive a zip round trip, and a file changed inside the zip
 /// stops the import before any chat is added.
 #[test]
-fn chats_and_their_files_round_trip_through_a_zip() -> TestResult {
+fn chats_their_files_round_trip_through_a_zip() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("a.sqlite"))?;
     let att = store_attachment_bytes(
@@ -99,8 +99,7 @@ fn write_test_zip(path: &Path, chats_json: &str, blobs: &[(&str, &[u8])]) -> Tes
 }
 
 #[test]
-fn duplicate_zip_attachment_entries_succeed_when_valid_and_fail_before_commit_when_conflicting()
--> TestResult {
+fn duplicate_zip_attachment_entries_succeed_valid_fail_before() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
     let att = store_attachment_bytes(
@@ -160,7 +159,7 @@ fn duplicate_zip_attachment_entries_succeed_when_valid_and_fail_before_commit_wh
 }
 
 #[test]
-fn promotion_failure_leaves_sqlite_unchanged_and_cleans_stage_dir() -> TestResult {
+fn promotion_failure_leaves_sqlite_unchanged_cleans_stage_dir() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
     let att = store_attachment_bytes(
@@ -265,7 +264,7 @@ fn sqlite_import_failure_rolls_back_only_newly_promoted_blobs() -> TestResult {
 }
 
 #[test]
-fn cyclic_dag_sqlite_commit_failure_rolls_back_only_newly_promoted_blobs() -> TestResult {
+fn cyclic_dag_sqlite_commit_failure_rolls_back_only_newly() -> TestResult {
     let src_dir = tempdir()?;
     let existing_att = store_attachment_bytes(
         src_dir.path(),
@@ -340,7 +339,7 @@ fn cyclic_dag_sqlite_commit_failure_rolls_back_only_newly_promoted_blobs() -> Te
 }
 
 #[test]
-fn imported_attachments_dir_and_blobs_use_private_permissions() -> TestResult {
+fn imported_attachments_dir_blobs_use_private_permissions() -> TestResult {
     let src_dir = tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("src.sqlite"))?;
     let att = store_attachment_bytes(

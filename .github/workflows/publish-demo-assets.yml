@@ -8,24 +8,6 @@ name: Publish Demo Assets
 # preset via `tools/assemble_demo_mp4.py --preset`, and force-pushes the fresh
 # orphan commit to `origin/assets`. Non-`main` refs fail fast up front.
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "apps/bistre_app/lib/**"
-      - "apps/bistre_app/assets/**"
-      - "apps/bistre_app/pubspec.yaml"
-      - "apps/bistre_app/pubspec.lock"
-      - "pubspec.lock"
-      - "apps/bistre_app/test/demo_capture.dart"
-      - "apps/bistre_app/test/support/demo_caption_overlay.dart"
-      - "apps/bistre_app/test/support/demo_pointer_overlay.dart"
-      - "apps/bistre_app/test/support/gallery_*.dart"
-      - "crates/bistre-protocol/**"
-      - "crates/bistre-core/src/engine/render_projection.rs"
-      - "crates/bistre-core/src/catalog/settings_projection.rs"
-      - "tools/assemble_demo_mp4.py"
-      - "tools/_demo_mp4_*.py"
-      - ".github/workflows/publish-demo-assets.yml"
   workflow_dispatch:
 
 permissions: {}
@@ -42,7 +24,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      should_run: ${{ steps.filter.outputs.should_run }}
       flutter_version: ${{ steps.toolchain.outputs.flutter_version }}
     steps:
       - name: Verify refs/heads/main target
@@ -60,101 +41,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 2
+          fetch-depth: 1
           persist-credentials: false
-      - name: Evaluate demo asset trigger
-        id: filter
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" != "push" ]; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Trigger event is ${EVENT_NAME}; running full demo asset capture."
-            exit 0
-          fi
-          valid_sha='^[0-9a-f]{40}$'
-          zero_sha='0000000000000000000000000000000000000000'
-          if ! [[ "$BEFORE_SHA" =~ $valid_sha && "$HEAD_SHA" =~ $valid_sha ]] || [ "$BEFORE_SHA" = "$zero_sha" ]; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Commit range unavailable; failing open to run demo asset capture."
-            exit 0
-          fi
-          if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-            GIT_CONFIG_COUNT=1 \
-              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
-              git fetch --no-tags --depth=1 origin "$BEFORE_SHA" || true
-          fi
-          if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Base commit ${BEFORE_SHA} unavailable; failing open to run demo asset capture."
-            exit 0
-          fi
-          should_run="$(python3 - "$BEFORE_SHA" "$HEAD_SHA" <<'PY'
-          import fnmatch
-          import re
-          import subprocess
-          import sys
-          from pathlib import Path
-
-          before_sha, head_sha = sys.argv[1], sys.argv[2]
-          wf_lines = Path(".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8").splitlines()
-          paths_start = next(i for i, line in enumerate(wf_lines) if line.strip() == "paths:") + 1
-          watched: list[str] = []
-          for line in wf_lines[paths_start:]:
-              if not line.startswith("      - "):
-                  break
-              watched.append(line.strip().removeprefix("- ").strip().strip('"').strip("'"))
-
-          def is_watched(path: str) -> bool:
-              for pattern in watched:
-                  if pattern.endswith("/**"):
-                      if path.startswith(pattern[:-2]):
-                          return True
-                  elif fnmatch.fnmatchcase(path, pattern):
-                      return True
-              return False
-
-          changed = [
-              p
-              for p in subprocess.check_output(
-                  ["git", "diff", "--name-only", f"{before_sha}..{head_sha}"], text=True
-              ).splitlines()
-              if p.strip()
-          ]
-          matched = [p for p in changed if is_watched(p)]
-          if matched != ["apps/bistre_app/pubspec.yaml"]:
-              print("true")
-              sys.exit(0)
-
-          diff_lines = subprocess.check_output(
-              ["git", "diff", "-U0", f"{before_sha}..{head_sha}", "--", "apps/bistre_app/pubspec.yaml"],
-              text=True,
-          ).splitlines()
-          hunk_edits = [
-              line[1:]
-              for line in diff_lines
-              if (line.startswith("+") or line.startswith("-"))
-              and not line.startswith("+++")
-              and not line.startswith("---")
-          ]
-          if hunk_edits and all(re.fullmatch(r"version:\s+[^\s#]+(?:\s*#.*)?", line) for line in hunk_edits):
-              print("false")
-          else:
-              print("true")
-          PY
-          )"
-          echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
-          echo "Demo asset filter resolved should_run=${should_run} for ${BEFORE_SHA:0:7}..${HEAD_SHA:0:7}."
       - name: Read pinned Flutter and Rust versions from ci.yml
         id: toolchain
-        if: steps.filter.outputs.should_run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -172,13 +62,12 @@ jobs:
           printf 'rust_version=%s\n' "$rust_version" >> "$GITHUB_OUTPUT"
       - name: Restore cached libbistre_ffi library
         id: ffi-lib-cache
-        if: steps.filter.outputs.should_run == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/debug/libbistre_ffi.so
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Setup Rust toolchain on FFI cache miss
-        if: steps.filter.outputs.should_run == 'true' && steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
@@ -187,7 +76,7 @@ jobs:
           cache-workspace-crates: "false"
           cache-save-if: "false"
       - name: Build libbistre_ffi library on cache miss
-        if: steps.filter.outputs.should_run == 'true' && steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           CARGO_INCREMENTAL: "0"
@@ -196,13 +85,12 @@ jobs:
           set -euo pipefail
           cargo build --locked -p bistre-ffi
       - name: Save libbistre_ffi cache on cache miss
-        if: steps.filter.outputs.should_run == 'true' && steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/debug/libbistre_ffi.so
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Upload libbistre_ffi artifact
-        if: steps.filter.outputs.should_run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bistre-ffi-debug-linux
@@ -213,7 +101,6 @@ jobs:
   capture-demo:
     name: Capture Demo (${{ matrix.label }})
     needs: [prepare-ffi]
-    if: needs.prepare-ffi.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -331,7 +218,6 @@ jobs:
   publish:
     name: Publish Demo Assets
     needs: [prepare-ffi, capture-demo]
-    if: needs.prepare-ffi.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

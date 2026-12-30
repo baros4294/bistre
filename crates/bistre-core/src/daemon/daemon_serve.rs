@@ -390,7 +390,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn malformed_frames_and_shutdown_cancellation_exit_cleanly() -> TestResult {
+    async fn malformed_frames_shutdown_cancellation_exit_cleanly() -> TestResult {
         let dir = tempfile::tempdir()?;
         let engine = crate::InProcessEngine::open(dir.path(), None)?;
         let apps = AttachedApps::default();

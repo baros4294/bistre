@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn locked_vault_fails_closed_on_reads_and_writes() -> Result<(), Box<dyn std::error::Error>> {
+    fn locked_vault_fails_closed_on_reads_writes() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let vault = crate::LocalSecretVault::with_protection(
             dir.path(),

@@ -50,7 +50,7 @@ fn to_hex(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn sha1_and_rfc6455_vectors_match_specifications() {
+fn sha1_rfc6455_vectors_match_specifications() {
     assert_eq!(
         to_hex(&sha1_digest(b"")),
         "da39a3ee5e6b4b0d3255bfef95601890afd80709"
@@ -72,7 +72,7 @@ fn sha1_and_rfc6455_vectors_match_specifications() {
 }
 
 #[tokio::test]
-async fn ws_handshake_enforces_header_size_limit_and_eof() {
+async fn ws_handshake_enforces_header_size_limit_eof() {
     let (client, mut server) = tokio::io::duplex(MAX_WS_HANDSHAKE_HEADER_BYTES + 1024);
     let mut client = LiveByteStream::from_async_io(client);
     let srv_oversized = crate::task_spawn::spawn_erased(async move {
@@ -108,7 +108,7 @@ async fn ws_handshake_enforces_header_size_limit_and_eof() {
 }
 
 #[tokio::test]
-async fn decoder_rejects_unexpected_continuation_interleaved_data_and_oversized_frames() {
+async fn decoder_rejects_unexpected_continuation_interleaved_data() {
     let mut dec = WsFrameDecoder::default();
     let cont_frame = build_raw_frame(true, 0x0, None, b"orphan");
     let err = dec

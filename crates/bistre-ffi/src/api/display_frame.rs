@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_projector_releases_overflow_buffer_after_read_and_reset()
+    fn stream_projector_releases_overflow_buffer_after_read_reset()
     -> Result<(), Box<dyn std::error::Error>> {
         let handle = stream_projector_create();
         let burst = format!("# Burst\n\n{}\n\n", "word ".repeat(2000));

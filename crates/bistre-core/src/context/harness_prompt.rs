@@ -60,7 +60,7 @@ mod tests {
     use crate::test_support::prompt_rule_breaks;
 
     #[test]
-    fn harness_prompt_is_purely_descriptive_and_under_token_budget() {
+    fn harness_prompt_is_purely_descriptive_under_token_budget() {
         let roots = vec![PathBuf::from("C:/work/repo")];
         let prompt = build_harness_prompt(ThreadMode::Act, &roots, ShellKind::Pwsh);
         assert!(prompt.contains(std::env::consts::OS), "{prompt}");
@@ -93,7 +93,7 @@ mod tests {
     }
 
     #[test]
-    fn append_agent_prompt_context_injects_runtime_only_when_tools_active()
+    fn append_agent_prompt_context_injects_runtime_only_tools_active()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("harness.sqlite"))?;

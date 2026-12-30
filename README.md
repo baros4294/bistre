@@ -47,7 +47,7 @@ crates/bistre-protocol-macros Zero-dependency proc-macro crate for settings sche
 crates/bistre-daemon          Active-scoped desktop daemon (IPC, housekeeping, OS sleep guard)
 ```
 
-[Architecture](docs/ARCHITECTURE.md) · [Providers & Agent](docs/PROVIDERS_AND_AGENT.md) · [UI Design System](docs/UI_DESIGN.md) · [CI & Release](docs/CI_AND_RELEASE.md)
+[Architecture](docs/ARCHITECTURE.md) · [Providers & Agent](docs/PROVIDERS_AGENT.md) · [UI Design System](docs/UI_DESIGN.md) · [CI & Release](docs/CI_RELEASE.md)
 
 ## Development
 

@@ -75,7 +75,7 @@ mod tests {
     use super::{civil_from_days, days_from_civil, parse_rfc3339_utc_ms};
 
     #[test]
-    fn unix_epoch_and_adjacent_days() {
+    fn unix_epoch_adjacent_days() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(days_from_civil(1970, 1, 2), 1);
@@ -86,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn leap_years_and_century_rules() {
+    fn leap_years_century_rules() {
         let feb28_2024 = days_from_civil(2024, 2, 28);
         assert_eq!(days_from_civil(2024, 2, 29), feb28_2024 + 1);
         assert_eq!(days_from_civil(2024, 3, 1), feb28_2024 + 2);

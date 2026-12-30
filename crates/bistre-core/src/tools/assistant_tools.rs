@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn assistant_overrides_supersede_global_trust_and_web_search()
+    fn assistant_overrides_supersede_global_trust_web_search()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite3"))?;

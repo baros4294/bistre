@@ -139,7 +139,7 @@ fn stream_terminal_transitions_are_monotonic() {
 }
 
 #[test]
-fn error_parts_and_messages_handle_whitespace_nested_strings_and_sse_plain_text() {
+fn error_parts_messages_handle_whitespace_nested_strings_sse() {
     assert_eq!(
         error_kind_from_parts(Some("   "), Some("ERROR"), Some("503")),
         FinishKind::Error {

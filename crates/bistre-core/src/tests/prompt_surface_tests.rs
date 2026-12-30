@@ -80,8 +80,7 @@ fn golden_path(dialect: ProviderDialect) -> PathBuf {
 }
 
 #[test]
-fn prompt_surface_prefix_is_pinned_and_stable_per_dialect() -> Result<(), Box<dyn std::error::Error>>
-{
+fn prompt_surface_prefix_is_pinned_stable_per_dialect() -> Result<(), Box<dyn std::error::Error>> {
     let catalog = ActiveToolCatalog {
         canonical_schemas: crate::tools::builtin_tool_schemas(true),
         ..ActiveToolCatalog::default()
@@ -154,7 +153,7 @@ fn anthropic_cache_breakpoints_are_placed_on_the_wire_body() {
 /// Default workspace harness prefix (runtime prompt + default workspace schemas) stays minimal;
 /// `MinimalShell` desktop profile stays even smaller.
 #[test]
-fn default_and_minimal_shell_static_prefixes_stay_within_token_budgets()
+fn default_minimal_shell_static_prefixes_stay_within_token_budgets()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = bistre_storage::StorageHandle::open(dir.path().join("budget.sqlite"))?;

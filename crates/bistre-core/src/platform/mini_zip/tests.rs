@@ -37,7 +37,7 @@ fn patch_first_cdh(
 }
 
 #[test]
-fn roundtrips_stored_and_deflated_entries_and_checks_crc() -> TestResult {
+fn roundtrips_stored_deflated_entries_checks_crc() -> TestResult {
     let mut buf = Vec::new();
     {
         let mut zw = MiniZipWriter::new(Cursor::new(&mut buf));
@@ -67,7 +67,7 @@ fn roundtrips_stored_and_deflated_entries_and_checks_crc() -> TestResult {
 }
 
 #[test]
-fn enclosed_name_rejects_traversal_control_bytes_and_absolute_paths() {
+fn enclosed_name_rejects_traversal_control_bytes_absolute_paths() {
     let mk = |name: &str| ZipEntryMeta {
         name: name.to_owned(),
         method: 0,
@@ -102,7 +102,7 @@ fn enclosed_name_rejects_traversal_control_bytes_and_absolute_paths() {
 }
 
 #[test]
-fn rejects_stored_size_mismatch_and_truncated_stored_entry() -> TestResult {
+fn rejects_stored_size_mismatch_truncated_stored_entry() -> TestResult {
     let base = build_single_zip("a.txt", b"hello stored world", false)?;
 
     let mut bad_comp = base.clone();
@@ -121,7 +121,7 @@ fn rejects_stored_size_mismatch_and_truncated_stored_entry() -> TestResult {
 }
 
 #[test]
-fn enforces_crc32_at_exact_max_bytes_for_stored_and_deflated() -> TestResult {
+fn enforces_crc32_at_exact_max_bytes_for_stored_deflated() -> TestResult {
     let s_payload = b"exact-len-12";
     let d_payload = b"deflated-exact-length-payload!";
     let mut s_zip = build_single_zip("s.txt", s_payload, false)?;
@@ -159,7 +159,7 @@ fn enforces_crc32_at_exact_max_bytes_for_stored_and_deflated() -> TestResult {
 }
 
 #[test]
-fn rejects_deflated_size_mismatch_and_stream_exceeding_uncomp_size() -> TestResult {
+fn rejects_deflated_size_mismatch_stream_exceeding_uncomp_size() -> TestResult {
     let payload = b"deflated payload of 32 bytes!!!!";
     let base = build_single_zip("d.txt", payload, true)?;
 
@@ -188,7 +188,7 @@ fn rejects_deflated_size_mismatch_and_stream_exceeding_uncomp_size() -> TestResu
 }
 
 #[test]
-fn allows_valid_capped_prefix_reads_and_edge_cases() -> TestResult {
+fn allows_valid_capped_prefix_reads_edge_cases() -> TestResult {
     let s_payload = b"0123456789abcdef";
     let d_payload = b"repeated prefix test repeated prefix test";
     let mut s_zip = build_single_zip("s.txt", s_payload, false)?;
@@ -225,7 +225,7 @@ fn allows_valid_capped_prefix_reads_and_edge_cases() -> TestResult {
 }
 
 #[test]
-fn rejects_zip_bomb_ratio_and_oversized_cd_without_oom() -> TestResult {
+fn rejects_zip_bomb_ratio_oversized_cd_without_oom() -> TestResult {
     // 2 MiB of zeros compresses to ~2 KiB (~1000:1 ratio) -> must trigger ratio guard.
     let bomb_payload = vec![0_u8; 2 * 1024 * 1024];
     let bomb_zip = build_single_zip("bomb.bin", &bomb_payload, true)?;

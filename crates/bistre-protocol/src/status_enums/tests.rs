@@ -51,7 +51,7 @@ fn existing_protocol_enums_fail_closed_on_unknown_strings() {
 }
 
 #[test]
-fn closed_status_enums_roundtrip_and_fail_closed() {
+fn closed_status_enums_roundtrip_fail_closed() {
     assert_eq!(
         RunStepStatus::try_parse(RunStepStatus::RetryAuthorized.as_str()),
         Some(RunStepStatus::RetryAuthorized)

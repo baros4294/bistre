@@ -300,7 +300,7 @@ fn open_confined_rejects_workspace_symlinks() -> TestResult {
 }
 
 #[test]
-fn resolve_confined_dir_canonicalizes_child_and_rejects_symlink_escape() -> TestResult {
+fn resolve_confined_dir_canonicalizes_child_rejects_symlink_escape() -> TestResult {
     use bistre_crypto::fs_confinement::{normalize_windows_verbatim, resolve_confined_dir};
     use std::io::ErrorKind;
     use std::path::Path;
@@ -340,7 +340,7 @@ fn resolve_confined_dir_canonicalizes_child_and_rejects_symlink_escape() -> Test
 
 #[cfg(feature = "cap-fs")]
 #[test]
-fn rename_noreplace_in_dir_confines_moves_and_blocks_symlinks() -> TestResult {
+fn rename_noreplace_in_dir_confines_moves_blocks_symlinks() -> TestResult {
     use bistre_crypto::fs_confinement::rename_noreplace_in_dir;
     use cap_std::ambient_authority;
     use cap_std::fs::Dir;

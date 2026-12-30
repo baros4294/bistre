@@ -11,7 +11,7 @@ fn delta(tid: &str, nid: &str, text: &str) -> EngineEvent {
 }
 
 #[test]
-fn coalesces_delta_and_thinking_bursts_in_place() {
+fn coalesces_delta_thinking_bursts_in_place() {
     let mut ring = StreamingEventRing::new(8, 128 * 1024);
     assert_eq!(
         ring.push(delta("t1", "n1", "hel")),
@@ -48,7 +48,7 @@ fn coalesces_delta_and_thinking_bursts_in_place() {
 }
 
 #[test]
-fn wrap_around_preserves_fifo_order_and_shrinks_when_idle() {
+fn wrap_around_preserves_fifo_order_shrinks_when_idle() {
     let mut ring = StreamingEventRing::new(64, 128 * 1024);
     for i in 0..48_u32 {
         let ev = EngineEvent::SteeringQueueChanged {
@@ -89,7 +89,7 @@ fn wrap_around_preserves_fifo_order_and_shrinks_when_idle() {
 }
 
 #[test]
-fn backpressure_evicts_streamed_deltas_and_preserves_durable_events() {
+fn backpressure_evicts_streamed_deltas_preserves_durable_events() {
     let mut ring = StreamingEventRing::new(3, 128 * 1024);
     assert_eq!(ring.push(delta("t1", "n1", "a")), RingPushOutcome::Enqueued);
     assert_eq!(
@@ -128,7 +128,7 @@ fn backpressure_evicts_streamed_deltas_and_preserves_durable_events() {
 }
 
 #[test]
-fn full_durable_ring_rejects_new_durable_and_drops_incoming_streamed() {
+fn full_durable_ring_rejects_new_durable_drops_incoming_streamed() {
     let mut ring = StreamingEventRing::new(2, 128 * 1024);
     for i in 0..2_u32 {
         assert_eq!(

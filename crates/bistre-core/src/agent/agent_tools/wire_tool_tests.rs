@@ -96,8 +96,7 @@ fn default_object_schema_matches_legacy_json_bytes() -> Result<(), serde_json::E
 }
 
 #[test]
-fn wire_function_def_canonical_json_and_blake3_match_value_bytes() -> Result<(), serde_json::Error>
-{
+fn wire_function_def_canonical_json_blake3_match_value_bytes() -> Result<(), serde_json::Error> {
     let params_val = json!({
         "type": "object",
         "properties": {
@@ -213,7 +212,7 @@ fn catalog_wire_tools_match_legacy_value_output_across_all_dialects()
 }
 
 #[test]
-fn wire_schema_decoding_fails_closed_on_non_object_or_malformed_json() {
+fn wire_schema_decoding_fails_closed_non_object_or_malformed_json() {
     for bad in [
         "", "   ", "{bad", "123", "\"text\"", "[1,2]", "null", "true",
     ] {

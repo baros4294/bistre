@@ -68,7 +68,7 @@ fn desktop_only_tool_modules_remain_gated() -> Result<(), std::io::Error> {
 }
 
 #[test]
-fn desktop_only_engine_reexports_and_services_remain_gated() -> Result<(), std::io::Error> {
+fn desktop_only_engine_reexports_services_remain_gated() -> Result<(), std::io::Error> {
     for decl in [
         "pub use agent::bg_tasks::{BackgroundTaskManager, ShellLaunchMode};",
         "pub use agent::cron;",

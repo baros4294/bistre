@@ -26,7 +26,7 @@ fn open_test_engine(dir: &std::path::Path) -> BistreResult<Arc<InProcessEngine>>
 }
 
 #[test]
-fn storage_settings_and_bg_task_rpcs_offload_to_blocking_pool() -> TestResult {
+fn storage_settings_bg_task_rpcs_offload_to_blocking_pool() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let root = cap_std::fs::Dir::open_ambient_dir(dir.path(), cap_std::ambient_authority())?;
@@ -80,7 +80,7 @@ fn storage_settings_and_bg_task_rpcs_offload_to_blocking_pool() -> TestResult {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn settings_import_and_reset_revoke_approvals_only_on_success() -> TestResult {
+async fn settings_import_reset_revoke_approvals_only_on_success() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let args = json!({"path": "README.md"});
@@ -233,7 +233,7 @@ async fn seed_inspect_engine(
 }
 
 #[test]
-fn two_worker_runtime_avoids_stalls_during_storage_gc_and_request_inspect() -> TestResult {
+fn two_worker_runtime_avoids_stalls_during_storage_gc_request() -> TestResult {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -391,8 +391,7 @@ fn seed_batch_delete_attachments(
 }
 
 #[test]
-fn delete_threads_batch_offloads_to_blocking_pool_and_queries_live_attachments_once() -> TestResult
-{
+fn delete_threads_batch_offloads_blocking_pool_queries_live() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = open_test_engine(dir.path())?;
     let unique_hexes = ["1111222233334444", "5555666677778888", "9999aaaabbbbcccc"];

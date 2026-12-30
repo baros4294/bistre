@@ -66,7 +66,7 @@ fn only_an_unsupported_reasoning_error_marks_the_model() {
 }
 
 #[test]
-fn classifies_quota_overflow_transient_and_auth() {
+fn classifies_quota_overflow_transient_auth() {
     assert_eq!(
         classify_http_failure(429, r#"{"error":{"code":"insufficient_quota"}}"#),
         FailureKind::QuotaExhausted
@@ -100,7 +100,7 @@ fn classifies_quota_overflow_transient_and_auth() {
 }
 
 #[test]
-fn retry_hint_priority_and_formats() {
+fn retry_hint_priority_formats() {
     let now = UNIX_EPOCH + std::time::Duration::from_secs(784_111_777);
     let mut h = HeaderMap::new();
     h.insert(
@@ -238,7 +238,7 @@ fn targeted_400_errors_apply_exact_surgical_heal() {
 }
 
 #[test]
-fn fallback_input_file_substitutes_real_extracted_text_when_available() {
+fn fallback_input_file_substitutes_real_extracted_text_available() {
     let mut body = json!({
         "input": [{
             "role": "user",
@@ -260,7 +260,7 @@ fn fallback_input_file_substitutes_real_extracted_text_when_available() {
 }
 
 #[test]
-fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
+fn try_apply_wire_heal_injects_extracted_text_rejected_input_file() {
     let mut wire = WireRequest {
         dialect: ProviderDialect::OpenAi,
         url: "https://api.openai.com/v1/responses".to_owned(),
@@ -299,7 +299,7 @@ fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
 }
 
 #[test]
-fn effort_heals_cover_anthropic_and_gemini_interactions_fields() {
+fn effort_heals_cover_anthropic_gemini_interactions_fields() {
     let mut anthropic = json!({
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": "max"}
@@ -338,7 +338,7 @@ fn effort_heals_cover_anthropic_and_gemini_interactions_fields() {
 }
 
 #[test]
-fn anthropic_400_never_renames_max_tokens_and_transient_400_is_tagged() {
+fn anthropic_400_never_renames_max_tokens_transient_400_is_tagged() {
     let mut body = json!({
         "model": crate::test_support::TEST_ANTHROPIC_MODEL,
         "max_tokens": 4096,
@@ -377,7 +377,7 @@ fn anthropic_400_never_renames_max_tokens_and_transient_400_is_tagged() {
 }
 
 #[test]
-fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
+fn strips_opaque_thought_signatures_prompt_cache_controls_on_400() {
     let mut anth = json!({
         "model": crate::test_support::TEST_ANTHROPIC_MODEL,
         "max_tokens": 16384,
@@ -431,7 +431,7 @@ fn strips_opaque_thought_signatures_and_prompt_cache_controls_on_400() {
 }
 
 #[test]
-fn gemini_fallback_policy_blocks_schema_and_effort_errors_and_allows_unsupported_endpoints() {
+fn gemini_fallback_policy_blocks_schema_effort_errors_allows() {
     assert!(should_fallback_gemini_to_generate_content(404, "Not found"));
     assert!(should_fallback_gemini_to_generate_content(
         405,
@@ -571,7 +571,7 @@ fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()
 }
 
 #[test]
-fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
+fn files_api_header_heal_toggle_max_tokens_direction_never() {
     use crate::capability_cache::CachedCapability;
     use crate::http_types::{HeaderMap, HeaderValue};
 

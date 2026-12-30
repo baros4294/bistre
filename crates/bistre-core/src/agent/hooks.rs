@@ -206,7 +206,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[tokio::test]
-    async fn loads_and_executes_matching_lifecycle_hooks() -> TestResult {
+    async fn loads_executes_matching_lifecycle_hooks() -> TestResult {
         let dir = tempdir()?;
         let cfg_dir = dir.path().join(".bistre");
         assert!(std::fs::create_dir_all(&cfg_dir).is_ok());

@@ -54,7 +54,7 @@ async fn ota_redirects_only_to_https_or_loopback() -> TestResult {
 }
 
 #[test]
-fn ota_redirect_policy_blocks_downgrade_loopback_and_rfc1918() -> TestResult {
+fn ota_redirect_policy_blocks_downgrade_loopback_rfc1918() -> TestResult {
     let origin = Url::parse("https://github.com/baros4294/bistre/releases/latest")?;
     let public_ok = Url::parse("https://objects.githubusercontent.com/pkg.AppImage")?;
     assert!(validate_ota_redirect(&origin, &public_ok, 1).is_ok());
@@ -123,7 +123,7 @@ async fn read_body_capped_enforces_post_decompression_ceiling() -> TestResult {
 }
 
 #[test]
-fn evict_idle_http_pools_rotates_swappable_pool_and_preserves_pinned() -> TestResult {
+fn evict_idle_http_pools_rotates_swappable_pool_preserves_pinned() -> TestResult {
     let dynamic = SwappableHttpPool::with_optional_client(None, provider_client);
     let pinned_client = provider_client()?;
     let pinned = SwappableHttpPool::with_optional_client(Some(pinned_client), provider_client);
@@ -148,7 +148,7 @@ fn evict_idle_http_pools_rotates_swappable_pool_and_preserves_pinned() -> TestRe
 }
 
 #[test]
-fn validate_public_url_host_rejects_empty_and_missing_hosts() -> TestResult {
+fn validate_public_url_host_rejects_empty_missing_hosts() -> TestResult {
     for raw in [
         "custom:///path",
         "file:///etc/passwd",
@@ -165,7 +165,7 @@ fn validate_public_url_host_rejects_empty_and_missing_hosts() -> TestResult {
 }
 
 #[tokio::test]
-async fn dns_resolver_emits_generic_and_ota_diagnostic_details() -> TestResult {
+async fn dns_resolver_emits_generic_ota_diagnostic_details() -> TestResult {
     let cases = [
         (
             crate::ssrf::PublicOnlyDnsResolver::generic(),
@@ -321,7 +321,7 @@ fn find_oversized_prod_fns(source: &str, max_lines: usize) -> Vec<(String, usize
 }
 
 #[test]
-fn http_clients_and_gzip_stay_within_prod_sloc_and_fn_budgets() -> TestResult {
+fn http_clients_gzip_stay_within_prod_sloc_fn_budgets() -> TestResult {
     const MIN_PROD_SLOC: usize = 30;
     const MAX_PROD_SLOC: usize = 450;
     const MAX_PROD_FN_LINES: usize = 80;
@@ -494,7 +494,7 @@ async fn linux_curl_cancels_transfer_on_response_drop_mid_stream() -> TestResult
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_suppresses_proxy_connect_headers_and_returns_upstream_response() -> TestResult {
+async fn linux_curl_suppresses_proxy_connect_headers_returns_upstream() -> TestResult {
     use std::ffi::c_int;
     use tokio::io::AsyncWriteExt;
 
@@ -708,7 +708,7 @@ async fn spawn_backpressure_test_server(
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn linux_curl_unpauses_concurrent_streams_under_saturated_cmd_channel() -> TestResult {
+async fn linux_curl_unpauses_concurrent_streams_under_saturated_cmd() -> TestResult {
     const STREAMS: usize = 8;
     const CHUNKS_PER_STREAM: usize = 48;
     const CHUNK_LEN: usize = 16 * 1024;
@@ -884,7 +884,7 @@ async fn linux_curl_returns_exact_setup_errors_instead_of_dropped() -> TestResul
 }
 
 #[tokio::test]
-async fn http_response_decodes_multi_member_gzip_and_drops_without_cancel() -> TestResult {
+async fn http_response_decodes_multi_member_gzip_drops_without_cancel() -> TestResult {
     use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

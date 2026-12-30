@@ -57,7 +57,7 @@ fn parse_version_probe_handles_malformed_health_without_panicking() -> TestResul
 }
 
 #[test]
-fn error_classifiers_distinguish_absent_vs_auth_and_timeout() {
+fn error_classifiers_distinguish_absent_vs_auth_timeout() {
     let absent = BistreError::new(DiagnosticKey::DaemonUnavailable);
     let foreign =
         BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_server_foreign_user");

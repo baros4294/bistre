@@ -19,7 +19,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn money_micros_and_diagnostic_keys_serialize_deterministically() -> TestResult {
+fn money_micros_diagnostic_keys_serialize_deterministically() -> TestResult {
     let a = MoneyMicros::from_micros(1_250_000);
     let b = MoneyMicros::from_micros(750_000);
     assert_eq!(a.saturating_add(b).as_micros(), 2_000_000);
@@ -41,7 +41,7 @@ fn money_micros_and_diagnostic_keys_serialize_deterministically() -> TestResult 
 }
 
 #[test]
-fn dialect_endpoint_and_loopback_resolution_handle_all_dialects() {
+fn dialect_endpoint_loopback_resolution_handle_all_dialects() {
     for dialect in ProviderDialect::ALL {
         let base = resolve_base_url(dialect, "");
         assert_ne!(base, "");
@@ -61,7 +61,7 @@ fn dialect_endpoint_and_loopback_resolution_handle_all_dialects() {
 }
 
 #[test]
-fn atomic_io_path_normalization_and_data_dir_relativization_work() -> TestResult {
+fn atomic_io_path_normalization_data_dir_relativization_work() -> TestResult {
     let dir = tempdir()?;
     let target = dir.path().join("state.json");
     atomic_write_bytes(&target, br#"{"ok":true}"#)?;
@@ -79,7 +79,7 @@ fn atomic_io_path_normalization_and_data_dir_relativization_work() -> TestResult
 }
 
 #[test]
-fn rpc_classification_meta_projection_and_search_snippets_enforce_contracts() {
+fn rpc_classification_meta_projection_search_snippets_enforce() {
     let (_wait, mutability) = classify_rpc_method("list_threads");
     assert_eq!(mutability, RpcMutabilityKind::Idempotent);
 
@@ -618,7 +618,7 @@ fn subagent_transcript_index_row_target_summary_round_trip() -> TestResult {
 }
 
 #[test]
-fn strict_protocol_enum_parsers_roundtrip_and_reject_invalid_values() -> TestResult {
+fn strict_protocol_enum_parsers_roundtrip_reject_invalid_values() -> TestResult {
     use bistre_protocol::{
         ContextMentionKind, GoalStatus, NodeKind, ServiceTier, StorageFileCategory,
         SubagentControlAction, SubagentInspectMode, TodoStatus, ToolApprovalDecision,

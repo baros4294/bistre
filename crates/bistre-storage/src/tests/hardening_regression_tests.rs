@@ -77,7 +77,7 @@ fn thread_snapshot_resolves_todos_from_active_head_not_last_node() -> TestResult
 }
 
 #[test]
-fn delete_node_and_delete_from_node_maintain_agent_runs_root_node_id() -> TestResult {
+fn delete_node_delete_from_node_maintain_agent_runs_root_node_id() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("dag_root_node.sqlite"))?;
     let thread = storage.create_thread(None, "DAG", ThreadMode::Act, None, None)?;
@@ -147,7 +147,7 @@ fn delete_node_and_delete_from_node_maintain_agent_runs_root_node_id() -> TestRe
 }
 
 #[test]
-fn recovery_interrupts_empty_tool_name_and_orphaned_terminal_run_steps() -> TestResult {
+fn recovery_interrupts_empty_tool_name_orphaned_terminal_run_steps() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("recovery_steps.sqlite"))?;
     let thread = storage.create_thread(None, "Recovery", ThreadMode::Act, None, None)?;

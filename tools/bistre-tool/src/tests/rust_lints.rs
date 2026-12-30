@@ -34,7 +34,7 @@ pub fn sneaky_prod_after_test() {
 }
 
 #[test]
-fn catches_non_cfg_test_module_named_tests_rs_misclassification_bypass() {
+fn catches_non_cfg_test_module_named_tests_rs_misclassification() {
     let mut map = BTreeMap::new();
     map.insert(
         "crates/bistre-core/src/lib.rs".to_owned(),
@@ -69,7 +69,7 @@ fn skips_genuine_cfg_test_external_module() {
 }
 
 #[test]
-fn catches_broad_allow_cfg_attr_and_ffi_lib_bypass() {
+fn catches_broad_allow_cfg_attr_ffi_lib_bypass() {
     let src = r#"
 #[allow(clippy::all)]
 fn a() {}
@@ -160,7 +160,7 @@ pub extern "C" fn bistre_ping() -> i32 {
 }
 
 #[test]
-fn catches_regex_new_outside_lazylock_and_allows_inside_lazylock() {
+fn catches_regex_new_outside_lazylock_allows_inside_lazylock() {
     let bad = r#"
 pub fn parse(s: &str) -> bool {
     regex::Regex::new(r"[a-z]+").is_ok()
@@ -235,7 +235,7 @@ const SQL: &str = "CREATE TABLE ids (a INTEGER, b INTEGER, PRIMARY KEY (a, b)) W
 }
 
 #[test]
-fn catches_literal_store_true_in_prod_macro_and_strings() {
+fn catches_literal_store_true_in_prod_macro_strings() {
     let bad = r#"
 fn build_body() {
     let _b = json!({
@@ -274,7 +274,7 @@ fn check_tool(tool: &str, exe_raw: &str) -> bool {
 }
 
 #[test]
-fn orphaned_rust_file_check_accepts_reachable_and_flags_unreferenced_files() -> Result<(), String> {
+fn orphaned_rust_file_check_accepts_reachable_flags_unreferenced() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_orphan_rs_test")?;
     crate::io_util::write_string(
         &root.join("crates/demo/src/lib.rs"),
@@ -351,7 +351,7 @@ fn orphaned_rust_file_check_accepts_reachable_and_flags_unreferenced_files() -> 
 }
 
 #[test]
-fn catches_ffi_calls_inside_debug_assert_macros_and_allows_safe_assertions() {
+fn catches_ffi_calls_inside_debug_assert_macros_allows_safe() {
     let bad = r"
 pub fn bad_unix(pid: i32) {
     let mut status = 0;
@@ -390,7 +390,7 @@ pub fn good_assertions(rc: i32, closed: i32) {
 }
 
 #[test]
-fn dead_c_abi_export_flags_unreferenced_safe_and_unsafe_exports() -> Result<(), String> {
+fn dead_c_abi_export_flags_unreferenced_safe_unsafe_exports() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_dead_c_abi_test")?;
     let c_abi_src = r#"
 pub extern "C" fn bistre_live_sync() -> u64 { 0 }
@@ -492,8 +492,7 @@ const b = "bistre_live_rpc";
 }
 
 #[test]
-fn missing_c_abi_export_flags_unknown_lookup_calls_across_part_files_and_multiline()
--> Result<(), String> {
+fn missing_c_abi_export_flags_unknown_lookup_calls_across_part() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_missing_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
@@ -606,7 +605,7 @@ final _oldBlock = _lib.lookup<NativeFunction<_N>>(
 }
 
 #[test]
-fn missing_c_abi_export_flags_helper_calls_and_static_const_symbols() -> Result<(), String> {
+fn missing_c_abi_export_flags_helper_calls_static_const_symbols() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_helper_const_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/runtime.rs"),
@@ -653,7 +652,7 @@ void callHelpers(List<int> bytes) {
 }
 
 #[test]
-fn missing_c_abi_export_ignores_library_filenames_prose_and_comments() -> Result<(), String> {
+fn missing_c_abi_export_ignores_library_filenames_prose_comments() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_non_symbol_c_abi_test")?;
     crate::io_util::write_string(
         &dir.join("crates/bistre-ffi/src/c_abi/audio.rs"),
@@ -683,7 +682,7 @@ final probe = _async0('bistre_audio_probe');
 }
 
 #[test]
-fn catches_reintroduced_off_worker_in_place_and_unguarded_block_in_place() {
+fn catches_reintroduced_off_worker_place_unguarded_block_place() {
     let bad_calls = "
 use crate::off_worker::in_place;
 use tokio::task::block_in_place as sneak;
@@ -716,7 +715,7 @@ pub fn bad() {
 }
 
 #[test]
-fn allows_audited_block_in_place_bridges_tests_and_unrelated_in_place_names() {
+fn allows_audited_block_place_bridges_tests_unrelated_place_names() {
     let audited = "pub fn bridge() { tokio::task::block_in_place(|| {}); }\n";
     for path in crate::AUDITED_BLOCK_IN_PLACE_FILES {
         let findings = lint_one(path, audited);
@@ -743,7 +742,7 @@ mod tests {
 }
 
 #[test]
-fn catches_unbounded_fs_reads_in_prod_and_allows_bounded_or_tests() {
+fn catches_unbounded_fs_reads_in_prod_allows_bounded_or_tests() {
     let bad = r"
 use std::fs::{read as raw_read, read_to_string};
 
@@ -789,7 +788,7 @@ mod tests {
 }
 
 #[test]
-fn catches_hot_path_json_dom_in_context_and_attachment_storage() {
+fn catches_hot_path_json_dom_in_context_attachment_storage() {
     let bad = r"
 use serde_json::Value;
 
@@ -861,7 +860,7 @@ mod tests {
 }
 
 #[test]
-fn catches_hot_path_json_dom_in_wire_decoders_and_mcp_transports() {
+fn catches_hot_path_json_dom_in_wire_decoders_mcp_transports() {
     let bad = r"
 use serde_json::{Map, Value};
 
@@ -894,7 +893,7 @@ pub fn parse_dom(raw: &str) {
 }
 
 #[test]
-fn catches_hot_path_json_dom_in_cache_media_steering_and_search_modules() {
+fn catches_hot_path_json_dom_in_cache_media_steering_search_modules() {
     let bad = r"
 use serde_json::Value;
 
@@ -948,7 +947,7 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
 }
 
 #[test]
-fn guarded_hot_path_files_cover_sibling_submodules_without_stem_prefix_false_positives() {
+fn guarded_hot_path_files_cover_sibling_submodules_without_stem() {
     let bad = r"
 use serde_json::Value;
 
@@ -985,7 +984,7 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
 }
 
 #[test]
-fn strip_inline_cfg_test_preserves_early_decls_and_slices_inline_mod_blocks() {
+fn strip_inline_cfg_test_preserves_early_decls_slices_inline_mod() {
     let src = concat!(
         "#[cfg(test)]\nmod tests;\n",
         "#[cfg(test)]\nuse std::path::Path;\n",
@@ -1023,7 +1022,7 @@ fn strip_inline_cfg_test_preserves_early_decls_and_slices_inline_mod_blocks() {
 }
 
 #[test]
-fn rust_prod_unwrap_expect_flags_production_calls_and_allows_safe_code_and_tests() {
+fn rust_prod_unwrap_expect_flags_production_calls_allows_safe() {
     let mut bad_sources = BTreeMap::new();
     bad_sources.insert(
         "crates/bistre-core/src/sample.rs".to_owned(),
@@ -1117,7 +1116,7 @@ struct BadFlatten {
 }
 
 #[test]
-fn allows_serialize_only_and_cfg_test_serde_tagged_or_untagged() {
+fn allows_serialize_only_cfg_test_serde_tagged_or_untagged() {
     let ok = r#"
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -1201,8 +1200,7 @@ struct OkTestSerializeFlatten<P> {
 }
 
 #[test]
-fn async_rpc_macro_guard_flags_direct_storage_and_vault_calls_and_allows_offloaded()
--> Result<(), String> {
+fn async_rpc_macro_guard_flags_direct_storage_vault_calls_allows() -> Result<(), String> {
     let bad_src = concat!(
         "impl InProcessEngine {\n",
         "    async_methods! {\n",
@@ -1238,8 +1236,7 @@ fn async_rpc_macro_guard_flags_direct_storage_and_vault_calls_and_allows_offload
 }
 
 #[test]
-fn protocol_silent_parse_guard_rejects_infallible_parse_and_allows_try_parse() -> Result<(), String>
-{
+fn protocol_silent_parse_guard_rejects_infallible_parse_allows() -> Result<(), String> {
     let src = concat!(
         "pub enum Demo { A, B }\n",
         "impl Demo {\n",

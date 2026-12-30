@@ -91,7 +91,7 @@ pub(crate) fn scan_just_invocations(
                 line_no,
                 "doc-just-recipe",
                 format!("Unknown `just {next}` recipe (not defined in root `justfile`)."),
-                "Update the command to an existing root `justfile` recipe or remove the stale reference (see docs/CI_AND_RELEASE.md).",
+                "Update the command to an existing root `justfile` recipe or remove the stale reference (see docs/CI_RELEASE.md).",
             ));
         }
     }

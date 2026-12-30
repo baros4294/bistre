@@ -24,7 +24,7 @@ use crate::wire_parse::{merge_usage_of_frame, thinking_delta_of_frame};
 use crate::wire_stream::StreamState;
 
 #[test]
-fn incomplete_tool_calls_are_dropped_while_completed_siblings_survive() {
+fn incomplete_tool_calls_dropped_while_completed_siblings_survive() {
     // OpenAI Responses: one completed function_call, one unclosed sibling dropped at EOF.
     let mut oai = StreamState::default();
     for frame in [
@@ -90,7 +90,7 @@ fn incomplete_tool_calls_are_dropped_while_completed_siblings_survive() {
 }
 
 #[test]
-fn parallel_tool_call_slots_sort_numerically_and_dedup_colliding_ids() {
+fn parallel_tool_call_slots_sort_numerically_dedup_colliding_ids() {
     let mut gem = StreamState::default();
     for frame in [
         r#"{"event_type":"step.start","index":10,"step":{"type":"function_call","id":"dup_id","name":"glob","arguments":{"pattern":"*.rs"}}}"#,
@@ -197,7 +197,7 @@ fn openai_chat_tool_call_ids_over_40_chars_remap_deterministically() {
 }
 
 #[test]
-fn xml_tool_healing_skips_markdown_fences_and_checks_exact_tool_names() {
+fn xml_tool_healing_skips_markdown_fences_checks_exact_tool_names() {
     let allowed: HashSet<String> = ["read".to_owned()].into_iter().collect();
     let text = concat!(
         "Example inside code fence:\n",
@@ -217,7 +217,7 @@ fn xml_tool_healing_skips_markdown_fences_and_checks_exact_tool_names() {
 }
 
 #[test]
-fn gemini_interactions_summary_frame_never_doubles_streamed_text_or_search_count() {
+fn gemini_interactions_summary_frame_never_doubles_streamed_text() {
     let mut st = StreamState::default();
     let mut deltas = Vec::new();
     for frame in [
@@ -256,7 +256,7 @@ fn gemini_interactions_summary_frame_never_doubles_streamed_text_or_search_count
 }
 
 #[test]
-fn openai_and_gemini_stream_dedup_enforces_monotonic_sequence_and_event_ids() {
+fn openai_gemini_stream_dedup_enforces_monotonic_sequence_event_ids() {
     let mut oai = StreamState::default();
     for frame in [
         r#"{"type":"response.output_text.delta","sequence_number":1,"delta":"A"}"#,
@@ -288,7 +288,7 @@ fn openai_and_gemini_stream_dedup_enforces_monotonic_sequence_and_event_ids() {
 }
 
 #[test]
-fn anthropic_protocol_states_ordering_and_version_validation() {
+fn anthropic_protocol_states_ordering_version_validation() {
     let mut ctx_over = StreamState::default();
     for frame in [
         r#"{"type":"message_start","message":{"id":"m1"}}"#,
@@ -325,7 +325,7 @@ fn anthropic_protocol_states_ordering_and_version_validation() {
 }
 
 #[test]
-fn http_400_heals_clamp_budget_rewrite_gemini_level_strip_beta_and_drop_empty_blocks() {
+fn http_400_heals_clamp_budget_rewrite_gemini_level_strip_beta() {
     // 1. budget_tokens clamped strictly below max_tokens.
     let mut budget_body = json!({
         "max_tokens": 8_000,
@@ -404,7 +404,7 @@ fn http_400_heals_clamp_budget_rewrite_gemini_level_strip_beta_and_drop_empty_bl
 }
 
 #[test]
-fn replay_policy_preserves_anthropic_compaction_and_plain_json_extracts_thinking() {
+fn replay_policy_preserves_anthropic_compaction_plain_json() {
     let origin = TurnOriginMeta {
         dialect: ProviderDialect::Anthropic,
         provider_id: "anth".to_owned(),
@@ -459,7 +459,7 @@ fn replay_policy_preserves_anthropic_compaction_and_plain_json_extracts_thinking
 }
 
 #[tokio::test]
-async fn openai_responses_fallback_to_chat_completions_propagates_dialect_without_done()
+async fn openai_responses_fallback_chat_completions_propagates_dialect()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::providers::{StreamCompletionRequest, StreamRequestOptions, stream_completion};
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
@@ -571,7 +571,7 @@ async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
 }
 
 #[tokio::test]
-async fn chained_speculative_and_targeted_heals_persist_and_generic_beta_preserves_context_management()
+async fn chained_speculative_targeted_heals_persist_generic_beta()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::capability_cache::{CachedCapability, active_capabilities, record_capability};
     use crate::error_policy::{HealEvent, try_heal_header_error};
@@ -690,7 +690,7 @@ async fn chained_speculative_and_targeted_heals_persist_and_generic_beta_preserv
 }
 
 #[test]
-fn fast_delta_fallback_preserves_grounding_signatures_ids_and_usage() {
+fn fast_delta_fallback_preserves_grounding_signatures_ids_usage() {
     let mut gem_classic = StreamState::default();
     let classic_frame = r#"{"candidates":[{"content":{"parts":[{"text":"answer"}]},"groundingMetadata":{"webSearchQueries":["rust"],"groundingChunks":[{"web":{"uri":"https://rust-lang.org/","title":"Rust"}}]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"totalTokenCount":8}}"#;
     gem_classic.handle_payload(
@@ -757,7 +757,7 @@ fn fast_delta_fallback_preserves_grounding_signatures_ids_and_usage() {
 }
 
 #[test]
-fn openai_completed_unparseable_tool_calls_preserve_once_and_incomplete_drops() {
+fn openai_completed_unparseable_tool_calls_preserve_once() {
     let bad_args = r#"{"path":"unterminated"#;
 
     // 1. output_item.done followed by response.completed repeating the same call: preserved once.

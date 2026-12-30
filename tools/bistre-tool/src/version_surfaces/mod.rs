@@ -13,7 +13,7 @@ use crate::Finding;
 pub(crate) use verify::{check_readme_toolchain_parity, verify_all_version_surfaces};
 pub(crate) use write::write_all_version_surfaces;
 
-const VERSION_SYNC_FIX_HINT: &str = "Sync all versioned manifests, installers, AppStream metadata, and README links via `just bump` (see `docs/CI_AND_RELEASE.md` Versioning).";
+const VERSION_SYNC_FIX_HINT: &str = "Sync all versioned manifests, installers, AppStream metadata, and README links via `just bump` (see `docs/CI_RELEASE.md` Versioning).";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SurfaceKind {

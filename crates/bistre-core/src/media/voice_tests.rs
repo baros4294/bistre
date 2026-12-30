@@ -37,7 +37,7 @@ fn an_unnamed_voice_is_the_providers_default() {
 /// `BidiGenerateContentConstrained` + `Authorization: Token ...`, optional `AuthMode::Query`),
 /// plain `ws` to a public host is refused, and `OpenAI` Realtime GA sends Bearer without beta header.
 #[test]
-fn live_targets_encode_secrets_and_refuse_insecure_public_hosts() -> BistreResult<()> {
+fn live_targets_encode_secrets_refuse_insecure_public_hosts() -> BistreResult<()> {
     let gemini = live_ws_target(
         ProviderDialect::GoogleGemini,
         "https://generativelanguage.googleapis.com/v1beta",
@@ -127,7 +127,7 @@ fn live_targets_encode_secrets_and_refuse_insecure_public_hosts() -> BistreResul
 /// RFC 6455 Sec-WebSocket-Accept SHA-1 vector, CSPRNG nonce uniqueness, handshake validation,
 /// and per-frame random 4-byte XOR client masking.
 #[test]
-fn rfc6455_accept_csprng_key_and_masked_frame_roundtrip() -> TestResult {
+fn rfc6455_accept_csprng_key_masked_frame_roundtrip() -> TestResult {
     // RFC 6455 Section 1.3 official test vector.
     assert_eq!(
         compute_ws_accept("dGhlIHNhbXBsZSBub25jZQ=="),
@@ -186,7 +186,7 @@ fn rfc6455_accept_csprng_key_and_masked_frame_roundtrip() -> TestResult {
 /// Pure-Rust 16 kHz -> 24 kHz PCM16 resampling preserves DC levels, ramps, and exact 3:2 count;
 /// MIME rate and RIFF/WAVE headers parse exact sample rate and duration.
 #[test]
-fn pcm16_resampler_16k_to_24k_and_wav_parsers() -> TestResult {
+fn pcm16_resampler_16k_to_24k_wav_parsers() -> TestResult {
     let mut dc = Vec::with_capacity(320);
     for _ in 0..160 {
         dc.extend_from_slice(&1_234_i16.to_le_bytes());
@@ -224,7 +224,7 @@ fn pcm16_resampler_16k_to_24k_and_wav_parsers() -> TestResult {
 /// Live audio streams incrementally in bounded chunks, supports `OpenAI` GA events & error frames,
 /// and clears buffered audio with barge-in interrupts on `OpenAI`.
 #[test]
-fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
+fn live_voice_streaming_barge_in_openai_ga_events() -> TestResult {
     let (tx, mut rx) = tokio::sync::broadcast::channel(32);
     let mut state = LiveStreamState::default();
     let pcm = vec![1_u8; STREAM_CHUNK_PCM_BYTES + 400];
@@ -328,8 +328,7 @@ fn live_voice_gemini_barge_in_clears_buffered_audio() -> TestResult {
 /// Live Voice Wallet Shield billing releases at `$0` if disconnected before handshake,
 /// and settles streamed PCM usage on `Drop` (e.g. `stop_session` task abort) once connected.
 #[tokio::test]
-async fn live_voice_billing_settles_on_drop_after_connect_and_releases_before_connect() -> TestResult
-{
+async fn live_voice_billing_settles_drop_after_connect_releases_before() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -384,7 +383,7 @@ async fn live_voice_billing_settles_on_drop_after_connect_and_releases_before_co
 /// TTS pricing bills by character rate (`per_mchar_micros`) or audio-duration output tokens
 /// (`audio_output_per_mtok`), never plain text-input tokens alone.
 #[test]
-fn tts_pricing_uses_character_and_audio_duration_rates() -> TestResult {
+fn tts_pricing_uses_character_audio_duration_rates() -> TestResult {
     let char_rates = ModelRates {
         per_mchar_micros: Some(15_000_000), // $15 / 1M chars
         ..ModelRates::default()
@@ -425,7 +424,7 @@ fn tts_pricing_uses_character_and_audio_duration_rates() -> TestResult {
 }
 
 #[tokio::test]
-async fn synthesize_speech_with_options_sends_voice_speed_format_and_instructions() -> TestResult {
+async fn synthesize_speech_options_sends_voice_speed_format_instructions() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider};
     let flac = b"fLaC\x00\x00\x00\x22payload";
     let srv = MockServer::start(vec![Scripted::bytes(flac)]).await?;
@@ -462,7 +461,7 @@ async fn synthesize_speech_with_options_sends_voice_speed_format_and_instruction
 
 /// TTS requests rotate through `KeyRing` on 401 and attach validated custom headers.
 #[tokio::test]
-async fn synthesize_speech_rotates_keyring_and_applies_custom_headers() -> TestResult {
+async fn synthesize_speech_rotates_keyring_applies_custom_headers() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider};
     let wav = wrap_pcm16_as_wav(&[0_u8; 64], 24_000);
     let srv = MockServer::start(vec![Scripted::status(401), Scripted::bytes(&wav)]).await?;
@@ -500,7 +499,7 @@ async fn synthesize_speech_rotates_keyring_and_applies_custom_headers() -> TestR
 }
 
 #[tokio::test]
-async fn read_aloud_forces_wav_and_rejects_empty_or_non_audio_payloads() -> TestResult {
+async fn read_aloud_forces_wav_rejects_empty_or_non_audio_payloads() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider};
     let wav = wrap_pcm16_as_wav(&[0_u8; 64], 24_000);
     let srv = MockServer::start(vec![
@@ -560,7 +559,7 @@ async fn read_aloud_forces_wav_and_rejects_empty_or_non_audio_payloads() -> Test
 }
 
 #[test]
-fn openai_tts_typed_body_serializes_milli_speed_and_openrouter_privacy() -> TestResult {
+fn openai_tts_typed_body_serializes_milli_speed_openrouter_privacy() -> TestResult {
     let pick = crate::media_pick::AudioPick {
         speed_milli: Some(1_250),
         instructions: Some("Calm pace".to_owned()),
@@ -624,7 +623,7 @@ fn openai_tts_typed_body_serializes_milli_speed_and_openrouter_privacy() -> Test
 }
 
 #[tokio::test]
-async fn gemini_tts_typed_request_and_camel_or_snake_response_roundtrip() -> TestResult {
+async fn gemini_tts_typed_request_camel_or_snake_response_roundtrip() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider};
     let pcm = [1_u8, 2, 3, 4, 5, 6, 7, 8];
     let b64 = base64::engine::general_purpose::STANDARD.encode(pcm);

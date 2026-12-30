@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn uri_list_and_open_file_restrict_to_safe_local_files() -> Result<(), Box<dyn std::error::Error>> {
+fn uri_list_open_file_restrict_to_safe_local_files() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let (file, note, script) = (
         dir.path().join("a b.png"),
@@ -37,7 +37,7 @@ fn uri_list_and_open_file_restrict_to_safe_local_files() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn clipboard_commands_mime_preference_and_wayland_fallback() {
+fn clipboard_commands_mime_preference_wayland_fallback() {
     let (wl, args) = clipboard_command(true, Some("image/png"));
     assert_eq!(wl, "wl-paste");
     assert_eq!(args.last().map(String::as_str), Some("image/png"));
@@ -58,7 +58,7 @@ fn clipboard_commands_mime_preference_and_wayland_fallback() {
 }
 
 #[test]
-fn notification_picker_and_wav_commands_sanitize_arguments() {
+fn notification_picker_wav_commands_sanitize_arguments() {
     let args = notification_args("--help", "-u critical\u{7}", true, "critical");
     let pos = args.iter().position(|a| a == "--");
     assert_eq!(pos, Some(args.len() - 3), "{args:?}");
@@ -110,7 +110,7 @@ fn notification_picker_and_wav_commands_sanitize_arguments() {
 }
 
 #[test]
-fn linux_quiet_output_parser_handles_gnome_dunst_and_unknown_tools() {
+fn linux_quiet_output_parser_handles_gnome_dunst_unknown_tools() {
     assert!(parse_linux_quiet_output("gsettings", "false\n"));
     assert!(!parse_linux_quiet_output("gsettings", "true\n"));
     assert!(parse_linux_quiet_output("dunstctl", "true\n"));
@@ -137,7 +137,7 @@ fn speak_commands_end_options_before_text() {
 }
 
 #[tokio::test]
-async fn wav_validation_and_open_folder_reject_invalid_inputs() {
+async fn wav_validation_open_folder_reject_invalid_inputs() {
     assert!(play_wav_bytes(b"not a wav").await.is_err());
     let huge = vec![0u8; MAX_SOUND_CLIP_BYTES + 1];
     assert!(play_wav_bytes(&huge).await.is_err());

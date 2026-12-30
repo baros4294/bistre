@@ -372,7 +372,7 @@ fn late_pinned_start_excludes_pre_pin_budget() -> TestResult {
 }
 
 #[test]
-fn streaming_fold_summary_respects_bounds_and_utf8() -> TestResult {
+fn streaming_fold_summary_respects_bounds_utf8() -> TestResult {
     let n1 = DagNode::new(
         "t1".to_owned(),
         vec![],
@@ -461,7 +461,7 @@ fn unfold_branch_until_stops_at_preserved_fold_ancestor() -> TestResult {
 }
 
 #[test]
-fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> TestResult {
+fn unfold_branch_until_expands_nested_folds_stops_at_outer_ancestor() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(10, 20)?;
     let pin = *ids.get(1).ok_or("pin")?;
     let head1 = *ids.last().ok_or("head1")?;
@@ -553,7 +553,7 @@ fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> Tes
 }
 
 #[test]
-fn fold_spill_overflow_and_thread_mismatch_invariants() -> TestResult {
+fn fold_spill_overflow_thread_mismatch_invariants() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(140, 4)?;
     let head = *ids.last().ok_or("head")?;
     let budget = FoldBudget::with_recent(600, 320, 20);
@@ -614,7 +614,7 @@ fn fold_spill_overflow_and_thread_mismatch_invariants() -> TestResult {
 }
 
 #[test]
-fn fused_fold_and_project_shares_tail_payloads_and_matches_replay() -> TestResult {
+fn fused_fold_project_shares_tail_payloads_matches_replay() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(14, 24)?;
     let pin = *ids.first().ok_or("pin")?;
     let head = *ids.last().ok_or("head")?;
@@ -763,7 +763,7 @@ fn preformatted_summary_batch_matches_reference_deterministically() -> TestResul
 }
 
 #[test]
-fn absent_pinned_start_and_pinned_tool_tail_handle_boundaries() -> TestResult {
+fn absent_pinned_start_pinned_tool_tail_handle_boundaries() -> TestResult {
     let (mut dag, ids) = seed_linear_chat(4, 12)?;
     let head = *ids.last().ok_or("missing head")?;
     let missing_pin = NodeId::from_hash(blake3::hash(b"missing-pin"));
@@ -824,8 +824,7 @@ fn absent_pinned_start_and_pinned_tool_tail_handle_boundaries() -> TestResult {
 }
 
 #[test]
-fn build_fold_node_deduplicates_identical_ancestor_and_head_and_groups_orphan_tools() -> TestResult
-{
+fn build_fold_node_deduplicates_identical_ancestor_head_groups() -> TestResult {
     let head = NodeId::from_hash(blake3::hash(b"dedup-head"));
     let plan = FoldPlan {
         fold_ancestor: Some(head),

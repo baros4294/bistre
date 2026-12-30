@@ -2,7 +2,6 @@
 //!
 //! Subcommands:
 //! - `bistre-tool check [--staged] [--with-fmt] [--json]`
-//! - `bistre-tool generate-flutter-shards [--shards <N>]`
 //! - `bistre-tool i18n-check [--json]`
 //! - `bistre-tool i18n-gen`
 //! - `bistre-tool verify-elf <path>`
@@ -10,7 +9,7 @@
 //! - `bistre-tool version [show | bump <major|minor|patch|X.Y.Z[-pre]>]`
 //! - `bistre-tool release-prepare [--dry-run] [--json] [--to <rev>] [--bump <major|minor|patch>] [--version <X.Y.Z[-pre]>]`
 //! - `bistre-tool ffi-isolation`
-//! - `bistre-tool perf [--mode all|release|profile] [--runs N] [--settle-secs N] [--json]`
+//! - `bistre-tool perf [--mode all|release|profile|interactive] [--runs N] [--settle-secs N] [--json]`
 //! - `bistre-tool size-check [--platform linux|windows] [--json]`
 
 mod cli_handlers;
@@ -63,7 +62,6 @@ fn dispatch() -> Result<usize, String> {
             let findings = run_check(&root, staged, with_fmt)?;
             emit_findings(&findings, json)
         }
-        "generate-flutter-shards" => cli_handlers::handle_generate_flutter_shards(&root, rest),
         "i18n-check" => {
             let json = rest.iter().any(|a| a == "--json");
             let findings = check_i18n(&root);
@@ -141,7 +139,6 @@ fn print_usage() -> Result<(), String> {
         "bistre-tool - consolidated Bistre developer CLI\n\n\
          Subcommands:\n\
            check [--staged] [--with-fmt] [--json]   Run AST, text, version, and i18n checks\n\
-           generate-flutter-shards [--shards <N>]   Generate deterministic Flutter test shard files\n\
            i18n-check [--json]                      Validate l10n catalogs and generated assets\n\
            i18n-gen                                 Regenerate l10n Dart keys and compact assets\n\
            verify-elf <path>                        Verify Android 15+ 16 KiB ELF PT_LOAD alignment\n\
@@ -149,7 +146,7 @@ fn print_usage() -> Result<(), String> {
            version [show | bump <part>]             Show or bump unified app version\n\
            release-prepare [--dry-run] [--json] [--bump <part> | --version <ver>]  Infer or override next SemVer bump and update CHANGELOG.md\n\
            ffi-isolation                            Verify bistre-ffi does not pull heavy crates\n\
-           perf [--mode all|release|profile] [...]  Measure desktop cold-start, idle RSS, and Dart heap\n\
+           perf [--mode all|release|profile|interactive] [...]  Measure desktop cold-start, steady RSS, and Dart heap\n\
            size-check [--platform linux|windows]    Verify desktop binary and release bundle sizes"
     )
     .map_err(|e| format!("stdout write failed: {e}"))

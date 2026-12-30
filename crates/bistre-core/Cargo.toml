@@ -40,10 +40,6 @@ name = "privacy_fail_closed_proptest"
 required-features = ["heavy-tests"]
 
 [[test]]
-name = "stress_contention"
-required-features = ["heavy-tests"]
-
-[[test]]
 name = "perf_benchmarks"
 required-features = ["heavy-tests"]
 

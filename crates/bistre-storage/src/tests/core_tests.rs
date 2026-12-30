@@ -174,7 +174,7 @@ fn verify_settings_trust_preset_roundtrip(storage: &StorageHandle) -> TestResult
 }
 
 #[test]
-fn schema_v1_assistants_delete_cascade_and_backup() -> TestResult {
+fn schema_v1_assistants_delete_cascade_backup() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("schema_v1.sqlite");
 
@@ -783,7 +783,7 @@ fn assistant_emoji_icon_utf8_rejects_invalid() -> TestResult {
 }
 
 #[test]
-fn durable_work_counts_includes_parked_runs_and_excludes_indeterminate_halt() -> TestResult {
+fn durable_work_counts_includes_parked_runs_excludes() -> TestResult {
     use bistre_protocol::{CronJobRecord, RunStatus, UnattendedPolicy};
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("work_counts.sqlite"))?;

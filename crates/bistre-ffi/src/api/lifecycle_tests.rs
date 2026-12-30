@@ -20,7 +20,7 @@ fn opened_stub(stub: std::sync::Arc<TestEngineStub>) -> OpenedEngine {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn superseding_subscribe_terminates_previous_task_without_new_events()
+async fn superseding_subscribe_terminates_previous_task_without_new()
 -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let stub = TestEngineStub::new(false, false);
@@ -82,7 +82,7 @@ async fn explicit_unsubscribe_terminates_active_task_without_new_events()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn failed_health_check_leaves_engine_uninitialized_and_shuts_down_candidate()
+async fn failed_health_check_leaves_engine_uninitialized_shuts_down()
 -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let failing = TestEngineStub::new(true, false);
@@ -123,7 +123,7 @@ async fn retirement_failure_during_init_does_not_block_fresh_engine()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn prewarmed_boot_snapshot_consumed_once_and_second_boot_falls_back_fresh()
+async fn prewarmed_boot_snapshot_consumed_once_second_boot_falls_back()
 -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let prewarmed_stub = TestEngineStub::new(false, false);
@@ -162,7 +162,7 @@ async fn prewarmed_boot_snapshot_consumed_once_and_second_boot_falls_back_fresh(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn mismatched_prewarmed_boot_snapshot_is_discarded_and_falls_back_fresh()
+async fn mismatched_prewarmed_boot_snapshot_is_discarded_falls_back_fresh()
 -> Result<(), Box<dyn std::error::Error>> {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let stale_stub = TestEngineStub::new(false, false);

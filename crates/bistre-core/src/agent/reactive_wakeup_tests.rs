@@ -88,7 +88,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
 }
 
 #[test]
-fn goal_policy_respects_abnormal_stop_and_active_tasks() {
+fn goal_policy_respects_abnormal_stop_active_tasks() {
     let Ok(dir) = tempfile::tempdir() else {
         return;
     };
@@ -152,7 +152,7 @@ fn goal_policy_respects_abnormal_stop_and_active_tasks() {
 }
 
 #[tokio::test]
-async fn delayed_killed_finalization_after_kill_thread_tasks_does_not_inject_wakeup_turn()
+async fn delayed_killed_finalization_after_kill_thread_tasks_does_not()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine =

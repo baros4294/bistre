@@ -106,7 +106,7 @@ void main() {
   });
 
   testWidgets(
-    'Journey 3 (cold/empty, real FFI): empty workspace renders across desktop/mobile and handles overlays + keyboard focus',
+    'Journey 3: empty workspace renders across desktop/mobile, handles',
     (tester) async {
       _configureDesktopView(tester);
       final (gateway, ctrl, _) = await _bootRealShell(
@@ -135,7 +135,7 @@ void main() {
   );
 
   testWidgets(
-    'Journey 3 (happy path, real FFI): sidebar, studio, settings, palette, viewport/DPR sweep, 200% scale, RTL, and Tab',
+    'Journey 3: sidebar, studio, settings, palette, viewport/DPR sweep',
     (tester) async {
       _configureDesktopView(tester);
       final (gateway, ctrl, l10n) = await _bootRealShell(
@@ -197,52 +197,46 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Journey 3 (mid-action interruption, real FFI): mid-flight sidebar spring, 0ms reduced-motion snap, and mid-drawer resize',
-    (tester) async {
-      _configureDesktopView(tester);
-      final (_, ctrl, _) = await _bootRealShell(
-        tester,
-        prefix: 'bistre_j3_int_',
-      );
+  testWidgets('Journey 3: mid-flight sidebar spring, 0ms reduced-motion snap', (
+    tester,
+  ) async {
+    _configureDesktopView(tester);
+    final (_, ctrl, _) = await _bootRealShell(tester, prefix: 'bistre_j3_int_');
 
-      // Interrupt sidebar spring mid-flight three times.
-      for (var i = 0; i < 3; i++) {
-        ctrl.toggleSidebar();
-        await tester.pump(const Duration(milliseconds: 32));
-      }
-      await _settle(tester);
-      expect(ctrl.sidebarOpen, isFalse);
-
-      // Re-open sidebar under disableAnimations and verify 0ms snap.
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
+    // Interrupt sidebar spring mid-flight three times.
+    for (var i = 0; i < 3; i++) {
       ctrl.toggleSidebar();
-      await tester.pump();
-      expect(find.byType(FolioSidebar), findsOneWidget);
-      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
-
-      // Open mobile drawer and resize back to desktop mid-drawer-open.
-      tester.view.physicalSize = const Size(390, 844);
-      await _settle(tester);
-      final toggleBtn = find.descendant(
-        of: find.byKey(const ValueKey<String>('shell.titlebar_band')),
-        matching: iconButtonByIcon(BistreUiIcon.sidebar),
-      );
-      await tester.tap(toggleBtn);
       await tester.pump(const Duration(milliseconds: 32));
-      tester.view.physicalSize = const Size(1440, 900);
-      await _settle(tester);
-      expect(find.byType(FolioSidebar), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    }
+    await _settle(tester);
+    expect(ctrl.sidebarOpen, isFalse);
+
+    // Re-open sidebar under disableAnimations and verify 0ms snap.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    ctrl.toggleSidebar();
+    await tester.pump();
+    expect(find.byType(FolioSidebar), findsOneWidget);
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+
+    // Open mobile drawer and resize back to desktop mid-drawer-open.
+    tester.view.physicalSize = const Size(390, 844);
+    await _settle(tester);
+    final toggleBtn = find.descendant(
+      of: find.byKey(const ValueKey<String>('shell.titlebar_band')),
+      matching: iconButtonByIcon(BistreUiIcon.sidebar),
+    );
+    await tester.tap(toggleBtn);
+    await tester.pump(const Duration(milliseconds: 32));
+    tester.view.physicalSize = const Size(1440, 900);
+    await _settle(tester);
+    expect(find.byType(FolioSidebar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
-    'Journey 3 (offline/error recovery, real FFI): shell overlays stay responsive under provider error and recover online',
+    'Journey 3: shell overlays stay responsive under provider error',
     (tester) async {
       _configureDesktopView(tester);
       final server = LoopbackProviderServer()

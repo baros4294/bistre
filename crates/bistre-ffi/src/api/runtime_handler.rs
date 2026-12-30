@@ -203,8 +203,8 @@ mod tests {
 
     #[cfg(feature = "in-process-engine")]
     #[test]
-    fn android_lean_runtime_handles_async_and_blocking_tasks()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn android_lean_runtime_handles_async_blocking_tasks() -> Result<(), Box<dyn std::error::Error>>
+    {
         let (workers, max_blocking) = runtime_thread_limits(true, true);
         let stack_bytes = runtime_thread_stack_size(true, true)
             .ok_or("android runtime must configure explicit stack size")?;
@@ -221,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn ffi_runtime_spawns_async_and_blocking_tasks() -> Result<(), Box<dyn std::error::Error>> {
+    fn ffi_runtime_spawns_async_blocking_tasks() -> Result<(), Box<dyn std::error::Error>> {
         let rt = TOKIO_RUNTIME
             .as_ref()
             .map_err(|err| format!("runtime init failed: {err}"))?;
@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn android_single_worker_512k_stack_handles_markdown_and_blocking()
+    fn android_single_worker_512k_stack_handles_markdown_blocking()
     -> Result<(), Box<dyn std::error::Error>> {
         let (workers, max_blocking) = runtime_thread_limits(true, true);
         let stack = runtime_thread_stack_size(true, true);

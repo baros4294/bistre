@@ -124,7 +124,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn roundtrip_method_call_and_body() -> Result<(), Box<dyn std::error::Error>> {
+    fn roundtrip_method_call_body() -> Result<(), Box<dyn std::error::Error>> {
         let mut bw = MsgWriter::new();
         bw.write_str("sleep:idle");
         bw.write_bool(true);
@@ -168,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_unix_path_and_abstract_addresses() {
+    fn parses_unix_path_abstract_addresses() {
         let addrs = parse_dbus_unix_addresses(
             "unix:path=/run/user/1000/bus,guid=abc;unix:abstract=/tmp/dbus%2Dtest;tcp:host=127.0.0.1",
         );

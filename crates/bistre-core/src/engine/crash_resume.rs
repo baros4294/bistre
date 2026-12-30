@@ -37,7 +37,7 @@ mod tests {
     use bistre_protocol::run_machine::IncompleteReason;
 
     #[test]
-    fn classify_incomplete_detects_length_and_thinking_only_stops() {
+    fn classify_incomplete_detects_length_thinking_only_stops() {
         let out = crate::wire_stream::StreamOutcome {
             finish: Some(crate::finish::FinishKind::Length),
             ..Default::default()

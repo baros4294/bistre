@@ -78,7 +78,7 @@ def _write_synthetic_png(
 
 
 class CommandConstructionTests(unittest.TestCase):
-    def test_presets_write_mp4s_and_hero_pngs_under_build_demo_mp4(self) -> None:
+    def test_presets_write_mp4s_hero_pngs_under_build_demo_mp4(self) -> None:
         self.assertEqual(
             mod.DESKTOP_PRESET.output_path,
             Path("apps/bistre_app/build/demo_mp4/bistre-demo-60fps.mp4"),
@@ -169,7 +169,7 @@ class CommandConstructionTests(unittest.TestCase):
         with mock.patch.object(mod, "_run_tool", return_value=legacy):
             self.assertFalse(mod.detect_fps_mode_support("ffmpeg"))
 
-    def test_parse_args_help_exits_zero_and_renders_frame_pattern(self) -> None:
+    def test_parse_args_help_exits_zero_renders_frame_pattern(self) -> None:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             with self.assertRaises(SystemExit) as ctx:
@@ -181,7 +181,7 @@ class CommandConstructionTests(unittest.TestCase):
 
 
 class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):
-    def test_discover_frame_sequence_contiguous_and_gap_rejection(self) -> None:
+    def test_discover_frame_sequence_contiguous_gap_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for idx in (1, 2, 3):
@@ -209,7 +209,7 @@ class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):
                 mod.audit_source_frames(root, start_number=0, frame_count=3)
             self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
 
-    def test_audit_source_frames_deduplicates_hardlinks_and_identical_frames(self) -> None:
+    def test_audit_source_frames_deduplicates_hardlinks_identical_frames(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frame0 = root / "frame_0000.png"
@@ -297,7 +297,7 @@ class Mp4AtomAndFaststartTests(unittest.TestCase):
             self.assertEqual(moov_off, 16)
             self.assertEqual(mdat_off, 30)
 
-    def test_faststart_handles_64bit_largesize_and_eof_boxes(self) -> None:
+    def test_faststart_handles_64bit_largesize_eof_boxes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             mp4 = Path(tmp) / "extended.mp4"
             mp4.write_bytes(
@@ -337,7 +337,7 @@ class Mp4AtomAndFaststartTests(unittest.TestCase):
 
 
 class FfprobeAndKeyframeAuditTests(unittest.TestCase):
-    def test_validate_ffprobe_metadata_passes_valid_desktop_and_mobile_streams(self) -> None:
+    def test_validate_ffprobe_metadata_passes_valid_desktop_mobile(self) -> None:
         desktop_violations = mod.validate_ffprobe_metadata(
             _valid_stream(width=1920, height=1080),
             size_bytes=1024 * 1024,
@@ -354,7 +354,7 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
         )
         self.assertEqual(mobile_violations, [])
 
-    def test_validate_ffprobe_metadata_flags_each_contract_and_resolution_violation(self) -> None:
+    def test_validate_ffprobe_metadata_flags_each_contract_resolution(self) -> None:
         bad_cases = [
             ("codec_name", "hevc"),
             ("profile", "High 4:4:4 Predictive"),
@@ -419,7 +419,7 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                 rc = mod.main(["--audit-only", str(mp4), "--preset", "desktop"])
             self.assertEqual(rc, 0)
 
-    def test_keyframe_indices_and_blank_frame_stddev_detection(self) -> None:
+    def test_keyframe_indices_blank_frame_stddev_detection(self) -> None:
         self.assertEqual(
             mod.keyframe_indices(10),
             [("start", 0), ("mid", 5), ("settled", 9)],
@@ -434,7 +434,7 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                 mod.compute_image_max_stddev(rich_png), mod.BLANK_STDDEV_THRESHOLD
             )
 
-    def test_extract_and_audit_keyframes_single_pass_and_fail_closed(self) -> None:
+    def test_extract_audit_keyframes_single_pass_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             mp4 = root / "demo.mp4"
@@ -508,7 +508,7 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
             self.assertEqual(mismatch_calls, 1)
             self.assertIn("decoded loop_wrap_diff_mean", str(ctx2.exception))
 
-    def test_rgb24_stddev_fallback_and_duration_frame_count_estimation(self) -> None:
+    def test_rgb24_stddev_fallback_duration_frame_count_estimation(self) -> None:
         blank_raw = bytes([200, 190, 180] * 16)
         rich_raw = bytes(([10, 10, 10] + [240, 240, 240]) * 8)
         self.assertEqual(mod._rgb24_max_stddev(blank_raw), 0.0)
@@ -525,7 +525,7 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
     "ffmpeg and ffprobe are required for end-to-end encode and audit test",
 )
 class EndToEndFfmpegTests(unittest.TestCase):
-    def test_end_to_end_lossless_encode_audit_keyframes_and_hero_png(self) -> None:
+    def test_end_to_end_lossless_encode_audit_keyframes_hero_png(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"
@@ -565,7 +565,7 @@ class EndToEndFfmpegTests(unittest.TestCase):
 
 
 class DemoCaptionAuditTests(unittest.TestCase):
-    def test_repo_demo_capture_captions_and_safe_bar_pass_audit(self) -> None:
+    def test_repo_demo_capture_captions_safe_bar_pass_audit(self) -> None:
         repo_root = TOOLS_DIR.parent
         capture_dart = (
             repo_root / "apps" / "bistre_app" / "test" / "demo_capture.dart"
@@ -603,7 +603,7 @@ class DemoCaptionAuditTests(unittest.TestCase):
         self.assertGreaterEqual(len(declared["kDesktopDemoCaptions"]), 10)
         self.assertGreaterEqual(len(declared["kMobileDemoCaptions"]), 10)
 
-    def test_validate_caption_text_rejects_em_dash_buzzwords_and_outdated_ui(
+    def test_validate_caption_text_rejects_em_dash_buzzwords_outdated_ui(
         self,
     ) -> None:
         em = chr(0x2014)
@@ -657,7 +657,7 @@ class DemoCaptionAuditTests(unittest.TestCase):
             )
         )
 
-    def test_validate_demo_captions_rejects_hardcoded_theme_names_and_order_mismatch(
+    def test_validate_demo_captions_rejects_hardcoded_theme_names(
         self,
     ) -> None:
         synthetic_dart = """
@@ -689,7 +689,7 @@ Future<void> _recordMobileShowcase() async {
         self.assertTrue(any("invoked scene order" in v for v in violations))
         self.assertTrue(any("kDemoCaptionBarHeight" in v for v in violations))
 
-    def test_validate_caption_manifest_enforces_monotonic_timestamps_and_theme_sync(
+    def test_validate_caption_manifest_enforces_monotonic_timestamps(
         self,
     ) -> None:
         theme_labels = {"dayTheme": "Light Bistre", "nightTheme": "Dark Bistre"}

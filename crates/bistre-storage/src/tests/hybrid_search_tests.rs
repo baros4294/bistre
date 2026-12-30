@@ -18,7 +18,7 @@ fn open_temp_store(name: &str) -> BistreResult<(tempfile::TempDir, Arc<StorageHa
 }
 
 #[test]
-fn hybrid_search_unifies_dag_nodes_and_memories() -> BistreResult<()> {
+fn hybrid_search_unifies_dag_nodes_memories() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("hybrid_unified.db")?;
     let t = store.create_thread(Some("ws-u".into()), "Main", ThreadMode::Act, None, None)?;
     let n = store.append_node(
@@ -56,7 +56,7 @@ fn hybrid_search_unifies_dag_nodes_and_memories() -> BistreResult<()> {
 }
 
 #[test]
-fn hybrid_search_ranks_active_branch_above_sibling_above_cross_thread() -> BistreResult<()> {
+fn hybrid_search_ranks_active_branch_above_sibling_above_cross() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("hybrid_ancestry.db")?;
     let t1 = store.create_thread(Some("ws-dag".into()), "T1", ThreadMode::Act, None, None)?;
     let t2 = store.create_thread(Some("ws-dag".into()), "T2", ThreadMode::Act, None, None)?;
@@ -166,7 +166,7 @@ fn hybrid_search_weights_tool_outcomes_explicitly() -> BistreResult<()> {
 }
 
 #[test]
-fn hybrid_search_cjk_nodes_and_memories_with_corrupt_rebuild() -> BistreResult<()> {
+fn hybrid_search_cjk_nodes_memories_with_corrupt_rebuild() -> BistreResult<()> {
     let dir = tempfile::tempdir().map_err(|_| {
         bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::StorageIoError)
     })?;

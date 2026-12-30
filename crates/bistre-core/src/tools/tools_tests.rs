@@ -8,7 +8,7 @@ use tempfile::tempdir;
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn capability_scoped_read_edit_diff_rewind_and_tier3_secret_blocks() -> TestResult {
+fn capability_scoped_read_edit_diff_rewind_tier3_secret_blocks() -> TestResult {
     let dir = tempdir()?;
     let workspace = dir.path().join("ws");
     assert!(std::fs::create_dir_all(&workspace).is_ok());
@@ -93,7 +93,7 @@ fn capability_scoped_read_edit_diff_rewind_and_tier3_secret_blocks() -> TestResu
 }
 
 #[test]
-fn self_healing_tool_parser_recovers_xml_leaks_and_deduplicates() {
+fn self_healing_tool_parser_recovers_xml_leaks_deduplicates() {
     let raw = "Sure!\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>\n<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>";
     let (calls, cleaned) = crate::tool_call_ids::sanitize_tool_calls(Vec::new(), raw);
     assert_eq!(calls.len(), 1);
@@ -103,7 +103,7 @@ fn self_healing_tool_parser_recovers_xml_leaks_and_deduplicates() {
 }
 
 #[test]
-fn stale_read_guard_near_miss_hints_crlf_edits_and_truncation_footer() -> TestResult {
+fn stale_read_guard_near_miss_hints_crlf_edits_truncation_footer() -> TestResult {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     assert!(std::fs::create_dir_all(&ws).is_ok());
@@ -194,7 +194,7 @@ fn stale_read_guard_near_miss_hints_crlf_edits_and_truncation_footer() -> TestRe
 }
 
 #[test]
-fn replayed_tool_call_ids_are_sanitized_bounded_and_unique() {
+fn replayed_tool_call_ids_are_sanitized_bounded_unique() {
     let mut seen = HashSet::new();
     assert_eq!(
         sanitize_tool_call_id("call:abc/1", &mut seen, 1),
@@ -236,7 +236,7 @@ fn tool_read_with_media_ingests_workspace_images_into_attachments() -> TestResul
 }
 
 #[test]
-fn git_internals_submodules_worktrees_and_nested_gitfiles_are_tier3_blocked() -> TestResult {
+fn git_internals_submodules_worktrees_nested_gitfiles_tier3_blocked() -> TestResult {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
@@ -428,7 +428,7 @@ async fn workspace_symlink_to_env_blocked_all_tools() -> TestResult {
 }
 
 #[test]
-fn cached_tool_schemas_are_deterministic_and_alphabetically_sorted() {
+fn cached_tool_schemas_are_deterministic_alphabetically_sorted() {
     let readonly = builtin_tool_schemas(false);
     let readonly_names: Vec<&str> = readonly.iter().map(|v| v.name.as_ref()).collect();
     assert_eq!(
@@ -467,7 +467,7 @@ fn cached_tool_schemas_are_deterministic_and_alphabetically_sorted() {
 }
 
 #[test]
-fn run_workspace_edit_records_post_digest_and_rejects_stale_reads() -> TestResult {
+fn run_workspace_edit_records_post_digest_rejects_stale_reads() -> TestResult {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;

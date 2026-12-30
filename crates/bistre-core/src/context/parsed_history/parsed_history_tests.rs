@@ -132,7 +132,7 @@ fn emit_bench_line(line: &str) {
 }
 
 #[test]
-fn streaming_meta_parser_handles_valid_malformed_and_legacy_inputs() {
+fn streaming_meta_parser_handles_valid_malformed_legacy_inputs() {
     assert!(parse_turn_wire_meta(None).origin.is_none());
     assert_eq!(parse_turn_wire_meta(Some("not json")).tool_calls.len(), 0);
     assert!(parse_turn_wire_meta(Some("[1, 2, 3]")).origin.is_none());
@@ -371,7 +371,7 @@ fn run_five_wire_dialects(
 }
 
 #[test]
-fn bench_hundred_node_branch_projection_and_wire_serialization() {
+fn bench_hundred_node_branch_projection_wire_serialization() {
     let branch = build_synthetic_branch(100);
     let empty_refs: HashMap<String, String> = HashMap::new();
     let replay_ctx = bench_replay_ctx();
@@ -399,7 +399,7 @@ fn bench_hundred_node_branch_projection_and_wire_serialization() {
 }
 
 #[test]
-fn streaming_meta_parser_extracts_attachments_and_context_attachments_leniently() {
+fn streaming_meta_parser_extracts_attachments_context() {
     let valid = json!({
         "attachments": [{
             "id": "att-1",
@@ -504,7 +504,7 @@ fn build_multimodal_context_branch(
 }
 
 #[test]
-fn single_pass_wire_builders_preserve_attachments_context_prefix_and_image_retention()
+fn single_pass_wire_builders_preserve_attachments_context_prefix()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let branch = build_multimodal_context_branch(dir.path())?;
@@ -599,7 +599,7 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix_and_image_reten
 }
 
 #[test]
-fn zero_dom_human_user_turn_and_attachment_parsers_handle_edge_cases() {
+fn zero_dom_human_user_turn_attachment_parsers_handle_edge_cases() {
     let human_cases = [
         (r#"{"origin":"human"}"#, true),
         (r#"{"origin":"human","extra":{"nested":[1,2]}}"#, true),

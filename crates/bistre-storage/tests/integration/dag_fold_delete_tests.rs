@@ -51,7 +51,7 @@ fn assert_all_messages_single_parent(storage: &StorageHandle, thread_id: &str) -
 }
 
 #[test]
-fn delete_inside_simple_root_fold_updates_count_and_nested_plan() -> TestResult {
+fn delete_inside_simple_root_fold_updates_count_nested_plan() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("simple_root_fold.sqlite"))?;
     let t = storage.create_thread(None, "SimpleRootFold", ThreadMode::Act, None, None)?;
@@ -157,7 +157,7 @@ fn delete_inside_simple_root_fold_updates_count_and_nested_plan() -> TestResult 
 }
 
 #[test]
-fn delete_inside_pinned_fold_updates_count_and_preserves_ancestor() -> TestResult {
+fn delete_inside_pinned_fold_updates_count_preserves_ancestor() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("pinned_fold.sqlite"))?;
     let t = storage.create_thread(None, "PinnedFold", ThreadMode::Act, None, None)?;
@@ -223,7 +223,7 @@ fn delete_inside_pinned_fold_updates_count_and_preserves_ancestor() -> TestResul
 }
 
 #[test]
-fn delete_inside_nested_fold_updates_inner_and_outer_counts() -> TestResult {
+fn delete_inside_nested_fold_updates_inner_outer_counts() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("nested_fold_del.sqlite"))?;
     let t = storage.create_thread(None, "NestedFoldDel", ThreadMode::Act, None, None)?;
@@ -332,7 +332,7 @@ fn delete_inside_nested_fold_updates_inner_and_outer_counts() -> TestResult {
 }
 
 #[test]
-fn delete_emptying_nested_and_pinned_folds_splices_cleanly() -> TestResult {
+fn delete_emptying_nested_pinned_folds_splices_cleanly() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("empty_fold_span.sqlite"))?;
     let t = storage.create_thread(None, "EmptyFoldSpan", ThreadMode::Act, None, None)?;

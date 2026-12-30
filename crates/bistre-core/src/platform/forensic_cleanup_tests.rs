@@ -52,7 +52,7 @@ where
 }
 
 #[test]
-fn delete_provider_inner_offloads_storage_vault_and_cleanup_to_blocking_pool() -> TestResult {
+fn delete_provider_inner_offloads_storage_vault_cleanup_blocking() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let provider = engine.storage.create_provider(

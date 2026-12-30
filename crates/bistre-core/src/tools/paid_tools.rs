@@ -125,7 +125,7 @@ mod tests {
     /// Off by default; on, only for Anthropic and `OpenAI`, only beside Bistre's tools, and
     /// only for a call the catalog prices.
     #[test]
-    fn paid_tools_go_only_when_turned_on_and_priced() {
+    fn paid_tools_go_only_when_turned_on_priced() {
         let mut adv = ProviderAdvancedPrefs::default();
         let rates = priced();
         assert_eq!(
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn gemini_native_and_paid_tools_emit_without_function_tools_and_heal_strips_cleanly() {
+    fn gemini_native_paid_tools_emit_without_function_tools_heal() {
         let options = StreamRequestOptions {
             tools_wire: None,
             provider_tools: true,
@@ -340,7 +340,7 @@ mod tests {
     /// Searches and code sessions are counted from the finished reply and billed at the
     /// catalog's fee, on top of tokens.
     #[test]
-    fn searches_and_code_sessions_are_counted_after_the_reply() {
+    fn searches_code_sessions_are_counted_after_the_reply() {
         let mut claude = UsageMetrics::default();
         crate::wire_parse::merge_sse_usage(
             ProviderDialect::Anthropic,

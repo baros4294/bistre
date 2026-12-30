@@ -103,8 +103,7 @@ fn finish_sse_stream_short_circuits_on_cancel() -> TestResult {
 }
 
 #[tokio::test]
-async fn mid_stream_cancel_emits_zero_post_cancel_callbacks_and_skips_partial_tools() -> TestResult
-{
+async fn mid_stream_cancel_emits_zero_post_cancel_callbacks_skips() -> TestResult {
     let body = concat!(
         "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\\r\"}\n\n",
         "data: {\"type\":\"response.output_item.added\",\"output_index\":0,",
@@ -181,8 +180,7 @@ async fn mid_stream_cancel_emits_zero_post_cancel_callbacks_and_skips_partial_to
 }
 
 #[tokio::test]
-async fn cancelled_sse_stream_finalizes_text_reasoning_grounding_timing_and_drops_partial_tools()
--> TestResult {
+async fn cancelled_sse_stream_finalizes_text_reasoning_grounding() -> TestResult {
     let mut sse = SseFramer::new();
     let unread = sse.push_frames(
         b"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"unread-after-cancel\"}]}}]}\n",

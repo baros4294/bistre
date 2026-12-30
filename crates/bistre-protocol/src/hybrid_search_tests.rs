@@ -38,7 +38,7 @@ fn mk_candidate(
 }
 
 #[test]
-fn bm25_normalization_is_monotonic_and_bounded() {
+fn bm25_normalization_is_monotonic_bounded() {
     assert_eq!(normalize_fts5_bm25(0.0), 0.0);
     assert_eq!(normalize_fts5_bm25(5.0), 0.0);
     assert_eq!(normalize_fts5_bm25(f64::NAN), 0.0);
@@ -87,7 +87,7 @@ fn branch_ancestry_ranks_active_above_sibling_above_cross_thread() {
 }
 
 #[test]
-fn tool_outcome_ranks_success_above_neutral_above_masked_above_error() {
+fn tool_outcome_ranks_success_above_neutral_above_masked_above() {
     let now = 1_700_000_000_000_i64;
     let ranked = rank_hybrid_candidates(
         vec![
@@ -132,7 +132,7 @@ fn tool_outcome_ranks_success_above_neutral_above_masked_above_error() {
 }
 
 #[test]
-fn pinned_recency_and_deterministic_tie_breaking() {
+fn pinned_recency_deterministic_tie_breaking() {
     let now = 1_700_000_000_000_i64;
     let day = 86_400_000_i64;
     assert!((recency_decay(now, now) - 1.0).abs() < 1e-9);
@@ -181,7 +181,7 @@ fn pinned_recency_and_deterministic_tie_breaking() {
 }
 
 #[test]
-fn classify_tool_outcome_reads_explicit_metadata_and_masking() {
+fn classify_tool_outcome_reads_explicit_metadata_masking() {
     assert_eq!(
         classify_tool_outcome(NodeRole::User, None, None, "hello", false),
         ToolOutcomeSignal::NotTool
@@ -289,7 +289,7 @@ fn extract_tool_is_error_matches_dom_across_edge_cases() {
 }
 
 #[test]
-fn zero_dom_extract_tool_is_error_matches_dom_and_beats_dom_on_large_payloads() {
+fn zero_dom_extract_tool_error_matches_dom_beats_dom_large_payloads() {
     let bulky_meta = json!({
         "tool_result": {
             "call_id": "call-99",
@@ -351,7 +351,7 @@ fn zero_dom_extract_tool_is_error_matches_dom_and_beats_dom_on_large_payloads() 
 }
 
 #[test]
-fn memory_scope_kind_try_parse_fails_closed_and_preserves_wire_format()
+fn memory_scope_kind_try_parse_fails_closed_preserves_wire_format()
 -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         MemoryScopeKind::try_parse("thread"),

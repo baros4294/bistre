@@ -809,7 +809,7 @@ async fn live_record_offline_replay_roundtrip() -> TestResult {
 }
 
 #[tokio::test]
-async fn wire_replay_hosted_tool_stream_drops_mark_interrupted_without_retrying() -> TestResult {
+async fn wire_replay_hosted_tool_stream_drops_mark_interrupted_without() -> TestResult {
     let mut rec = ReplayRecorder::new("hosted-tool-retry-safety", ReplayLineage::default());
     rec.push_exchange(build_exchange(
         ProviderDialect::OpenAi,

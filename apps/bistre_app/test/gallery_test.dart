@@ -44,7 +44,7 @@ import 'support/gallery_scenes.dart';
 const int kMaxGalleryBaselines = 96;
 
 void main() {
-  testWidgets('gallery: 2-way pairwise covering matrix and golden bijection', (
+  testWidgets('gallery: 2-way pairwise covering matrix, golden bijection', (
     tester,
   ) async {
     await loadBundledFonts();

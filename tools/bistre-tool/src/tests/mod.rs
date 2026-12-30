@@ -1,12 +1,13 @@
 //! Unit tests for `bistre-tool` guards, parsers, and release helpers.
 
-mod doc_links_and_refs;
-mod doc_parity_and_writing;
-mod elf_and_release;
-mod i18n_assets_and_host;
-mod perf_and_size;
+mod doc_links_refs;
+mod doc_parity_writing;
+mod elf_release;
+mod i18n_assets_host;
+mod naming;
+mod perf_size;
 mod rust_lints;
-mod slop_and_text;
+mod slop_text;
 mod workflows;
 
 use std::collections::BTreeMap;

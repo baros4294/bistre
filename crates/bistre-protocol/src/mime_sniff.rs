@@ -80,7 +80,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generated_audio_and_video_are_typed_by_their_bytes() {
+    fn generated_audio_video_are_typed_by_their_bytes() {
         assert_eq!(sniff(b"RIFF\x24\x00\x00\x00WAVEfmt "), Some("audio/wav"));
         assert_eq!(sniff(b"ID3\x04rest"), Some("audio/mpeg"));
         assert_eq!(sniff(b"\xff\xfb\x90"), Some("audio/mpeg"));

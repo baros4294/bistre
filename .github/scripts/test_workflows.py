@@ -306,7 +306,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("permissions: {}", workflow_text)
         self.assertNotIn("\u2014", workflow_text)
 
-    def test_automerge_token_fallback_and_conditional_ci_dispatch(self) -> None:
+    def test_automerge_token_fallback_conditional_ci_dispatch(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", workflow_text)
         self.assertIn("GITHUB_FALLBACK_TOKEN: ${{ github.token }}", workflow_text)
@@ -428,7 +428,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertNotEqual(unprocessable_proc.returncode, 0)
         self.assertEqual(sum(1 for c in unprocessable_calls if c["args"][:2] == ["pr", "merge"]), 1)
 
-    def test_automerge_accepts_sync_goldens_branch_and_rejects_unlisted(self) -> None:
+    def test_automerge_accepts_sync_goldens_branch_rejects_unlisted(self) -> None:
         sync_workflow_text = (REPO_ROOT / ".github/workflows/sync-goldens.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", sync_workflow_text)
         match = re.search(r'^\s*SYNC_BRANCH="([^"]+)"\s*$', sync_workflow_text, re.MULTILINE)
@@ -458,7 +458,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("is not in automerge allowlist; skipping.", rejected_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in rejected_calls))
 
-    def test_automerge_drains_burst_fifo_across_pages_and_dispatches_ci_once(self) -> None:
+    def test_automerge_drains_burst_fifo_across_pages_dispatches_ci_once(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -493,7 +493,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         ci_dispatches = [c["args"] for c in calls if c["args"][:2] == ["workflow", "run"]]
         self.assertEqual(ci_dispatches, [["workflow", "run", "ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]])
 
-    def test_automerge_isolates_per_pr_conflict_and_merges_remaining(self) -> None:
+    def test_automerge_isolates_per_pr_conflict_merges_remaining(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -563,7 +563,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in calls))
         self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in calls))
 
-    def test_automerge_accepts_release_train_branch_for_bot_and_token_owner(self) -> None:
+    def test_automerge_accepts_release_train_branch_for_bot_token_owner(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -617,7 +617,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertFalse(any(c["args"][:2] == ["pr", "close"] for c in calls))
         self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in calls))
 
-    def test_automerge_skips_dirty_pr_in_queue_mode_and_merges_clean_prs(self) -> None:
+    def test_automerge_skips_dirty_pr_in_queue_mode_merges_clean_prs(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -646,7 +646,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         review_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "review"]]
         self.assertEqual(review_prs, [])
 
-    def test_automerge_polls_unknown_mergeability_before_merging_or_skipping(self) -> None:
+    def test_automerge_polls_unknown_mergeability_before_merging_or(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -681,7 +681,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertEqual(merge_prs, ["501"])
         self.assertIn("PR #502 (stitch/unknown-then-dirty @ sha502) has merge conflicts", proc.stdout)
 
-    def test_automerge_filters_main_push_and_schedule_triggers(self) -> None:
+    def test_automerge_filters_main_push_schedule_triggers(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         on_block = workflow_text.split("on:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertIn('branches-ignore: ["main"]', on_block)
@@ -693,7 +693,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("github.event.workflow_run.event == 'pull_request'", job_block)
         self.assertIn("github.event.workflow_run.head_branch != 'main'", job_block)
 
-    def test_automerge_paginates_and_filters_ci_gate_check_runs(self) -> None:
+    def test_automerge_paginates_filters_ci_gate_check_runs(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -720,7 +720,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertEqual(merge_prs, ["601"])
         self.assertIn("PR #602 (sha602) does not have a passing ci-gate check run; skipping.", proc.stdout)
 
-    def test_automerge_skips_behind_and_blocked_prs_and_rechecks_dependabot(self) -> None:
+    def test_automerge_skips_behind_blocked_prs_rechecks_dependabot(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -769,7 +769,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertNotIn("702", review_prs)
         self.assertNotIn("703", review_prs)
 
-    def test_automerge_deletes_merged_branch_via_git_refs_api_and_handles_404_422(self) -> None:
+    def test_automerge_deletes_merged_branch_via_git_refs_api_handles(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -826,7 +826,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
                 1,
             )
 
-    def test_automerge_refuses_to_delete_default_protected_and_fork_branches(self) -> None:
+    def test_automerge_refuses_to_delete_default_protected_fork_branches(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -864,7 +864,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("Skipping branch 'stitch/known-protected' (guard-protected): branch is protected.", proc_guard.stdout)
         self.assertFalse(any(c["args"][:3] == ["api", "-X", "DELETE"] for c in calls_guard))
 
-    def test_automerge_sweeps_stale_merged_branches_with_safety_guards_and_bound(self) -> None:
+    def test_automerge_sweeps_stale_merged_branches_safety_guards_bound(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -975,7 +975,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         ]
         self.assertEqual(bounded_deleted, ["chore/sync-goldens-a1b2c3d", "dependabot/cargo/serde-1.0"])
 
-    def test_release_train_and_cyclonedx_sbom_workflows_enforce_invariants(self) -> None:
+    def test_release_train_cyclonedx_sbom_workflows_enforce_invariants(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn("  sbom-cyclonedx:\n", release_text)
         sbom_job = release_text.split("  sbom-cyclonedx:\n", 1)[1].split("  prepare-ota-manifest:\n", 1)[0]
@@ -1026,7 +1026,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("tls handshake timeout", train_text)
         self.assertIn("temporary failure in name resolution", train_text)
 
-    def test_release_train_forwards_bump_and_version_inputs_without_hold_shim(self) -> None:
+    def test_release_train_forwards_bump_version_inputs_without_hold(self) -> None:
         train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", train_text)
         self.assertNotIn("1798412400", train_text)
@@ -1198,7 +1198,7 @@ def _run_release_tag_with_stub_gh(
 
 
 class ReleaseTagWorkflowTests(unittest.TestCase):
-    def test_release_tag_preserves_zero_checkout_and_retries_go_io_timeout(self) -> None:
+    def test_release_tag_preserves_zero_checkout_retries_go_io_timeout(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/release-tag.yml").read_text(encoding="utf-8")
         self.assertIn("permissions: {}", workflow_text)
         self.assertNotIn("actions/checkout", workflow_text)
@@ -1223,7 +1223,7 @@ class ReleaseTagWorkflowTests(unittest.TestCase):
         self.assertEqual(sum(1 for c in calls if c["args"][:1] == ["api"] and c["args"][1].endswith("/git/refs")), 2)
         self.assertEqual(sum(1 for c in calls if c["args"][:2] == ["workflow", "run"]), 2)
 
-    def test_release_tag_distinguishes_200_404_and_fails_closed_on_non_404_lookup_error(self) -> None:
+    def test_release_tag_distinguishes_200_404_fails_closed_non_404(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/release-tag.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
 
@@ -1452,9 +1452,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("actions/cache/save@", build_ffi_job)
 
         # flutter-test and flutter-goldens fan out from build-ffi-debug or restore cache with no Rust fallback.
-        self.assertIn("needs: [plan, build-ffi-debug, repo-guards]", flutter_test_job)
-        self.assertIn("name: bistre-tool-linux", flutter_test_job)
-        self.assertIn("./target/release/bistre-tool generate-flutter-shards", flutter_test_job)
+        self.assertIn("needs: [plan, build-ffi-debug]", flutter_test_job)
+        self.assertNotIn("generate-flutter-shards", flutter_test_job)
         self.assertIn("needs: [plan, build-ffi-debug]", flutter_goldens_job)
         for job_name, job_text in (
             ("flutter-test", flutter_test_job),
@@ -1500,7 +1499,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         ffi_roundtrip_job = ci_text.split("  ffi-roundtrip:\n", 1)[1].split("  build-ffi-debug:\n", 1)[0]
         self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
 
-    def test_prune_caches_and_release_workflow_cache_hygiene(self) -> None:
+    def test_prune_caches_release_workflow_cache_hygiene(self) -> None:
         import prune_caches
 
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -1545,7 +1544,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         for text in (ci_text, release_text, pruner_text):
             self.assertNotIn("\u2014", text)
 
-    def test_release_workflow_reuses_stage1_tools_without_downstream_cargo_builds(self) -> None:
+    def test_release_workflow_reuses_stage1_tools_without_downstream(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertIn("  build-release-tools:\n", release_text)
         self.assertIn("name: release-tools-linux-x64", release_text)
@@ -1595,7 +1594,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("cargo build", publish_job)
         self.assertNotIn("actions/cache", publish_job)
 
-    def test_release_workflow_omits_analyze_size_and_retries_gh_calls(self) -> None:
+    def test_release_workflow_omits_analyze_size_retries_gh_calls(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         self.assertNotIn("--analyze-size", release_text)
         self.assertIn(
@@ -1639,7 +1638,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"Unretried gh invocation in publish-release: {line}",
             )
 
-    def test_with_download_retry_keeps_stdout_clean_across_transient_retry(self) -> None:
+    def test_download_retry_keeps_stdout_clean_across_transient_retry(self) -> None:
         script_path = SCRIPTS_DIR / "with-download-retry.sh"
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = pathlib.Path(tmp)
@@ -1833,7 +1832,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("run-android-emulator-perf.sh --boot-only", emu_job)
         self.assertIn("run-android-emulator-perf.sh \"${ci_dir}/app-x86_64-release.apk\"", emu_job)
 
-    def test_gradlew_compile_flutter_debug_exclusion_also_excludes_copy_assets(self) -> None:
+    def test_gradlew_compile_flutter_debug_exclusion_also_excludes(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         joined_lines: list[str] = []
         buf = ""
@@ -2000,19 +1999,13 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertEqual(json.loads(plan_outputs["rust_os_matrix"]), expected_os_entries)
         self.assertEqual(json.loads(plan_outputs["desktop_os_matrix"]), expected_os_entries)
 
-    def test_publish_demo_assets_watches_demo_mp4_helper_modules(self) -> None:
+    def test_publish_demo_assets_is_workflow_dispatch_only(self) -> None:
         wf_text = (REPO_ROOT / ".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8")
-        lines = wf_text.splitlines()
-        paths_start = next(i for i, line in enumerate(lines) if line.strip() == "paths:") + 1
-        watched_paths: list[str] = []
-        for line in lines[paths_start:]:
-            if not line.startswith("      - "):
-                break
-            watched_paths.append(line.strip().removeprefix("- ").strip().strip('"').strip("'"))
-        self.assertIn("tools/assemble_demo_mp4.py", watched_paths)
-        self.assertIn("tools/_demo_mp4_*.py", watched_paths)
+        self.assertIn("on:\n  workflow_dispatch:", wf_text)
+        self.assertNotIn("\n  push:\n", wf_text)
+        self.assertIn('python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"', wf_text)
 
-    def test_ci_workflow_omits_analyze_size_and_enables_pub_cache(self) -> None:
+    def test_ci_workflow_omits_analyze_size_enables_pub_cache(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertNotIn("--analyze-size", ci_text)
         self.assertIn(
@@ -2043,7 +2036,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"{job_name} must not conditionally disable pub-cache on Windows PRs",
             )
 
-    def test_desktop_rust_builds_unify_target_and_warm_main_release_caches(self) -> None:
+    def test_desktop_rust_builds_unify_target_warm_main_release_caches(self) -> None:
         import prune_caches
 
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -2297,7 +2290,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertTrue(saw_ci_gate, "Expected ci-gate job in .github/workflows/ci.yml")
         self.assertGreater(checked_workflows, 0)
         self.assertGreater(checked_jobs, 0)
-        self.assertGreaterEqual(checked_matrix_jobs, 5)
+        self.assertGreaterEqual(checked_matrix_jobs, 4)
         self.assertEqual(violations, [], "\n".join(violations))
 
 

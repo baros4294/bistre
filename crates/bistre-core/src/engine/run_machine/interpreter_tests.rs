@@ -564,7 +564,7 @@ async fn sleep_pause_allows_live_completion_without_did_resume_respawn() -> Test
 }
 
 #[tokio::test]
-async fn backoff_wait_cooldown_survives_will_suspend_and_did_resume() -> TestRes {
+async fn backoff_wait_cooldown_survives_will_suspend_did_resume() -> TestRes {
     let dir = tempdir()?;
     let engine =
         InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -620,7 +620,7 @@ async fn backoff_wait_cooldown_survives_will_suspend_and_did_resume() -> TestRes
 }
 
 #[tokio::test]
-async fn live_wake_and_network_restore_preserve_waiting_for_tasks() -> TestRes {
+async fn live_wake_network_restore_preserve_waiting_for_tasks() -> TestRes {
     let dir = tempdir()?;
     let engine =
         InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -772,7 +772,7 @@ async fn resolve_latest_branch_node_returns_none_when_root_was_rewound() -> Test
 }
 
 #[tokio::test]
-async fn cancel_parked_run_clears_retry_after_ms_and_is_idempotent() -> TestRes {
+async fn cancel_parked_run_clears_retry_after_ms_is_idempotent() -> TestRes {
     let dir = tempdir()?;
     let engine =
         InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

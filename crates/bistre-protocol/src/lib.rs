@@ -287,7 +287,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn money_micros_and_diagnostic_keys() -> Result<(), Box<dyn std::error::Error>> {
+    fn money_micros_diagnostic_keys() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(MoneyMicros::from_micros(1_000_000).as_micros(), 1_000_000);
         assert_eq!(
             MoneyMicros(i64::MAX).saturating_add(MoneyMicros(1)),
@@ -338,8 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn storage_file_category_serde_and_parse_round_trip() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn storage_file_category_serde_parse_round_trip() -> Result<(), Box<dyn std::error::Error>> {
         let cases = [
             (StorageFileCategory::Database, "database"),
             (StorageFileCategory::Attachments, "attachments"),

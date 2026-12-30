@@ -24,7 +24,7 @@ Directory _primitivesDir() {
 }
 
 void main() {
-  test('every design primitive file stays within SLOC and hygiene budgets', () {
+  test('every design primitive file stays within SLOC, hygiene budgets', () {
     final dir = _primitivesDir();
     expect(dir.existsSync(), isTrue, reason: 'primitives dir must exist');
     expect(

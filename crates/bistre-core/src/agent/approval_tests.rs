@@ -31,7 +31,7 @@ fn args_digest_streaming_matches_canonical_json_hash() {
 }
 
 #[test]
-fn permits_are_exact_one_use_and_revoked_synchronously() -> BistreResult<()> {
+fn permits_are_exact_one_use_revoked_synchronously() -> BistreResult<()> {
     let broker = ToolApprovalBroker::try_new()?;
     let args = json!({"command": "cargo test"});
     let permit = broker.issue("thread-1", "shell", &args);
@@ -97,7 +97,7 @@ fn try_new_produces_distinct_signing_keys_across_instances()
 }
 
 #[test]
-fn capability_tokens_are_revoked_with_broker_invalidation_and_reject_missing_token()
+fn capability_tokens_revoked_broker_invalidation_reject_missing()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cap.sqlite"))?;
@@ -227,7 +227,7 @@ fn capability_tokens_are_revoked_with_broker_invalidation_and_reject_missing_tok
 }
 
 #[test]
-fn verify_tool_network_rejects_default_web_search_under_deny_all_and_restricted_hosts()
+fn verify_tool_network_rejects_default_web_search_under_deny_all()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("net.sqlite"))?;
@@ -310,7 +310,7 @@ fn verify_tool_network_rejects_default_web_search_under_deny_all_and_restricted_
 }
 
 #[test]
-fn structural_capability_and_sandbox_invariants_hold() -> Result<(), Box<dyn std::error::Error>> {
+fn structural_capability_sandbox_invariants_hold() -> Result<(), Box<dyn std::error::Error>> {
     let tool_batch_dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent/tool_batch");
     let mut tool_batch_files = Vec::new();
@@ -365,7 +365,7 @@ fn structural_capability_and_sandbox_invariants_hold() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn build_network_hosts_gates_search_and_reserves_any_public_for_web_fetch()
+fn build_network_hosts_gates_search_reserves_any_public_web_fetch()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 

@@ -13,7 +13,7 @@ use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::mcp::mcp_cancel::CancellationToken;
 
 #[tokio::test]
-async fn dispatch_single_tool_shell_honors_cancellation_and_tears_down_child()
+async fn dispatch_single_tool_shell_honors_cancellation_tears_down_child()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let ws = dir.path().join("ws");

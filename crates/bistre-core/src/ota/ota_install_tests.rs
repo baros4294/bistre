@@ -73,7 +73,7 @@ fn only_a_newer_or_reinstall_receipt_is_pending() -> TestResult {
 }
 
 #[test]
-fn unsigned_or_tampered_staged_receipt_and_payload_fail_closed() -> TestResult {
+fn unsigned_or_tampered_staged_receipt_payload_fail_closed() -> TestResult {
     let dir = tempfile::tempdir()?;
     // 1. Unsigned staged.json must never be trusted before privileged install.
     stage_with_manifest(dir.path(), "2.0.0", false, INSTALL_PAYLOAD, "", "")?;
@@ -160,7 +160,7 @@ fn expired_signed_manifest_is_rejected_at_install_time() -> TestResult {
 }
 
 #[test]
-fn dnf4_dnf5_zypper_rpm_and_apt_commands_omit_unsafe_flags() {
+fn dnf4_dnf5_zypper_rpm_apt_commands_omit_unsafe_flags() {
     let pkg = Path::new("/tmp/bistre-apt-123/bistre.rpm");
     let strings = |target, tools: &[&str], flavor| -> Vec<String> {
         package_command_for(target, pkg, |t| tools.contains(&t), flavor)
@@ -254,7 +254,7 @@ fn multiarch_dpkg_detection_finds_arch_qualified_list_files() -> TestResult {
 }
 
 #[test]
-fn rollback_receipt_state_machine_and_healthy_boot_cleanup() -> TestResult {
+fn rollback_receipt_state_machine_healthy_boot_cleanup() -> TestResult {
     let dir = tempfile::tempdir()?;
     let live = dir.path().join("Bistre.AppImage");
     let bak = dir.path().join("Bistre.AppImage.bak");
@@ -298,7 +298,7 @@ fn rollback_receipt_state_machine_and_healthy_boot_cleanup() -> TestResult {
 }
 
 #[test]
-fn deb_staging_verifies_digest_and_cleans_up_on_drop() -> TestResult {
+fn deb_staging_verifies_digest_cleans_up_on_drop() -> TestResult {
     let dir = tempfile::tempdir()?;
     let src_path = dir.path().join("payload.bin");
     bistre_protocol::atomic_write_bytes(&src_path, INSTALL_PAYLOAD)?;

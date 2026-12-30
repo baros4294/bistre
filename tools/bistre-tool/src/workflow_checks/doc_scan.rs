@@ -1,4 +1,4 @@
-//! Scanning `docs/CI_AND_RELEASE.md` `pull_request` sections for non-PR workflow jobs.
+//! Scanning `docs/CI_RELEASE.md` `pull_request` sections for non-PR workflow jobs.
 
 use std::collections::BTreeSet;
 

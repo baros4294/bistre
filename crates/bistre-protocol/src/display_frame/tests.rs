@@ -236,7 +236,7 @@ fn diff_display_frames_patches_only_changed_blocks() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn markdown_frame_preserves_tex_in_code_spans_and_tilde_fences() {
+fn markdown_frame_preserves_tex_in_code_spans_tilde_fences() {
     let md = concat!(
         "Run `grep '\\(foo\\)'` and `\\[bar\\]` or `` `\\(baz\\)` and \\[qux\\] `` now.\n\n",
         "```sh\necho '\\(tick_inline\\)'\necho '\\[tick_display\\]'\n```\n\n",
@@ -316,7 +316,7 @@ fn markdown_frame_preserves_tex_in_code_spans_and_tilde_fences() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn normalize_tex_isolates_unclosed_backticks_and_escaped_backticks() {
+fn normalize_tex_isolates_unclosed_backticks_escaped_backticks() {
     let md = "Unclosed `backtick here\n\nNext paragraph \\(x + 1\\) and \\`\\(y\\)\\`.";
     let normalized = markdown::normalize_tex_delimiters(md);
     assert!(normalized.contains("$x + 1$"));
@@ -335,7 +335,7 @@ fn normalize_tex_isolates_unclosed_backticks_and_escaped_backticks() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn bare_url_trimming_strips_punctuation_and_preserves_balanced_delimiters() {
+fn bare_url_trimming_strips_punctuation_preserves_balanced() {
     let md = concat!(
         "Check https://example.com/a. Also https://example.com/b, ",
         "https://example.com/c: https://example.com/d; ",
@@ -419,7 +419,7 @@ fn normalize_tex_delimiters_uses_zero_copy_fast_paths() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn stabilize_streaming_tail_borrows_when_balanced_and_closes_unbalanced() {
+fn stabilize_streaming_tail_borrows_when_balanced_closes_unbalanced() {
     use std::borrow::Cow;
 
     assert!(matches!(
@@ -446,7 +446,7 @@ fn stabilize_streaming_tail_borrows_when_balanced_and_closes_unbalanced() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn table_export_escaping_and_plain_text_flattening_preserve_semantics() {
+fn table_export_escaping_plain_text_flattening_preserve_semantics() {
     let md = "| Col,1 | Col \"2\" |\n|---|---|\n| a,b | c \"d\" |\n| e \\| f | g |";
     let frame = project_markdown_display_frame(md, false);
     assert!(matches!(
@@ -466,7 +466,7 @@ fn table_export_escaping_and_plain_text_flattening_preserve_semantics() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn projects_headings_mermaid_svg_latex_and_inline_math() {
+fn projects_headings_mermaid_svg_latex_inline_math() {
     let md = concat!(
         "# Title\n\n",
         "Inline $E=mc^2$ and **bold** and ~~strike~~.\n\n",
@@ -511,7 +511,7 @@ fn projects_headings_mermaid_svg_latex_and_inline_math() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn projects_tables_with_alignments_and_task_lists() {
+fn projects_tables_with_alignments_task_lists() {
     let md = concat!(
         "| None | Left | Center | Right |\n",
         "| --- | :--- | :---: | ---: |\n",
@@ -550,7 +550,7 @@ fn projects_tables_with_alignments_and_task_lists() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn projects_callouts_details_and_nested_blockquotes() {
+fn projects_callouts_details_nested_blockquotes() {
     let md = concat!(
         "> [!NOTE] Inline note **bold**\n\n",
         "> [!TIP]\n>\n> Separate paragraph\n\n",
@@ -592,7 +592,7 @@ fn projects_callouts_details_and_nested_blockquotes() {
 
 #[cfg(feature = "markdown")]
 #[test]
-fn plain_text_flattens_nested_lists_images_links_and_math() {
+fn plain_text_flattens_nested_lists_images_links_math() {
     let md = concat!(
         "See [docs](https://example.com \"Title\") and ![logo](https://example.com/a.png) plus $x+1$.\n\n",
         "- Outer\n  - Inner\n\n",

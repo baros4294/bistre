@@ -314,8 +314,7 @@ async fn corrupt_local_key_recovers_after_confirmed_reset() -> TestResult {
 }
 
 #[tokio::test]
-async fn cold_boot_snapshot_hydrates_configured_provider_and_preserves_fresh_onboarding()
--> TestResult {
+async fn cold_boot_snapshot_hydrates_configured_provider_preserves() -> TestResult {
     let dir = TempDir::new()?;
     let make_key = || -> Result<Option<VaultKey>, Box<dyn std::error::Error>> {
         if cfg!(windows) {

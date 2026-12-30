@@ -363,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_prod_serde_json_to_value_and_from_value_calls_and_paths() {
+    fn rejects_prod_serde_json_to_value_from_value_calls_paths() {
         let src = r"
 pub fn f(v: serde_json::Value, items: Vec<u32>) -> Result<(), serde_json::Error> {
     let a = serde_json::to_value(&items)?;
@@ -401,7 +401,7 @@ pub fn keep(_v: Value) {}
     }
 
     #[test]
-    fn rejects_prod_json_macros_in_expressions_and_statements() {
+    fn rejects_prod_json_macros_in_expressions_statements() {
         let src = r#"
 pub fn build() -> serde_json::Value {
     serde_json::json!({ "side": "stmt" });
@@ -422,7 +422,7 @@ pub fn build() -> serde_json::Value {
     }
 
     #[test]
-    fn allows_test_modules_protocol_helpers_and_associated_value_methods() {
+    fn allows_test_modules_protocol_helpers_associated_value_methods() {
         let src = r#"
 #[cfg(test)]
 use serde_json::{from_value, json, to_value};

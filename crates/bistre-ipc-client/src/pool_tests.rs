@@ -556,7 +556,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn call_raw_json_roundtrips_verbatim_and_rejects_bad_params() -> TestResult {
+    async fn call_raw_json_roundtrips_verbatim_rejects_bad_params() -> TestResult {
         let dir = tempfile::tempdir()?;
         let canon = crate::client::canonical_data_dir(dir.path());
         let endpoint = crate::client::daemon_ipc_endpoint(&canon);
@@ -728,7 +728,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn daemon_restart_reaps_peer_tasks_and_recovers_stale_socket() -> TestResult {
+    async fn daemon_restart_reaps_peer_tasks_recovers_stale_socket() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux-restart.sock", dir.path().display());
         prepare_unix_socket_dir(&endpoint)?;
@@ -818,7 +818,7 @@ mod unix_roundtrip_tests {
     }
 
     #[tokio::test]
-    async fn cancelling_inflight_call_cleans_pending_and_preserves_conn() -> TestResult {
+    async fn cancelling_inflight_call_cleans_pending_preserves_conn() -> TestResult {
         let dir = tempfile::tempdir()?;
         let endpoint = format!("{}/mux-cancel.sock", dir.path().display());
         prepare_unix_socket_dir(&endpoint)?;

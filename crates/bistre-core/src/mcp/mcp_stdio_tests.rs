@@ -401,7 +401,7 @@ async fn server_requests_are_answered_not_taken_as_responses() -> TestResult {
 /// quickly instead of growing memory, the broken child is killed (its heartbeat stops), and
 /// the next call starts a fresh process.
 #[tokio::test]
-async fn a_broken_session_is_killed_and_replaced() -> TestResult {
+async fn a_broken_session_is_killed_replaced() -> TestResult {
     let dir = tempfile::tempdir()?;
     let beat = dir.path().join("beat.txt");
     let server = mock_server("r16-reconnect", Some(&beat))?;
@@ -455,7 +455,7 @@ async fn wait_for_note(path: &Path, prefix: &str) -> Option<String> {
 /// A `2026-07-28` server has no `initialize` (this one rejects it): the client probes with
 /// `server/discover` and then sends the version in every request's `_meta`.
 #[tokio::test]
-async fn a_modern_server_gets_meta_on_every_request_and_no_handshake() -> TestResult {
+async fn a_modern_server_gets_meta_on_every_request_no_handshake() -> TestResult {
     let server = mock_server_era("modern-meta", None, true)?;
     let _session = SessionGuard::new(server.id.clone());
     let out = call_stdio_mcp_tool(&server, "meta", &json!({}), None).await?;
@@ -548,7 +548,7 @@ async fn closing_a_session_lets_the_server_exit_on_its_own() -> TestResult {
 }
 
 #[tokio::test]
-async fn concurrent_calls_demux_without_blocking_and_cancel_preserves_framing() -> TestResult {
+async fn concurrent_calls_demux_without_blocking_cancel_preserves_framing() -> TestResult {
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("notes.txt");
     let server = mock_server("demux-cancel", Some(&notes))?;
@@ -609,7 +609,7 @@ async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
 }
 
 #[tokio::test]
-async fn vault_env_overlay_passes_secrets_blocks_ld_preload_and_hashes_fingerprint() -> TestResult {
+async fn vault_env_overlay_passes_secrets_blocks_ld_preload_hashes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let vault = bistre_crypto::LocalSecretVault::open(
         dir.path(),
@@ -662,8 +662,7 @@ async fn ping_timeout_recycles_stalled_stdio_session() -> TestResult {
 }
 
 #[tokio::test]
-async fn close_all_stdio_sessions_within_timeout_aborts_and_kills_unresponsive_server() -> TestResult
-{
+async fn close_all_stdio_sessions_within_timeout_aborts_kills() -> TestResult {
     let _close_all_lock = super::lock_close_all_test().await;
     let dir = tempfile::tempdir()?;
     let notes = dir.path().join("ignore_eof.txt");

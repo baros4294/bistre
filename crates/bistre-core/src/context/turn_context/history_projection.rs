@@ -390,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn normalize_sendable_history_answers_dangling_calls_and_strips_empty_assistant() {
+    fn normalize_sendable_history_answers_dangling_calls_strips() {
         let history = vec![
             mk("u1", NodeRole::User, "hello", None),
             mk("a_empty", NodeRole::Assistant, "   ", None),
@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn append_ephemeral_trailing_context_ignores_blank_and_replaces_existing() {
+    fn append_ephemeral_trailing_context_ignores_blank_replaces() {
         let mut history = vec![mk("u1", NodeRole::User, "hi", None)];
         append_ephemeral_trailing_context("t1", "   \n ".to_owned(), &mut history);
         assert_eq!(history.len(), 1);

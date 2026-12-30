@@ -1,4 +1,4 @@
-//! Static sync guard between `docs/CI_AND_RELEASE.md` and desktop release/profile
+//! Static sync guard between `docs/CI_RELEASE.md` and desktop release/profile
 //! performance, binary/bundle size, and Android emulator performance budgets.
 
 mod android;
@@ -23,12 +23,12 @@ use crate::size_check::{
 };
 
 pub(super) const PERF_BUDGET_DOC_SYNC_RULE: &str = "perf-budget-doc-sync";
-pub(super) const CI_DOC_REL: &str = "docs/CI_AND_RELEASE.md";
+pub(super) const CI_DOC_REL: &str = "docs/CI_RELEASE.md";
 const REPORT_RS_REL: &str = "tools/bistre-tool/src/perf/report.rs";
 const SIZE_CHECK_RS_REL: &str = "tools/bistre-tool/src/size_check.rs";
 const MIB: u64 = 1024 * 1024;
 
-/// Verifies `docs/CI_AND_RELEASE.md` documents the exact desktop release startup,
+/// Verifies `docs/CI_RELEASE.md` documents the exact desktop release startup,
 /// idle memory, daemon idle memory, profile Dart VM idle heap, desktop binary/bundle
 /// size, and Android emulator performance budgets.
 pub fn check_perf_budget_doc_sync(repo_root: &Path, findings: &mut Vec<Finding>) {

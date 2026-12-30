@@ -14,7 +14,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn delete_node_intermediate_root_and_head_preserves_dag() -> TestResult {
+fn delete_node_intermediate_root_head_preserves_dag() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("del_node.sqlite"))?;
     let t = storage.create_thread(None, "Del Node", ThreadMode::Act, None, None)?;
@@ -99,7 +99,7 @@ fn delete_node_intermediate_root_and_head_preserves_dag() -> TestResult {
 }
 
 #[test]
-fn delete_from_node_advances_main_ref_and_passes_reload() -> TestResult {
+fn delete_from_node_advances_main_ref_passes_reload() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("del_from.sqlite"))?;
     let t = storage.create_thread(None, "Truncate", ThreadMode::Act, None, None)?;
@@ -328,7 +328,7 @@ fn cross_thread_identical_payloads_never_collide() -> TestResult {
 }
 
 #[test]
-fn fork_and_import_enter_dag_and_extend_on_append() -> TestResult {
+fn fork_import_enter_dag_extend_on_append() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_import.sqlite"))?;
     let src = storage.create_thread(None, "Origin", ThreadMode::Act, None, None)?;

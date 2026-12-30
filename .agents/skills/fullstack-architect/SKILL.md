@@ -9,7 +9,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 
 ## 1. Ground First
 
-1. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/PROVIDERS_AND_AGENT.md` as relevant. For UI work, also read `docs/UI_DESIGN.md`.
+1. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/PROVIDERS_AGENT.md` as relevant. For UI work, also read `docs/UI_DESIGN.md`.
 2. Read the actual code, not just docs; verify symbols and behavior directly.
 3. Verify versions, APIs, protocols, and policies from official docs or source code directly. Analyze user friction and workflow expectations directly; never clone or copy competitor UI or features; design original local-first workflows grounded in objective human visual and cognitive psychology. Mark anything unchecked `[UNVERIFIED]`.
 4. Define done before editing: user task, performance/frame budget touched, and edge cases (RTL, 200% text, IME, low memory, offline, cancel mid-run).

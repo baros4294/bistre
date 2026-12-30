@@ -18,7 +18,7 @@ fn resp(raw: &str) -> BistreResult<JsonRpcResponse> {
 }
 
 #[test]
-fn the_probe_tells_modern_from_legacy_and_never_falls_back_on_a_modern_error() -> BistreResult<()> {
+fn probe_tells_modern_from_legacy_never_falls_back_modern_error() -> BistreResult<()> {
     let modern = resp(
         r#"{"result": {"resultType": "complete", "supportedVersions": ["2025-11-25", "2026-07-28"]}}"#,
     )?;
@@ -43,7 +43,7 @@ fn the_probe_tells_modern_from_legacy_and_never_falls_back_on_a_modern_error() -
 }
 
 #[test]
-fn only_a_complete_result_is_accepted_and_mrtr_payloads_parse_cleanly() -> BistreResult<()> {
+fn only_a_complete_result_is_accepted_mrtr_payloads_parse_cleanly() -> BistreResult<()> {
     assert!(complete_result(&resp(r#"{"result": {"content": []}}"#)?).is_ok());
     assert!(complete_result(&resp(r#"{"result": {"resultType": "complete"}}"#)?).is_ok());
     let interim = resp(r#"{"result": {"resultType": "input_required", "inputRequests": {}}}"#)?;
@@ -198,7 +198,7 @@ fn legacy_era(sid: &str) -> HttpEra {
 }
 
 #[test]
-fn http_era_cas_preserves_same_gen_bumps_on_rotation_and_rejects_aba() {
+fn http_era_cas_preserves_same_gen_bumps_on_rotation_rejects_aba() {
     let _shared = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.blocking_read();
     let key = "test-http-era-cas-key";
     let srv = "test-http-era-cas-srv";

@@ -95,7 +95,7 @@ fn a_speaking_openai_model_goes_through_chat_completions() {
 }
 
 #[tokio::test]
-async fn an_image_model_reply_is_a_stored_picture_billed_at_the_catalog_price() -> TestResult {
+async fn image_model_reply_stored_picture_billed_catalog_price() -> TestResult {
     let reply =
         json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
     let server = MockServer::start(vec![Scripted::json(200, &reply)]).await?;
@@ -140,7 +140,7 @@ async fn an_image_model_reply_is_a_stored_picture_billed_at_the_catalog_price() 
 /// An `OpenAI`-shaped provider without `/videos` is asked on the task API; the job is polled
 /// until done, its file downloaded with the key, and the provider's own cost booked.
 #[tokio::test]
-async fn a_video_job_is_polled_downloaded_and_billed() -> TestResult {
+async fn a_video_job_is_polled_downloaded_billed() -> TestResult {
     // The finished job names a file on the provider's own host (`paid.test`).
     let server = MockServer::start_with(|port| {
         let video_url = format!("http://paid.test:{port}/v1/files/v.mp4");
@@ -369,8 +369,7 @@ async fn a_chat_reply_keeps_the_pictures_it_streamed() -> TestResult {
 /// OpenAI-compatible image providers receive full `ImagePick` fields (`size`, `aspect_ratio`, `n`),
 /// and Wallet Shield multiplies `per_image_micros` by the requested image count.
 #[tokio::test]
-async fn compat_image_model_applies_image_pick_and_scales_wallet_reservation_by_count() -> TestResult
-{
+async fn compat_image_model_applies_image_pick_scales_wallet() -> TestResult {
     let b64_png = base64::engine::general_purpose::STANDARD.encode(PNG);
     let reply =
         json!({"data": [{"b64_json": b64_png}, {"b64_json": b64_png}, {"b64_json": b64_png}]});
@@ -425,8 +424,7 @@ async fn compat_image_model_applies_image_pick_and_scales_wallet_reservation_by_
 /// An uncataloged custom model with `outputKind: "image"` routes through `/images/generations`
 /// and still fails closed under a daily cap when unpriced.
 #[tokio::test]
-async fn model_override_output_kind_routes_uncataloged_image_model_and_fails_closed() -> TestResult
-{
+async fn model_override_output_kind_routes_uncataloged_image_model() -> TestResult {
     let server = MockServer::start(vec![Scripted::status(500)]).await?;
     let chat = paid_chat(&server, "custom-painter").await?;
     chat.engine
@@ -468,7 +466,7 @@ async fn model_override_output_kind_routes_uncataloged_image_model_and_fails_clo
 /// STT model discovery uses configured `DefaultModelsPrefs.stt_model_id` first, then catalog
 /// audio-to-text metadata, then cached capability keywords, and finally `provider.default_model`.
 #[tokio::test]
-async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never_hardcoded() -> TestResult {
+async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -509,8 +507,7 @@ async fn stt_model_resolution_uses_prefs_then_catalog_metadata_never_hardcoded()
 /// headers, and Wallet Shield audio-duration billing (settles on success, releases at `$0` on
 /// HTTP 500, and fails closed when unpriced under a daily ceiling).
 #[tokio::test]
-async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_error() -> TestResult
-{
+async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_releases() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::status(401),
         Scripted::json(
@@ -614,7 +611,7 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_er
 /// Gemini STT disables thinking tokens (`thinkingBudget: 0`) by default and retries cleanly
 /// without `generationConfig` when a model rejects `thinkingBudget: 0` with HTTP 400.
 #[tokio::test]
-async fn transcribe_gemini_audio_disables_thinking_and_falls_back_on_http_400() -> TestResult {
+async fn transcribe_gemini_audio_disables_thinking_falls_back_on_http_400() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::json(
             200,
@@ -688,7 +685,7 @@ async fn transcribe_gemini_audio_disables_thinking_and_falls_back_on_http_400() 
 /// On a single-threaded Tokio runtime, image attachment reads in `build_request` and generated
 /// attachment writes in `produce` run on the blocking pool without panicking on `block_in_place`.
 #[tokio::test(flavor = "current_thread")]
-async fn current_thread_media_gen_reads_and_stores_attachments_off_worker() -> TestResult {
+async fn current_thread_media_gen_reads_stores_attachments_off_worker() -> TestResult {
     let input_png = b"\x89PNG\r\n\x1a\ninput-sketch";
     let reply =
         json!({"data": [{"b64_json": base64::engine::general_purpose::STANDARD.encode(PNG)}]});
@@ -747,8 +744,7 @@ async fn current_thread_media_gen_reads_and_stores_attachments_off_worker() -> T
 /// If `commit_reply` fails after generated blobs are written, only newly created blobs are
 /// removed; pre-existing deduplicated blobs remain intact on disk.
 #[tokio::test(flavor = "current_thread")]
-async fn failed_commit_removes_newly_created_blobs_and_preserves_deduplicated_blobs() -> TestResult
-{
+async fn failed_commit_removes_newly_created_blobs_preserves() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
@@ -812,7 +808,7 @@ async fn failed_commit_removes_newly_created_blobs_and_preserves_deduplicated_bl
 }
 
 #[test]
-fn store_attachment_bytes_hashed_tracks_creation_and_matches_store_generated() -> TestResult {
+fn store_attachment_bytes_hashed_tracks_creation_matches_store() -> TestResult {
     let dir = tempfile::tempdir()?;
     let hash = blake3::hash(PNG).to_hex().to_string();
     let first = crate::attachments::store_attachment_bytes_hashed(
@@ -862,7 +858,7 @@ fn store_attachment_bytes_hashed_tracks_creation_and_matches_store_generated() -
 /// with no image attachments) and `media_gen::run` offload all SQLite work to the blocking pool
 /// without starving the current-thread async worker.
 #[test]
-fn current_thread_build_request_and_run_offload_storage_without_starving_worker() -> TestResult {
+fn current_thread_build_request_run_offload_storage_without() -> TestResult {
     use crate::off_worker::test_util::{
         assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };

@@ -220,7 +220,7 @@ where
 }
 
 #[test]
-fn fetch_and_lookup_model_catalog_offload_to_blocking_pool() -> TestResult {
+fn fetch_lookup_model_catalog_offload_to_blocking_pool() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     engine
@@ -259,7 +259,7 @@ fn fetch_and_lookup_model_catalog_offload_to_blocking_pool() -> TestResult {
 }
 
 #[tokio::test]
-async fn lookup_model_catalog_info_exposes_modalities_tools_and_embeddings() -> TestResult {
+async fn lookup_model_catalog_info_exposes_modalities_tools_embeddings() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     engine.pricing().publish(vec![

@@ -327,7 +327,7 @@ async fn watcher_callbacks_toggle_tray_active() -> TestResult {
 }
 
 #[tokio::test]
-async fn wire_sni_tray_handles_activate_menu_and_watcher() -> TestResult {
+async fn wire_sni_tray_handles_activate_menu_watcher() -> TestResult {
     use crate::dbus_conn::DbusConn;
     use crate::dbus_wire::{
         HeaderSpec, MSG_METHOD_CALL, MSG_METHOD_RETURN, MSG_SIGNAL, MsgWriter, decode_message,

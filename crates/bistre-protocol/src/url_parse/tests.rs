@@ -3,7 +3,7 @@ use super::*;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn url_parse_normalizes_whatwg_ipv4_and_resolves_relative_paths() -> TestResult {
+fn url_parse_normalizes_whatwg_ipv4_resolves_relative_paths() -> TestResult {
     assert_eq!(
         Url::parse("http://0x7f000001/")?.host_str(),
         Some("127.0.0.1")
@@ -43,7 +43,7 @@ fn url_parse_normalizes_whatwg_ipv4_and_resolves_relative_paths() -> TestResult 
 }
 
 #[test]
-fn url_parse_removes_dot_segments_and_canonicalizes_ipv6() -> TestResult {
+fn url_parse_removes_dot_segments_canonicalizes_ipv6() -> TestResult {
     assert_eq!(
         Url::parse("https://example.com/public/../admin/secret")?.path(),
         "/admin/secret"

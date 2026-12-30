@@ -108,7 +108,7 @@ Uint8List _sampleUnfoldBin() {
 }
 
 void main() {
-  test('EngineUnfoldBranchResult.fromBin decodes nodes and render rows', () {
+  test('EngineUnfoldBranchResult.fromBin decodes nodes, render rows', () {
     final res = EngineUnfoldBranchResult.fromBin(_sampleUnfoldBin());
     expect(res.threadId, 't-1');
     expect(res.foldedBranchHead, 'n-head');
@@ -149,7 +149,7 @@ void main() {
     );
   });
 
-  test('display frame binary codecs decode DisplayRunKind, CalloutKind, and DiffLineKind tags', () {
+  test('display frame binary codecs decode DisplayRunKind, CalloutKind', () {
     final w = _BinWriter()
       ..u8(1) // wire version
       ..u32(1) // schema_version

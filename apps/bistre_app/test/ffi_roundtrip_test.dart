@@ -28,121 +28,124 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final gateway = FrbBistreEngineGateway(libraryPath: _locateBuiltLibrary());
 
-  test('FRB round-trip: init, assistants list, providers, OS vault key, and unconfigured send', () async {
-    final tmpDir = _openIsolatedTempDir(gateway);
-    final health = await gateway.init(tmpDir.path);
-    final pubspecVersion = RegExp(
-      r'^version: (\d+\.\d+\.\d+)',
-      multiLine: true,
-    ).firstMatch(File('pubspec.yaml').readAsStringSync())?.group(1);
-    expect(
-      (health.coreVersion, health.walModeActive, health.statusKey),
-      (pubspecVersion, true, 'diag.ok'),
-    );
-    expect(health.schemaVersion, 1);
+  test(
+    'FRB round-trip: init, assistants list, providers, OS vault key',
+    () async {
+      final tmpDir = _openIsolatedTempDir(gateway);
+      final health = await gateway.init(tmpDir.path);
+      final pubspecVersion = RegExp(
+        r'^version: (\d+\.\d+\.\d+)',
+        multiLine: true,
+      ).firstMatch(File('pubspec.yaml').readAsStringSync())?.group(1);
+      expect(
+        (health.coreVersion, health.walModeActive, health.statusKey),
+        (pubspecVersion, true, 'diag.ok'),
+      );
+      expect(health.schemaVersion, 1);
 
-    final initialAssistants = await gateway.listAssistants();
-    expect(initialAssistants.map((a) => a.name), <String>['Default']);
-    await expectLater(
-      () => gateway.deleteAssistant(initialAssistants.first.id),
-      throwsA(
-        predicate<Object>(
-          (e) => e.toString().contains('cannot_delete_last_assistant'),
+      final initialAssistants = await gateway.listAssistants();
+      expect(initialAssistants.map((a) => a.name), <String>['Default']);
+      await expectLater(
+        () => gateway.deleteAssistant(initialAssistants.first.id),
+        throwsA(
+          predicate<Object>(
+            (e) => e.toString().contains('cannot_delete_last_assistant'),
+          ),
         ),
-      ),
-    );
-    final customAssistant = await gateway.createAssistant(
-      name: 'Researcher',
-      roleSubtitle: 'Citation checker',
-      systemPrompt: 'Verify every claim.',
-      defaultMode: 'plan',
-      badgeCode: 'RS',
-    );
-    expect(
-      (
-        customAssistant.name,
-        customAssistant.defaultMode,
-        customAssistant.isBuiltin,
-      ),
-      ('Researcher', 'plan', false),
-    );
-    final updatedAssistant = await gateway.updateAssistant(
-      assistantId: customAssistant.id,
-      name: 'Senior Researcher',
-      temperatureMilli: 350,
-      maxOutputTokens: 2048,
-      topPMilli: 900,
-    );
-    expect(
-      (
-        updatedAssistant.name,
-        updatedAssistant.temperatureMilli,
-        updatedAssistant.maxOutputTokens,
-        updatedAssistant.topPMilli,
-      ),
-      ('Senior Researcher', 350, 2048, 900),
-    );
-    final clearedAssistant = await gateway.updateAssistant(
-      assistantId: customAssistant.id,
-      clearTemperature: true,
-      clearMaxOutputTokens: true,
-      clearTopP: true,
-    );
-    expect(
-      (
-        clearedAssistant.temperatureMilli,
-        clearedAssistant.maxOutputTokens,
-        clearedAssistant.topPMilli,
-      ),
-      (null, null, null),
-    );
-    await gateway.deleteAssistant(customAssistant.id);
-    expect((await gateway.listAssistants()).length, 1);
-
-    final presets = gateway.providerPresets();
-    expect(presets.length, 5);
-    expect(
-      presets.firstWhere((p) => p.name == 'Custom'),
-      isA<EngineProviderPreset>()
-          .having((p) => p.defaultBaseUrl, 'url', 'http://127.0.0.1:11434/v1')
-          .having((p) => p.requiresApiKey, 'requiresApiKey', isFalse),
-    );
-
-    final providers = await gateway.listProviders();
-    expect(providers.map((p) => p.id).toSet(), <String>{
-      'openai',
-      'google_gemini',
-      'anthropic',
-      'openrouter',
-    });
-    await gateway.deleteProvider('anthropic');
-    expect((await gateway.listProviders()).length, 3);
-
-    final withKey = await gateway.setProviderApiKey(
-      providerId: 'openai',
-      apiKey: 'sk-live-test-key-4321',
-    );
-    expect((withKey.hasApiKey, withKey.keyHint), (true, '••••4321'));
-    final cleared = await gateway.clearProviderApiKey('openai');
-    expect(cleared.hasApiKey, isFalse);
-
-    final thread = await gateway.createThread(
-      'Live FFI Chat',
-      'chat',
-      topic: 'general',
-    );
-    await expectLater(
-      () => gateway.sendAndStreamReply(
-        threadId: thread.id,
-        userContent: 'Should require provider',
-      ),
-      throwsA(
-        predicate<Object>(
-          (e) => e.toString().contains('diag.provider.not_configured'),
+      );
+      final customAssistant = await gateway.createAssistant(
+        name: 'Researcher',
+        roleSubtitle: 'Citation checker',
+        systemPrompt: 'Verify every claim.',
+        defaultMode: 'plan',
+        badgeCode: 'RS',
+      );
+      expect(
+        (
+          customAssistant.name,
+          customAssistant.defaultMode,
+          customAssistant.isBuiltin,
         ),
-      ),
-    );
-  });
+        ('Researcher', 'plan', false),
+      );
+      final updatedAssistant = await gateway.updateAssistant(
+        assistantId: customAssistant.id,
+        name: 'Senior Researcher',
+        temperatureMilli: 350,
+        maxOutputTokens: 2048,
+        topPMilli: 900,
+      );
+      expect(
+        (
+          updatedAssistant.name,
+          updatedAssistant.temperatureMilli,
+          updatedAssistant.maxOutputTokens,
+          updatedAssistant.topPMilli,
+        ),
+        ('Senior Researcher', 350, 2048, 900),
+      );
+      final clearedAssistant = await gateway.updateAssistant(
+        assistantId: customAssistant.id,
+        clearTemperature: true,
+        clearMaxOutputTokens: true,
+        clearTopP: true,
+      );
+      expect(
+        (
+          clearedAssistant.temperatureMilli,
+          clearedAssistant.maxOutputTokens,
+          clearedAssistant.topPMilli,
+        ),
+        (null, null, null),
+      );
+      await gateway.deleteAssistant(customAssistant.id);
+      expect((await gateway.listAssistants()).length, 1);
+
+      final presets = gateway.providerPresets();
+      expect(presets.length, 5);
+      expect(
+        presets.firstWhere((p) => p.name == 'Custom'),
+        isA<EngineProviderPreset>()
+            .having((p) => p.defaultBaseUrl, 'url', 'http://127.0.0.1:11434/v1')
+            .having((p) => p.requiresApiKey, 'requiresApiKey', isFalse),
+      );
+
+      final providers = await gateway.listProviders();
+      expect(providers.map((p) => p.id).toSet(), <String>{
+        'openai',
+        'google_gemini',
+        'anthropic',
+        'openrouter',
+      });
+      await gateway.deleteProvider('anthropic');
+      expect((await gateway.listProviders()).length, 3);
+
+      final withKey = await gateway.setProviderApiKey(
+        providerId: 'openai',
+        apiKey: 'sk-live-test-key-4321',
+      );
+      expect((withKey.hasApiKey, withKey.keyHint), (true, '••••4321'));
+      final cleared = await gateway.clearProviderApiKey('openai');
+      expect(cleared.hasApiKey, isFalse);
+
+      final thread = await gateway.createThread(
+        'Live FFI Chat',
+        'chat',
+        topic: 'general',
+      );
+      await expectLater(
+        () => gateway.sendAndStreamReply(
+          threadId: thread.id,
+          userContent: 'Should require provider',
+        ),
+        throwsA(
+          predicate<Object>(
+            (e) => e.toString().contains('diag.provider.not_configured'),
+          ),
+        ),
+      );
+    },
+  );
 
   test(
     'FRB round-trip: post_boot_idle_reclaim succeeds over daemon IPC',
@@ -159,308 +162,320 @@ void main() {
     },
   );
 
-  test('FRB round-trip: live HTTP/SSE stream, usage metrics, cron, memory, and token estimation', () async {
-    final tmpDir = _openIsolatedTempDir(gateway);
-    await gateway.init(tmpDir.path);
-    final server = await _startLoopbackProviderServer();
-    final (custom, thread, userNode, nodesAfterStream) =
-        await _streamOneLoopbackTurn(gateway, server);
+  test(
+    'FRB round-trip: live HTTP/SSE stream, usage metrics, cron, memory',
+    () async {
+      final tmpDir = _openIsolatedTempDir(gateway);
+      await gateway.init(tmpDir.path);
+      final server = await _startLoopbackProviderServer();
+      final (custom, thread, userNode, nodesAfterStream) =
+          await _streamOneLoopbackTurn(gateway, server);
 
-    expect(custom.iconSlug, 'ollama');
-    expect(
-      (await gateway.fetchProviderModels(custom.id)).map((m) => m.id),
-      contains('local-ffi-model'),
-    );
-    expect(nodesAfterStream.length, 2);
-    expect(nodesAfterStream.last.content, 'Streamed over real Rust HTTP');
-    expect(
-      (
-        nodesAfterStream.last.usageMeta?.inputTokens,
-        nodesAfterStream.last.usageMeta?.outputTokens,
-      ),
-      (42, 18),
-    );
+      expect(custom.iconSlug, 'ollama');
+      expect(
+        (await gateway.fetchProviderModels(custom.id)).map((m) => m.id),
+        contains('local-ffi-model'),
+      );
+      expect(nodesAfterStream.length, 2);
+      expect(nodesAfterStream.last.content, 'Streamed over real Rust HTTP');
+      expect(
+        (
+          nodesAfterStream.last.usageMeta?.inputTokens,
+          nodesAfterStream.last.usageMeta?.outputTokens,
+        ),
+        (42, 18),
+      );
 
-    final savedJob = await gateway.upsertCronJob(
-      const EngineCronJob(
-        name: 'Nightly summary',
-        scheduleExpr: '0 3 * * *',
-        prompt: 'Summarize yesterday',
-        mode: 'plan',
-      ),
-    );
-    expect(savedJob.id, isNotEmpty);
-    expect(savedJob.mode, 'plan');
-    final jobs = await gateway.listCronJobs();
-    expect(
-      jobs.firstWhere((j) => j.id == savedJob.id).scheduleExpr,
-      '0 3 * * *',
-    );
+      final savedJob = await gateway.upsertCronJob(
+        const EngineCronJob(
+          name: 'Nightly summary',
+          scheduleExpr: '0 3 * * *',
+          prompt: 'Summarize yesterday',
+          mode: 'plan',
+        ),
+      );
+      expect(savedJob.id, isNotEmpty);
+      expect(savedJob.mode, 'plan');
+      final jobs = await gateway.listCronJobs();
+      expect(
+        jobs.firstWhere((j) => j.id == savedJob.id).scheduleExpr,
+        '0 3 * * *',
+      );
 
-    final memory = await gateway.upsertMemoryEntry(
-      scope: 'global',
-      scopeId: 'default',
-      key: 'tone',
-      content: 'Prefers short answers',
-      pinned: true,
-    );
-    expect(memory.id, isNotEmpty);
-    expect(
-      (await gateway.listMemoryEntries())
-          .firstWhere((m) => m.id == memory.id)
-          .pinned,
-      isTrue,
-    );
+      final memory = await gateway.upsertMemoryEntry(
+        scope: 'global',
+        scopeId: 'default',
+        key: 'tone',
+        content: 'Prefers short answers',
+        pinned: true,
+      );
+      expect(memory.id, isNotEmpty);
+      expect(
+        (await gateway.listMemoryEntries())
+            .firstWhere((m) => m.id == memory.id)
+            .pinned,
+        isTrue,
+      );
 
-    final emptyUsage = await gateway.contextBreakdown(
-      thread.id,
-      nodesAfterStream.last.id,
-    );
-    final usage = await gateway.contextBreakdown(
-      thread.id,
-      nodesAfterStream.last.id,
-      draft: 'a draft of about forty characters long..',
-    );
-    final longerUsage = await gateway.contextBreakdown(
-      thread.id,
-      nodesAfterStream.last.id,
-      draft: 'a draft of about forty characters long.. extended with additional words for monotonic estimation',
-    );
-    expect(usage.tokensOf('messages'), greaterThan(0));
-    expect(
-      (
-        emptyUsage.tokensOf('draft'),
-        usage.tokensOf('draft'),
-        longerUsage.tokensOf('draft') > usage.tokensOf('draft'),
-      ),
-      (0, 9, true),
-    );
-    expect(
-      usage.totalSent,
-      usage.categories
-          .where((c) => c.sent)
-          .fold<int>(0, (sum, c) => sum + c.tokens),
-    );
-    final summary = await gateway.listThreadSummary(thread.id);
-    expect((summary.totalNodes, summary.userTurns), (2, 1));
-    final outline = await gateway.listTreeOutline(thread.id);
-    expect(outline.length, 2);
-    final around = await gateway.listNodesWindowAround(
-      threadId: thread.id,
-      anchorNodeId: userNode.id,
-      before: 5,
-      after: 5,
-    );
-    expect(around.length, 2);
-    expect(
-      await gateway.listUnreadDoneSummary(),
-      isA<List<EngineUnreadDoneEntry>>(),
-    );
-    expect(await gateway.getCheckpointBlob('missing-cp'), isNull);
-    final hits = await gateway.searchNodes('native', threadId: thread.id);
-    expect(hits.first.nodeId, userNode.id);
-  });
+      final emptyUsage = await gateway.contextBreakdown(
+        thread.id,
+        nodesAfterStream.last.id,
+      );
+      final usage = await gateway.contextBreakdown(
+        thread.id,
+        nodesAfterStream.last.id,
+        draft: 'a draft of about forty characters long..',
+      );
+      final longerUsage = await gateway.contextBreakdown(
+        thread.id,
+        nodesAfterStream.last.id,
+        draft: 'a draft of about forty characters long.. extended with additional words for monotonic estimation',
+      );
+      expect(usage.tokensOf('messages'), greaterThan(0));
+      expect(
+        (
+          emptyUsage.tokensOf('draft'),
+          usage.tokensOf('draft'),
+          longerUsage.tokensOf('draft') > usage.tokensOf('draft'),
+        ),
+        (0, 9, true),
+      );
+      expect(
+        usage.totalSent,
+        usage.categories
+            .where((c) => c.sent)
+            .fold<int>(0, (sum, c) => sum + c.tokens),
+      );
+      final summary = await gateway.listThreadSummary(thread.id);
+      expect((summary.totalNodes, summary.userTurns), (2, 1));
+      final outline = await gateway.listTreeOutline(thread.id);
+      expect(outline.length, 2);
+      final around = await gateway.listNodesWindowAround(
+        threadId: thread.id,
+        anchorNodeId: userNode.id,
+        before: 5,
+        after: 5,
+      );
+      expect(around.length, 2);
+      expect(
+        await gateway.listUnreadDoneSummary(),
+        isA<List<EngineUnreadDoneEntry>>(),
+      );
+      expect(await gateway.getCheckpointBlob('missing-cp'), isNull);
+      final hits = await gateway.searchNodes('native', threadId: thread.id);
+      expect(hits.first.nodeId, userNode.id);
+    },
+  );
 
-  test('FRB round-trip: export, WAL backup, durable runs, steering, and restart persistence', () async {
-    final tmpDir = _openIsolatedTempDir(gateway);
-    await gateway.init(tmpDir.path);
-    await gateway.deleteProvider('anthropic');
-    final server = await _startLoopbackProviderServer();
-    final (_, thread, _, _) = await _streamOneLoopbackTurn(gateway, server);
+  test(
+    'FRB round-trip: export, WAL backup, durable runs, steering, restart',
+    () async {
+      final tmpDir = _openIsolatedTempDir(gateway);
+      await gateway.init(tmpDir.path);
+      await gateway.deleteProvider('anthropic');
+      final server = await _startLoopbackProviderServer();
+      final (_, thread, _, _) = await _streamOneLoopbackTurn(gateway, server);
 
-    final mdExport = await gateway.exportThread(
-      threadId: thread.id,
-      format: 'markdown',
-    );
-    expect(mdExport, contains('Streamed over real Rust HTTP'));
-    final jsonExport = await gateway.exportThread(
-      threadId: thread.id,
-      format: 'json',
-    );
-    expect(jsonExport, contains('local-ffi-model'));
+      final mdExport = await gateway.exportThread(
+        threadId: thread.id,
+        format: 'markdown',
+      );
+      expect(mdExport, contains('Streamed over real Rust HTTP'));
+      final jsonExport = await gateway.exportThread(
+        threadId: thread.id,
+        format: 'json',
+      );
+      expect(jsonExport, contains('local-ffi-model'));
 
-    final backupFile = File('${tmpDir.path}/backup.sqlite3');
-    await gateway.backupDatabase(backupFile.path);
-    expect(backupFile.existsSync(), isTrue);
-    expect(backupFile.lengthSync(), greaterThan(4096));
+      final backupFile = File('${tmpDir.path}/backup.sqlite3');
+      await gateway.backupDatabase(backupFile.path);
+      expect(backupFile.existsSync(), isTrue);
+      expect(backupFile.lengthSync(), greaterThan(4096));
 
-    final stats = await gateway.getStorageStats();
-    expect(stats.schemaVersion, 1);
-    expect(stats.dbSizeBytes, greaterThan(0));
+      final stats = await gateway.getStorageStats();
+      expect(stats.schemaVersion, 1);
+      expect(stats.dbSizeBytes, greaterThan(0));
 
-    expect(await gateway.listAgentRuns(threadId: thread.id), isNotEmpty);
-    final steered = await gateway.enqueueSteering(
-      threadId: thread.id,
-      content: 'Follow up cleanly after tool check',
-    );
-    final pendingSteers = await gateway.listPendingSteering(thread.id);
-    expect(pendingSteers.map((s) => s.id), <String>[steered.id]);
-    await gateway.deleteSteering(steered.id);
-    expect(await gateway.listPendingSteering(thread.id), isEmpty);
-    expect((await gateway.powerGuardStatus()).platform, isNotEmpty);
+      expect(await gateway.listAgentRuns(threadId: thread.id), isNotEmpty);
+      final steered = await gateway.enqueueSteering(
+        threadId: thread.id,
+        content: 'Follow up cleanly after tool check',
+      );
+      final pendingSteers = await gateway.listPendingSteering(thread.id);
+      expect(pendingSteers.map((s) => s.id), <String>[steered.id]);
+      await gateway.deleteSteering(steered.id);
+      expect(await gateway.listPendingSteering(thread.id), isEmpty);
+      expect((await gateway.powerGuardStatus()).platform, isNotEmpty);
 
-    const draftText = 'Unsent draft persisted across Rust engine restart';
-    await gateway.saveDraft(thread.id, draftText);
-    await gateway.shutdown();
+      const draftText = 'Unsent draft persisted across Rust engine restart';
+      await gateway.saveDraft(thread.id, draftText);
+      await gateway.shutdown();
 
-    final reopenedHealth = await gateway.init(tmpDir.path);
-    expect(reopenedHealth.schemaVersion, 1);
-    expect((reopenedHealth.threadCount, reopenedHealth.nodeCount), (1, 2));
-    expect(
-      (await gateway.listProviders()).any((p) => p.id == 'anthropic'),
-      isFalse,
-    );
-    expect(await gateway.loadDraft(thread.id), draftText);
+      final reopenedHealth = await gateway.init(tmpDir.path);
+      expect(reopenedHealth.schemaVersion, 1);
+      expect((reopenedHealth.threadCount, reopenedHealth.nodeCount), (1, 2));
+      expect(
+        (await gateway.listProviders()).any((p) => p.id == 'anthropic'),
+        isFalse,
+      );
+      expect(await gateway.loadDraft(thread.id), draftText);
 
-    final reloadedSettings = await gateway.loadSettings();
-    expect(
-      (
-        reloadedSettings.theme,
-        reloadedSettings.isWalletUnlimited,
-        reloadedSettings.fontSizePx,
-        reloadedSettings.readingWidthPx,
-        reloadedSettings.activeModelId,
-      ),
-      ('night', true, 18, 880, 'local-ffi-model'),
-    );
-  });
+      final reloadedSettings = await gateway.loadSettings();
+      expect(
+        (
+          reloadedSettings.theme,
+          reloadedSettings.isWalletUnlimited,
+          reloadedSettings.fontSizePx,
+          reloadedSettings.readingWidthPx,
+          reloadedSettings.activeModelId,
+        ),
+        ('night', true, 18, 880, 'local-ffi-model'),
+      );
+    },
+  );
 
-  test('FRB round-trip: projects, thread mutations, exclusions, settings bundle, wallet, MCP, and wipe', () async {
-    final tmpDir = _openIsolatedTempDir(gateway);
-    await gateway.init(tmpDir.path);
+  test(
+    'FRB round-trip: projects, thread mutations, exclusions, settings',
+    () async {
+      final tmpDir = _openIsolatedTempDir(gateway);
+      await gateway.init(tmpDir.path);
 
-    expect(gateway.dialectDescriptors().length, 4);
-    expect(gateway.defaultTitlePrompt(), isNotEmpty);
-    expect(
-      gateway
-          .resolveProviderEndpoint('openai', 'https://api.openai.com/v1')
-          .modelsUrl,
-      contains('/models'),
-    );
+      expect(gateway.dialectDescriptors().length, 4);
+      expect(gateway.defaultTitlePrompt(), isNotEmpty);
+      expect(
+        gateway
+            .resolveProviderEndpoint('openai', 'https://api.openai.com/v1')
+            .modelsUrl,
+        contains('/models'),
+      );
 
-    final thread = await gateway.createThread('Expanded FFI', 'act');
-    final updated = await gateway.updateThread(
-      threadId: thread.id,
-      title: 'Renamed FFI',
-      isPinned: true,
-    );
-    expect((updated.title, updated.isPinned), ('Renamed FFI', true));
+      final thread = await gateway.createThread('Expanded FFI', 'act');
+      final updated = await gateway.updateThread(
+        threadId: thread.id,
+        title: 'Renamed FFI',
+        isPinned: true,
+      );
+      expect((updated.title, updated.isPinned), ('Renamed FFI', true));
 
-    final n1 = await gateway.appendNode(
-      threadId: thread.id,
-      role: 'user',
-      content: 'First manual node',
-    );
-    final n2 = await gateway.appendNode(
-      threadId: thread.id,
-      parentId: n1.id,
-      role: 'assistant',
-      content: 'Second manual node',
-    );
-    expect(
-      (await gateway.listNodesWindow(threadId: thread.id, limit: 10)).length,
-      2,
-    );
-    expect(await gateway.threadHistoryRev(thread.id), greaterThan(0));
-    expect(await gateway.getThreadSpendMicros(thread.id), 0);
+      final n1 = await gateway.appendNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'First manual node',
+      );
+      final n2 = await gateway.appendNode(
+        threadId: thread.id,
+        parentId: n1.id,
+        role: 'assistant',
+        content: 'Second manual node',
+      );
+      expect(
+        (await gateway.listNodesWindow(threadId: thread.id, limit: 10)).length,
+        2,
+      );
+      expect(await gateway.threadHistoryRev(thread.id), greaterThan(0));
+      expect(await gateway.getThreadSpendMicros(thread.id), 0);
 
-    await gateway.setNodeExcluded(
-      threadId: thread.id,
-      nodeId: n2.id,
-      excluded: true,
-    );
-    expect(await gateway.listExcludedNodes(thread.id), <String>[n2.id]);
-    await gateway.setContextStartPin(threadId: thread.id, nodeId: n1.id);
-    expect(await gateway.getContextStartPin(thread.id), n1.id);
+      await gateway.setNodeExcluded(
+        threadId: thread.id,
+        nodeId: n2.id,
+        excluded: true,
+      );
+      expect(await gateway.listExcludedNodes(thread.id), <String>[n2.id]);
+      await gateway.setContextStartPin(threadId: thread.id, nodeId: n1.id);
+      expect(await gateway.getContextStartPin(thread.id), n1.id);
 
-    await gateway.setKvMeta('ffi.probe.key', 'probe-val');
-    expect(await gateway.getKvMeta('ffi.probe.key'), 'probe-val');
-    final exportedSettings = await gateway.exportSettingsJson();
-    expect(exportedSettings, contains('provider_stateless_default'));
+      await gateway.setKvMeta('ffi.probe.key', 'probe-val');
+      expect(await gateway.getKvMeta('ffi.probe.key'), 'probe-val');
+      final exportedSettings = await gateway.exportSettingsJson();
+      expect(exportedSettings, contains('provider_stateless_default'));
 
-    await gateway.setMcpToken(serverId: 'srv-ffi', token: 'tok-123');
-    final hasToken = await gateway.hasMcpToken('srv-ffi');
-    final dailySpend = await gateway.getWalletDailySpendMicros();
-    final storageFiles = await gateway.listStorageFiles();
-    final skillsState = await gateway.listSkillsState(threadId: thread.id);
-    final checkpoints = await gateway.listCheckpoints(thread.id);
-    expect((hasToken, dailySpend, checkpoints.isEmpty), (true, 0, true));
-    expect(storageFiles, isA<List<Object>>());
-    expect(skillsState, isA<List<Object>>());
+      await gateway.setMcpToken(serverId: 'srv-ffi', token: 'tok-123');
+      final hasToken = await gateway.hasMcpToken('srv-ffi');
+      final dailySpend = await gateway.getWalletDailySpendMicros();
+      final storageFiles = await gateway.listStorageFiles();
+      final skillsState = await gateway.listSkillsState(threadId: thread.id);
+      final checkpoints = await gateway.listCheckpoints(thread.id);
+      expect((hasToken, dailySpend, checkpoints.isEmpty), (true, 0, true));
+      expect(storageFiles, isA<List<Object>>());
+      expect(skillsState, isA<List<Object>>());
 
-    await gateway.requestDataWipe();
-    final pendingBefore = await gateway.dataWipePending();
-    final cancelledWipe = await gateway.cancelDataWipe();
-    final pendingAfter = await gateway.dataWipePending();
-    expect((pendingBefore, cancelledWipe, pendingAfter), (true, true, false));
+      await gateway.requestDataWipe();
+      final pendingBefore = await gateway.dataWipePending();
+      final cancelledWipe = await gateway.cancelDataWipe();
+      final pendingAfter = await gateway.dataWipePending();
+      expect((pendingBefore, cancelledWipe, pendingAfter), (true, true, false));
 
-    await gateway.clearDiagnosticLog();
-    expect(await gateway.getDiagnosticLog(), isA<String>());
-    await gateway.deleteThread(thread.id);
-  });
+      await gateway.clearDiagnosticLog();
+      expect(await gateway.getDiagnosticLog(), isA<String>());
+      await gateway.deleteThread(thread.id);
+    },
+  );
 
-  test('binary FFI wire round-trip: display frame, stream delta, render and settings projections', () async {
-    final tmpDir = _openIsolatedTempDir(gateway);
-    await gateway.init(tmpDir.path);
+  test(
+    'binary FFI wire round-trip: display frame, stream delta, render',
+    () async {
+      final tmpDir = _openIsolatedTempDir(gateway);
+      await gateway.init(tmpDir.path);
 
-    final frame = projectDisplayFrame('# Title\n\nHello **world** `code`');
-    expect(frame.blocks.length, greaterThanOrEqualTo(2));
+      final frame = projectDisplayFrame('# Title\n\nHello **world** `code`');
+      expect(frame.blocks.length, greaterThanOrEqualTo(2));
 
-    final diff = projectDiffFrameOrNull(
-      '--- a/x.rs\n+++ b/x.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n',
-    );
-    expect(diff, isNotNull);
-    expect((diff!.added, diff.removed), (1, 1));
+      final diff = projectDiffFrameOrNull(
+        '--- a/x.rs\n+++ b/x.rs\n@@ -1,2 +1,2 @@\n-old\n+new\n',
+      );
+      expect(diff, isNotNull);
+      expect((diff!.added, diff.removed), (1, 1));
 
-    final tracker = StreamingMarkdownTracker();
-    addTearDown(tracker.dispose);
-    tracker.sync(streamId: 's1', rope: null, markdown: 'First block\n\n');
-    tracker.sync(
-      streamId: 's1',
-      rope: null,
-      markdown: 'First block\n\nSecond block',
-    );
-    expect(tracker.blocks.length, greaterThanOrEqualTo(2));
+      final tracker = StreamingMarkdownTracker();
+      addTearDown(tracker.dispose);
+      tracker.sync(streamId: 's1', rope: null, markdown: 'First block\n\n');
+      tracker.sync(
+        streamId: 's1',
+        rope: null,
+        markdown: 'First block\n\nSecond block',
+      );
+      expect(tracker.blocks.length, greaterThanOrEqualTo(2));
 
-    final settingsProj = await gateway.getSettingsProjection();
-    expect(settingsProj.sections, isNotEmpty);
-    final beforeShow = settingsProj.uiPrefs.showUserAvatar;
-    final mutated = await gateway.applySettingMutation(
-      EngineSettingMutation.boolValue('show_user_avatar', !beforeShow),
-    );
-    expect(mutated.uiPrefs?.showUserAvatar, !beforeShow);
-    expect(mutated.projection.uiPrefs.showUserAvatar, !beforeShow);
+      final settingsProj = await gateway.getSettingsProjection();
+      expect(settingsProj.sections, isNotEmpty);
+      final beforeShow = settingsProj.uiPrefs.showUserAvatar;
+      final mutated = await gateway.applySettingMutation(
+        EngineSettingMutation.boolValue('show_user_avatar', !beforeShow),
+      );
+      expect(mutated.uiPrefs?.showUserAvatar, !beforeShow);
+      expect(mutated.projection.uiPrefs.showUserAvatar, !beforeShow);
 
-    final thread = await gateway.createThread(
-      'Binary Projection Thread',
-      'chat',
-      topic: 'general',
-    );
-    final proj = await gateway.getThreadRenderProjection(
-      EngineRenderProjectionRequest(threadId: thread.id),
-    );
-    expect(proj.threadId, thread.id);
+      final thread = await gateway.createThread(
+        'Binary Projection Thread',
+        'chat',
+        topic: 'general',
+      );
+      final proj = await gateway.getThreadRenderProjection(
+        EngineRenderProjectionRequest(threadId: thread.id),
+      );
+      expect(proj.threadId, thread.id);
 
-    await gateway.setKvMeta(
-      'settings.ui_prefs',
-      '{"chatDensity":"compact","sidebarTab":"assistant","customTheme":{"bgCanvas":"#1A2B3C","autoContrast":false}}',
-    );
-    await gateway.setKvMeta(
-      'settings.default_models',
-      '{"globalProviderId":"openai","globalModelId":"test-chat-model","titleFollowGlobal":false,"translationTargetLanguage":"French","sttModelId":"test-stt-model"}',
-    );
-    final boot = await gateway.loadBootSnapshot();
-    expect(boot, isNotNull);
-    expect(boot!.uiPrefs.chatDensity.name, 'compact');
-    expect(boot.uiPrefs.customTheme.bgCanvas, '#1A2B3C');
-    expect(boot.uiPrefs.customTheme.autoContrast, isFalse);
-    expect(boot.uiSidebarTab, 'assistant');
-    expect(boot.defaultModels.globalProviderId, 'openai');
-    expect(boot.defaultModels.globalModelId, 'test-chat-model');
-    expect(boot.defaultModels.titleFollowGlobal, isFalse);
-    expect(boot.defaultModels.translationTargetLanguage, 'French');
-    expect(boot.defaultModels.sttModelId, 'test-stt-model');
-  });
+      await gateway.setKvMeta(
+        'settings.ui_prefs',
+        '{"chatDensity":"compact","sidebarTab":"assistant","customTheme":{"bgCanvas":"#1A2B3C","autoContrast":false}}',
+      );
+      await gateway.setKvMeta(
+        'settings.default_models',
+        '{"globalProviderId":"openai","globalModelId":"test-chat-model","titleFollowGlobal":false,"translationTargetLanguage":"French","sttModelId":"test-stt-model"}',
+      );
+      final boot = await gateway.loadBootSnapshot();
+      expect(boot, isNotNull);
+      expect(boot!.uiPrefs.chatDensity.name, 'compact');
+      expect(boot.uiPrefs.customTheme.bgCanvas, '#1A2B3C');
+      expect(boot.uiPrefs.customTheme.autoContrast, isFalse);
+      expect(boot.uiSidebarTab, 'assistant');
+      expect(boot.defaultModels.globalProviderId, 'openai');
+      expect(boot.defaultModels.globalModelId, 'test-chat-model');
+      expect(boot.defaultModels.titleFollowGlobal, isFalse);
+      expect(boot.defaultModels.translationTargetLanguage, 'French');
+      expect(boot.defaultModels.sttModelId, 'test-stt-model');
+    },
+  );
 
   group('Journey 4: desktop Rust FFI audio E2E', () {
     setUpAll(() {
@@ -468,237 +483,258 @@ void main() {
       BistreNativeBridge.ensureInitialized(libraryPath: _locateBuiltLibrary());
     });
 
-    test('Journey 4 happy path: device enumeration, volume/mute, WAV playback, and probe via FFI and BistreHostBridge', () async {
-      final ffiDevices = await audioListDevices();
-      final bridgeDevices = await BistreHostBridge.listAudioDevices();
-      expect(ffiDevices, isA<List<DesktopAudioDevice>>());
-      expect(bridgeDevices.length, ffiDevices.length);
-      for (final dev in ffiDevices) {
-        expect(dev.id, isNotEmpty);
-        expect(dev.name, isNotEmpty);
-        expect(dev.kind == 'output' || dev.kind == 'input', isTrue);
-      }
+    test(
+      'Journey 4 happy path: device enumeration, volume/mute, WAV playback',
+      () async {
+        final ffiDevices = await audioListDevices();
+        final bridgeDevices = await BistreHostBridge.listAudioDevices();
+        expect(ffiDevices, isA<List<DesktopAudioDevice>>());
+        expect(bridgeDevices.length, ffiDevices.length);
+        for (final dev in ffiDevices) {
+          expect(dev.id, isNotEmpty);
+          expect(dev.name, isNotEmpty);
+          expect(dev.kind == 'output' || dev.kind == 'input', isTrue);
+        }
 
-      final muted = await audioSetVolume(volume: 0.4, muted: true);
-      _expectVolume(muted, 0.4, muted: true);
-      final bridgeVol = await BistreHostBridge.setAudioVolume(volume: 0.75);
-      expect(bridgeVol, isNotNull);
-      _expectVolume(bridgeVol!, 0.75, muted: false);
-      final clampedHigh = await audioSetVolume(volume: 1.5);
-      final clampedLow = await audioSetVolume(volume: -0.5);
-      expect((clampedHigh.volume, clampedLow.volume), (1.0, 0.0));
-      final restored = await audioSetVolume(volume: 1.0);
-      _expectVolume(restored, 1.0, muted: false);
+        final muted = await audioSetVolume(volume: 0.4, muted: true);
+        _expectVolume(muted, 0.4, muted: true);
+        final bridgeVol = await BistreHostBridge.setAudioVolume(volume: 0.75);
+        expect(bridgeVol, isNotNull);
+        _expectVolume(bridgeVol!, 0.75, muted: false);
+        final clampedHigh = await audioSetVolume(volume: 1.5);
+        final clampedLow = await audioSetVolume(volume: -0.5);
+        expect((clampedHigh.volume, clampedLow.volume), (1.0, 0.0));
+        final restored = await audioSetVolume(volume: 1.0);
+        _expectVolume(restored, 1.0, muted: false);
 
-      final silentWav = _buildSilentPcm16Wav();
-      await _expectPlayOkOrStructuredNoDevice(
-        () => audioPlayWavBytes(wavBytes: silentWav),
-      );
-      await audioStopPlayback();
+        final silentWav = _buildSilentPcm16Wav();
+        await _expectPlayOkOrStructuredNoDevice(
+          () => audioPlayWavBytes(wavBytes: silentWav),
+        );
+        await audioStopPlayback();
 
-      final playedViaBridge = await BistreHostBridge.playWavBytes(
-        silentWav,
-        waitForCompletion: true,
-      );
-      if (!playedViaBridge) {
+        final playedViaBridge = await BistreHostBridge.playWavBytes(
+          silentWav,
+          waitForCompletion: true,
+        );
+        if (!playedViaBridge) {
+          _expectStructuredAudioError(
+            lastHostAudioError?.message ?? '',
+            allowedPrefixes: const <String>['Audio playback failed:'],
+          );
+        }
+        await BistreHostBridge.stopAudioPlayback();
+
+        final report = await audioProbe();
+        expect(
+          report.backend == 'linux-pulse-alsa' || report.backend == 'wasapi',
+          isTrue,
+        );
+        expect(report.outputDevices, greaterThanOrEqualTo(0));
+        expect(report.inputDevices, greaterThanOrEqualTo(0));
+        expect(
+          report.playback == 'ok' || _isStructuredAudioError(report.playback),
+          isTrue,
+        );
+        expect(
+          report.capture == 'ok' || _isStructuredAudioError(report.capture),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'Journey 4 cold/empty state: idle idempotent stop, zero-device',
+      () async {
+        final tmpDir = _openIsolatedTempDir(gateway);
+        final health = await gateway.init(tmpDir.path);
+        expect(health.statusKey, 'diag.ok');
+
+        clearLastHostAudioError();
+        expect(lastHostAudioError, isNull);
+        expect(BistreHostBridge.lastMicInputLevel, 0.0);
+
+        await audioStopPlayback();
+        await audioStopPlayback();
+        await audioStopMicCapture();
+        await audioStopMicCapture();
+        await BistreHostBridge.stopAudioPlayback();
+        await BistreHostBridge.stopMicCapture();
+        expect(lastHostAudioError, isNull);
+
+        final emptyPlayed = await BistreHostBridge.playWavBytes(const <int>[]);
+        expect(emptyPlayed, isFalse);
+        expect(lastHostAudioError?.code, 'wav_empty');
+        expect(
+          lastHostAudioError?.compactSummary ?? '',
+          isNot(contains('MissingPluginException')),
+        );
+
+        clearLastHostAudioError();
+        final devices = await BistreHostBridge.listAudioDevices();
+        expect(devices, isA<List<DesktopAudioDevice>>());
+        expect(lastHostAudioError, isNull);
+      },
+    );
+
+    test(
+      'Journey 4 mid-action interruption: rapid start/stop playback',
+      () async {
+        final longSilentWav = _buildSilentPcm16Wav(durationMs: 40);
+
+        for (var i = 0; i < 4; i++) {
+          await _expectPlayOkOrStructuredNoDevice(
+            () => audioPlayWavBytes(
+              wavBytes: longSilentWav,
+              waitForCompletion: false,
+            ),
+          );
+          final midMuted = await audioSetVolume(volume: 0.25, muted: true);
+          expect(midMuted.muted, isTrue);
+          final midUnmuted = await audioSetVolume(volume: 0.8);
+          expect(midUnmuted.muted, isFalse);
+          await audioStopPlayback();
+        }
+
+        final blockingPlay = _expectPlayOkOrStructuredNoDevice(
+          () => audioPlayWavBytes(wavBytes: longSilentWav),
+        );
+        await audioStopPlayback();
+        await blockingPlay;
+
+        final micErrors = <String>[];
+        try {
+          await audioStartMicCapture(
+            onFrame: (_, _) {},
+            onError: micErrors.add,
+          );
+          await audioStopMicCapture();
+        } on Object catch (e) {
+          _expectStructuredAudioError(
+            '$e',
+            allowedPrefixes: const <String>[
+              'Microphone capture failed:',
+              'Microphone permission denied:',
+            ],
+          );
+        }
+
+        final bridgeMicStarted = await BistreHostBridge.startMicCapture();
+        await BistreHostBridge.stopMicCapture();
+        if (!bridgeMicStarted) {
+          _expectStructuredAudioError(
+            lastHostAudioError?.message ?? '',
+            allowedPrefixes: const <String>[
+              'Microphone capture failed:',
+              'Microphone permission denied:',
+            ],
+          );
+        }
+        expect(BistreHostBridge.lastMicInputLevel, 0.0);
+        expect(
+          micErrors.every((msg) => !msg.contains('MissingPluginException')),
+          isTrue,
+        );
+
+        final restored = await audioSetVolume(volume: 1.0);
+        _expectVolume(restored, 1.0, muted: false);
+        final postDevices = await audioListDevices();
+        expect(postDevices, isA<List<DesktopAudioDevice>>());
+      },
+    );
+
+    test(
+      'Journey 4 offline/error recovery: corrupt/truncated WAV, missing',
+      () async {
+        final malformedInputs = <Uint8List>[
+          Uint8List.fromList(const <int>[1, 2, 3, 4]),
+          Uint8List(44),
+          _buildSilentPcm16Wav(durationMs: 0),
+          _buildCorruptTagWav(),
+        ];
+
+        for (final badWav in malformedInputs) {
+          await expectLater(
+            () => audioPlayWavBytes(wavBytes: badWav),
+            throwsA(
+              predicate<Object>(
+                (e) =>
+                    _isStructuredAudioError('$e') &&
+                    '$e'.contains('Audio playback failed:'),
+              ),
+            ),
+          );
+        }
+
+        final bridgeRejected = await BistreHostBridge.playWavBytes(
+          malformedInputs.first,
+          waitForCompletion: true,
+        );
+        expect(bridgeRejected, isFalse);
         _expectStructuredAudioError(
           lastHostAudioError?.message ?? '',
           allowedPrefixes: const <String>['Audio playback failed:'],
         );
-      }
-      await BistreHostBridge.stopAudioPlayback();
 
-      final report = await audioProbe();
-      expect(
-        report.backend == 'linux-pulse-alsa' || report.backend == 'wasapi',
-        isTrue,
-      );
-      expect(report.outputDevices, greaterThanOrEqualTo(0));
-      expect(report.inputDevices, greaterThanOrEqualTo(0));
-      expect(
-        report.playback == 'ok' || _isStructuredAudioError(report.playback),
-        isTrue,
-      );
-      expect(
-        report.capture == 'ok' || _isStructuredAudioError(report.capture),
-        isTrue,
-      );
-    });
+        final bridgeMicOk = await BistreHostBridge.startMicCapture();
+        if (bridgeMicOk) {
+          await BistreHostBridge.stopMicCapture();
+        } else {
+          _expectStructuredAudioError(
+            lastHostAudioError?.message ?? '',
+            allowedPrefixes: const <String>[
+              'Microphone capture failed:',
+              'Microphone permission denied:',
+            ],
+          );
+        }
 
-    test('Journey 4 cold/empty state: idle idempotent stop and zero-device headless handling without MissingPluginException', () async {
+        // Verify clean recovery after errors: volume, devices, and probe remain healthy.
+        final recoveredVol = await audioSetVolume(volume: 0.6);
+        _expectVolume(recoveredVol, 0.6, muted: false);
+        await audioSetVolume(volume: 1.0);
+        final devices = await audioListDevices();
+        expect(devices, isA<List<DesktopAudioDevice>>());
+        final report = await audioProbe();
+        expect(report.backend, isNotEmpty);
+        expect(report.playback, isNot(contains('MissingPluginException')));
+        expect(report.capture, isNot(contains('MissingPluginException')));
+      },
+    );
+  });
+
+  test(
+    'FRB round-trip: daemon background run continuity across client',
+    () async {
       final tmpDir = _openIsolatedTempDir(gateway);
-      final health = await gateway.init(tmpDir.path);
-      expect(health.statusKey, 'diag.ok');
+      await gateway.init(tmpDir.path);
+      final server = await _startLoopbackProviderServer();
+      final (_, thread, _, _) = await _streamOneLoopbackTurn(gateway, server);
 
-      clearLastHostAudioError();
-      expect(lastHostAudioError, isNull);
-      expect(BistreHostBridge.lastMicInputLevel, 0.0);
-
-      await audioStopPlayback();
-      await audioStopPlayback();
-      await audioStopMicCapture();
-      await audioStopMicCapture();
-      await BistreHostBridge.stopAudioPlayback();
-      await BistreHostBridge.stopMicCapture();
-      expect(lastHostAudioError, isNull);
-
-      final emptyPlayed = await BistreHostBridge.playWavBytes(const <int>[]);
-      expect(emptyPlayed, isFalse);
-      expect(lastHostAudioError?.code, 'wav_empty');
+      // Disconnect client while leaving bistre-daemon running, then reattach.
+      await gateway.shutdown();
+      final reattached = await gateway.init(tmpDir.path);
       expect(
-        lastHostAudioError?.compactSummary ?? '',
-        isNot(contains('MissingPluginException')),
+        (reattached.statusKey, reattached.walModeActive),
+        ('diag.ok', true),
       );
+      expect((await gateway.listNodes(thread.id)).length, 2);
 
-      clearLastHostAudioError();
-      final devices = await BistreHostBridge.listAudioDevices();
-      expect(devices, isA<List<DesktopAudioDevice>>());
-      expect(lastHostAudioError, isNull);
-    });
-
-    test('Journey 4 mid-action interruption: rapid start/stop playback, mid-playback volume/mute, and mic cancellation', () async {
-      final longSilentWav = _buildSilentPcm16Wav(durationMs: 40);
-
-      for (var i = 0; i < 4; i++) {
-        await _expectPlayOkOrStructuredNoDevice(
-          () => audioPlayWavBytes(
-            wavBytes: longSilentWav,
-            waitForCompletion: false,
-          ),
-        );
-        final midMuted = await audioSetVolume(volume: 0.25, muted: true);
-        expect(midMuted.muted, isTrue);
-        final midUnmuted = await audioSetVolume(volume: 0.8);
-        expect(midUnmuted.muted, isFalse);
-        await audioStopPlayback();
+      // Stop daemon process and verify auto-restart preserves SQLite WAL state.
+      await gateway.shutdown();
+      final daemonExe = _locateDaemonExe();
+      if (daemonExe != null) {
+        await Process.run(daemonExe, <String>[
+          '--stop',
+          '--data-dir',
+          tmpDir.path,
+        ]);
       }
-
-      final blockingPlay = _expectPlayOkOrStructuredNoDevice(
-        () => audioPlayWavBytes(wavBytes: longSilentWav),
-      );
-      await audioStopPlayback();
-      await blockingPlay;
-
-      final micErrors = <String>[];
-      try {
-        await audioStartMicCapture(onFrame: (_, _) {}, onError: micErrors.add);
-        await audioStopMicCapture();
-      } on Object catch (e) {
-        _expectStructuredAudioError(
-          '$e',
-          allowedPrefixes: const <String>[
-            'Microphone capture failed:',
-            'Microphone permission denied:',
-          ],
-        );
-      }
-
-      final bridgeMicStarted = await BistreHostBridge.startMicCapture();
-      await BistreHostBridge.stopMicCapture();
-      if (!bridgeMicStarted) {
-        _expectStructuredAudioError(
-          lastHostAudioError?.message ?? '',
-          allowedPrefixes: const <String>[
-            'Microphone capture failed:',
-            'Microphone permission denied:',
-          ],
-        );
-      }
-      expect(BistreHostBridge.lastMicInputLevel, 0.0);
-      expect(
-        micErrors.every((msg) => !msg.contains('MissingPluginException')),
-        isTrue,
-      );
-
-      final restored = await audioSetVolume(volume: 1.0);
-      _expectVolume(restored, 1.0, muted: false);
-      final postDevices = await audioListDevices();
-      expect(postDevices, isA<List<DesktopAudioDevice>>());
-    });
-
-    test('Journey 4 offline/error recovery: corrupt/truncated WAV, missing device, structured errors, and clean recovery', () async {
-      final malformedInputs = <Uint8List>[
-        Uint8List.fromList(const <int>[1, 2, 3, 4]),
-        Uint8List(44),
-        _buildSilentPcm16Wav(durationMs: 0),
-        _buildCorruptTagWav(),
-      ];
-
-      for (final badWav in malformedInputs) {
-        await expectLater(
-          () => audioPlayWavBytes(wavBytes: badWav),
-          throwsA(
-            predicate<Object>(
-              (e) =>
-                  _isStructuredAudioError('$e') &&
-                  '$e'.contains('Audio playback failed:'),
-            ),
-          ),
-        );
-      }
-
-      final bridgeRejected = await BistreHostBridge.playWavBytes(
-        malformedInputs.first,
-        waitForCompletion: true,
-      );
-      expect(bridgeRejected, isFalse);
-      _expectStructuredAudioError(
-        lastHostAudioError?.message ?? '',
-        allowedPrefixes: const <String>['Audio playback failed:'],
-      );
-
-      final bridgeMicOk = await BistreHostBridge.startMicCapture();
-      if (bridgeMicOk) {
-        await BistreHostBridge.stopMicCapture();
-      } else {
-        _expectStructuredAudioError(
-          lastHostAudioError?.message ?? '',
-          allowedPrefixes: const <String>[
-            'Microphone capture failed:',
-            'Microphone permission denied:',
-          ],
-        );
-      }
-
-      // Verify clean recovery after errors: volume, devices, and probe remain healthy.
-      final recoveredVol = await audioSetVolume(volume: 0.6);
-      _expectVolume(recoveredVol, 0.6, muted: false);
-      await audioSetVolume(volume: 1.0);
-      final devices = await audioListDevices();
-      expect(devices, isA<List<DesktopAudioDevice>>());
-      final report = await audioProbe();
-      expect(report.backend, isNotEmpty);
-      expect(report.playback, isNot(contains('MissingPluginException')));
-      expect(report.capture, isNot(contains('MissingPluginException')));
-    });
-  });
-
-  test('FRB round-trip: daemon background run continuity across client disconnect and daemon restart', () async {
-    final tmpDir = _openIsolatedTempDir(gateway);
-    await gateway.init(tmpDir.path);
-    final server = await _startLoopbackProviderServer();
-    final (_, thread, _, _) = await _streamOneLoopbackTurn(gateway, server);
-
-    // Disconnect client while leaving bistre-daemon running, then reattach.
-    await gateway.shutdown();
-    final reattached = await gateway.init(tmpDir.path);
-    expect((reattached.statusKey, reattached.walModeActive), ('diag.ok', true));
-    expect((await gateway.listNodes(thread.id)).length, 2);
-
-    // Stop daemon process and verify auto-restart preserves SQLite WAL state.
-    await gateway.shutdown();
-    final daemonExe = _locateDaemonExe();
-    if (daemonExe != null) {
-      await Process.run(daemonExe, <String>[
-        '--stop',
-        '--data-dir',
-        tmpDir.path,
-      ]);
-    }
-    final restarted = await gateway.init(tmpDir.path);
-    expect((restarted.statusKey, restarted.threadCount), ('diag.ok', 1));
-    expect((await gateway.listNodes(thread.id)).length, 2);
-  });
+      final restarted = await gateway.init(tmpDir.path);
+      expect((restarted.statusKey, restarted.threadCount), ('diag.ok', 1));
+      expect((await gateway.listNodes(thread.id)).length, 2);
+    },
+  );
 }
 
 void _expectVolume(

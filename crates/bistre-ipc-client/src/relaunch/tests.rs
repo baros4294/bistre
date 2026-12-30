@@ -648,7 +648,7 @@ fn emit_both_delivers_sequenced_when_plain_has_no_receivers() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ensure_daemon_ready_coalesces_concurrent_callers_across_relaunch_rounds() -> TestResult {
+async fn ensure_daemon_ready_coalesces_concurrent_callers_across() -> TestResult {
     let dir = tempdir()?;
     let endpoint = unique_endpoint(dir.path(), "coalesce-rounds");
     let coordinator = Arc::new(RelaunchCoordinator::default());
@@ -708,7 +708,7 @@ async fn ensure_daemon_ready_coalesces_concurrent_callers_across_relaunch_rounds
 }
 
 #[test]
-fn supervisor_timings_clamps_zero_and_inverted_slow_bounds() {
+fn supervisor_timings_clamps_zero_inverted_slow_bounds() {
     let timings = SupervisorTimings {
         fast_delays: Vec::new(),
         slow_initial: Duration::ZERO,
@@ -729,7 +729,7 @@ fn supervisor_timings_clamps_zero_and_inverted_slow_bounds() {
 }
 
 #[tokio::test]
-async fn coordinator_is_circuit_open_tracks_budget_and_reset() -> TestResult {
+async fn coordinator_is_circuit_open_tracks_budget_reset() -> TestResult {
     let dir = tempdir()?;
     let endpoint = format!("{}/circuit-check.sock", dir.path().display());
     let coordinator = RelaunchCoordinator::default();

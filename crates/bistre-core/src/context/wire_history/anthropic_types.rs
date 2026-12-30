@@ -158,7 +158,7 @@ mod tests {
     use super::{AnthropicBlock, AnthropicCacheControl, AnthropicContent, AnthropicMessage};
 
     #[test]
-    fn trailing_cache_control_skips_empty_text_and_thinking_blocks() {
+    fn trailing_cache_control_skips_empty_text_thinking_blocks() {
         let cc = AnthropicCacheControl {
             kind: "ephemeral",
             ttl: None,
@@ -199,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn anthropic_messages_recover_malformed_tool_input_and_drop_orphan_results() {
+    fn anthropic_messages_recover_malformed_tool_input_drop_orphan() {
         use std::collections::HashMap;
 
         use bistre_protocol::{NodeRecord, NodeRole};

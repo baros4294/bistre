@@ -394,7 +394,7 @@ fn default_data_dir_blank_fallback_error() -> Result<(), Box<dyn std::error::Err
 }
 
 #[tokio::test]
-async fn active_daemon_stays_alive_for_bg_task_and_exits_after_finish()
+async fn active_daemon_stays_alive_for_bg_task_exits_after_finish()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
@@ -502,7 +502,7 @@ async fn configure_held_loopback_provider(
 }
 
 #[tokio::test]
-async fn active_daemon_stays_alive_across_suspend_resume_and_exits_on_completion()
+async fn active_daemon_stays_alive_across_suspend_resume_exits_completion()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;

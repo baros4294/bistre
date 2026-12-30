@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_v2_aad_tamper_and_v1_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    fn snapshot_v2_aad_tamper_v1_rejected() -> Result<(), Box<dyn std::error::Error>> {
         let passphrase = b"v2-passphrase";
         let plaintext = b"v2-snapshot-payload";
         let v2_env = encrypt_snapshot(passphrase, plaintext)?;

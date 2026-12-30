@@ -248,7 +248,7 @@ mod tests {
     use super::collect_steering_attachment_refs;
 
     #[test]
-    fn collect_steering_refs_handles_arrays_wrappers_and_malformed_inputs() {
+    fn collect_steering_refs_handles_arrays_wrappers_malformed_inputs() {
         let mut out = HashSet::new();
         collect_steering_attachment_refs(
             r#"[{"blob_rel_path":" attachments\\a.png ","storage_rel_path":"b\\c.txt","local_path":"   ","unknown":{"k":1}},null,42]"#,

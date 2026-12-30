@@ -115,7 +115,7 @@ async fn trailing_eof_sse_event_is_flushed_via_framer_finish() -> TestResult {
 }
 
 #[tokio::test]
-async fn unauthorized_status_triggers_oauth_refresh_variant_instead_of_declined() -> TestResult {
+async fn unauthorized_status_triggers_oauth_refresh_variant_instead() -> TestResult {
     let mock = MockServer::start(vec![Scripted::status(401)]).await?;
     let srv = server(format!("{}/mcp", mock.base()));
     let mut last_id = None;
@@ -159,7 +159,7 @@ async fn change_debouncer_coalesces_burst_within_window() {
 }
 
 #[test]
-fn listen_backoff_state_machine_resets_after_steady_and_declines_at_threshold() {
+fn listen_backoff_state_machine_resets_after_steady_declines() {
     use crate::mcp::mcp_listen_wire::{
         LISTEN_RETRY_MAX, LISTEN_RETRY_MIN, LISTEN_STEADY, ListenAction, ListenBackoffState,
         MAX_LISTEN_FAILURES,

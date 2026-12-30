@@ -625,7 +625,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_writer_enforces_ceiling_and_flushes_before_chunked_frame()
+    async fn batch_writer_enforces_ceiling_flushes_before_chunked_frame()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut writer = CountingWriter::new();
         let mut scratch = Vec::new();

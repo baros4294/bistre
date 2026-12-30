@@ -179,7 +179,7 @@ async fn five_replay_safe_tools_execute_ten_sqlite_commits()
 }
 
 #[tokio::test]
-async fn pre_dispatch_failure_is_fail_closed_for_non_idempotent_and_fail_open_for_replay_safe()
+async fn pre_dispatch_failure_fail_closed_non_idempotent_fail_open()
 -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let calls = vec![
@@ -233,7 +233,7 @@ async fn pre_dispatch_failure_is_fail_closed_for_non_idempotent_and_fail_open_fo
 }
 
 #[tokio::test]
-async fn hook_blocked_tool_records_single_failed_step_and_result_atomically()
+async fn hook_blocked_tool_records_single_failed_step_result_atomically()
 -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let hooks_dir = fx.ws.join(".bistre");
@@ -284,7 +284,7 @@ async fn run_steering_batch_fixture(
 }
 
 #[tokio::test]
-async fn steer_lane_skips_remaining_tools_with_paired_results_and_follow_up_does_not()
+async fn steer_lane_skips_remaining_tools_paired_results_follow_up()
 -> Result<(), Box<dyn std::error::Error>> {
     let calls: Vec<StoredToolCall> = (1..=3)
         .map(|idx| StoredToolCall {
@@ -409,7 +409,7 @@ async fn run_interactive_edit_with_decision(
 }
 
 #[tokio::test]
-async fn approval_feedback_is_delivered_on_approve_once_and_approve_for_thread()
+async fn approval_feedback_delivered_approve_once_approve_thread()
 -> Result<(), Box<dyn std::error::Error>> {
     for (decision, note) in [
         ("approve_once", "Check edge cases next"),
@@ -436,8 +436,7 @@ async fn approval_feedback_is_delivered_on_approve_once_and_approve_for_thread()
 }
 
 #[tokio::test]
-async fn rejection_feedback_is_delivered_on_deny_and_stop() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn rejection_feedback_is_delivered_on_deny_stop() -> Result<(), Box<dyn std::error::Error>> {
     let (deny_out, deny_content) = run_interactive_edit_with_decision(
         json!({
             "decision": "deny",
@@ -497,7 +496,7 @@ fn append_approval_feedback_formats_outputs() {
 }
 
 #[tokio::test]
-async fn mcp_json_rpc_error_in_tool_batch_is_wrapped_in_untrusted_boundary()
+async fn mcp_json_rpc_error_tool_batch_wrapped_untrusted_boundary()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::mcp::{McpDiscoveredTool, McpServerConfig};
     use crate::test_support::{MockServer, Scripted};
@@ -585,7 +584,7 @@ async fn mcp_json_rpc_error_in_tool_batch_is_wrapped_in_untrusted_boundary()
 }
 
 #[tokio::test]
-async fn cancelled_read_only_prefetch_settles_steps_and_intents()
+async fn cancelled_read_only_prefetch_settles_steps_intents()
 -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let calls = vec![
@@ -685,7 +684,7 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
 }
 
 #[tokio::test]
-async fn tool_batch_rejects_missing_forged_expired_revoked_and_out_of_scope_capabilities()
+async fn tool_batch_rejects_missing_forged_expired_revoked_out_scope()
 -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
     let wake = Arc::new(Notify::new());
@@ -785,7 +784,7 @@ async fn tool_batch_rejects_missing_forged_expired_revoked_and_out_of_scope_capa
 }
 
 #[tokio::test]
-async fn openai_completed_unparseable_tool_call_reaches_tool_batch_invalid_args()
+async fn openai_completed_unparseable_tool_call_reaches_tool_batch()
 -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::ProviderDialect;
 

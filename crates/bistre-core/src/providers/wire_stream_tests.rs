@@ -44,7 +44,7 @@ fn distinct_raw_ids_that_sanitize_alike_stay_distinct() {
 }
 
 #[test]
-fn captures_anthropic_thinking_signature_and_redacted_thinking_and_tool_use() {
+fn captures_anthropic_thinking_signature_redacted_thinking_tool_use() {
     let mut st = StreamState::default();
     let frames = [
         r#"{"type":"message_start","message":{"id":"msg_123"}}"#,
@@ -88,7 +88,7 @@ fn captures_anthropic_thinking_signature_and_redacted_thinking_and_tool_use() {
 }
 
 #[test]
-fn captures_openai_encrypted_reasoning_and_function_call() {
+fn captures_openai_encrypted_reasoning_function_call() {
     let mut st = StreamState::default();
     let frames = [
         r#"{"type":"response.created","response":{"id":"resp_99"}}"#,
@@ -120,7 +120,7 @@ fn captures_openai_encrypted_reasoning_and_function_call() {
 }
 
 #[test]
-fn captures_gemini_thought_signature_and_function_call() {
+fn captures_gemini_thought_signature_function_call() {
     let mut st = StreamState::default();
     let frame = r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"thinking","thoughtSignature":"gem_sig_77"},{"functionCall":{"id":"fc_g1","name":"glob","args":{"pattern":"*.rs"}},"thoughtSignature":"gem_sig_77"}]},"finishReason":"STOP"}]}"#;
     st.handle_payload(
@@ -156,7 +156,7 @@ fn run(dialect: ProviderDialect, frames: &[&str]) -> (StreamState, Vec<String>) 
 /// `OpenRouter` streams the same thought twice (plain `reasoning` and `reasoning_details`): the
 /// details are kept raw, joined by index, in one opaque block, and the thought is shown once.
 #[test]
-fn openrouter_reasoning_details_are_kept_raw_and_shown_once() -> Result<(), serde_json::Error> {
+fn openrouter_reasoning_details_are_kept_raw_shown_once() -> Result<(), serde_json::Error> {
     let (st, shown) = run(
         ProviderDialect::CustomOpenAi,
         &[
@@ -251,7 +251,7 @@ fn a_resent_chat_function_name_is_not_doubled() {
 }
 
 #[test]
-fn slow_ttft_preserves_full_elapsed_and_separate_decode_window() {
+fn slow_ttft_preserves_full_elapsed_separate_decode_window() {
     use std::time::{Duration, Instant};
 
     let t0 = Instant::now();
@@ -276,7 +276,7 @@ fn slow_ttft_preserves_full_elapsed_and_separate_decode_window() {
 }
 
 #[test]
-fn hot_delta_marking_avoids_per_delta_clock_and_derives_decode_span_at_finalize() {
+fn hot_delta_marking_avoids_per_delta_clock_derives_decode_span() {
     use std::time::{Duration, Instant};
 
     let t0 = Instant::now();
@@ -304,7 +304,7 @@ fn hot_delta_marking_avoids_per_delta_clock_and_derives_decode_span_at_finalize(
 }
 
 #[test]
-fn decode_tokens_respect_dialect_and_hidden_reasoning() {
+fn decode_tokens_respect_dialect_hidden_reasoning() {
     let usage = UsageMetrics {
         output_tokens: 200,
         reasoning_tokens: 800,
@@ -343,7 +343,7 @@ fn decode_tokens_respect_dialect_and_hidden_reasoning() {
 }
 
 #[test]
-fn tool_only_stream_marks_output_chunks_and_first_token() {
+fn tool_only_stream_marks_output_chunks_first_token() {
     let (st, _) = run(
         ProviderDialect::OpenAi,
         &[
@@ -360,7 +360,7 @@ fn tool_only_stream_marks_output_chunks_and_first_token() {
 /// carries only top-level `index` with no `id`/`step_id`. Both must merge into the same call slot
 /// and preserve the thought signature across `finalize()`.
 #[test]
-fn gemini_interactions_streamed_arguments_merge_by_index_and_keep_thought_signature() {
+fn gemini_interactions_streamed_arguments_merge_index_keep() {
     let (st, _) = run(
         ProviderDialect::GoogleGemini,
         &[
@@ -411,7 +411,7 @@ fn gemini_interactions_streamed_arguments_merge_by_index_and_keep_thought_signat
 }
 
 #[test]
-fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_summary_reconcile() {
+fn gemini_interactions_handles_prepopulated_step_start_string() {
     // 1. step.start already carries full arguments object; interaction.completed repeats call with `{}`.
     let (st1, _) = run(
         ProviderDialect::GoogleGemini,
@@ -468,7 +468,7 @@ fn gemini_interactions_handles_prepopulated_step_start_string_args_and_empty_sum
 }
 
 #[test]
-fn gemini_terminal_completed_outputs_merge_full_args_and_signature_before_slot_drain() {
+fn gemini_terminal_completed_outputs_merge_full_args_signature() {
     // 1. step.start has empty arguments and no signature; interaction.completed steps supplies both.
     let (st1, _) = run(
         ProviderDialect::GoogleGemini,
@@ -519,7 +519,7 @@ fn gemini_terminal_completed_outputs_merge_full_args_and_signature_before_slot_d
 }
 
 #[test]
-fn gemini_terminal_requires_action_outputs_merge_and_drain_unmerged_slots() {
+fn gemini_terminal_requires_action_outputs_merge_drain_unmerged() {
     // 1. step.start has empty args and no signature; interaction.requires_action outputs supplies both.
     let (st1, _) = run(
         ProviderDialect::GoogleGemini,
@@ -568,7 +568,7 @@ fn gemini_terminal_requires_action_outputs_merge_and_drain_unmerged_slots() {
 }
 
 #[test]
-fn openai_responses_handles_sequence_numbers_and_suppresses_duplicates() {
+fn openai_responses_handles_sequence_numbers_suppresses_duplicates() {
     let f1 = r#"{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Hello"}"#;
     let f2 = r#"{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_1","output_index":0,"content_index":0,"delta":" world"}"#;
 
@@ -595,7 +595,7 @@ fn openai_responses_handles_sequence_numbers_and_suppresses_duplicates() {
 }
 
 #[test]
-fn gemini_deduplicates_event_ids_and_terminal_summaries() {
+fn gemini_deduplicates_event_ids_terminal_summaries() {
     let d1 = r#"{"event_type":"step.delta","event_id":"ev_1","index":0,"delta":{"type":"thought","thought":"plan "}}"#;
     let d2 = r#"{"event_type":"step.delta","id":"ev_2","index":0,"delta":{"type":"thought","thought":"done"}}"#;
     let t1 = r#"{"event_type":"step.delta","event_id":"ev_3","index":1,"delta":{"type":"text","text":"Hello"}}"#;
@@ -623,7 +623,7 @@ fn gemini_deduplicates_event_ids_and_terminal_summaries() {
 }
 
 #[test]
-fn gemini_structural_metadata_frames_preserve_ids_and_continuation_token() {
+fn gemini_structural_metadata_frames_preserve_ids_continuation() {
     let with_interaction_id = r#"{"event_type":"step.delta","interaction_id":"int_bg_1","status":"in_progress","delta":{"type":"text","text":"Hi"}}"#;
     let with_cont_token = r#"{"candidates":[{"content":{"parts":[{"text":" there"}]},"continuationToken":"tok_abc_123"}]}"#;
 
@@ -642,7 +642,7 @@ fn gemini_structural_metadata_frames_preserve_ids_and_continuation_token() {
 }
 
 #[test]
-fn stream_state_captures_finish_usage_and_billed_tier() {
+fn stream_state_captures_finish_usage_billed_tier() {
     let mut st = StreamState::default();
     let stream = [
         r#"{"service_tier":"default","choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":null}],"usage":null}"#,
@@ -660,7 +660,7 @@ fn stream_state_captures_finish_usage_and_billed_tier() {
 }
 
 #[test]
-fn anthropic_plain_json_thinking_and_mixed_content_blocks_stay_isolated() {
+fn anthropic_plain_json_thinking_mixed_content_blocks_stay_isolated() {
     use crate::wire_parse::{extract_sse_delta, extract_sse_thinking_delta};
 
     let thinking_only = r#"{"type":"message","content":[{"type":"thinking","thinking":"step 1; "},{"type":"thinking","thinking":"step 2"}]}"#;
@@ -707,7 +707,7 @@ fn anthropic_plain_json_thinking_and_mixed_content_blocks_stay_isolated() {
 }
 
 #[test]
-fn anthropic_delta_requires_both_frame_and_delta_type() {
+fn anthropic_delta_requires_both_frame_delta_type() {
     use crate::wire_parse::{extract_sse_delta, extract_sse_thinking_delta};
 
     let wrong_frame_type =
@@ -930,7 +930,7 @@ fn gemini_partial_args_array_paths_bounded() {
 }
 
 #[test]
-fn gemini_classic_partial_args_multi_chunk_string_and_will_continue_completion() {
+fn gemini_classic_partial_args_multi_chunk_string_will_continue() {
     let mut st = StreamState::default();
     let frames = [
         r#"{"candidates":[{"content":{"parts":[{"thoughtSignature":"sig_p1","functionCall":{"id":"call_p1","name":"write_file","willContinue":true,"partialArgs":[{"jsonPath":"$.path","stringValue":"src/"},{"json_path":"$.content","string_value":"fn main() {\n"}]}}]}}]}"#,
@@ -1096,7 +1096,7 @@ async fn parallel_anthropic_server_tools_hold_phase_until_last_completes() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn openai_additional_hosted_tools_enter_and_exit_server_tool_phase() {
+async fn openai_additional_hosted_tools_enter_exit_server_tool_phase() {
     use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
     use bistre_protocol::ReasoningEffort;
     use std::time::Duration;
@@ -1137,7 +1137,7 @@ async fn openai_additional_hosted_tools_enter_and_exit_server_tool_phase() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn anthropic_server_tool_use_enters_at_block_start_and_survives_input_delta_pause() {
+async fn anthropic_server_tool_use_enters_block_start_survives_input() {
     use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
     use bistre_protocol::ReasoningEffort;
     use std::time::Duration;
@@ -1189,7 +1189,7 @@ async fn anthropic_server_tool_use_enters_at_block_start_and_survives_input_delt
 }
 
 #[tokio::test(start_paused = true)]
-async fn gemini_hosted_tools_survive_arguments_delta_and_step_stop() {
+async fn gemini_hosted_tools_survive_arguments_delta_step_stop() {
     use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
     use bistre_protocol::ReasoningEffort;
     use std::time::Duration;
@@ -1248,7 +1248,7 @@ async fn gemini_hosted_tools_survive_arguments_delta_and_step_stop() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn gemini_hosted_tool_exits_on_subsequent_model_text_thought_or_client_tool() {
+async fn gemini_hosted_tool_exits_subsequent_model_text_thought_or() {
     use crate::providers::idle_timeout::{IdlePhase, StreamIdleTracker};
     use bistre_protocol::ReasoningEffort;
     use tokio::time::Instant;
@@ -1455,7 +1455,7 @@ fn can_safely_retry_latches_monotonically_across_dialects() {
 }
 
 #[test]
-fn finish_stream_blocks_retry_after_server_tool_but_retries_clean_stream()
+fn finish_stream_blocks_retry_after_server_tool_but_retries()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut clean_eof = StreamState::default();
     let eof_err = crate::long_decode::finish_stream(ProviderDialect::OpenAi, &mut clean_eof)
@@ -1539,7 +1539,7 @@ fn single_stream_retry_predicate_structural_guard() {
 }
 
 #[test]
-fn incremental_tool_call_id_set_handles_parallel_collisions_replay_and_xml_heal() {
+fn incremental_tool_call_id_set_handles_parallel_collisions() {
     let mut st = StreamState::default();
     st.push_tool_call_ex("call_1", "read".to_owned(), "{}".to_owned(), None, false);
     // Colliding raw ID on a distinct parallel slot synthesizes a unique suffix.
@@ -1600,7 +1600,7 @@ fn incremental_tool_call_id_set_handles_parallel_collisions_replay_and_xml_heal(
 }
 
 #[test]
-fn anthropic_sse_all_block_variants_and_server_tool_use_suppression() {
+fn anthropic_sse_all_block_variants_server_tool_use_suppression() {
     let mut st = StreamState::default();
     let frames = [
         r#"{"type":"message_start","message":{"id":"msg_enum_1"}}"#,
@@ -1751,7 +1751,7 @@ fn anthropic_sse_deltas_without_block_start_accumulate_cleanly() {
 }
 
 #[test]
-fn anthropic_plain_json_all_block_variants_and_server_tool_use() {
+fn anthropic_plain_json_all_block_variants_server_tool_use() {
     let mut st = StreamState::default();
     let plain = r#"{
         "id": "msg_plain_1",
@@ -1801,7 +1801,7 @@ fn anthropic_plain_json_all_block_variants_and_server_tool_use() {
 }
 
 #[test]
-fn gemini_event_id_ring_window_evicts_oldest_and_deduplicates_latest_8192() {
+fn gemini_event_id_ring_window_evicts_oldest_deduplicates_latest() {
     let mut st = StreamState::for_dialect(ProviderDialect::GoogleGemini);
     for idx in 0..8_192 {
         assert!(!st.record_gemini_event_id(&format!("ev_{idx}")));
@@ -1828,7 +1828,7 @@ fn gemini_event_id_ring_window_evicts_oldest_and_deduplicates_latest_8192() {
 }
 
 #[test]
-fn anthropic_truncated_tool_only_stream_marks_interrupted_and_drops_incomplete_tool() {
+fn anthropic_truncated_tool_only_stream_marks_interrupted_drops() {
     let mut st = StreamState::for_dialect(ProviderDialect::Anthropic);
     let frames = [
         r#"{"type":"message_start","message":{"id":"msg_trunc_1"}}"#,
@@ -1847,7 +1847,7 @@ fn anthropic_truncated_tool_only_stream_marks_interrupted_and_drops_incomplete_t
 }
 
 #[test]
-fn cancelled_streams_flush_signed_reasoning_and_drop_unclosed_tool_calls_across_dialects() {
+fn cancelled_streams_flush_signed_reasoning_drop_unclosed_tool() {
     let mut anth = StreamState::for_dialect(ProviderDialect::Anthropic);
     for f in [
         r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"plan"}}"#,
@@ -1907,7 +1907,7 @@ fn cancelled_streams_flush_signed_reasoning_and_drop_unclosed_tool_calls_across_
 }
 
 #[test]
-fn gemini_preserves_camelcase_thought_signature_and_function_call_signature() {
+fn gemini_preserves_camelcase_thought_signature_function_call() {
     let mut summary = StreamState::for_dialect(ProviderDialect::GoogleGemini);
     let plain = r#"{
         "id": "int_camel",
@@ -1960,7 +1960,7 @@ fn gemini_preserves_camelcase_thought_signature_and_function_call_signature() {
 }
 
 #[test]
-fn gemini_media_output_tokens_case_insensitive_and_preserved_across_trailing_text_usage() {
+fn gemini_media_output_tokens_case_insensitive_preserved_across() {
     let mut st = StreamState::for_dialect(ProviderDialect::GoogleGemini);
     let media_chunk = r#"{
         "candidates": [{"content": {"parts": [{"text": "img"}]}}],
@@ -2002,7 +2002,7 @@ fn gemini_media_output_tokens_case_insensitive_and_preserved_across_trailing_tex
 }
 
 #[test]
-fn malformed_sse_frames_and_terminal_failures_clear_server_tools_cleanly()
+fn malformed_sse_frames_terminal_failures_clear_server_tools()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut framer = crate::sse::SseFramer::default();
     let mut out_frames = Vec::new();

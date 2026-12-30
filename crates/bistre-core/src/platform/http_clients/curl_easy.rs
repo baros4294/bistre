@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn process_header_line_enforces_byte_and_count_budgets() {
+    fn process_header_line_enforces_byte_count_budgets() {
         let mut ctx = test_ctx();
         assert!(process_header_line(&mut ctx, b"HTTP/1.1 200 OK\r\n"));
         for i in 0..MAX_RESPONSE_HEADERS {

@@ -397,7 +397,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
-    fn batched_boot_snapshot_query_plan_and_empty_db() -> TestResult {
+    fn batched_boot_snapshot_query_plan_empty_db() -> TestResult {
         let dir = tempdir()?;
         let storage = StorageHandle::open_test_ephemeral(dir.path().join("plan.sqlite"))?;
         let conn = storage.open_reader()?;

@@ -5,7 +5,7 @@ use crate::agent::shell_launch::should_auto_approve_tool;
 use bistre_protocol::{ToolRiskTier, TrustPreset};
 
 #[test]
-fn allowlist_persists_per_workspace_and_fails_closed_on_corrupt_json() -> BistreResult<()> {
+fn allowlist_persists_per_workspace_fails_closed_on_corrupt_json() -> BistreResult<()> {
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
     let dir = tempfile::tempdir().map_err(io)?;
@@ -83,7 +83,7 @@ fn allowlist_persists_per_workspace_and_fails_closed_on_corrupt_json() -> Bistre
 }
 
 #[test]
-fn async_allowlist_resolve_and_record_run_off_tokio_worker() -> BistreResult<()> {
+fn async_allowlist_resolve_record_run_off_tokio_worker() -> BistreResult<()> {
     use crate::off_worker::test_util::assert_runs_on_blocking_pool;
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
@@ -118,7 +118,7 @@ fn async_allowlist_resolve_and_record_run_off_tokio_worker() -> BistreResult<()>
 }
 
 #[test]
-fn shell_and_speculative_verify_typed_args_fail_closed_on_malformed_inputs() -> BistreResult<()> {
+fn shell_speculative_verify_typed_args_fail_closed_malformed_inputs() -> BistreResult<()> {
     use crate::agent::shell_launch::ShellToolArgs;
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
@@ -172,7 +172,7 @@ fn shell_and_speculative_verify_typed_args_fail_closed_on_malformed_inputs() -> 
 }
 
 #[test]
-fn allowlist_rejects_control_chars_oversized_prefixes_and_flag_injection() -> BistreResult<()> {
+fn allowlist_rejects_control_chars_oversized_prefixes_flag() -> BistreResult<()> {
     let io =
         |e: std::io::Error| BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string());
     let dir = tempfile::tempdir().map_err(io)?;

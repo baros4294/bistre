@@ -92,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn action_stream_and_branch_compare_bin_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    fn action_stream_branch_compare_bin_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
         let trig = decode_action_trigger_route(&parse_action_trigger_bin("/comp"))?;
         assert_eq!(trig.trigger, ActionTriggerKind::Slash);
         assert_eq!(trig.query, "comp");

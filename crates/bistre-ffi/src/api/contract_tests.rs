@@ -289,7 +289,7 @@ mod ipc_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn ipc_ffi_schema_init_and_thread_create_read() -> TestResult {
+    async fn ipc_ffi_schema_init_thread_create_read() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let daemon = spawn_test_daemon(dir.path()).await?;
@@ -363,7 +363,7 @@ mod ipc_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn ipc_ffi_propagates_typed_storage_and_validation_errors() -> TestResult {
+    async fn ipc_ffi_propagates_typed_storage_validation_errors() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let daemon = spawn_test_daemon(dir.path()).await?;
@@ -494,7 +494,7 @@ mod in_process_contract {
     use super::*;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_schema_init_and_thread_create_read() -> TestResult {
+    async fn in_process_ffi_schema_init_thread_create_read() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         let health_raw = init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
@@ -561,7 +561,7 @@ mod in_process_contract {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn in_process_ffi_propagates_typed_storage_and_validation_errors() -> TestResult {
+    async fn in_process_ffi_propagates_typed_storage_validation_errors() -> TestResult {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![5_u8; 32])).await?;

@@ -360,8 +360,7 @@ fn sample_thread_snapshot() -> ThreadSnapshot {
 }
 
 #[test]
-fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn std::error::Error>>
-{
+fn boot_snapshot_binary_roundtrip_projection_parity() -> Result<(), Box<dyn std::error::Error>> {
     let boot = sample_boot_snapshot();
     let bytes = encode_boot_snapshot_ui(&boot)?;
     assert_eq!(bytes.first().copied(), Some(SNAPSHOT_BIN_VERSION));
@@ -418,7 +417,7 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
 }
 
 #[test]
-fn thread_snapshot_binary_roundtrip_and_framing() -> Result<(), Box<dyn std::error::Error>> {
+fn thread_snapshot_binary_roundtrip_framing() -> Result<(), Box<dyn std::error::Error>> {
     let snap = sample_thread_snapshot();
     let bytes = encode_thread_snapshot_ui(&snap)?;
     assert_eq!(bytes.first().copied(), Some(SNAPSHOT_BIN_VERSION));

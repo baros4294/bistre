@@ -56,7 +56,7 @@ fn append_exchange(
 }
 
 #[test]
-fn goal_check_respects_plan_mode_trust_off_and_bg_wakeups() -> TestResult {
+fn goal_check_respects_plan_mode_trust_off_bg_wakeups() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_gate.sqlite"))?;
     let wire = vec![crate::WireTool::openai(
@@ -144,7 +144,7 @@ fn goal_check_respects_plan_mode_trust_off_and_bg_wakeups() -> TestResult {
 }
 
 #[test]
-fn goal_check_requires_goal_complete_wire_tool_and_resets_on_human_turn() -> TestResult {
+fn goal_check_requires_goal_complete_wire_tool_resets_on_human_turn() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_wire.sqlite"))?;
     let wire_openai = vec![crate::WireTool::openai(
@@ -263,7 +263,7 @@ fn goal_live_toggle_off_stops_goal_cleanly() -> TestResult {
 }
 
 #[test]
-fn goal_reminder_keeps_system_hash_immutable_and_never_mutates_user_turn() -> TestResult {
+fn goal_reminder_keeps_system_hash_immutable_never_mutates_user() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_hash.sqlite"))?;
     let thread = storage.create_thread(None, "Hash", ThreadMode::Act, None, None)?;
@@ -353,7 +353,7 @@ fn goal_reminder_keeps_system_hash_immutable_and_never_mutates_user_turn() -> Te
 }
 
 #[test]
-fn a_goal_opens_closes_with_its_summary_and_clears() -> TestResult {
+fn a_goal_opens_closes_with_its_summary_clears() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_life.sqlite"))?;
     let set = crate::goal::set_objective(&storage, "t1", "  Ship the\u{7} parser \n")?;

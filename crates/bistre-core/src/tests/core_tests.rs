@@ -83,7 +83,7 @@ fn spawn_mock_sse_server(listener: TcpListener) -> tokio::task::JoinHandle<()> {
 }
 
 #[tokio::test]
-async fn unconfigured_provider_returns_diagnostic_and_local_sse_streams_real_http() -> TestResult {
+async fn unconfigured_provider_returns_diagnostic_local_sse_streams() -> TestResult {
     let dir = tempdir()?;
 
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
@@ -192,8 +192,7 @@ async fn unconfigured_provider_returns_diagnostic_and_local_sse_streams_real_htt
 }
 
 #[tokio::test]
-async fn wallet_shield_enforces_daily_cap_and_unlimited_bypasses_and_ota_checks_loopback()
--> TestResult {
+async fn wallet_shield_enforces_daily_cap_unlimited_bypasses_ota() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
 
@@ -347,8 +346,7 @@ async fn configure_held_sse_provider(
 }
 
 #[tokio::test]
-async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_precedence()
--> TestResult {
+async fn suspend_resume_reconciles_tier2_indeterminate_halt_wallet() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let (release_tx, server) = configure_held_sse_provider(&engine).await?;
@@ -610,8 +608,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
 }
 
 #[tokio::test]
-async fn tool_approval_permits_bind_arguments_and_trust_preset_off_hides_tools() -> BistreResult<()>
-{
+async fn tool_approval_permits_bind_arguments_trust_preset_off_hides() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let broker = approval::ToolApprovalBroker::try_new()?;
@@ -732,7 +729,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
 }
 
 #[tokio::test]
-async fn provider_key_save_and_default_model_backfill_active_model() -> TestResult {
+async fn provider_key_save_default_model_backfill_active_model() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
 
@@ -898,7 +895,7 @@ async fn transition_non_terminal_run_skips_already_terminal_run() -> TestResult 
 }
 
 #[tokio::test]
-async fn active_work_summary_unifies_runs_parked_states_and_bg_tasks() -> TestResult {
+async fn active_work_summary_unifies_runs_parked_states_bg_tasks() -> TestResult {
     let dir = tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     let thread = engine

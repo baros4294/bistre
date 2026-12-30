@@ -20,7 +20,7 @@ fn sample_item(id: &str, token: &str, label: &str, desc: &str) -> ActionItemInpu
 }
 
 #[test]
-fn parse_action_trigger_routes_slash_mention_and_palette() {
+fn parse_action_trigger_routes_slash_mention_palette() {
     let slash = parse_action_trigger("  /comp");
     assert_eq!(slash.trigger, ActionTriggerKind::Slash);
     assert_eq!(slash.prefix, "/");
@@ -42,7 +42,7 @@ fn parse_action_trigger_routes_slash_mention_and_palette() {
 }
 
 #[test]
-fn query_action_stream_ranks_exact_prefix_fuzzy_and_usage() {
+fn query_action_stream_ranks_exact_prefix_fuzzy_usage() {
     let mut skill_hi = sample_item("p1", "/skill:1", "Compare drafts", "Skill body");
     skill_hi.source = ActionSourceKind::Skill;
     skill_hi.usage_count = 12;
@@ -71,7 +71,7 @@ fn query_action_stream_ranks_exact_prefix_fuzzy_and_usage() {
 }
 
 #[test]
-fn fuzzy_acronym_and_unicode_queries_match_deterministically() {
+fn fuzzy_acronym_unicode_queries_match_deterministically() {
     let mut a1 = sample_item("a1", "new_chat", "New Folio", "Create chat");
     a1.trigger = ActionTriggerKind::Palette;
     a1.source = ActionSourceKind::BuiltinCommand;
@@ -106,7 +106,7 @@ fn fuzzy_acronym_and_unicode_queries_match_deterministically() {
 }
 
 #[test]
-fn unknown_action_enums_round_trip_and_reject_bad_tags() -> Result<(), Box<dyn std::error::Error>> {
+fn unknown_action_enums_round_trip_reject_bad_tags() -> Result<(), Box<dyn std::error::Error>> {
     let proj = ActionStreamProjection {
         schema_version: ACTION_STREAM_SCHEMA_VERSION,
         route: ActionTriggerRoute {

@@ -134,7 +134,7 @@ fn normalize_block_for_parity(block: &DisplayBlock, full_markdown: &str) -> Disp
 }
 
 #[test]
-fn stream_parity_multibyte_utf8_and_surrogate_pair_utf16_offsets() {
+fn stream_parity_multibyte_utf8_surrogate_pair_utf16_offsets() {
     let md = concat!(
         "Intro 😀🚀 日本語 café\n\n",
         "```rust\n",
@@ -181,7 +181,7 @@ fn stream_parity_multibyte_utf8_and_surrogate_pair_utf16_offsets() {
 }
 
 #[test]
-fn stream_parity_nested_fences_math_details_lists_and_blockquotes() {
+fn stream_parity_nested_fences_math_details_lists_blockquotes() {
     let md = concat!(
         "$$\n\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\n$$\n\n",
         "<details>\n<summary>Inspect</summary>\n\n",
@@ -223,7 +223,7 @@ fn stream_parity_nested_fences_math_details_lists_and_blockquotes() {
 }
 
 #[test]
-fn stream_empty_delta_and_reset_preserve_idempotency() {
+fn stream_empty_delta_reset_preserve_idempotency() {
     let mut projector = StreamFrameProjector::new();
     let d1 = projector.push_delta("Hello **world");
     assert_eq!(d1.frame_seq, 1);

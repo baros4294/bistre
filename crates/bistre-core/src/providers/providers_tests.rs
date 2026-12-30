@@ -63,7 +63,7 @@ fn terminal_events_per_dialect() {
 }
 
 #[test]
-fn extracts_sse_deltas_for_all_big_three_and_custom_dialects() {
+fn extracts_sse_deltas_for_all_big_three_custom_dialects() {
     assert_eq!(
         extract_sse_delta(
             ProviderDialect::OpenAi,
@@ -413,7 +413,7 @@ fn replay_never_carries_reasoning_signatures_or_provider_metadata() {
 }
 
 #[test]
-fn gemini_generate_content_thoughts_never_leak_into_full_text_and_plain_json_works() {
+fn gemini_generate_content_thoughts_never_leak_full_text_plain() {
     let thought_chunk = r#"{"candidates":[{"content":{"parts":[{"thought":true,"text":"secret chain"},{"text":"visible answer"}]}}]}"#;
     assert_eq!(
         extract_sse_thinking_delta(ProviderDialect::GoogleGemini, thought_chunk).as_deref(),
@@ -502,7 +502,7 @@ async fn a_cross_host_redirect_never_forwards_the_key_or_the_body() -> TestResul
 /// When the stream buffer cap trips after text was already shown, the reply keeps that
 /// text and is marked interrupted. It is never retried (that would show and bill it twice).
 #[tokio::test]
-async fn a_buffer_cap_after_output_marks_the_reply_interrupted_instead_of_retrying() -> TestResult {
+async fn buffer_cap_after_output_marks_reply_interrupted_instead_retrying() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
     let mut body = String::from("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: ");
     body.push_str(&"a".repeat(crate::sse::MAX_SSE_BUFFER_BYTES + 1024));
@@ -778,7 +778,7 @@ fn test_node(id: &str, role: NodeRole, content: &str, meta: Option<String>) -> N
 /// message, keeping the cached prefix stable. Replayed `function_call` items carry the
 /// documented `status: "completed"` they had when the API returned them.
 #[test]
-fn openai_responses_put_the_system_prompt_first_and_replay_call_status() {
+fn openai_responses_put_the_system_prompt_first_replay_call_status() {
     let call_meta = json!({ "tool_calls": [
         { "call_id": "c1", "name": "read", "arguments_json": "{}" }
     ]})
@@ -903,7 +903,7 @@ async fn a_stream_stalled_across_a_resume_ends_when_the_app_comes_back() -> Test
 /// how the key travels: a Bearer header for any dialect, or a `key` query parameter added
 /// to the sent URL only.
 #[tokio::test]
-async fn the_advanced_endpoint_path_and_authentication_are_used() -> TestResult {
+async fn the_advanced_endpoint_path_authentication_are_used() -> TestResult {
     use crate::test_support::{MockServer, Scripted, keys};
     let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
     let server = MockServer::start(vec![Scripted::sse(reply), Scripted::sse(reply)]).await?;
@@ -996,7 +996,7 @@ async fn openai_in_progress_early_eof_returns_retryable_eof_before_output() -> T
 }
 
 #[tokio::test]
-async fn gemini_in_progress_eof_and_stream_io_return_retryable_errors() -> TestResult {
+async fn gemini_in_progress_eof_stream_io_return_retryable_errors() -> TestResult {
     use crate::test_support::Scripted;
     let eof_frame = "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_early_eof\",\"status\":\"in_progress\"}}\n\n";
     let (eof_res, eof_count) = stream_dialect_bg(
@@ -1027,7 +1027,7 @@ async fn gemini_in_progress_eof_and_stream_io_return_retryable_errors() -> TestR
 }
 
 #[tokio::test]
-async fn partial_output_before_disconnect_marks_interrupted_instead_of_retrying() -> TestResult {
+async fn partial_output_before_disconnect_marks_interrupted_instead() -> TestResult {
     use crate::test_support::Scripted;
     let text_body = concat!(
         "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_text\",\"status\":\"in_progress\"}}\n\n",
@@ -1411,8 +1411,7 @@ async fn openai_hosted_tools_drop_marks_interrupted_instead_of_retrying() -> Tes
 }
 
 #[tokio::test]
-async fn anthropic_and_gemini_hosted_tools_drop_mark_interrupted_instead_of_retrying() -> TestResult
-{
+async fn anthropic_gemini_hosted_tools_drop_mark_interrupted_instead() -> TestResult {
     use crate::test_support::Scripted;
     let anth_eof = concat!(
         "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_ws\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n",

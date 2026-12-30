@@ -30,8 +30,7 @@ use bistre_protocol::BistreResult;
 /// without blanking content, while post-restart SQLite fallback omits stripped rows and signals
 /// `events_resync_required` instead of emitting empty payloads.
 #[tokio::test]
-async fn event_replay_preserves_full_content_in_ram_and_never_replays_stripped_sql_frames()
--> TestResult {
+async fn event_replay_preserves_full_content_ram_never_replays() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let engine = test_engine(dir.path())?;
@@ -104,7 +103,7 @@ async fn event_replay_preserves_full_content_in_ram_and_never_replays_stripped_s
 
 /// Persistent multiplexed IPC serves concurrent unary RPCs over a single accepted connection.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn multiplexed_ipc_serves_concurrent_rpcs_on_one_persistent_connection() -> TestResult {
+async fn multiplexed_ipc_serves_concurrent_rpcs_one_persistent_connection() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
     let endpoint = crate::ipc_client::daemon_ipc_endpoint(dir.path());
@@ -149,7 +148,7 @@ async fn multiplexed_ipc_serves_concurrent_rpcs_on_one_persistent_connection() -
 
 // + lazy checkpoints + batched unread-done via `InProcessEngine`.
 #[tokio::test]
-async fn engine_lightweight_queries_and_lazy_checkpoints() -> TestResult {
+async fn engine_lightweight_queries_lazy_checkpoints() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
     let thread = engine
@@ -246,7 +245,7 @@ async fn engine_lightweight_queries_and_lazy_checkpoints() -> TestResult {
 /// bounded streaming reads, snapshot paginated GC (preserving SQL
 /// and steering attachments past 512 orphans), and rejecting unsupported archive versions.
 #[test]
-fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
+fn bounded_reads_paginated_gc_archive_version_rejection() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let thread = storage.create_thread(None, "GC", ThreadMode::Act, None, None)?;
@@ -318,7 +317,7 @@ fn bounded_reads_paginated_gc_and_archive_version_rejection() -> TestResult {
 }
 
 #[tokio::test]
-async fn targeted_node_lookups_reject_missing_wrong_thread_and_wrong_role() -> TestResult {
+async fn targeted_node_lookups_reject_missing_wrong_thread_wrong_role() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
     engine
@@ -378,7 +377,7 @@ async fn targeted_node_lookups_reject_missing_wrong_thread_and_wrong_role() -> T
 }
 
 #[test]
-fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced() -> TestResult {
+fn forensic_thread_delete_preserves_shared_attachments_purges() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("forensic.sqlite"))?;
     let t1 = storage.create_thread(None, "Delete Me", ThreadMode::Act, None, None)?;
@@ -448,7 +447,7 @@ fn forensic_thread_delete_preserves_shared_attachments_and_purges_unreferenced()
 }
 
 #[test]
-fn mask_deduplicates_ids_and_rejects_wrong_thread_nodes() -> TestResult {
+fn mask_deduplicates_ids_rejects_wrong_thread_nodes() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("mask_dedup.sqlite"))?;
     let t1 = storage.create_thread(None, "Main", ThreadMode::Act, None, None)?;
@@ -510,7 +509,7 @@ fn run_stream_frames(dialect: ProviderDialect, frames: &[&str]) -> (StreamState,
 
 /// Typed SSE fast path matches full structured accumulation across all 4 dialects.
 #[test]
-fn typed_sse_fast_path_accumulates_text_and_thinking_across_dialects() {
+fn typed_sse_fast_path_accumulates_text_thinking_across_dialects() {
     let (oai, out, think) = run_stream_frames(
         ProviderDialect::OpenAi,
         &[
@@ -548,7 +547,7 @@ fn typed_sse_fast_path_accumulates_text_and_thinking_across_dialects() {
 }
 
 #[test]
-fn import_v2_ignores_unknown_top_level_fields_while_guarding_version()
+fn import_v2_ignores_unknown_top_level_fields_while_guarding()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;

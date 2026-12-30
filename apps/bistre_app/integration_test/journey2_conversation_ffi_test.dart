@@ -70,7 +70,7 @@ _bootJourney2App(WidgetTester tester, {required String prefix}) async {
 
 void main() {
   testWidgets(
-    'Journey 2 (cold/empty): fresh thread rejects blank prompts and switches empty threads cleanly',
+    'Journey 2: fresh thread blocks blank prompts, switches empty threads',
     (tester) async {
       final (gateway, controller, _) = await _bootJourney2App(
         tester,
@@ -93,7 +93,7 @@ void main() {
   );
 
   testWidgets(
-    'Journey 2 (happy path): streaming turn, edit/branch switching, and multi-thread switching',
+    'Journey 2: streaming turn, edit/branch switching, multi-thread switching',
     (tester) async {
       final (gateway, controller, server) = await _bootJourney2App(
         tester,
@@ -179,7 +179,7 @@ void main() {
   );
 
   testWidgets(
-    'Journey 2 (mid-action interruption): autoscroll unlock, mid-stream cancel, and mid-stream thread switch',
+    'Journey 2: autoscroll unlock, mid-stream cancel, mid-stream thread',
     (tester) async {
       final (gateway, controller, server) = await _bootJourney2App(
         tester,
@@ -245,7 +245,7 @@ void main() {
   );
 
   testWidgets(
-    'Journey 2 (offline/error recovery): provider HTTP 400 surfaces diagnostic and next turn recovers',
+    'Journey 2: provider HTTP 400 surfaces diagnostic, next turn recovers',
     (tester) async {
       final (gateway, controller, server) = await _bootJourney2App(
         tester,

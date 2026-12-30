@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use super::*;
 
 #[test]
-fn fast_text_delta_parses_all_four_dialects_and_bails_on_metadata() {
+fn fast_text_delta_parses_all_four_dialects_bails_on_metadata() {
     let oa = r#"{"type":"response.output_text.delta","sequence_number":7,"delta":"hi"}"#;
     assert_eq!(
         try_parse_fast_text_delta(ProviderDialect::OpenAi, oa),
@@ -55,7 +55,7 @@ fn fast_text_delta_parses_all_four_dialects_and_bails_on_metadata() {
 }
 
 #[test]
-fn fast_thinking_delta_parses_all_four_dialects_and_bails_on_signatures() {
+fn fast_thinking_delta_parses_all_four_dialects_bails_on_signatures() {
     let oa =
         r#"{"type":"response.reasoning_summary_text.delta","sequence_number":3,"delta":"step 1"}"#;
     assert_eq!(
@@ -114,7 +114,7 @@ fn fast_thinking_delta_parses_all_four_dialects_and_bails_on_signatures() {
 }
 
 #[test]
-fn fast_delta_rejects_injected_metadata_and_unknown_keys() {
+fn fast_delta_rejects_injected_metadata_unknown_keys() {
     let cases = [
         (
             ProviderDialect::OpenAi,
@@ -206,7 +206,7 @@ fn fast_delta_rejects_injected_metadata_and_unknown_keys() {
 }
 
 #[test]
-fn fast_delta_allows_marker_words_in_text_and_null_custom_envelopes() {
+fn fast_delta_allows_marker_words_in_text_null_custom_envelopes() {
     let marker_text = r#"grounding citation "usage" error web_search_result_location"#;
     let oa = serde_json::json!({
         "type": "response.output_text.delta",

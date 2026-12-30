@@ -69,7 +69,7 @@ fn sample_verified(
 }
 
 #[test]
-fn semver_anti_rollback_and_strict_parser_reject_garbage() {
+fn semver_anti_rollback_strict_parser_reject_garbage() {
     assert!(is_semver_newer("0.2.0", "0.1.0"));
     assert!(is_semver_newer("v1.0.1", "1.0.0"));
     assert!(!is_semver_newer("0.1.0", "0.1.0"));
@@ -106,7 +106,7 @@ fn semver_prerelease_precedence_follows_semver_2() {
 }
 
 #[test]
-fn digest_url_and_minisig_query_string_policy() -> TestResult {
+fn digest_url_minisig_query_string_policy() -> TestResult {
     let hex = "a".repeat(64);
     assert_eq!(
         normalize_sha256(&format!("sha256:{}", hex.to_uppercase())),
@@ -142,7 +142,7 @@ fn digest_url_and_minisig_query_string_policy() -> TestResult {
 }
 
 #[tokio::test]
-async fn staging_refuses_not_newer_and_enforces_guards_across_all_tracks() -> TestResult {
+async fn staging_refuses_not_newer_enforces_guards_across_all_tracks() -> TestResult {
     let dir = tempfile::tempdir()?;
     let http = crate::http_clients::ota_client()?;
     for version in ["0.1.2", "0.1.1", "0.1.2-rc.1", "9.9.9garbage"] {
@@ -200,7 +200,7 @@ async fn staging_refuses_not_newer_and_enforces_guards_across_all_tracks() -> Te
 }
 
 #[tokio::test]
-async fn staging_requires_digest_and_rejects_mismatch() -> TestResult {
+async fn staging_requires_digest_rejects_mismatch() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
     let http = crate::providers::build_http_client()?;
@@ -314,7 +314,7 @@ async fn missing_release_key_disables_ota_before_any_request() -> TestResult {
 }
 
 #[test]
-fn official_release_pubkey_verifies_minisign_012_signature_and_rejects_tampering() -> TestResult {
+fn official_release_pubkey_verifies_minisign_012_signature() -> TestResult {
     const SAMPLE_MANIFEST: &[u8] = br#"{"semver":"1.0.0","track":"track_b","assets":[]}"#;
     const SAMPLE_SIG: &str = "untrusted comment: signature from minisign secret key\n\
 RUSzNjkoCQGmhLJKWuxwCQ5EJuNVJQndPRi11XbQ61SbTH3mjth6e0ML+bNWiLjjargHeRPWWpsjccwlZgXdIUx7R6vs+3px5Qo=\n\
@@ -336,7 +336,7 @@ fgsYLnenA1gdfE3Qca40F0ZfGmgfjF6sYP6BkmoLf+vN0UwGF+ThF99aEy3Gk5XDViORhA2BwS4QcSXG
 }
 
 #[tokio::test]
-async fn signed_manifest_yields_verified_manifest_and_query_string_sig_works() -> TestResult {
+async fn signed_manifest_yields_verified_manifest_query_string_sig_works() -> TestResult {
     let http = crate::providers::build_http_client()?;
     let (addr, server) = serve_feed(FIXTURE_MANIFEST, Some(FIXTURE_SIG), 2).await?;
     let (summary, verified) = check_for_updates(
@@ -497,7 +497,7 @@ fn stable_channel_skips_prerelease_updates_while_beta_accepts_them() {
 }
 
 #[tokio::test]
-async fn reinstall_allows_same_version_and_writes_signed_receipt() -> TestResult {
+async fn reinstall_allows_same_version_writes_signed_receipt() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir()?;
     let http = crate::providers::build_http_client()?;
@@ -558,7 +558,7 @@ async fn reinstall_allows_same_version_and_writes_signed_receipt() -> TestResult
 }
 
 #[test]
-fn normalizes_owner_repo_and_github_release_urls() {
+fn normalizes_owner_repo_github_release_urls() {
     assert_eq!(
         normalize_ota_feed_url(""),
         bistre_protocol::DEFAULT_OTA_MANIFEST_URL
@@ -578,7 +578,7 @@ fn normalizes_owner_repo_and_github_release_urls() {
 }
 
 #[tokio::test]
-async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult {
+async fn staging_emits_monotonic_progress_failed_on_mismatch() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;
@@ -656,7 +656,7 @@ async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult
 }
 
 #[tokio::test]
-async fn staging_aborts_when_stream_exceeds_declared_size_and_cleans_partial() -> TestResult {
+async fn staging_aborts_when_stream_exceeds_declared_size_cleans_partial() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;
@@ -713,7 +713,7 @@ async fn staging_aborts_when_stream_exceeds_declared_size_and_cleans_partial() -
 }
 
 #[tokio::test]
-async fn staging_rejects_empty_payload_and_cleans_partial() -> TestResult {
+async fn staging_rejects_empty_payload_cleans_partial() -> TestResult {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let dir = tempfile::tempdir()?;

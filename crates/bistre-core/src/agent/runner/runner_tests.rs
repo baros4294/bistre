@@ -44,7 +44,7 @@ fn count_prod_sloc(src: &str) -> usize {
 }
 
 #[test]
-fn compute_backoff_wait_ms_respects_budget_and_retry_after_bounds() {
+fn compute_backoff_wait_ms_respects_budget_retry_after_bounds() {
     assert_eq!(compute_backoff_wait_ms(0, None, 0, 0, 7), None);
     assert_eq!(compute_backoff_wait_ms(0, None, 60, 60, 7), None);
     assert_eq!(compute_backoff_wait_ms(0, Some(61), 0, 60, 7), None);
@@ -62,7 +62,7 @@ fn compute_backoff_wait_ms_respects_budget_and_retry_after_bounds() {
 }
 
 #[test]
-fn wallet_shield_block_clears_retry_after_and_settles_executing_intents() -> TestResult {
+fn wallet_shield_block_clears_retry_after_settles_executing_intents() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("runner-wallet.db"))?;
     let (events_tx, _) = broadcast::channel(32);

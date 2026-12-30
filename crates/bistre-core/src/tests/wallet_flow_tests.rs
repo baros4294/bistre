@@ -355,7 +355,7 @@ fn chat_completion(delta: &serde_json::Value, finish: &str) -> Scripted {
 
 /// A chat run and the helpers it starts are booked apart, so background use can be shown.
 #[tokio::test]
-async fn a_run_and_its_helpers_are_booked_under_their_own_purpose() -> TestResult {
+async fn a_run_its_helpers_are_booked_under_their_own_purpose() -> TestResult {
     let delegate = serde_json::json!({ "tool_calls": [{
         "index": 0,
         "id": "call_1",

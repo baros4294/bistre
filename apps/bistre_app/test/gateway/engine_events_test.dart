@@ -69,7 +69,7 @@ frb.EventFrame _binFrame(
 }
 
 void main() {
-  test('BistreEvent.fromFrame decodes fast-path kinds 0, 1, 3 and binary fallback errors', () {
+  test('BistreEvent.fromFrame decodes fast-path kinds 0, 1, 3, binary', () {
     final delta = BistreEvent.fromFrame(
       const frb.EventFrame(kind: 0, threadId: 't1', nodeId: 'n1', text: 'hi'),
     );
@@ -113,198 +113,210 @@ void main() {
     expect((unknownKind as UnknownEngineEvent).kind, 'unknown');
   });
 
-  test('BistreEvent.fromFrame decodes run lifecycle, steering, power, node, and draft events', () {
-    final started = BistreEvent.fromFrame(
-      _binFrame(
-        1,
-        (w) => w
-          ..str('t1')
-          ..str('n1'),
-        seq: 1,
-        epoch: 4,
-      ),
-    ) as RunStartedEvent;
-    expect(
-      (started.threadId, started.nodeId, started.eventSeq, started.daemonEpoch),
-      ('t1', 'n1', 1, 4),
-    );
+  test(
+    'BistreEvent.fromFrame decodes run lifecycle, steering, power, node',
+    () {
+      final started = BistreEvent.fromFrame(
+        _binFrame(
+          1,
+          (w) => w
+            ..str('t1')
+            ..str('n1'),
+          seq: 1,
+          epoch: 4,
+        ),
+      ) as RunStartedEvent;
+      expect(
+        (
+          started.threadId,
+          started.nodeId,
+          started.eventSeq,
+          started.daemonEpoch,
+        ),
+        ('t1', 'n1', 1, 4),
+      );
 
-    final finished = BistreEvent.fromFrame(
-      _binFrame(
-        2,
-        (w) => w
-          ..str('t1')
-          ..str('n1')
-          ..u8(0x01),
-      ),
-    ) as RunFinishedEvent;
-    expect((finished.threadId, finished.cancelled), ('t1', true));
+      final finished = BistreEvent.fromFrame(
+        _binFrame(
+          2,
+          (w) => w
+            ..str('t1')
+            ..str('n1')
+            ..u8(0x01),
+        ),
+      ) as RunFinishedEvent;
+      expect((finished.threadId, finished.cancelled), ('t1', true));
 
-    final stateChanged = BistreEvent.fromFrame(
-      _binFrame(21, (w) => w.str('t2')),
-    ) as RunStateChangedEvent;
-    expect(stateChanged.threadId, 't2');
-    expect(stateChanged.payloadJson, '{}');
+      final stateChanged = BistreEvent.fromFrame(
+        _binFrame(21, (w) => w.str('t2')),
+      ) as RunStateChangedEvent;
+      expect(stateChanged.threadId, 't2');
+      expect(stateChanged.payloadJson, '{}');
 
-    final steering = BistreEvent.fromFrame(
-      _binFrame(
-        7,
-        (w) => w
-          ..str('t2')
-          ..u32(3),
-      ),
-    ) as SteeringQueueChangedEvent;
-    expect((steering.threadId, steering.pendingCount), ('t2', 3));
+      final steering = BistreEvent.fromFrame(
+        _binFrame(
+          7,
+          (w) => w
+            ..str('t2')
+            ..u32(3),
+        ),
+      ) as SteeringQueueChangedEvent;
+      expect((steering.threadId, steering.pendingCount), ('t2', 3));
 
-    final power =
-        BistreEvent.fromFrame(_binFrame(22, (_) {})) as PowerStatusChangedEvent;
-    expect(power.payloadJson, '{}');
+      final power = BistreEvent.fromFrame(
+        _binFrame(22, (_) {}),
+      ) as PowerStatusChangedEvent;
+      expect(power.payloadJson, '{}');
 
-    final committed = BistreEvent.fromFrame(
-      _binFrame(3, (w) {
-        w
-          ..str('n9')
-          ..str('t2')
-          ..optStr(null)
-          ..str('assistant')
-          ..str('done')
-          ..optStr(null)
-          ..i64(1000)
-          ..u32(0) // attachments
-          ..u32(0) // contextChips
-          ..boolVal(false) // interrupted
-          ..boolVal(false); // truncated
-      }),
-    ) as NodeCommittedEvent;
-    expect((committed.node.id, committed.node.content), ('n9', 'done'));
+      final committed = BistreEvent.fromFrame(
+        _binFrame(3, (w) {
+          w
+            ..str('n9')
+            ..str('t2')
+            ..optStr(null)
+            ..str('assistant')
+            ..str('done')
+            ..optStr(null)
+            ..i64(1000)
+            ..u32(0) // attachments
+            ..u32(0) // contextChips
+            ..boolVal(false) // interrupted
+            ..boolVal(false); // truncated
+        }),
+      ) as NodeCommittedEvent;
+      expect((committed.node.id, committed.node.content), ('n9', 'done'));
 
-    final draft = BistreEvent.fromFrame(
-      _binFrame(
-        6,
-        (w) => w
-          ..str('t2')
-          ..i64(2000),
-      ),
-    ) as DraftSavedEvent;
-    expect((draft.threadId, draft.updatedAtMs), ('t2', 2000));
-  });
+      final draft = BistreEvent.fromFrame(
+        _binFrame(
+          6,
+          (w) => w
+            ..str('t2')
+            ..i64(2000),
+        ),
+      ) as DraftSavedEvent;
+      expect((draft.threadId, draft.updatedAtMs), ('t2', 2000));
+    },
+  );
 
-  test('BistreEvent.fromFrame decodes voice, diagnostic, host action, and tool events', () {
-    final diag = BistreEvent.fromFrame(
-      _binFrame(
-        5,
-        (w) => w
-          ..str('diag.wallet.ceiling_exceeded')
-          ..optStr('cap'),
-      ),
-    ) as DiagnosticRaisedEvent;
-    expect(
-      (diag.key, diag.detailCode, diag.threadId),
-      ('diag.wallet.ceiling_exceeded', 'cap', null),
-    );
+  test(
+    'BistreEvent.fromFrame decodes voice, diagnostic, host action, tool',
+    () {
+      final diag = BistreEvent.fromFrame(
+        _binFrame(
+          5,
+          (w) => w
+            ..str('diag.wallet.ceiling_exceeded')
+            ..optStr('cap'),
+        ),
+      ) as DiagnosticRaisedEvent;
+      expect(
+        (diag.key, diag.detailCode, diag.threadId),
+        ('diag.wallet.ceiling_exceeded', 'cap', null),
+      );
 
-    final voiceState = BistreEvent.fromFrame(
-      _binFrame(
-        16,
-        (w) => w
-          ..str('s1')
-          ..str('connected')
-          ..optStr('ok'),
-      ),
-    ) as LiveVoiceStateEvent;
-    expect(
-      (voiceState.sessionId, voiceState.state, voiceState.detail),
-      ('s1', 'connected', 'ok'),
-    );
+      final voiceState = BistreEvent.fromFrame(
+        _binFrame(
+          16,
+          (w) => w
+            ..str('s1')
+            ..str('connected')
+            ..optStr('ok'),
+        ),
+      ) as LiveVoiceStateEvent;
+      expect(
+        (voiceState.sessionId, voiceState.state, voiceState.detail),
+        ('s1', 'connected', 'ok'),
+      );
 
-    final transcript = BistreEvent.fromFrame(
-      _binFrame(
-        17,
-        (w) => w
-          ..str('s1')
-          ..str('user')
-          ..str('hello')
-          ..boolVal(true),
-      ),
-    ) as LiveVoiceTranscriptEvent;
-    expect(
-      (transcript.role, transcript.text, transcript.isFinal),
-      ('user', 'hello', true),
-    );
+      final transcript = BistreEvent.fromFrame(
+        _binFrame(
+          17,
+          (w) => w
+            ..str('s1')
+            ..str('user')
+            ..str('hello')
+            ..boolVal(true),
+        ),
+      ) as LiveVoiceTranscriptEvent;
+      expect(
+        (transcript.role, transcript.text, transcript.isFinal),
+        ('user', 'hello', true),
+      );
 
-    final audio = BistreEvent.fromFrame(
-      _binFrame(
-        18,
-        (w) => w
-          ..str('s1')
-          ..str('UklGRg=='),
-      ),
-    ) as LiveVoiceAudioEvent;
-    expect((audio.sessionId, audio.wavBase64), ('s1', 'UklGRg=='));
+      final audio = BistreEvent.fromFrame(
+        _binFrame(
+          18,
+          (w) => w
+            ..str('s1')
+            ..str('UklGRg=='),
+        ),
+      ) as LiveVoiceAudioEvent;
+      expect((audio.sessionId, audio.wavBase64), ('s1', 'UklGRg=='));
 
-    final host = BistreEvent.fromFrame(
-      _binFrame(
-        15,
-        (w) => w
-          ..str('r1')
-          ..str('t1')
-          ..str('run1')
-          ..str('{"op":"click"}'),
-      ),
-    ) as HostActionRequestedEvent;
-    expect(
-      (host.requestId, host.runId, host.actionJson),
-      ('r1', 'run1', '{"op":"click"}'),
-    );
+      final host = BistreEvent.fromFrame(
+        _binFrame(
+          15,
+          (w) => w
+            ..str('r1')
+            ..str('t1')
+            ..str('run1')
+            ..str('{"op":"click"}'),
+        ),
+      ) as HostActionRequestedEvent;
+      expect(
+        (host.requestId, host.runId, host.actionJson),
+        ('r1', 'run1', '{"op":"click"}'),
+      );
 
-    final approval = BistreEvent.fromFrame(
-      _binFrame(
-        11,
-        (w) => w
-          ..str('t1')
-          ..str('run1')
-          ..str('c1')
-          ..str('shell')
-          ..str('{"cmd":"ls"}')
-          ..u8(2) // tier2_external_side_effect
-          ..optStr('ls'),
-      ),
-    ) as ToolApprovalRequestedEvent;
-    expect(
-      (
-        approval.callId,
-        approval.toolName,
-        approval.riskTier,
-        approval.allowlistPrefix,
-      ),
-      ('c1', 'shell', 'tier2_external_side_effect', 'ls'),
-    );
+      final approval = BistreEvent.fromFrame(
+        _binFrame(
+          11,
+          (w) => w
+            ..str('t1')
+            ..str('run1')
+            ..str('c1')
+            ..str('shell')
+            ..str('{"cmd":"ls"}')
+            ..u8(2) // tier2_external_side_effect
+            ..optStr('ls'),
+        ),
+      ) as ToolApprovalRequestedEvent;
+      expect(
+        (
+          approval.callId,
+          approval.toolName,
+          approval.riskTier,
+          approval.allowlistPrefix,
+        ),
+        ('c1', 'shell', 'tier2_external_side_effect', 'ls'),
+      );
 
-    final exec = BistreEvent.fromFrame(
-      _binFrame(
-        4,
-        (w) => w
-          ..str('t1')
-          ..str('run1')
-          ..str('c1')
-          ..str('edit')
-          ..str('{}')
-          ..u8(1) // tier1_reversible_edit
-          ..str('completed')
-          ..str('edited')
-          ..str('ok')
-          ..optStr('+a')
-          ..optStr('cp1')
-          ..i64(45),
-      ),
-    ) as ToolExecutionUpdatedEvent;
-    expect(
-      (exec.status, exec.diffText, exec.checkpointId, exec.durationMs),
-      ('completed', '+a', 'cp1', 45),
-    );
-  });
+      final exec = BistreEvent.fromFrame(
+        _binFrame(
+          4,
+          (w) => w
+            ..str('t1')
+            ..str('run1')
+            ..str('c1')
+            ..str('edit')
+            ..str('{}')
+            ..u8(1) // tier1_reversible_edit
+            ..str('completed')
+            ..str('edited')
+            ..str('ok')
+            ..optStr('+a')
+            ..optStr('cp1')
+            ..i64(45),
+        ),
+      ) as ToolExecutionUpdatedEvent;
+      expect(
+        (exec.status, exec.diffText, exec.checkpointId, exec.durationMs),
+        ('completed', '+a', 'cp1', 45),
+      );
+    },
+  );
 
-  test('BistreEvent.fromFrame decodes OTA, background task, goal, window, subagent, and context events', () {
+  test('BistreEvent.fromFrame decodes OTA, background task, goal, window', () {
     final ota = BistreEvent.fromFrame(
       _binFrame(
         13,
@@ -419,7 +431,7 @@ void main() {
   });
 
   test(
-    'RunFinishedEvent decodes failed flag and defaults to false when omitted',
+    'RunFinishedEvent decodes failed flag, defaults to false when omitted',
     () {
       final failed = BistreEvent.fromFrame(
         _binFrame(
@@ -462,7 +474,7 @@ void main() {
     },
   );
 
-  test('decodeEngineEventBin isolates envelope event_seq from SubagentMailboxUpdated.seq and accepts concurrent subagents', () {
+  test('decodeEngineEventBin isolates envelope event_seq from', () {
     frb.EventFrame mailboxFrame(
       String subRunId,
       int mailboxSeq,
@@ -505,82 +517,85 @@ void main() {
     store.dispose();
   });
 
-  test('obtainAndroidVaultKey preserves typed Keystore errors and EngineHealth vault state', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    const channel = MethodChannel('dev.bistre.app/vault_key_test');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  test(
+    'obtainAndroidVaultKey keeps typed Keystore errors, EngineHealth',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('dev.bistre.app/vault_key_test');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-    expect(
-      await obtainAndroidVaultKey(
-        isAndroidOverride: false,
+      expect(
+        await obtainAndroidVaultKey(
+          isAndroidOverride: false,
+          channelOverride: channel,
+        ),
+        isA<AndroidVaultKeyNotApplicable>(),
+      );
+
+      final missing = await obtainAndroidVaultKey(
+        isAndroidOverride: true,
         channelOverride: channel,
-      ),
-      isA<AndroidVaultKeyNotApplicable>(),
-    );
-
-    final missing = await obtainAndroidVaultKey(
-      isAndroidOverride: true,
-      channelOverride: channel,
-    );
-    expect(
-      (missing as AndroidVaultKeyFailure).code,
-      'vault_key_channel_missing',
-    );
-
-    final keyBytes = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
-    messenger.setMockMethodCallHandler(channel, (_) async => keyBytes);
-    final ready = await obtainAndroidVaultKey(
-      isAndroidOverride: true,
-      channelOverride: channel,
-    );
-    expect((ready as AndroidVaultKeyReady).bytes, keyBytes);
-
-    messenger.setMockMethodCallHandler(channel, (_) async {
-      throw PlatformException(
-        code: 'vault_key_permanently_invalidated',
-        message: 'Biometric change invalidated key',
-        details: <String, Object?>{'permanent': true},
       );
-    });
-    final perm = await obtainAndroidVaultKey(
-      isAndroidOverride: true,
-      channelOverride: channel,
-    );
-    final permFail = perm as AndroidVaultKeyFailure;
-    expect(permFail.code, 'vault_key_permanently_invalidated');
-    expect(permFail.permanent, isTrue);
-    expect(permFail.diagnosticDetail, contains('permanent'));
-
-    messenger.setMockMethodCallHandler(channel, (_) async {
-      throw PlatformException(
-        code: 'vault_key_transient_failure',
-        message: 'Keystore temporarily locked',
-        details: <String, Object?>{'permanent': false},
+      expect(
+        (missing as AndroidVaultKeyFailure).code,
+        'vault_key_channel_missing',
       );
-    });
-    final trans = await obtainAndroidVaultKey(
-      isAndroidOverride: true,
-      channelOverride: channel,
-    );
-    final transFail = trans as AndroidVaultKeyFailure;
-    expect(transFail.code, 'vault_key_transient_failure');
-    expect(transFail.permanent, isFalse);
-    expect(transFail.diagnosticDetail, contains('transient'));
 
-    const health = EngineHealth(
-      coreVersion: '0.1.0',
-      schemaVersion: 1,
-      walModeActive: true,
-      threadCount: 2,
-      nodeCount: 5,
-      activeRuns: 0,
-      statusKey: 'ready',
-      vaultState: 'locked',
-      vaultDetail: 'Secret Service keyring locked',
-    );
-    expect(health.vaultState, 'locked');
-    expect(health.vaultDetail, 'Secret Service keyring locked');
-  });
+      final keyBytes = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
+      messenger.setMockMethodCallHandler(channel, (_) async => keyBytes);
+      final ready = await obtainAndroidVaultKey(
+        isAndroidOverride: true,
+        channelOverride: channel,
+      );
+      expect((ready as AndroidVaultKeyReady).bytes, keyBytes);
+
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        throw PlatformException(
+          code: 'vault_key_permanently_invalidated',
+          message: 'Biometric change invalidated key',
+          details: <String, Object?>{'permanent': true},
+        );
+      });
+      final perm = await obtainAndroidVaultKey(
+        isAndroidOverride: true,
+        channelOverride: channel,
+      );
+      final permFail = perm as AndroidVaultKeyFailure;
+      expect(permFail.code, 'vault_key_permanently_invalidated');
+      expect(permFail.permanent, isTrue);
+      expect(permFail.diagnosticDetail, contains('permanent'));
+
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        throw PlatformException(
+          code: 'vault_key_transient_failure',
+          message: 'Keystore temporarily locked',
+          details: <String, Object?>{'permanent': false},
+        );
+      });
+      final trans = await obtainAndroidVaultKey(
+        isAndroidOverride: true,
+        channelOverride: channel,
+      );
+      final transFail = trans as AndroidVaultKeyFailure;
+      expect(transFail.code, 'vault_key_transient_failure');
+      expect(transFail.permanent, isFalse);
+      expect(transFail.diagnosticDetail, contains('transient'));
+
+      const health = EngineHealth(
+        coreVersion: '0.1.0',
+        schemaVersion: 1,
+        walModeActive: true,
+        threadCount: 2,
+        nodeCount: 5,
+        activeRuns: 0,
+        statusKey: 'ready',
+        vaultState: 'locked',
+        vaultDetail: 'Secret Service keyring locked',
+      );
+      expect(health.vaultState, 'locked');
+      expect(health.vaultDetail, 'Secret Service keyring locked');
+    },
+  );
 }

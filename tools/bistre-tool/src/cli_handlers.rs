@@ -9,48 +9,6 @@ use bistre_tool::verify_apk::{VerifyApkOptions, verify_apk};
 use bistre_tool::version::{
     ReleaseBump, ReleasePrepareOptions, prepare_release, read_app_version, write_app_version,
 };
-use bistre_tool::{DEFAULT_FLUTTER_SHARDS, generate_flutter_shards};
-
-pub(crate) fn handle_generate_flutter_shards(
-    root: &Path,
-    args: &[String],
-) -> Result<usize, String> {
-    let mut shard_count = DEFAULT_FLUTTER_SHARDS;
-    let mut idx = 0_usize;
-    while let Some(arg) = args.get(idx).map(String::as_str) {
-        match arg {
-            "--shards" => {
-                idx += 1;
-                let val = args
-                    .get(idx)
-                    .ok_or_else(|| "option `--shards` requires a positive integer".to_owned())?;
-                shard_count = val
-                    .parse::<usize>()
-                    .map_err(|err| format!("invalid `--shards` value `{val}`: {err}"))?;
-                if shard_count == 0 {
-                    return Err("option `--shards` must be >= 1".to_owned());
-                }
-            }
-            other => {
-                return Err(format!("unknown generate-flutter-shards option `{other}`"));
-            }
-        }
-        idx += 1;
-    }
-
-    let report = generate_flutter_shards(root, shard_count)?;
-    let mut out = io::stdout().lock();
-    writeln!(
-        out,
-        "generated {} Flutter test shard(s) covering {} suite(s) ({} updated, {} removed)",
-        report.shard_count,
-        report.total_suites,
-        report.written.len(),
-        report.removed.len()
-    )
-    .map_err(|e| format!("stdout write failed: {e}"))?;
-    Ok(0)
-}
 
 pub(crate) fn handle_verify_apk(args: &[String]) -> Result<usize, String> {
     let mut apk_path: Option<PathBuf> = None;
@@ -110,10 +68,11 @@ pub(crate) fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String>
             "--json" => json = true,
             "--release-only" => opts.mode = PerfMode::Release,
             "--profile-only" => opts.mode = PerfMode::Profile,
+            "--interactive" => opts.mode = PerfMode::Interactive,
             "--mode" => {
                 idx += 1;
                 let val = args.get(idx).ok_or_else(|| {
-                    "option `--mode` requires a value (all|release|profile)".to_owned()
+                    "option `--mode` requires a value (all|release|profile|interactive)".to_owned()
                 })?;
                 opts.mode = PerfMode::parse(val)?;
             }

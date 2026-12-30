@@ -180,7 +180,7 @@ fn reference_dom_parse(node: &NodeRecord) -> ParsedNodeMeta {
 }
 
 #[test]
-fn handles_none_empty_malformed_and_non_object_inputs() {
+fn handles_none_empty_malformed_non_object_inputs() {
     let cases = [
         None,
         Some(""),
@@ -204,7 +204,7 @@ fn handles_none_empty_malformed_and_non_object_inputs() {
 }
 
 #[test]
-fn strips_hidden_keys_and_extracts_attachments_and_context_chips() {
+fn strips_hidden_keys_extracts_attachments_context_chips() {
     let raw = json!({
         "model_id": "test-chat-model",
         "interrupted": true,
@@ -252,7 +252,7 @@ fn strips_hidden_keys_and_extracts_attachments_and_context_chips() {
 }
 
 #[test]
-fn preserves_model_and_thinking_precedence_regardless_of_key_order() {
+fn preserves_model_thinking_precedence_regardless_of_key_order() {
     let cases = [
         r#"{"model":"fallback","model_id":"primary","reasoning_text":"r","thinking_text":"t"}"#,
         r#"{"model_id":"primary","model":"fallback","thinking_text":"t","reasoning_text":"r"}"#,
@@ -274,7 +274,7 @@ fn preserves_model_and_thinking_precedence_regardless_of_key_order() {
 }
 
 #[test]
-fn detects_signatures_across_direct_and_reasoning_block_forms() {
+fn detects_signatures_across_direct_reasoning_block_forms() {
     let cases = [
         (r#"{"thought_signature":"sig"}"#, true),
         (r#"{"reasoning_signature":"sig"}"#, true),
@@ -301,7 +301,7 @@ fn detects_signatures_across_direct_and_reasoning_block_forms() {
 }
 
 #[test]
-fn preserves_nested_vs_top_level_usage_and_cost_precedence() {
+fn preserves_nested_vs_top_level_usage_cost_precedence() {
     let cases = [
         r#"{"input_tokens":10,"output_tokens":20,"cost_micros":50}"#,
         r#"{"input_tokens":10,"estimated_cost_micros":99,"cost_micros":50}"#,
@@ -323,7 +323,7 @@ fn preserves_nested_vs_top_level_usage_and_cost_precedence() {
 }
 
 #[test]
-fn parses_tool_calls_tool_result_and_summary_priority() {
+fn parses_tool_calls_tool_result_summary_priority() {
     let long_cmd = "x".repeat(150);
     let raw = json!({
         "tool_calls": [
@@ -363,7 +363,7 @@ fn parses_tool_calls_tool_result_and_summary_priority() {
 }
 
 #[test]
-fn ask_user_and_plan_approval_parse_lazily_with_edge_cases() {
+fn ask_user_plan_approval_parse_lazily_with_edge_cases() {
     let call_node = node_with_meta(
         "a1",
         NodeRole::Assistant,
@@ -453,7 +453,7 @@ fn ask_user_and_plan_approval_parse_lazily_with_edge_cases() {
 }
 
 #[test]
-fn large_payload_single_pass_matches_dom_and_outperforms_double_parse() {
+fn large_payload_single_pass_matches_dom_outperforms_double_parse() {
     const ITERS: usize = 5;
     let big_thinking = "thought-token ".repeat(64_000);
     let big_sig = "s".repeat(16_384);

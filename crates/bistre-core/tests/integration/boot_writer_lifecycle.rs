@@ -46,7 +46,7 @@ fn clean_boot_keeps_writer_pending_without_spawning_writer_thread() -> TestResul
 /// executing tool intent, and started cron job) must wake the lazy writer on demand and
 /// recover every row even when a `.clean` shutdown sentinel is present.
 #[test]
-fn dirty_boot_recovers_reservation_run_tool_intent_and_cron_job() -> TestResult {
+fn dirty_boot_recovers_reservation_run_tool_intent_cron_job() -> TestResult {
     let dir = tempfile::tempdir()?;
     let key = VaultKey::generate()?;
     let db_path = dir.path().join("bistre.sqlite");

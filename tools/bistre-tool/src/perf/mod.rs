@@ -1,5 +1,6 @@
 //! Desktop cold-start, idle RSS, and Dart VM profile heap probes (`bistre-tool perf`).
 
+mod interactive;
 mod process;
 mod report;
 mod seed;
@@ -19,6 +20,9 @@ use serde::{Deserialize, Serialize};
 use crate::io_util::{read_string_opt, sleep_ms, spawn_piped};
 use crate::size_check::TargetPlatform;
 
+pub use interactive::{
+    CombinedMemoryFootprint, append_combined_footprint_metrics, evaluate_interactive_metrics,
+};
 pub use process::{
     LinuxRssBreakdown, LinuxSmapsRollup, ProcessMemory, normalize_windows_match_path,
     parse_daemon_pid_file, parse_linux_proc_memory, parse_linux_proc_status,
@@ -53,17 +57,19 @@ pub enum PerfMode {
     All,
     Release,
     Profile,
+    Interactive,
 }
 
 impl PerfMode {
-    /// Parses a CLI `--mode` flag (`all`, `release`, or `profile`).
+    /// Parses a CLI `--mode` flag (`all`, `release`, `profile`, or `interactive`).
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw.to_ascii_lowercase().as_str() {
             "all" => Ok(Self::All),
             "release" => Ok(Self::Release),
             "profile" => Ok(Self::Profile),
+            "interactive" => Ok(Self::Interactive),
             other => Err(format!(
-                "invalid perf mode `{other}` (expected `all`, `release`, or `profile`)"
+                "invalid perf mode `{other}` (expected `all`, `release`, `profile`, or `interactive`)"
             )),
         }
     }
@@ -100,6 +106,13 @@ pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, Stri
     }
     if matches!(opts.mode, PerfMode::All | PerfMode::Profile) {
         metrics.extend(run_profile_perf(repo_root, platform, opts)?);
+    }
+    if opts.mode == PerfMode::Interactive {
+        metrics.extend(interactive::run_interactive_perf(
+            repo_root,
+            platform,
+            opts.settle_secs,
+        )?);
     }
 
     let failures = metrics

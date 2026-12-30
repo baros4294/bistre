@@ -388,7 +388,7 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
 }
 
 #[test]
-fn load_boot_snapshot_caps_preprojection_at_8_rows_and_older_rows_project_lazily() -> TestResult {
+fn load_boot_snapshot_caps_preprojection_8_rows_older_rows() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_cap.sqlite"))?;
     let t = storage.create_thread(None, "Long Boot Thread", ThreadMode::Act, None, None)?;
@@ -444,7 +444,7 @@ fn load_boot_snapshot_caps_preprojection_at_8_rows_and_older_rows_project_lazily
 }
 
 #[test]
-fn load_boot_snapshot_decodes_goal_and_fails_closed_on_malformed_json() -> TestResult {
+fn load_boot_snapshot_decodes_goal_fails_closed_on_malformed_json() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_goal.sqlite"))?;
     let t = storage.create_thread(None, "Goal Boot", ThreadMode::Act, None, None)?;
@@ -508,7 +508,7 @@ fn boot_card_flags_derive_solely_from_chat_density() {
 }
 
 #[test]
-fn load_boot_snapshot_batches_kv_meta_ignores_legacy_key_and_reads_cursor() -> TestResult {
+fn load_boot_snapshot_batches_kv_meta_ignores_legacy_key_reads() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_kv_batch.sqlite"))?;
     let t = storage.create_thread(None, "KV Batch", ThreadMode::Act, None, None)?;
@@ -560,7 +560,7 @@ fn load_boot_snapshot_batches_kv_meta_ignores_legacy_key_and_reads_cursor() -> T
 }
 
 #[test]
-fn load_thread_snapshot_single_tx_reads_metadata_and_optional_panels() -> TestResult {
+fn load_thread_snapshot_single_tx_reads_metadata_optional_panels() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("thread_snap.sqlite"))?;
     let t = storage.create_thread(None, "Thread Snap", ThreadMode::Act, None, None)?;
@@ -1002,7 +1002,7 @@ fn unread_done_summary_uses_indexed_seeks() -> TestResult {
 }
 
 #[test]
-fn pinned_nodes_batched_512_and_branch_id_dag_plans_use_indexes() -> TestResult {
+fn pinned_nodes_batched_512_branch_id_dag_plans_use_indexes() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("pin_plan.sqlite"))?;
     let t1 = storage.create_thread(None, "Pins", ThreadMode::Act, None, None)?;
@@ -1078,7 +1078,7 @@ fn pinned_nodes_batched_512_and_branch_id_dag_plans_use_indexes() -> TestResult 
 }
 
 #[test]
-fn redundant_prefix_indexes_removed_and_queries_stay_indexed() -> TestResult {
+fn redundant_prefix_indexes_removed_queries_stay_indexed() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("prefix_idx.sqlite"))?;
     let conn = storage.open_reader()?;
@@ -1380,7 +1380,7 @@ fn seed_dag_linear_thread(
 }
 
 #[test]
-fn unfolded_branch_walk_and_records_stay_o1_and_indexed() -> TestResult {
+fn unfolded_branch_walk_records_stay_o1_indexed() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_o1.sqlite"))?;
     let mut cases = Vec::new();
@@ -1426,7 +1426,7 @@ fn unfolded_branch_walk_and_records_stay_o1_and_indexed() -> TestResult {
 }
 
 #[test]
-fn unfolded_branch_parity_handles_legacy_pinned_and_nested_folds() -> TestResult {
+fn unfolded_branch_parity_handles_legacy_pinned_nested_folds() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_folds.sqlite"))?;
     let t_legacy = storage.create_thread(None, "Legacy", ThreadMode::Act, None, None)?;
@@ -1511,7 +1511,7 @@ fn unfolded_branch_parity_handles_legacy_pinned_and_nested_folds() -> TestResult
 }
 
 #[test]
-fn unfolded_branch_detects_cycles_and_traversal_limit() -> TestResult {
+fn unfolded_branch_detects_cycles_traversal_limit() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_errors.sqlite"))?;
     let t_cycle = storage.create_thread(None, "Cycle", ThreadMode::Act, None, None)?;

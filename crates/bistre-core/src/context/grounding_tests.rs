@@ -213,7 +213,7 @@ fn openai_url_citations_in_a_completed_message() {
 }
 
 #[test]
-fn anthropic_results_and_citations_merge_by_url() {
+fn anthropic_results_citations_merge_by_url() {
     let got = collect(&[
         r#"{"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://en.wikipedia.org/wiki/Claude_Shannon","title":"Claude Shannon - Wikipedia","encrypted_content":"x","page_age":"April 30, 2025"}]}}"#,
         r#"{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://en.wikipedia.org/wiki/Claude_Shannon","title":"Claude Shannon - Wikipedia","encrypted_index":"y","cited_text":"Claude Elwood Shannon (April 30, 1916 \u2013 February 24, 2001)"}}}"#,
@@ -226,7 +226,7 @@ fn anthropic_results_and_citations_merge_by_url() {
 }
 
 #[test]
-fn only_web_urls_are_kept_and_the_list_is_capped() {
+fn only_web_urls_are_kept_the_list_is_capped() {
     assert!(parse_grounding_source("javascript:alert(1)", "x", None).is_none());
     assert!(parse_grounding_source("file:///C:/secret.txt", "x", None).is_none());
     assert!(parse_grounding_source("https://", "x", None).is_none());
@@ -241,7 +241,7 @@ fn only_web_urls_are_kept_and_the_list_is_capped() {
 }
 
 #[test]
-fn stored_sources_round_trip_and_other_versions_read_as_none() {
+fn stored_sources_round_trip_other_versions_read_as_none() {
     let sources = collect(&[r#"{"type":"url_citation","url":"https://a.example/","title":"A"}"#]);
     let meta = serde_json::json!({ "grounding": grounding_meta(&sources) }).to_string();
     assert_eq!(parse_grounding_meta(Some(&meta)), sources);
@@ -250,7 +250,7 @@ fn stored_sources_round_trip_and_other_versions_read_as_none() {
 }
 
 #[test]
-fn canonical_fast_path_rejects_edge_cases_and_matches_url_parse() {
+fn canonical_fast_path_rejects_edge_cases_matches_url_parse() {
     let edge_cases = [
         "https://example.com/a/../b",
         "https://example.com/./a",

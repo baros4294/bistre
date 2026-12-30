@@ -16,7 +16,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// across the RPC tables, is strictly disjoint from `BINARY_RPC_HANDLERS`, and is excluded from
 /// the shipped JSON dispatch table when `desktop-ipc` is disabled.
 #[test]
-fn extra_binary_rpc_table_matches_bin_extra_wire_tags_and_is_disjoint() {
+fn extra_binary_rpc_table_matches_bin_extra_wire_tags_is_disjoint() {
     let extra_names = extra_binary_rpc_handler_names();
     let extra_set: HashSet<&str> = extra_names.iter().copied().collect();
     assert_eq!(
@@ -78,7 +78,7 @@ fn extra_binary_rpc_table_matches_bin_extra_wire_tags_and_is_disjoint() {
 /// Verifies all 38 secondary binary RPCs reject malformed params with `detail_code = "rpc_params"`
 /// and round-trip cleanly through `try_dispatch_binary_rpc`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn extra_binary_rpcs_reject_malformed_params_and_round_trip() -> TestResult {
+async fn extra_binary_rpcs_reject_malformed_params_round_trip() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

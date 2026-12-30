@@ -14,7 +14,7 @@ use super::catalog::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn catalog_exposes_valid_curated_tiers_and_checksums() -> TestResult {
+fn catalog_exposes_valid_curated_tiers_checksums() -> TestResult {
     let models = catalog_models();
     assert!(models.len() >= 2, "at least two curated tiers required");
     let mut ids = BTreeSet::new();
@@ -81,7 +81,7 @@ fn catalog_exposes_valid_curated_runtimes() -> TestResult {
 }
 
 #[test]
-fn model_id_validation_rejects_traversal_and_invalid_chars() {
+fn model_id_validation_rejects_traversal_invalid_chars() {
     assert!(is_valid_model_id("whisper-base"));
     assert!(is_valid_model_id("whisper_large_v3_turbo_q5"));
     for bad in [
@@ -356,7 +356,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn atomic_download_reports_progress_verifies_sha256_and_removes_cleanly() -> TestResult {
+    async fn atomic_download_reports_progress_verifies_sha256_removes_cleanly() -> TestResult {
         let payload = vec![0x5A_u8; 24 * 1024];
         let server = MockServer::start(vec![Scripted::bytes(&payload)]).await?;
         let spec = make_test_spec(
@@ -472,8 +472,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_rejects_checksum_and_size_mismatch_without_leaving_corrupt_files()
-    -> TestResult {
+    async fn download_rejects_checksum_size_mismatch_without_leaving() -> TestResult {
         let good_payload = b"valid ggml model bytes for checksum test".to_vec();
         let bad_payload = b"tampered ggml model bytes for checksum!".to_vec();
         let server = MockServer::start(vec![
@@ -533,7 +532,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_cancellation_aborts_stream_and_cleans_partial_file() -> TestResult {
+    async fn download_cancellation_aborts_stream_cleans_partial_file() -> TestResult {
         let prefix = vec![0xAB_u8; 4096];
         let full_len = 64 * 1024;
         let sent_notify = Arc::new(Notify::new());
@@ -588,7 +587,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn lazy_load_transcribe_idle_unload_and_explicit_unload_lifecycle() -> TestResult {
+    async fn lazy_load_transcribe_idle_unload_explicit_unload_lifecycle() -> TestResult {
         let payload = b"ggml-fake-weights".to_vec();
         let spec_a = make_test_spec("model-a", "https://example.com/a.bin".to_owned(), &payload);
         let spec_b = make_test_spec("model-b", "https://example.com/b.bin".to_owned(), &payload);
@@ -669,7 +668,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn transcribe_errors_on_missing_model_and_invalid_audio() -> TestResult {
+    async fn transcribe_errors_on_missing_model_invalid_audio() -> TestResult {
         let dir = tempfile::tempdir()?;
         let mgr = LocalSttManager::new(dir.path().to_path_buf());
         let missing = mgr
@@ -714,7 +713,7 @@ mod desktop_tests {
     }
 
     #[test]
-    fn runtime_tar_gz_extraction_flattens_prefixes_and_sets_unix_mode() -> TestResult {
+    fn runtime_tar_gz_extraction_flattens_prefixes_sets_unix_mode() -> TestResult {
         let dir = tempfile::tempdir()?;
         let archive_path = dir.path().join("whisper.tar.gz");
         let bin_dir = dir.path().join("bin");
@@ -764,7 +763,7 @@ mod desktop_tests {
     }
 
     #[test]
-    fn runtime_zip_extraction_flattens_prefixes_and_installs_exe_and_dlls() -> TestResult {
+    fn runtime_zip_extraction_flattens_prefixes_installs_exe_dlls() -> TestResult {
         let dir = tempfile::tempdir()?;
         let archive_path = dir.path().join("whisper.zip");
         let bin_dir = dir.path().join("bin");
@@ -792,7 +791,7 @@ mod desktop_tests {
     }
 
     #[test]
-    fn runtime_archive_extraction_rejects_path_traversal_and_absolute_paths() -> TestResult {
+    fn runtime_archive_extraction_rejects_path_traversal_absolute_paths() -> TestResult {
         let dir = tempfile::tempdir()?;
         let bin_dir = dir.path().join("bin");
 
@@ -854,7 +853,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn download_model_auto_provisions_runtime_and_updates_status() -> TestResult {
+    async fn download_model_auto_provisions_runtime_updates_status() -> TestResult {
         let model_payload = vec![0x3C_u8; 8 * 1024];
         let (kind, archive_name, archive_bytes) = if cfg!(windows) {
             (
@@ -922,7 +921,7 @@ mod desktop_tests {
     }
 
     #[tokio::test]
-    async fn runtime_download_cleans_part_file_on_checksum_mismatch_and_cancel() -> TestResult {
+    async fn runtime_download_cleans_part_file_on_checksum_mismatch_cancel() -> TestResult {
         let good_archive = build_test_tar_gz(&[("whisper-server", b'0', b"good-bin", None)])?;
         let bad_archive = vec![0xEE_u8; good_archive.len()];
         let sent_notify = Arc::new(Notify::new());

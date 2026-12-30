@@ -61,7 +61,7 @@ fn synthetic_tiered_catalog_rates() -> Option<ModelRates> {
 }
 
 #[test]
-fn catalog_tier_multipliers_long_context_and_anthropic_cache_fallback() {
+fn catalog_tier_multipliers_long_context_anthropic_cache_fallback() {
     let rates = synthetic_tiered_catalog_rates();
     assert!(rates.is_some());
     if let Some(r) = rates {
@@ -139,7 +139,7 @@ fn catalog_tier_multipliers_long_context_and_anthropic_cache_fallback() {
 }
 
 #[test]
-fn retry_after_hints_are_clamped_and_backoff_scopes_per_provider_model_key() {
+fn retry_after_hints_clamped_backoff_scopes_per_provider_model_key() {
     let wait = compute_backoff_wait_ms(0, Some(600), 0, RETRY_WATCHDOG_MAX_WAIT_SECS, 7);
     assert!(wait.is_some());
     // Base wait clamped to 120s + at most 20% jitter (<= 144_000 ms).
@@ -154,7 +154,7 @@ fn retry_after_hints_are_clamped_and_backoff_scopes_per_provider_model_key() {
 }
 
 #[test]
-fn canonical_tool_cycle_detector_catches_two_step_cycles_and_key_reordering() {
+fn canonical_tool_cycle_detector_catches_two_step_cycles_key() {
     let call = |name: &str, args: &str| {
         vec![StoredToolCall {
             call_id: "c1".to_owned(),
@@ -206,7 +206,7 @@ async fn retry_run_now_returns_false_while_waiting_for_tasks() -> TestResult {
 }
 
 #[test]
-fn durable_tool_intent_journal_records_lifecycle_and_safety_classification() -> TestResult {
+fn durable_tool_intent_journal_records_lifecycle_safety() -> TestResult {
     assert_eq!(
         classify_tool_replay_safety("read"),
         ToolReplaySafety::ReplaySafe
