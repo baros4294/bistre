@@ -4,7 +4,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
-import '../../platform/host_memory.dart' show BoundedByteLruCache;
+import '../../platform/host_memory.dart'
+    show BoundedByteLruCache, IdleMemoryManager;
 
 /// Optional inherited tint override for monochrome `EngravedIcon`s (e.g. disabled buttons)
 /// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
@@ -106,16 +107,42 @@ class _EngravedIconState extends State<EngravedIcon> {
       _kMaxPictureEntries * _kEstimatedPictureBytes;
 
   static final BoundedByteLruCache<String, PictureInfo> _pictureCache =
-      BoundedByteLruCache<String, PictureInfo>(
-        name: 'engraved_vector_pictures',
-        maxEntries: _kMaxPictureEntries,
-        maxBytes: _kMaxPictureBytes,
-        evictOnIdle: false,
-        onEvict: _disposePictureWhenIdle,
-      );
+      _createPictureCache();
+  static final Map<String, int> _mountedPathCounts = <String, int>{};
   static final Map<String, Future<PictureInfo>> _inFlight =
       <String, Future<PictureInfo>>{};
   static int _pictureGeneration = 0;
+
+  static BoundedByteLruCache<String, PictureInfo> _createPictureCache() {
+    final cache = BoundedByteLruCache<String, PictureInfo>(
+      name: 'engraved_vector_pictures',
+      maxEntries: _kMaxPictureEntries,
+      maxBytes: _kMaxPictureBytes,
+      evictOnIdle: false,
+      onEvict: _disposePictureWhenIdle,
+    );
+    IdleMemoryManager.instance.registerCacheClearHook(_evictUnmountedPictures);
+    return cache;
+  }
+
+  static void _retainMountedPath(String path) {
+    _mountedPathCounts[path] = (_mountedPathCounts[path] ?? 0) + 1;
+  }
+
+  static void _releaseMountedPath(String path) {
+    final next = (_mountedPathCounts[path] ?? 0) - 1;
+    if (next <= 0) {
+      _mountedPathCounts.remove(path);
+    } else {
+      _mountedPathCounts[path] = next;
+    }
+  }
+
+  /// Disposes cached `PictureInfo` entries whose mounted widget count is zero
+  /// while retaining mounted foreground icons.
+  static void _evictUnmountedPictures() {
+    _pictureCache.removeWhere((path) => (_mountedPathCounts[path] ?? 0) <= 0);
+  }
 
   static int get pictureCacheLength => _pictureCache.length;
 
@@ -166,8 +193,15 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 
   PictureInfo? _pictureInfo;
-  String? _picturePath, _loadedPath;
+  String? _picturePath, _loadedPath, _retainedPath;
   int _pictureGen = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _retainedPath = widget.assetPath;
+    _retainMountedPath(widget.assetPath);
+  }
 
   @override
   void didChangeDependencies() {
@@ -178,10 +212,26 @@ class _EngravedIconState extends State<EngravedIcon> {
   @override
   void didUpdateWidget(EngravedIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_retainedPath != widget.assetPath) {
+      final prev = _retainedPath;
+      if (prev != null) _releaseMountedPath(prev);
+      _retainedPath = widget.assetPath;
+      _retainMountedPath(widget.assetPath);
+    }
     if (oldWidget.assetPath != widget.assetPath ||
         _pictureGen != _pictureGeneration) {
       _syncPicture();
     }
+  }
+
+  @override
+  void dispose() {
+    final retained = _retainedPath;
+    if (retained != null) {
+      _releaseMountedPath(retained);
+      _retainedPath = null;
+    }
+    super.dispose();
   }
 
   void _syncPicture() {

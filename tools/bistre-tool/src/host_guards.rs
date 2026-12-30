@@ -22,6 +22,8 @@ const BANNED_WORKING_SET_SYMBOLS: &[&str] = &[
     "fl_engine_notify_low_memory_warning",
 ];
 
+const AUDITED_WORKING_SET_TRIM_FILE: &str = "apps/bistre_app/windows/runner/host_dispatch.cpp";
+
 pub(crate) const CH_DESKTOP_HOST: &str = "bistre/desktop_host";
 pub(crate) const CH_POWER_GUARD: &str = "dev.bistre.app/power_guard";
 const CH_VAULT_KEY: &str = "dev.bistre.app/vault_key";
@@ -170,6 +172,9 @@ pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>
             continue;
         }
         for symbol in BANNED_WORKING_SET_SYMBOLS {
+            if *symbol == "SetProcessWorkingSetSize" && rel == AUDITED_WORKING_SET_TRIM_FILE {
+                continue;
+            }
             if contains_ident(code, symbol) {
                 findings.push(Finding::error(
                     rel,

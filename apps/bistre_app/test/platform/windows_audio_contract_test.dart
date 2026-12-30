@@ -276,7 +276,7 @@ void main() {
     expect(winCmake, isNot(contains('/DELAYLOAD:windowscodecs.dll')));
 
     // Windows runner exposes post-settle host-channel heap compaction with zero fixed 3s boot timer
-    // and never purges the active process working set via EmptyWorkingSet / SetProcessWorkingSetSize.
+    // and trims the process working set only in host_dispatch.cpp (never EmptyWorkingSet).
     final winRunnerCppFiles = Directory('windows/runner')
         .listSync()
         .whereType<File>()
@@ -285,6 +285,9 @@ void main() {
     expect(winRunnerCppFiles, isNotEmpty);
     for (final file in winRunnerCppFiles) {
       final content = file.readAsStringSync();
+      final isHostDispatch = file.path
+          .replaceAll('\\', '/')
+          .endsWith('/host_dispatch.cpp');
       expect(
         content,
         isNot(contains('kPostBootTrimTimerId')),
@@ -298,18 +301,27 @@ void main() {
       expect(
         content,
         isNot(contains('EmptyWorkingSet')),
-        reason: '${file.path} must not purge the active working set',
+        reason: '${file.path} must not call EmptyWorkingSet',
       );
-      expect(
-        content,
-        isNot(contains('SetProcessWorkingSetSize')),
-        reason: '${file.path} must not purge the active working set',
-      );
+      if (!isHostDispatch) {
+        expect(
+          content,
+          isNot(contains('SetProcessWorkingSetSize')),
+          reason:
+              '${file.path} must not purge the working set outside host_dispatch.cpp',
+        );
+      }
     }
     expect(hostDispatch, contains('method == "trimHostMemory"'));
     expect(flutterWindow, contains('PostPlatformThreadTask'));
     expect(hostDispatch, contains('_heapmin()'));
     expect(hostDispatch, contains('HeapCompact(GetProcessHeap(), 0)'));
+    expect(
+      hostDispatch,
+      contains(
+        'SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1),',
+      ),
+    );
     expect(winCmake, isNot(contains('psapi.lib')));
 
     // Linux runner caps glibc arenas/thresholds, bounds llvmpipe threads, and trims glibc heaps
