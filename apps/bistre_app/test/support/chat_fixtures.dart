@@ -81,7 +81,6 @@ const EngineContextBreakdown kSampleContextBreakdown = EngineContextBreakdown(
   ],
   totalSent: 50000,
   limitTokens: 100000,
-  reserveTokens: 15000,
   mcp: [
     EngineMcpServerUsage(
       serverId: 's1',

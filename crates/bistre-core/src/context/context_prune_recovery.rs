@@ -26,17 +26,23 @@ fn protected_tail_start(history: &[NodeRecord], keep_recent_turns: u32) -> usize
     0
 }
 
-fn resolve_target_tokens(
+/// Internal ceiling percentage of the model context window targeted by pruning (15% headroom
+/// reserved for output tokens and subsequent turns).
+const PRUNE_TARGET_WINDOW_PERCENT: u64 = 85;
+
+pub(super) fn resolve_target_tokens(
     tokens_before: u64,
     limit_tokens: Option<u64>,
-    reserve_tokens: u64,
     explicit_target: Option<u64>,
 ) -> u64 {
     if let Some(target) = explicit_target {
         return target;
     }
     if let Some(limit) = limit_tokens {
-        let window_target = limit.saturating_sub(reserve_tokens).max(1);
+        let window_target = limit
+            .saturating_mul(PRUNE_TARGET_WINDOW_PERCENT)
+            .saturating_div(100)
+            .max(1);
         if window_target < tokens_before {
             return window_target;
         }
@@ -302,12 +308,7 @@ pub(crate) fn prune_thread_context(
         storage, data_dir, thread_id, leaf_id, rates_for,
     )?;
     let tokens_before = before.base.total_sent();
-    let target = resolve_target_tokens(
-        tokens_before,
-        before.base.limit_tokens,
-        before.base.reserve_tokens,
-        target_tokens,
-    );
+    let target = resolve_target_tokens(tokens_before, before.base.limit_tokens, target_tokens);
     if target_tokens.is_some() && tokens_before <= target {
         return Ok(PruneThreadContextResult {
             tokens_before,

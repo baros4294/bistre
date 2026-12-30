@@ -31,7 +31,7 @@ Bistre speaks directly to AI providers and local tools from `crates/bistre-core`
 - `ParsedHistory` (`crates/bistre-core/src/context/parsed_history/`) parses canonical DAG nodes along the active branch once per turn, stripping excluded nodes and preserving role alternation (`enforce_role_alternation_parsed`) while keeping goal reminders distinct from user turns.
 - Cross-provider reasoning handoff (`format_cross_provider_reasoning_handoff`) strips opaque signatures when switching providers and caps carried reasoning text with an explicit omitted-character marker.
 - Image retention (`plan_image_retention`) tracks recent multimodal nodes by node ID from one canonical source per role (`tool_result.media_attachments` for `NodeRole::Tool`, top-level `attachments` for other roles), and all five wire builders route tool media through `prepare_tool_result_media` so retention eviction, target-model modality gating, and omission notes apply uniformly.
-- Context breakdown (`context_breakdown.rs`) computes input, output, and reserve token budgets from the model context window and `auto_compact_at_percent` (clamped `50..=95`).
+- Context breakdown (`context_breakdown.rs`) computes category token usage and model context window limits directly from the active branch, tool schemas, attachments, and unsent draft.
 - Paid side effects write an execution intent to SQLite before dispatching HTTP requests, attach idempotency keys where supported, and never auto-retry after any response token or side effect has arrived.
 
 ## Agent Harness and Tools

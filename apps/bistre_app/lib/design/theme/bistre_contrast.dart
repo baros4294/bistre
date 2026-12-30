@@ -101,7 +101,6 @@ abstract final class BistreContrast {
         'attachments': (0xFF025A8C, 0xFF38BDF8),
         'draft': (0xFF4A1888, 0xFFFDE047),
         'deferred_mcp_tools': (0xFF273449, 0xFF94A3B8),
-        'reserve': (0xFF5A5652, 0xFFCBC6C0),
       };
 
   static int contextSegmentArgb(String kind, {required bool isDark}) {

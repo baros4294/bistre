@@ -18,10 +18,6 @@ import 'schema_settings_controls.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart' show SettingsPlatformEnv, settingsPlatformMatches;
 
-/// Range constants accepted by Rust core for `auto_compact_at_percent`.
-const int kAutoCompactMinPercent = 50;
-const int kAutoCompactMaxPercent = 95;
-
 /// Generic clickable Settings renderer driven directly by Rust's [EngineSettingsProjection].
 class SchemaSettingsSheet extends StatefulWidget {
   const SchemaSettingsSheet({

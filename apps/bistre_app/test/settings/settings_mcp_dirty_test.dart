@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -13,7 +12,6 @@ import 'package:bistre_app/features/settings/providers/budget_safety_settings_vi
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
-import 'package:bistre_app/features/settings/shared/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shared/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shared/settings_helpers.dart';
 import 'package:bistre_app/features/settings/shared/settings_rows.dart';
@@ -87,10 +85,6 @@ void main() {
             EngineSettingMutation.textValue('locale', lc),
             quiet: true,
           );
-          await c.applySettingMutation(
-            const EngineSettingMutation.intValue('auto_compact_at_percent', 85),
-            quiet: true,
-          );
           await t.pumpAndSettle(const Duration(milliseconds: 250));
           await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
           final open = find.widgetWithText(
@@ -118,49 +112,6 @@ void main() {
           ]);
           expect(f(L10nKey.settingsAgentMcpRegistryAdded), findsOneWidget);
           expect(add, findsOneWidget);
-
-          await openSettingsTab(t, c, SettingsTab.defaultModels, reopen: true);
-          final row = find.byKey(
-            const ValueKey<String>('setting_row_auto_compact_at_percent'),
-          );
-          await scrollSettingsTo(t, row);
-          expect(c.settings.autoCompactAtPercent, 85);
-          final box = _in(row, find.byType(EditableText));
-          for (final (typed, saved) in kAutoCompactCases) {
-            await submitTextField(t, box, typed);
-            expect(
-              (
-                c.settings.autoCompactAtPercent,
-                t.widget<EditableText>(box).controller.text,
-              ),
-              (saved, '$saved'),
-            );
-          }
-          final sl = _in(row, find.byType(BistreSlider));
-          expect(t.widget<BistreSlider>(sl).value, 95);
-          expect(
-            Directionality.of(t.element(sl)),
-            lc == 'ar' ? TextDirection.rtl : TextDirection.ltr,
-          );
-          final w = t.getSize(sl).width;
-          await t.drag(sl, Offset(lc == 'ar' ? w : -w, 0));
-          await t.pumpAndSettle(const Duration(milliseconds: 250));
-          expect(
-            (
-              c.settings.autoCompactAtPercent,
-              t.widget<EditableText>(box).controller.text,
-            ),
-            (kAutoCompactMinPercent, '$kAutoCompactMinPercent'),
-          );
-          final tr = t.getRect(sl);
-          final tx = sliderThumbCenterX(t, sl);
-          expect(
-            lc == 'ar'
-                ? tx > tr.right - 16 && tx <= tr.right
-                : tx < tr.left + 16 && tx >= tr.left,
-            isTrue,
-          );
-          expect(find.byType(QuillInput), findsWidgets);
           expect(t.takeException(), isNull);
         }
       });

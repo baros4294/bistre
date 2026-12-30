@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
-import 'package:bistre_app/features/settings/shared/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/updates_storage_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -34,14 +33,6 @@ const kStdioLocalFilesMcp = EngineMcpServerConfig(
   transport: 'stdio',
   command: 'npx -y @modelcontextprotocol/server-filesystem',
 );
-
-/// Auto-compact percentage input-to-clamped-output table.
-const kAutoCompactCases = <(String, int)>[
-  ('70', 70),
-  ('20', kAutoCompactMinPercent),
-  ('120', kAutoCompactMaxPercent),
-  ('abc', kAutoCompactMaxPercent),
-];
 
 /// Returns whether the [LabelControlLayout] inside [row] is stacked vertically.
 bool isControlStacked(WidgetTester t, Finder row) => t

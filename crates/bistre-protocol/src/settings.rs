@@ -11,11 +11,10 @@ pub use defaults::{DEFAULT_OTA_MANIFEST_URL, normalize_ota_feed_url};
 pub use export_locale::HtmlExportLocale;
 
 pub(crate) use defaults::{
-    default_accent_preset, default_auto_compact_at_percent, default_clock_format,
-    default_code_wrap_mode, default_font_size_px, default_line_height_bps, default_locale,
-    default_ota_channel, default_ota_feed_url, default_reading_width_px, default_reasoning_effort,
-    default_theme, default_true, default_trust_preset, default_unattended_policy,
-    default_wallet_ceiling,
+    default_accent_preset, default_clock_format, default_code_wrap_mode, default_font_size_px,
+    default_line_height_bps, default_locale, default_ota_channel, default_ota_feed_url,
+    default_reading_width_px, default_reasoning_effort, default_theme, default_true,
+    default_trust_preset, default_unattended_policy, default_wallet_ceiling,
 };
 
 /// Trust preset governing automatic tool execution tiers (Spec 06).
@@ -338,11 +337,6 @@ pub struct AppSettings {
     #[setting(ui_key = "appearance.profile_name")]
     #[serde(default)]
     pub user_display_name: String,
-    /// How full the context window may get (percent) before a run shortens the chat; core
-    /// keeps it within the range `compaction` allows.
-    #[setting(ui_key = "providers.auto_compact")]
-    #[serde(default = "default_auto_compact_at_percent")]
-    pub auto_compact_at_percent: u8,
     /// Persistent mode (default on): automatically continues interrupted or incomplete replies
     /// within bounded attempts and verifies multi-step tool/goal work before finishing.
     #[setting(ui_key = "agent.persistent_mode")]

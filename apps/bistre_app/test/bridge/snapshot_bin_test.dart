@@ -71,7 +71,6 @@ void _writeSettings(BinWriter w) {
     ..writeString('wrap')
     ..writeBool(true)
     ..writeString('Ada')
-    ..writeU8(80)
     ..writeBool(false)
     ..writeString('')
     ..writeBool(false)

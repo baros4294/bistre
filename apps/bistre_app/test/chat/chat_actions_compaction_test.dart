@@ -516,7 +516,6 @@ void main() {
             ],
             totalSent: tokens,
             limitTokens: 2000,
-            reserveTokens: 400,
           );
         })
         ..on<EnginePruneThreadContextResult>('pruneThreadContext', (_) {

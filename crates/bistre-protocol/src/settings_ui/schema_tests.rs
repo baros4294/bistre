@@ -356,10 +356,6 @@ fn mutation_validation_fails_closed_without_mutating() {
             value: SettingValue::Text("yolo".to_owned()),
         },
         SettingMutation {
-            id: SettingId::AutoCompactAtPercent,
-            value: SettingValue::Int(10),
-        },
-        SettingMutation {
             id: SettingId::OtaFeedUrl,
             value: SettingValue::Text("http://insecure.test".to_owned()),
         },
@@ -379,7 +375,7 @@ fn mutation_validation_fails_closed_without_mutating() {
     assert_eq!(u, orig_u);
 }
 
-fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 8] {
+fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 7] {
     [
         (
             "/theme dark",
@@ -428,13 +424,6 @@ fn slash_verb_parity_cases() -> [(&'static str, SettingMutation); 8] {
             SettingMutation {
                 id: SettingId::SendOnEnter,
                 value: SettingValue::Bool(false),
-            },
-        ),
-        (
-            "/compact-at 75%",
-            SettingMutation {
-                id: SettingId::AutoCompactAtPercent,
-                value: SettingValue::Int(75),
             },
         ),
     ]
@@ -743,7 +732,6 @@ fn projection_clamps_sliders_and_reflects_enter_hint_motion_and_platform_tags()
         font_size_px: 99,
         line_height_bps: 1_000,
         reading_width_px: 5_000,
-        auto_compact_at_percent: 10,
         ..AppSettings::default()
     };
     let proj = project_settings(&settings, &UiPrefsRecord::default());
@@ -775,10 +763,6 @@ fn projection_clamps_sliders_and_reflects_enter_hint_motion_and_platform_tags()
         &find_row(SettingId::ReadingWidthPx)?.control,
         ControlSpec::Slider { value: 1120, .. }
     ));
-    assert!(matches!(
-        &find_row(SettingId::AutoCompactAtPercent)?.control,
-        ControlSpec::Slider { value: 50, .. }
-    ));
     assert_eq!(
         find_row(SettingId::RunOnStartup)?.platform,
         crate::SettingPlatform::Desktop
@@ -787,5 +771,13 @@ fn projection_clamps_sliders_and_reflects_enter_hint_motion_and_platform_tags()
         find_row(SettingId::DesktopNotifyOnComplete)?.platform,
         crate::SettingPlatform::DesktopOrAndroid
     );
+    Ok(())
+}
+
+#[test]
+fn app_settings_deserialization_ignores_removed_auto_compact_field()
+-> Result<(), Box<dyn std::error::Error>> {
+    let parsed: AppSettings = serde_json::from_str(r#"{"auto_compact_at_percent": 85}"#)?;
+    assert_eq!(parsed, AppSettings::default());
     Ok(())
 }

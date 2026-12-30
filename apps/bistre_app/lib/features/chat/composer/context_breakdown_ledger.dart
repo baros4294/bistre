@@ -32,7 +32,7 @@ L10nKey contextCategoryLabelKey(String kind) => switch (kind) {
   _ => L10nKey.chatContextCatOther,
 };
 
-/// Projects sent, reserve, free, and deferred context categories into ordered ledger rows.
+/// Projects sent, free, and deferred context categories into ordered ledger rows.
 ({List<ContextBreakdownRow> primary, List<ContextBreakdownRow> deferred})
 collectContextBreakdownRows(
   BistreThemeData theme,
@@ -40,9 +40,7 @@ collectContextBreakdownRows(
   required List<ContextGaugeSegment> sent,
   required List<EngineContextCategory> notSent,
   required int? limit,
-  required int reserve,
   required int free,
-  required Color reserveColor,
   required bool hasDrill,
   required VoidCallback onOpenMcpDrilldown,
 }) {
@@ -85,13 +83,6 @@ collectContextBreakdownRows(
           s.color,
           barIndex: nextBarIdx++,
           onTap: s.kind == 'mcp_tools' && hasDrill ? onOpenMcpDrilldown : null,
-        ),
-      if (reserve > 0)
-        mk(
-          tr(L10nKey.chatContextCatReserve),
-          reserve,
-          reserveColor,
-          barIndex: nextBarIdx++,
         ),
       if (limit != null)
         mk(

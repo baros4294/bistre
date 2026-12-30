@@ -150,7 +150,6 @@ void main() {
         ],
         totalSent: 4300,
         limitTokens: 128000,
-        reserveTokens: 4096,
         promptCacheHitPct: 82,
       );
       const skills = [

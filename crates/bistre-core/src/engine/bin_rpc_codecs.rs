@@ -254,7 +254,6 @@ pub(super) fn write_context_breakdown(
         w.write_bool(c.sent);
     }
     w.write_opt_u64(b.limit_tokens);
-    w.write_u64(b.reserve_tokens);
     w.write_len(b.mcp.len())?;
     for s in &b.mcp {
         w.write_str(&s.server_id)?;

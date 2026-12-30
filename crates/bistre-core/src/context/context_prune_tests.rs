@@ -384,3 +384,20 @@ fn prune_pass2_avoids_double_subtracting_masked_tools_and_ignores_failed_assista
     assert_eq!(estimated, initial);
     Ok(())
 }
+
+#[test]
+fn resolve_target_tokens_keeps_internal_headroom_without_user_setting() {
+    assert_eq!(
+        recovery::resolve_target_tokens(95_000, Some(100_000), None),
+        85_000
+    );
+    assert_eq!(
+        recovery::resolve_target_tokens(50_000, Some(100_000), None),
+        35_000
+    );
+    assert_eq!(recovery::resolve_target_tokens(50_000, None, None), 35_000);
+    assert_eq!(
+        recovery::resolve_target_tokens(95_000, Some(100_000), Some(42_000)),
+        42_000
+    );
+}

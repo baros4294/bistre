@@ -183,7 +183,6 @@ EngineContextBreakdown estimateFakeBreakdown(
     ],
     totalSent: hist + draftToks,
     limitTokens: 128000,
-    reserveTokens: 19200,
   );
 }
 

@@ -251,7 +251,6 @@ EngineContextBreakdown decodeContextBreakdownBin(Uint8List bytes) {
     if (c.sent) totalSent += c.tokens;
   }
   final limitTokens = r.readOptU64();
-  final reserveTokens = r.readU64();
   final mcp = r.readList(_readMcpServerUsage);
   final mcpTruncated = r.readBool();
   final costMicros = r.readOptI64();
@@ -262,7 +261,6 @@ EngineContextBreakdown decodeContextBreakdownBin(Uint8List bytes) {
     categories: cats,
     totalSent: totalSent,
     limitTokens: limitTokens,
-    reserveTokens: reserveTokens,
     mcp: mcp,
     mcpTruncated: mcpTruncated,
     estimatedRequestCostMicros: costMicros,

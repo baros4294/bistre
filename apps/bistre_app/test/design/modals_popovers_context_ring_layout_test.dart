@@ -41,7 +41,6 @@ const EngineContextBreakdown _sampleBreakdown = EngineContextBreakdown(
   ],
   totalSent: 83400,
   limitTokens: 128000,
-  reserveTokens: 8000,
   estimatedRequestCostMicros: 14200,
   promptCacheHitPct: 84,
 );
