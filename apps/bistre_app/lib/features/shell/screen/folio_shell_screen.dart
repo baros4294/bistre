@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/controls/resize_divider.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';

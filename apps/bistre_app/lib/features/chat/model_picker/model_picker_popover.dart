@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/bistre_scrollbar.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/disclosure_reveal.dart';
@@ -341,8 +342,10 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       onKeyEvent: (_, event) => _handleKey(event, items, optIdx),
       child: LayoutBuilder(
         builder: (_, box) {
-          final unified =
-              highScale || _openFilterMenu.isNotEmpty || box.maxHeight < 320;
+          final shortViewport = box.maxHeight < 320;
+          final pinnedUnified =
+              !shortViewport && (highScale || _openFilterMenu.isNotEmpty);
+          final unified = shortViewport || pinnedUnified;
           final list = _buildModelList(
             theme,
             l10n,
@@ -355,17 +358,23 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
             isActive: isActive,
           );
           if (unified) {
-            return ScrollEdgeFade(
-              fadeColor: theme.bgElevated,
-              child: SingleChildScrollView(
-                controller: _listScroll,
-                child: bistreColumn([
-                  top,
-                  if (_openFilterMenu.isEmpty) items.isEmpty ? empty : list,
-                  footer,
-                ]),
+            final scrollBody = BistreScrollbar(
+              controller: _listScroll,
+              thumbVisibility: true,
+              child: ScrollEdgeFade(
+                fadeColor: theme.bgElevated,
+                child: SingleChildScrollView(
+                  controller: _listScroll,
+                  child: bistreColumn([
+                    top,
+                    if (_openFilterMenu.isEmpty) items.isEmpty ? empty : list,
+                    if (shortViewport) footer,
+                  ]),
+                ),
               ),
             );
+            if (shortViewport) return scrollBody;
+            return bistreColumn([Flexible(child: scrollBody), footer]);
           }
           return bistreColumn([
             top,

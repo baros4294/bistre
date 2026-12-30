@@ -57,7 +57,7 @@ class MemoryCronController {
     }
   }
 
-  Future<void> _upsertMem(
+  Future<bool> _upsertMem(
     String scope,
     String scopeId,
     String key,
@@ -65,7 +65,7 @@ class MemoryCronController {
     String? id,
     bool pinned = false,
     L10nKey? toast,
-  }) => _folio.guardVoid(() async {
+  }) => _folio.guardBool(() async {
     await _gw.upsertMemoryEntry(
       id: id,
       scope: scope,
@@ -80,14 +80,14 @@ class MemoryCronController {
     _folio.notify(StoreMask.catalog);
   });
 
-  Future<void> addMemoryEntry({
+  Future<bool> addMemoryEntry({
     required String content,
     String scope = 'global',
     String scopeId = 'default',
   }) async {
     final c = content.trim();
-    if (c.isEmpty) return;
-    await _upsertMem(
+    if (c.isEmpty) return false;
+    return _upsertMem(
       scope,
       scopeId,
       'note_${DateTime.now().millisecondsSinceEpoch}',

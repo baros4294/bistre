@@ -143,7 +143,6 @@ extension _PassageSections on _PassageItemState {
       tabularFigures: true,
       isRtl: isRtl,
     );
-    const metaGap = WidgetSpan(child: SizedBox(width: BistreSpacing.s8));
     final showLeadingIcon = !isAssistant || item.prefs.showModelIcon;
     return bistreRow(
       [
@@ -175,32 +174,39 @@ extension _PassageSections on _PassageItemState {
           stackGap: BistreSpacing.s4,
           minLabelWidth: 72,
           control: actionBar,
-          label: Text.rich(
-            TextSpan(
-              children: [
-                if (speaker.isNotEmpty)
-                  TextSpan(
-                    text: l10n.isolate(speaker),
-                    style: BistreTypography.labelStrong(
-                      isAssistant ? theme.inkPrimary : theme.inkSecondary,
-                      config: theme.typography,
-                      isRtl: isRtl,
-                    ),
+          label: Wrap(
+            spacing: BistreSpacing.s8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (speaker.isNotEmpty)
+                Text(
+                  l10n.isolate(speaker),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: BistreTypography.labelStrong(
+                    isAssistant ? theme.inkPrimary : theme.inkSecondary,
+                    config: theme.typography,
+                    isRtl: isRtl,
                   ),
-                if (modelLabel != null) ...[
-                  metaGap,
-                  TextSpan(text: modelLabel, style: metaStyle),
-                ],
-                if (timeLabel != null) ...[
-                  if (speaker.isNotEmpty) metaGap,
-                  TextSpan(text: timeLabel, style: metaStyle),
-                ],
-              ],
-            ),
-            maxLines: isPhoneWidth(context) || textScaleOf(context) >= 1.3
-                ? 2
-                : 1,
-            overflow: TextOverflow.ellipsis,
+                ),
+              if (modelLabel != null)
+                Text(
+                  modelLabel,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: metaStyle,
+                ),
+              if (timeLabel != null)
+                Text(
+                  timeLabel,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: metaStyle,
+                ),
+            ],
           ),
         ).exp,
       ],
