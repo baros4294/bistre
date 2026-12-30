@@ -1,6 +1,7 @@
 //! Content-addressed attachment blob storage, bounded reads, encoding, token estimation,
 //! and shared extraction primitives.
 
+use bistre_protocol::ThinDeserialize;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -8,7 +9,6 @@ use base64::Engine as _;
 use bistre_protocol::{
     AttachmentInput, BistreError, BistreResult, DiagnosticKey, ProviderDialect, StoredAttachment,
 };
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::attachments::{
@@ -134,9 +134,9 @@ pub fn read_attachment_bytes(
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct NodeAttachmentsMeta {
-    #[serde(default)]
+    #[thin_serde(default)]
     attachments: Vec<StoredAttachment>,
 }
 

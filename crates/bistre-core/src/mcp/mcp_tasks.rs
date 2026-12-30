@@ -5,12 +5,12 @@
 //! answer. Bistre answers no server requests, so a task that needs input fails closed like an
 //! `input_required` result, and is cancelled.
 
+use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 use std::time::Duration;
 
 use bistre_protocol::BistreResult;
 use bistre_protocol::finish::{OptStr, OptU64};
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
@@ -40,14 +40,14 @@ pub(crate) enum CallAnswer<'a> {
     Task { task_id: String, poll: Duration },
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct CallAnswerWire<'a> {
-    #[serde(rename = "resultType")]
+    #[thin_serde(rename = "resultType")]
     result_type: OptStr<'a>,
-    #[serde(rename = "taskId")]
+    #[thin_serde(rename = "taskId")]
     task_id: OptStr<'a>,
-    #[serde(rename = "pollIntervalMs")]
+    #[thin_serde(rename = "pollIntervalMs")]
     poll_interval_ms: OptU64,
 }
 
@@ -89,11 +89,11 @@ enum TaskState {
     Wait(Duration),
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct TaskGetWire<'a> {
     status: OptStr<'a>,
-    #[serde(rename = "pollIntervalMs")]
+    #[thin_serde(rename = "pollIntervalMs")]
     poll_interval_ms: OptU64,
     result: Option<Box<RawValue>>,
     error: Option<Box<RawValue>>,

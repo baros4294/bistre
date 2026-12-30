@@ -11,6 +11,7 @@
 //! 3. `id` ascending
 //! 4. `source_kind` ascending
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 use crate::NodeRole;
@@ -155,7 +156,7 @@ impl ToolOutcomeSignal {
 }
 
 /// Transparent per-signal score breakdown for a ranked hybrid search hit.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, ThinDeserialize)]
 pub struct HybridScoreBreakdown {
     pub bm25_lexical: f64,
     pub branch_ancestry: f64,
@@ -166,7 +167,7 @@ pub struct HybridScoreBreakdown {
 }
 
 /// Unified search hit returned by DAG-native hybrid search across `nodes` and `memory_entries`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, ThinDeserialize)]
 pub struct HybridSearchHit {
     pub id: String,
     pub source_kind: HybridSourceKind,
@@ -301,21 +302,21 @@ pub fn classify_tool_outcome(
     ToolOutcomeSignal::Success
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ProviderMetaToolResult {
-    #[serde(default)]
+    #[thin_serde(default)]
     tool_result: Option<ToolResultErrorFlag>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ToolResultErrorFlag {
-    #[serde(default)]
+    #[thin_serde(default)]
     is_error: Option<bool>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct PayloadErrorFlag {
-    #[serde(default)]
+    #[thin_serde(default)]
     is_error: Option<bool>,
 }
 

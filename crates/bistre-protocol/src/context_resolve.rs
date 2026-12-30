@@ -1,6 +1,7 @@
 //! Typed DTOs for Rust-side `@file`, `@diff`, `@memory`, `@thread`, and `@mcp`
 //! context mention resolution shared across core, daemon IPC, and FFI.
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 /// Supported `@` context mention kinds resolved natively in Rust.
@@ -64,7 +65,7 @@ impl TryFrom<&str> for ContextMentionKind {
 }
 
 /// One mention token requested for resolution (for example `@file:src/lib.rs`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ContextMentionRequest {
     pub kind: ContextMentionKind,
     /// Target path, query, thread ID, or `server_id:resource_uri` depending on `kind`.
@@ -73,7 +74,7 @@ pub struct ContextMentionRequest {
 }
 
 /// Resolved context payload returned by the Rust engine.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ResolvedContextItem {
     pub kind: ContextMentionKind,
     pub target: String,
@@ -88,7 +89,7 @@ pub struct ResolvedContextItem {
 }
 
 /// Compact UI chip metadata projected from a resolved context attachment without its 32 KiB body.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ContextAttachmentChip {
     pub kind: ContextMentionKind,
     #[serde(default)]
@@ -156,7 +157,7 @@ fn escape_xml_attr(raw: &str) -> String {
 }
 
 /// Batch resolution response for one composer turn.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ResolveContextResponse {
     pub items: Vec<ResolvedContextItem>,
 }

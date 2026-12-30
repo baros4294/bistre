@@ -1,5 +1,6 @@
 //! Paginated snapshot storage garbage collection and zero-TOCTOU bounded file reading.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Read as _;
@@ -8,7 +9,6 @@ use std::time::{Duration, SystemTime};
 
 use bistre_protocol::{BistreResult, StorageFileCategory};
 use bistre_storage::StorageHandle;
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use super::storage_files::{
@@ -54,19 +54,19 @@ fn collect_live_storage_ref_set(
     Ok(live)
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct SteeringAttachmentRefWire<'a> {
-    #[serde(default, borrow, rename = "blob_rel_path")]
+    #[thin_serde(default, borrow, rename = "blob_rel_path")]
     blob_rel: Option<&'a RawValue>,
-    #[serde(default, borrow, rename = "storage_rel_path")]
+    #[thin_serde(default, borrow, rename = "storage_rel_path")]
     storage_rel: Option<&'a RawValue>,
-    #[serde(default, borrow, rename = "local_path")]
+    #[thin_serde(default, borrow, rename = "local_path")]
     local: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct SteeringAttachmentsObjectWire<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     attachments: Option<&'a RawValue>,
 }
 

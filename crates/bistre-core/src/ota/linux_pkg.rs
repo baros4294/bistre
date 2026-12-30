@@ -2,6 +2,7 @@
 //! `AppImage` rollback receipt state machine, and external handover command builders (`3B-P0-4`).
 //! Factored outside Linux-only `#[cfg]` gates so unit tests execute on Windows.
 
+use bistre_protocol::ThinDeserialize;
 use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 
@@ -34,7 +35,7 @@ pub(crate) enum RollbackState {
 }
 
 /// Persistent rollback metadata written before swapping `$APPIMAGE` and cleared on first healthy boot.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ThinDeserialize)]
 pub(crate) struct RollbackReceipt {
     pub(crate) target_version: String,
     pub(crate) previous_version: String,

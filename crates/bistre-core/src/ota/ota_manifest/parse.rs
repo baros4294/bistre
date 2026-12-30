@@ -1,5 +1,6 @@
 //! Strict OTA manifest v2 parsing, URL scheme/host/path hardening, and schema validation.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
@@ -20,9 +21,9 @@ fn deserialize_some_raw<'de, D: serde::Deserializer<'de>>(
     <&'de RawValue>::deserialize(deserializer).map(Some)
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct FormatProbe<'a> {
-    #[serde(default, borrow, deserialize_with = "deserialize_some_raw")]
+    #[thin_serde(default, borrow, deserialize_with = "deserialize_some_raw")]
     format: Option<&'a RawValue>,
 }
 
@@ -72,24 +73,24 @@ impl<'de: 'a, 'a> Deserialize<'de> for ExpiryValue<'a> {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct RawOtaAsset {
     url: String,
     sha256: String,
     size_bytes: NonZeroU64,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct RawManifestV2<'a> {
     semver: String,
     track: String,
-    #[serde(default)]
+    #[thin_serde(default)]
     release_notes: String,
-    #[serde(default, borrow, deserialize_with = "deserialize_some_raw")]
+    #[thin_serde(default, borrow, deserialize_with = "deserialize_some_raw")]
     expires_at_unix_ms: Option<&'a RawValue>,
-    #[serde(default, borrow, deserialize_with = "deserialize_some_raw")]
+    #[thin_serde(default, borrow, deserialize_with = "deserialize_some_raw")]
     expires_at: Option<&'a RawValue>,
-    #[serde(default, borrow, deserialize_with = "deserialize_some_raw")]
+    #[thin_serde(default, borrow, deserialize_with = "deserialize_some_raw")]
     signature: Option<&'a RawValue>,
     targets: BTreeMap<String, RawOtaAsset>,
 }

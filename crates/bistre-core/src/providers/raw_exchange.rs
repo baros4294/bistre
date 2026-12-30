@@ -3,12 +3,13 @@
 //! what came back. Keys are never in it: they travel in headers, which are not kept, and a
 //! query key is added to the URL only when the request is sent.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::lock_or_recover;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// Requests kept; the oldest is dropped first.
 pub(crate) const MAX_RAW_EXCHANGES: usize = 16;
@@ -19,7 +20,7 @@ pub(crate) const MAX_RAW_BYTES: usize = 256 * 1024;
 const SHARE_CODE_SCRUB_MARGIN: usize = 4 * 1024;
 
 /// One request as it was built and the bytes its response streamed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct RawExchange {
     /// The reply's `request_id` metadata (`<run>:llm:<step>`).
     pub request_id: String,

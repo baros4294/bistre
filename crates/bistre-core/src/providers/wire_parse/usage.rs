@@ -1,16 +1,16 @@
 //! Shared zero-DOM grounding annotation and usage wire structs across all four dialects.
 
+use bistre_protocol::ThinDeserialize;
 use bistre_protocol::UsageMetrics;
 use bistre_protocol::finish::{OptStr, OptU64};
-use serde::Deserialize;
 
 use crate::grounding::GroundingCollector;
 
 /// Shared zero-DOM grounding annotation / citation wire struct across all 4 dialects.
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(in crate::providers) struct WireAnnotation<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(in crate::providers) kind: OptStr<'a>,
     pub(in crate::providers) url: OptStr<'a>,
     pub(in crate::providers) title: OptStr<'a>,
@@ -18,8 +18,8 @@ pub(in crate::providers) struct WireAnnotation<'a> {
     pub(in crate::providers) url_citation: Option<WireNestedCitation<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(in crate::providers) struct WireNestedCitation<'a> {
     pub(in crate::providers) url: OptStr<'a>,
     pub(in crate::providers) title: OptStr<'a>,
@@ -50,54 +50,54 @@ pub(in crate::providers) fn absorb_wire_annotation(
     grounding.push(url, title, ann.cited_text.as_deref());
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default)]
 pub(in crate::providers) struct WireCacheWriteDetails {
     pub(in crate::providers) ttl_12h_tokens: OptU64,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default)]
 pub(in crate::providers) struct WireInputTokenDetails {
     pub(in crate::providers) cached_tokens: OptU64,
     pub(in crate::providers) cache_write_tokens: OptU64,
     pub(in crate::providers) cache_write_tokens_details: Option<WireCacheWriteDetails>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default)]
 pub(in crate::providers) struct WireOutputTokenDetails {
-    #[serde(rename = "reasoning_tokens")]
+    #[thin_serde(rename = "reasoning_tokens")]
     pub(in crate::providers) reasoning: OptU64,
-    #[serde(rename = "image_tokens")]
+    #[thin_serde(rename = "image_tokens")]
     pub(in crate::providers) image: OptU64,
-    #[serde(rename = "audio_tokens")]
+    #[thin_serde(rename = "audio_tokens")]
     pub(in crate::providers) audio: OptU64,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default)]
 pub(in crate::providers) struct WireAnthropicCacheCreation {
     pub(in crate::providers) ephemeral_1h_input_tokens: OptU64,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default)]
 pub(in crate::providers) struct WireAnthropicServerToolUse {
     pub(in crate::providers) web_search_requests: OptU64,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(in crate::providers) struct WireGeminiModalityToken<'a> {
     pub(in crate::providers) modality: OptStr<'a>,
-    #[serde(rename = "tokenCount")]
+    #[thin_serde(rename = "tokenCount")]
     pub(in crate::providers) token_count_camel: OptU64,
     pub(in crate::providers) token_count: OptU64,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(in crate::providers) struct WireUsage<'a> {
     pub(in crate::providers) input_tokens: OptU64,
     pub(in crate::providers) prompt_tokens: OptU64,
@@ -113,20 +113,20 @@ pub(in crate::providers) struct WireUsage<'a> {
     pub(in crate::providers) server_tool_use: Option<WireAnthropicServerToolUse>,
     pub(in crate::providers) speed: OptStr<'a>,
     pub(in crate::providers) service_tier: OptStr<'a>,
-    #[serde(rename = "promptTokenCount")]
+    #[thin_serde(rename = "promptTokenCount")]
     pub(in crate::providers) prompt_token_count: OptU64,
     pub(in crate::providers) total_input_tokens: OptU64,
-    #[serde(rename = "candidatesTokenCount")]
+    #[thin_serde(rename = "candidatesTokenCount")]
     pub(in crate::providers) candidates_token_count: OptU64,
     pub(in crate::providers) total_output_tokens: OptU64,
-    #[serde(rename = "cachedContentTokenCount")]
+    #[thin_serde(rename = "cachedContentTokenCount")]
     pub(in crate::providers) cached_content_token_count: OptU64,
     pub(in crate::providers) total_cached_tokens: OptU64,
-    #[serde(rename = "thoughtsTokenCount")]
+    #[thin_serde(rename = "thoughtsTokenCount")]
     pub(in crate::providers) thoughts_token_count: OptU64,
     pub(in crate::providers) total_thought_tokens: OptU64,
     pub(in crate::providers) initial_input_tokens: OptU64,
-    #[serde(rename = "candidatesTokensDetails")]
+    #[thin_serde(rename = "candidatesTokensDetails")]
     pub(in crate::providers) candidates_tokens_details_camel:
         Option<Vec<WireGeminiModalityToken<'a>>>,
     pub(in crate::providers) candidates_tokens_details: Option<Vec<WireGeminiModalityToken<'a>>>,

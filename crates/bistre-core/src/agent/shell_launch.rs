@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+use bistre_protocol::ThinDeserialize;
 #[cfg(feature = "desktop-host")]
 use tokio::process::Command;
 
@@ -243,22 +244,22 @@ pub(crate) fn should_auto_approve_tool(
 }
 
 /// Strongly typed arguments for the `shell` tool, parsed once at the boundary.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, ThinDeserialize)]
 pub(crate) struct ShellToolArgs {
     pub(crate) command: String,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) timeout_secs: Option<u64>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) background: Option<bool>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) is_daemon: Option<bool>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) wait_ms: Option<u64>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) label: Option<String>,
 }
 

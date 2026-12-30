@@ -1,11 +1,12 @@
 //! HTTP transport, key-rotation retry, and Gemini / `OpenAI` wire codecs for Live TTS synthesis.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::time::Duration;
 
 use base64::Engine as _;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::media_gen_http::{MediaHttpConfig, build_media_request, key_attempt_slots};
 use super::pcm_audio::{parse_pcm_sample_rate_hz, wrap_pcm16_as_wav};
@@ -119,35 +120,35 @@ struct GeminiTtsPrebuiltVoiceConfig<'a> {
     voice_name: &'a str,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiTtsResponse<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     candidates: Option<Vec<GeminiTtsCandidate<'a>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiTtsCandidate<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     content: Option<GeminiTtsResponseContent<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiTtsResponseContent<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     parts: Option<Vec<GeminiTtsResponsePart<'a>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiTtsResponsePart<'a> {
-    #[serde(rename = "inlineData", alias = "inline_data", borrow)]
+    #[thin_serde(rename = "inlineData", alias = "inline_data", borrow)]
     inline_data: Option<GeminiTtsInlineData<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiTtsInlineData<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     data: Option<Cow<'a, str>>,
-    #[serde(rename = "mimeType", alias = "mime_type", borrow)]
+    #[thin_serde(rename = "mimeType", alias = "mime_type", borrow)]
     mime_type: Option<Cow<'a, str>>,
 }
 

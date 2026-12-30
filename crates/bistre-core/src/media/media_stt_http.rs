@@ -1,6 +1,7 @@
 //! Authenticated STT HTTP transport (`/audio/transcriptions` and Gemini `:generateContent`)
 //! with `KeyRing` failover, `ProviderAdvancedPrefs`, custom headers, explicit timeouts, and retries.
 
+use bistre_protocol::ThinDeserialize;
 use std::time::Duration;
 
 use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -80,14 +81,14 @@ impl<'de> Deserialize<'de> for SttSeconds {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiSttUsage {
     seconds: Option<SttSeconds>,
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiSttResponse {
     text: Option<String>,
     duration: Option<SttSeconds>,
@@ -137,31 +138,31 @@ struct GeminiSttRequest<'a> {
     generation_config: Option<GeminiSttGenConfig>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 struct GeminiSttResponse {
     candidates: Option<Vec<GeminiSttCandidate>>,
     usage_metadata: Option<GeminiSttUsageMetadata>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiSttCandidate {
     content: Option<GeminiSttCandidateContent>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiSttCandidateContent {
     parts: Option<Vec<GeminiSttResponsePart>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiSttResponsePart {
     thought: Option<bool>,
     text: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 struct GeminiSttUsageMetadata {
     prompt_token_count: Option<u64>,
     candidates_token_count: Option<u64>,

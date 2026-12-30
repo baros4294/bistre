@@ -1,8 +1,7 @@
 //! Section parsing, entry normalization, and zero-DOM metadata extraction for stage-handoff ledgers.
 
+use crate::ThinDeserialize;
 use std::borrow::Cow;
-
-use serde::Deserialize;
 
 use super::{
     MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_CHARS, STAGE_HANDOFF_META_KEY, StageHandoffLedgers,
@@ -182,29 +181,29 @@ pub(super) fn split_ledger_sections(text: &str) -> (String, StageHandoffLedgers)
     (kept.join("\n").trim().to_owned(), out)
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct BorrowedStageHandoffLedgers<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     solved_locked: Vec<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     dismissed: Vec<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct SummaryStageHandoffMeta<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     stage_handoff: Option<BorrowedStageHandoffLedgers<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ToolResultDelegateMeta<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     tool_result: Option<ToolResultDelegateName<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ToolResultDelegateName<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     name: Option<Cow<'a, str>>,
 }
 

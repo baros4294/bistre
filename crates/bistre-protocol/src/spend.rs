@@ -1,5 +1,6 @@
 //! What each paid request was for, so background use can be shown apart from chat.
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 use crate::MoneyMicros;
@@ -55,7 +56,7 @@ impl SpendPurpose {
 }
 
 /// Settled spend for one purpose over a time window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct PurposeUsage {
     pub purpose: SpendPurpose,
     pub requests: u64,
@@ -65,7 +66,7 @@ pub struct PurposeUsage {
 }
 
 /// Settled spend and token totals for one model or provider over a time window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SpendBreakdownRow {
     pub key: String,
     pub requests: u64,
@@ -75,7 +76,7 @@ pub struct SpendBreakdownRow {
 }
 
 /// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct DailySpendRow {
     pub day_utc: String,
     pub requests: u64,
@@ -85,7 +86,7 @@ pub struct DailySpendRow {
 }
 
 /// Unified settled spend breakdown across models, providers, purposes, and UTC days over a time window.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct WalletSpendBreakdown {
     pub total_requests: u64,
     pub total_input_tokens: u64,

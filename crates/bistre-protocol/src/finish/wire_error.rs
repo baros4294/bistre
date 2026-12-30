@@ -1,5 +1,6 @@
 //! Zero-DOM provider error representations, message extraction, and retryability classification.
 
+use crate::ThinDeserialize;
 use std::borrow::Cow;
 
 use serde::Deserialize;
@@ -9,10 +10,10 @@ use super::wire_de::{OptCode, OptStr};
 use super::{FinishKind, MAX_REASON_CHARS};
 
 /// Typed zero-DOM representation of a structured provider error object.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Debug, Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub struct WireErrorObj<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub kind: OptCode<'a>,
     pub code: OptCode<'a>,
     pub status: OptCode<'a>,
@@ -159,13 +160,13 @@ pub fn sanitize_reason(raw: &str) -> String {
 /// The human message of a provider error body, if it has one (zero-DOM).
 #[must_use]
 pub fn provider_reason(body: &str) -> Option<String> {
-    #[derive(Default, Deserialize)]
-    #[serde(default, bound(deserialize = "'de: 'a"))]
+    #[derive(Default, ThinDeserialize)]
+    #[thin_serde(default, bound(deserialize = "'de: 'a"))]
     struct InnerResp<'a> {
         error: Option<WireError<'a>>,
     }
-    #[derive(Default, Deserialize)]
-    #[serde(default, bound(deserialize = "'de: 'a"))]
+    #[derive(Default, ThinDeserialize)]
+    #[thin_serde(default, bound(deserialize = "'de: 'a"))]
     struct ReasonFrame<'a> {
         error: Option<WireError<'a>>,
         response: Option<InnerResp<'a>>,

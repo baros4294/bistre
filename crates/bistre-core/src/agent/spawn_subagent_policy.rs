@@ -1,6 +1,7 @@
 //! Policy, capability narrowing, catalog construction, cancel-guard, and synthetic history
 //! helpers for stateless `spawn_subagent` turns.
 
+use bistre_protocol::ThinDeserialize;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
@@ -90,8 +91,8 @@ pub(crate) struct SubagentRequest<'a> {
     pub(crate) max_steps: u32,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct RawSubagentRequest<'a> {
     task: OptStr<'a>,
     mode: OptStr<'a>,

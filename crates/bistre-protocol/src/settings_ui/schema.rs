@@ -4,6 +4,7 @@
 //! control specification, platform visibility, and slash-verb binding. Flutter renders one
 //! generic clickable sheet directly from [`SettingsProjection`].
 
+use crate::ThinDeserialize;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -284,7 +285,7 @@ pub enum SettingValue {
 }
 
 /// Single setting mutation request sent from Flutter or produced by `/` verb parsing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SettingMutation {
     pub id: SettingId,
     pub value: SettingValue,

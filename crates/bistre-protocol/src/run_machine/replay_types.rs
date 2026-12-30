@@ -1,6 +1,7 @@
 //! Canonical persisted turn wire metadata, reasoning blocks, and tool call/result structs
 //! shared between `bistre-protocol` and `bistre-core` replay policy.
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -132,7 +133,7 @@ crate::impl_tagged_deserialize!(
 );
 
 /// Canonical persisted tool call attached to an `Assistant` turn.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct StoredToolCall {
     pub call_id: String,
     pub name: String,
@@ -142,7 +143,7 @@ pub struct StoredToolCall {
 }
 
 /// Canonical persisted tool result metadata attached to a `NodeRole::Tool` node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct StoredToolResult {
     pub call_id: String,
     pub name: String,
@@ -153,7 +154,7 @@ pub struct StoredToolResult {
 }
 
 /// Provenance recorded on every committed `Assistant` node to decide prefix-binding safety.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct TurnOriginMeta {
     pub dialect: ProviderDialect,
     pub provider_id: String,
@@ -163,7 +164,7 @@ pub struct TurnOriginMeta {
 }
 
 /// Optional server-side chaining handle (`store: true` opt-in only).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ServerStateMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response_id: Option<String>,
@@ -184,7 +185,7 @@ fn is_false(v: &bool) -> bool {
 /// One hop of a multi-hop continued assistant reply, stored raw (pre-stitch) so turn `N+1`
 /// replays `[Assistant(hop0), User(resume0), Assistant(hop1), ...]` with per-hop cryptographic
 /// reasoning signatures intact and without cross-prefix concatenation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ContinuationSegment {
     pub raw_text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

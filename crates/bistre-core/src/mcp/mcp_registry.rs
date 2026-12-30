@@ -7,10 +7,11 @@
 //! profile from here starts turned off, so the user sees the command or address before anything
 //! starts.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_protocol::BistreResult;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::mcp::McpServerConfig;
 use crate::mcp::mcp_registry_wire::{self, RawInputField, RawRegistryPage, RawServer};
@@ -30,7 +31,7 @@ const MAX_TEXT_CHARS: usize = 300;
 const MAX_QUERY_CHARS: usize = 100;
 
 /// One server from the registry, ready to add.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct McpRegistryEntry {
     /// The registry name (`io.github.owner/server`).
     pub name: String,
@@ -41,7 +42,7 @@ pub struct McpRegistryEntry {
 }
 
 /// One page of search results.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct McpRegistryPage {
     pub entries: Vec<McpRegistryEntry>,
     /// Pass back to get the next page; `None` on the last one.

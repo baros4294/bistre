@@ -1,10 +1,10 @@
 //! Zero-DOM single-pass `serde::de::Visitor` decoders for `render_row::meta`.
 
+use crate::ThinDeserialize;
 use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
 
-use serde::Deserialize;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
@@ -63,35 +63,35 @@ pub(super) fn parse_plan_approval_args(arguments_json: &str) -> Option<PlanAppro
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 pub(super) struct ToolSummaryArgs {
-    #[serde(default)]
+    #[thin_serde(default)]
     pub path: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub from: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub pattern: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub command: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub url: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub query: LossyString,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 pub(super) struct AskUserArgs {
-    #[serde(default)]
+    #[thin_serde(default)]
     pub question: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub options: LossyStringVec,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 pub(super) struct PlanApprovalArgs {
-    #[serde(default)]
+    #[thin_serde(default)]
     pub title: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub summary: LossyString,
 }
 
@@ -403,13 +403,13 @@ impl<'de> Visitor<'de> for ToolCallsVisitor {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 struct RawToolResult {
-    #[serde(default)]
+    #[thin_serde(default)]
     call_id: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     name: LossyString,
-    #[serde(default)]
+    #[thin_serde(default)]
     is_error: LossyBool,
 }
 

@@ -3,6 +3,7 @@
 //! Ensures imported chat archives cannot smuggle `..` traversal, absolute/UNC/drive paths,
 //! or symlink escapes through `provider_meta_json.attachments[].blob_rel_path`.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -15,15 +16,15 @@ use crate::net::is_windows_unc_path;
 use crate::platform::mini_zip::MiniZipArchive;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 
-#[derive(serde::Deserialize)]
+#[derive(ThinDeserialize)]
 struct MetaAttachmentsOnly<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     attachments: Option<&'a RawValue>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(ThinDeserialize)]
 struct AttachmentMetaRef<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     blob_rel_path: Cow<'a, str>,
 }
 

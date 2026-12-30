@@ -1,12 +1,13 @@
 //! Phase 4 subagent control, two-stage transcript forensics, worktree conflict resolution,
 //! and skill enablement state DTOs shared across core, daemon, FFI, and Flutter bridge.
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 use crate::{MoneyMicros, NodeRole, RunStatus, ThreadMode, UnattendedPolicy};
 
 /// Persistent durable agent run record (`agent_runs` table) for crash recovery and unattended execution.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct AgentRunRecord {
     pub id: String,
     pub thread_id: String,
@@ -131,7 +132,7 @@ impl TryFrom<&str> for SubagentInspectMode {
 }
 
 /// Compact metadata row returned by `inspect(mode: "index")` without dumping full payloads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SubagentTranscriptIndexRow {
     pub step: u32,
     pub event_type: String,
@@ -144,7 +145,7 @@ pub struct SubagentTranscriptIndexRow {
 }
 
 /// Bounded transcript payload item returned by `inspect(mode: "slice")` or `list_subagent_transcript`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SubagentTranscriptEntry {
     pub id: String,
     pub step: u32,
@@ -157,7 +158,7 @@ pub struct SubagentTranscriptEntry {
 }
 
 /// Two-stage response for `list_subagent_transcript` and `subagent_control(action: "inspect")`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SubagentTranscriptSlice {
     pub sub_run_id: String,
     pub mode: SubagentInspectMode,
@@ -170,7 +171,7 @@ pub struct SubagentTranscriptSlice {
 }
 
 /// Unified control request accepted by `control_subagent` RPC and parent `subagent_control` tool.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SubagentControlRequest {
     pub sub_run_id: String,
     pub action: SubagentControlAction,
@@ -187,7 +188,7 @@ pub struct SubagentControlRequest {
 }
 
 /// Result of a dual-actor subagent control command (`stop`, `continue`, `steer`, `inspect`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SubagentControlResult {
     pub sub_run_id: String,
     pub action: SubagentControlAction,
@@ -202,7 +203,7 @@ pub struct SubagentControlResult {
 }
 
 /// Result of applying, discarding, or garbage-collecting a subagent worktree / conflict patch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct WorktreeConflictResult {
     pub sub_run_id: String,
     pub status: RunStatus,
@@ -213,7 +214,7 @@ pub struct WorktreeConflictResult {
 }
 
 /// Structured read-only diff preview of a preserved subagent worktree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct WorktreePreviewResult {
     pub sub_run_id: String,
     pub status: RunStatus,
@@ -227,7 +228,7 @@ pub struct WorktreePreviewResult {
     clippy::struct_excessive_bools,
     reason = "Flat DTO exposing independent skill enablement, loaded, not_sent, and lock flags."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SkillStateEntry {
     pub slug: String,
     pub name: String,

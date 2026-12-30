@@ -1,5 +1,6 @@
 //! Single-pass zero-DOM frame decoder for Chat Completions (`CustomOpenAi` and Chat fallback).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::time::Instant;
 
@@ -7,7 +8,6 @@ use bistre_protocol::finish::{
     OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
     finish_from_chat_reason,
 };
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use super::super::wire_parse::{
@@ -18,16 +18,16 @@ use super::super::wire_stream::{
 };
 use crate::finish::FinishKind;
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct ChatChoice<'a> {
     pub(super) finish_reason: OptStr<'a>,
     delta: Option<ChatMessage<'a>>,
     message: Option<ChatMessage<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ChatMessage<'a> {
     content: OptStr<'a>,
     reasoning_content: OptStr<'a>,
@@ -37,25 +37,25 @@ struct ChatMessage<'a> {
     annotations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ChatToolCall<'a> {
     index: OptU64,
     id: OptStr<'a>,
     function: Option<ChatToolFn<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ChatToolFn<'a> {
     name: OptStr<'a>,
     arguments: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ChatFrame<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     kind: OptStr<'a>,
     code: OptCode<'a>,
     status: OptStr<'a>,

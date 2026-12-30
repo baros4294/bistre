@@ -1,6 +1,7 @@
 //! Zero-DOM `/models` catalog payload parser across `OpenAI`, Anthropic, Google Gemini,
 //! and `OpenAI`-compatible endpoints.
 
+use bistre_protocol::ThinDeserialize;
 use std::fmt;
 use std::marker::PhantomData;
 
@@ -102,19 +103,19 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for LenientObjectArray<T> {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ModelsEnvelope<'a> {
     models: LenientObjectArray<ModelEntry<'a>>,
     data: LenientObjectArray<ModelEntry<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ModelEntry<'a> {
     id: OptStr<'a>,
     name: OptStr<'a>,
-    #[serde(rename = "displayName")]
+    #[thin_serde(rename = "displayName")]
     display_name_camel: OptStr<'a>,
     display_name: OptStr<'a>,
 }

@@ -1,5 +1,6 @@
 //! Pre-sign and post-sign OTA release manifest verification (`ota_manifest verify-*`).
 
+use bistre_protocol::ThinDeserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
@@ -72,46 +73,46 @@ fn is_valid_repo_slug(repo: &str) -> bool {
     ok(owner) && ok(name)
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ThinDeserialize)]
+#[thin_serde(deny_unknown_fields)]
 struct StrictManifestJson<'a> {
-    #[serde(default)]
+    #[thin_serde(default)]
     format: Option<u64>,
-    #[serde(default, rename = "semver")]
+    #[thin_serde(default, rename = "semver")]
     _semver: Option<IgnoredAny>,
-    #[serde(default, rename = "track")]
+    #[thin_serde(default, rename = "track")]
     _track: Option<IgnoredAny>,
-    #[serde(default, rename = "release_notes")]
+    #[thin_serde(default, rename = "release_notes")]
     _release_notes: Option<IgnoredAny>,
-    #[serde(default)]
+    #[thin_serde(default)]
     expires_at_unix_ms: Option<i64>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     targets: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ThinDeserialize)]
+#[thin_serde(deny_unknown_fields)]
 struct StrictAssetJson {
-    #[serde(default, rename = "url")]
+    #[thin_serde(default, rename = "url")]
     _url: Option<IgnoredAny>,
-    #[serde(default, rename = "sha256")]
+    #[thin_serde(default, rename = "sha256")]
     _sha256: Option<IgnoredAny>,
-    #[serde(default, rename = "size_bytes")]
+    #[thin_serde(default, rename = "size_bytes")]
     _size_bytes: Option<IgnoredAny>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(ThinDeserialize)]
+#[thin_serde(deny_unknown_fields)]
 struct StrictTargetsJson {
-    #[serde(rename = "windows-x64")]
+    #[thin_serde(rename = "windows-x64")]
     _windows_x64: StrictAssetJson,
-    #[serde(rename = "linux-x64")]
+    #[thin_serde(rename = "linux-x64")]
     _linux_x64: StrictAssetJson,
-    #[serde(rename = "linux-x64-deb")]
+    #[thin_serde(rename = "linux-x64-deb")]
     _linux_x64_deb: StrictAssetJson,
-    #[serde(rename = "linux-x64-rpm")]
+    #[thin_serde(rename = "linux-x64-rpm")]
     _linux_x64_rpm: StrictAssetJson,
-    #[serde(rename = "android-arm64")]
+    #[thin_serde(rename = "android-arm64")]
     _android_arm64: StrictAssetJson,
 }
 

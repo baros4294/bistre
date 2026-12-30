@@ -3,8 +3,8 @@
 
 use std::fmt;
 
-use bistre_protocol::BistreResult;
-use serde::{Deserialize, Serialize};
+use bistre_protocol::{BistreResult, ThinDeserialize};
+use serde::Serialize;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -46,7 +46,7 @@ mod opt_zeroizing_serde {
 /// When exported with `include_api_key = Some(...)`, the resulting `ai-provider:v1:...` string
 /// carries raw provider credentials encoded in base64url (unencrypted). Callers must warn users
 /// before copying or sharing credential-bearing codes.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProviderSharePayload {
     pub(crate) name: String,

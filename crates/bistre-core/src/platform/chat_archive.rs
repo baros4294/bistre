@@ -6,6 +6,7 @@
 //! `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
 //! `engine_events_log`, `wallet_ledger`, `ota_state`, `nodes_fts*`, and opaque provider signatures.
 
+use bistre_protocol::ThinDeserialize;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -13,7 +14,7 @@ use bistre_protocol::{BistreResult, NodeRole, ThreadMode};
 use bistre_storage::{
     ImportedNodeInput, ImportedThreadInput, StorageHandle, sanitize_portable_meta,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::archive_validate::validate_and_collect_attachments_meta;
 use crate::{internal_err, invalid_input};
@@ -40,7 +41,7 @@ struct ChatArchiveBundle {
     threads: Vec<ExportedThreadBundle>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, ThinDeserialize)]
 struct ExportedThreadBundle {
     title: String,
     mode: ThreadMode,
@@ -53,7 +54,7 @@ struct ExportedThreadBundle {
     nodes: Vec<ExportedNodeBundle>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, ThinDeserialize)]
 struct ExportedNodeBundle {
     id: String,
     #[serde(default)]
@@ -64,15 +65,15 @@ struct ExportedNodeBundle {
     provider_meta_json: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, ThinDeserialize)]
 struct ExportedThreadMeta {
     title: String,
     mode: ThreadMode,
-    #[serde(default)]
+    #[thin_serde(default)]
     topic: String,
-    #[serde(default)]
+    #[thin_serde(default)]
     is_pinned: bool,
-    #[serde(default)]
+    #[thin_serde(default)]
     active_head_node_id: Option<String>,
 }
 
@@ -80,7 +81,7 @@ struct ExportedThreadMeta {
 /// 1. `ChatArchiveBundle` (`format_version` + `exported_at_ms` + `threads`)
 /// 2. Single-thread bundle (`title` + `mode` + `nodes` + optional metadata)
 /// 3. Legacy `{thread, nodes}` export format
-#[derive(Debug, Deserialize)]
+#[derive(Debug, ThinDeserialize)]
 struct RawChatArchiveEnvelope {
     format_version: Option<u32>,
     exported_at_ms: Option<i64>,
@@ -94,14 +95,14 @@ struct RawChatArchiveEnvelope {
     nodes: Option<Vec<ExportedNodeBundle>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct AttachmentBlobRef {
     blob_rel_path: String,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct NodeMetaAttachments {
-    #[serde(default)]
+    #[thin_serde(default)]
     attachments: Vec<AttachmentBlobRef>,
 }
 
