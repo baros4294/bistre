@@ -6,7 +6,6 @@ use crate::durability::build_tool_result_meta;
 use crate::engine::agent::resolve_latest_branch_node;
 use crate::engine::run_machine::recovery::is_indeterminate_tool_step;
 use crate::engine::run_machine::transitions::transition_agent_run_emitting;
-use crate::events::emit;
 use crate::replay_policy::{StoredToolCall, parse_turn_wire_meta};
 use bistre_protocol::{
     AgentRunRecord, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, RunStatus,
@@ -22,7 +21,7 @@ use tokio::sync::broadcast;
 /// (`confirm_completed` or `retry`).
 pub(crate) fn resolve_indeterminate_run(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run_id: &str,
     confirm_completed: bool,
 ) -> BistreResult<AgentRunRecord> {
@@ -121,7 +120,7 @@ fn ensure_wallet_allows_reconcile(storage: &StorageHandle) -> BistreResult<()> {
 
 fn settle_confirmed_indeterminate_intents(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run: &AgentRunRecord,
     steps: &[RunStepRecord],
     indeterminate_intents: &[&ToolExecutionIntent],
@@ -180,7 +179,7 @@ fn settle_confirmed_indeterminate_intents(
 
 fn commit_confirmed_tool_node(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run: &AgentRunRecord,
     parent_id: Option<String>,
     (tool_call_id, tool_name, risk_tier): (&str, &str, ToolRiskTier),
@@ -197,7 +196,7 @@ fn commit_confirmed_tool_node(
     let content = format!(
         "User confirmed tool `{tool_name}` already completed before interruption; do not re-run this side effect."
     );
-    let node = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
+    let (node, cursor) = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
         run_id: run.id.clone(),
         thread_id: run.thread_id.clone(),
         parent_id,
@@ -209,7 +208,7 @@ fn commit_confirmed_tool_node(
         now_ms,
     })?;
     let node_id = node.id.clone();
-    emit(events_tx, EngineEvent::NodeCommitted { node });
+    crate::events::emit_with_cursor(events_tx, EngineEvent::NodeCommitted { node }, Some(cursor));
     Ok(node_id)
 }
 

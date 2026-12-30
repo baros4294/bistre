@@ -181,7 +181,7 @@ async fn setup_eval_engine(
 }
 
 async fn wait_run_finish(
-    rx: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
+    rx: &mut bistre_core::EngineEventReceiver,
     thread_id: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     tokio::time::timeout(std::time::Duration::from_secs(15), async {

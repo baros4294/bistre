@@ -30,7 +30,11 @@ pub(crate) use history_projection::{
 use run_lifecycle::evaluate_goal_check_step;
 pub(crate) use run_lifecycle::{RunTurn, Steering, finish_run};
 
-fn emit_diag(tx: &broadcast::Sender<EngineEvent>, key: DiagnosticKey, detail: impl Into<String>) {
+fn emit_diag(
+    tx: &broadcast::Sender<crate::BroadcastEvent>,
+    key: DiagnosticKey,
+    detail: impl Into<String>,
+) {
     crate::events::emit_diag(tx, key, Some(detail.into()));
 }
 
@@ -150,7 +154,7 @@ pub(crate) const UNLIMITED_RUN_STEPS: u32 = 0;
 pub(crate) const DELTA_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
 pub(crate) fn emit_delta(
-    tx: &broadcast::Sender<EngineEvent>,
+    tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     node_id: &str,
     text: String,

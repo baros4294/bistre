@@ -149,7 +149,7 @@ impl InProcessEngine {
         &self,
         job_id: String,
         thread_id: String,
-        mut events_rx: broadcast::Receiver<EngineEvent>,
+        mut events_rx: broadcast::Receiver<crate::BroadcastEvent>,
     ) {
         let storage = Arc::clone(&self.storage);
         let data_dir = self.data_dir.clone();
@@ -157,12 +157,16 @@ impl InProcessEngine {
             let mut settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
             while !settled {
                 match events_rx.recv().await {
-                    Ok(EngineEvent::RunStateChanged { run })
-                        if run.thread_id == thread_id
-                            && matches!(
-                                classify_run_for_cron(&run),
-                                CronRunOutcome::Settled(_)
-                            ) =>
+                    Ok(ev)
+                        if matches!(
+                            ev.event(),
+                            EngineEvent::RunStateChanged { run }
+                                if run.thread_id == thread_id
+                                    && matches!(
+                                        classify_run_for_cron(run),
+                                        CronRunOutcome::Settled(_)
+                                    )
+                        ) =>
                     {
                         settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
                     }

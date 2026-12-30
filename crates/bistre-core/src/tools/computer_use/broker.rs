@@ -79,7 +79,7 @@ impl HostActionBroker {
     /// cancellation and `timeout`.
     pub(super) async fn send_host_action(
         &self,
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
         cancel_flag: &Arc<AtomicStopSignal>,
         thread_id: &str,
         run_id: &str,
@@ -147,7 +147,7 @@ impl HostActionBroker {
     )]
     pub(crate) async fn execute_termux_shell(
         &self,
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
         cancel_flag: &Arc<AtomicStopSignal>,
         thread_id: &str,
         run_id: &str,
@@ -192,7 +192,7 @@ impl HostActionBroker {
     /// run cancellation and `HOST_ACTION_TIMEOUT`.
     pub(crate) async fn execute(
         &self,
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
         cancel_flag: &Arc<AtomicStopSignal>,
         thread_id: &str,
         run_id: &str,

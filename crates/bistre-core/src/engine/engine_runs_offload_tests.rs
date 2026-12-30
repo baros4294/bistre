@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bistre_protocol::{
-    AppSettings, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros, NodeRole,
-    ProviderDialect, ProviderProfile, RunStatus, ThreadMode, TrustPreset, UnattendedPolicy,
+    AppSettings, DiagnosticKey, GenerationParams, MoneyMicros, NodeRole, ProviderDialect,
+    ProviderProfile, RunStatus, ThreadMode, TrustPreset, UnattendedPolicy,
 };
 use bistre_storage::CreateAgentRunParams;
 use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
@@ -34,7 +34,7 @@ struct OffloadHarness {
     _dir: TempDir,
     storage: Arc<bistre_storage::StorageHandle>,
     services: StreamServices,
-    events_tx: broadcast::Sender<EngineEvent>,
+    events_tx: broadcast::Sender<crate::BroadcastEvent>,
     stop_signal: Arc<AtomicStopSignal>,
     provider: ProviderProfile,
     keys: KeyRing,

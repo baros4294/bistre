@@ -39,7 +39,11 @@ pub(crate) async fn activate_failover(
     crate::task_spawn::spawn_erased(async move {
         loop {
             match rx.recv().await {
-                Ok(event) => crate::events::emit(&tx, event),
+                Ok(event) => {
+                    if tx.send(event).is_err() {
+                        tracing::trace!("failover event had no subscribers");
+                    }
+                }
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "failover event bridge lagged");
                 }

@@ -2,7 +2,7 @@
 //! [`ToolReplaySafety`].
 
 use bistre_protocol::{
-    BistreResult, DiagnosticKey, EngineEvent, RunStatus, RunStepKind, RunStepRecord, ToolRiskTier,
+    BistreResult, DiagnosticKey, RunStatus, RunStepKind, RunStepRecord, ToolRiskTier,
 };
 use bistre_storage::{StorageHandle, ToolExecutionIntent, ToolIntentState};
 use tokio::sync::broadcast;
@@ -95,7 +95,7 @@ pub(crate) fn collect_replayable_intents(
 /// diagnostics for `indeterminate_tool_intents`.
 pub fn consume_boot_recovery_report(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     report: RecoveryReport,
     now_ms: i64,
 ) -> BistreResult<BootRecoveryOutcome> {

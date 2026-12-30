@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-use bistre_protocol::{BackgroundTaskRecord, BistreResult, EngineEvent, lock_or_recover};
+use bistre_protocol::{BackgroundTaskRecord, BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
 use tokio::sync::{Notify, broadcast, oneshot};
 
@@ -64,7 +64,7 @@ pub struct BackgroundTaskManager {
     pub(super) data_dir: PathBuf,
     pub(super) storage: Arc<StorageHandle>,
     #[cfg(feature = "desktop-host")]
-    pub(super) events_tx: broadcast::Sender<EngineEvent>,
+    pub(super) events_tx: broadcast::Sender<crate::BroadcastEvent>,
     state: Arc<Mutex<ManagerState>>,
     pub(super) supervisors: Mutex<crate::task_spawn::ErasedJoinSet<()>>,
 }
@@ -87,7 +87,7 @@ impl BackgroundTaskManager {
     pub fn new(
         data_dir: PathBuf,
         storage: Arc<StorageHandle>,
-        events_tx: broadcast::Sender<EngineEvent>,
+        events_tx: broadcast::Sender<crate::BroadcastEvent>,
     ) -> Self {
         let now_ms = utc_now_unix_ms();
         note_write(

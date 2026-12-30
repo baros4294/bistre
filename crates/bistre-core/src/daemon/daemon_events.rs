@@ -9,8 +9,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{broadcast, watch};
 
 use super::daemon_serve::{AttachedApps, wait_shutdown_signal};
-use crate::EngineClient;
-use crate::ipc_client::{IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, write_ipc_frame_with_buf};
+use crate::ipc_client::{
+    IPC_FRAME_TIMEOUT, IPC_HEARTBEAT_INTERVAL, IpcFrameBatchWriter, write_ipc_frame_with_buf,
+};
+use crate::{BroadcastEvent, EngineClient, EngineEventReceiver};
 
 /// Logged events replayed per request to the engine.
 const REPLAY_PAGE: u32 = 200;
@@ -32,7 +34,7 @@ pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Sen
     shutdown_rx: Option<watch::Receiver<bool>>,
 ) {
     let ended = match EventStreamCursor::decode_subscribe_params(params) {
-        Ok(after) => stream_events(engine, stream, after, apps, shutdown_rx).await,
+        Ok(after) => stream_events(&engine, stream, after, apps, shutdown_rx).await,
         Err(err) => Err(err),
     };
     if let Err(err) = ended {
@@ -40,48 +42,102 @@ pub(crate) async fn handle_subscribe_rpc<S: AsyncRead + AsyncWrite + Unpin + Sen
     }
 }
 
-async fn active_cursor(engine: &dyn EngineClient, epoch: u64) -> BistreResult<EventStreamCursor> {
+trait EventStreamSource: Send + Sync {
+    fn latest_event_cursor(&self) -> crate::BoxFuture<'_, BistreResult<EventStreamCursor>>;
+    fn replay_events_after(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> crate::BoxFuture<'_, BistreResult<Vec<bistre_protocol::CursorEventRecord>>>;
+    fn subscribe_events(&self) -> EngineEventReceiver;
+}
+
+impl EventStreamSource for &dyn EngineClient {
+    fn latest_event_cursor(&self) -> crate::BoxFuture<'_, BistreResult<EventStreamCursor>> {
+        (*self).latest_event_cursor()
+    }
+
+    fn replay_events_after(
+        &self,
+        after_cursor: u64,
+        limit: u32,
+    ) -> crate::BoxFuture<'_, BistreResult<Vec<bistre_protocol::CursorEventRecord>>> {
+        (*self).replay_events_after(after_cursor, limit)
+    }
+
+    fn subscribe_events(&self) -> EngineEventReceiver {
+        (*self).subscribe_events()
+    }
+}
+
+async fn active_cursor<E: EventStreamSource + ?Sized>(
+    engine: &E,
+    epoch: u64,
+) -> BistreResult<EventStreamCursor> {
     Ok(engine.latest_event_cursor().await?.with_daemon_epoch(epoch))
 }
 
-/// Delivers one live non-streamed-only event alongside any persisted log rows after `state`,
-/// matching `event.without_content()` against persisted records so content-bearing events are
-/// sent once with intact live content instead of a blank-content replay copy plus a duplicate.
-async fn deliver_live_logged_event<W: AsyncWrite + Unpin + Send>(
-    engine: &dyn EngineClient,
+/// Delivers one live non-streamed-only event using its persisted cursor metadata when available.
+///
+/// On the steady-state no-gap path (`event_cursor == Some(state.cursor + 1)` in the same epoch),
+/// advances `state.cursor` and writes the live frame directly with zero `replay_events_after`
+/// calls. Only when a cursor gap or epoch reset exists does it replay missed rows, matching the
+/// live content-bearing event by integer `record.cursor == event_cursor` and flushing the replay
+/// page in one batched IPC write.
+async fn deliver_live_logged_event<E: EventStreamSource + ?Sized, W: AsyncWrite + Unpin + Send>(
+    engine: &E,
     writer: &mut W,
     base_epoch: u64,
     state: &mut EventStreamCursor,
-    event: EngineEvent,
+    envelope: BroadcastEvent,
     scratch: &mut Vec<u8>,
 ) -> BistreResult<()> {
-    if state.reconcile_live(active_cursor(engine, base_epoch).await?, MAX_REPLAY_EVENTS) {
+    let (event, event_cursor) = envelope.into_parts();
+    let latest = active_cursor(engine, base_epoch).await?;
+    if !state.needs_reset(latest)
+        && let Some(cursor) = event_cursor
+    {
+        if cursor == state.cursor.saturating_add(1) {
+            state.cursor = cursor;
+            return send(writer, *state, Some(event), scratch).await;
+        }
+        if cursor <= state.cursor {
+            return Ok(());
+        }
+    }
+    if state.reconcile_live(latest, MAX_REPLAY_EVENTS) {
         return send(writer, *state, Some(event), scratch).await;
     }
     let logged = engine
         .replay_events_after(state.cursor, REPLAY_PAGE)
         .await?;
-    let full_json = serde_json::to_string(&event)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize"))?;
-    let stripped_json = serde_json::to_string(&event.without_content())
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "event_serialize"))?;
     let mut live_event = Some(event);
+    let mut batch = IpcFrameBatchWriter::new(scratch);
     for record in logged {
         state.cursor = record.cursor;
-        let raw_str = record.event.get();
-        if live_event.is_some() && (raw_str == full_json || raw_str == stripped_json) {
-            send(writer, *state, live_event.take(), scratch).await?;
+        if event_cursor == Some(record.cursor) {
+            if let Some(ev) = live_event.take() {
+                let frame = DaemonEventFrame::from_cursor(*state, Some(ev));
+                batch.push_frame(writer, &frame).await?;
+            }
         } else if record
             .event_kind()
             .is_some_and(|kind| EngineEvent::is_known_kind(&kind))
         {
-            send_raw(writer, *state, Some(record.event.as_ref()), scratch).await?;
+            let frame = RawDaemonEventFrame {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                daemon_epoch: state.epoch,
+                cursor: state.cursor,
+                event: Some(record.event.as_ref()),
+            };
+            batch.push_frame(writer, &frame).await?;
         }
     }
     if let Some(unmatched) = live_event {
-        send(writer, *state, Some(unmatched), scratch).await?;
+        let frame = DaemonEventFrame::from_cursor(*state, Some(unmatched));
+        batch.push_frame(writer, &frame).await?;
     }
-    Ok(())
+    batch.flush(writer).await
 }
 
 async fn flush_streaming_ring<W: AsyncWrite + Unpin + Send>(
@@ -90,10 +146,12 @@ async fn flush_streaming_ring<W: AsyncWrite + Unpin + Send>(
     state: EventStreamCursor,
     scratch: &mut Vec<u8>,
 ) -> BistreResult<()> {
+    let mut batch = IpcFrameBatchWriter::new(scratch);
     while let Some(event) = ring.pop_front() {
-        send(writer, state, Some(event), scratch).await?;
+        let frame = DaemonEventFrame::from_cursor(state, Some(event));
+        batch.push_frame(writer, &frame).await?;
     }
-    Ok(())
+    batch.flush(writer).await
 }
 
 fn push_to_ring(ring: &mut StreamingEventRing, event: EngineEvent) {
@@ -105,9 +163,9 @@ fn push_to_ring(ring: &mut StreamingEventRing, event: EngineEvent) {
     }
 }
 
-async fn handle_live_burst<W: AsyncWrite + Unpin + Send>(
-    engine: &dyn EngineClient,
-    rx: &mut broadcast::Receiver<EngineEvent>,
+async fn handle_live_burst<E: EventStreamSource + ?Sized, W: AsyncWrite + Unpin + Send>(
+    engine: &E,
+    rx: &mut EngineEventReceiver,
     ring: &mut StreamingEventRing,
     writer: &mut W,
     base_epoch: u64,
@@ -119,9 +177,12 @@ async fn handle_live_burst<W: AsyncWrite + Unpin + Send>(
     let mut lagged = false;
     push_to_ring(ring, first);
     for _ in 0..MAX_BURST_DRAIN {
-        match rx.try_recv() {
-            Ok(ev) if !ev.may_be_persisted() && !matches!(ev, EngineEvent::EventStreamRestored) => {
-                push_to_ring(ring, ev);
+        match rx.try_recv_envelope() {
+            Ok(ev)
+                if !ev.event().may_be_persisted()
+                    && !matches!(ev.event(), EngineEvent::EventStreamRestored) =>
+            {
+                push_to_ring(ring, ev.into_event());
             }
             Ok(ev) => {
                 deferred_durable = Some(ev);
@@ -142,7 +203,7 @@ async fn handle_live_burst<W: AsyncWrite + Unpin + Send>(
         *state = replay(engine, *state, base_epoch, writer, scratch).await?;
     }
     match deferred_durable {
-        Some(EngineEvent::EventStreamRestored) => {
+        Some(ev) if matches!(ev.event(), EngineEvent::EventStreamRestored) => {
             *state = active_cursor(engine, base_epoch).await?;
             send(
                 writer,
@@ -162,8 +223,8 @@ async fn handle_live_burst<W: AsyncWrite + Unpin + Send>(
 
 /// Streams events to one app: replays what was logged after `after`, says where the live
 /// stream starts, then forwards every live event until the app closes the connection.
-async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
-    engine: &dyn EngineClient,
+async fn stream_events<E: EventStreamSource + ?Sized, S: AsyncRead + AsyncWrite + Unpin + Send>(
+    engine: &E,
     stream: S,
     after: Option<EventStreamCursor>,
     apps: &AttachedApps,
@@ -186,12 +247,12 @@ async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
     heartbeat.tick().await;
     loop {
         tokio::select! {
-            recv = rx.recv() => match recv {
-                Ok(EngineEvent::EventStreamRestored) => {
+            recv = rx.recv_envelope() => match recv {
+                Ok(envelope) if matches!(envelope.event(), EngineEvent::EventStreamRestored) => {
                     state = active_cursor(engine, base_epoch).await?;
                     send(&mut writer, state, Some(EngineEvent::EventStreamRestored), &mut scratch).await?;
                 }
-                Ok(event) if !event.may_be_persisted() => {
+                Ok(envelope) if !envelope.event().may_be_persisted() => {
                     handle_live_burst(
                         engine,
                         &mut rx,
@@ -199,17 +260,17 @@ async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
                         &mut writer,
                         base_epoch,
                         &mut state,
-                        event,
+                        envelope.into_event(),
                         &mut scratch,
                     ).await?;
                 }
-                Ok(event) => {
+                Ok(envelope) => {
                     deliver_live_logged_event(
                         engine,
                         &mut writer,
                         base_epoch,
                         &mut state,
-                        event,
+                        envelope,
                         &mut scratch,
                     )
                     .await?;
@@ -234,8 +295,8 @@ async fn stream_events<S: AsyncRead + AsyncWrite + Unpin + Send>(
 /// Sends the newest [`MAX_REPLAY_EVENTS`] events logged after `after` and returns the cursor
 /// reached. Resets to `0` (bounded by `MAX_REPLAY_EVENTS`) when the epoch changes or
 /// `latest < after`.
-async fn replay<W: AsyncWrite + Unpin + Send>(
-    engine: &dyn EngineClient,
+async fn replay<E: EventStreamSource + ?Sized, W: AsyncWrite + Unpin + Send>(
+    engine: &E,
     after: EventStreamCursor,
     base_epoch: u64,
     writer: &mut W,
@@ -255,16 +316,24 @@ async fn replay<W: AsyncWrite + Unpin + Send>(
             .replay_events_after(state.cursor, REPLAY_PAGE)
             .await?;
         let full = page.len() >= REPLAY_PAGE as usize;
+        let mut batch = IpcFrameBatchWriter::new(scratch);
         for record in page {
             state.cursor = record.cursor;
             if record
                 .event_kind()
                 .is_some_and(|kind| EngineEvent::is_known_kind(&kind))
             {
-                send_raw(writer, state, Some(record.event.as_ref()), scratch).await?;
+                let frame = RawDaemonEventFrame {
+                    protocol_version: IPC_PROTOCOL_VERSION,
+                    daemon_epoch: state.epoch,
+                    cursor: state.cursor,
+                    event: Some(record.event.as_ref()),
+                };
+                batch.push_frame(writer, &frame).await?;
             }
             sent = sent.saturating_add(1);
         }
+        batch.flush(writer).await?;
         if !full {
             return Ok(state);
         }
@@ -292,22 +361,6 @@ async fn send<W: AsyncWrite + Unpin + Send>(
     .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
 }
 
-async fn send_raw<W: AsyncWrite + Unpin + Send>(
-    writer: &mut W,
-    state: EventStreamCursor,
-    event: Option<&RawValue>,
-    scratch: &mut Vec<u8>,
-) -> BistreResult<()> {
-    let frame = RawDaemonEventFrame {
-        protocol_version: IPC_PROTOCOL_VERSION,
-        daemon_epoch: state.epoch,
-        cursor: state.cursor,
-        event,
-    };
-    tokio::time::timeout(
-        IPC_FRAME_TIMEOUT,
-        write_ipc_frame_with_buf(writer, &frame, scratch),
-    )
-    .await
-    .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
-}
+#[cfg(test)]
+#[path = "daemon_events_tests.rs"]
+mod tests;

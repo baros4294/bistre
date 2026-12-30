@@ -196,7 +196,7 @@ struct HousekeepingLoop {
     apps: Arc<AttachedApps>,
     active_scoped: bool,
     tray_active: watch::Receiver<bool>,
-    events: tokio::sync::broadcast::Receiver<EngineEvent>,
+    events: bistre_core::EngineEventReceiver,
     cron_wake: Arc<Notify>,
     cron_epoch: fn() -> u64,
     initial_delay: Duration,

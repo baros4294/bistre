@@ -347,7 +347,7 @@ impl LiveStreamState {
         &mut self,
         session_id: &str,
         pcm_slice: &[u8],
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     ) {
         if pcm_slice.len() < 2 {
             return;
@@ -371,7 +371,7 @@ impl LiveStreamState {
         session_id: &str,
         pcm: &[u8],
         sample_rate_hz: u32,
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
         billing: Option<&mut LiveVoiceBilling>,
     ) {
         if let Some(b) = billing {
@@ -397,7 +397,7 @@ impl LiveStreamState {
     pub(crate) fn flush_turn_done(
         &mut self,
         session_id: &str,
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     ) {
         let even = self.pcm_buf.len() & !1;
         if even >= 2 {
@@ -415,7 +415,7 @@ impl LiveStreamState {
         &mut self,
         session_id: &str,
         cancel_remote_response: bool,
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     ) {
         let was_active = self.speaking || !self.pcm_buf.is_empty();
         self.pcm_buf.clear();
@@ -439,7 +439,7 @@ pub(crate) fn process_inbound_ws_msg(
     session_id: &str,
     dialect: ProviderDialect,
     state: &mut LiveStreamState,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) -> InboundAction {
     match inbound {

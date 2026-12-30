@@ -27,7 +27,7 @@ use crate::{
 #[cfg(test)]
 pub(super) fn persist_and_emit(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     tag: &'static str,
     task: BackgroundTaskRecord,
 ) {
@@ -38,7 +38,7 @@ pub(super) fn persist_and_emit(
 
 pub(super) async fn persist_and_emit_async(
     storage: &Arc<StorageHandle>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     tag: &'static str,
     task: BackgroundTaskRecord,
 ) {
@@ -61,7 +61,7 @@ struct SupervisedResult {
 
 pub(super) struct SupervisorContext {
     pub(super) storage: Arc<StorageHandle>,
-    pub(super) events_tx: broadcast::Sender<EngineEvent>,
+    pub(super) events_tx: broadcast::Sender<crate::BroadcastEvent>,
     pub(super) state: Arc<Mutex<ManagerState>>,
     pub(super) task_id: String,
     pub(super) thread_id: String,

@@ -412,8 +412,8 @@ impl EngineClient for LocalIpcEngine {
         })
     }
 
-    fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
-        self.events_tx.subscribe()
+    fn subscribe_events(&self) -> crate::EngineEventReceiver {
+        crate::EngineEventReceiver::from_plain(self.events_tx.subscribe())
     }
 
     /// The app is leaving: end the event subscription so the daemon knows it was left alone.

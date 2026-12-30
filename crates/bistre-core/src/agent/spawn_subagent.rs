@@ -9,9 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
-    NodeRecord, NodeRole, ReasoningEffort, SpendPurpose, ThreadMode, ToolRiskTier,
-    VerifiedCapability,
+    BistreError, BistreResult, DiagnosticKey, GenerationParams, MoneyMicros, NodeRecord, NodeRole,
+    ReasoningEffort, SpendPurpose, ThreadMode, ToolRiskTier, VerifiedCapability,
 };
 use bistre_storage::StorageHandle;
 use serde_json::Value;
@@ -44,7 +43,7 @@ use super::spawn_subagent_policy::{
 struct SubagentStepEnv<'a, 's> {
     storage: &'a Arc<StorageHandle>,
     services: &'a StreamServices,
-    events_tx: &'a broadcast::Sender<EngineEvent>,
+    events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     sub_catalog: &'a ActiveToolCatalog,
     sub_helper: &'a HelperContext<'a, 's>,
     sub_cancel: &'a Arc<AtomicStopSignal>,
@@ -333,7 +332,7 @@ pub(crate) async fn dispatch_spawn_subagent(
     services: &StreamServices,
     parent_catalog: &ActiveToolCatalog,
     helper: &HelperContext<'_, '_>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     args: &Value,
@@ -361,7 +360,7 @@ pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     services: &StreamServices,
     parent_catalog: &ActiveToolCatalog,
     helper: &HelperContext<'_, '_>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     args: &Value,

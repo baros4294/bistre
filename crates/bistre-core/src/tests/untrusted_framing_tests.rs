@@ -476,7 +476,7 @@ async fn host_broker_frames_termux_shell_output() -> TestResult {
 
     let tmp = tempdir()?;
     let broker = Arc::new(HostActionBroker::new());
-    let (events_tx, mut rx) = tokio::sync::broadcast::channel(8);
+    let (events_tx, mut rx) = tokio::sync::broadcast::channel::<crate::BroadcastEvent>(8);
     let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let broker_c = Arc::clone(&broker);
     let oversized = format!(
@@ -484,8 +484,9 @@ async fn host_broker_frames_termux_shell_output() -> TestResult {
         "A".repeat(MAX_TOOL_OUTPUT_BYTES + 4096)
     );
     let responder = crate::task_spawn::spawn_erased(async move {
-        if let Ok(bistre_protocol::EngineEvent::HostActionRequested { request_id, .. }) =
-            rx.recv().await
+        if let Ok(ev) = rx.recv().await
+            && let bistre_protocol::EngineEvent::HostActionRequested { request_id, .. } =
+                ev.into_event()
         {
             assert!(broker_c.deliver(
                 &request_id,
@@ -523,7 +524,7 @@ async fn host_broker_frames_computer_use_output() -> TestResult {
 
     let tmp = tempdir()?;
     let broker = Arc::new(HostActionBroker::new());
-    let (events_tx, mut rx) = tokio::sync::broadcast::channel(8);
+    let (events_tx, mut rx) = tokio::sync::broadcast::channel::<crate::BroadcastEvent>(8);
     let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let broker_c = Arc::clone(&broker);
     let oversized = format!(
@@ -531,8 +532,9 @@ async fn host_broker_frames_computer_use_output() -> TestResult {
         "B".repeat(MAX_TOOL_OUTPUT_BYTES + 4096)
     );
     let responder = crate::task_spawn::spawn_erased(async move {
-        if let Ok(bistre_protocol::EngineEvent::HostActionRequested { request_id, .. }) =
-            rx.recv().await
+        if let Ok(ev) = rx.recv().await
+            && let bistre_protocol::EngineEvent::HostActionRequested { request_id, .. } =
+                ev.into_event()
         {
             assert!(broker_c.deliver(
                 &request_id,
