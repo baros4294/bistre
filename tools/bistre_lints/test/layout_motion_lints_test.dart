@@ -45,7 +45,7 @@ void f() {
     expect(collector.nonDirectionalGeometry, hasLength(4));
   });
 
-  test('bans nested IntrinsicWidth, shrinkWrap lists, inline Markdown', () {
+  test('bans nested IntrinsicWidth, shrinkWrap lists, inline callbacks', () {
     final collector = analyzeLintSource('''
 import 'dart:ui' as ui;
 
@@ -83,7 +83,7 @@ Widget good(dynamic rec, void Function(String) copy) {
     expect(collector.undisposedResources, hasLength(1));
   });
 
-  test('forbids static FadeTransition), raw OverlayEntry', () {
+  test('forbids static FadeTransition, raw OverlayEntry outside design', () {
     final collector = analyzeLintSource('''
 import 'package:flutter/widgets.dart' as w;
 
@@ -112,7 +112,7 @@ Widget buildBad(Animation<double> anim) {
     expect(collector.rawOverlayEntries, hasLength(2));
   });
 
-  test('bans horizontal extensible chip/wrap rows, unapproved', () {
+  test('bans horizontal extensible chip rows, dynamic segments', () {
     final collector = analyzeLintSource('''
 Widget buildBad(List<String> items, bool useDropdown) {
   return Column(
@@ -305,7 +305,7 @@ Widget buildGood() {
     expect(good.settingsMultiColumn, isEmpty);
   });
 
-  test('bans un-animated dialogs, instant PageRouteBuilder, unconditional', () {
+  test('bans un-animated dialogs, unconditional Duration.zero transitions', () {
     final bad = analyzeLintSource('''
 Widget buildRoutes(BuildContext context, Widget child) {
   showDialog(context: context, builder: (_) => child);
@@ -352,7 +352,7 @@ Route<void> buildLegacy(Widget child) {
     expect(enforcedRootShell.instantTransitions, hasLength(1));
   });
 
-  test('bans BouncingScrollPhysics, direct ClampingScrollPhysics, ad-hoc', () {
+  test('bans bouncing or ad-hoc non-smooth scroll physics overrides', () {
     final bad = analyzeLintSource('''
 class CustomScroll extends ScrollBehavior {}
 

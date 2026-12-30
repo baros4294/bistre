@@ -14,8 +14,6 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
-  # A run started by hand from a branch (a dry run) names its files `dry-run`: a branch name
-  # may hold a slash, which file names cannot.
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dry-run' }}
   RUST_VERSION: "1.100.1"
   FLUTTER_VERSION: "3.50.1"
@@ -26,9 +24,6 @@ env:
 jobs:
   ci:
     name: Verify CI
-    # The release builds only a commit on which CI already ran every gate and passed: the push
-    # to main (or a CI run started by hand on a dry-run branch). Pull request runs may plan
-    # jobs out, so they do not count.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -42,50 +37,21 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-
-          gh_retry() {
-            local max_attempts=3
-            local delay="${RELEASE_CI_RETRY_DELAY_SECONDS:-5}"
-            local attempt=1
-            local out_file err_file rc err_text err_lc
-            local http_net_re='(^|[^[:alnum:]#/])(429|500|502|503|504)([^[:alnum:]/]|$)|too many requests|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
-            out_file="$(mktemp)"
-            err_file="$(mktemp)"
-            while true; do
-              rc=0
-              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
-              if [ "$rc" -eq 0 ]; then
-                cat "$out_file"
-                if [ -s "$err_file" ]; then
-                  cat "$err_file" >&2
-                fi
-                rm -f "$out_file" "$err_file"
-                return 0
-              fi
-              if [ -s "$out_file" ]; then
-                cat "$out_file" >&2
-              fi
-              if [ -s "$err_file" ]; then
-                cat "$err_file" >&2
-              fi
-              err_text="$(cat "$err_file" "$out_file")"
-              err_lc="${err_text,,}"
-              if [ "$attempt" -lt "$max_attempts" ] && [[ "$err_lc" =~ $http_net_re ]]; then
-                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
-                sleep "$delay"
-                attempt=$((attempt + 1))
-                continue
-              fi
-              rm -f "$out_file" "$err_file"
-              return "$rc"
-            done
-          }
-
-          passed="$(gh_retry run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success \
-            --limit 100 --json event \
-            --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')"
-          if [ "$passed" -eq 0 ]; then
-            echo "ERROR: no full CI run passed on ${SHA}; start one with: gh workflow run ci.yml --ref <branch>"
+          transient='(429|500|502|503|504)|too many requests|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|\beof\b'
+          delay="${RELEASE_CI_RETRY_DELAY_SECONDS:-5}"
+          out=""
+          for attempt in 1 2 3; do
+            rc=0
+            out="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success --limit 100 --json event --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length' 2>&1)" || rc=$?
+            [ "$rc" -eq 0 ] && break
+            echo "$out" >&2
+            if [ "$attempt" -lt 3 ] && printf '%s' "${out,,}" | grep -Eq "$transient"; then
+              sleep "$delay"; continue
+            fi
+            exit "$rc"
+          done
+          if [ "${out:-0}" -eq 0 ]; then
+            echo "ERROR: no full CI run passed on ${SHA}; start one with: gh workflow run ci.yml --ref <branch>" >&2
             exit 1
           fi
 
@@ -99,7 +65,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
-      contents: read # checkout source to build ota_manifest and bistre-tool in parallel with Stage 1
+      contents: read # checkout source to build ota_manifest and bistre-tool in parallel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -110,56 +76,29 @@ jobs:
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/bistre-tools-setup"
-          rm -rf "$par_dir"
-          mkdir -p "$par_dir"
-          (
-            set -euo pipefail
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends mold
-          ) >"${par_dir}/mold.log" 2>&1 &
-          pid_mold=$!
-          (
-            set -euo pipefail
-            bash .github/scripts/install-rust.sh
-          ) >"${par_dir}/rust.log" 2>&1 &
-          pid_rust=$!
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          (sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mold) >"${par_dir}/mold.log" 2>&1 & pid_mold=$!
+          bash .github/scripts/install-rust.sh >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
           rc_mold=0; wait "$pid_mold" || rc_mold=$?
           rc_rust=0; wait "$pid_rust" || rc_rust=$?
-          echo "::group::Install mold via apt-get"
-          cat "${par_dir}/mold.log"
-          echo "::endgroup::"
-          echo "::group::Install Rust toolchain"
-          cat "${par_dir}/rust.log"
-          echo "::endgroup::"
-          if [ "$rc_mold" -ne 0 ]; then exit "$rc_mold"; fi
-          if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
-      - name: Build ota_manifest and bistre-tool in parallel from clean checkout (cache-free)
+          echo "::group::Install mold"; cat "${par_dir}/mold.log"; echo "::endgroup::"
+          echo "::group::Install Rust toolchain"; cat "${par_dir}/rust.log"; echo "::endgroup::"
+          [ "$rc_mold" -eq 0 ] || exit "$rc_mold"
+          [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
+      - name: Build ota_manifest and bistre-tool in parallel (cache-free)
         shell: bash
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/bistre-tools-build"
-          rm -rf "$par_dir"
-          mkdir -p "$par_dir" release-tools
-          (
-            set -euo pipefail
-            cargo build --locked -p bistre-core --bin ota_manifest
-          ) >"${par_dir}/ota.log" 2>&1 &
-          pid_ota=$!
-          (
-            set -euo pipefail
-            CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release -p bistre-tool
-          ) >"${par_dir}/tool.log" 2>&1 &
-          pid_tool=$!
+          rm -rf "$par_dir"; mkdir -p "$par_dir" release-tools
+          cargo build --locked -p bistre-core --bin ota_manifest >"${par_dir}/ota.log" 2>&1 & pid_ota=$!
+          CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release -p bistre-tool >"${par_dir}/tool.log" 2>&1 & pid_tool=$!
           rc_ota=0; wait "$pid_ota" || rc_ota=$?
           rc_tool=0; wait "$pid_tool" || rc_tool=$?
-          echo "::group::Build ota_manifest tool"
-          cat "${par_dir}/ota.log"
-          echo "::endgroup::"
-          echo "::group::Build bistre-tool (release)"
-          cat "${par_dir}/tool.log"
-          echo "::endgroup::"
-          if [ "$rc_ota" -ne 0 ]; then exit "$rc_ota"; fi
-          if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
+          echo "::group::Build ota_manifest"; cat "${par_dir}/ota.log"; echo "::endgroup::"
+          echo "::group::Build bistre-tool"; cat "${par_dir}/tool.log"; echo "::endgroup::"
+          [ "$rc_ota" -eq 0 ] || exit "$rc_ota"
+          [ "$rc_tool" -eq 0 ] || exit "$rc_tool"
           cp -f target/debug/ota_manifest release-tools/ota_manifest
           cp -f target-tool/release/bistre-tool release-tools/bistre-tool
           chmod 0755 release-tools/ota_manifest release-tools/bistre-tool
@@ -175,29 +114,23 @@ jobs:
     name: Build Desktop (linux-x64)
     needs: [ci]
     runs-on: ubuntu-24.04
-    # glibc 2.31 + libstdc++ 3.4.28: binaries run everywhere the declared Linux floor promises.
     container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
     timeout-minutes: 35
     permissions:
       contents: read # checkout source for Linux desktop release build
-      id-token: write # OIDC token for the Sigstore build-provenance attestation
-      attestations: write # store the build-provenance attestation on the repository
+      id-token: write # OIDC token for Sigstore build-provenance attestation
+      attestations: write # store build-provenance attestation
     steps:
-      # Before checkout, so checkout finds git and keeps the history SOURCE_DATE_EPOCH reads.
-      - name: Install Linux release dependencies (inside the glibc 2.31 container, as root)
+      - name: Install Linux release dependencies (glibc 2.31 container)
         shell: bash
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           set -euo pipefail
-          echo "::group::Install Linux release build dependencies"
-          apt-get update
+          apt-get update -qq
           apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file \
             clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
-          # Align container Flutter toolcache path with bare ubuntu-24.04 runners so release hits
-          # the main Flutter cache instead of re-downloading 1.56 GiB or saving a duplicate tag cache.
-          mkdir -p /opt/hostedtoolcache
-          echo "::endgroup::"
+          mkdir -p /opt/hostedtoolcache /home/runner/.pub-cache
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -205,175 +138,100 @@ jobs:
           persist-credentials: false
       - name: Install pinned Rust toolchain
         shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh --component rust-src
-          echo "::endgroup::"
-      # Linux uses a dedicated glibc 2.31 container-scoped dependency cache (never mixing glibc 2.39);
-      # workspace crates are always compiled fresh from source.
+        run: bash .github/scripts/install-rust.sh --component rust-src
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- container-scoped glibc 2.31 dependency cache; saved only on main dry-runs, read-only on tags, --locked build
+        with: # zizmor: ignore[cache-poisoning] -- container-scoped glibc 2.31 dependency cache; read-only on tags, --locked build
           shared-key: release-linux-glibc231-v3
           cache-workspace-crates: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches with exact host paths; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          cache-path: /opt/hostedtoolcache/flutter/stable-${{ env.FLUTTER_VERSION }}-x64
           pub-cache: true
-      # The container runs as root, but the runner user owns the checkout and the Flutter SDK,
-      # so git refuses both until they are marked safe (Flutter reads its own version with git).
-      - name: Trust the checkout and the Flutter SDK inside the container
+          pub-cache-path: /home/runner/.pub-cache
+      - name: Trust checkout and Flutter SDK and pin SOURCE_DATE_EPOCH
         shell: bash
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory "$FLUTTER_ROOT"
-      - name: Pin archive and package timestamps to the tagged commit (SOURCE_DATE_EPOCH)
-        shell: bash
-        run: |
-          set -euo pipefail
           epoch="$(git log -1 --format=%ct)"
-          if ! [[ "$epoch" =~ ^[0-9]+$ ]]; then
-            echo "ERROR: could not read the tagged commit's time"
-            exit 1
-          fi
+          [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "ERROR: could not read commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"
-      - name: Build Rust daemon, FFI, bistre-tool, and Flutter Linux release bundle in parallel (locked)
+      - name: Build Rust daemon, FFI, bistre-tool, and Flutter Linux release bundle in parallel
         shell: bash
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-          # Runner paths stay out of the shipped binaries. Linux uses lld for fast, deterministic links.
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/bistre-release-par"
-          rm -rf "$par_dir"
-          mkdir -p "$par_dir"
-          rust_log="${par_dir}/rust.log"
-          tool_log="${par_dir}/tool.log"
-          flutter_log="${par_dir}/flutter.log"
-
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          bash .github/scripts/build-desktop-release.sh rust --platform linux --glibc231 >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
           (
             set -euo pipefail
-            # Build bistre-daemon then bistre-ffi sequentially in default target/ with the same
-            # release-daemon profile so Cargo reuses -Z build-std and shared crates while keeping
-            # isolated per-crate feature graphs.
-            RUSTC_BOOTSTRAP=1 \
-            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-            CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
-              cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-            mkdir -p target/release
-            cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release/bistre-daemon
-            objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
-
-            RUSTC_BOOTSTRAP=1 \
-            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-            CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
-              cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-            cp -f target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so target/release/libbistre_ffi.so
-            objcopy -R .eh_frame -R .gcc_except_table target/release/libbistre_ffi.so
-          ) >"$rust_log" 2>&1 &
-          pid_rust=$!
-
-          (
-            set -euo pipefail
-            CARGO_TARGET_DIR=target-tool \
-            CARGO_PROFILE_RELEASE_LTO=off \
-            RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+            CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
               cargo build --locked --release -p bistre-tool
             mkdir -p target/release
             cp -f target-tool/release/bistre-tool target/release/bistre-tool
             chmod 0755 target/release/bistre-tool
             rm -rf target-tool
-          ) >"$tool_log" 2>&1 &
-          pid_tool=$!
-
+          ) >"${par_dir}/tool.log" 2>&1 & pid_tool=$!
           (
             set -euo pipefail
-            cd apps/bistre_app
-            if ! flutter pub get --enforce-lockfile --offline; then
-              bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-            fi
-            flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
-            rm -f build/linux/x64/release/bundle/data/flutter_assets/NOTICES.Z \
-                  build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
-                  build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
-          ) >"$flutter_log" 2>&1 &
-          pid_flutter=$!
-
+            (cd apps/bistre_app && (flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile))
+            bash .github/scripts/build-desktop-release.sh flutter --platform linux
+          ) >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
           rc_rust=0; wait "$pid_rust" || rc_rust=$?
           rc_tool=0; wait "$pid_tool" || rc_tool=$?
-          rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
-
-          echo "::group::Build Rust daemon and FFI library (release-daemon)"
-          cat "$rust_log"
-          echo "::endgroup::"
-          echo "::group::Build bistre-tool (size-check)"
-          cat "$tool_log"
-          echo "::endgroup::"
-          echo "::group::Build Flutter Linux release bundle"
-          cat "$flutter_log"
-          echo "::endgroup::"
-
-          if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
-          if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
-          if [ "$rc_flutter" -ne 0 ]; then exit "$rc_flutter"; fi
+          rc_fl=0; wait "$pid_fl" || rc_fl=$?
+          echo "::group::Build Rust daemon and FFI"; cat "${par_dir}/rust.log"; echo "::endgroup::"
+          echo "::group::Build bistre-tool"; cat "${par_dir}/tool.log"; echo "::endgroup::"
+          echo "::group::Build Flutter Linux release bundle"; cat "${par_dir}/flutter.log"; echo "::endgroup::"
+          [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
+          [ "$rc_tool" -eq 0 ] || exit "$rc_tool"
+          [ "$rc_fl" -eq 0 ] || exit "$rc_fl"
       - name: Enforce Linux desktop binary and bundle size ratchet
         shell: bash
-        run: |
-          set -euo pipefail
-          ./target/release/bistre-tool size-check
-      - name: Stage and package Linux release installers and archives with SHA-256 checksums
+        run: ./target/release/bistre-tool size-check
+      - name: Stage and package Linux release artifacts with ABI floors and checksums
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist stage
-          # Package metadata carries the SemVer version (including optional prerelease suffix, A-065)
-          # reported by the shipped daemon; a dry run's tag (`dry-run`) names files only.
           version="$(target/release/bistre-daemon --health-check --data-dir "$(mktemp -d)" \
             | sed -nE 's/.*"core_version":"([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)".*/\1/p')"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
-            echo "ERROR: the daemon reported no valid SemVer core_version ('${version}')"
-            exit 1
-          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]] || { echo "ERROR: invalid core_version '${version}'" >&2; exit 1; }
           if [ "$RELEASE_TAG" != "dry-run" ] && [ "v${version}" != "$RELEASE_TAG" ]; then
-            echo "ERROR: tag ${RELEASE_TAG} does not match the built version ${version}"
+            echo "ERROR: tag ${RELEASE_TAG} does not match built version ${version}" >&2
             exit 1
           fi
           cp -a apps/bistre_app/build/linux/x64/release/bundle/. stage/
           mkdir -p stage/lib
           cp -f target/release/libbistre_ffi.so stage/lib/libbistre_ffi.so
           cp target/release/bistre-daemon stage/
-          # Enforce BOTH glibc (<= 2.31) and libstdc++ (GLIBCXX_ <= 3.4.28) floors on staged ELFs.
           newest_glibc="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
             | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -n 1)"
-          echo "Newest glibc symbol needed: ${newest_glibc}"
           if [ -z "$newest_glibc" ] || [ "$(printf '%s\n2.31\n' "$newest_glibc" | sort -V | tail -n 1)" != "2.31" ]; then
-            echo "ERROR: the Linux build needs glibc ${newest_glibc:-unknown}, above the declared 2.31 floor"
-            exit 1
+            echo "ERROR: Linux build needs glibc ${newest_glibc:-unknown} (> 2.31)" >&2; exit 1
           fi
           newest_glibcxx="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
             | grep -o 'GLIBCXX_[0-9][0-9.]*' | sed 's/GLIBCXX_//' | sort -Vu | tail -n 1 || true)"
-          echo "Newest GLIBCXX symbol needed: ${newest_glibcxx:-none}"
           if [ -n "$newest_glibcxx" ] && [ "$(printf '%s\n3.4.28\n' "$newest_glibcxx" | sort -V | tail -n 1)" != "3.4.28" ]; then
-            echo "ERROR: the Linux build needs GLIBCXX_${newest_glibcxx}, above the Ubuntu 20.04 floor (3.4.28)"
-            exit 1
+            echo "ERROR: Linux build needs GLIBCXX_${newest_glibcxx} (> 3.4.28)" >&2; exit 1
           fi
           relr_elfs="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && readelf -d "$1" | grep -Eq "^[[:space:]]*0x[0-9a-fA-F]+[[:space:]]+\((RELR|RELRSZ|RELRENT)\)([[:space:]]|$)" && printf "%s\n" "$1"' _ {} \;)"
           if [ -n "$relr_elfs" ]; then
-            echo "ERROR: staged Linux ELF(s) contain DT_RELR dynamic tags (requires glibc 2.36+, above the 2.31 floor):"
-            printf '%s\n' "$relr_elfs"
-            exit 1
+            echo "ERROR: staged Linux ELFs contain DT_RELR tags (requires glibc 2.36+):" >&2
+            printf '%s\n' "$relr_elfs" >&2; exit 1
           fi
           bash packaging/linux/build-packages.sh "$RELEASE_TAG" "$version" stage dist
           (cd dist && sha256sum bistre-* > "sha256sums-linux-x64.txt")
-          cat "dist/sha256sums-linux-x64.txt"
+          cat dist/sha256sums-linux-x64.txt
       - name: Attest build provenance (Sigstore)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
@@ -391,8 +249,8 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: read # checkout source for Windows desktop release build
-      id-token: write # OIDC token for the Sigstore build-provenance attestation
-      attestations: write # store the build-provenance attestation on the repository
+      id-token: write # OIDC token for Sigstore build-provenance attestation
+      attestations: write # store build-provenance attestation
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -411,21 +269,14 @@ jobs:
           }
       - name: Install pinned Rust toolchain
         shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh --component rust-src
-          echo "::endgroup::"
-      # Windows reuses the active main-scoped desktop release Rust cache from ci.yml (same OS,
-      # identical release-daemon flags, --locked build, workspace crates rebuilt fresh).
+        run: bash .github/scripts/install-rust.sh --component rust-src
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v3-windows-2025 cache; --locked build
           shared-key: rust-desktop-release-v3-windows-2025
           cache-workspace-crates: false
           save-if: false
           cache-bin: false
-      - name: Restore cached Windows bistre-tool binary (read-only from main cache)
-        id: bistre-tool-win-bin-cache
+      - name: Restore cached Windows bistre-tool binary (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped bistre-tool.exe keyed on tools/bistre-tool/** and Cargo.lock
           path: target/release/bistre-tool.exe
@@ -434,109 +285,55 @@ jobs:
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
           pub-cache: true
-      - name: Pin archive and package timestamps to the tagged commit (SOURCE_DATE_EPOCH)
+      - name: Pin archive and package timestamps (SOURCE_DATE_EPOCH)
         shell: bash
         run: |
           set -euo pipefail
           epoch="$(git log -1 --format=%ct)"
-          if ! [[ "$epoch" =~ ^[0-9]+$ ]]; then
-            echo "ERROR: could not read the tagged commit's time"
-            exit 1
-          fi
+          [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "ERROR: could not read commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"
-      - name: Build Rust daemon, FFI, and Flutter Windows release bundle in parallel (locked)
+      - name: Build Rust daemon, FFI, and Flutter Windows release bundle in parallel
         shell: bash
         env:
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/bistre-release-par"
-          rm -rf "$par_dir"
-          mkdir -p "$par_dir"
-          rust_log="${par_dir}/rust.log"
-          tool_log="${par_dir}/tool.log"
-          flutter_log="${par_dir}/flutter.log"
-
-          (
-            set -euo pipefail
-            RUSTC_BOOTSTRAP=1 \
-            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-            CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
-            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-              cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-            mkdir -p target/release
-            cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-
-            RUSTC_BOOTSTRAP=1 \
-            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-            CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
-            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-              cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-            cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll target/release/bistre_ffi.dll
-          ) >"$rust_log" 2>&1 &
-          pid_rust=$!
-
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          bash .github/scripts/build-desktop-release.sh rust --platform windows >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
           pid_tool=""
           if [ ! -f "target/release/bistre-tool.exe" ]; then
             (
               set -euo pipefail
-              CARGO_TARGET_DIR=target-tool \
-              CARGO_PROFILE_RELEASE_LTO=off \
-              RUSTFLAGS="" \
-                cargo build --locked --release -p bistre-tool
+              CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off RUSTFLAGS="" cargo build --locked --release -p bistre-tool
               mkdir -p target/release
               cp -f target-tool/release/bistre-tool.exe target/release/bistre-tool.exe
               rm -rf target-tool
-            ) >"$tool_log" 2>&1 &
-            pid_tool=$!
+            ) >"${par_dir}/tool.log" 2>&1 & pid_tool=$!
           fi
-
           (
             set -euo pipefail
-            cd apps/bistre_app
-            if ! flutter pub get --enforce-lockfile --offline; then
-              bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-            fi
-            flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
-            rm -f build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z \
-                  build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
-                  build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
-          ) >"$flutter_log" 2>&1 &
-          pid_flutter=$!
-
+            (cd apps/bistre_app && (flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile))
+            bash .github/scripts/build-desktop-release.sh flutter --platform windows
+          ) >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
           rc_rust=0; wait "$pid_rust" || rc_rust=$?
-          rc_tool=0
-          if [ -n "$pid_tool" ]; then
-            wait "$pid_tool" || rc_tool=$?
-          fi
-          rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
-
-          echo "::group::Build Rust daemon and FFI library (release-daemon)"
-          cat "$rust_log"
-          echo "::endgroup::"
-          if [ -n "$pid_tool" ]; then
-            echo "::group::Build bistre-tool (cache miss fallback)"
-            cat "$tool_log"
-            echo "::endgroup::"
-          fi
-          echo "::group::Build Flutter Windows release bundle"
-          cat "$flutter_log"
-          echo "::endgroup::"
-
-          if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
-          if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
-          if [ "$rc_flutter" -ne 0 ]; then exit "$rc_flutter"; fi
+          rc_tool=0; [ -n "$pid_tool" ] && { wait "$pid_tool" || rc_tool=$?; }
+          rc_fl=0; wait "$pid_fl" || rc_fl=$?
+          echo "::group::Build Rust daemon and FFI"; cat "${par_dir}/rust.log"; echo "::endgroup::"
+          [ -n "$pid_tool" ] && { echo "::group::Build bistre-tool"; cat "${par_dir}/tool.log"; echo "::endgroup::"; }
+          echo "::group::Build Flutter Windows release bundle"; cat "${par_dir}/flutter.log"; echo "::endgroup::"
+          [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
+          [ "$rc_tool" -eq 0 ] || exit "$rc_tool"
+          [ "$rc_fl" -eq 0 ] || exit "$rc_fl"
       - name: Enforce Windows desktop binary and bundle size ratchet
         shell: bash
-        run: |
-          set -euo pipefail
-          ./target/release/bistre-tool.exe size-check
-      - name: Smoke-check Windows executable ProductVersion and embedded icon resource
+        run: ./target/release/bistre-tool.exe size-check
+      - name: Smoke-check Windows executable ProductVersion and embedded icon
         if: github.ref_type == 'tag'
         shell: pwsh
         run: |
@@ -545,75 +342,43 @@ jobs:
           $info = (Get-Item $exe).VersionInfo
           $expected = $env:RELEASE_TAG -replace '^v', ''
           $actual = ($info.ProductVersion -split '\+')[0]
-          if ($actual -ne $expected) { throw "ProductVersion '$($info.ProductVersion)' does not match release tag '$env:RELEASE_TAG'" }
+          if ($actual -ne $expected) { throw "ProductVersion '$($info.ProductVersion)' does not match '$env:RELEASE_TAG'" }
           if ($info.ProductName -ne 'Bistre') { throw "ProductName '$($info.ProductName)' must be 'Bistre'" }
           Add-Type -Namespace BistreSmoke -Name Shell32 -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconExW(string lpszFile, int nIconIndex, System.IntPtr[] phiconLarge, System.IntPtr[] phiconSmall, uint nIcons);'
-          $icons = [BistreSmoke.Shell32]::ExtractIconExW($exe, -1, $null, $null, 0)
-          if ($icons -lt 1) { throw 'bistre_app.exe has no embedded icon resource' }
-          Write-Output "OK: ProductVersion $($info.ProductVersion), ProductName $($info.ProductName), $icons icon(s)"
-      - name: Stage and package Windows release installer and portable archive in parallel with SHA-256 checksums
+          if ([BistreSmoke.Shell32]::ExtractIconExW($exe, -1, $null, $null, 0) -lt 1) { throw 'bistre_app.exe has no embedded icon resource' }
+      - name: Stage and package Windows installer and portable archive in parallel
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist stage
           version="$(target/release/bistre-daemon.exe --health-check --data-dir "$(mktemp -d)" \
             | sed -nE 's/.*"core_version":"([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)".*/\1/p')"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
-            echo "ERROR: the daemon reported no valid SemVer core_version ('${version}')"
-            exit 1
-          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]] || { echo "ERROR: invalid core_version '${version}'" >&2; exit 1; }
           if [ "$RELEASE_TAG" != "dry-run" ] && [ "v${version}" != "$RELEASE_TAG" ]; then
-            echo "ERROR: tag ${RELEASE_TAG} does not match the built version ${version}"
-            exit 1
+            echo "ERROR: tag ${RELEASE_TAG} does not match built version ${version}" >&2; exit 1
           fi
           cp -a apps/bistre_app/build/windows/x64/runner/Release/. stage/
           cp -f target/release/bistre_ffi.dll stage/bistre_ffi.dll
           cp target/release/bistre-daemon.exe stage/
-
           iscc_bin="$(command -v iscc || true)"
-          if [ -z "$iscc_bin" ] && [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
-            iscc_bin="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-          fi
-          if [ -z "$iscc_bin" ]; then
-            echo "ERROR: Inno Setup compiler (ISCC.exe) not found on Windows runner"
-            exit 1
-          fi
+          [ -z "$iscc_bin" ] && [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] && iscc_bin="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -n "$iscc_bin" ] || { echo "ERROR: ISCC.exe not found" >&2; exit 1; }
           stage_win="$(cygpath -w "$(pwd)/stage")"
           dist_win="$(cygpath -w "$(pwd)/dist")"
-
           pkg_dir="${RUNNER_TEMP}/bistre-win-pkg"
-          rm -rf "$pkg_dir"
-          mkdir -p "$pkg_dir"
-          (
-            set -euo pipefail
-            cd stage
-            7z a "../dist/bistre-${RELEASE_TAG}-windows-x64.zip" .
-          ) >"${pkg_dir}/zip.log" 2>&1 &
-          pid_zip=$!
-          (
-            set -euo pipefail
-            MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "$iscc_bin" \
-              "/DMyAppVersion=${version}" \
-              "/DStageDir=${stage_win}" \
-              "/DOutputDir=${dist_win}" \
-              "/DOutputBaseFilename=bistre-${RELEASE_TAG}-windows-x64-setup" \
-              "packaging/windows/bistre.iss"
-          ) >"${pkg_dir}/inno.log" 2>&1 &
-          pid_inno=$!
-
+          rm -rf "$pkg_dir"; mkdir -p "$pkg_dir"
+          (cd stage && 7z a "../dist/bistre-${RELEASE_TAG}-windows-x64.zip" .) >"${pkg_dir}/zip.log" 2>&1 & pid_zip=$!
+          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "$iscc_bin" \
+            "/DMyAppVersion=${version}" "/DStageDir=${stage_win}" "/DOutputDir=${dist_win}" \
+            "/DOutputBaseFilename=bistre-${RELEASE_TAG}-windows-x64-setup" "packaging/windows/bistre.iss" >"${pkg_dir}/inno.log" 2>&1 & pid_inno=$!
           rc_zip=0; wait "$pid_zip" || rc_zip=$?
           rc_inno=0; wait "$pid_inno" || rc_inno=$?
-          echo "::group::Create portable Windows ZIP archive"
-          cat "${pkg_dir}/zip.log"
-          echo "::endgroup::"
-          echo "::group::Compile Windows Inno Setup installer"
-          cat "${pkg_dir}/inno.log"
-          echo "::endgroup::"
-          if [ "$rc_zip" -ne 0 ]; then exit "$rc_zip"; fi
-          if [ "$rc_inno" -ne 0 ]; then exit "$rc_inno"; fi
-
+          echo "::group::Portable Windows ZIP"; cat "${pkg_dir}/zip.log"; echo "::endgroup::"
+          echo "::group::Windows Inno Setup"; cat "${pkg_dir}/inno.log"; echo "::endgroup::"
+          [ "$rc_zip" -eq 0 ] || exit "$rc_zip"
+          [ "$rc_inno" -eq 0 ] || exit "$rc_inno"
           (cd dist && sha256sum bistre-* > "sha256sums-windows-x64.txt")
-          cat "dist/sha256sums-windows-x64.txt"
+          cat dist/sha256sums-windows-x64.txt
       - name: Attest build provenance (Sigstore)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
@@ -624,8 +389,6 @@ jobs:
           path: dist/*
           retention-days: 30
 
-  # The build job never sees the signing key. It builds a debug-signed intermediate that
-  # only sign-android re-signs; nothing from this job is published as-is.
   build-android:
     name: Build Android APK (arm64)
     needs: [ci]
@@ -641,9 +404,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Restore Gradle cache (read-only from main cache)
+      - name: Restore Gradle cache (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Gradle cache; every jar is SHA-256 verified by verification-metadata.xml
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Gradle cache; verified by verification-metadata.xml
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
@@ -663,24 +426,20 @@ jobs:
           cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
       - name: Install pinned Rust toolchain (aarch64-linux-android)
         shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Install Rust toolchain (aarch64-linux-android)"
-          bash .github/scripts/install-rust.sh --component rust-src --target aarch64-linux-android
-          echo "::endgroup::"
+        run: bash .github/scripts/install-rust.sh --component rust-src --target aarch64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; Cargo.lock enforced with --locked
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; --locked build
           shared-key: android-arm64-v3
           cache-workspace-crates: false
           save-if: false
           cache-bin: false
-      - name: Restore cached bistre-tool binary (read-only from main cache)
+      - name: Restore cached bistre-tool binary (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped bistre-tool binary keyed on tools/bistre-tool/** and Cargo.lock
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped bistre-tool binary
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced with --enforce-lockfile
+        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
@@ -688,7 +447,7 @@ jobs:
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
-      - name: Restore the pinned Android SDK and NDK (read-only from main cache)
+      - name: Restore pinned Android SDK and NDK (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK/NDK cache
           path: |
@@ -698,78 +457,51 @@ jobs:
           key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Provision Android SDK API 36 and pinned NDK r30
         shell: bash
-        run: |
-          set -euo pipefail
-          echo "::group::Provision Android SDK & NDK"
-          bash .github/scripts/provision-android-sdk.sh
-          echo "::endgroup::"
+        run: bash .github/scripts/provision-android-sdk.sh
       - name: Build Android arm64-v8a direct release APK
         working-directory: apps/bistre_app
         shell: bash
         env:
-          # Explicit, unshipped intermediate: sign-android replaces this signature.
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/bistre-android-par"
-          rm -rf "$par_dir"
-          mkdir -p "$par_dir"
-          (
-            set -euo pipefail
-            bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
-          ) >"${par_dir}/ffi.log" 2>&1 &
-          pid_ffi=$!
-          (
-            set -euo pipefail
-            if ! flutter pub get --enforce-lockfile --offline; then
-              bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-            fi
-          ) >"${par_dir}/pub.log" 2>&1 &
-          pid_pub=$!
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          bash ../../.github/scripts/build-android-ffi.sh arm64-v8a >"${par_dir}/ffi.log" 2>&1 & pid_ffi=$!
+          (flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile) >"${par_dir}/pub.log" 2>&1 & pid_pub=$!
           rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
           rc_pub=0; wait "$pid_pub" || rc_pub=$?
-          echo "::group::Build Android arm64-v8a libbistre_ffi.so"
-          cat "${par_dir}/ffi.log"
-          echo "::endgroup::"
-          echo "::group::Resolve Dart workspace dependencies"
-          cat "${par_dir}/pub.log"
-          echo "::endgroup::"
-          if [ "$rc_ffi" -ne 0 ]; then exit "$rc_ffi"; fi
-          if [ "$rc_pub" -ne 0 ]; then exit "$rc_pub"; fi
-          # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
-          # without dev_dependencies (integration_test); package_config is already up to date.
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
-      - name: Verify 16KB ELF alignment, permissions, and budgets of the intermediate
+          echo "::group::Build Android arm64-v8a libbistre_ffi.so"; cat "${par_dir}/ffi.log"; echo "::endgroup::"
+          echo "::group::Resolve Dart dependencies"; cat "${par_dir}/pub.log"; echo "::endgroup::"
+          [ "$rc_ffi" -eq 0 ] || exit "$rc_ffi"
+          [ "$rc_pub" -eq 0 ] || exit "$rc_pub"
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 \
+            --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart \
+            --dart-define=BISTRE_TARGET_PLATFORM=android \
+            --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
+      - name: Verify 16KB ELF alignment, permissions, and budgets
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p unsigned
           src="apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk"
-          if [ ! -x "./target/release/bistre-tool" ]; then
-            cargo build --locked --release -p bistre-tool
-          fi
+          [ -x "./target/release/bistre-tool" ] || cargo build --locked --release -p bistre-tool
           ./target/release/bistre-tool verify-apk "$src"
           cp "$src" "unsigned/bistre-${RELEASE_TAG}-android-arm64.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          # Not `bistre-*`, so the publish job can never pick up the intermediate.
           name: unsigned-android-arm64
           path: unsigned/*
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          # Dart symbols split out of the APK (`flutter symbolize` reads them for crash reports).
-          # Kept with the run, never published.
           name: symbols-android-arm64
           path: apps/bistre_app/build/debug-info/
           if-no-files-found: error
           retention-days: 90
 
-  # The only job holding the release keystore. It signs in an isolated step, then verifies the
-  # post-sign APK budgets, zipalign, 16 KB ELF alignment, and permissions in a secret-free step.
   sign-android:
     name: Sign Android APK
-    # The `release` environment admits only `v*.*.*` tags, so a dry run never reaches the key.
     if: github.ref_type == 'tag'
     needs: [build-android, build-release-tools]
     runs-on: ubuntu-24.04
@@ -777,10 +509,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read # checkout verification scripts
-      id-token: write # OIDC token for the Sigstore build-provenance attestation
-      attestations: write # store the build-provenance attestation on the repository
+      id-token: write # OIDC token for Sigstore build-provenance attestation
+      attestations: write # store build-provenance attestation
     env:
-      # SHA-256 of the release signing certificate (owner-generated).
       ANDROID_RELEASE_CERT_SHA256: afec66ea6157a762f4f9de7dbb78b466a9ad3ba4c70e7c95c5c870f9572e04bc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -790,7 +521,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Provision Android build-tools only (apksigner, zipalign, aapt2)
+      - name: Provision Android build-tools only
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --build-tools-only
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -801,7 +532,7 @@ jobs:
         with:
           name: release-tools-linux-x64
           path: release-tools
-      - name: Sign with the release key and verify the pinned certificate
+      - name: Sign with release key and verify pinned certificate
         shell: bash
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -811,48 +542,37 @@ jobs:
         run: |
           set -euo pipefail
           for var in ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [ -z "${!var:-}" ]; then
-              echo "ERROR: ${var} is not set in the release environment; refusing to ship an unsigned or debug-signed APK"
-              exit 1
-            fi
+            [ -n "${!var:-}" ] || { echo "ERROR: ${var} is not set in release environment" >&2; exit 1; }
           done
           ks_tmp="$(mktemp "${RUNNER_TEMP}/bistre-release-XXXXXX.jks")"
           trap 'shred -u "$ks_tmp" 2>/dev/null || rm -f "$ks_tmp"' EXIT
-          printf '%s' "${ANDROID_KEYSTORE_B64}" | base64 -d > "$ks_tmp"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks_tmp"
           chmod 600 "$ks_tmp"
-          apksigner_bin="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          apksigner="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
           mkdir -p dist
-          src="unsigned/bistre-${RELEASE_TAG}-android-arm64.apk"
           dst="dist/bistre-${RELEASE_TAG}-android-arm64.apk"
-          "$apksigner_bin" sign --ks "$ks_tmp" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+          "$apksigner" sign --ks "$ks_tmp" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
-            --v4-signing-enabled false \
-            --out "$dst" "$src"
-          certs="$("$apksigner_bin" verify --print-certs "$dst")"
+            --v4-signing-enabled false --out "$dst" "unsigned/bistre-${RELEASE_TAG}-android-arm64.apk"
+          certs="$("$apksigner" verify --print-certs "$dst")"
           signers="$(printf '%s\n' "$certs" | grep -c '^Signer #[0-9]* certificate SHA-256 digest:' || true)"
           digest="$(printf '%s\n' "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ' :' | tr 'A-F' 'a-f')"
           if [ "$signers" != "1" ] || [ "$digest" != "$ANDROID_RELEASE_CERT_SHA256" ]; then
-            echo "ERROR: APK signer mismatch (signers=${signers}, digest=${digest})"
-            exit 1
+            echo "ERROR: APK signer mismatch (signers=${signers}, digest=${digest})" >&2; exit 1
           fi
-      - name: Verify signed APK budgets, zipalign, 16 KB ELF alignment, permissions, and checksum (secret-free)
+      - name: Verify signed APK budgets, zipalign, 16 KB ELF, permissions, and checksum (secret-free)
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p target/release
-          cp -f release-tools/bistre-tool target/release/bistre-tool
-          chmod 0755 target/release/bistre-tool
+          chmod 0755 release-tools/bistre-tool
           dst="dist/bistre-${RELEASE_TAG}-android-arm64.apk"
-          ./target/release/bistre-tool verify-apk "$dst"
+          ./release-tools/bistre-tool verify-apk "$dst"
           (cd dist && sha256sum bistre-*.apk > sha256sums-android-arm64.txt)
           cat dist/sha256sums-android-arm64.txt
-          expected_apk="bistre-${RELEASE_TAG}-android-arm64.apk"
-          expected_sums="sha256sums-android-arm64.txt"
-          mapfile -t dist_entries < <(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
-          mapfile -t expected_entries < <(printf '%s\n' "$expected_apk" "$expected_sums" | LC_ALL=C sort)
-          if [ "${#dist_entries[@]}" -ne 2 ] || [ "${dist_entries[0]}" != "${expected_entries[0]}" ] || [ "${dist_entries[1]}" != "${expected_entries[1]}" ]; then
-            echo "ERROR: dist/ must contain only ${expected_apk} and ${expected_sums}; found: ${dist_entries[*]:-<empty>}" >&2
-            exit 1
+          mapfile -t got < <(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
+          mapfile -t exp < <(printf '%s\n' "bistre-${RELEASE_TAG}-android-arm64.apk" "sha256sums-android-arm64.txt" | LC_ALL=C sort)
+          if [ "${#got[@]}" -ne 2 ] || [ "${got[0]}" != "${exp[0]}" ] || [ "${got[1]}" != "${exp[1]}" ]; then
+            echo "ERROR: unexpected dist/ entries: ${got[*]:-<empty>}" >&2; exit 1
           fi
       - name: Attest Android release provenance (Sigstore)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
@@ -864,8 +584,6 @@ jobs:
           path: dist/*
           retention-days: 30
 
-  # Installs what users download, starts it, and removes it again, on a clean runner.
-  # Decoupled per platform so Linux smoke tests start immediately when Linux artifacts finish.
   packaging-smoke-linux:
     name: Packaging Smoke (linux-x64)
     needs: [build-desktop-linux]
@@ -878,22 +596,18 @@ jobs:
         with:
           name: bistre-linux-x64
           path: dist
-      - name: Install, start, and remove the .deb; start AppImage; read .rpm
+      - name: Install, self-test, and remove .deb; self-test AppImage; verify .rpm
         shell: bash
         run: |
           set -euo pipefail
-          echo "::group::Install xvfb and rpm"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb rpm
-          echo "::endgroup::"
-          data_dir="$(mktemp -d)"
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb rpm
           sudo apt-get install -y ./dist/bistre-*-linux-x64.deb
-          /opt/bistre/bistre-daemon --health-check --data-dir "$data_dir" | grep -q '"status_key":"diag.ok"'
+          /opt/bistre/bistre-daemon --health-check --data-dir "$(mktemp -d)" | grep -q '"status_key":"diag.ok"'
           xvfb-run -a timeout 60 /usr/bin/bistre --self-test
           sudo apt-get remove -y bistre
           if [ -e /opt/bistre ] || [ -e /usr/bin/bistre ]; then
-            echo "ERROR: removing the .deb left files behind"
-            exit 1
+            echo "ERROR: removing .deb left files behind" >&2; exit 1
           fi
           appimage="$(ls dist/bistre-*-linux-x64.AppImage)"
           chmod 0755 "$appimage"
@@ -913,97 +627,62 @@ jobs:
         with:
           name: bistre-windows-x64
           path: dist
-      - name: Install, verify /RELAUNCH opt-in & daemon --stop, and uninstall setup.exe (per-user, silent)
+      - name: Smoke-test Windows setup.exe (/RELAUNCH, --self-test, uninstall) and portable ZIP
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          function Invoke-SelfTest([string]$ExePath, [string]$Tag) {
+            $outLog = Join-Path $env:RUNNER_TEMP "bistre-${Tag}-selftest-out.log"
+            $errLog = Join-Path $env:RUNNER_TEMP "bistre-${Tag}-selftest-err.log"
+            $st = Start-Process $ExePath -ArgumentList '--self-test' -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+            $null = $st.Handle
+            if (-not $st.WaitForExit(60000)) {
+              Stop-Process -Id $st.Id -Force -ErrorAction Ignore
+              if (Test-Path $outLog) { Get-Content $outLog }
+              if (Test-Path $errLog) { Get-Content $errLog }
+              throw "$Tag bistre_app.exe --self-test timed out after 60 s"
+            }
+            if (Test-Path $outLog) { Get-Content $outLog }
+            if (Test-Path $errLog) { Get-Content $errLog }
+            if ($st.ExitCode -ne 0) { throw "$Tag bistre_app.exe --self-test failed with exit code $($st.ExitCode)" }
+          }
           $setup = (Get-ChildItem dist -Filter 'bistre-*-windows-x64-setup.exe').FullName
           $dir = Join-Path $env:RUNNER_TEMP 'bistre-install'
           $exe = Join-Path $dir 'bistre_app.exe'
           $daemonExe = Join-Path $dir 'bistre-daemon.exe'
-          # 1. Headless silent install WITHOUT /RELAUNCH must NOT launch bistre_app.exe (A-004).
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir" -PassThru
           $null = $p.Handle
-          if (-not $p.WaitForExit(300000)) { throw 'setup.exe did not finish within 300 s' }
-          if ($p.ExitCode -ne 0) { throw "setup.exe exited with $($p.ExitCode)" }
+          if (-not $p.WaitForExit(300000) -or $p.ExitCode -ne 0) { throw "setup.exe failed (exit=$($p.ExitCode))" }
           Start-Sleep -Seconds 3
-          $unexpected = Get-Process -Name bistre_app -ErrorAction Ignore | Where-Object Path -eq $exe
-          if ($unexpected) { throw 'silent setup launched bistre_app.exe even though /RELAUNCH was not passed' }
-          $data = Join-Path $env:RUNNER_TEMP 'bistre-smoke-data'
-          $health = & $daemonExe --health-check --data-dir $data
-          if ($health -notmatch '"status_key":"diag.ok"') { throw "daemon health check failed: $health" }
-          # 2. OTA silent upgrade WITH /RELAUNCH must gracefully stop a running daemon and reopen bistre_app.exe.
+          if (Get-Process -Name bistre_app -ErrorAction Ignore | Where-Object Path -eq $exe) { throw 'silent setup launched bistre_app.exe without /RELAUNCH' }
+          if ((& $daemonExe --health-check --data-dir (Join-Path $env:RUNNER_TEMP 'bistre-smoke-data')) -notmatch '"status_key":"diag.ok"') { throw 'daemon health check failed' }
           $resident = Start-Process $daemonExe -ArgumentList '--data-dir', (Join-Path $env:LOCALAPPDATA 'Bistre') -WindowStyle Hidden -PassThru
           Start-Sleep -Seconds 2
           $p2 = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/FORCECLOSEAPPLICATIONS', '/RELAUNCH', "/DIR=$dir" -PassThru
           $null = $p2.Handle
-          if (-not $p2.WaitForExit(300000)) { throw 'setup.exe /RELAUNCH did not finish within 300 s' }
-          if ($p2.ExitCode -ne 0) { throw "setup.exe /RELAUNCH exited with $($p2.ExitCode)" }
-          if (-not $resident.HasExited) { throw 'setup.exe did not stop running bistre-daemon.exe cleanly via --stop' }
-          $app = $null
-          $deadline = (Get-Date).AddSeconds(30)
+          if (-not $p2.WaitForExit(300000) -or $p2.ExitCode -ne 0) { throw "setup.exe /RELAUNCH failed (exit=$($p2.ExitCode))" }
+          if (-not $resident.HasExited) { throw 'setup.exe did not stop running bistre-daemon.exe via --stop' }
+          $app = $null; $deadline = (Get-Date).AddSeconds(30)
           while (-not $app -and (Get-Date) -lt $deadline) {
             $app = Get-Process -Name bistre_app -ErrorAction Ignore | Where-Object Path -eq $exe | Select-Object -First 1
             if (-not $app) { Start-Sleep -Seconds 1 }
           }
           if (-not $app) { throw 'setup.exe /RELAUNCH did not open Bistre within 30 s' }
-          Stop-Process -Id $app.Id -Force
-          & $daemonExe --stop | Out-Null
-          # 3. Verify installed bistre_app.exe end-to-end via headless --self-test (daemon, DPAPI vault, audio channel).
-          $selfOut = Join-Path $env:RUNNER_TEMP 'bistre-installed-selftest-out.log'
-          $selfErr = Join-Path $env:RUNNER_TEMP 'bistre-installed-selftest-err.log'
-          $st = Start-Process $exe -ArgumentList '--self-test' -NoNewWindow -PassThru -RedirectStandardOutput $selfOut -RedirectStandardError $selfErr
-          $null = $st.Handle
-          if (-not $st.WaitForExit(60000)) {
-            Stop-Process -Id $st.Id -Force -ErrorAction Ignore
-            if (Test-Path $selfOut) { Get-Content $selfOut }
-            if (Test-Path $selfErr) { Get-Content $selfErr }
-            throw 'installed bistre_app.exe --self-test timed out after 60 s'
-          }
-          if (Test-Path $selfOut) { Get-Content $selfOut }
-          if (Test-Path $selfErr) { Get-Content $selfErr }
-          if ($st.ExitCode -ne 0) { throw "installed bistre_app.exe --self-test failed with exit code $($st.ExitCode)" }
+          Stop-Process -Id $app.Id -Force; & $daemonExe --stop | Out-Null
+          Invoke-SelfTest $exe 'installed'
           $u = Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-          if ($u.ExitCode -ne 0) { throw "the uninstaller exited with $($u.ExitCode)" }
-          # The uninstaller finishes from a temporary copy; wait for it, bounded.
+          if ($u.ExitCode -ne 0) { throw "uninstaller exited with $($u.ExitCode)" }
           $deadline = (Get-Date).AddSeconds(60)
           while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
           if (Test-Path $exe) { throw 'uninstalling left bistre_app.exe behind' }
-      - name: Verify portable ZIP archive omits unins000.exe with daemon health check
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
           $zip = (Get-ChildItem dist -Filter 'bistre-*-windows-x64.zip' | Select-Object -First 1).FullName
-          if (-not $zip) { throw 'portable windows-x64.zip not found in dist/' }
           $portableDir = Join-Path $env:RUNNER_TEMP 'bistre-portable'
           if (Test-Path $portableDir) { Remove-Item -Recurse -Force $portableDir }
           Expand-Archive -Path $zip -DestinationPath $portableDir -Force
-          if (Test-Path (Join-Path $portableDir 'unins000.exe')) {
-            throw 'portable ZIP must not contain unins000.exe'
-          }
-          $portableDaemon = Join-Path $portableDir 'bistre-daemon.exe'
-          if (-not (Test-Path $portableDaemon)) {
-            throw 'portable ZIP is missing bistre-daemon.exe'
-          }
-          $portableData = Join-Path $env:RUNNER_TEMP 'bistre-portable-data'
-          $portableHealth = & $portableDaemon --health-check --data-dir $portableData
-          if ($portableHealth -notmatch '"status_key":"diag.ok"') {
-            throw "portable daemon health check failed: $portableHealth"
-          }
-          $portableApp = Join-Path $portableDir 'bistre_app.exe'
-          $portableOut = Join-Path $env:RUNNER_TEMP 'bistre-portable-selftest-out.log'
-          $portableErr = Join-Path $env:RUNNER_TEMP 'bistre-portable-selftest-err.log'
-          $pst = Start-Process $portableApp -ArgumentList '--self-test' -NoNewWindow -PassThru -RedirectStandardOutput $portableOut -RedirectStandardError $portableErr
-          $null = $pst.Handle
-          if (-not $pst.WaitForExit(60000)) {
-            Stop-Process -Id $pst.Id -Force -ErrorAction Ignore
-            if (Test-Path $portableOut) { Get-Content $portableOut }
-            if (Test-Path $portableErr) { Get-Content $portableErr }
-            throw 'portable bistre_app.exe --self-test timed out after 60 s'
-          }
-          if (Test-Path $portableOut) { Get-Content $portableOut }
-          if (Test-Path $portableErr) { Get-Content $portableErr }
-          if ($pst.ExitCode -ne 0) { throw "portable bistre_app.exe --self-test failed with exit code $($pst.ExitCode)" }
+          if (Test-Path (Join-Path $portableDir 'unins000.exe')) { throw 'portable ZIP must not contain unins000.exe' }
+          $pDaemon = Join-Path $portableDir 'bistre-daemon.exe'
+          if ((& $pDaemon --health-check --data-dir (Join-Path $env:RUNNER_TEMP 'bistre-portable-data')) -notmatch '"status_key":"diag.ok"') { throw 'portable daemon health check failed' }
+          Invoke-SelfTest (Join-Path $portableDir 'bistre_app.exe') 'portable'
 
   sbom-cyclonedx:
     name: Generate CycloneDX SBOMs
@@ -1012,8 +691,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read # checkout source to generate CycloneDX SBOMs
-      id-token: write # OIDC token for the Sigstore build-provenance attestation
-      attestations: write # store the build-provenance attestation on the repository
+      id-token: write # OIDC token for Sigstore build-provenance attestation
+      attestations: write # store build-provenance attestation
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1024,32 +703,19 @@ jobs:
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-cyclonedx@0.5.10
-      - name: Generate and validate CycloneDX SBOMs for every shipped Rust binary
+      - name: Generate and validate CycloneDX SBOMs
         shell: bash
         run: |
           set -euo pipefail
           cargo cyclonedx --format json --all --override-filename bistre-sbom-default
           cargo cyclonedx --format json --manifest-path crates/bistre-ffi/Cargo.toml --features in-process-engine --override-filename bistre-sbom-android
           mkdir -p dist
-          # crate:sbom-prefix:published-name:library-floor.
-          # Desktop `bistre-ffi` is IPC-only (strips core/SQLite/HTTP/tokenizer/regex), while
-          # `bistre-ffi` with `in-process-engine` (Android) and `bistre-daemon` pull the full core.
-          for shipped in \
-            bistre-ffi:bistre-sbom-default:engine-ipc:20 \
-            bistre-ffi:bistre-sbom-android:engine-android:50 \
-            bistre-daemon:bistre-sbom-default:daemon:50; do
+          for shipped in bistre-ffi:bistre-sbom-default:engine-ipc:20 bistre-ffi:bistre-sbom-android:engine-android:50 bistre-daemon:bistre-sbom-default:daemon:50; do
             IFS=: read -r crate prefix name floor <<<"$shipped"
             sbom="$(find "crates/${crate}" -maxdepth 1 -name "${prefix}*.json" | head -n 1)"
-            if [ -z "$sbom" ]; then
-              echo "ERROR: no SBOM generated for ${crate} (${prefix})" >&2
-              exit 1
-            fi
-            libraries="$(jq '[.. | objects | select(.type? == "library")] | length' "$sbom")"
-            echo "CycloneDX libraries listed for ${crate} (${name}): ${libraries}"
-            if [ "$libraries" -lt "$floor" ]; then
-              echo "ERROR: ${crate} (${name}) SBOM lists only ${libraries} libraries (floor ${floor}); generation is incomplete" >&2
-              exit 1
-            fi
+            [ -n "$sbom" ] || { echo "ERROR: no SBOM generated for ${crate} (${prefix})" >&2; exit 1; }
+            libs="$(jq '[.. | objects | select(.type? == "library")] | length' "$sbom")"
+            [ "$libs" -ge "$floor" ] || { echo "ERROR: ${crate} (${name}) SBOM lists only ${libs} libraries (floor ${floor})" >&2; exit 1; }
             cp "$sbom" "dist/bistre-${RELEASE_TAG}-${name}.cdx.json"
           done
           (cd dist && sha256sum bistre-*.cdx.json > sha256sums-sbom.txt)
@@ -1064,8 +730,6 @@ jobs:
           path: dist/*
           retention-days: 30
 
-  # Unprivileged manifest assembly job: reuses the Stage 1 `ota_manifest` Rust binary and produces
-  # the unsigned OTA manifest + non-empty release notes WITHOUT accessing signing secrets.
   prepare-ota-manifest:
     name: Prepare OTA Manifest
     if: github.ref_type == 'tag'
@@ -1073,7 +737,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read # checkout source and generate GitHub release notes text
+      contents: read # checkout source and generate GitHub release notes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1096,17 +760,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          raw_notes_file="${RUNNER_TEMP}/raw-release-notes.md"
-          raw_notes="$(gh api "repos/${REPO}/releases/generate-notes" -f "tag_name=${RELEASE_TAG}" --jq '.body // ""' || true)"
-          printf '%s\n' "$raw_notes" > "$raw_notes_file"
+          raw_notes="${RUNNER_TEMP}/raw-release-notes.md"
+          gh api "repos/${REPO}/releases/generate-notes" -f "tag_name=${RELEASE_TAG}" --jq '.body // ""' > "$raw_notes" || : > "$raw_notes"
           chmod 0755 release-tools/ota_manifest
-          ./release-tools/ota_manifest render-notes \
-            --dist-dir dist \
-            --tag "$RELEASE_TAG" \
-            --repo "$REPO" \
-            --raw-notes "$raw_notes_file" \
-            --changelog CHANGELOG.md \
-            --output out/release-notes.md
+          ./release-tools/ota_manifest render-notes --dist-dir dist --tag "$RELEASE_TAG" --repo "$REPO" \
+            --raw-notes "$raw_notes" --changelog CHANGELOG.md --output out/release-notes.md
           ./release-tools/ota_manifest build dist "$RELEASE_TAG" "$REPO" out/release-notes.md
           jq -e '.release_notes | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' dist/manifest.json >/dev/null
           cp dist/manifest.json out/manifest.json
@@ -1116,20 +774,17 @@ jobs:
           path: out/*
           retention-days: 1
 
-  # Isolated release signing & publication job: NEVER restores caches or compiles/runs Cargo
-  # while MINISIGN_SECRET_KEY / MINISIGN_PASSWORD / release.key are live.
   publish-release:
     name: Publish Release
     if: github.ref_type == 'tag'
     needs: [prepare-ota-manifest, build-release-tools]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The release environment holds the signing secrets and deploys only from v*.*.* tags.
     environment: release
     permissions:
       contents: write # create draft release, upload assets, and publish verified release
-      id-token: write # OIDC token for Sigstore attestation of the signed OTA manifest
-      attestations: write # store Sigstore attestation for dist/manifest.json*
+      id-token: write # OIDC token for Sigstore attestation
+      attestations: write # store Sigstore attestation for manifest.json*
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1158,18 +813,14 @@ jobs:
           echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  ${minisign_dir}/${archive}" | sha256sum -c -
           tar -xzf "${minisign_dir}/${archive}" -C "$minisign_dir" minisign-linux/x86_64/minisign
           chmod 0755 "${minisign_dir}/minisign-linux/x86_64/minisign"
-      - name: Verify unsigned OTA manifest schema, pinned URLs, and asset digests (secret-free)
+      - name: Verify unsigned OTA manifest schema, URLs, and asset digests (secret-free)
         shell: bash
         env:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           chmod 0755 release-tools/ota_manifest
-          ./release-tools/ota_manifest verify-pre-sign \
-            --manifest unsigned-manifest/manifest.json \
-            --dist-dir dist \
-            --tag "$RELEASE_TAG" \
-            --repo "$REPO"
+          ./release-tools/ota_manifest verify-pre-sign --manifest unsigned-manifest/manifest.json --dist-dir dist --tag "$RELEASE_TAG" --repo "$REPO"
       - name: Sign OTA manifest v2 with checksum-pinned minisign (isolated secret step)
         shell: bash
         env:
@@ -1177,85 +828,56 @@ jobs:
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "${MINISIGN_SECRET_KEY}" ]; then
-            echo "ERROR: MINISIGN_SECRET_KEY is not set in the 'release' environment; refusing an unsigned release."
-            exit 1
-          fi
+          [ -n "${MINISIGN_SECRET_KEY:-}" ] || { echo "ERROR: MINISIGN_SECRET_KEY is not set" >&2; exit 1; }
           cp unsigned-manifest/manifest.json dist/manifest.json
           tmp_dir="$(mktemp -d)"
           trap 'shred -u "${tmp_dir}/release.key" 2>/dev/null || rm -f "${tmp_dir}/release.key"; rm -rf "$tmp_dir"' EXIT
           minisign_bin="${RUNNER_TEMP}/minisign/minisign-linux/x86_64/minisign"
           test -x "$minisign_bin"
-          printf '%s' "${MINISIGN_SECRET_KEY}" > "${tmp_dir}/release.key"
+          printf '%s' "$MINISIGN_SECRET_KEY" > "${tmp_dir}/release.key"
           chmod 600 "${tmp_dir}/release.key"
           printf '%s\n' "${MINISIGN_PASSWORD:-}" | "$minisign_bin" -S -s "${tmp_dir}/release.key" -m dist/manifest.json -x dist/manifest.json.minisig -t "bistre ${RELEASE_TAG}"
       - name: Verify signed OTA manifest signature against embedded pubkey (secret-free)
         shell: bash
         run: |
           set -euo pipefail
-          ./release-tools/ota_manifest verify-post-sign \
-            --manifest dist/manifest.json \
-            --signature dist/manifest.json.minisig \
+          ./release-tools/ota_manifest verify-post-sign --manifest dist/manifest.json --signature dist/manifest.json.minisig \
             --minisign-bin "${RUNNER_TEMP}/minisign/minisign-linux/x86_64/minisign"
-      - name: Create or update draft GitHub Release, upload assets, and verify uploaded sizes
+      - name: Create or update draft GitHub Release, upload assets, and verify sizes
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          prerelease_args=()
-          prerelease_flag="false"
+          prerelease_args=(); prerelease_flag="false"
           if [[ "$RELEASE_TAG" == *-* ]]; then
-            prerelease_args=(--prerelease)
-            prerelease_flag="true"
+            prerelease_args=(--prerelease); prerelease_flag="true"
           fi
-          existing_releases="$(
-            bash .github/scripts/with-download-retry.sh gh api --paginate "repos/${REPO}/releases" \
-              | jq -sc --arg tag "$RELEASE_TAG" '[add[]? | select(.tag_name == $tag) | {id, draft}]'
-          )"
-          published_ids="$(jq -r '[.[] | select(.draft | not) | .id] | map(tostring) | join(", ")' <<< "$existing_releases")"
-          if [ -n "$published_ids" ]; then
-            echo "ERROR: published release(s) already exist for ${RELEASE_TAG} (release IDs: ${published_ids}); refusing to overwrite." >&2
-            exit 1
-          fi
-          draft_ids="$(jq -r '[.[] | select(.draft == true) | .id] | map(tostring) | join(", ")' <<< "$existing_releases")"
-          draft_count="$(jq -r '[.[] | select(.draft == true)] | length' <<< "$existing_releases")"
+          existing="$(bash .github/scripts/with-download-retry.sh gh api --paginate "repos/${REPO}/releases" \
+            | jq -sc --arg tag "$RELEASE_TAG" '[add[]? | select(.tag_name == $tag) | {id, draft}]')"
+          pub_ids="$(jq -r '[.[] | select(.draft | not) | .id] | map(tostring) | join(", ")' <<< "$existing")"
+          [ -z "$pub_ids" ] || { echo "ERROR: published release already exists for ${RELEASE_TAG} (${pub_ids})" >&2; exit 1; }
+          draft_count="$(jq -r '[.[] | select(.draft == true)] | length' <<< "$existing")"
           if [ "$draft_count" -gt 1 ]; then
-            echo "ERROR: found ${draft_count} duplicate draft releases for ${RELEASE_TAG} (release IDs: ${draft_ids}); remove stale drafts before retrying." >&2
-            exit 1
+            echo "ERROR: found ${draft_count} duplicate draft releases for ${RELEASE_TAG}" >&2; exit 1
           elif [ "$draft_count" -eq 1 ]; then
-            echo "Reusing existing draft release for ${RELEASE_TAG} (release ID: ${draft_ids})."
-            bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" \
-              --repo "$REPO" \
-              --draft=true \
-              --prerelease="$prerelease_flag" \
-              --title "Bistre ${RELEASE_TAG}" \
-              --notes-file unsigned-manifest/release-notes.md
+            bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" --repo "$REPO" \
+              --draft=true --prerelease="$prerelease_flag" --title "Bistre ${RELEASE_TAG}" --notes-file unsigned-manifest/release-notes.md
           else
-            bash .github/scripts/with-download-retry.sh gh release create "$RELEASE_TAG" \
-              --repo "$REPO" \
-              --verify-tag \
-              --draft \
-              "${prerelease_args[@]}" \
-              --title "Bistre ${RELEASE_TAG}" \
-              --notes-file unsigned-manifest/release-notes.md
+            bash .github/scripts/with-download-retry.sh gh release create "$RELEASE_TAG" --repo "$REPO" \
+              --verify-tag --draft "${prerelease_args[@]}" --title "Bistre ${RELEASE_TAG}" --notes-file unsigned-manifest/release-notes.md
           fi
           bash .github/scripts/with-download-retry.sh gh release upload "$RELEASE_TAG" --repo "$REPO" --clobber dist/*
-          remote_json="$(bash .github/scripts/with-download-retry.sh gh release view "$RELEASE_TAG" --repo "$REPO" --json assets)"
-          export REMOTE_ASSETS_JSON="$remote_json"
+          REMOTE_ASSETS_JSON="$(bash .github/scripts/with-download-retry.sh gh release view "$RELEASE_TAG" --repo "$REPO" --json assets)" \
           python3 - <<'PY'
-          import json, os, pathlib, sys
-          remote = {
-              a["name"]: a["size"]
-              for a in json.loads(os.environ["REMOTE_ASSETS_JSON"]).get("assets", [])
-          }
+          import json, os, pathlib
+          remote = {a["name"]: a["size"] for a in json.loads(os.environ["REMOTE_ASSETS_JSON"]).get("assets", [])}
           local = {p.name: p.stat().st_size for p in sorted(pathlib.Path("dist").iterdir()) if p.is_file()}
           missing = [n for n in local if n not in remote]
           mismatched = [(n, local[n], remote[n]) for n in local if n in remote and remote[n] != local[n]]
           if missing or mismatched or not local:
-              print(f"ERROR: draft release verification failed missing={missing} mismatched={mismatched}", file=sys.stderr)
-              sys.exit(1)
+              raise SystemExit(f"ERROR: draft release verification failed missing={missing} mismatched={mismatched}")
           print(f"OK: verified {len(local)} uploaded draft release assets match local byte sizes.")
           PY
       - name: Attest signed OTA manifest provenance (Sigstore)
@@ -1267,9 +889,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false
+        run: bash .github/scripts/with-download-retry.sh gh release edit "$RELEASE_TAG" --repo "$REPO" --draft=false
 
   prune-caches:
     name: Prune Caches

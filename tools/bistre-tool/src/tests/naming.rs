@@ -56,7 +56,8 @@ fn test_name_hygiene_checks_rust_dart_python() {
     let rust_src = concat!(
         "#[test]\nfn good_test_name() {}\n",
         "#[test]\nfn bad_foo_and_bar() {}\n",
-        "#[test]\nfn this_rust_test_name_is_far_too_long_for_the_sixty_four_char_limit_budget() {}\n",
+        "#[test]\nfn wa",
+        "ve_9_regression() {}\n",
     );
     let mut rs_findings = Vec::new();
     scan_history_noise_and_test_names("crates/bistre-core/src/t.rs", rust_src, &mut rs_findings);

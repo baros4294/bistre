@@ -52,71 +52,47 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> hardcodedPresetsAndTemplates = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
-    final prefixes = collectImportPrefixes(node);
-    final target = extractCallTarget(node, prefixes);
-    if (target == null) return;
+    final p = collectImportPrefixes(node);
+    final t = extractCallTarget(node, p);
+    if (t == null) return;
 
-    if (target.ctorName == null) {
-      if (ForbidLayoutAnimationsRule.isForbiddenWidget(target.typeName)) {
-        layoutAnimations.add(target.typeName);
-      }
+    if (t.ctorName == null &&
+        ForbidLayoutAnimationsRule.isForbiddenWidget(t.typeName)) {
+      layoutAnimations.add(t.typeName);
     }
     if (ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
-      target.typeName,
-      target.ctorName,
-    )) {
+      t.typeName,
+      t.ctorName,
+    ))
       designTimers.add(node);
-    }
-    if (ForbidLayoutAnimationsRule.isStaticFadeTransition(
-      target.typeName,
-      args,
-      prefixes,
-    )) {
+    if (ForbidLayoutAnimationsRule.isStaticFadeTransition(t.typeName, args, p))
       staticFadeTransitions.add(node);
-    }
-    if (ForbidLayoutAnimationsRule.isForbiddenRawOverlayEntry(
-      target.typeName,
-    )) {
+    if (ForbidLayoutAnimationsRule.isForbiddenRawOverlayEntry(t.typeName))
       rawOverlayEntries.add(node);
-    }
     if (ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-      target.typeName,
-      target.ctorName,
+      t.typeName,
+      t.ctorName,
       args,
     )) {
       nonDirectionalGeometry.add(node);
     }
-    if (ForbidUndisposedResourcesRule.isViolation(
-      node,
-      importPrefixes: prefixes,
-    )) {
+    if (ForbidUndisposedResourcesRule.isViolation(node, importPrefixes: p))
       undisposedResources.add(node);
-    }
-    if (ForbidPerfSlopWidgetsRule.isViolation(
-      node,
-      args,
-      importPrefixes: prefixes,
-    )) {
+    if (ForbidPerfSlopWidgetsRule.isViolation(node, args, importPrefixes: p))
       perfSlopWidgets.add(node);
-    }
-    if (RequireTechnicalInputLtrRule.isViolation(
-      node,
-      args,
-      importPrefixes: prefixes,
-    )) {
+    if (RequireTechnicalInputLtrRule.isViolation(node, args, importPrefixes: p))
       technicalInputs.add(node);
-    }
     hardcodedUiStrings.addAll(
       ForbidHardcodedUiStringsRule.findViolations(
         node,
         args,
-        importPrefixes: prefixes,
+        importPrefixes: p,
       ),
     );
     if (ForbidHorizontalExtensibleChipsRule.isViolation(
       node,
       args,
-      importPrefixes: prefixes,
+      importPrefixes: p,
       filePath: filePath,
     )) {
       horizontalExtensibleChips.add(node);
@@ -124,22 +100,17 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
     if (ForbidAiSlopChromeRule.isCallViolation(
       node,
       args,
-      importPrefixes: prefixes,
+      importPrefixes: p,
       filePath: filePath,
     )) {
       aiSlopChrome.add(node);
     }
-    if (RequireTabularTelemetryRule.isViolation(
-      node,
-      args,
-      importPrefixes: prefixes,
-    )) {
+    if (RequireTabularTelemetryRule.isViolation(node, args, importPrefixes: p))
       tabularTelemetry.add(node);
-    }
     if (ForbidNonCriticalRedRule.isCallViolation(
       node,
       args,
-      importPrefixes: prefixes,
+      importPrefixes: p,
       filePath: filePath,
     )) {
       nonCriticalReds.add(node);
@@ -147,21 +118,14 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
     if (ForbidSettingsMultiColumnRule.isCallViolation(
       node,
       args,
-      importPrefixes: prefixes,
-    )) {
+      importPrefixes: p,
+    ))
       settingsMultiColumn.add(node);
-    }
-    if (ForbidInstantTransitionsRule.isViolation(
-      node,
-      args,
-      importPrefixes: prefixes,
-      filePath: filePath,
-    )) {
+    if (ForbidInstantTransitionsRule.isViolation(node, args, importPrefixes: p))
       instantTransitions.add(node);
-    }
     if (ForbidNonSmoothScrollRule.isCallViolation(
       node,
-      importPrefixes: prefixes,
+      importPrefixes: p,
       filePath: filePath,
     )) {
       nonSmoothScroll.add(node);
@@ -169,43 +133,46 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
   }
 
   void _checkMember(AstNode node) {
-    final prefixes = collectImportPrefixes(node);
+    final p = collectImportPrefixes(node);
     if (ForbidNonCriticalRedRule.isMemberViolation(
       node,
-      importPrefixes: prefixes,
+      importPrefixes: p,
       filePath: filePath,
     )) {
       nonCriticalReds.add(node);
     }
-    final member = extractMemberAccess(node, prefixes);
-    if (member == null) return;
+    final m = extractMemberAccess(node, p);
+    if (m == null) return;
     if (ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
-      member.typeName,
-      member.memberName,
+      m.typeName,
+      m.memberName,
     )) {
       nonDirectionalGeometry.add(node);
     }
     if (ForbidLayoutAnimationsRule.isForbiddenClipMember(
-      member.typeName,
-      member.memberName,
+      m.typeName,
+      m.memberName,
     )) {
-      layoutAnimations.add('${member.typeName}.${member.memberName}');
+      layoutAnimations.add('${m.typeName}.${m.memberName}');
+    }
+  }
+
+  void _checkDeclName(AstNode node, String name) {
+    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(name)) {
+      hardcodedPresetsAndTemplates.add(node);
     }
   }
 
   @override
   void visitCatchClause(CatchClause node) {
-    if (ForbidEmptyCatchRule.isEmptyCatch(node)) {
-      emptyCatches.add(node);
-    }
+    if (ForbidEmptyCatchRule.isEmptyCatch(node)) emptyCatches.add(node);
     super.visitCatchClause(node);
   }
 
   @override
   void visitSimpleStringLiteral(SimpleStringLiteral node) {
-    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
+    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value))
       aiSlopChrome.add(node);
-    }
     if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenLiteral(node.value)) {
       hardcodedPresetsAndTemplates.add(node);
     }
@@ -214,29 +181,23 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
 
   @override
   void visitInterpolationString(InterpolationString node) {
-    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
+    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value))
       aiSlopChrome.add(node);
-    }
     super.visitInterpolationString(node);
   }
 
   @override
   void visitImportDirective(ImportDirective node) {
     final uri = node.uri.stringValue;
-    if (ForbidUiKitsRule.isForbiddenUri(uri)) {
-      forbiddenImports.add(uri!);
-    }
+    if (ForbidUiKitsRule.isForbiddenUri(uri)) forbiddenImports.add(uri!);
     super.visitImportDirective(node);
   }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidEmptyCatchRule.isEmptyCatchErrorCall(node)) {
+    if (ForbidEmptyCatchRule.isEmptyCatchErrorCall(node))
       emptyCatches.add(node);
-    }
-    if (ForbidSyncIoInFeaturesRule.isViolation(node)) {
-      syncIoCalls.add(node);
-    }
+    if (ForbidSyncIoInFeaturesRule.isViolation(node)) syncIoCalls.add(node);
     _checkCall(node, node.argumentList);
     super.visitMethodInvocation(node);
   }
@@ -271,42 +232,27 @@ class TestAstCollector extends RecursiveAstVisitor<void> {
   @override
   void visitClassDeclaration(ClassDeclaration node) {
     final badPaint = RequireFiniteCustomPainterRule.findViolation(node);
-    if (badPaint != null) {
-      nonFinitePainters.add(badPaint);
-    }
-    if (ForbidNonSmoothScrollRule.isClassViolation(node, filePath: filePath)) {
+    if (badPaint != null) nonFinitePainters.add(badPaint);
+    if (ForbidNonSmoothScrollRule.isClassViolation(node, filePath: filePath))
       nonSmoothScroll.add(node);
-    }
     super.visitClassDeclaration(node);
   }
 
   @override
   void visitFunctionDeclaration(FunctionDeclaration node) {
-    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
-      node.name.lexeme,
-    )) {
-      hardcodedPresetsAndTemplates.add(node);
-    }
+    _checkDeclName(node, node.name.lexeme);
     super.visitFunctionDeclaration(node);
   }
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
-      node.name.lexeme,
-    )) {
-      hardcodedPresetsAndTemplates.add(node);
-    }
+    _checkDeclName(node, node.name.lexeme);
     super.visitMethodDeclaration(node);
   }
 
   @override
   void visitVariableDeclaration(VariableDeclaration node) {
-    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
-      node.name.lexeme,
-    )) {
-      hardcodedPresetsAndTemplates.add(node);
-    }
+    _checkDeclName(node, node.name.lexeme);
     super.visitVariableDeclaration(node);
   }
 }

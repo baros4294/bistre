@@ -7,15 +7,16 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use crate::io_util::{read_string_opt, write_string};
+use crate::scan_util::{StaticRegex, require_re};
 use crate::version::AppVersion;
 
 use super::{
     INNO_VERSION_RE, METAINFO_RELEASE_VER_RE, README_ANCHORS, SurfaceKind, VERSION_SURFACES,
-    compile_re, line_eol,
+    line_eol,
 };
 
-static CARGO_LOCK_PKG_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r#"(name = "bistre-[a-z-]+"\r?\nversion = )"([^"]+)""#));
+pub(crate) static CARGO_LOCK_PKG_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"(name = "bistre-[a-z-]+"\r?\nversion = )"([^"]+)""#));
 
 /// Computes and validates updated contents for all versioned surfaces in memory first, then
 /// writes modified files so partial updates cannot occur on malformed or missing surfaces.
@@ -78,9 +79,7 @@ fn replace_workspace_version(cargo_toml: &str, next_sem: &str) -> Result<String,
 }
 
 fn replace_cargo_lock_versions(lock: &str, next_sem: &str) -> Result<String, String> {
-    let re = CARGO_LOCK_PKG_RE
-        .as_ref()
-        .ok_or_else(|| "failed to compile Cargo.lock regex".to_owned())?;
+    let re = require_re(&CARGO_LOCK_PKG_RE, "CARGO_LOCK_PKG_RE")?;
     Ok(re
         .replace_all(lock, format!(r#"${{1}}"{next_sem}""#))
         .into_owned())
@@ -105,9 +104,7 @@ fn replace_pubspec_version(pubspec: &str, next_full: &str) -> Result<String, Str
 }
 
 fn replace_inno_version(iss: &str, next_sem: &str) -> Result<String, String> {
-    let re = INNO_VERSION_RE
-        .as_ref()
-        .ok_or_else(|| "failed to compile bistre.iss regex".to_owned())?;
+    let re = require_re(&INNO_VERSION_RE, "INNO_VERSION_RE")?;
     if !re.is_match(iss) {
         return Err("could not find `#define MyAppVersion` in packaging/windows/bistre.iss".into());
     }
@@ -117,9 +114,7 @@ fn replace_inno_version(iss: &str, next_sem: &str) -> Result<String, String> {
 }
 
 fn sync_metainfo_release(xml: &str, next_sem: &str, utc_date: &str) -> Result<String, String> {
-    let re = METAINFO_RELEASE_VER_RE
-        .as_ref()
-        .ok_or_else(|| "failed to compile metainfo release regex".to_owned())?;
+    let re = require_re(&METAINFO_RELEASE_VER_RE, "METAINFO_RELEASE_VER_RE")?;
     let lines: Vec<&str> = xml.split_inclusive('\n').collect();
     let Some(open_idx) = lines.iter().position(|l| l.trim() == "<releases>") else {
         return Err(
@@ -186,7 +181,7 @@ fn sync_readme_versions(readme: &str, next_sem: &str) -> Result<String, String> 
         let re = anchor
             .re
             .as_ref()
-            .ok_or_else(|| format!("failed to compile README regex for {}", anchor.label))?;
+            .map_err(|err| format!("failed to compile README regex for {}: {err}", anchor.label))?;
         if !re.is_match(&current) {
             return Err(format!("could not find {} in README.md", anchor.label));
         }

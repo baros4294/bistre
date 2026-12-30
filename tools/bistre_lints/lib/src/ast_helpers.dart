@@ -1,4 +1,7 @@
+import 'package:analyzer/analysis_rule/analysis_rule.dart';
+import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 
 /// Shared AST helpers resolving import prefixes (`import '...' as w;`) consistently across
 /// both live analyzer sessions (resolved AST) and unit tests (`parseString` unresolved AST).
@@ -31,20 +34,15 @@ Set<String> collectImportPrefixes(AstNode node) {
   if (node is MethodInvocation) {
     final target = node.target;
     final method = node.methodName.name;
-    if (target == null) {
-      return (typeName: method, ctorName: null);
-    }
+    if (target == null) return (typeName: method, ctorName: null);
     if (target is SimpleIdentifier) {
       if (importPrefixes.contains(target.name)) {
-        // Unresolved `w.Text(...)` / `w.Color(...)` / `w.Opacity(...)`.
         return (typeName: method, ctorName: null);
       }
-      // `BorderRadius.circular(...)`, `Color.fromARGB(...)`, `EdgeInsets.only(...)`.
       return (typeName: target.name, ctorName: method);
     }
     if (target is PrefixedIdentifier &&
         importPrefixes.contains(target.prefix.name)) {
-      // Unresolved `w.BorderRadius.circular(...)`, `ui.ImmutableBuffer.fromUint8List(...)`.
       return (typeName: target.identifier.name, ctorName: method);
     }
   }
@@ -58,9 +56,7 @@ Set<String> collectImportPrefixes(AstNode node) {
   Set<String> importPrefixes,
 ) {
   if (node is PrefixedIdentifier) {
-    if (importPrefixes.contains(node.prefix.name)) {
-      return null;
-    }
+    if (importPrefixes.contains(node.prefix.name)) return null;
     return (typeName: node.prefix.name, memberName: node.identifier.name);
   }
   if (node is PropertyAccess) {
@@ -77,4 +73,94 @@ Set<String> collectImportPrefixes(AstNode node) {
     }
   }
   return null;
+}
+
+ArgumentList? callArgumentsOf(Expression expr) {
+  if (expr is InstanceCreationExpression) return expr.argumentList;
+  if (expr is MethodInvocation) return expr.argumentList;
+  return null;
+}
+
+Expression? findNamedArg(ArgumentList args, String name) {
+  for (final arg in args.arguments) {
+    if (arg is NamedArgument && arg.name.lexeme == name) {
+      return arg.argumentExpression;
+    }
+  }
+  return null;
+}
+
+bool hasNonNullNamedArg(ArgumentList args, String name) {
+  final expr = findNamedArg(args, name);
+  return expr != null && expr is! NullLiteral;
+}
+
+double? extractNumericLiteral(Expression expr) {
+  if (expr is DoubleLiteral) return expr.value;
+  if (expr is IntegerLiteral) return expr.value?.toDouble();
+  if (expr is PrefixExpression && expr.operator.lexeme == '-') {
+    final inner = extractNumericLiteral(expr.operand);
+    return inner == null ? null : -inner;
+  }
+  return null;
+}
+
+bool isRawColorExpression(Expression expr, Set<String> prefixes) {
+  if (expr is InstanceCreationExpression || expr is MethodInvocation) {
+    final t = extractCallTarget(expr, prefixes);
+    if (t != null && t.typeName == 'Color') return true;
+    if (expr is MethodInvocation && expr.target != null) {
+      return isRawColorExpression(expr.target!, prefixes);
+    }
+  }
+  return false;
+}
+
+/// Registers [onCall] for both constructor and method invocations.
+void registerCallVisitor(
+  RuleVisitorRegistry registry,
+  AnalysisRule rule,
+  void Function(AstNode node, ArgumentList args) onCall,
+) {
+  final visitor = _CallVisitor(onCall);
+  registry.addInstanceCreationExpression(rule, visitor);
+  registry.addMethodInvocation(rule, visitor);
+}
+
+/// Registers [onCall] for calls and [onMember] for member accesses.
+void registerCallAndMemberVisitor(
+  RuleVisitorRegistry registry,
+  AnalysisRule rule, {
+  required void Function(AstNode node, ArgumentList args) onCall,
+  required void Function(AstNode node) onMember,
+}) {
+  final visitor = _CallAndMemberVisitor(onCall, onMember);
+  registry.addInstanceCreationExpression(rule, visitor);
+  registry.addMethodInvocation(rule, visitor);
+  registry.addPrefixedIdentifier(rule, visitor);
+  registry.addPropertyAccess(rule, visitor);
+}
+
+class _CallVisitor extends SimpleAstVisitor<void> {
+  _CallVisitor(this.onCall);
+  final void Function(AstNode node, ArgumentList args) onCall;
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) =>
+      onCall(node, node.argumentList);
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) =>
+      onCall(node, node.argumentList);
+}
+
+class _CallAndMemberVisitor extends _CallVisitor {
+  _CallAndMemberVisitor(super.onCall, this.onMember);
+  final void Function(AstNode node) onMember;
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) => onMember(node);
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) => onMember(node);
 }

@@ -135,18 +135,7 @@ fn i18n_callsite_placeholders_catches_mismatches_allows_valid_calls() -> Result<
         ),
     )?;
 
-    let ph = |items: &[&str]| -> std::collections::BTreeSet<String> {
-        items.iter().map(|s| (*s).to_owned()).collect()
-    };
-    let mut en_placeholders = BTreeMap::new();
-    en_placeholders.insert("app.title", ph(&[]));
-    en_placeholders.insert("chat.context.percent", ph(&["percent"]));
-    en_placeholders.insert("composer.prompts.body_hint", ph(&["topic", "style"]));
-    en_placeholders.insert("chat.backoff.notice", ph(&["duration"]));
-    en_placeholders.insert("chat.backoff.notice_attempt", ph(&["duration", "attempt"]));
-    en_placeholders.insert("toast.image_too_large", ph(&["maxMb"]));
-    en_placeholders.insert("toast.provider.connection_ok", ph(&["duration", "count"]));
-
+    let en_placeholders = sample_callsite_placeholders();
     let mut findings = Vec::new();
     crate::i18n::check_callsite_placeholders(&root, &en_placeholders, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
@@ -156,59 +145,112 @@ fn i18n_callsite_placeholders_catches_mismatches_allows_valid_calls() -> Result<
             .iter()
             .all(|f| f.rule == "i18n-callsite-placeholders")
     );
-    // Line 22: misspelled 'pct' vs 'percent' (missing + unknown)
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line == 22 && f.message.contains("missing placeholder(s) [\"percent\"]"))
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line == 22 && f.message.contains("unknown/extra placeholder(s) [\"pct\"]"))
-    );
-    // Line 23: omitted placeholder map
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line == 23 && f.message.contains("omits required placeholder(s)"))
-    );
-    // Line 24: partial map missing 'style'
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line == 24 && f.message.contains("missing placeholder(s) [\"style\"]"))
-    );
-    // Line 25: extra placeholder 'extra'
-    assert!(findings.iter().any(|f| {
-        f.line == 25
-            && f.message
-                .contains("unknown/extra placeholder(s) [\"extra\"]")
-    }));
-    // Lines 26-27: zero-placeholder key with map
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line == 26 && f.message.contains("zero-placeholder key"))
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line == 27 && f.message.contains("zero-placeholder key"))
-    );
-    // Line 28: helper call with wrong placeholder key
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line == 28 && f.message.contains("missing placeholder(s) [\"maxMb\"]"))
-    );
-    assert!(findings.iter().any(|f| {
-        f.line == 28
-            && f.message
-                .contains("unknown/extra placeholder(s) [\"wrongKey\"]")
-    }));
-    // Zero false positives on valid lines 1..=20
+    for (line, needle) in [
+        (22, "missing placeholder(s) [\"percent\"]"),
+        (22, "unknown/extra placeholder(s) [\"pct\"]"),
+        (23, "omits required placeholder(s)"),
+        (24, "missing placeholder(s) [\"style\"]"),
+        (25, "unknown/extra placeholder(s) [\"extra\"]"),
+        (26, "zero-placeholder key"),
+        (27, "zero-placeholder key"),
+        (28, "missing placeholder(s) [\"maxMb\"]"),
+        (28, "unknown/extra placeholder(s) [\"wrongKey\"]"),
+    ] {
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.line == line && f.message.contains(needle)),
+            "missing expected finding at line {line} ({needle}): {findings:?}"
+        );
+    }
     assert!(findings.iter().all(|f| f.line >= 22));
+    Ok(())
+}
+
+fn sample_callsite_placeholders() -> BTreeMap<&'static str, std::collections::BTreeSet<String>> {
+    let ph = |items: &[&str]| -> std::collections::BTreeSet<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    };
+    BTreeMap::from([
+        ("app.title", ph(&[])),
+        ("chat.context.percent", ph(&["percent"])),
+        ("composer.prompts.body_hint", ph(&["topic", "style"])),
+        ("chat.backoff.notice", ph(&["duration"])),
+        ("chat.backoff.notice_attempt", ph(&["duration", "attempt"])),
+        ("toast.image_too_large", ph(&["maxMb"])),
+        ("toast.provider.connection_ok", ph(&["duration", "count"])),
+    ])
+}
+
+#[test]
+fn i18n_codegen_emits_sparse_dynamic_keys_forbids_enum_name() -> Result<(), String> {
+    use crate::i18n::catalog::{CatalogEntry, CatalogFile};
+    use crate::i18n::codegen::{
+        LOCALE_BIN_FLAG_RTL, LOCALE_BIN_MAGIC, LOCALE_BIN_VERSION, encode_locale_bin_gz,
+        render_l10n_catalogs_dart, render_l10n_keys_dart, write_latin1_bytes_literal,
+    };
+
+    let entry = |msg: &str| CatalogEntry {
+        message: msg.to_owned(),
+        placeholders: BTreeMap::new(),
+    };
+    let en = CatalogFile {
+        locale: "en".to_owned(),
+        direction: "ltr".to_owned(),
+        entries: BTreeMap::from([
+            ("beta.label".to_owned(), entry("Beta")),
+            ("alpha.title".to_owned(), entry("Alpha")),
+        ]),
+    };
+    let ar = CatalogFile {
+        locale: "ar".to_owned(),
+        direction: "rtl".to_owned(),
+        entries: BTreeMap::from([("alpha.title".to_owned(), entry("ألفا"))]),
+    };
+    let dynamic_keys = std::collections::BTreeSet::from(["alpha.title".to_owned()]);
+    let keys_dart = render_l10n_keys_dart(&en, &dynamic_keys);
+    assert!(keys_dart.contains("static const L10nKey alphaTitle = L10nKey(0);"));
+    assert!(keys_dart.contains("'alpha.title\\x000';"));
+    assert!(!keys_dart.contains("'beta.label"));
+
+    let catalogs = BTreeMap::from([("ar".to_owned(), ar), ("en".to_owned(), en)]);
+    let en_cat = catalogs.get("en").ok_or("missing en")?;
+    let ar_cat = catalogs.get("ar").ok_or("missing ar")?;
+    let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat)?;
+    let gz_en = encode_locale_bin_gz(en_cat, en_cat)?;
+    let mut expected_literal = String::new();
+    write_latin1_bytes_literal(&mut expected_literal, &gz_en);
+    assert!(catalogs_dart.contains(&expected_literal));
+    assert!(!catalogs_dart.contains("ألفا"));
+
+    let gz_ar = encode_locale_bin_gz(ar_cat, en_cat)?;
+    assert_eq!(gz_ar, encode_locale_bin_gz(ar_cat, en_cat)?);
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(gz_ar.as_slice()),
+        &mut raw,
+    )
+    .map_err(|err| format!("gzip decode failed: {err}"))?;
+    assert_eq!(raw.get(..4), Some(LOCALE_BIN_MAGIC.as_slice()));
+    assert_eq!(raw.get(4), Some(&LOCALE_BIN_VERSION));
+    assert_eq!(raw.get(5), Some(&LOCALE_BIN_FLAG_RTL));
+    assert_eq!(raw.get(6..10), Some(2_u32.to_le_bytes().as_slice()));
+
+    let root = crate::io_util::create_scratch_dir("bistre_i18n_no_enum_name")?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/sample.dart"),
+        "String a(L10nKey key) => key.name;\nString b() => L10nKey.appTitle.name;\nString ok(L10nKey key) => '#${key.index}';\n",
+    )?;
+    let mut findings = Vec::new();
+    crate::i18n::check_callsite_placeholders(&root, &BTreeMap::new(), &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|f| f.rule == "i18n-no-enum-name")
+            .count(),
+        2
+    );
     Ok(())
 }
 
@@ -352,29 +394,21 @@ fn flutter_assets_guard_accepts_clean_layout_rejects_orphans() -> Result<(), Str
         6,
         "expected 6 findings, got: {dirty_findings:?}"
     );
-    assert!(dirty_findings.iter().any(|f| {
-        f.rule == "flutter-asset-missing"
-            && f.line == 7
-            && f.message.contains("assets/icons/missing_dir/")
-    }));
-    assert!(dirty_findings.iter().any(|f| {
-        f.rule == "flutter-asset-missing"
-            && f.line == 8
-            && f.message.contains("assets/fonts/missing_font.ttf")
-    }));
-    assert!(dirty_findings.iter().any(|f| {
-        f.rule == "flutter-icon-asset" && f.file == "apps/bistre_app/assets/icons/stray.vec"
-    }));
-    assert!(dirty_findings.iter().any(|f| {
-        f.rule == "flutter-icon-asset" && f.file == "apps/bistre_app/assets/icons/ui/unused_ui.vec"
-    }));
-    assert!(dirty_findings.iter().any(|f| {
-        f.rule == "flutter-icon-asset"
-            && f.file == "apps/bistre_app/assets/icons/labs/unused_lab.vec"
-    }));
-    assert!(dirty_findings.iter().any(|f| {
-        f.rule == "flutter-icon-asset" && f.file == "apps/bistre_app/assets/icons/assistants"
-    }));
+    for (rule, needle) in [
+        ("flutter-asset-missing", "assets/icons/missing_dir/"),
+        ("flutter-asset-missing", "assets/fonts/missing_font.ttf"),
+        ("flutter-icon-asset", "assets/icons/stray.vec"),
+        ("flutter-icon-asset", "assets/icons/ui/unused_ui.vec"),
+        ("flutter-icon-asset", "assets/icons/labs/unused_lab.vec"),
+        ("flutter-icon-asset", "assets/icons/assistants"),
+    ] {
+        assert!(
+            dirty_findings
+                .iter()
+                .any(|f| f.rule == rule && (f.message.contains(needle) || f.file.contains(needle))),
+            "missing expected finding ({rule}, {needle}): {dirty_findings:?}"
+        );
+    }
     Ok(())
 }
 
@@ -740,22 +774,14 @@ fn working_set_purge_guard_flags_prod_rust_desktop_runners() {
     );
 }
 
-#[test]
-fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), String> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../target/bistre-channel-parity-test-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
+fn setup_host_channel_parity_fixture(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let dart_dir = dir.join("apps/bistre_app/lib/platform");
     let win_dir = dir.join("apps/bistre_app/windows/runner");
     let linux_dir = dir.join("apps/bistre_app/linux/runner");
     let kt_dir = dir.join("apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app");
-    std::fs::create_dir_all(&dart_dir).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&win_dir).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&linux_dir).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&kt_dir).map_err(|e| e.to_string())?;
-
+    for d in [&dart_dir, &win_dir, &linux_dir, &kt_dir] {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
     crate::io_util::write_string(
         &dart_dir.join("host_bridge.dart"),
         concat!(
@@ -808,39 +834,38 @@ fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), S
             "}\n",
         ),
     )?;
+    Ok(dart_dir)
+}
+
+#[test]
+fn host_channel_method_parity_detects_missing_handlers_accepts() -> Result<(), String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../target/bistre-channel-parity-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dart_dir = setup_host_channel_parity_fixture(&dir)?;
 
     let mut findings = Vec::new();
     crate::host_guards::check_host_channel_method_parity(&dir, &mut findings);
-    assert_eq!(
-        findings.len(),
-        4,
-        "expected 3 desktop_host + 1 vault_key missing: {findings:?}"
-    );
+    assert_eq!(findings.len(), 4, "expected 4 missing: {findings:?}");
     assert!(
         findings
             .iter()
             .all(|f| f.rule == "host-channel-method-parity")
     );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.message.contains("missingEverywhere") && f.message.contains("Windows"))
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.message.contains("missingEverywhere") && f.message.contains("Linux"))
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.message.contains("missingEverywhere") && f.message.contains("Android"))
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.message.contains("missingVaultOp") && f.message.contains("Android"))
-    );
+    for (method, platform) in [
+        ("missingEverywhere", "Windows"),
+        ("missingEverywhere", "Linux"),
+        ("missingEverywhere", "Android"),
+        ("missingVaultOp", "Android"),
+    ] {
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.message.contains(method) && f.message.contains(platform))
+        );
+    }
 
     crate::io_util::write_string(
         &dart_dir.join("host_bridge.dart"),

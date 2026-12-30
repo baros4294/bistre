@@ -1,4 +1,5 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set windows-shell := ["C:/Program Files/Git/bin/bash.exe", "-euo", "pipefail", "-c"]
 
 # List available recipes.
 default:
@@ -51,7 +52,7 @@ test-rust:
 
 # Run Flutter unit and UI guard tests (excludes native FFI tests).
 test-flutter:
-    cd apps/bistre_app && flutter test --no-pub --exclude-tags ffi
+    cd apps/bistre_app && BISTRE_EXCLUDE_FFI=1 BISTRE_SKIP_NATIVE_HOOK=1 flutter test --no-pub --exclude-tags ffi
 
 # Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).
 test-tools:
@@ -78,7 +79,7 @@ perf *flags: tool-build
     ./target/release/bistre-tool perf {{flags}}
 
 # Validate localization catalogs and generated assets.
-i18n: i18n-check
+alias i18n := i18n-check
 
 # Validate localization catalogs and generated assets.
 i18n-check: tool-build

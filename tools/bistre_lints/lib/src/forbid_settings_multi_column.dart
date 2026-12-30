@@ -56,9 +56,9 @@ class ForbidSettingsMultiColumnRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreSettingsLib(context)) return;
-    final visitor = _SettingsMultiColumnVisitor(this);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
+    registerCallVisitor(registry, this, (node, args) {
+      if (isCallViolation(node, args)) reportAtNode(node);
+    });
   }
 
   /// Pure helper for unit tests and plugin visitor.
@@ -94,13 +94,8 @@ class ForbidSettingsMultiColumnRule extends AnalysisRule {
       }
       return null;
     }
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == 'children') {
-        final expr = arg.argumentExpression;
-        if (expr is ListLiteral) return expr;
-      }
-    }
-    return null;
+    final expr = findNamedArg(args, 'children');
+    return expr is ListLiteral ? expr : null;
   }
 
   static bool _containsSettingsSection(
@@ -145,31 +140,5 @@ class _SectionFinder extends RecursiveAstVisitor<void> {
       return;
     }
     super.visitMethodInvocation(node);
-  }
-}
-
-class _SettingsMultiColumnVisitor extends SimpleAstVisitor<void> {
-  _SettingsMultiColumnVisitor(this.rule);
-
-  final ForbidSettingsMultiColumnRule rule;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (ForbidSettingsMultiColumnRule.isCallViolation(
-      node,
-      node.argumentList,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidSettingsMultiColumnRule.isCallViolation(
-      node,
-      node.argumentList,
-    )) {
-      rule.reportAtNode(node);
-    }
   }
 }

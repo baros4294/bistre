@@ -46,503 +46,263 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PR: ${{ github.event.inputs.pr_number }}
         run: |
-          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, shutil, subprocess, sys, time, urllib.parse
 
-          if [ -n "${AUTOMERGE_TOKEN:-}" ]; then
-            export GH_TOKEN="$AUTOMERGE_TOKEN"
-            used_custom_token="true"
-          else
-            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"
-            used_custom_token="false"
-          fi
-          unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
+          custom_token = os.environ.pop("AUTOMERGE_TOKEN", "")
+          fallback_token = os.environ.pop("GITHUB_FALLBACK_TOKEN", "")
+          used_custom = bool(custom_token)
+          gh_env = {**os.environ, "GH_TOKEN": custom_token if used_custom else fallback_token}
+          gh_bin = shutil.which("gh", path=gh_env.get("PATH")) or "gh"
+          repo = os.environ["REPO"]
+          event_name = os.environ.get("EVENT_NAME", "unknown")
+          input_pr = os.environ.get("INPUT_PR", "").strip()
+          retry_delay = float(os.environ.get("AUTOMERGE_RETRY_DELAY_SECONDS", "5"))
 
-          gh_retry() {
-            local max_attempts=3
-            local delay="${AUTOMERGE_RETRY_DELAY_SECONDS:-5}"
-            local attempt=1
-            local out_file err_file rc err_text err_lc is_transient
-            local http_net_re='(^|[^[:alnum:]#/])(500|502|503|504)([^[:alnum:]/]|$)|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
-            local merge_re='base branch was modified|try the merge again|mergeability|still being computed'
-            out_file="$(mktemp)"
-            err_file="$(mktemp)"
-            while true; do
-              rc=0
-              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
-              if [ "$rc" -eq 0 ]; then
-                cat "$out_file"
-                if [ -s "$err_file" ]; then
-                  cat "$err_file" >&2
-                fi
-                rm -f "$out_file" "$err_file"
-                return 0
-              fi
-              if [ -s "$out_file" ]; then
-                cat "$out_file" >&2
-              fi
-              if [ -s "$err_file" ]; then
-                cat "$err_file" >&2
-              fi
-              err_text="$(cat "$err_file" "$out_file")"
-              err_lc="${err_text,,}"
-              is_transient="false"
-              if [[ "$err_lc" =~ $http_net_re ]]; then
-                is_transient="true"
-              elif [ "${1:-}" = "pr" ] && [ "${2:-}" = "merge" ] && [[ "$err_lc" =~ $merge_re ]]; then
-                is_transient="true"
-              fi
-              if [ "$attempt" -lt "$max_attempts" ] && [ "$is_transient" = "true" ]; then
-                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
-                sleep "$delay"
-                attempt=$((attempt + 1))
-                continue
-              fi
-              rm -f "$out_file" "$err_file"
-              return "$rc"
-            done
-          }
+          HTTP_NET_RE = re.compile(
+              r"(?:^|[^a-z0-9#/])(?:500|502|503|504)(?:[^a-z0-9/]|$)|bad gateway|service unavailable|"
+              r"gateway timeout|internal server error|connection reset|connection refused|broken pipe|"
+              r"timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|"
+              r"no such host|(?:^|[^a-z0-9])eof(?:[^a-z0-9]|$)"
+          )
+          MERGE_RE = re.compile(r"base branch was modified|try the merge again|mergeability|still being computed")
+          NOT_FOUND_RE = re.compile(r"http 404|not found")
+          REF_MISSING_RE = re.compile(r"http 404|not found|reference does not exist")
 
-          merged_count=0
-          pass_merged=0
-          failed_count=0
-          failed_prs=()
-          declare -A failed_pr_sha=()
-          declare -A deleted_branches=()
-          repo_default_branch=""
+          def gh_retry(args: list[str], *, check: bool = True) -> tuple[int, str, str]:
+              for attempt in range(1, 4):
+                  proc = subprocess.run([gh_bin, *args], env=gh_env, capture_output=True, text=True)
+                  if proc.returncode == 0:
+                      return 0, proc.stdout, proc.stderr
+                  err_lc = f"{proc.stderr}\n{proc.stdout}".lower()
+                  transient = bool(HTTP_NET_RE.search(err_lc)) or (
+                      args[:2] == ["pr", "merge"] and bool(MERGE_RE.search(err_lc))
+                  )
+                  if attempt < 3 and transient:
+                      sys.stderr.write(f"Transient gh error on attempt {attempt}/3; retrying in {retry_delay}s...\n")
+                      time.sleep(retry_delay)
+                      continue
+                  if check:
+                      sys.stderr.write(proc.stderr or proc.stdout)
+                      raise subprocess.CalledProcessError(proc.returncode, ["gh", *args], proc.stdout, proc.stderr)
+                  return proc.returncode, proc.stdout, proc.stderr
+              raise AssertionError("unreachable")
 
-          url_encode_ref() {
-            jq -rn --arg ref "$1" '$ref | split("/") | map(@uri) | join("/")'
-          }
+          def parse_json_pages(raw: str) -> list:
+              items = []
+              dec = json.JSONDecoder()
+              idx, n = 0, len(raw)
+              while idx < n:
+                  while idx < n and raw[idx].isspace():
+                      idx += 1
+                  if idx >= n:
+                      break
+                  obj, idx = dec.raw_decode(raw, idx)
+                  items.extend(obj if isinstance(obj, list) else [obj])
+              return items
 
-          get_default_branch() {
-            if [ -n "$repo_default_branch" ]; then
-              return 0
-            fi
-            local rc=0
-            local fetched=""
-            fetched="$(gh_retry api "repos/${REPO}" --jq '.default_branch // ""')" || rc=$?
-            if [ "$rc" -eq 0 ] && [ -n "$fetched" ]; then
-              repo_default_branch="$fetched"
-            else
-              if [ "$rc" -ne 0 ]; then
-                echo "WARNING: failed to query default branch for ${REPO} (exit ${rc}); defaulting guard to 'main'." >&2
-              fi
-              repo_default_branch="main"
-            fi
-          }
+          def encode_ref(branch: str) -> str:
+              return "/".join(urllib.parse.quote(seg, safe="") for seg in branch.split("/"))
 
-          delete_head_branch() {
-            local branch="$1"
-            local head_repo="$2"
-            local context="$3"
-            local known_protected="${4:-}"
-            local encoded_branch branch_json branch_lc is_protected del_out del_lc rc
-            local not_found_re='http 404|not found'
-            local ref_missing_re='http 404|not found|reference does not exist'
+          def is_sweepable(branch: str) -> bool:
+              return branch.startswith(("stitch/", "chore/sync-goldens-", "dependabot/"))
 
-            if [ -z "$branch" ]; then
-              echo "Skipping branch deletion (${context}): empty branch name."
-              return 0
-            fi
-            if [ "$head_repo" != "$REPO" ]; then
-              echo "Skipping branch '${branch}' (${context}): head repo '${head_repo}' does not match '${REPO}'."
-              return 0
-            fi
-            get_default_branch
-            if [ "$branch" = "main" ] || [ "$branch" = "$repo_default_branch" ]; then
-              echo "Skipping branch '${branch}' (${context}): refusing to delete default branch."
-              return 0
-            fi
-            if [ "$known_protected" = "true" ]; then
-              echo "Skipping branch '${branch}' (${context}): branch is protected."
-              return 0
-            fi
+          state = {"default_branch": "", "token_owner": None, "deleted": set(), "failed_sha": {}, "failed_prs": [], "merged": 0, "pass_merged": 0}
 
-            encoded_branch="$(url_encode_ref "$branch")"
+          def default_branch() -> str:
+              if not state["default_branch"]:
+                  rc, out, _ = gh_retry(["api", f"repos/{repo}", "--jq", '.default_branch // ""'], check=False)
+                  state["default_branch"] = out.strip() if rc == 0 and out.strip() else "main"
+              return state["default_branch"]
 
-            if [ "$known_protected" != "false" ]; then
-              rc=0
-              branch_json="$(gh_retry api "repos/${REPO}/branches/${encoded_branch}" 2>&1)" || rc=$?
-              if [ "$rc" -ne 0 ]; then
-                branch_lc="${branch_json,,}"
-                if [[ "$branch_lc" =~ $not_found_re ]]; then
-                  echo "Branch '${branch}' already deleted (${context})."
-                  deleted_branches["$branch"]=1
-                  return 0
-                fi
-                echo "WARNING: failed to inspect branch '${branch}' before deletion (${context}) (exit ${rc}): ${branch_json}" >&2
-                return "$rc"
-              fi
-              is_protected="false"
-              if [ -n "$branch_json" ]; then
-                if ! is_protected="$(jq -r '.protected // false' <<< "$branch_json")"; then
-                  echo "WARNING: failed to parse branch metadata for '${branch}' (${context}); refusing deletion." >&2
-                  return 1
-                fi
-              fi
-              if [ "$is_protected" = "true" ]; then
-                echo "Skipping branch '${branch}' (${context}): branch is protected."
-                return 0
-              fi
-            fi
+          def delete_head_branch(branch: str, head_repo: str, ctx: str, known_protected: bool | None = None) -> bool:
+              if not branch or head_repo != repo:
+                  print(f"Skipping branch '{branch}' ({ctx}): fork or empty.")
+                  return False
+              if branch in ("main", default_branch()):
+                  print(f"Skipping branch '{branch}' ({ctx}): refusing to delete default branch.")
+                  return False
+              if known_protected is True:
+                  print(f"Skipping branch '{branch}' ({ctx}): branch is protected.")
+                  return False
+              enc = encode_ref(branch)
+              if known_protected is None:
+                  rc, out, err = gh_retry(["api", f"repos/{repo}/branches/{enc}"], check=False)
+                  if rc != 0:
+                      if NOT_FOUND_RE.search(f"{err}\n{out}".lower()):
+                          print(f"Branch '{branch}' already deleted ({ctx}).")
+                          state["deleted"].add(branch)
+                          return True
+                      sys.stderr.write(f"WARNING: branch lookup failed for '{branch}' ({ctx}): {err or out}\n")
+                      return False
+                  if json.loads(out or "{}").get("protected"):
+                      print(f"Skipping branch '{branch}' ({ctx}): branch is protected.")
+                      return False
+              rc, out, err = gh_retry(["api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{enc}"], check=False)
+              if rc == 0 or REF_MISSING_RE.search(f"{err}\n{out}".lower()):
+                  print(f"{'Deleted' if rc == 0 else 'Branch already deleted'} '{branch}' ({ctx}).")
+                  state["deleted"].add(branch)
+                  return True
+              sys.stderr.write(f"WARNING: failed to delete '{branch}' ({ctx}): {err or out}\n")
+              return False
 
-            rc=0
-            del_out="$(gh_retry api -X DELETE "repos/${REPO}/git/refs/heads/${encoded_branch}" 2>&1)" || rc=$?
-            if [ "$rc" -eq 0 ]; then
-              echo "Deleted branch '${branch}' (${context})."
-              deleted_branches["$branch"]=1
-              return 0
-            fi
-            del_lc="${del_out,,}"
-            if [[ "$del_lc" =~ $ref_missing_re ]]; then
-              echo "Branch '${branch}' already deleted (${context})."
-              deleted_branches["$branch"]=1
-              return 0
-            fi
-            echo "WARNING: failed to delete branch '${branch}' (${context}) (exit ${rc}): ${del_out}" >&2
-            return "$rc"
-          }
+          def poll_mergeability(pr_num: int, head_sha: str, initial: dict | None) -> tuple[bool | None, str] | None:
+              detail = initial
+              for attempt in range(4):
+                  if detail is None:
+                      rc, out, _ = gh_retry(["api", f"repos/{repo}/pulls/{pr_num}"], check=False)
+                      if rc != 0:
+                          state["failed_sha"][pr_num] = head_sha
+                          state["failed_prs"].append(f"#{pr_num}")
+                          return None
+                      detail = json.loads(out)
+                  m_state = detail.get("mergeable_state") or ""
+                  if m_state and m_state != "unknown":
+                      return detail.get("mergeable"), m_state
+                  if attempt == 3:
+                      return detail.get("mergeable"), m_state
+                  if m_state == "unknown":
+                      time.sleep(retry_delay)
+                  detail = None
+              return None
 
-          is_sweepable_branch() {
-            case "${1:-}" in
-              stitch/*|chore/sync-goldens-*|dependabot/*)
-                return 0
-                ;;
-              *)
-                return 1
-                ;;
-            esac
-          }
+          def is_eligible(head_ref: str, author: str, pr_num: int, head_sha: str) -> tuple[bool, bool]:
+              if head_ref.startswith(("stitch/", "chore/sync-goldens-")):
+                  return True, False
+              if head_ref == "chore/release-train":
+                  if author in ("github-actions[bot]", "app/github-actions"):
+                      return True, False
+                  if used_custom:
+                      if state["token_owner"] is None:
+                          rc, out, _ = gh_retry(["api", "user", "--jq", '.login // ""'], check=False)
+                          if rc != 0:
+                              state["failed_sha"][pr_num] = head_sha
+                              state["failed_prs"].append(f"#{pr_num}")
+                              return False, False
+                          state["token_owner"] = out.strip()
+                      if state["token_owner"] and author == state["token_owner"]:
+                          return True, False
+              if head_ref.startswith("dependabot/") and author in ("dependabot[bot]", "app/dependabot"):
+                  return True, True
+              return False, False
 
-          sweep_stale_merged_branches() {
-            local max_branches="${AUTOMERGE_SWEEP_MAX_BRANCHES:-25}"
-            local repo_owner="${REPO%%/*}"
-            local branches_jsonl branch_entry branch_name branch_protected branch_sha
-            local encoded_head branch_prs_json open_count merged_count_for_branch
-            local inspected=0 deleted=0 skipped=0 rc
+          def process_pr(pr: dict) -> None:
+              pr_num = int(pr["number"])
+              head = pr.get("head") or {}
+              head_ref = head.get("ref") or ""
+              head_sha = head.get("sha") or ""
+              head_repo = (head.get("repo") or {}).get("full_name") or ""
+              author = (pr.get("user") or {}).get("login") or ""
+              if state["failed_sha"].get(pr_num) == head_sha:
+                  return
+              if pr.get("state") != "open" or pr.get("draft") or (pr.get("base") or {}).get("ref") != "main" or head_repo != repo:
+                  return
+              eligible, is_dep = is_eligible(head_ref, author, pr_num, head_sha)
+              if not eligible:
+                  print(f"PR #{pr_num} (branch '{head_ref}', author '{author}') not in allowlist; skipping.")
+                  return
+              rc, out, _ = gh_retry(
+                  ["api", "--paginate", f"repos/{repo}/commits/{head_sha}/check-runs?check_name=ci-gate&per_page=100"],
+                  check=False,
+              )
+              if rc != 0:
+                  state["failed_sha"][pr_num] = head_sha
+                  state["failed_prs"].append(f"#{pr_num}")
+                  return
+              runs = [r for page in parse_json_pages(out) for r in (page.get("check_runs", []) if isinstance(page, dict) else [])]
+              if not any(r.get("name") == "ci-gate" and r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs):
+                  print(f"PR #{pr_num} ({head_sha}) lacks passing ci-gate; skipping.")
+                  return
+              res = poll_mergeability(pr_num, head_sha, pr if "mergeable_state" in pr else None)
+              if res is None:
+                  return
+              mergeable, m_state = res
+              if m_state == "dirty" or mergeable is False or m_state == "behind" or (m_state == "blocked" and not is_dep):
+                  print(f"PR #{pr_num} ({head_ref} @ {head_sha}) skipped (mergeable={mergeable}, state={m_state}).")
+                  return
+              if is_dep:
+                  gh_retry(["pr", "review", str(pr_num), "--repo", repo, "--approve"], check=False)
+                  if m_state == "blocked":
+                      res = poll_mergeability(pr_num, head_sha, None)
+                      if res is None or res[1] in ("dirty", "behind", "blocked") or res[0] is False:
+                          print(f"PR #{pr_num} still not mergeable after Dependabot approval; skipping.")
+                          return
+              rc, _, err = gh_retry(
+                  ["pr", "merge", str(pr_num), "--repo", repo, "--squash", "--delete-branch", "--match-head-commit", head_sha],
+                  check=False,
+              )
+              if rc != 0:
+                  sys.stderr.write(f"ERROR: failed to squash-merge PR #{pr_num} ({head_ref}): {err}\n")
+                  state["failed_sha"][pr_num] = head_sha
+                  state["failed_prs"].append(f"#{pr_num}")
+                  return
+              print(f"Squash-merged PR #{pr_num} ({head_ref} @ {head_sha}).")
+              delete_head_branch(head_ref, head_repo, f"PR #{pr_num}")
+              state["merged"] += 1
+              state["pass_merged"] += 1
 
-            if ! [[ "$max_branches" =~ ^[1-9][0-9]*$ ]]; then
-              echo "ERROR: invalid AUTOMERGE_SWEEP_MAX_BRANCHES '${max_branches}'" >&2
-              return 1
-            fi
+          def sweep_stale_branches() -> None:
+              max_b = int(os.environ.get("AUTOMERGE_SWEEP_MAX_BRANCHES", "25"))
+              if max_b < 1:
+                  raise SystemExit("ERROR: AUTOMERGE_SWEEP_MAX_BRANCHES must be >= 1")
+              rc, out, _ = gh_retry(["api", "--paginate", f"repos/{repo}/branches?per_page=100"], check=False)
+              if rc != 0:
+                  return
+              owner = repo.split("/", 1)[0]
+              inspected = deleted = 0
+              for br in sorted(parse_json_pages(out), key=lambda b: b.get("name", "")):
+                  name = br.get("name") or ""
+                  if not name or name in ("main", default_branch()) or not is_sweepable(name) or name in state["deleted"]:
+                      continue
+                  if br.get("protected"):
+                      continue
+                  if inspected >= max_b:
+                      print(f"Stale sweep: reached max inspected branches ({max_b}); stopping.")
+                      break
+                  inspected += 1
+                  head_q = urllib.parse.quote(f"{owner}:{name}", safe="")
+                  rc_p, out_p, _ = gh_retry(["api", "--paginate", f"repos/{repo}/pulls?state=all&head={head_q}&per_page=100"], check=False)
+                  if rc_p != 0:
+                      continue
+                  prs = parse_json_pages(out_p)
+                  if any(p.get("state") == "open" and (p.get("head") or {}).get("ref") == name for p in prs):
+                      continue
+                  tip_sha = (br.get("commit") or {}).get("sha") or ""
+                  if any(
+                      p.get("merged_at")
+                      and (p.get("head") or {}).get("ref") == name
+                      and ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo
+                      and (not tip_sha or not (p.get("head") or {}).get("sha") or (p.get("head") or {}).get("sha") == tip_sha)
+                      for p in prs
+                  ):
+                      if delete_head_branch(name, repo, "stale merged sweep", known_protected=False):
+                          deleted += 1
+              print(f"Stale branch sweep complete (inspected={inspected}, deleted={deleted}).")
 
-            get_default_branch
+          print(f"Starting automerge sweeper (event={event_name}, input_pr={input_pr or '<queue>'}).")
+          if input_pr:
+              if not input_pr.isdigit():
+                  raise SystemExit(f"ERROR: invalid pr_number '{input_pr}'")
+              _, pr_raw, _ = gh_retry(["api", f"repos/{repo}/pulls/{input_pr}"])
+              process_pr(json.loads(pr_raw))
+          else:
+              max_passes = int(os.environ.get("AUTOMERGE_MAX_PASSES", "10"))
+              if max_passes < 1:
+                  raise SystemExit("ERROR: AUTOMERGE_MAX_PASSES must be >= 1")
+              for _ in range(max_passes):
+                  state["pass_merged"] = 0
+                  _, raw, _ = gh_retry(["api", "--paginate", f"repos/{repo}/pulls?state=open&base=main&per_page=100"])
+                  prs = sorted(parse_json_pages(raw), key=lambda p: int(p["number"]))
+                  for pr in prs:
+                      process_pr(pr)
+                  if state["pass_merged"] == 0:
+                      break
 
-            rc=0
-            branches_jsonl="$(gh_retry api --paginate "repos/${REPO}/branches?per_page=100" \
-              | jq -cs 'add // [] | sort_by(.name) | .[]')" || rc=$?
-            if [ "$rc" -ne 0 ]; then
-              echo "WARNING: failed to list branches for stale merged-branch sweep (exit ${rc})." >&2
-              return 0
-            fi
-            if [ -z "$branches_jsonl" ]; then
-              echo "Stale merged-branch sweep: no branches returned."
-              return 0
-            fi
+          if state["merged"] > 0 and not used_custom:
+              gh_retry(["workflow", "run", "ci.yml", "--repo", repo, "--ref", "main"])
+              print(f"Dispatched ci.yml on main after merging {state['merged']} PR(s).")
 
-            while IFS= read -r branch_entry; do
-              [ -n "$branch_entry" ] || continue
-              branch_name="$(jq -r '.name // ""' <<< "$branch_entry")"
-              branch_protected="$(jq -r '.protected // false' <<< "$branch_entry")"
-              branch_sha="$(jq -r '.commit.sha // ""' <<< "$branch_entry")"
-
-              [ -n "$branch_name" ] || continue
-              if [ "$branch_name" = "main" ] || [ "$branch_name" = "$repo_default_branch" ]; then
-                continue
-              fi
-              if ! is_sweepable_branch "$branch_name"; then
-                continue
-              fi
-              if [ "${deleted_branches[$branch_name]:-0}" = "1" ]; then
-                continue
-              fi
-              if [ "$branch_protected" = "true" ]; then
-                echo "Stale sweep: skipping protected branch '${branch_name}'."
-                skipped=$((skipped + 1))
-                continue
-              fi
-              if [ "$inspected" -ge "$max_branches" ]; then
-                echo "Stale sweep: reached max inspected branches (${max_branches}); stopping."
-                break
-              fi
-              inspected=$((inspected + 1))
-
-              encoded_head="$(jq -rn --arg h "${repo_owner}:${branch_name}" '$h | @uri')"
-              rc=0
-              branch_prs_json="$(gh_retry api --paginate "repos/${REPO}/pulls?state=all&head=${encoded_head}&per_page=100" \
-                | jq -cs 'add // []')" || rc=$?
-              if [ "$rc" -ne 0 ]; then
-                echo "WARNING: stale sweep failed to list PRs for branch '${branch_name}' (exit ${rc}); skipping." >&2
-                skipped=$((skipped + 1))
-                continue
-              fi
-
-              open_count="$(jq -r --arg branch "$branch_name" \
-                '[.[] | select(.state == "open" and (.head.ref // "") == $branch)] | length' \
-                <<< "$branch_prs_json")"
-              if [ "${open_count:-0}" -gt 0 ]; then
-                echo "Stale sweep: skipping branch '${branch_name}' (${open_count} open PR(s))."
-                skipped=$((skipped + 1))
-                continue
-              fi
-
-              merged_count_for_branch="$(jq -r \
-                --arg branch "$branch_name" \
-                --arg repo "$REPO" \
-                --arg sha "$branch_sha" \
-                '[.[] | select(
-                  .merged_at != null
-                  and (.head.ref // "") == $branch
-                  and (.head.repo.full_name // "") == $repo
-                  and ($sha == "" or (.head.sha // "") == "" or .head.sha == $sha)
-                )] | length' \
-                <<< "$branch_prs_json")"
-              if [ "${merged_count_for_branch:-0}" -lt 1 ]; then
-                echo "Stale sweep: skipping branch '${branch_name}' (no merged same-repo PR matching branch tip)."
-                skipped=$((skipped + 1))
-                continue
-              fi
-
-              if delete_head_branch "$branch_name" "$REPO" "stale merged sweep" "false"; then
-                deleted=$((deleted + 1))
-              else
-                skipped=$((skipped + 1))
-              fi
-            done <<< "$branches_jsonl"
-
-            echo "Stale merged-branch sweep complete (inspected=${inspected}, deleted=${deleted}, skipped=${skipped})."
-          }
-
-          fetch_mergeability() {
-            local force_fetch="${1:-false}"
-            local poll_attempt=1
-            if [ "$force_fetch" = "true" ] || [ -z "$mergeable_state" ]; then
-              rc=0
-              detail_json="$(gh_retry api "repos/${REPO}/pulls/${pr_num}")" || rc=$?
-              if [ "$rc" -ne 0 ]; then
-                echo "ERROR: failed to query mergeability for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
-                failed_pr_sha["$pr_num"]="$head_sha"
-                failed_prs+=("#${pr_num}")
-                failed_count=$((failed_count + 1))
-                return 1
-              fi
-              mergeable="$(jq -r 'if .mergeable == null then "" else (.mergeable | tostring) end' <<< "$detail_json")"
-              mergeable_state="$(jq -r '.mergeable_state // ""' <<< "$detail_json")"
-            fi
-            while [ "$mergeable_state" = "unknown" ] && [ "$poll_attempt" -le 3 ]; do
-              echo "PR #${pr_num} (${head_ref} @ ${head_sha}) mergeability is unknown (poll ${poll_attempt}/3); waiting ${poll_delay}s..." >&2
-              sleep "$poll_delay"
-              rc=0
-              detail_json="$(gh_retry api "repos/${REPO}/pulls/${pr_num}")" || rc=$?
-              if [ "$rc" -ne 0 ]; then
-                echo "ERROR: failed to query mergeability for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
-                failed_pr_sha["$pr_num"]="$head_sha"
-                failed_prs+=("#${pr_num}")
-                failed_count=$((failed_count + 1))
-                return 1
-              fi
-              mergeable="$(jq -r 'if .mergeable == null then "" else (.mergeable | tostring) end' <<< "$detail_json")"
-              mergeable_state="$(jq -r '.mergeable_state // ""' <<< "$detail_json")"
-              poll_attempt=$((poll_attempt + 1))
-            done
-            return 0
-          }
-
-          process_pr() {
-            local pr_json="$1"
-            local pr_num state draft base_ref head_ref head_sha head_repo author
-            local eligible is_dependabot ci_ok rc
-            local detail_json mergeable mergeable_state poll_delay
-
-            pr_num="$(jq -r '.number' <<< "$pr_json")"
-            state="$(jq -r '.state' <<< "$pr_json")"
-            draft="$(jq -r '.draft' <<< "$pr_json")"
-            base_ref="$(jq -r '.base.ref' <<< "$pr_json")"
-            head_ref="$(jq -r '.head.ref' <<< "$pr_json")"
-            head_sha="$(jq -r '.head.sha' <<< "$pr_json")"
-            head_repo="$(jq -r '.head.repo.full_name // ""' <<< "$pr_json")"
-            author="$(jq -r '.user.login // ""' <<< "$pr_json")"
-
-            if [ "${failed_pr_sha[$pr_num]:-}" = "$head_sha" ]; then
-              echo "PR #${pr_num} (${head_sha}) already failed earlier in this run; skipping."
-              return 0
-            fi
-
-            if [ "$state" != "open" ] || [ "$draft" = "true" ] || [ "$base_ref" != "main" ]; then
-              echo "PR #${pr_num} is not an open non-draft PR targeting main; skipping."
-              return 0
-            fi
-            if [ "$head_repo" != "$REPO" ]; then
-              echo "PR #${pr_num} is from fork '${head_repo}'; refusing automerge."
-              return 0
-            fi
-
-            # Allowlist: Stitch branches, golden-sync branches, release-train PRs, or Dependabot updates.
-            eligible="false"
-            is_dependabot="false"
-            case "$head_ref" in
-              stitch/*|chore/sync-goldens-*)
-                eligible="true"
-                ;;
-              chore/release-train)
-                if [ "$author" = "github-actions[bot]" ] || [ "$author" = "app/github-actions" ]; then
-                  eligible="true"
-                elif [ "$used_custom_token" = "true" ]; then
-                  if [ -z "${cached_token_owner+x}" ]; then
-                    rc=0
-                    cached_token_owner="$(gh_retry api user --jq '.login // ""')" || rc=$?
-                    if [ "$rc" -ne 0 ]; then
-                      unset cached_token_owner
-                      echo "ERROR: failed to resolve AUTOMERGE_TOKEN owner for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
-                      failed_pr_sha["$pr_num"]="$head_sha"
-                      failed_prs+=("#${pr_num}")
-                      failed_count=$((failed_count + 1))
-                      return 0
-                    fi
-                  fi
-                  if [ -n "$cached_token_owner" ] && [ "$author" = "$cached_token_owner" ]; then
-                    eligible="true"
-                  fi
-                fi
-                ;;
-              dependabot/*)
-                if [ "$author" = "dependabot[bot]" ] || [ "$author" = "app/dependabot" ]; then
-                  eligible="true"
-                  is_dependabot="true"
-                fi
-                ;;
-            esac
-            if [ "$eligible" != "true" ]; then
-              echo "PR #${pr_num} (branch '${head_ref}', author '${author}') is not in automerge allowlist; skipping."
-              return 0
-            fi
-
-            # Verify ci-gate passed on exact head SHA.
-            rc=0
-            ci_ok="$(gh_retry api --paginate "repos/${REPO}/commits/${head_sha}/check-runs?check_name=ci-gate&per_page=100" \
-              --jq '[.check_runs[] | select(.name == "ci-gate" and .status == "completed" and .conclusion == "success")] | length' \
-              | jq -s 'add // 0')" || rc=$?
-            if [ "$rc" -ne 0 ]; then
-              echo "ERROR: failed to query check-runs for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
-              failed_pr_sha["$pr_num"]="$head_sha"
-              failed_prs+=("#${pr_num}")
-              failed_count=$((failed_count + 1))
-              return 0
-            fi
-            if [ "${ci_ok:-0}" -lt 1 ]; then
-              echo "PR #${pr_num} (${head_sha}) does not have a passing ci-gate check run; skipping."
-              return 0
-            fi
-
-            # Inspect PR mergeability before attempting Dependabot approval or squash-merge.
-            detail_json="$pr_json"
-            mergeable="$(jq -r 'if .mergeable == null then "" else (.mergeable | tostring) end' <<< "$detail_json")"
-            mergeable_state="$(jq -r '.mergeable_state // ""' <<< "$detail_json")"
-            poll_delay="${AUTOMERGE_RETRY_DELAY_SECONDS:-5}"
-            fetch_mergeability false || return 0
-
-            if [ "$mergeable_state" = "dirty" ] || [ "$mergeable" = "false" ]; then
-              echo "PR #${pr_num} (${head_ref} @ ${head_sha}) has merge conflicts (mergeable_state=${mergeable_state:-unknown}); skipping until rebased."
-              return 0
-            fi
-            if [ "$mergeable_state" = "behind" ]; then
-              echo "PR #${pr_num} (${head_ref} @ ${head_sha}) is behind base branch (mergeable_state=behind); skipping until updated."
-              return 0
-            fi
-            if [ "$mergeable_state" = "blocked" ] && [ "$is_dependabot" != "true" ]; then
-              echo "PR #${pr_num} (${head_ref} @ ${head_sha}) is blocked by branch protection (mergeable_state=blocked); skipping."
-              return 0
-            fi
-
-            if [ "$is_dependabot" = "true" ]; then
-              gh_retry pr review "$pr_num" --repo "$REPO" --approve || true
-              if [ "$mergeable_state" = "blocked" ]; then
-                fetch_mergeability true || return 0
-                if [ "$mergeable_state" = "dirty" ] || [ "$mergeable" = "false" ]; then
-                  echo "PR #${pr_num} (${head_ref} @ ${head_sha}) has merge conflicts (mergeable_state=${mergeable_state:-unknown}); skipping until rebased."
-                  return 0
-                fi
-                if [ "$mergeable_state" = "behind" ]; then
-                  echo "PR #${pr_num} (${head_ref} @ ${head_sha}) is behind base branch (mergeable_state=behind); skipping until updated."
-                  return 0
-                fi
-                if [ "$mergeable_state" = "blocked" ]; then
-                  echo "PR #${pr_num} (${head_ref} @ ${head_sha}) is still blocked after approval (mergeable_state=blocked); skipping."
-                  return 0
-                fi
-              fi
-            fi
-
-            rc=0
-            gh_retry pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha" || rc=$?
-            if [ "$rc" -ne 0 ]; then
-              echo "ERROR: failed to squash-merge PR #${pr_num} (${head_ref} @ ${head_sha}) (exit ${rc})." >&2
-              failed_pr_sha["$pr_num"]="$head_sha"
-              failed_prs+=("#${pr_num}")
-              failed_count=$((failed_count + 1))
-              return 0
-            fi
-
-            echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
-            delete_head_branch "$head_ref" "$head_repo" "PR #${pr_num}" || true
-            merged_count=$((merged_count + 1))
-            pass_merged=$((pass_merged + 1))
-          }
-
-          echo "Starting automerge sweeper (event=${EVENT_NAME:-unknown}, input_pr=${INPUT_PR:-<queue>})."
-
-          if [ -n "$INPUT_PR" ]; then
-            if ! [[ "$INPUT_PR" =~ ^[0-9]+$ ]]; then
-              echo "ERROR: invalid pr_number '${INPUT_PR}'" >&2
-              exit 1
-            fi
-            pr_json="$(gh_retry api "repos/${REPO}/pulls/${INPUT_PR}")"
-            process_pr "$pr_json"
-          else
-            max_passes="${AUTOMERGE_MAX_PASSES:-10}"
-            if ! [[ "$max_passes" =~ ^[1-9][0-9]*$ ]]; then
-              echo "ERROR: invalid AUTOMERGE_MAX_PASSES '${max_passes}'" >&2
-              exit 1
-            fi
-            pass=1
-            while [ "$pass" -le "$max_passes" ]; do
-              pass_merged=0
-              prs_jsonl="$(gh_retry api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
-                | jq -cs 'add // [] | sort_by(.number) | .[]')"
-              if [ -z "$prs_jsonl" ]; then
-                echo "Pass ${pass}: no open PRs targeting main."
-                break
-              fi
-              while IFS= read -r pr_json; do
-                [ -n "$pr_json" ] || continue
-                process_pr "$pr_json"
-              done <<< "$prs_jsonl"
-              if [ "$pass_merged" -eq 0 ]; then
-                echo "Pass ${pass}: no additional eligible PRs merged; drain complete."
-                break
-              fi
-              if [ "$pass" -eq "$max_passes" ]; then
-                echo "Reached max drain passes (${max_passes}); stopping."
-                break
-              fi
-              echo "Pass ${pass}: merged ${pass_merged} PR(s); running trailing re-query pass."
-              pass=$((pass + 1))
-            done
-          fi
-
-          if [ "$merged_count" -gt 0 ]; then
-            if [ "$used_custom_token" = "true" ]; then
-              echo "Merged ${merged_count} PR(s) with AUTOMERGE_TOKEN; push event on main will trigger ci.yml."
-            else
-              # GITHUB_TOKEN merges do not trigger push workflows; dispatch CI on main explicitly once.
-              gh_retry workflow run ci.yml --repo "$REPO" --ref main
-              echo "Dispatched ci.yml on main after merging ${merged_count} PR(s)."
-            fi
-          fi
-
-          sweep_stale_merged_branches
-
-          if [ "$failed_count" -gt 0 ]; then
-            echo "ERROR: ${failed_count} eligible PR(s) failed to merge: ${failed_prs[*]}" >&2
-            exit 1
-          fi
+          sweep_stale_branches()
+          if state["failed_prs"]:
+              raise SystemExit(f"ERROR: failed to merge PR(s): {' '.join(state['failed_prs'])}")
+          PY

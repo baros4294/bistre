@@ -2,7 +2,6 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
@@ -47,9 +46,9 @@ class ForbidInstantTransitionsRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _InstantTransitionVisitor(this);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
+    registerCallVisitor(registry, this, (node, args) {
+      if (isViolation(node, args)) reportAtNode(node);
+    });
   }
 
   /// Pure helper exposed for unit tests and plugin visitor.
@@ -57,7 +56,6 @@ class ForbidInstantTransitionsRule extends AnalysisRule {
     AstNode node,
     ArgumentList args, {
     Set<String>? importPrefixes,
-    String? filePath,
   }) {
     final prefixes = importPrefixes ?? collectImportPrefixes(node);
     final target = extractCallTarget(node, prefixes);
@@ -125,25 +123,5 @@ class ForbidInstantTransitionsRule extends AnalysisRule {
     return (member.typeName == 'Duration' && member.memberName == 'zero') ||
         (member.typeName == 'BistreMotion' &&
             (member.memberName == 'instant' || member.memberName == 'press'));
-  }
-}
-
-class _InstantTransitionVisitor extends SimpleAstVisitor<void> {
-  _InstantTransitionVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (ForbidInstantTransitionsRule.isViolation(node, node.argumentList)) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidInstantTransitionsRule.isViolation(node, node.argumentList)) {
-      rule.reportAtNode(node);
-    }
   }
 }

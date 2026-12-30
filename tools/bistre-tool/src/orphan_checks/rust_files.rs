@@ -9,10 +9,27 @@ use syn::visit::{self, Visit};
 use crate::Finding;
 use crate::checks;
 use crate::io_util::{path_is_dir, read_string_opt};
+use crate::workspace::WorkspaceIndex;
 
 /// Walks `crates/*/src/` and `tools/*/src/` and flags any `.rs` file not reachable from its
 /// crate's entry points (`lib.rs`, `main.rs`, `bin/*.rs`, or `bin/*/main.rs`).
 pub fn check_orphaned_rust_files(repo_root: &Path, findings: &mut Vec<Finding>) {
+    check_orphaned_rust_files_inner(repo_root, None, findings);
+}
+
+/// Cached variant reusing pre-parsed Rust ASTs from [`WorkspaceIndex`].
+pub(crate) fn check_orphaned_rust_files_with_index(
+    idx: &WorkspaceIndex,
+    findings: &mut Vec<Finding>,
+) {
+    check_orphaned_rust_files_inner(&idx.repo_root, Some(idx), findings);
+}
+
+fn check_orphaned_rust_files_inner(
+    repo_root: &Path,
+    idx: Option<&WorkspaceIndex>,
+    findings: &mut Vec<Finding>,
+) {
     for top in ["crates", "tools"] {
         let top_dir = repo_root.join(top);
         if !path_is_dir(&top_dir) {
@@ -31,13 +48,18 @@ pub fn check_orphaned_rust_files(repo_root: &Path, findings: &mut Vec<Finding>) 
         for name in crate_names {
             let src_rel = format!("{top}/{name}/src");
             if path_is_dir(&repo_root.join(&src_rel)) {
-                check_crate_src(repo_root, &src_rel, findings);
+                check_crate_src(repo_root, &src_rel, idx, findings);
             }
         }
     }
 }
 
-fn check_crate_src(repo_root: &Path, src_rel: &str, findings: &mut Vec<Finding>) {
+fn check_crate_src(
+    repo_root: &Path,
+    src_rel: &str,
+    idx: Option<&WorkspaceIndex>,
+    findings: &mut Vec<Finding>,
+) {
     let src_dir = repo_root.join(src_rel);
     let mut all_files = BTreeSet::new();
     collect_rs_files(repo_root, &src_dir, &mut all_files);
@@ -54,13 +76,18 @@ fn check_crate_src(repo_root: &Path, src_rel: &str, findings: &mut Vec<Finding>)
     let mut queue: VecDeque<String> = roots.into_iter().collect();
 
     while let Some(current) = queue.pop_front() {
-        let Some(text) = read_string_opt(&repo_root.join(&current)) else {
-            continue;
+        let refs = if let Some(ast) = idx.and_then(|w| w.rust_asts.get(&current)) {
+            collect_referenced_files(src_rel, &current, ast)
+        } else {
+            let Some(text) = read_string_opt(&repo_root.join(&current)) else {
+                continue;
+            };
+            let Ok(ast) = syn::parse_file(&text) else {
+                continue;
+            };
+            collect_referenced_files(src_rel, &current, &ast)
         };
-        let Ok(ast) = syn::parse_file(&text) else {
-            continue;
-        };
-        for target in collect_referenced_files(src_rel, &current, &ast) {
+        for target in refs {
             if all_files.contains(&target) && reachable.insert(target.clone()) {
                 queue.push_back(target);
             }

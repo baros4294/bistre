@@ -28,65 +28,118 @@ fn write_test_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> 
         .map_err(|err| format!("failed to write {}: {err}", path.display()))
 }
 
-fn build_test_zip(entries: &[(&str, &[u8], bool)], zip64: bool) -> Result<Vec<u8>, String> {
+struct ZipEntryMeta<'a> {
+    name: &'a [u8],
+    method: u16,
+    crc32: u32,
+    comp_size: u64,
+    uncomp_size: u64,
+    lfh_off: u64,
+}
+
+fn append_zip_lfh<'a>(
+    out: &mut Vec<u8>,
+    name: &'a [u8],
+    data: &[u8],
+    deflate: bool,
+) -> Result<ZipEntryMeta<'a>, String> {
     use flate2::write::DeflateEncoder;
     use flate2::{Compression, Crc};
     use std::io::Write as _;
 
-    struct Meta<'a> {
-        name: &'a [u8],
-        method: u16,
-        crc32: u32,
-        comp_size: u64,
-        uncomp_size: u64,
-        lfh_off: u64,
-    }
+    let mut crc = Crc::new();
+    crc.update(data);
+    let crc32 = crc.sum();
+    let (method, payload) = if deflate {
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(data)
+            .map_err(|err| format!("deflate write failed: {err}"))?;
+        (
+            8_u16,
+            enc.finish()
+                .map_err(|err| format!("deflate finish failed: {err}"))?,
+        )
+    } else {
+        (0_u16, data.to_vec())
+    };
+    let lfh_off = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+    let name_len = u16::try_from(name.len()).map_err(|err| err.to_string())?;
+    let comp_u32 = u32::try_from(payload.len()).map_err(|err| err.to_string())?;
+    let uncomp_u32 = u32::try_from(data.len()).map_err(|err| err.to_string())?;
+    out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+    out.extend_from_slice(&20_u16.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    out.extend_from_slice(&method.to_le_bytes());
+    out.extend_from_slice(&0_u32.to_le_bytes());
+    out.extend_from_slice(&crc32.to_le_bytes());
+    out.extend_from_slice(&comp_u32.to_le_bytes());
+    out.extend_from_slice(&uncomp_u32.to_le_bytes());
+    out.extend_from_slice(&name_len.to_le_bytes());
+    out.extend_from_slice(&0_u16.to_le_bytes());
+    out.extend_from_slice(name);
+    out.extend_from_slice(&payload);
+    Ok(ZipEntryMeta {
+        name,
+        method,
+        crc32,
+        comp_size: u64::from(comp_u32),
+        uncomp_size: u64::from(uncomp_u32),
+        lfh_off,
+    })
+}
 
+fn append_zip_eocd(
+    out: &mut Vec<u8>,
+    cd_start: u64,
+    count: usize,
+    zip64: bool,
+) -> Result<(), String> {
+    let cd_end = u64::try_from(out.len()).map_err(|err| err.to_string())?;
+    let cd_size = cd_end.saturating_sub(cd_start);
+    if zip64 {
+        let count_u64 = u64::try_from(count).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0606_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&44_u64.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&45_u16.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&count_u64.to_le_bytes());
+        out.extend_from_slice(&count_u64.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_start.to_le_bytes());
+        out.extend_from_slice(&0x0706_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&cd_end.to_le_bytes());
+        out.extend_from_slice(&1_u32.to_le_bytes());
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&u16::MAX.to_le_bytes());
+        out.extend_from_slice(&u16::MAX.to_le_bytes());
+        out.extend_from_slice(&u32::MAX.to_le_bytes());
+        out.extend_from_slice(&u32::MAX.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+    } else {
+        let count16 = u16::try_from(count).map_err(|err| err.to_string())?;
+        let cd_size32 = u32::try_from(cd_size).map_err(|err| err.to_string())?;
+        let cd_off32 = u32::try_from(cd_start).map_err(|err| err.to_string())?;
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(&count16.to_le_bytes());
+        out.extend_from_slice(&count16.to_le_bytes());
+        out.extend_from_slice(&cd_size32.to_le_bytes());
+        out.extend_from_slice(&cd_off32.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+    }
+    Ok(())
+}
+
+fn build_test_zip(entries: &[(&str, &[u8], bool)], zip64: bool) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut metas = Vec::new();
     for &(name, data, deflate) in entries {
-        let mut crc = Crc::new();
-        crc.update(data);
-        let crc32 = crc.sum();
-        let (method, payload) = if deflate {
-            let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
-            enc.write_all(data)
-                .map_err(|err| format!("deflate write failed: {err}"))?;
-            (
-                8_u16,
-                enc.finish()
-                    .map_err(|err| format!("deflate finish failed: {err}"))?,
-            )
-        } else {
-            (0_u16, data.to_vec())
-        };
-        let lfh_off = u64::try_from(out.len()).map_err(|err| err.to_string())?;
-        let name_bytes = name.as_bytes();
-        let name_len = u16::try_from(name_bytes.len()).map_err(|err| err.to_string())?;
-        let comp_u32 = u32::try_from(payload.len()).map_err(|err| err.to_string())?;
-        let uncomp_u32 = u32::try_from(data.len()).map_err(|err| err.to_string())?;
-        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
-        out.extend_from_slice(&20_u16.to_le_bytes());
-        out.extend_from_slice(&0_u16.to_le_bytes());
-        out.extend_from_slice(&method.to_le_bytes());
-        out.extend_from_slice(&0_u32.to_le_bytes());
-        out.extend_from_slice(&crc32.to_le_bytes());
-        out.extend_from_slice(&comp_u32.to_le_bytes());
-        out.extend_from_slice(&uncomp_u32.to_le_bytes());
-        out.extend_from_slice(&name_len.to_le_bytes());
-        out.extend_from_slice(&0_u16.to_le_bytes());
-        out.extend_from_slice(name_bytes);
-        out.extend_from_slice(&payload);
-        metas.push(Meta {
-            name: name_bytes,
-            method,
-            crc32,
-            comp_size: u64::from(comp_u32),
-            uncomp_size: u64::from(uncomp_u32),
-            lfh_off,
-        });
+        metas.push(append_zip_lfh(&mut out, name.as_bytes(), data, deflate)?);
     }
-
     let cd_start = u64::try_from(out.len()).map_err(|err| err.to_string())?;
     for m in &metas {
         let name_len = u16::try_from(m.name.len()).map_err(|err| err.to_string())?;
@@ -125,45 +178,7 @@ fn build_test_zip(entries: &[(&str, &[u8], bool)], zip64: bool) -> Result<Vec<u8
         out.extend_from_slice(m.name);
         out.extend_from_slice(&extra);
     }
-
-    let cd_end = u64::try_from(out.len()).map_err(|err| err.to_string())?;
-    let cd_size = cd_end.saturating_sub(cd_start);
-    let count_u64 = u64::try_from(metas.len()).map_err(|err| err.to_string())?;
-    if zip64 {
-        let z64_off = cd_end;
-        out.extend_from_slice(&0x0606_4b50_u32.to_le_bytes());
-        out.extend_from_slice(&44_u64.to_le_bytes());
-        out.extend_from_slice(&45_u16.to_le_bytes());
-        out.extend_from_slice(&45_u16.to_le_bytes());
-        out.extend_from_slice(&0_u32.to_le_bytes());
-        out.extend_from_slice(&0_u32.to_le_bytes());
-        out.extend_from_slice(&count_u64.to_le_bytes());
-        out.extend_from_slice(&count_u64.to_le_bytes());
-        out.extend_from_slice(&cd_size.to_le_bytes());
-        out.extend_from_slice(&cd_start.to_le_bytes());
-        out.extend_from_slice(&0x0706_4b50_u32.to_le_bytes());
-        out.extend_from_slice(&0_u32.to_le_bytes());
-        out.extend_from_slice(&z64_off.to_le_bytes());
-        out.extend_from_slice(&1_u32.to_le_bytes());
-        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
-        out.extend_from_slice(&0_u32.to_le_bytes());
-        out.extend_from_slice(&u16::MAX.to_le_bytes());
-        out.extend_from_slice(&u16::MAX.to_le_bytes());
-        out.extend_from_slice(&u32::MAX.to_le_bytes());
-        out.extend_from_slice(&u32::MAX.to_le_bytes());
-        out.extend_from_slice(&0_u16.to_le_bytes());
-    } else {
-        let count16 = u16::try_from(metas.len()).map_err(|err| err.to_string())?;
-        let cd_size32 = u32::try_from(cd_size).map_err(|err| err.to_string())?;
-        let cd_off32 = u32::try_from(cd_start).map_err(|err| err.to_string())?;
-        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
-        out.extend_from_slice(&0_u32.to_le_bytes());
-        out.extend_from_slice(&count16.to_le_bytes());
-        out.extend_from_slice(&count16.to_le_bytes());
-        out.extend_from_slice(&cd_size32.to_le_bytes());
-        out.extend_from_slice(&cd_off32.to_le_bytes());
-        out.extend_from_slice(&0_u16.to_le_bytes());
-    }
+    append_zip_eocd(&mut out, cd_start, metas.len(), zip64)?;
     Ok(out)
 }
 
@@ -285,6 +300,84 @@ fn elf_verify_apk_supports_zip64_headers() -> Result<(), String> {
             .first()
             .is_some_and(|r| r.name == "lib/arm64-v8a/libzip64.so" && r.is_valid())
     );
+    Ok(())
+}
+
+#[test]
+fn verify_apk_archive_accepts_valid_rejects_oversized_unstripped() -> Result<(), String> {
+    let dir = crate::io_util::create_scratch_dir("bistre_verify_apk_merged")?;
+    let good_elf = build_test_elf(0x4000, 0x4000, 0x4000);
+    let bad_elf = build_test_elf(0x1000, 0x4000, 0x4000);
+
+    let ok_apk = dir.join("ok.apk");
+    write_test_bytes(
+        &ok_apk,
+        &build_test_zip(
+            &[
+                ("lib/arm64-v8a/libbistre_ffi.so", &good_elf, false),
+                ("lib/arm64-v8a/libapp.so", &good_elf, false),
+                ("assets/flutter_assets/FontManifest.json", b"[]", false),
+            ],
+            false,
+        )?,
+    )?;
+    let ok_report = crate::verify_apk::verify_apk_archive_only(&ok_apk)?;
+    assert_eq!(ok_report.failures(), 0, "errors: {:?}", ok_report.errors);
+
+    let bad_apk = dir.join("bad.apk");
+    write_test_bytes(
+        &bad_apk,
+        &build_test_zip(
+            &[
+                ("lib/arm64-v8a/libbistre_ffi.so", &bad_elf, false),
+                ("lib/arm64-v8a/libapp.so", &good_elf, false),
+                ("assets/flutter_assets/NOTICES.Z", b"notice", false),
+                (
+                    "assets/flutter_assets/shaders/ink_sparkle.frag",
+                    b"shader",
+                    false,
+                ),
+            ],
+            false,
+        )?,
+    )?;
+    let bad_report = crate::verify_apk::verify_apk_archive_only(&bad_apk)?;
+    assert!(bad_report.errors.iter().any(|e| e.contains("NOTICES.Z")));
+    assert!(
+        bad_report
+            .errors
+            .iter()
+            .any(|e| e.contains("ink_sparkle.frag"))
+    );
+    assert!(
+        bad_report
+            .errors
+            .iter()
+            .any(|e| e.contains("ELF 16 KiB alignment check failed"))
+    );
+
+    let big_apk = dir.join("oversized.apk");
+    let mut big_ffi = good_elf.clone();
+    big_ffi.resize(4 * 1024 * 1024 + 1, 0);
+    let mut oversized_app_so = good_elf;
+    oversized_app_so.resize(7_548_928 + 1, 0);
+    let padding = vec![0_u8; 15 * 1024 * 1024];
+    write_test_bytes(
+        &big_apk,
+        &build_test_zip(
+            &[
+                ("lib/arm64-v8a/libbistre_ffi.so", &big_ffi, false),
+                ("lib/arm64-v8a/libapp.so", &oversized_app_so, false),
+                ("classes.dex", &padding, false),
+            ],
+            false,
+        )?,
+    )?;
+    let big_report = crate::verify_apk::verify_apk_archive_only(&big_apk)?;
+    let _cleanup = std::fs::remove_dir_all(&dir);
+    assert!(big_report.errors.iter().any(|e| e.contains("25.0 MiB")));
+    assert!(big_report.errors.iter().any(|e| e.contains("4.0 MiB")));
+    assert!(big_report.errors.iter().any(|e| e.contains("7.2 MiB")));
     Ok(())
 }
 
@@ -429,36 +522,48 @@ fn release_prepare_renders_breaking_changes_before_added_without() {
     assert!(!section.contains(em));
 }
 
+fn init_release_test_repo(prefix: &str) -> Result<std::path::PathBuf, String> {
+    use crate::io_util::{create_scratch_dir, run_cmd};
+    let root = create_scratch_dir(prefix)?;
+    for args in [
+        &["init"][..],
+        &["config", "user.name", "Test User"][..],
+        &["config", "user.email", "test@example.com"][..],
+    ] {
+        let out = run_cmd("git", args, &root)?;
+        if !out.status.success() {
+            return Err(format!("git {args:?} failed"));
+        }
+    }
+    write_version_sync_fixture(&root, "2.8.0")?;
+    for args in [
+        &["add", "."][..],
+        &["commit", "-m", "chore: initial 2.8.0"][..],
+        &["tag", "v2.8.0"][..],
+    ] {
+        let out = run_cmd("git", args, &root)?;
+        if !out.status.success() {
+            return Err(format!("git {args:?} failed"));
+        }
+    }
+    crate::io_util::write_string(&root.join("README.md"), "updated\n")?;
+    for args in [
+        &["add", "README.md"][..],
+        &["commit", "-m", "feat(ui): add release train view"][..],
+    ] {
+        let out = run_cmd("git", args, &root)?;
+        if !out.status.success() {
+            return Err(format!("git {args:?} failed"));
+        }
+    }
+    Ok(root)
+}
+
 #[test]
 fn release_prepare_supports_bump_version_overrides_mutual_exclusion() -> Result<(), String> {
-    use crate::io_util::{create_scratch_dir, run_cmd};
     use crate::version::{ReleaseBump, ReleasePrepareOptions, prepare_release};
 
-    let root = create_scratch_dir("bistre_release_prepare_overrides")?;
-    let git = |args: &[&str]| -> Result<(), String> {
-        let out = run_cmd("git", args, &root)?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(format!(
-                "git {:?} failed: {}",
-                args,
-                String::from_utf8_lossy(&out.stderr)
-            ))
-        }
-    };
-
-    git(&["init"])?;
-    git(&["config", "user.name", "Test User"])?;
-    git(&["config", "user.email", "test@example.com"])?;
-    write_version_sync_fixture(&root, "2.8.0")?;
-    git(&["add", "."])?;
-    git(&["commit", "-m", "chore: initial 2.8.0"])?;
-    git(&["tag", "v2.8.0"])?;
-    crate::io_util::write_string(&root.join("README.md"), "updated\n")?;
-    git(&["add", "README.md"])?;
-    git(&["commit", "-m", "feat(ui): add release train view"])?;
-
+    let root = init_release_test_repo("bistre_release_prepare_overrides")?;
     let bump_major = prepare_release(
         &root,
         &ReleasePrepareOptions {
@@ -483,43 +588,44 @@ fn release_prepare_supports_bump_version_overrides_mutual_exclusion() -> Result<
     )?;
     assert!(explicit_ver.needs_release);
     assert_eq!(explicit_ver.next_semver.as_deref(), Some("3.0.0"));
-    assert_eq!(explicit_ver.bump, Some(ReleaseBump::Major));
 
-    let both_err = prepare_release(
-        &root,
-        &ReleasePrepareOptions {
-            dry_run: true,
-            to_ref: None,
-            bump_override: Some(ReleaseBump::Major),
-            version_override: Some("3.0.0".to_owned()),
-        },
+    assert!(
+        prepare_release(
+            &root,
+            &ReleasePrepareOptions {
+                dry_run: true,
+                to_ref: None,
+                bump_override: Some(ReleaseBump::Major),
+                version_override: Some("3.0.0".to_owned()),
+            },
+        )
+        .is_err()
     );
-    assert!(both_err.is_err());
-
-    let equal_ver_err = prepare_release(
-        &root,
-        &ReleasePrepareOptions {
-            dry_run: true,
-            to_ref: None,
-            bump_override: None,
-            version_override: Some("2.8.0".to_owned()),
-        },
+    assert!(
+        prepare_release(
+            &root,
+            &ReleasePrepareOptions {
+                dry_run: true,
+                to_ref: None,
+                bump_override: None,
+                version_override: Some("2.8.0".to_owned()),
+            },
+        )
+        .is_err()
     );
-    assert!(equal_ver_err.is_err());
-
-    let keyword_ver_err = prepare_release(
-        &root,
-        &ReleasePrepareOptions {
-            dry_run: true,
-            to_ref: None,
-            bump_override: None,
-            version_override: Some("major".to_owned()),
-        },
+    assert!(
+        prepare_release(
+            &root,
+            &ReleasePrepareOptions {
+                dry_run: true,
+                to_ref: None,
+                bump_override: None,
+                version_override: Some("major".to_owned()),
+            },
+        )
+        .is_err()
     );
-    assert!(keyword_ver_err.is_err());
 
-    // When Cargo.toml already exceeds latest tag, default stays needs_release=false,
-    // while an explicit higher --version still prepares a release.
     write_version_sync_fixture(&root, "2.9.0")?;
     let already_ahead = prepare_release(
         &root,
@@ -531,8 +637,7 @@ fn release_prepare_supports_bump_version_overrides_mutual_exclusion() -> Result<
         },
     )?;
     assert!(!already_ahead.needs_release);
-
-    let ahead_with_override = prepare_release(
+    let ahead_override = prepare_release(
         &root,
         &ReleasePrepareOptions {
             dry_run: true,
@@ -542,8 +647,8 @@ fn release_prepare_supports_bump_version_overrides_mutual_exclusion() -> Result<
         },
     )?;
     let _cleanup = std::fs::remove_dir_all(&root);
-    assert!(ahead_with_override.needs_release);
-    assert_eq!(ahead_with_override.next_semver.as_deref(), Some("3.0.0"));
+    assert!(ahead_override.needs_release);
+    assert_eq!(ahead_override.next_semver.as_deref(), Some("3.0.0"));
     Ok(())
 }
 

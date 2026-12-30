@@ -6,22 +6,54 @@ use std::path::Path;
 use super::icons::{ICONS_DART_REL, UiIconDecl};
 use crate::Finding;
 use crate::io_util::{path_is_dir, read_string_opt};
+use crate::workspace::WorkspaceIndex;
 
 const SETTINGS_UI_RUST_REL: &str = "crates/bistre-protocol/src/settings_ui";
 
 pub(super) fn check_unused_ui_icons(
     repo_root: &Path,
+    idx: Option<&WorkspaceIndex>,
     icons: &[UiIconDecl],
     findings: &mut Vec<Finding>,
 ) {
     if icons.is_empty() {
         return;
     }
-    let used_dart = collect_dart_ui_icon_refs(
-        &repo_root.join("apps/bistre_app/lib"),
-        &repo_root.join(ICONS_DART_REL),
-    );
-    let used_rust = collect_rust_settings_icon_stems(&repo_root.join(SETTINGS_UI_RUST_REL));
+    let used_dart = if let Some(w) = idx {
+        let mut used = BTreeSet::new();
+        for (rel, text) in w.all_dart_lib_files() {
+            if rel == ICONS_DART_REL {
+                let outside = strip_bistre_ui_icon_enum_block(text);
+                extract_bistre_ui_icon_idents(&outside, &mut used);
+            } else {
+                extract_bistre_ui_icon_idents(text, &mut used);
+            }
+        }
+        used
+    } else {
+        collect_dart_ui_icon_refs(
+            &repo_root.join("apps/bistre_app/lib"),
+            &repo_root.join(ICONS_DART_REL),
+        )
+    };
+    let used_rust = if let Some(w) = idx {
+        let mut stems = BTreeSet::new();
+        for (rel, src) in &w.files {
+            if rel.starts_with(&format!("{SETTINGS_UI_RUST_REL}/"))
+                && Path::new(rel)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+                && !rel.ends_with("_tests.rs")
+                && !rel.ends_with("/tests.rs")
+            {
+                let prod = crate::checks::strip_inline_cfg_test(src);
+                extract_double_quoted_literals(prod, &mut stems);
+            }
+        }
+        stems
+    } else {
+        collect_rust_settings_icon_stems(&repo_root.join(SETTINGS_UI_RUST_REL))
+    };
     for icon in icons {
         if used_dart.contains(&icon.variant) || used_rust.contains(&icon.stem) {
             continue;
@@ -176,12 +208,17 @@ fn extract_double_quoted_literals(src: &str, out: &mut BTreeSet<String>) {
     }
 }
 
-pub(super) fn has_dart_string_reference(dir: &Path, needle: &str) -> bool {
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return false;
-    };
+pub(super) fn has_dart_string_reference(
+    dir: &Path,
+    idx: Option<&WorkspaceIndex>,
+    needle: &str,
+) -> bool {
+    if let Some(w) = idx {
+        return w
+            .all_dart_lib_files()
+            .any(|(_, text)| text.contains(needle));
+    }
     let mut stack = vec![dir.to_path_buf()];
-    drop(read_dir);
     while let Some(cur) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&cur) else {
             continue;

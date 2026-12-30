@@ -1,12 +1,5 @@
 name: Publish Demo Assets
 
-# Publishes showcase hero PNGs (`demos/bistre-demo-desktop.png` and
-# `demos/bistre-demo-mobile.png`) and full visually lossless CRF 1 1080p60 demo
-# MP4s (`demos/bistre-demo-60fps.mp4` and `demos/bistre-demo-mobile-60fps.mp4`)
-# atomically to the orphan `assets` branch: re-captures desktop and mobile
-# frames in parallel via `test/demo_capture.dart`, encodes and audits each
-# preset via `tools/assemble_demo_mp4.py --preset`, and force-pushes the fresh
-# orphan commit to `origin/assets`. Non-`main` refs fail fast up front.
 on:
   workflow_dispatch:
 
@@ -35,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$CURRENT_REF" != "refs/heads/main" ] || [ "$REF_TYPE" != "branch" ] || [ "$TARGET_BRANCH" != "main" ]; then
-            echo "ERROR: publish-demo-assets.yml only supports refs/heads/main (got ref=${CURRENT_REF}, ref_type=${REF_TYPE}, branch=${TARGET_BRANCH})." >&2
+            echo "ERROR: publish-demo-assets.yml only supports refs/heads/main." >&2
             exit 1
           fi
       - name: Checkout repository
@@ -49,17 +42,9 @@ jobs:
         run: |
           set -euo pipefail
           flutter_version="$(sed -nE 's/^  FLUTTER_VERSION: "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' .github/workflows/ci.yml | head -n 1)"
-          if ! [[ "$flutter_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: could not parse FLUTTER_VERSION from .github/workflows/ci.yml" >&2
-            exit 1
-          fi
           rust_version="$(sed -nE 's/^  RUST_VERSION: "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' .github/workflows/ci.yml | head -n 1)"
-          if ! [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: could not parse RUST_VERSION from .github/workflows/ci.yml" >&2
-            exit 1
-          fi
-          printf 'flutter_version=%s\n' "$flutter_version" >> "$GITHUB_OUTPUT"
-          printf 'rust_version=%s\n' "$rust_version" >> "$GITHUB_OUTPUT"
+          [[ "$flutter_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'flutter_version=%s\nrust_version=%s\n' "$flutter_version" "$rust_version" >> "$GITHUB_OUTPUT"
       - name: Restore cached libbistre_ffi library
         id: ffi-lib-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -81,9 +66,7 @@ jobs:
         env:
           CARGO_INCREMENTAL: "0"
           CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          set -euo pipefail
-          cargo build --locked -p bistre-ffi
+        run: cargo build --locked -p bistre-ffi
       - name: Save libbistre_ffi cache on cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -114,18 +97,6 @@ jobs:
           - preset: mobile
             label: Mobile
     steps:
-      - name: Verify refs/heads/main target
-        shell: bash
-        env:
-          CURRENT_REF: ${{ github.ref }}
-          REF_TYPE: ${{ github.ref_type }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if [ "$CURRENT_REF" != "refs/heads/main" ] || [ "$REF_TYPE" != "branch" ] || [ "$TARGET_BRANCH" != "main" ]; then
-            echo "ERROR: publish-demo-assets.yml only supports refs/heads/main (got ref=${CURRENT_REF}, ref_type=${REF_TYPE}, branch=${TARGET_BRANCH})." >&2
-            exit 1
-          fi
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -134,8 +105,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg python3-pil
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
         with:
@@ -154,59 +125,25 @@ jobs:
       - name: Provision Arabic fallback font on cache miss
         if: steps.arabic-font-cache.outputs.cache-hit != 'true'
         shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-core
-          mkdir -p "${HOME}/.local/share/bistre-ci-fonts"
-          cp /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf "${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-      - name: Capture demo frames
-        working-directory: apps/bistre_app
+        run: bash .github/scripts/ci-helpers.sh arabic-font
+      - name: Capture, assemble, audit, and stage demo preset
         shell: bash
         env:
           DEMO_PRESET: ${{ matrix.preset }}
         run: |
           set -euo pipefail
           case "$DEMO_PRESET" in
-            desktop)
-              DEMO_TEST_NAME="demo: deterministic 60 fps end-to-end Bistre showcase"
-              ;;
-            mobile)
-              DEMO_TEST_NAME="demo: deterministic 60 fps mobile Bistre showcase"
-              ;;
-            *)
-              echo "ERROR: unsupported demo preset: ${DEMO_PRESET}" >&2
-              exit 1
-              ;;
+            desktop) test_name="demo: deterministic 60 fps end-to-end Bistre showcase"; mp4="bistre-demo-60fps.mp4"; png="bistre-demo-desktop.png" ;;
+            mobile) test_name="demo: deterministic 60 fps mobile Bistre showcase"; mp4="bistre-demo-mobile-60fps.mp4"; png="bistre-demo-mobile.png" ;;
+            *) echo "ERROR: unsupported demo preset: ${DEMO_PRESET}" >&2; exit 1 ;;
           esac
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none --plain-name "$DEMO_TEST_NAME" test/demo_capture.dart
-      - name: Assemble, audit, and stage demo preset
-        shell: bash
-        env:
-          DEMO_PRESET: ${{ matrix.preset }}
-        run: |
-          set -euo pipefail
-          case "$DEMO_PRESET" in
-            desktop)
-              DEMO_MP4="bistre-demo-60fps.mp4"
-              DEMO_PNG="bistre-demo-desktop.png"
-              ;;
-            mobile)
-              DEMO_MP4="bistre-demo-mobile-60fps.mp4"
-              DEMO_PNG="bistre-demo-mobile.png"
-              ;;
-            *)
-              echo "ERROR: unsupported demo preset: ${DEMO_PRESET}" >&2
-              exit 1
-              ;;
-          esac
+          (cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none --plain-name "$test_name" test/demo_capture.dart)
           python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"
           stage_dir="${RUNNER_TEMP}/demo-assets-preset"
-          rm -rf "$stage_dir"
-          mkdir -p "$stage_dir"
-          cp "apps/bistre_app/build/demo_mp4/${DEMO_MP4}" "${stage_dir}/${DEMO_MP4}"
-          cp "apps/bistre_app/build/demo_mp4/${DEMO_PNG}" "${stage_dir}/${DEMO_PNG}"
+          rm -rf "$stage_dir"; mkdir -p "$stage_dir"
+          cp "apps/bistre_app/build/demo_mp4/${mp4}" "${stage_dir}/${mp4}"
+          cp "apps/bistre_app/build/demo_mp4/${png}" "${stage_dir}/${png}"
       - name: Upload encoded demo preset
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -223,18 +160,6 @@ jobs:
     permissions:
       contents: write # force-push orphan assets branch with demo PNGs and MP4s
     steps:
-      - name: Verify refs/heads/main target
-        shell: bash
-        env:
-          CURRENT_REF: ${{ github.ref }}
-          REF_TYPE: ${{ github.ref_type }}
-          TARGET_BRANCH: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if [ "$CURRENT_REF" != "refs/heads/main" ] || [ "$REF_TYPE" != "branch" ] || [ "$TARGET_BRANCH" != "main" ]; then
-            echo "ERROR: publish-demo-assets.yml only supports refs/heads/main (got ref=${CURRENT_REF}, ref_type=${REF_TYPE}, branch=${TARGET_BRANCH})." >&2
-            exit 1
-          fi
       - name: Download desktop demo assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -257,71 +182,37 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$CURRENT_REF" != "refs/heads/main" ] || [ "$REF_TYPE" != "branch" ] || [ "$TARGET_BRANCH" != "main" ]; then
-            echo "ERROR: publish-demo-assets.yml only supports refs/heads/main (got ref=${CURRENT_REF}, ref_type=${REF_TYPE}, branch=${TARGET_BRANCH})." >&2
-            exit 1
+            echo "ERROR: publish-demo-assets.yml only supports refs/heads/main." >&2; exit 1
           fi
-          if ! [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "ERROR: invalid source SHA: ${SOURCE_SHA}" >&2
-            exit 1
-          fi
-          if ! [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
-            echo "ERROR: invalid repository identifier: ${REPO}" >&2
-            exit 1
-          fi
-          stage_dir="${RUNNER_TEMP}/demo-assets-stage"
-          desktop_mp4="${stage_dir}/demos/bistre-demo-60fps.mp4"
-          mobile_mp4="${stage_dir}/demos/bistre-demo-mobile-60fps.mp4"
-          desktop_png="${stage_dir}/demos/bistre-demo-desktop.png"
-          mobile_png="${stage_dir}/demos/bistre-demo-mobile.png"
-          if [ ! -s "$desktop_mp4" ] || [ ! -s "$mobile_mp4" ]; then
-            echo "ERROR: staged demo MP4s are missing or empty under ${stage_dir}/demos" >&2
-            exit 1
-          fi
-          for png in "$desktop_png" "$mobile_png"; do
-            if [ ! -s "$png" ]; then
-              echo "ERROR: staged demo PNG is missing or empty: ${png}" >&2
-              exit 1
-            fi
-            png_sig="$(od -An -tx1 -N8 "$png" | tr -d ' \t\r\n')"
-            if [ "$png_sig" != "89504e470d0a1a0a" ]; then
-              echo "ERROR: staged demo PNG has invalid 8-byte PNG signature (${png_sig}): ${png}" >&2
-              exit 1
-            fi
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]
+          stage_dir="${RUNNER_TEMP}/demo-assets-stage/demos"
+          for mp4 in bistre-demo-60fps.mp4 bistre-demo-mobile-60fps.mp4; do
+            test -s "${stage_dir}/${mp4}"
           done
-          origin_url="https://github.com/${REPO}.git"
-          tmp_repo="$(mktemp -d)"
-          trap 'rm -rf "$tmp_repo"' EXIT
+          for png in bistre-demo-desktop.png bistre-demo-mobile.png; do
+            test -s "${stage_dir}/${png}"
+            [ "$(od -An -tx1 -N8 "${stage_dir}/${png}" | tr -d ' \t\r\n')" = "89504e470d0a1a0a" ]
+          done
+          tmp_repo="$(mktemp -d)"; trap 'rm -rf "$tmp_repo"' EXIT
           mkdir -p "${tmp_repo}/demos"
-          cp "$desktop_mp4" "${tmp_repo}/demos/bistre-demo-60fps.mp4"
-          cp "$mobile_mp4" "${tmp_repo}/demos/bistre-demo-mobile-60fps.mp4"
-          cp "$desktop_png" "${tmp_repo}/demos/bistre-demo-desktop.png"
-          cp "$mobile_png" "${tmp_repo}/demos/bistre-demo-mobile.png"
+          cp "${stage_dir}"/*.mp4 "${stage_dir}"/*.png "${tmp_repo}/demos/"
           cat <<'EOF' > "${tmp_repo}/README.md"
           # Bistre Demo Assets
 
-          This orphan branch hosts the showcase hero PNG previews and full visually lossless CRF 1 1080p60 demo MP4 walkthroughs linked from `main/README.md`:
+          Showcase hero PNGs and CRF 1 1080p60 demo MP4 walkthroughs published from `main` by `.github/workflows/publish-demo-assets.yml`:
 
-          - `demos/bistre-demo-desktop.png` (Desktop 1920x1080 static hero PNG preview)
-          - `demos/bistre-demo-mobile.png` (Mobile 1080x2340 static hero PNG preview)
-          - `demos/bistre-demo-60fps.mp4` (Desktop 1920x1080, 60 fps CFR, H.264 High@L4.2, full-range BT.709)
-          - `demos/bistre-demo-mobile-60fps.mp4` (Mobile 1080x2340, 60 fps CFR, H.264 High@L4.2, full-range BT.709)
-
-          Published automatically from `main` by `.github/workflows/publish-demo-assets.yml`.
+          - `demos/bistre-demo-desktop.png`
+          - `demos/bistre-demo-mobile.png`
+          - `demos/bistre-demo-60fps.mp4`
+          - `demos/bistre-demo-mobile-60fps.mp4`
           EOF
           git -C "$tmp_repo" init -b assets
           git -C "$tmp_repo" config user.name "github-actions[bot]"
           git -C "$tmp_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$tmp_repo" add -- \
-            demos/bistre-demo-desktop.png \
-            demos/bistre-demo-mobile.png \
-            demos/bistre-demo-60fps.mp4 \
-            demos/bistre-demo-mobile-60fps.mp4 \
-            README.md
+          git -C "$tmp_repo" add -- demos/bistre-demo-desktop.png demos/bistre-demo-mobile.png demos/bistre-demo-60fps.mp4 demos/bistre-demo-mobile-60fps.mp4 README.md
           short_sha="${SOURCE_SHA:0:7}"
           git -C "$tmp_repo" commit -m "chore(assets): publish demo hero PNGs and CRF 1 1080p60 MP4s from ${short_sha}"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
-          GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
-            git -C "$tmp_repo" push --force "$origin_url" "HEAD:refs/heads/assets"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+            git -C "$tmp_repo" push --force "https://github.com/${REPO}.git" "HEAD:refs/heads/assets"
           echo "Published orphan assets branch from ${short_sha}."

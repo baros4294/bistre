@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Single-source desktop release build and Linux ELF guard shared by ci.yml and release.yml.
+# Usage:
+#   build-desktop-release.sh rust --platform <linux|windows> [--glibc231] [--check-symbols]
+#   build-desktop-release.sh flutter --platform <linux|windows>
+#   build-desktop-release.sh verify-elf
+set -euo pipefail
+
+GEN_SNAPSHOT_OPTS="--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc"
+
+LINUX_CFLAGS_BASE="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"
+LINUX_CFLAGS_DAEMON="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"
+WIN_CFLAGS_BASE="/O1 /Os /Gy /Gw"
+WIN_CFLAGS_DAEMON="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw"
+
+LINUX_RUSTFLAGS_COMMON="-Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2"
+WIN_RUSTFLAGS_COMMON="-Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE"
+
+check_daemon_symbols() {
+  local bin="$1"
+  local label pattern hits
+  for spec in \
+    "serde::__private::de::Content|serde(_core)?::__private::de::.*Content|ContentDeserializer|ContentVisitor" \
+    "serde_json::read::SliceRead Deserializer|Deserializer<serde_json::read::SliceRead>|SliceRead> as serde" \
+    "derived deserialize_struct|deserialize_struct"; do
+    label="${spec%%|*}"
+    pattern="${spec#*|}"
+    hits="$(nm -C "$bin" | grep -E "$pattern" || true)"
+    if [ -n "$hits" ]; then
+      echo "ERROR: ${label} symbols found in release bistre-daemon:" >&2
+      printf '%s\n' "$hits" | head -n 20 >&2
+      exit 1
+    fi
+  done
+}
+
+build_rust() {
+  local platform="" glibc231=false check_symbols=false
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --platform) platform="${2:?}"; shift 2 ;;
+      --glibc231) glibc231=true; shift ;;
+      --check-symbols) check_symbols=true; shift ;;
+      *) echo "ERROR: unknown option '$1'" >&2; exit 2 ;;
+    esac
+  done
+
+  mkdir -p target/release
+  local base_flags="${RUSTFLAGS:-}"
+  if [ "$platform" = "linux" ]; then
+    local extra="${LINUX_RUSTFLAGS_COMMON}"
+    if [ "$glibc231" != true ]; then
+      extra="${extra} -C link-arg=-Wl,-z,pack-relative-relocs"
+    fi
+    local rf="${base_flags:+${base_flags} }${extra}"
+    local strip_env=()
+    if [ "$check_symbols" = true ]; then
+      strip_env=(CARGO_PROFILE_RELEASE_DAEMON_STRIP=none)
+    fi
+    env \
+      RUSTC_BOOTSTRAP=1 \
+      CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+      ${strip_env[@]+"${strip_env[@]}"} \
+      CFLAGS_x86_64_unknown_linux_gnu="$LINUX_CFLAGS_DAEMON" \
+      RUSTFLAGS="$rf" \
+      cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
+        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -p bistre-daemon
+    if [ "$check_symbols" = true ]; then
+      check_daemon_symbols target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon
+    fi
+    cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release/bistre-daemon
+    if [ "$check_symbols" = true ]; then
+      strip --strip-all target/release/bistre-daemon
+    fi
+    objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
+
+    RUSTC_BOOTSTRAP=1 \
+    CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+    CFLAGS_x86_64_unknown_linux_gnu="$LINUX_CFLAGS_BASE" \
+    RUSTFLAGS="$rf" \
+      cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
+        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -p bistre-ffi
+    cp -f target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so target/release/libbistre_ffi.so
+    objcopy -R .eh_frame -R .gcc_except_table target/release/libbistre_ffi.so
+  elif [ "$platform" = "windows" ]; then
+    local rf="${base_flags:+${base_flags} }${WIN_RUSTFLAGS_COMMON}"
+    RUSTC_BOOTSTRAP=1 \
+    CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+    CFLAGS_x86_64_pc_windows_msvc="$WIN_CFLAGS_DAEMON" \
+    RUSTFLAGS="$rf" \
+      cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc \
+        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -p bistre-daemon
+    cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
+
+    RUSTC_BOOTSTRAP=1 \
+    CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+    CFLAGS_x86_64_pc_windows_msvc="$WIN_CFLAGS_BASE" \
+    RUSTFLAGS="$rf" \
+      cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc \
+        -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
+        -p bistre-ffi
+    cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll target/release/bistre_ffi.dll
+  else
+    echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
+    exit 2
+  fi
+}
+
+build_flutter() {
+  local platform=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --platform) platform="${2:?}"; shift 2 ;;
+      *) echo "ERROR: unknown option '$1'" >&2; exit 2 ;;
+    esac
+  done
+  local assets_dir
+  if [ "$platform" = "linux" ]; then
+    assets_dir="build/linux/x64/release/bundle/data/flutter_assets"
+  elif [ "$platform" = "windows" ]; then
+    assets_dir="build/windows/x64/runner/Release/data/flutter_assets"
+  else
+    echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
+    exit 2
+  fi
+  (
+    cd apps/bistre_app
+    flutter build "$platform" --release --no-pub \
+      --obfuscate --split-debug-info=build/debug-info \
+      -t lib/main_desktop.dart \
+      --dart-define="BISTRE_TARGET_PLATFORM=${platform}" \
+      "--extra-gen-snapshot-options=${GEN_SNAPSHOT_OPTS}"
+    rm -f "${assets_dir}/NOTICES.Z" \
+          "${assets_dir}/shaders/ink_sparkle.frag" \
+          "${assets_dir}/shaders/stretch_effect.frag"
+  )
+}
+
+verify_elf() {
+  local daemon_bin="target/release/bistre-daemon"
+  local ffi_lib="target/release/libbistre_ffi.so"
+  local rela_max_bytes=65536
+  local bin sections rela_hex rela_bytes
+  for bin in "$daemon_bin" "$ffi_lib"; do
+    sections="$(readelf -SW "$bin")"
+    if printf '%s\n' "$sections" | grep -Eq '\.(eh_frame|gcc_except_table)\b'; then
+      echo "ERROR: ${bin} still contains .eh_frame or .gcc_except_table unwind sections" >&2
+      exit 1
+    fi
+    if ! printf '%s\n' "$sections" | grep -q '\.relr\.dyn'; then
+      echo "ERROR: ${bin} missing .relr.dyn RELR section" >&2
+      exit 1
+    fi
+    rela_hex="$(printf '%s\n' "$sections" | awk '{ for (i=1; i<=NF; i++) if ($i == ".rela.dyn") { print $(i+4); exit } }')"
+    if [ -n "$rela_hex" ]; then
+      rela_bytes="$((16#${rela_hex}))"
+      if [ "$rela_bytes" -gt "$rela_max_bytes" ]; then
+        echo "ERROR: ${bin} .rela.dyn ${rela_bytes} bytes exceeds RELR ceiling ${rela_max_bytes}" >&2
+        exit 1
+      fi
+    fi
+  done
+  local omitted_sqlite fts5_hits
+  omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
+  if [ -n "$omitted_sqlite" ]; then
+    echo "ERROR: omitted SQLite extension strings found in bistre-daemon:" >&2
+    printf '%s\n' "$omitted_sqlite" | head -n 5 >&2
+    exit 1
+  fi
+  fts5_hits="$(strings "$daemon_bin" | grep -Fxc 'fts5_source_id' || true)"
+  if [ "${fts5_hits:-0}" -eq 0 ]; then
+    echo "ERROR: FTS5 runtime marker (fts5_source_id) missing from bistre-daemon" >&2
+    exit 1
+  fi
+  echo "OK: Linux release ELF RELR, unwind, and SQLite FTS5 checks passed."
+}
+
+mode="${1:-}"
+shift || true
+case "$mode" in
+  rust) build_rust "$@" ;;
+  flutter) build_flutter "$@" ;;
+  verify-elf) verify_elf ;;
+  *)
+    echo "Usage: $0 <rust|flutter|verify-elf> [args...]" >&2
+    exit 2
+    ;;
+esac

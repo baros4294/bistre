@@ -197,70 +197,32 @@ fn find_unannotated_serde_json_parse(expr: &syn::Expr) -> Option<String> {
 pub(crate) fn check_prod_serde_json_value_use(
     rel: &str,
     tree: &syn::UseTree,
-    prefix: &str,
     findings: &mut Vec<Finding>,
 ) {
     if !rel.starts_with("crates/") {
         return;
     }
-    match tree {
-        syn::UseTree::Path(p) => {
-            let next = if prefix.is_empty() {
-                p.ident.to_string()
-            } else {
-                format!("{prefix}::{}", p.ident)
-            };
-            check_prod_serde_json_value_use(rel, &p.tree, &next, findings);
+    crate::checks::walk_use_tree(tree, "", &mut |prefix, ident, line| {
+        if matches!(prefix, "serde_json" | "serde_json::value")
+            && matches!(ident, "to_value" | "from_value")
+        {
+            findings.push(Finding::error(
+                rel,
+                line,
+                PROD_VALUE_API_RULE,
+                format!("Imports `{prefix}::{ident}` in production code."),
+                VALUE_CONV_FIX_HINT,
+            ));
+        } else if prefix == "serde_json" && ident == "json" {
+            findings.push(Finding::error(
+                rel,
+                line,
+                PROD_VALUE_API_RULE,
+                "Imports `serde_json::json` macro in production code.",
+                JSON_MACRO_FIX_HINT,
+            ));
         }
-        syn::UseTree::Group(g) => {
-            for item in &g.items {
-                check_prod_serde_json_value_use(rel, item, prefix, findings);
-            }
-        }
-        syn::UseTree::Name(n) => check_prod_serde_json_value_use_leaf(
-            rel,
-            prefix,
-            &n.ident.to_string(),
-            n.ident.span().start().line,
-            findings,
-        ),
-        syn::UseTree::Rename(r) => check_prod_serde_json_value_use_leaf(
-            rel,
-            prefix,
-            &r.ident.to_string(),
-            r.ident.span().start().line,
-            findings,
-        ),
-        syn::UseTree::Glob(_) => {}
-    }
-}
-
-fn check_prod_serde_json_value_use_leaf(
-    rel: &str,
-    prefix: &str,
-    ident: &str,
-    line: usize,
-    findings: &mut Vec<Finding>,
-) {
-    if matches!(prefix, "serde_json" | "serde_json::value")
-        && matches!(ident, "to_value" | "from_value")
-    {
-        findings.push(Finding::error(
-            rel,
-            line,
-            PROD_VALUE_API_RULE,
-            format!("Imports `{prefix}::{ident}` in production code."),
-            VALUE_CONV_FIX_HINT,
-        ));
-    } else if prefix == "serde_json" && ident == "json" {
-        findings.push(Finding::error(
-            rel,
-            line,
-            PROD_VALUE_API_RULE,
-            "Imports `serde_json::json` macro in production code.",
-            JSON_MACRO_FIX_HINT,
-        ));
-    }
+    });
 }
 
 /// Rejects qualified `serde_json::to_value` and `serde_json::from_value` expression paths

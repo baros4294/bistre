@@ -1,13 +1,10 @@
 //! Desktop cold-start, idle RSS, and Dart VM profile heap probes (`bistre-tool perf`).
 
-mod interactive;
+pub(crate) mod interactive;
 mod process;
-mod report;
+pub(crate) mod report;
 mod seed;
-mod vm_service;
-
-#[cfg(test)]
-mod tests;
+pub(crate) mod vm_service;
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -312,7 +309,7 @@ pub(super) enum PipeStream {
 }
 
 #[derive(Debug)]
-pub(super) struct PipeCollectors {
+pub(crate) struct PipeCollectors {
     rx: mpsc::Receiver<(PipeStream, String)>,
     handles: Vec<thread::JoinHandle<()>>,
 }
@@ -322,7 +319,7 @@ impl PipeCollectors {
         self.rx.try_recv()
     }
 
-    pub(super) fn join(self) {
+    pub(crate) fn join(self) {
         drop(self.rx);
         for handle in self.handles {
             let _ = handle.join();
@@ -355,7 +352,7 @@ fn spawn_line_reader<R: Read + Send + 'static>(
     })
 }
 
-pub(super) fn spawn_pipe_collectors(child: &mut std::process::Child) -> PipeCollectors {
+pub(crate) fn spawn_pipe_collectors(child: &mut std::process::Child) -> PipeCollectors {
     let (tx, rx) = mpsc::channel();
     let mut handles = Vec::new();
     if let Some(stdout) = child.stdout.take() {

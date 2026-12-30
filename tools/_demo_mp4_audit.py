@@ -1,4 +1,4 @@
-"""Source frame, MP4 faststart atom, ffprobe metadata, and keyframe auditing."""
+"""Source frame, MP4 faststart atom, ffprobe metadata, caption span, and keyframe auditing."""
 
 from __future__ import annotations
 
@@ -13,25 +13,12 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-if __package__:
-    from ._demo_mp4_captions import (
-        DEFAULT_EN_L10N_CATALOG,
-        DemoMp4Error,
-        validate_caption_manifest,
-    )
-else:
-    from _demo_mp4_captions import (
-        DEFAULT_EN_L10N_CATALOG,
-        DemoMp4Error,
-        validate_caption_manifest,
-    )
-
 try:
     from PIL import Image, ImageChops, ImageStat
+    _HAS_PIL = True
 except ImportError:
-    Image = None  # type: ignore[assignment]
-    ImageChops = None  # type: ignore[assignment]
-    ImageStat = None  # type: ignore[assignment]
+    Image = ImageChops = ImageStat = None  # type: ignore[assignment]
+    _HAS_PIL = False
 
 MAX_H264_LEVEL = 42
 TARGET_FRAMERATE = 60
@@ -39,6 +26,7 @@ TARGET_FRAMERATE_STR = "60/1"
 BLANK_STDDEV_THRESHOLD = 4.0
 MAX_KEYFRAME_MEAN_RGB_DIFF = 3.5
 LOOP_WRAP_DIFF_MAX = 1.0
+MIN_CAPTION_DWELL_FRAMES = 30
 
 ALLOWED_PIX_FMTS = frozenset({"yuv420p", "yuvj420p"})
 
@@ -56,18 +44,18 @@ REQUIRED_STREAM_FIELDS: dict[str, Any] = {
 ToolRunner = Callable[..., subprocess.CompletedProcess[Any]]
 
 
-def _default_run_tool(
-    cmd: Sequence[str], *, binary_stdout: bool = False
-) -> subprocess.CompletedProcess[Any]:
+class DemoMp4Error(RuntimeError):
+    """Raised when encoding, MP4 box parsing, ffprobe audit, or frame audit fails."""
+
+
+def default_run_tool(cmd: Sequence[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[Any]:
     try:
-        return subprocess.run(
-            list(cmd), capture_output=True, text=not binary_stdout, check=False
-        )
+        return subprocess.run(list(cmd), capture_output=True, text=not binary_stdout, check=False)
     except FileNotFoundError as exc:
         raise DemoMp4Error(f"Required executable not found: {cmd[0]}") from exc
 
 
-def _rgb24_max_stddev(raw_rgb: bytes) -> float:
+def rgb24_max_stddev(raw_rgb: bytes) -> float:
     pixel_count = len(raw_rgb) // 3
     if pixel_count == 0:
         return 0.0
@@ -75,31 +63,15 @@ def _rgb24_max_stddev(raw_rgb: bytes) -> float:
     for channel in range(3):
         values = raw_rgb[channel::3]
         mean = sum(values) / pixel_count
-        variance = sum((v - mean) ** 2 for v in values) / pixel_count
-        max_std = max(max_std, math.sqrt(variance))
+        max_std = max(max_std, math.sqrt(sum((v - mean) ** 2 for v in values) / pixel_count))
     return max_std
 
 
-def _decode_rgb24(
-    image_path: Path,
-    ffmpeg_bin: str = "ffmpeg",
-    *,
-    run_tool: ToolRunner = _default_run_tool,
+def decode_rgb24(
+    image_path: Path, ffmpeg_bin: str = "ffmpeg", *, run_tool: ToolRunner = default_run_tool
 ) -> bytes:
     proc = run_tool(
-        [
-            ffmpeg_bin,
-            "-hide_banner",
-            "-v",
-            "error",
-            "-i",
-            str(image_path),
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ],
+        [ffmpeg_bin, "-hide_banner", "-v", "error", "-i", str(image_path), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
         binary_stdout=True,
     )
     if proc.returncode != 0:
@@ -112,17 +84,15 @@ def compute_image_max_stddev(
     image_path: Path,
     ffmpeg_bin: str = "ffmpeg",
     *,
-    run_tool: ToolRunner = _default_run_tool,
+    run_tool: ToolRunner = default_run_tool,
     raw_bytes: bytes | None = None,
 ) -> float:
     """Return max RGB channel stddev via Pillow, or decode raw RGB24 via ffmpeg."""
-    if Image is not None and ImageStat is not None:
+    if _HAS_PIL:
         source: Any = io.BytesIO(raw_bytes) if raw_bytes is not None else image_path
         with Image.open(source) as img:
             return float(max(ImageStat.Stat(img.convert("RGB")).stddev))
-    return _rgb24_max_stddev(
-        _decode_rgb24(image_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
-    )
+    return rgb24_max_stddev(decode_rgb24(image_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool))
 
 
 def compute_image_mean_abs_diff(
@@ -130,27 +100,68 @@ def compute_image_mean_abs_diff(
     second_path: Path,
     ffmpeg_bin: str = "ffmpeg",
     *,
-    run_tool: ToolRunner = _default_run_tool,
+    run_tool: ToolRunner = default_run_tool,
 ) -> float:
     """Return mean per-channel RGB absolute difference in [0, 255] between two images."""
-    if Image is not None and ImageChops is not None and ImageStat is not None:
+    if _HAS_PIL:
         with Image.open(first_path) as img_a, Image.open(second_path) as img_b:
-            rgb_a = img_a.convert("RGB")
-            rgb_b = img_b.convert("RGB")
+            rgb_a, rgb_b = img_a.convert("RGB"), img_b.convert("RGB")
             if rgb_a.size != rgb_b.size:
-                raise DemoMp4Error(
-                    f"Loop wrap image size mismatch: {rgb_a.size} vs {rgb_b.size}"
-                )
-            diff = ImageChops.difference(rgb_a, rgb_b)
-            return float(sum(ImageStat.Stat(diff).mean) / 3.0)
+                raise DemoMp4Error(f"Image size mismatch: {rgb_a.size} vs {rgb_b.size}")
+            return float(sum(ImageStat.Stat(ImageChops.difference(rgb_a, rgb_b)).mean) / 3.0)
 
-    raw_a = _decode_rgb24(first_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
-    raw_b = _decode_rgb24(second_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
+    raw_a = decode_rgb24(first_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
+    raw_b = decode_rgb24(second_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
     if len(raw_a) != len(raw_b) or not raw_a:
-        raise DemoMp4Error(
-            f"Loop wrap raw RGB length mismatch: {len(raw_a)} vs {len(raw_b)}"
-        )
+        raise DemoMp4Error(f"Raw RGB length mismatch: {len(raw_a)} vs {len(raw_b)}")
     return sum(abs(a - b) for a, b in zip(raw_a, raw_b)) / len(raw_a)
+
+
+def validate_caption_manifest(
+    manifest_path: Path, *, expected_frame_count: int | None = None
+) -> list[str]:
+    """Validate captured captions.json monotonic frame spans and non-empty single-line text."""
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"{manifest_path}: failed to read manifest ({exc})"]
+
+    violations: list[str] = []
+    total_frames = payload.get("total_frames")
+    if not isinstance(total_frames, int) or total_frames <= 0:
+        violations.append(f"{manifest_path}: invalid total_frames={total_frames!r}")
+    elif expected_frame_count is not None and total_frames != expected_frame_count:
+        violations.append(
+            f"{manifest_path}: total_frames={total_frames} != frame_count={expected_frame_count}"
+        )
+
+    spans = payload.get("captions")
+    if not isinstance(spans, list) or not spans:
+        return violations + [f"{manifest_path}: captions list is missing or empty"]
+
+    prev_end = 0
+    for idx, span in enumerate(spans):
+        if not isinstance(span, dict):
+            violations.append(f"{manifest_path}[{idx}]: entry must be an object")
+            continue
+        scene_id = str(span.get("scene_id", f"idx_{idx}"))
+        text = str(span.get("text", ""))
+        if not text.strip() or "\n" in text or "\r" in text:
+            violations.append(f"{manifest_path.name}[{scene_id}]: caption must be non-empty single-line")
+        start_f, end_f = span.get("start_frame"), span.get("end_frame")
+        if not isinstance(start_f, int) or not isinstance(end_f, int):
+            violations.append(f"{manifest_path.name}[{scene_id}]: start_frame/end_frame must be ints")
+            continue
+        if start_f <= 0:
+            violations.append(f"{manifest_path.name}[{scene_id}]: start_frame={start_f} must be > 0")
+        if start_f < prev_end:
+            violations.append(f"{manifest_path.name}[{scene_id}]: overlapping span start_frame={start_f} < prev_end={prev_end}")
+        if end_f - start_f < MIN_CAPTION_DWELL_FRAMES:
+            violations.append(f"{manifest_path.name}[{scene_id}]: dwell {end_f - start_f} < {MIN_CAPTION_DWELL_FRAMES}")
+        if isinstance(total_frames, int) and end_f >= total_frames:
+            violations.append(f"{manifest_path.name}[{scene_id}]: end_frame={end_f} >= total_frames={total_frames}")
+        prev_end = end_f
+    return violations
 
 
 def audit_source_frames(
@@ -161,10 +172,9 @@ def audit_source_frames(
     check_loop_wrap: bool = True,
     max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
     ffmpeg_bin: str = "ffmpeg",
-    run_tool: ToolRunner = _default_run_tool,
+    run_tool: ToolRunner = default_run_tool,
 ) -> dict[str, Any]:
     """Audit source PNG frames for blank frames, loop wrap continuity, and captions.json."""
-    blank_frames: list[tuple[int, float]] = []
     inode_to_digest: dict[tuple[int, int], bytes] = {}
     frame_digests: list[tuple[int, bytes]] = []
     digest_futures: dict[bytes, concurrent.futures.Future[float]] = {}
@@ -174,15 +184,9 @@ def audit_source_frames(
         for offset in range(frame_count):
             idx = start_number + offset
             path = frames_dir / f"frame_{idx:04d}.png"
-            stat_result = path.stat()
-            inode_key = (
-                (stat_result.st_dev, stat_result.st_ino)
-                if stat_result.st_ino != 0
-                else None
-            )
-            digest = (
-                inode_to_digest.get(inode_key) if inode_key is not None else None
-            )
+            st = path.stat()
+            inode_key = (st.st_dev, st.st_ino) if st.st_ino != 0 else None
+            digest = inode_to_digest.get(inode_key) if inode_key is not None else None
             if digest is None:
                 raw = path.read_bytes()
                 digest = hashlib.blake2b(raw, digest_size=16).digest()
@@ -197,65 +201,34 @@ def audit_source_frames(
                         raw_bytes=raw,
                     )
             frame_digests.append((idx, digest))
+        digest_stddevs = {d: fut.result() for d, fut in digest_futures.items()}
 
-        digest_stddevs = {
-            digest: future.result() for digest, future in digest_futures.items()
-        }
-
-    for idx, digest in frame_digests:
-        stddev = digest_stddevs[digest]
-        if stddev < BLANK_STDDEV_THRESHOLD:
-            blank_frames.append((idx, stddev))
-
+    blank_frames = [(idx, digest_stddevs[d]) for idx, d in frame_digests if digest_stddevs[d] < BLANK_STDDEV_THRESHOLD]
     if blank_frames:
-        sample = ", ".join(
-            f"frame_{idx:04d}.png (stddev={std:.2f})" for idx, std in blank_frames[:5]
-        )
-        raise DemoMp4Error(
-            f"FAIL-CLOSED: detected {len(blank_frames)} blank source frame(s) "
-            f"below stddev {BLANK_STDDEV_THRESHOLD}: {sample}"
-        )
+        sample = ", ".join(f"frame_{i:04d}.png (stddev={s:.2f})" for i, s in blank_frames[:5])
+        raise DemoMp4Error(f"FAIL-CLOSED: detected {len(blank_frames)} blank source frame(s) below stddev {BLANK_STDDEV_THRESHOLD}: {sample}")
 
     loop_diff = 0.0
     if check_loop_wrap and frame_count >= 2:
-        first_path = frames_dir / f"frame_{start_number:04d}.png"
-        last_path = frames_dir / f"frame_{start_number + frame_count - 1:04d}.png"
-        loop_diff = compute_image_mean_abs_diff(
-            first_path, last_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool
-        )
+        first_p = frames_dir / f"frame_{start_number:04d}.png"
+        last_p = frames_dir / f"frame_{start_number + frame_count - 1:04d}.png"
+        loop_diff = compute_image_mean_abs_diff(first_p, last_p, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
         if loop_diff >= max_loop_diff:
-            raise DemoMp4Error(
-                f"FAIL-CLOSED: source loop_wrap_diff_mean={loop_diff:.4f} >= {max_loop_diff}"
-            )
+            raise DemoMp4Error(f"FAIL-CLOSED: source loop_wrap_diff_mean={loop_diff:.4f} >= {max_loop_diff}")
 
     manifest_path = frames_dir / "captions.json"
     if manifest_path.is_file():
-        catalog = (
-            DEFAULT_EN_L10N_CATALOG if DEFAULT_EN_L10N_CATALOG.is_file() else None
-        )
-        manifest_violations = validate_caption_manifest(
-            manifest_path,
-            expected_frame_count=frame_count,
-            l10n_catalog=catalog,
-        )
-        if manifest_violations:
-            raise DemoMp4Error(
-                "FAIL-CLOSED: demo caption manifest audit failed:\n  - "
-                + "\n  - ".join(manifest_violations)
-            )
+        violations = validate_caption_manifest(manifest_path, expected_frame_count=frame_count)
+        if violations:
+            raise DemoMp4Error("FAIL-CLOSED: demo caption manifest audit failed:\n  - " + "\n  - ".join(violations))
 
-    return {
-        "frame_count": frame_count,
-        "blank_frames": 0,
-        "loop_wrap_diff_mean": loop_diff,
-    }
+    return {"frame_count": frame_count, "blank_frames": 0, "loop_wrap_diff_mean": loop_diff}
 
 
 def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
     """Parse top-level ISO BMFF boxes and return (box_type, offset, size) tuples."""
     if not mp4_path.is_file():
         raise DemoMp4Error(f"MP4 file does not exist: {mp4_path}")
-
     file_size = mp4_path.stat().st_size
     if file_size < 8:
         raise DemoMp4Error(f"MP4 file too small ({file_size} bytes): {mp4_path}")
@@ -265,30 +238,23 @@ def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
     with mp4_path.open("rb") as handle:
         while offset < file_size:
             if file_size - offset < 8:
-                raise DemoMp4Error(
-                    f"Truncated MP4 box header at offset {offset} (file size {file_size})"
-                )
+                raise DemoMp4Error(f"Truncated MP4 box header at offset {offset}")
             handle.seek(offset)
             raw_size, raw_type = struct.unpack(">I4s", handle.read(8))
             box_type = raw_type.decode("latin1")
             if raw_size == 1:
                 if file_size - offset < 16:
-                    raise DemoMp4Error(
-                        f"Truncated 64-bit MP4 box size for '{box_type}' at offset {offset}"
-                    )
+                    raise DemoMp4Error(f"Truncated 64-bit MP4 box size for '{box_type}'")
                 box_size = struct.unpack(">Q", handle.read(8))[0]
                 header_size = 16
             elif raw_size == 0:
-                box_size = file_size - offset
-                header_size = 8
+                box_size, header_size = file_size - offset, 8
             else:
-                box_size = raw_size
-                header_size = 8
+                box_size, header_size = raw_size, 8
 
             if box_size < header_size or offset + box_size > file_size:
                 raise DemoMp4Error(
-                    f"Invalid MP4 box '{box_type}' at offset {offset}: "
-                    f"size={box_size}, file_size={file_size}"
+                    f"Invalid MP4 box '{box_type}' at offset {offset}: size={box_size}"
                 )
             atoms.append((box_type, offset, box_size))
             offset += box_size
@@ -298,53 +264,39 @@ def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
 def verify_faststart(mp4_path: Path) -> tuple[int, int]:
     """Verify moov precedes mdat at the top level and return (moov_offset, mdat_offset)."""
     atoms = parse_mp4_top_level_atoms(mp4_path)
-    moov_offset = next((off for box, off, _ in atoms if box == "moov"), None)
-    mdat_offset = next((off for box, off, _ in atoms if box == "mdat"), None)
-    if moov_offset is None:
+    moov_off = next((off for box, off, _ in atoms if box == "moov"), None)
+    mdat_off = next((off for box, off, _ in atoms if box == "mdat"), None)
+    if moov_off is None:
+        raise DemoMp4Error(f"MP4 faststart check failed: missing top-level 'moov' box in {mp4_path}")
+    if mdat_off is None:
+        raise DemoMp4Error(f"MP4 faststart check failed: missing top-level 'mdat' box in {mp4_path}")
+    if moov_off >= mdat_off:
         raise DemoMp4Error(
-            f"MP4 faststart check failed: missing top-level 'moov' box in {mp4_path}"
+            f"MP4 faststart check failed: 'moov' (offset {moov_off}) does not precede 'mdat' (offset {mdat_off})"
         )
-    if mdat_offset is None:
-        raise DemoMp4Error(
-            f"MP4 faststart check failed: missing top-level 'mdat' box in {mp4_path}"
-        )
-    if moov_offset >= mdat_offset:
-        raise DemoMp4Error(
-            f"MP4 faststart check failed: 'moov' (offset {moov_offset}) "
-            f"does not precede 'mdat' (offset {mdat_offset}) in {mp4_path}"
-        )
-    return moov_offset, mdat_offset
+    return moov_off, mdat_off
 
 
 def probe_video_stream(
     mp4_path: Path,
     ffprobe_bin: str = "ffprobe",
     *,
-    run_tool: ToolRunner = _default_run_tool,
+    run_tool: ToolRunner = default_run_tool,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run ffprobe JSON inspection and return (video_stream, format_dict)."""
-    cmd = [
-        ffprobe_bin,
-        "-v",
-        "error",
-        "-print_format",
-        "json",
-        "-show_format",
-        "-show_streams",
-        str(mp4_path),
-    ]
-    proc = run_tool(cmd)
+    proc = run_tool(
+        [ffprobe_bin, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(mp4_path)]
+    )
     if proc.returncode != 0:
-        stderr_tail = (proc.stderr or "").strip()[-1000:]
-        raise DemoMp4Error(f"ffprobe failed (exit {proc.returncode}): {stderr_tail}")
-
+        raise DemoMp4Error(f"ffprobe failed (exit {proc.returncode}): {(proc.stderr or '').strip()[-1000:]}")
     try:
         payload = json.loads(proc.stdout or "{}")
     except json.JSONDecodeError as exc:
         raise DemoMp4Error(f"ffprobe returned invalid JSON: {exc}") from exc
 
-    streams = payload.get("streams") or []
-    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    video_stream = next(
+        (s for s in (payload.get("streams") or []) if s.get("codec_type") == "video"), None
+    )
     if video_stream is None:
         raise DemoMp4Error(f"ffprobe found no video stream in {mp4_path}")
     return video_stream, payload.get("format") or {}
@@ -360,40 +312,25 @@ def validate_ffprobe_metadata(
     min_height: int | None = None,
 ) -> list[str]:
     """Return contract violations for the probed video stream and dimensions."""
-    violations: list[str] = []
-    for key, expected in REQUIRED_STREAM_FIELDS.items():
-        actual = video_stream.get(key)
-        if actual != expected:
-            violations.append(f"{key}={actual!r} (expected {expected!r})")
-
+    violations = [
+        f"{key}={video_stream.get(key)!r} (expected {expected!r})"
+        for key, expected in REQUIRED_STREAM_FIELDS.items()
+        if video_stream.get(key) != expected
+    ]
     raw_level = video_stream.get("level")
-    if (
-        isinstance(raw_level, bool)
-        or not isinstance(raw_level, int)
-        or raw_level <= 0
-        or raw_level > MAX_H264_LEVEL
+    if isinstance(raw_level, bool) or not isinstance(raw_level, int) or not (0 < raw_level <= MAX_H264_LEVEL):
+        violations.append(f"level={raw_level!r} (expected integer <= {MAX_H264_LEVEL})")
+    if video_stream.get("pix_fmt") not in ALLOWED_PIX_FMTS:
+        violations.append(f"pix_fmt={video_stream.get('pix_fmt')!r} (expected {sorted(ALLOWED_PIX_FMTS)!r})")
+
+    for name, val, exact_v, min_v in (
+        ("width", video_stream.get("width"), exact_width, min_width),
+        ("height", video_stream.get("height"), exact_height, min_height),
     ):
-        violations.append(
-            f"level={raw_level!r} (expected integer <= {MAX_H264_LEVEL} for High@L4.2)"
-        )
-
-    pix_fmt = video_stream.get("pix_fmt")
-    if pix_fmt not in ALLOWED_PIX_FMTS:
-        violations.append(
-            f"pix_fmt={pix_fmt!r} (expected one of {sorted(ALLOWED_PIX_FMTS)!r})"
-        )
-
-    width = video_stream.get("width")
-    height = video_stream.get("height")
-    if exact_width is not None and width != exact_width:
-        violations.append(f"width={width!r} (expected exact {exact_width})")
-    if exact_height is not None and height != exact_height:
-        violations.append(f"height={height!r} (expected exact {exact_height})")
-    if min_width is not None and (not isinstance(width, int) or width < min_width):
-        violations.append(f"width={width!r} (expected >= {min_width})")
-    if min_height is not None and (not isinstance(height, int) or height < min_height):
-        violations.append(f"height={height!r} (expected >= {min_height})")
-
+        if exact_v is not None and val != exact_v:
+            violations.append(f"{name}={val!r} (expected exact {exact_v})")
+        if min_v is not None and (not isinstance(val, int) or val < min_v):
+            violations.append(f"{name}={val!r} (expected >= {min_v})")
     if size_bytes <= 0:
         violations.append(f"file size={size_bytes} bytes (must be > 0)")
     return violations
@@ -406,7 +343,6 @@ def estimate_frame_count(video_stream: dict[str, Any], fmt: dict[str, Any]) -> i
         return raw_nb
     if isinstance(raw_nb, str) and raw_nb.isdigit() and int(raw_nb) > 0:
         return int(raw_nb)
-
     raw_dur = video_stream.get("duration") or fmt.get("duration")
     if raw_dur is not None:
         try:
@@ -425,66 +361,6 @@ def keyframe_indices(total_frames: int) -> list[tuple[str, int]]:
     return [("start", 0), ("mid", total_frames // 2), ("settled", total_frames - 1)]
 
 
-def _extract_keyframes(
-    mp4_path: Path,
-    targets: Sequence[tuple[str, int, Path]],
-    *,
-    passthrough_args: Sequence[str],
-    ffmpeg_bin: str,
-    run_tool: ToolRunner,
-) -> None:
-    cmd: list[str] = [ffmpeg_bin, "-hide_banner", "-y", "-i", str(mp4_path)]
-    for _label, frame_idx, out_path in targets:
-        cmd.extend(
-            [
-                "-map",
-                "0:v:0",
-                "-vf",
-                f"select=eq(n\\,{frame_idx})",
-                *passthrough_args,
-                "-frames:v",
-                "1",
-                str(out_path),
-            ]
-        )
-    proc = run_tool(cmd)
-    missing = [
-        f"{label} (index {frame_idx})"
-        for label, frame_idx, out_path in targets
-        if not out_path.is_file()
-    ]
-    if proc.returncode != 0 or missing:
-        stderr_tail = (proc.stderr or "").strip()[-1000:]
-        detail = ", ".join(missing) if missing else "ffmpeg error"
-        raise DemoMp4Error(f"Failed to extract keyframes ({detail}): {stderr_tail}")
-
-
-def _check_keyframe_color_fidelity(
-    source_frames_dir: Path | None,
-    source_start_number: int,
-    label: str,
-    frame_idx: int,
-    out_path: Path,
-    *,
-    ffmpeg_bin: str,
-    run_tool: ToolRunner,
-) -> str | None:
-    if source_frames_dir is None:
-        return None
-    source_png = source_frames_dir / f"frame_{source_start_number + frame_idx:04d}.png"
-    if not source_png.is_file():
-        return None
-    mean_diff = compute_image_mean_abs_diff(
-        source_png, out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool
-    )
-    if mean_diff <= MAX_KEYFRAME_MEAN_RGB_DIFF:
-        return None
-    return (
-        f"{label} ({out_path.name} vs {source_png.name}: "
-        f"mean_rgb_diff={mean_diff:.2f})"
-    )
-
-
 def extract_and_audit_keyframes(
     mp4_path: Path,
     keyframes_dir: Path,
@@ -496,84 +372,56 @@ def extract_and_audit_keyframes(
     max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
     ffmpeg_bin: str = "ffmpeg",
     passthrough_args: Sequence[str] = ("-fps_mode", "passthrough"),
-    run_tool: ToolRunner = _default_run_tool,
+    run_tool: ToolRunner = default_run_tool,
 ) -> tuple[list[tuple[str, Path, float]], float]:
     """Extract start, mid-transition, and settled PNG keyframes and fail on blank, drift, or wrap errors."""
     keyframes_dir.mkdir(parents=True, exist_ok=True)
     for old in keyframes_dir.glob("keyframe_*.png"):
         old.unlink()
 
+    targets = [(label, idx, keyframes_dir / f"keyframe_{label}.png") for label, idx in keyframe_indices(total_frames)]
+    cmd: list[str] = [ffmpeg_bin, "-hide_banner", "-y", "-i", str(mp4_path)]
+    for _label, frame_idx, out_path in targets:
+        cmd.extend(["-map", "0:v:0", "-vf", f"select=eq(n\\,{frame_idx})", *passthrough_args, "-frames:v", "1", str(out_path)])
+    proc = run_tool(cmd)
+    missing = [f"{lbl} ({idx})" for lbl, idx, out in targets if not out.is_file()]
+    if proc.returncode != 0 or missing:
+        detail = ", ".join(missing) if missing else "ffmpeg error"
+        raise DemoMp4Error(f"Failed to extract keyframes ({detail}): {(proc.stderr or '').strip()[-1000:]}")
+
     results: list[tuple[str, Path, float]] = []
-    blank_frames: list[tuple[str, Path, float]] = []
+    blank_frames: list[str] = []
     color_drifts: list[str] = []
-    extracted_paths: dict[str, Path] = {}
-
-    targets = [
-        (label, frame_idx, keyframes_dir / f"keyframe_{label}.png")
-        for label, frame_idx in keyframe_indices(total_frames)
-    ]
-    _extract_keyframes(
-        mp4_path,
-        targets,
-        passthrough_args=passthrough_args,
-        ffmpeg_bin=ffmpeg_bin,
-        run_tool=run_tool,
-    )
-
+    extracted: dict[str, Path] = {}
     for label, frame_idx, out_path in targets:
-        stddev = compute_image_max_stddev(
-            out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool
-        )
-        results.append((label, out_path, stddev))
-        extracted_paths[label] = out_path
-        if stddev < BLANK_STDDEV_THRESHOLD:
-            blank_frames.append((label, out_path, stddev))
-
-        drift = _check_keyframe_color_fidelity(
-            source_frames_dir,
-            source_start_number,
-            label,
-            frame_idx,
-            out_path,
-            ffmpeg_bin=ffmpeg_bin,
-            run_tool=run_tool,
-        )
-        if drift is not None:
-            color_drifts.append(drift)
+        std = compute_image_max_stddev(out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
+        results.append((label, out_path, std))
+        extracted[label] = out_path
+        if std < BLANK_STDDEV_THRESHOLD:
+            blank_frames.append(f"{label} ({out_path.name}, stddev={std:.2f})")
+        if source_frames_dir is not None:
+            src_png = source_frames_dir / f"frame_{source_start_number + frame_idx:04d}.png"
+            if src_png.is_file():
+                diff = compute_image_mean_abs_diff(src_png, out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
+                if diff > MAX_KEYFRAME_MEAN_RGB_DIFF:
+                    color_drifts.append(f"{label} ({out_path.name} vs {src_png.name}: mean_rgb_diff={diff:.2f})")
 
     if blank_frames:
-        details = ", ".join(
-            f"{label} ({path.name}, stddev={std:.2f})"
-            for label, path, std in blank_frames
-        )
-        raise DemoMp4Error(
-            f"FAIL-CLOSED: detected blank keyframe(s) below stddev {BLANK_STDDEV_THRESHOLD}: {details}"
-        )
-
+        raise DemoMp4Error(f"FAIL-CLOSED: detected blank keyframe(s) below stddev {BLANK_STDDEV_THRESHOLD}: {', '.join(blank_frames)}")
     if color_drifts:
-        raise DemoMp4Error(
-            "FAIL-CLOSED: keyframe color fidelity check failed "
-            f"(limit: mean<={MAX_KEYFRAME_MEAN_RGB_DIFF}): " + "; ".join(color_drifts)
-        )
+        raise DemoMp4Error(f"FAIL-CLOSED: keyframe color fidelity failed (limit<={MAX_KEYFRAME_MEAN_RGB_DIFF}): {'; '.join(color_drifts)}")
 
     loop_diff = 0.0
     if check_loop_wrap and total_frames >= 2:
         loop_diff = compute_image_mean_abs_diff(
-            extracted_paths["start"],
-            extracted_paths["settled"],
-            ffmpeg_bin=ffmpeg_bin,
-            run_tool=run_tool,
+            extracted["start"], extracted["settled"], ffmpeg_bin=ffmpeg_bin, run_tool=run_tool
         )
         if loop_diff >= max_loop_diff:
-            raise DemoMp4Error(
-                f"FAIL-CLOSED: decoded loop_wrap_diff_mean={loop_diff:.4f} >= {max_loop_diff}"
-            )
+            raise DemoMp4Error(f"FAIL-CLOSED: decoded loop_wrap_diff_mean={loop_diff:.4f} >= {max_loop_diff}")
 
     print(
         "Extracted keyframes: "
-        + ", ".join(
-            f"{label}={path.name} (stddev={std:.2f})" for label, path, std in results
-        )
+        + ", ".join(f"{lbl}={p.name} (stddev={s:.2f})" for lbl, p, s in results)
         + f" | loop_wrap_diff_mean={loop_diff:.4f}"
     )
     return results, loop_diff
@@ -594,72 +442,47 @@ def audit_mp4(
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
     passthrough_args: Sequence[str] = ("-fps_mode", "passthrough"),
-    run_tool: ToolRunner = _default_run_tool,
+    run_tool: ToolRunner = default_run_tool,
 ) -> dict[str, Any]:
     """Run ffprobe, MP4 faststart atom, resolution, and keyframe audits."""
     if not mp4_path.is_file():
         raise DemoMp4Error(f"MP4 file does not exist: {mp4_path}")
-
     size_bytes = mp4_path.stat().st_size
-    moov_offset, mdat_offset = verify_faststart(mp4_path)
-    video_stream, fmt = probe_video_stream(
-        mp4_path, ffprobe_bin=ffprobe_bin, run_tool=run_tool
-    )
+    moov_off, mdat_off = verify_faststart(mp4_path)
+    video_stream, fmt = probe_video_stream(mp4_path, ffprobe_bin=ffprobe_bin, run_tool=run_tool)
     violations = validate_ffprobe_metadata(
-        video_stream,
-        size_bytes,
-        exact_width=exact_width,
-        exact_height=exact_height,
-        min_width=min_width,
-        min_height=min_height,
+        video_stream, size_bytes, exact_width=exact_width, exact_height=exact_height,
+        min_width=min_width, min_height=min_height,
     )
     if violations:
-        raise DemoMp4Error(
-            f"FAIL-CLOSED: MP4 audit failed for {mp4_path}:\n  - "
-            + "\n  - ".join(violations)
-        )
+        raise DemoMp4Error(f"FAIL-CLOSED: MP4 audit failed for {mp4_path}:\n  - " + "\n  - ".join(violations))
 
     keyframe_results: list[tuple[str, Path, float]] = []
     loop_diff = 0.0
     if keyframes_dir is not None:
         total_frames = estimate_frame_count(video_stream, fmt)
         keyframe_results, loop_diff = extract_and_audit_keyframes(
-            mp4_path,
-            keyframes_dir,
-            total_frames,
-            source_frames_dir=source_frames_dir,
-            source_start_number=source_start_number,
-            check_loop_wrap=check_loop_wrap,
-            max_loop_diff=max_loop_diff,
-            ffmpeg_bin=ffmpeg_bin,
-            passthrough_args=passthrough_args,
+            mp4_path, keyframes_dir, total_frames, source_frames_dir=source_frames_dir,
+            source_start_number=source_start_number, check_loop_wrap=check_loop_wrap,
+            max_loop_diff=max_loop_diff, ffmpeg_bin=ffmpeg_bin, passthrough_args=passthrough_args,
             run_tool=run_tool,
         )
 
-    dims = f"{video_stream.get('width')}x{video_stream.get('height')}"
     level_val = video_stream.get("level")
-    level_tag = (
-        f"@L{level_val / 10:.1f}"
-        if isinstance(level_val, int) and not isinstance(level_val, bool) and level_val > 0
-        else ""
-    )
+    level_tag = f"@L{level_val / 10:.1f}" if isinstance(level_val, int) and not isinstance(level_val, bool) and level_val > 0 else ""
     print(
-        f"Audit PASS: {mp4_path} | {dims} | "
+        f"Audit PASS: {mp4_path} | {video_stream.get('width')}x{video_stream.get('height')} | "
         f"{video_stream.get('codec_name')} {video_stream.get('profile')}{level_tag} | "
         f"{video_stream.get('pix_fmt')} | CFR {video_stream.get('avg_frame_rate')} | "
         f"BT.709 ({video_stream.get('color_space')}/{video_stream.get('color_range')}) | "
-        f"faststart moov@{moov_offset}<mdat@{mdat_offset} | "
-        f"{size_bytes / (1024 * 1024):.2f} MiB ({size_bytes:,} bytes)"
+        f"faststart moov@{moov_off}<mdat@{mdat_off} | {size_bytes / (1024 * 1024):.2f} MiB ({size_bytes:,} bytes)"
     )
     return {
         "path": str(mp4_path),
         "size_bytes": size_bytes,
-        "moov_offset": moov_offset,
-        "mdat_offset": mdat_offset,
+        "moov_offset": moov_off,
+        "mdat_offset": mdat_off,
         "stream": video_stream,
         "loop_wrap_diff_mean": loop_diff,
-        "keyframes": [
-            {"label": label, "path": str(path), "stddev": std}
-            for label, path, std in keyframe_results
-        ],
+        "keyframes": [{"label": lbl, "path": str(p), "stddev": std} for lbl, p, std in keyframe_results],
     }

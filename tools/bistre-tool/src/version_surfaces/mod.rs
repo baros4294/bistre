@@ -9,8 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use regex_lite::Regex;
 
 use crate::Finding;
+use crate::scan_util::StaticRegex;
 
-pub(crate) use verify::{check_readme_toolchain_parity, verify_all_version_surfaces};
+pub(crate) use verify::verify_all_version_surfaces;
 pub(crate) use write::write_all_version_surfaces;
 
 const VERSION_SYNC_FIX_HINT: &str = "Sync all versioned manifests, installers, AppStream metadata, and README links via `just bump` (see `docs/CI_RELEASE.md` Versioning).";
@@ -42,16 +43,9 @@ const VERSION_SURFACES: &[(&str, SurfaceKind, bool)] = &[
     ("README.md", SurfaceKind::Readme, true),
 ];
 
-struct ReadmeAnchor {
-    label: &'static str,
-    re: Option<Regex>,
-}
-
-fn compile_re(pattern: &str) -> Option<Regex> {
-    match Regex::new(pattern) {
-        Ok(re) => Some(re),
-        Err(_) => None,
-    }
+pub(crate) struct ReadmeAnchor {
+    pub(crate) label: &'static str,
+    pub(crate) re: Result<Regex, regex_lite::Error>,
 }
 
 fn push_version_error(
@@ -69,13 +63,13 @@ fn push_version_error(
     ));
 }
 
-static INNO_VERSION_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r#"(#define\s+MyAppVersion\s+)"([^"]+)""#));
+pub(crate) static INNO_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"(#define\s+MyAppVersion\s+)"([^"]+)""#));
 
-static METAINFO_RELEASE_VER_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r#"<release\b[^>]*\bversion="([^"]+)""#));
+pub(crate) static METAINFO_RELEASE_VER_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"<release\b[^>]*\bversion="([^"]+)""#));
 
-static README_ANCHORS: LazyLock<[ReadmeAnchor; 5]> = LazyLock::new(|| {
+pub(crate) static README_ANCHORS: LazyLock<[ReadmeAnchor; 5]> = LazyLock::new(|| {
     const SEM: &str = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?";
     let defs: [(&'static str, String); 5] = [
         (
@@ -103,7 +97,7 @@ static README_ANCHORS: LazyLock<[ReadmeAnchor; 5]> = LazyLock::new(|| {
     ];
     defs.map(|(label, pat)| ReadmeAnchor {
         label,
-        re: compile_re(&pat),
+        re: Regex::new(&pat),
     })
 });
 
@@ -136,10 +130,4 @@ fn line_eol(line: &str) -> &'static str {
     } else {
         ""
     }
-}
-
-fn line_number_at_offset(text: &str, byte_offset: usize) -> usize {
-    text.get(..byte_offset).map_or(1, |prefix| {
-        prefix.bytes().filter(|&b| b == b'\n').count() + 1
-    })
 }

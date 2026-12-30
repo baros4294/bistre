@@ -11,6 +11,7 @@ use quote::ToTokens;
 use crate::Finding;
 use crate::checks;
 use crate::io_util::{collect_files, path_is_dir, read_string_opt};
+use crate::workspace::WorkspaceIndex;
 
 const SETTINGS_RS_REL: &str = "crates/bistre-protocol/src/settings.rs";
 const SETTINGS_DIR_PREFIX: &str = "crates/bistre-protocol/src/settings/";
@@ -34,13 +35,56 @@ pub fn check_dead_app_settings_fields(repo_root: &Path, findings: &mut Vec<Findi
 
     let rust_idents = collect_prod_rust_idents(repo_root);
     let dart_idents = collect_prod_dart_idents(repo_root);
+    report_dead_fields(&fields, &rust_idents, &dart_idents, findings);
+}
 
+/// Cached variant reusing pre-parsed ASTs and Dart sources from [`WorkspaceIndex`].
+pub(crate) fn check_dead_app_settings_fields_with_index(
+    idx: &WorkspaceIndex,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(settings_ast) = idx.rust_asts.get(SETTINGS_RS_REL) else {
+        return;
+    };
+    let fields = extract_app_settings_fields(settings_ast);
+    if fields.is_empty() {
+        return;
+    }
+
+    let mut rust_idents = BTreeSet::new();
+    for (rel, ast) in &idx.rust_asts {
+        if !rel.starts_with("crates/")
+            || rel == SETTINGS_RS_REL
+            || rel.starts_with(SETTINGS_DIR_PREFIX)
+            || idx.is_crate_test_file(rel)
+            || is_rust_test_filename(rel)
+        {
+            continue;
+        }
+        collect_item_idents(&ast.items, &mut rust_idents);
+    }
+
+    let mut dart_idents = BTreeSet::new();
+    for (rel, src) in idx.dart_lib_files() {
+        if rel != ENGINE_SETTINGS_DART_REL {
+            extract_dart_code_idents(src, &mut dart_idents);
+        }
+    }
+    report_dead_fields(&fields, &rust_idents, &dart_idents, findings);
+}
+
+fn report_dead_fields(
+    fields: &[(String, usize)],
+    rust_idents: &BTreeSet<String>,
+    dart_idents: &BTreeSet<String>,
+    findings: &mut Vec<Finding>,
+) {
     for (field, line) in fields {
-        let dart_field = snake_to_camel(&field);
-        if !rust_idents.contains(&field) && !dart_idents.contains(&dart_field) {
+        let dart_field = snake_to_camel(field);
+        if !rust_idents.contains(field) && !dart_idents.contains(&dart_field) {
             findings.push(Finding::error(
                 SETTINGS_RS_REL,
-                line,
+                *line,
                 "dead-settings-field",
                 format!(
                     "AppSettings field `{field}` (Dart `{dart_field}`) has zero references in production Rust (`crates/`) or Dart (`apps/bistre_app/lib/`) code."
@@ -61,6 +105,20 @@ pub fn check_settings_ui_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
     let Ok(settings_ast) = syn::parse_file(&settings_src) else {
         return;
     };
+    check_settings_ui_parity_ast(&settings_ast, findings);
+}
+
+/// Cached variant reusing pre-parsed `settings.rs` AST from [`WorkspaceIndex`].
+pub(crate) fn check_settings_ui_parity_with_index(
+    idx: &WorkspaceIndex,
+    findings: &mut Vec<Finding>,
+) {
+    if let Some(settings_ast) = idx.rust_asts.get(SETTINGS_RS_REL) {
+        check_settings_ui_parity_ast(settings_ast, findings);
+    }
+}
+
+fn check_settings_ui_parity_ast(settings_ast: &syn::File, findings: &mut Vec<Finding>) {
     for item in &settings_ast.items {
         let syn::Item::Struct(item_struct) = item else {
             continue;

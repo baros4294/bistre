@@ -8,7 +8,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use crate::apk_zip;
-use crate::elf::{ElfAlignmentResult, verify_elf_bytes};
+use crate::elf::verify_apk_elf_entries;
 use crate::io_util::{file_size_bytes, path_is_file, run_program};
 use crate::size_check::{SizeBudget, SizeStatus, evaluate_size};
 
@@ -174,24 +174,7 @@ fn verify_apk_archive_contents(
         }
     }
 
-    let mut elf_results: Vec<ElfAlignmentResult> = Vec::new();
-    for entry in &entries {
-        if !entry.name.starts_with("lib/arm64-v8a/")
-            || !Path::new(&entry.name)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("so"))
-        {
-            continue;
-        }
-        match apk_zip::read_entry(&mut file, file_len, entry) {
-            Ok(buf) => elf_results.push(verify_elf_bytes(&entry.name, &buf)),
-            Err(err) => elf_results.push(ElfAlignmentResult {
-                name: entry.name.clone(),
-                load_alignments: Vec::new(),
-                error: Some(format!("failed to decompress entry: {err}")),
-            }),
-        }
-    }
+    let elf_results = verify_apk_elf_entries(&mut file, file_len, &entries);
     if elf_results.is_empty() {
         report.errors.push(format!(
             "ERROR: {apk_display} contains no lib/arm64-v8a/*.so"
@@ -270,7 +253,3 @@ pub fn verify_apk(apk_path: &Path, opts: &VerifyApkOptions) -> Result<ApkVerifyR
 
     Ok(report)
 }
-
-#[cfg(test)]
-#[path = "verify_apk_tests.rs"]
-mod tests;

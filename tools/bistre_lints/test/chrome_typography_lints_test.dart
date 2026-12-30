@@ -3,8 +3,10 @@ import 'package:test/test.dart';
 import 'lint_test_harness.dart';
 
 void main() {
-  test('requires technical: true or textDirection on technical Settings', () {
-    final collector = analyzeLintSource('''
+  test(
+    'requires technical: true or textDirection on technical Settings inputs',
+    () {
+      final collector = analyzeLintSource('''
 Widget buildSettings(dynamic l10n, dynamic c, dynamic f) {
   return Column(
     children: [
@@ -19,13 +21,12 @@ Widget buildSettings(dynamic l10n, dynamic c, dynamic f) {
   );
 }
 ''');
-    expect(collector.technicalInputs, hasLength(3));
-  });
+      expect(collector.technicalInputs, hasLength(3));
+    },
+  );
 
-  test(
-    'bans multi-word hardcoded string literals in showBistreConfirmDialog',
-    () {
-      final collector = analyzeLintSource('''
+  test('bans hardcoded UI strings in confirm dialogs, semanticsLabel', () {
+    final collector = analyzeLintSource('''
 Future<void> checkStrings(dynamic ctx, dynamic l10n, String name, int done, int total, String profile, String summary, String? opt) async {
   await showBistreConfirmDialog(
     ctx,
@@ -50,11 +51,10 @@ Future<void> checkStrings(dynamic ctx, dynamic l10n, String name, int done, int 
   BistreIconButton(semanticsLabel: l10n?.t(L10nKey.copy) ?? 'Copy CSV');
 }
 ''');
-      expect(collector.hardcodedUiStrings, hasLength(3));
-    },
-  );
+    expect(collector.hardcodedUiStrings, hasLength(3));
+  });
 
-  test('bans gratuitous gradients, heavy/raw BoxShadow glows, nested', () {
+  test('bans gradients, heavy BoxShadow glows, nested boxes, emoji', () {
     final bad = analyzeLintSource('''
 Widget buildSlop(dynamic theme) {
   return Column(
@@ -131,7 +131,7 @@ final s = BoxShadow(color: Color(0xFF19120D), blurRadius: 28, spreadRadius: 6);
     expect(allowedTokenShadow.aiSlopChrome, isEmpty);
   });
 
-  test('bans aggressive red Color literals, Colors.red outside', () {
+  test('bans aggressive red literals outside critical semantic tokens', () {
     final bad = analyzeLintSource('''
 Widget buildBadButton() {
   final primaryBg = const Color(0xFFEF4444);
@@ -171,10 +171,8 @@ class BistreHsv {
     expect(allowedSpectrum.nonCriticalReds, isEmpty);
   });
 
-  test(
-    'bistre_forbid_ai_slop_chrome blocks standalone >1.5dp or colorized',
-    () {
-      final bad = analyzeLintSource('''
+  test('blocks standalone colorized left-border blockquote bars', () {
+    final bad = analyzeLintSource('''
 Widget buildBad(dynamic theme, bool hc) {
   return ClipRRect(
     borderRadius: BorderRadius.circular(10),
@@ -213,9 +211,9 @@ Widget buildBad(dynamic theme, bool hc) {
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_quote.dart');
-      expect(bad.aiSlopChrome, hasLength(4));
+    expect(bad.aiSlopChrome, hasLength(4));
 
-      final good = analyzeLintSource('''
+    final good = analyzeLintSource('''
 Widget buildGood(dynamic theme) {
   return Column(children: [
     DecoratedBox(
@@ -264,14 +262,11 @@ Widget buildGood(dynamic theme) {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_quote.dart');
-      expect(good.aiSlopChrome, isEmpty);
-    },
-  );
+    expect(good.aiSlopChrome, isEmpty);
+  });
 
-  test(
-    'Guard 6: bans Chip/ActionChip/ChoiceChip, IntrinsicHeight/Width in',
-    () {
-      final badChips = analyzeLintSource('''
+  test('bans Material chips, list Intrinsics, non-tabular telemetry', () {
+    final badChips = analyzeLintSource('''
 Widget buildChips() {
   return Column(children: [
     Chip(label: Text('A')),
@@ -280,9 +275,9 @@ Widget buildChips() {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad_chips.dart');
-      expect(badChips.horizontalExtensibleChips, hasLength(3));
+    expect(badChips.horizontalExtensibleChips, hasLength(3));
 
-      final badListIntrinsic = analyzeLintSource('''
+    final badListIntrinsic = analyzeLintSource('''
 Widget buildLists() {
   return Column(children: [
     ListView(children: [IntrinsicHeight(child: Row())]),
@@ -290,9 +285,9 @@ Widget buildLists() {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_list.dart');
-      expect(badListIntrinsic.perfSlopWidgets, hasLength(2));
+    expect(badListIntrinsic.perfSlopWidgets, hasLength(2));
 
-      final badTelemetry = analyzeLintSource('''
+    final badTelemetry = analyzeLintSource('''
 Widget buildTelemetry(int tokens, int latencyMs, double pct) {
   return Column(children: [
     Text('\$tokens tok'),
@@ -302,7 +297,6 @@ Widget buildTelemetry(int tokens, int latencyMs, double pct) {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/telemetry.dart');
-      expect(badTelemetry.tabularTelemetry, hasLength(2));
-    },
-  );
+    expect(badTelemetry.tabularTelemetry, hasLength(2));
+  });
 }

@@ -168,6 +168,36 @@ pub(crate) fn path_to_string(path: &syn::Path) -> String {
         .join("::")
 }
 
+/// Walks a `syn::UseTree` and invokes `on_leaf(prefix, ident, line)` for every leaf name/rename.
+pub(crate) fn walk_use_tree(
+    tree: &syn::UseTree,
+    prefix: &str,
+    on_leaf: &mut impl FnMut(&str, &str, usize),
+) {
+    match tree {
+        syn::UseTree::Path(p) => {
+            let next = if prefix.is_empty() {
+                p.ident.to_string()
+            } else {
+                format!("{prefix}::{}", p.ident)
+            };
+            walk_use_tree(&p.tree, &next, on_leaf);
+        }
+        syn::UseTree::Group(g) => {
+            for item in &g.items {
+                walk_use_tree(item, prefix, on_leaf);
+            }
+        }
+        syn::UseTree::Name(n) => {
+            on_leaf(prefix, &n.ident.to_string(), n.ident.span().start().line);
+        }
+        syn::UseTree::Rename(r) => {
+            on_leaf(prefix, &r.ident.to_string(), r.ident.span().start().line);
+        }
+        syn::UseTree::Glob(_) => {}
+    }
+}
+
 /// Returns true when `path` invokes `debug_assert`, `debug_assert_eq`, or `debug_assert_ne`.
 pub(crate) fn is_debug_assert_macro(path: &syn::Path) -> bool {
     let last = path.segments.last().map(|seg| seg.ident.to_string());

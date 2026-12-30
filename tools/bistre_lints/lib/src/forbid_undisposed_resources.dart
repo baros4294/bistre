@@ -40,9 +40,9 @@ class ForbidUndisposedResourcesRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _UndisposedResourceVisitor(this, context);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
+    registerCallVisitor(registry, this, (node, _) {
+      if (isViolation(node)) reportAtNode(node);
+    });
   }
 
   /// Identifies unconditionally banned `ui.instantiateImageCodecWithSize` calls.
@@ -76,11 +76,7 @@ class ForbidUndisposedResourcesRule extends AnalysisRule {
   }
 
   /// Pure helper checking whether a direct codec call or tracked native allocation violates disposal safety.
-  static bool isViolation(
-    AstNode node, {
-    Set<String>? importPrefixes,
-    String? repoRelPath,
-  }) {
+  static bool isViolation(AstNode node, {Set<String>? importPrefixes}) {
     if (isBannedDirectCodecCall(node)) {
       return true;
     }
@@ -224,34 +220,5 @@ class _DisposeFinder extends RecursiveAstVisitor<void> {
       }
     }
     super.visitMethodInvocation(node);
-  }
-}
-
-class _UndisposedResourceVisitor extends SimpleAstVisitor<void> {
-  _UndisposedResourceVisitor(this.rule, this.context);
-
-  final AnalysisRule rule;
-  final RuleContext context;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final repoRelPath = repoRelativePath(normalizedRulePath(context));
-    if (ForbidUndisposedResourcesRule.isViolation(
-      node,
-      repoRelPath: repoRelPath,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final repoRelPath = repoRelativePath(normalizedRulePath(context));
-    if (ForbidUndisposedResourcesRule.isViolation(
-      node,
-      repoRelPath: repoRelPath,
-    )) {
-      rule.reportAtNode(node);
-    }
   }
 }

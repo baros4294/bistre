@@ -125,7 +125,7 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
     final relPath = filePath == null ? null : repoRelativePath(filePath);
 
     if (target.typeName == 'BoxDecoration' &&
-        _hasNonNullNamedArg(args, 'gradient') &&
+        hasNonNullNamedArg(args, 'gradient') &&
         !_allowedGradientFiles.contains(relPath)) {
       return true;
     }
@@ -174,13 +174,12 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
       final name = arg.name.lexeme;
       final expr = arg.argumentExpression;
       if (name == 'blurRadius') {
-        final v = BlockquoteBorderGuard.extractNumericLiteral(expr);
+        final v = extractNumericLiteral(expr);
         if (v != null && v > _maxInlineShadowBlur) return true;
       } else if (name == 'spreadRadius') {
-        final v = BlockquoteBorderGuard.extractNumericLiteral(expr);
+        final v = extractNumericLiteral(expr);
         if (v != null && v > _maxInlineShadowSpread) return true;
-      } else if (name == 'color' &&
-          BlockquoteBorderGuard.isRawColorExpression(expr, prefixes)) {
+      } else if (name == 'color' && isRawColorExpression(expr, prefixes)) {
         return true;
       }
     }
@@ -195,12 +194,12 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
     final t = extractCallTarget(node, prefixes);
     if (t == null) return false;
     if (t.typeName == 'FolioSurface') {
-      final borderedArg = _findNamedArg(args, 'bordered');
+      final borderedArg = findNamedArg(args, 'bordered');
       if (borderedArg is BooleanLiteral) return borderedArg.value;
       return true;
     }
     if (t.typeName == 'DecoratedBox' || t.typeName == 'Container') {
-      final dec = _findNamedArg(args, 'decoration');
+      final dec = findNamedArg(args, 'decoration');
       if (dec != null) {
         return _decorationHasBorder(dec, prefixes);
       }
@@ -209,25 +208,21 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
   }
 
   static bool _decorationHasBorder(Expression expr, Set<String> prefixes) {
-    if (expr is InstanceCreationExpression) {
-      final t = extractCallTarget(expr, prefixes);
-      if (t != null && t.typeName == 'BoxDecoration') {
-        return _hasNonNullNamedArg(expr.argumentList, 'border');
-      }
-    } else if (expr is MethodInvocation) {
-      final t = extractCallTarget(expr, prefixes);
-      if (t != null && t.typeName == 'BoxDecoration') {
-        return _hasNonNullNamedArg(expr.argumentList, 'border');
-      }
-      if (t != null && t.typeName == 'bistreBox') {
-        return _hasNonNullNamedArg(expr.argumentList, 'borderColor');
-      }
+    final args = callArgumentsOf(expr);
+    if (args == null) return false;
+    final t = extractCallTarget(expr, prefixes);
+    if (t == null) return false;
+    if (t.typeName == 'BoxDecoration') {
+      return hasNonNullNamedArg(args, 'border');
+    }
+    if (t.typeName == 'bistreBox') {
+      return hasNonNullNamedArg(args, 'borderColor');
     }
     return false;
   }
 
   static bool _hasDirectBorderedChild(ArgumentList args, Set<String> prefixes) {
-    final child = _findNamedArg(args, 'child');
+    final child = findNamedArg(args, 'child');
     if (child == null) return false;
     return _isBorderedThroughPassthrough(child, prefixes, 0);
   }
@@ -238,47 +233,25 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
     int depth,
   ) {
     if (depth > 4) return false;
-    if (expr is InstanceCreationExpression) {
-      if (_isBorderedBoxNode(expr, expr.argumentList, prefixes)) return true;
-      final t = extractCallTarget(expr, prefixes);
-      if (t != null && _passthroughWrappers.contains(t.typeName)) {
-        final next = _findNamedArg(expr.argumentList, 'child');
-        if (next != null) {
-          return _isBorderedThroughPassthrough(next, prefixes, depth + 1);
-        }
+    final args = callArgumentsOf(expr);
+    if (args == null) return false;
+    if (_isBorderedBoxNode(expr, args, prefixes)) return true;
+    final t = extractCallTarget(expr, prefixes);
+    if (t != null && _passthroughWrappers.contains(t.typeName)) {
+      final next = findNamedArg(args, 'child');
+      if (next != null) {
+        return _isBorderedThroughPassthrough(next, prefixes, depth + 1);
       }
-    } else if (expr is MethodInvocation) {
-      if (_isBorderedBoxNode(expr, expr.argumentList, prefixes)) return true;
-      final t = extractCallTarget(expr, prefixes);
-      if (t != null && _passthroughWrappers.contains(t.typeName)) {
-        final next = _findNamedArg(expr.argumentList, 'child');
-        if (next != null) {
-          return _isBorderedThroughPassthrough(next, prefixes, depth + 1);
-        }
-      }
-      if (expr.methodName.name == 'pad' &&
-          expr.argumentList.arguments.length == 1) {
-        final inner = expr.argumentList.arguments.first;
-        if (inner is Expression) {
-          return _isBorderedThroughPassthrough(inner, prefixes, depth + 1);
-        }
+    }
+    if (expr is MethodInvocation &&
+        expr.methodName.name == 'pad' &&
+        args.arguments.length == 1) {
+      final inner = args.arguments.first;
+      if (inner is Expression) {
+        return _isBorderedThroughPassthrough(inner, prefixes, depth + 1);
       }
     }
     return false;
-  }
-
-  static Expression? _findNamedArg(ArgumentList args, String name) {
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == name) {
-        return arg.argumentExpression;
-      }
-    }
-    return null;
-  }
-
-  static bool _hasNonNullNamedArg(ArgumentList args, String name) {
-    final expr = _findNamedArg(args, name);
-    return expr != null && expr is! NullLiteral;
   }
 }
 

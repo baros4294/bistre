@@ -137,7 +137,7 @@ class BlockquoteBorderGuard {
       return _decorationHasRoundedCorners(expr.thenExpression, prefixes) &&
           _decorationHasRoundedCorners(expr.elseExpression, prefixes);
     }
-    final args = _callArgumentsOf(expr);
+    final args = callArgumentsOf(expr);
     if (args == null) return false;
     final target = extractCallTarget(expr, prefixes);
     if (target == null) return false;
@@ -173,7 +173,7 @@ class BlockquoteBorderGuard {
   }
 
   static bool _isRoundedRectangleShape(Expression expr, Set<String> prefixes) {
-    final args = _callArgumentsOf(expr);
+    final args = callArgumentsOf(expr);
     if (args == null) return false;
     final target = extractCallTarget(expr, prefixes);
     if (target == null) return false;
@@ -190,8 +190,7 @@ class BlockquoteBorderGuard {
     Set<String> prefixes,
   ) {
     final expr = findNamedArg(args, argName);
-    if (expr == null) return false;
-    return !_isZeroNumericOrRadius(expr, prefixes);
+    return expr != null && !_isZeroNumericOrRadius(expr, prefixes);
   }
 
   static bool _isZeroNumericOrRadius(Expression expr, Set<String> prefixes) {
@@ -207,7 +206,7 @@ class BlockquoteBorderGuard {
     if (expr is PropertyAccess && expr.propertyName.name == 'zero') {
       return true;
     }
-    final args = _callArgumentsOf(expr);
+    final args = callArgumentsOf(expr);
     if (args == null) return false;
     final target = extractCallTarget(expr, prefixes);
     if (target == null) return false;
@@ -247,7 +246,7 @@ class BlockquoteBorderGuard {
             leftOnly: leftOnly,
           );
     }
-    final sideArgs = _callArgumentsOf(sideExpr);
+    final sideArgs = callArgumentsOf(sideExpr);
     if (sideArgs == null) return false;
     final target = extractCallTarget(sideExpr, prefixes);
     if (target == null || target.typeName != 'BorderSide') return false;
@@ -299,47 +298,6 @@ class BlockquoteBorderGuard {
     }
     if (expr is MethodInvocation && expr.target != null) {
       return _isColorizedAccentExpression(expr.target!, prefixes);
-    }
-    return false;
-  }
-
-  static ArgumentList? _callArgumentsOf(Expression expr) {
-    if (expr is InstanceCreationExpression) return expr.argumentList;
-    if (expr is MethodInvocation) return expr.argumentList;
-    return null;
-  }
-
-  static Expression? findNamedArg(ArgumentList args, String name) {
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == name) {
-        return arg.argumentExpression;
-      }
-    }
-    return null;
-  }
-
-  static bool hasNonNullNamedArg(ArgumentList args, String name) {
-    final expr = findNamedArg(args, name);
-    return expr != null && expr is! NullLiteral;
-  }
-
-  static double? extractNumericLiteral(Expression expr) {
-    if (expr is DoubleLiteral) return expr.value;
-    if (expr is IntegerLiteral) return expr.value?.toDouble();
-    if (expr is PrefixExpression && expr.operator.lexeme == '-') {
-      final inner = extractNumericLiteral(expr.operand);
-      return inner == null ? null : -inner;
-    }
-    return null;
-  }
-
-  static bool isRawColorExpression(Expression expr, Set<String> prefixes) {
-    if (expr is InstanceCreationExpression || expr is MethodInvocation) {
-      final t = extractCallTarget(expr, prefixes);
-      if (t != null && t.typeName == 'Color') return true;
-      if (expr is MethodInvocation && expr.target != null) {
-        return isRawColorExpression(expr.target!, prefixes);
-      }
     }
     return false;
   }

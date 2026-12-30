@@ -1,10 +1,47 @@
-//! FFI and daemon Cargo dependency graph isolation checks.
+//! FFI, daemon, and workspace Cargo dependency-graph isolation checks.
+//!
+//! Runs all `cargo tree --locked` boundary checks concurrently via `std::thread::scope`.
 
 use std::path::Path;
 
 use crate::io_util::run_cmd;
 
-const FORBIDDEN_FFI_DEPS: &[&str] = &[
+const CORE_BOUNDARY_PACKAGES: &[&str] = &[
+    "bistre-protocol",
+    "bistre-crypto",
+    "bistre-ipc-client",
+    "bistre-storage",
+    "bistre-core",
+];
+
+const FORBIDDEN_CORE_SUBSTRS: &[&str] = &[
+    "flutter_rust_bridge",
+    "openssl-sys",
+    "native-tls",
+    "ksni",
+    "tray-icon",
+    "winit",
+    "tao",
+    "gtk",
+];
+
+const FORBIDDEN_HTTP_TLS_DEPS: &[&str] = &[
+    "reqwest",
+    "url",
+    "idna",
+    "idna_adapter",
+    "tower-http",
+    "async-compression",
+    "hyper",
+    "hyper-util",
+    "hyper-rustls",
+    "rustls",
+    "tokio-rustls",
+    "rustls-platform-verifier",
+    "ring",
+];
+
+const FORBIDDEN_FFI_DEFAULT_DEPS: &[&str] = &[
     "base64",
     "bistre-core",
     "bistre-storage",
@@ -14,30 +51,90 @@ const FORBIDDEN_FFI_DEPS: &[&str] = &[
     "rustls",
 ];
 
-/// Verifies desktop `bistre-ffi` (default IPC-only features) does not pull in heavy core crates,
-/// Android `bistre-ffi --no-default-features --features in-process-engine` excludes desktop-only
-/// crates (`minisign-verify`, `regex-lite`, `tokio/{process,net,io-util}`), and `bistre-daemon`
-/// excludes `regex-lite` from its production dependency graph.
-pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
-    let out = run_cmd(
-        "cargo",
-        &["tree", "--locked", "-p", "bistre-ffi"],
-        repo_root,
-    )?;
+const FORBIDDEN_DAEMON_NORMAL_DEPS: &[&str] = &["regex-lite", "globset", "ignore", "aho-corasick"];
+
+const FORBIDDEN_ANDROID_FFI_DEPS: &[&str] = &[
+    "minisign-verify",
+    "mio",
+    "socket2",
+    "cap-std",
+    "cap-primitives",
+    "rustix",
+    "fs-set-times",
+    "regex-lite",
+    "combine",
+    "jni",
+    "cesu8",
+];
+
+fn run_cargo_tree(repo_root: &Path, args: &[&str], label: &str) -> Result<String, String> {
+    let out = run_cmd("cargo", args, repo_root)?;
     if !out.status.success() {
         return Err(format!(
-            "cargo tree -p bistre-ffi failed: {}",
+            "cargo {} ({label}) failed: {}",
+            args.join(" "),
             String::from_utf8_lossy(&out.stderr)
         ));
     }
-    let tree = String::from_utf8_lossy(&out.stdout);
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn contains_crate_entry(tree: &str, dep: &str) -> bool {
+    let needle = format!("{dep} v");
+    tree.lines()
+        .any(|line| line.starts_with(&needle) || line.contains(&format!(" {needle}")))
+}
+
+fn find_http_tls_icu_leaks(tree: &str) -> Vec<String> {
     let mut leaked = Vec::new();
-    for dep in FORBIDDEN_FFI_DEPS {
-        let needle = format!("{dep} v");
-        if tree.contains(&needle) {
-            leaked.push(*dep);
+    for dep in FORBIDDEN_HTTP_TLS_DEPS {
+        if contains_crate_entry(tree, dep) {
+            leaked.push((*dep).to_owned());
         }
     }
+    for line in tree.lines() {
+        for tok in line.split_whitespace() {
+            if tok.starts_with("icu_")
+                && tok
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                && line.contains(&format!("{tok} v"))
+                && !leaked.iter().any(|existing| existing == tok)
+            {
+                leaked.push(tok.to_owned());
+            }
+        }
+    }
+    leaked
+}
+
+fn check_core_boundary(repo_root: &Path, pkg: &str) -> Result<(), String> {
+    let tree = run_cargo_tree(repo_root, &["tree", "--locked", "-p", pkg], pkg)?;
+    let leaked: Vec<&str> = FORBIDDEN_CORE_SUBSTRS
+        .iter()
+        .copied()
+        .filter(|needle| tree.contains(needle))
+        .collect();
+    if !leaked.is_empty() {
+        return Err(format!(
+            "crate `{pkg}` leaked forbidden dependencies: {}",
+            leaked.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+fn check_desktop_ffi_default(repo_root: &Path) -> Result<(), String> {
+    let tree = run_cargo_tree(
+        repo_root,
+        &["tree", "--locked", "-p", "bistre-ffi"],
+        "desktop bistre-ffi",
+    )?;
+    let leaked: Vec<&str> = FORBIDDEN_FFI_DEFAULT_DEPS
+        .iter()
+        .copied()
+        .filter(|dep| contains_crate_entry(&tree, dep))
+        .collect();
     if !leaked.is_empty() {
         return Err(format!(
             "desktop bistre-ffi (default features) leaked forbidden dependencies: {}",
@@ -45,8 +142,49 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
         ));
     }
 
-    let android_out = run_cmd(
-        "cargo",
+    let normal_tree = run_cargo_tree(
+        repo_root,
+        &["tree", "--locked", "-p", "bistre-ffi", "-e", "normal"],
+        "desktop bistre-ffi normal",
+    )?;
+    let http_leaks = find_http_tls_icu_leaks(&normal_tree);
+    if !http_leaks.is_empty() {
+        return Err(format!(
+            "bistre-ffi normal dependency graph leaked HTTP/TLS/ICU4X dependencies: {}",
+            http_leaks.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+fn check_ffi_in_process_host(repo_root: &Path) -> Result<(), String> {
+    let tree = run_cargo_tree(
+        repo_root,
+        &[
+            "tree",
+            "--locked",
+            "-p",
+            "bistre-ffi",
+            "--features",
+            "in-process-engine",
+            "-e",
+            "normal",
+        ],
+        "bistre-ffi in-process-engine",
+    )?;
+    let leaks = find_http_tls_icu_leaks(&tree);
+    if !leaks.is_empty() {
+        return Err(format!(
+            "bistre-ffi (in-process-engine) leaked HTTP/TLS/ICU4X dependencies: {}",
+            leaks.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+fn check_android_ffi(repo_root: &Path) -> Result<(), String> {
+    let tree = run_cargo_tree(
+        repo_root,
         &[
             "tree",
             "--locked",
@@ -62,37 +200,21 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
             "-f",
             "{p} [{f}]",
         ],
-        repo_root,
+        "android bistre-ffi in-process-engine",
     )?;
-    if !android_out.status.success() {
-        return Err(format!(
-            "cargo tree -p bistre-ffi (in-process-engine) failed: {}",
-            String::from_utf8_lossy(&android_out.stderr)
-        ));
-    }
-    let android_tree = String::from_utf8_lossy(&android_out.stdout);
-    let mut android_leaked = Vec::new();
-    for dep in [
-        "minisign-verify",
-        "mio",
-        "socket2",
-        "cap-std",
-        "cap-primitives",
-        "rustix",
-        "fs-set-times",
-        "regex-lite",
-    ] {
-        let needle = format!("{dep} v");
-        if android_tree.contains(&needle) {
-            android_leaked.push(dep);
-        }
-    }
+    let mut leaked: Vec<String> = FORBIDDEN_ANDROID_FFI_DEPS
+        .iter()
+        .filter(|dep| contains_crate_entry(&tree, dep))
+        .map(|dep| (*dep).to_owned())
+        .collect();
+    leaked.extend(find_http_tls_icu_leaks(&tree));
+
     for (feat, label) in [
         ("process", "tokio/process"),
         ("net", "tokio/net"),
         ("io-util", "tokio/io-util"),
     ] {
-        let tokio_has_feat = android_tree.lines().any(|line| {
+        let tokio_has_feat = tree.lines().any(|line| {
             if let Some((_, rest)) = line.split_once("tokio v")
                 && let Some((_, feats)) = rest.split_once('[')
             {
@@ -102,32 +224,63 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
             false
         });
         if tokio_has_feat {
-            android_leaked.push(label);
+            leaked.push(label.to_owned());
         }
     }
-    if !android_leaked.is_empty() {
+    if !leaked.is_empty() {
         return Err(format!(
-            "android bistre-ffi (in-process-engine) leaked desktop-only dependencies: {}",
-            android_leaked.join(", ")
+            "android bistre-ffi (in-process-engine) leaked forbidden dependencies: {}",
+            leaked.join(", ")
         ));
     }
+    Ok(())
+}
 
-    let daemon_out = run_cmd(
-        "cargo",
-        &["tree", "--locked", "-p", "bistre-daemon", "-e", "normal"],
+fn check_daemon_normal(repo_root: &Path) -> Result<(), String> {
+    let tree = run_cargo_tree(
         repo_root,
+        &["tree", "--locked", "-p", "bistre-daemon", "-e", "normal"],
+        "bistre-daemon normal",
     )?;
-    if !daemon_out.status.success() {
+    let mut leaked: Vec<String> = FORBIDDEN_DAEMON_NORMAL_DEPS
+        .iter()
+        .filter(|dep| contains_crate_entry(&tree, dep))
+        .map(|dep| (*dep).to_owned())
+        .collect();
+    leaked.extend(find_http_tls_icu_leaks(&tree));
+    if !leaked.is_empty() {
         return Err(format!(
-            "cargo tree -p bistre-daemon failed: {}",
-            String::from_utf8_lossy(&daemon_out.stderr)
+            "bistre-daemon production dependency graph leaked forbidden dependencies: {}",
+            leaked.join(", ")
         ));
     }
-    if String::from_utf8_lossy(&daemon_out.stdout).contains("regex-lite v") {
-        return Err(
-            "bistre-daemon production dependency graph leaked forbidden dependency: regex-lite"
-                .to_owned(),
-        );
+    Ok(())
+}
+
+/// Verifies all workspace crate boundary, FFI isolation, Android in-process-engine,
+/// and daemon production dependency-graph invariants concurrently.
+pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
+    let mut errors = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for &pkg in CORE_BOUNDARY_PACKAGES {
+            handles.push(scope.spawn(move || check_core_boundary(repo_root, pkg)));
+        }
+        handles.push(scope.spawn(move || check_desktop_ffi_default(repo_root)));
+        handles.push(scope.spawn(move || check_ffi_in_process_host(repo_root)));
+        handles.push(scope.spawn(move || check_android_ffi(repo_root)));
+        handles.push(scope.spawn(move || check_daemon_normal(repo_root)));
+
+        for handle in handles {
+            match handle.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(msg)) => errors.push(msg),
+                Err(_) => errors.push("cargo tree boundary worker thread panicked".to_owned()),
+            }
+        }
+    });
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
     }
     Ok(())
 }

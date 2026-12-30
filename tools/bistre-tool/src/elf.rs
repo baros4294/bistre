@@ -222,6 +222,32 @@ pub fn verify_elf_path(path: &Path) -> Vec<ElfAlignmentResult> {
     }
 }
 
+pub(crate) fn verify_apk_elf_entries(
+    file: &mut File,
+    file_len: u64,
+    entries: &[apk_zip::ZipEntry],
+) -> Vec<ElfAlignmentResult> {
+    let mut results = Vec::new();
+    for entry in entries {
+        if !entry.name.starts_with("lib/arm64-v8a/")
+            || !Path::new(&entry.name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("so"))
+        {
+            continue;
+        }
+        match apk_zip::read_entry(file, file_len, entry) {
+            Ok(buf) => results.push(verify_elf_bytes(&entry.name, &buf)),
+            Err(err) => results.push(ElfAlignmentResult {
+                name: entry.name.clone(),
+                load_alignments: Vec::new(),
+                error: Some(format!("failed to decompress entry: {err}")),
+            }),
+        }
+    }
+    results
+}
+
 fn verify_apk_archive(path: &Path, display: &str) -> Vec<ElfAlignmentResult> {
     let mut file = match File::open(path) {
         Ok(f) => f,
@@ -243,24 +269,7 @@ fn verify_apk_archive(path: &Path, display: &str) -> Vec<ElfAlignmentResult> {
             }];
         }
     };
-    let mut results = Vec::new();
-    for entry in &entries {
-        if !entry.name.starts_with("lib/arm64-v8a/")
-            || !Path::new(&entry.name)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("so"))
-        {
-            continue;
-        }
-        match apk_zip::read_entry(&mut file, file_len, entry) {
-            Ok(buf) => results.push(verify_elf_bytes(&entry.name, &buf)),
-            Err(err) => results.push(ElfAlignmentResult {
-                name: entry.name.clone(),
-                load_alignments: Vec::new(),
-                error: Some(format!("failed to decompress entry: {err}")),
-            }),
-        }
-    }
+    let mut results = verify_apk_elf_entries(&mut file, file_len, &entries);
     if results.is_empty() {
         results.push(ElfAlignmentResult {
             name: display.to_owned(),

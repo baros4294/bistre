@@ -4,6 +4,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::io_util::read_string_opt;
+use crate::workspace::WorkspaceIndex;
 
 /// Returns the sorted list of tracked markdown docs checked by `bistre-tool`:
 /// `AGENTS.md`, `SOUL.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`,
@@ -48,27 +49,6 @@ pub(crate) fn collect_doc_files(repo_root: &Path) -> Vec<String> {
         files.extend(skills);
     }
     files
-}
-
-/// Returns the sorted list of `.github/workflows/*.yml` and `*.yaml` relative paths.
-pub(crate) fn collect_workflow_files(repo_root: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(repo_root.join(".github/workflows")) else {
-        return Vec::new();
-    };
-    let mut workflows: Vec<String> = entries
-        .flatten()
-        .filter(|e| {
-            e.path()
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("yml") || x.eq_ignore_ascii_case("yaml"))
-        })
-        .filter_map(|e| match e.file_name().into_string() {
-            Ok(n) => Some(format!(".github/workflows/{n}")),
-            Err(_) => None,
-        })
-        .collect();
-    workflows.sort();
-    workflows
 }
 
 fn validate_doc_target(
@@ -175,27 +155,41 @@ fn html_link_attr_len(bytes: &[u8], i: usize) -> usize {
     }
 }
 
-/// Verifies relative markdown links and HTML `src`/`href` attributes in `AGENTS.md`,
-/// `SOUL.md`, `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`,
-/// `THIRD_PARTY_NOTICES.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`.
+fn scan_doc_link_file(rel: &str, text: &str, repo_root: &Path, findings: &mut Vec<Finding>) {
+    let full = repo_root.join(rel);
+    let base = full.parent().unwrap_or(repo_root);
+    let mut in_fence = false;
+    for (idx, line) in text.lines().enumerate() {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+        } else if !in_fence {
+            let line_no = idx + 1;
+            scan_markdown_links(rel, line_no, base, line, findings);
+            scan_html_attr_links(rel, line_no, base, line, findings);
+        }
+    }
+}
+
+/// Verifies relative markdown links and HTML `src`/`href` attributes across core docs.
 pub fn check_doc_links(repo_root: &Path, findings: &mut Vec<Finding>) {
     let mut files = collect_doc_files(repo_root);
     files.push("CHANGELOG.md".to_owned());
     for rel in files {
-        let full = repo_root.join(&rel);
-        let Some(text) = read_string_opt(&full) else {
+        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
             continue;
         };
-        let base = full.parent().unwrap_or(repo_root);
-        let mut in_fence = false;
-        for (idx, line) in text.lines().enumerate() {
-            if line.trim_start().starts_with("```") {
-                in_fence = !in_fence;
-            } else if !in_fence {
-                let line_no = idx + 1;
-                scan_markdown_links(&rel, line_no, base, line, findings);
-                scan_html_attr_links(&rel, line_no, base, line, findings);
-            }
-        }
+        scan_doc_link_file(&rel, &text, repo_root, findings);
+    }
+}
+
+/// Cached variant of [`check_doc_links`] reusing [`WorkspaceIndex`].
+pub(crate) fn check_doc_links_with_index(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let mut files = collect_doc_files(&idx.repo_root);
+    files.push("CHANGELOG.md".to_owned());
+    for rel in files {
+        let Some(text) = idx.get(&rel) else {
+            continue;
+        };
+        scan_doc_link_file(&rel, text, &idx.repo_root, findings);
     }
 }

@@ -23,17 +23,17 @@ const ARABIC_PLURAL_GROUPS: &[(&str, &[&str])] = &[
 ];
 
 #[derive(Debug, Deserialize)]
-pub(super) struct CatalogFile {
-    pub(super) locale: String,
-    pub(super) direction: String,
-    pub(super) entries: BTreeMap<String, CatalogEntry>,
+pub(crate) struct CatalogFile {
+    pub(crate) locale: String,
+    pub(crate) direction: String,
+    pub(crate) entries: BTreeMap<String, CatalogEntry>,
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct CatalogEntry {
-    pub(super) message: String,
+pub(crate) struct CatalogEntry {
+    pub(crate) message: String,
     #[serde(default)]
-    pub(super) placeholders: BTreeMap<String, serde_json::Value>,
+    pub(crate) placeholders: BTreeMap<String, serde_json::Value>,
 }
 
 pub(super) fn load_catalogs(

@@ -2,7 +2,6 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
@@ -43,9 +42,9 @@ class RequireTabularTelemetryRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _TabularTelemetryVisitor(this);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
+    registerCallVisitor(registry, this, (node, args) {
+      if (isViolation(node, args)) reportAtNode(node);
+    });
   }
 
   /// Pure helper for unit tests and plugin visitor.
@@ -66,13 +65,9 @@ class RequireTabularTelemetryRule extends AnalysisRule {
     if (first is! Expression) return false;
     if (!_looksLikeNumericTelemetry(first)) return false;
 
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == 'style') {
-        final styleSrc = arg.argumentExpression.toSource();
-        if (styleSrc.contains('tabularFigures')) return false;
-      }
-    }
-    return true;
+    final styleExpr = findNamedArg(args, 'style');
+    return styleExpr == null ||
+        !styleExpr.toSource().contains('tabularFigures');
   }
 
   static bool _looksLikeNumericTelemetry(Expression expr) {
@@ -80,25 +75,5 @@ class RequireTabularTelemetryRule extends AnalysisRule {
     final source = expr.toSource();
     return _telemetryInterpolationRe.hasMatch(source) ||
         _telemetryUnitSuffixRe.hasMatch(source);
-  }
-}
-
-class _TabularTelemetryVisitor extends SimpleAstVisitor<void> {
-  _TabularTelemetryVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (RequireTabularTelemetryRule.isViolation(node, node.argumentList)) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (RequireTabularTelemetryRule.isViolation(node, node.argumentList)) {
-      rule.reportAtNode(node);
-    }
   }
 }

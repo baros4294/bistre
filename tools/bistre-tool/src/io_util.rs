@@ -224,7 +224,7 @@ pub fn find_repo_root() -> Result<PathBuf, String> {
     }
 }
 
-pub(crate) fn list_workspace_files(repo_root: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn list_workspace_paths(repo_root: &Path) -> Result<Vec<String>, String> {
     let out = run_cmd("git", &["ls-files", "-z"], repo_root)?;
     if !out.status.success() {
         return Err(format!(
@@ -232,13 +232,28 @@ pub(crate) fn list_workspace_files(repo_root: &Path) -> Result<Vec<String>, Stri
             String::from_utf8_lossy(&out.stderr)
         ));
     }
+    let deleted_out = run_cmd("git", &["ls-files", "-z", "--deleted"], repo_root)?;
+    let deleted: std::collections::BTreeSet<&str> = if deleted_out.status.success() {
+        deleted_out
+            .stdout
+            .split(|&b| b == 0)
+            .filter(|raw| !raw.is_empty())
+            .filter_map(|raw| match std::str::from_utf8(raw) {
+                Ok(s) => Some(s),
+                Err(_) => None,
+            })
+            .collect()
+    } else {
+        std::collections::BTreeSet::new()
+    };
+
     let mut files = Vec::new();
     for raw in out.stdout.split(|&b| b == 0) {
         if raw.is_empty() {
             continue;
         }
         if let Ok(rel) = std::str::from_utf8(raw)
-            && path_is_file(&repo_root.join(rel))
+            && !deleted.contains(rel)
         {
             files.push(rel.to_owned());
         }

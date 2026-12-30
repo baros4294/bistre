@@ -9,36 +9,24 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use crate::Finding;
-use crate::asset_checks::clean_yaml_scalar;
 use crate::io_util::{collect_files, path_is_dir, path_is_file, read_string_opt};
+use crate::scan_util::{StaticRegex, clean_yaml_scalar, resolve_re};
+use crate::workspace::WorkspaceIndex;
 
 const RULE_NAME: &str = "bistre-lints-registry-sync";
 const ANALYSIS_OPTIONS_REL: &str = "analysis_options.yaml";
 const LINTS_LIB_REL: &str = "tools/bistre_lints/lib";
 const LINTS_MAIN_REL: &str = "tools/bistre_lints/lib/main.dart";
 
-static REGISTER_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    match Regex::new(r"registry\.registerLintRule\(\s*(?:const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(") {
-        Ok(re) => Some(re),
-        Err(_) => None,
-    }
+pub(crate) static REGISTER_RE: StaticRegex = LazyLock::new(|| {
+    Regex::new(r"registry\.registerLintRule\(\s*(?:const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 });
 
-static CLASS_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(
-        || match Regex::new(r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)\b") {
-            Ok(re) => Some(re),
-            Err(_) => None,
-        },
-    );
+pub(crate) static CLASS_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)\b"));
 
-static LINT_CODE_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(
-        || match Regex::new(r#"LintCode\(\s*(?:name\s*:\s*)?['"]([A-Za-z0-9_]+)['"]"#) {
-            Ok(re) => Some(re),
-            Err(_) => None,
-        },
-    );
+pub(crate) static LINT_CODE_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"LintCode\(\s*(?:name\s*:\s*)?['"]([A-Za-z0-9_]+)['"]"#));
 
 /// Cross-checks `registry.registerLintRule(...)` rules and their `LintCode`
 /// names in `tools/bistre_lints/lib/` against `plugins.bistre_lints.diagnostics`
@@ -65,7 +53,48 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
         return;
     };
 
-    let (registered_classes, class_to_code) = scan_bistre_lints_lib(&lints_dir);
+    let (registered_classes, class_to_code) = scan_bistre_lints_lib(&lints_dir, findings);
+    check_bistre_lints_registry_parsed(
+        &analysis_text,
+        &registered_classes,
+        &class_to_code,
+        findings,
+    );
+}
+
+/// Cached variant reusing [`WorkspaceIndex`].
+pub(crate) fn check_bistre_lints_registry_sync_with_index(
+    idx: &WorkspaceIndex,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(analysis_text) = idx.get(ANALYSIS_OPTIONS_REL) else {
+        return;
+    };
+    let mut registered_classes = BTreeSet::new();
+    let mut class_to_code = BTreeMap::new();
+    for (rel, text) in &idx.files {
+        if rel.starts_with("tools/bistre_lints/lib/")
+            && Path::new(rel)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"))
+        {
+            scan_lints_dart_source(text, &mut registered_classes, &mut class_to_code, findings);
+        }
+    }
+    check_bistre_lints_registry_parsed(
+        analysis_text,
+        &registered_classes,
+        &class_to_code,
+        findings,
+    );
+}
+
+fn check_bistre_lints_registry_parsed(
+    analysis_text: &str,
+    registered_classes: &BTreeSet<String>,
+    class_to_code: &BTreeMap<String, String>,
+    findings: &mut Vec<Finding>,
+) {
     if registered_classes.is_empty() {
         findings.push(Finding::error(
             LINTS_MAIN_REL,
@@ -77,8 +106,8 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
         return;
     }
 
-    let registered_codes = resolve_registered_codes(&registered_classes, &class_to_code, findings);
-    let Some(diagnostics) = parse_bistre_lints_diagnostics(&analysis_text) else {
+    let registered_codes = resolve_registered_codes(registered_classes, class_to_code, findings);
+    let Some(diagnostics) = parse_bistre_lints_diagnostics(analysis_text) else {
         findings.push(Finding::error(
             ANALYSIS_OPTIONS_REL,
             1,
@@ -92,7 +121,10 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
     compare_registry_and_diagnostics(&registered_codes, &diagnostics, findings);
 }
 
-fn scan_bistre_lints_lib(lints_dir: &Path) -> (BTreeSet<String>, BTreeMap<String, String>) {
+fn scan_bistre_lints_lib(
+    lints_dir: &Path,
+    findings: &mut Vec<Finding>,
+) -> (BTreeSet<String>, BTreeMap<String, String>) {
     let mut dart_files: Vec<_> = collect_files(lints_dir)
         .into_iter()
         .filter(|p| {
@@ -106,21 +138,29 @@ fn scan_bistre_lints_lib(lints_dir: &Path) -> (BTreeSet<String>, BTreeMap<String
     let mut class_to_code = BTreeMap::new();
 
     for path in dart_files {
-        let Some(text) = read_string_opt(&path) else {
-            continue;
-        };
-        let stripped = strip_dart_line_comments(&text);
-        if let Some(re) = REGISTER_RE.as_ref() {
-            for cap in re.captures_iter(&stripped) {
-                if let Some(m) = cap.get(1) {
-                    registered_classes.insert(m.as_str().to_owned());
-                }
-            }
+        if let Some(text) = read_string_opt(&path) {
+            scan_lints_dart_source(&text, &mut registered_classes, &mut class_to_code, findings);
         }
-        collect_class_lint_codes(&stripped, &mut class_to_code);
     }
 
     (registered_classes, class_to_code)
+}
+
+fn scan_lints_dart_source(
+    text: &str,
+    registered_classes: &mut BTreeSet<String>,
+    class_to_code: &mut BTreeMap<String, String>,
+    findings: &mut Vec<Finding>,
+) {
+    let stripped = strip_dart_line_comments(text);
+    if let Some(re) = resolve_re(&REGISTER_RE, "REGISTER_RE", findings) {
+        for cap in re.captures_iter(&stripped) {
+            if let Some(m) = cap.get(1) {
+                registered_classes.insert(m.as_str().to_owned());
+            }
+        }
+    }
+    collect_class_lint_codes(&stripped, class_to_code, findings);
 }
 
 fn strip_dart_line_comments(src: &str) -> String {
@@ -135,8 +175,15 @@ fn strip_dart_line_comments(src: &str) -> String {
     out
 }
 
-fn collect_class_lint_codes(src: &str, class_to_code: &mut BTreeMap<String, String>) {
-    let (Some(class_re), Some(code_re)) = (CLASS_RE.as_ref(), LINT_CODE_RE.as_ref()) else {
+fn collect_class_lint_codes(
+    src: &str,
+    class_to_code: &mut BTreeMap<String, String>,
+    findings: &mut Vec<Finding>,
+) {
+    let (Some(class_re), Some(code_re)) = (
+        resolve_re(&CLASS_RE, "CLASS_RE", findings),
+        resolve_re(&LINT_CODE_RE, "LINT_CODE_RE", findings),
+    ) else {
         return;
     };
     let class_starts: Vec<(usize, String)> = class_re
