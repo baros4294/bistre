@@ -284,6 +284,7 @@ void main() {
           ),
         );
         await _pump(t);
+        await pumpFrames(t, 14);
         expect(gw.callsTo('regenerateReply').single.args['userNodeId'], uid);
         expect(notice, findsNothing);
       });
@@ -295,6 +296,7 @@ void main() {
       final notice = _raw(s, 'diag.run.interrupted');
       await s.controller.selectThread(other.id);
       await _pump(t);
+      await pumpFrames(t, 14);
       expect(notice, findsNothing);
       await s.controller.selectThread(cid);
       await _pump(t);
@@ -306,6 +308,7 @@ void main() {
         ),
       );
       await _pump(t);
+      await pumpFrames(t, 14);
       expect(notice, findsNothing);
       expect(gw.callsTo('regenerateReply'), isEmpty);
       s.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'sleep');

@@ -142,8 +142,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
           FolioOverlayFade(controller: _popover, child: _buildPopover(ctx)),
       child: CompositedTransformTarget(
         link: _link,
-        child: TapTargetExpander(
-          minSize: minTapTarget,
+        child: AdaptiveTapTarget(
           child: MouseRegion(
             opaque: false,
             onEnter: (_) => _updateHover(pill: true),
