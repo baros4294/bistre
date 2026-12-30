@@ -275,10 +275,12 @@ jobs:
 
           if [ "$MODE" = "pr" ]; then
             [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
-            gh api "repos/${REPO}/pulls/${PR_NUMBER}" | python3 - "$REPO" "$TARGET_BRANCH" "$SOURCE_SHA" <<'PY'
-          import json, sys
-          pr = json.load(sys.stdin)
-          repo, branch, sha = sys.argv[1], sys.argv[2], sys.argv[3]
+            pr_meta_file="$(mktemp)"; trap 'rm -f "$pr_meta_file"' EXIT
+            gh api "repos/${REPO}/pulls/${PR_NUMBER}" > "$pr_meta_file"
+            python3 - "$pr_meta_file" "$REPO" "$TARGET_BRANCH" "$SOURCE_SHA" <<'PY'
+          import json, pathlib, sys
+          pr = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          repo, branch, sha = sys.argv[2], sys.argv[3], sys.argv[4]
           head = pr.get("head") or {}
           if pr.get("state") != "open" or (pr.get("base") or {}).get("ref") != "main" or (head.get("repo") or {}).get("full_name") != repo:
               raise SystemExit("ERROR: target PR is no longer an open same-repo PR targeting main.")
