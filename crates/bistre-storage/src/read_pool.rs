@@ -288,22 +288,26 @@ impl Drop for InterruptibleReader {
 
 impl Drop for PooledReader {
     fn drop(&mut self) {
-        let conn = self.conn.take();
+        let Some(conn) = self.conn.take() else {
+            return;
+        };
+        let is_autocommit = conn.is_autocommit();
+        if !is_autocommit {
+            tracing::warn!("evicting pooled reader outside autocommit mode");
+        }
         let drop_before_notify = {
             let mut state = lock_state(&self.inner);
-            if state.quiescing == 0 {
-                if let Some(c) = conn {
-                    state.idle.push(c);
-                }
+            if state.quiescing == 0 && is_autocommit {
+                state.idle.push(conn);
                 state.checked_out = state.checked_out.saturating_sub(1);
                 self.inner.cvar.notify_all();
                 None
             } else {
-                conn
+                Some(conn)
             }
         };
-        // Close the SQLite Connection BEFORE decrementing `checked_out` and waking `quiesce()`
-        // waiters so `wal_checkpoint(TRUNCATE)` never races a closing reader.
+        // Close the SQLite connection before decrementing checked_out and waking quiesce
+        // waiters so wal_checkpoint(TRUNCATE) never races a closing reader.
         if let Some(closing) = drop_before_notify {
             evict_reader_connection(closing);
             release_sqlite_memory();

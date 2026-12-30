@@ -96,6 +96,55 @@ fn read_pool_quiesce_blocks_rewarm_drop() -> TestResult {
 }
 
 #[test]
+fn deferred_snapshot_panic_rolls_back_and_preserves_fresh_reads() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("snapshot_panic.sqlite"))?;
+    let _before = storage.create_thread(None, "BeforePanic", ThreadMode::Act, None, None)?;
+
+    let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::node_lookup::with_deferred_snapshot(
+            &storage,
+            "panic_test",
+            |snap| -> crate::BistreResult<()> {
+                let count: i64 = snap
+                    .query_row("SELECT COUNT(*) FROM threads", [], |r| r.get(0))
+                    .map_err(crate::map_sqlite_err)?;
+                assert_eq!(count, 1);
+                std::panic::resume_unwind(Box::new("simulated snapshot closure panic"));
+            },
+        )
+    }));
+    assert!(panic_res.is_err());
+    assert_eq!(storage.read_pool.counts().1, 0);
+
+    let _after = storage.create_thread(None, "AfterPanic", ThreadMode::Act, None, None)?;
+    let visible_count: i64 =
+        crate::node_lookup::with_deferred_snapshot(&storage, "after_panic", |snap| {
+            snap.query_row("SELECT COUNT(*) FROM threads", [], |r| r.get(0))
+                .map_err(crate::map_sqlite_err)
+        })?;
+    assert_eq!(visible_count, 2);
+    Ok(())
+}
+
+#[test]
+fn read_pool_evicts_non_autocommit_reader_on_drop() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("pool_evict.sqlite"))?;
+    storage.read_pool.drain_idle();
+
+    let reader = storage.read_pool.checkout()?;
+    reader.execute_batch("BEGIN DEFERRED; SELECT COUNT(*) FROM threads;")?;
+    assert!(!reader.is_autocommit());
+    drop(reader);
+
+    assert_eq!(storage.read_pool.counts(), (0, 0));
+    let clean = storage.read_pool.checkout()?;
+    assert!(clean.is_autocommit());
+    Ok(())
+}
+
+#[test]
 fn update_agent_run_preserves_clears_chunks() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("run_chunks.sqlite"))?;

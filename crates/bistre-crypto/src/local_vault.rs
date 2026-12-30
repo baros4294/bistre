@@ -60,6 +60,15 @@ impl VaultProtection {
         }
     }
 
+    fn is_active(&self) -> bool {
+        match self {
+            #[cfg(windows)]
+            Self::Dpapi => true,
+            Self::Unlocked(_) => true,
+            Self::Locked { .. } | Self::KeyMismatch { .. } | Self::Corrupt { .. } => false,
+        }
+    }
+
     pub(crate) fn ensure_writable(&self) -> BistreResult<()> {
         match self {
             #[cfg(windows)]
@@ -270,7 +279,9 @@ impl LocalSecretVault {
             let detail = failed_state
                 .detail()
                 .unwrap_or_else(|| "vault_unavailable".to_owned());
-            *guard = failed_state;
+            if !guard.is_active() {
+                *guard = failed_state;
+            }
             return Err(BistreError::with_detail(
                 DiagnosticKey::CryptoVaultUnavailable,
                 detail,
