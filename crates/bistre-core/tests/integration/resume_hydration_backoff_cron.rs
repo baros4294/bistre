@@ -21,7 +21,7 @@ use bistre_protocol::{
 use bistre_storage::{
     AgentRunUpdate, AtomicToolPreDispatch, CreateAgentRunParams, ToolIntentState,
 };
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::Notify;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -89,7 +89,7 @@ fn text_outcome(text: &str) -> StreamOutcome {
 }
 
 async fn wait_for_run_finished(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut bistre_core::EngineEventReceiver,
     thread_id: &str,
 ) -> TestResult<(bool, bool)> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);

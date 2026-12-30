@@ -21,12 +21,13 @@ use std::{
     time::Duration,
 };
 
-use bistre_protocol::{BackgroundTaskRecord, BistreResult, EngineEvent, lock_or_recover};
+use bistre_protocol::{BackgroundTaskRecord, BistreResult, lock_or_recover};
 use bistre_storage::StorageHandle;
 use tokio::sync::{Notify, broadcast, oneshot};
 
 use self::lifecycle::CancelReason;
 pub(crate) use self::lifecycle::CompletedWakeup;
+pub use self::lifecycle::ShellLaunchMode;
 #[cfg(any(test, feature = "desktop-host"))]
 pub(crate) use self::lifecycle::WakeupKind;
 #[cfg(feature = "desktop-host")]
@@ -63,7 +64,7 @@ pub struct BackgroundTaskManager {
     pub(super) data_dir: PathBuf,
     pub(super) storage: Arc<StorageHandle>,
     #[cfg(feature = "desktop-host")]
-    pub(super) events_tx: broadcast::Sender<EngineEvent>,
+    pub(super) events_tx: broadcast::Sender<crate::BroadcastEvent>,
     state: Arc<Mutex<ManagerState>>,
     pub(super) supervisors: Mutex<crate::task_spawn::ErasedJoinSet<()>>,
 }
@@ -86,7 +87,7 @@ impl BackgroundTaskManager {
     pub fn new(
         data_dir: PathBuf,
         storage: Arc<StorageHandle>,
-        events_tx: broadcast::Sender<EngineEvent>,
+        events_tx: broadcast::Sender<crate::BroadcastEvent>,
     ) -> Self {
         let now_ms = utc_now_unix_ms();
         note_write(
@@ -154,13 +155,13 @@ impl BackgroundTaskManager {
         guard.wakeups.remove(thread_id).map_or_default(Vec::from)
     }
 
-    /// Spawns a contained shell command. If `!force_background` and the command exits within
-    /// `wait_ms`, returns the complete result synchronously; otherwise promotes it to a persisted
-    /// background task that wakes the run reactively upon exit.
+    /// Spawns a contained shell command using the normalized `launch_mode`.
+    /// `SyncThenPromote` returns output synchronously if the command finishes within `wait_ms`,
+    /// or promotes it through the supervisor into a persisted background task.
     #[cfg(feature = "desktop-host")]
     #[expect(
         clippy::too_many_arguments,
-        reason = "Explicit immutable run context, command, wait policy, and cancel signal."
+        reason = "Explicit immutable run context, command, launch mode, and cancel signal."
     )]
     pub async fn run_or_background_shell(
         &self,
@@ -169,9 +170,7 @@ impl BackgroundTaskManager {
         run_id: &str,
         command: &str,
         label: Option<&str>,
-        wait_ms: u64,
-        force_background: bool,
-        is_daemon: bool,
+        launch_mode: ShellLaunchMode,
         cancel_flag: &Arc<AtomicStopSignal>,
     ) -> BistreResult<ToolExecutionOutput> {
         launch::run_or_background_shell_impl(
@@ -181,9 +180,7 @@ impl BackgroundTaskManager {
             run_id,
             command,
             label,
-            wait_ms,
-            force_background,
-            is_daemon,
+            launch_mode,
             cancel_flag,
         )
         .await
@@ -192,7 +189,7 @@ impl BackgroundTaskManager {
     #[cfg(not(feature = "desktop-host"))]
     #[expect(
         clippy::too_many_arguments,
-        reason = "Explicit immutable run context, command, wait policy, and cancel signal."
+        reason = "Explicit immutable run context, command, launch mode, and cancel signal."
     )]
     pub async fn run_or_background_shell(
         &self,
@@ -201,9 +198,7 @@ impl BackgroundTaskManager {
         _run_id: &str,
         _command: &str,
         _label: Option<&str>,
-        _wait_ms: u64,
-        _force_background: bool,
-        _is_daemon: bool,
+        _launch_mode: ShellLaunchMode,
         _cancel_flag: &Arc<AtomicStopSignal>,
     ) -> BistreResult<ToolExecutionOutput> {
         std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await

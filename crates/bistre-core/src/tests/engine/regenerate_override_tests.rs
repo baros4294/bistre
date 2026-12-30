@@ -6,7 +6,6 @@ use bistre_protocol::{
     DiagnosticKey, EngineEvent, NodeRole, ProviderDialect, ProviderPatch, ThreadPatch,
     ThreadSummary,
 };
-use tokio::sync::broadcast;
 
 use crate::test_support::{MockServer, Scripted};
 use crate::tests::wallet_flow_tests::{PaidChat, TestResult, paid_chat, set_daily_ceiling};
@@ -84,7 +83,7 @@ async fn find_thread(chat: &PaidChat) -> Result<ThreadSummary, Box<dyn std::erro
         .ok_or_else(|| "expected thread summary".into())
 }
 
-async fn wait_for_run_finish(rx: &mut broadcast::Receiver<EngineEvent>, tid: &str) -> TestResult {
+async fn wait_for_run_finish(rx: &mut crate::EngineEventReceiver, tid: &str) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
         if let EngineEvent::RunFinished { thread_id, .. } =

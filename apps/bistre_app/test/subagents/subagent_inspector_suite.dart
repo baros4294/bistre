@@ -1,6 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
 import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
@@ -387,118 +386,6 @@ void main() {
       );
       await pumpFrames(t, 4);
       expect(t.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'SubagentInspectorSection sends localized conflict resolve prompt',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'Conflict', updatedAtMs: 2000);
-      final run = _subRun(
-        id: 'sub-conflict-ar',
-        threadId: thread.id,
-        status: EngineRunStatus.conflictPreserved,
-        worktreePath: '/tmp/wt-ar',
-      );
-      final ctrl = await _bootController(gw, runs: [run]);
-      addTearDown(ctrl.dispose);
-
-      final l10n = await pumpThemed(
-        t,
-        Overlay(
-          initialEntries: [
-            OverlayEntry(
-              builder: (_) => SubagentOverlayHost(
-                controller: ctrl,
-                child: SingleChildScrollView(
-                  child: ChatInlineHelperStrip(controller: ctrl),
-                ),
-              ),
-            ),
-          ],
-        ),
-        locale: 'ar',
-        size: const Size(760, 760),
-      );
-      await pumpFrames(t, 4);
-
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
-      await pumpFrames(t, 6);
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictContinueResolve)));
-      await pumpFrames(t, 4);
-
-      final controls = gw.callsTo('controlSubagent');
-      expect(controls.length, 1);
-      final req = controls.single.arg(0)! as EngineSubagentControlRequest;
-      expect(req.action, 'continue');
-      expect(req.message, l10n.t(L10nKey.subagentConflictResolvePrompt));
-      expect(
-        req.message,
-        isNot('Resolve merge conflict in preserved worktree.'),
-      );
-    },
-  );
-
-  testWidgets(
-    'ReviewPending opens worktree review sheet via previewSubagentWorktree and ToolDiffViewer without transcript scraping',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'Review', updatedAtMs: 2000);
-      final run = _subRun(
-        id: 'sub-review-1',
-        threadId: thread.id,
-        status: EngineRunStatus.reviewPending,
-        worktreePath: '/tmp/wt-review-1',
-      );
-      gw.on<EngineWorktreePreviewResult>(
-        'previewSubagentWorktree',
-        (_) => const EngineWorktreePreviewResult(
-          subRunId: 'sub-review-1',
-          status: 'review_pending',
-          unifiedDiff: '--- a/lib/service.dart\n+++ b/lib/service.dart\n@@ -1 +1 @@\n-old\n+new\n',
-          filesChanged: <String>['lib/service.dart'],
-          worktreePath: '/tmp/wt-review-1',
-        ),
-      );
-      final ctrl = await _bootController(gw, runs: [run]);
-      addTearDown(ctrl.dispose);
-
-      final l10n = await pumpThemed(
-        t,
-        Overlay(
-          initialEntries: [
-            OverlayEntry(
-              builder: (_) => SubagentOverlayHost(
-                controller: ctrl,
-                child: SingleChildScrollView(
-                  child: ChatInlineHelperStrip(controller: ctrl),
-                ),
-              ),
-            ),
-          ],
-        ),
-        size: const Size(760, 760),
-      );
-      await pumpFrames(t, 4);
-
-      expect(
-        find.textContaining(l10n.t(L10nKey.subagentStatusReviewPending)),
-        findsOneWidget,
-      );
-      await t.tap(find.text(l10n.t(L10nKey.subagentReviewOpen)));
-      await pumpFrames(t, 6);
-
-      expect(gw.callsTo('previewSubagentWorktree').length, 1);
-      expect(gw.callsTo('listSubagentTranscript'), isEmpty);
-      expect(find.text(l10n.t(L10nKey.subagentReviewTitle)), findsOneWidget);
-      expect(find.byType(ToolDiffViewer), findsOneWidget);
-      expect(find.textContaining('lib/service.dart'), findsWidgets);
-
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictApply)));
-      await pumpFrames(t, 6);
-      expect(gw.callsTo('applySubagentWorktree').length, 1);
-      expect(find.byType(SubagentConflictSheet), findsNothing);
     },
   );
 

@@ -241,7 +241,7 @@ pub(crate) fn handle_live_server_json(
     dialect: ProviderDialect,
     raw_json: &str,
     state: &mut LiveStreamState,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) {
     if dialect == ProviderDialect::GoogleGemini {
@@ -252,7 +252,7 @@ pub(crate) fn handle_live_server_json(
 }
 
 fn emit_transcript(
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     session_id: &str,
     role: &str,
     text: &str,
@@ -276,7 +276,7 @@ pub(crate) fn handle_gemini_live_json(
     session_id: &str,
     raw_json: &str,
     state: &mut LiveStreamState,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     mut billing: Option<&mut LiveVoiceBilling>,
 ) {
     let Ok(ev) = serde_json::from_str::<GeminiLiveEvent<'_>>(raw_json) else {
@@ -366,7 +366,7 @@ fn record_openai_response_usage(
 fn emit_openai_added_item(
     session_id: &str,
     item: Option<&OpenAiLiveItem<'_>>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
 ) {
     let Some(item) = item else {
         return;
@@ -392,7 +392,7 @@ pub(crate) fn handle_openai_live_json(
     session_id: &str,
     raw_json: &str,
     state: &mut LiveStreamState,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) {
     let Ok(ev) = serde_json::from_str::<OpenAiLiveEvent<'_>>(raw_json) else {

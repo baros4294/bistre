@@ -5,7 +5,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, EngineEvent};
+use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -21,7 +21,7 @@ use crate::tools::{ToolExecutionOutput, tool_web_fetch};
 
 pub(super) async fn dispatch_goal_complete_with_event(
     storage: &Arc<StorageHandle>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {

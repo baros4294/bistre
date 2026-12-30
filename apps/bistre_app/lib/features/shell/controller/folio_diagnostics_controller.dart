@@ -51,10 +51,6 @@ class FolioDiagnosticsController {
         _ => width / textScale.clamp(0.1, 10.0) < BistreBreakpoints.compactPane,
       };
 
-  Future<void> setCodeWrapMode(String mode) => _folio.applySettingMutation(
-    EngineSettingMutation.textValue('code_wrap_mode', mode),
-  );
-
   Future<void> retryNow() async {
     final threadId = _ts.activeThread?.id;
     if (threadId == null || !_ses.hasActiveRunForThread(threadId)) return;
@@ -224,8 +220,6 @@ mixin FolioDiagnosticsFacade on FolioControllerBase {
       diagnosticsController.setLowMemoryMode(enabled);
   bool codeWrapFor(double width, {double textScale = 1.0}) =>
       diagnosticsController.codeWrapFor(width, textScale: textScale);
-  Future<void> setCodeWrapMode(String mode) =>
-      diagnosticsController.setCodeWrapMode(mode);
   Future<void> retryNow() => diagnosticsController.retryNow();
   void clearDiagnostic() => diagnosticsController.clearDiagnostic();
   void dismissToast({bool triggerExpire = false}) =>

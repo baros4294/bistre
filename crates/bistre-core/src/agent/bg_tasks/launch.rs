@@ -1,11 +1,9 @@
 //! Desktop-host task launch, live registration, and synchronous-wait promotion handoff.
 
 use std::{
+    num::NonZeroU64,
     path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, atomic::AtomicBool},
     time::{Duration, Instant},
 };
 
@@ -23,10 +21,10 @@ use uuid::Uuid;
 use super::supervisor::persist_and_emit;
 use super::{
     BackgroundTaskManager, LiveTaskEntry, MAX_ACTIVE_TASKS_PER_THREAD, MAX_SHELL_WAIT_MS,
-    STDIN_QUEUE_CAP,
+    STDIN_QUEUE_CAP, ShellLaunchMode,
     launch_guard::{LaunchDropGuard, SyncTaskKillGuard, persist_initial_and_emit_async},
     lifecycle::{TaskLifecycleEvent, TaskLifecycleMachine},
-    supervisor::{SupervisorContext, persist_and_emit_async, spawn_task_supervisor},
+    supervisor::{SupervisorContext, spawn_task_supervisor},
 };
 use crate::{
     agent::bg_task_io::{compact_label, format_background_handle_output, format_sync_shell_output},
@@ -51,7 +49,7 @@ struct RegistrationHandles {
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Explicit immutable run context, command, wait policy, and cancel signal."
+    reason = "Explicit immutable run context, command, launch mode, and cancel signal."
 )]
 pub(super) async fn run_or_background_shell_impl(
     manager: &BackgroundTaskManager,
@@ -60,9 +58,7 @@ pub(super) async fn run_or_background_shell_impl(
     run_id: &str,
     command: &str,
     label: Option<&str>,
-    wait_ms: u64,
-    force_background: bool,
-    is_daemon: bool,
+    launch_mode: ShellLaunchMode,
     cancel_flag: &Arc<AtomicStopSignal>,
 ) -> BistreResult<ToolExecutionOutput> {
     ensure_thread_task_capacity(manager, thread_id)?;
@@ -75,6 +71,7 @@ pub(super) async fn run_or_background_shell_impl(
         .map_or_else(|| compact_label(command), ToOwned::to_owned);
     let started_at_ms = utc_now_unix_ms();
     let started = Instant::now();
+    let is_daemon = launch_mode.is_daemon();
 
     let (mut child, containment) = spawn_piped_shell_child(command, root_path)?;
     let child_stdin = child.stdin.take();
@@ -88,8 +85,7 @@ pub(super) async fn run_or_background_shell_impl(
         run_id,
         &clean_label,
         command,
-        is_daemon,
-        force_background,
+        launch_mode,
         started_at_ms,
         child_stdin,
     );
@@ -111,6 +107,14 @@ pub(super) async fn run_or_background_shell_impl(
         return Err(BistreError::new(DiagnosticKey::RunInterrupted));
     };
 
+    let (promote_tx, promote_rx) = match launch_mode {
+        ShellLaunchMode::ImmediateBackground { .. } => (None, None),
+        ShellLaunchMode::SyncThenPromote { .. } => {
+            let (tx, rx) = oneshot::channel();
+            (Some(tx), Some(rx))
+        }
+    };
+
     let sup_ctx = build_supervisor_context(
         manager,
         task_id.clone(),
@@ -130,10 +134,11 @@ pub(super) async fn run_or_background_shell_impl(
         child_stdout,
         child_stderr,
         handles.kill_rx,
+        promote_rx,
     );
 
-    if !force_background
-        && wait_ms > 0
+    if let (ShellLaunchMode::SyncThenPromote { wait_ms }, Some(promote_tx)) =
+        (launch_mode, promote_tx)
         && let Some(sync_out) = wait_for_sync_window(
             manager,
             &task_id,
@@ -142,8 +147,8 @@ pub(super) async fn run_or_background_shell_impl(
             started,
             cancel_flag,
             &handles.snapshot,
-            &handles.promoted,
             handles.done_rx,
+            promote_tx,
         )
         .await?
     {
@@ -188,11 +193,12 @@ fn register_live_task(
     run_id: &str,
     clean_label: &str,
     command: &str,
-    is_daemon: bool,
-    force_background: bool,
+    launch_mode: ShellLaunchMode,
     started_at_ms: i64,
     child_stdin: Option<ContainedStdin>,
 ) -> RegistrationHandles {
+    let is_daemon = launch_mode.is_daemon();
+    let starts_promoted = launch_mode.starts_promoted();
     let initial_record = BackgroundTaskRecord {
         id: task_id.to_owned(),
         thread_id: thread_id.to_owned(),
@@ -208,14 +214,14 @@ fn register_live_task(
         finished_at_ms: None,
     };
     let snapshot = Arc::new(Mutex::new(initial_record.clone()));
-    let promoted = Arc::new(AtomicBool::new(force_background));
+    let promoted = Arc::new(AtomicBool::new(starts_promoted));
     let (kill_tx, kill_rx) = oneshot::channel();
     let (stdin_tx, mut stdin_rx) = mpsc::channel::<Vec<u8>>(STDIN_QUEUE_CAP);
     let (done_tx, done_rx) = watch::channel(false);
 
     let mut lifecycle = TaskLifecycleMachine::new();
     if let Err(reason) = lifecycle.apply(TaskLifecycleEvent::Start {
-        promoted: force_background,
+        promoted: starts_promoted,
     }) {
         tracing::error!(task_id, reason, "fresh lifecycle failed Queued -> Running");
     }
@@ -256,7 +262,7 @@ fn register_live_task(
         kill_rx,
         done_tx,
         done_rx,
-        initial_persist: force_background.then_some(initial_record),
+        initial_persist: starts_promoted.then_some(initial_record),
     }
 }
 
@@ -306,8 +312,7 @@ pub(super) fn register_test_supervisor(
         run_id,
         "Test task",
         "echo test",
-        is_daemon,
-        true,
+        ShellLaunchMode::ImmediateBackground { is_daemon },
         utc_now_unix_ms(),
         None,
     );
@@ -337,25 +342,25 @@ pub(super) fn register_test_supervisor(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Coordinates wait timeout, cancellation, and atomic promotion handoff."
+    reason = "Coordinates wait timeout, cancellation, and supervisor promotion handoff."
 )]
 async fn wait_for_sync_window(
     manager: &BackgroundTaskManager,
     task_id: &str,
     clean_label: &str,
-    wait_ms: u64,
+    wait_ms: NonZeroU64,
     started: Instant,
     cancel_flag: &Arc<AtomicStopSignal>,
     snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
-    promoted: &Arc<AtomicBool>,
     mut done_rx: watch::Receiver<bool>,
+    promote_tx: oneshot::Sender<oneshot::Sender<bool>>,
 ) -> BistreResult<Option<ToolExecutionOutput>> {
     let mut kill_guard = SyncTaskKillGuard {
         manager,
         task_id,
         armed: true,
     };
-    let wait_dur = Duration::from_millis(wait_ms.min(MAX_SHELL_WAIT_MS));
+    let wait_dur = Duration::from_millis(wait_ms.get().min(MAX_SHELL_WAIT_MS));
     let finished_sync = tokio::select! {
         _ = done_rx.changed() => *done_rx.borrow(),
         () = tokio::time::sleep(wait_dur) => false,
@@ -370,33 +375,46 @@ async fn wait_for_sync_window(
         return Err(BistreError::new(DiagnosticKey::RunInterrupted));
     }
 
-    let live_rec = {
-        let mut guard = lock_or_recover(&manager.state, "bg_task_promote_handoff");
-        let Some(entry) = guard.tasks.get_mut(task_id) else {
-            kill_guard.disarm();
-            let rec = lock_or_recover(snapshot, "bg_task_promote_done").clone();
-            return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
-        };
-        if entry.lifecycle.apply(TaskLifecycleEvent::Promote).is_err() {
-            kill_guard.disarm();
-            let rec = lock_or_recover(snapshot, "bg_task_promote_race").clone();
-            if rec.finished_at_ms.is_some() {
-                return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
+    let (ack_tx, ack_rx) = oneshot::channel();
+    let promoted = if promote_tx.send(ack_tx).is_ok() {
+        tokio::select! {
+            res = ack_rx => matches!(res, Ok(true)),
+            () = until_cancelled(cancel_flag) => {
+                return Err(BistreError::new(DiagnosticKey::RunInterrupted));
             }
-            return Ok(None);
         }
-        promoted.store(true, Ordering::SeqCst);
-        kill_guard.disarm();
-        lock_or_recover(snapshot, "bg_task_promote").clone()
+    } else {
+        false
     };
-    persist_and_emit_async(
-        &manager.storage,
-        &manager.events_tx,
-        "bg_task_promote",
-        live_rec,
-    )
-    .await;
-    Ok(None)
+    if promoted {
+        kill_guard.disarm();
+        return Ok(None);
+    }
+
+    if await_sync_completion(&mut done_rx, cancel_flag).await {
+        kill_guard.disarm();
+        let rec = lock_or_recover(snapshot, "bg_task_promote_done").clone();
+        return Ok(Some(format_sync_shell_output(rec, clean_label, started)));
+    }
+    Err(BistreError::new(DiagnosticKey::RunInterrupted))
+}
+
+async fn await_sync_completion(
+    done_rx: &mut watch::Receiver<bool>,
+    cancel_flag: &Arc<AtomicStopSignal>,
+) -> bool {
+    loop {
+        if *done_rx.borrow() {
+            return true;
+        }
+        let changed = tokio::select! {
+            res = done_rx.changed() => res,
+            () = until_cancelled(cancel_flag) => return false,
+        };
+        if changed.is_err() {
+            return *done_rx.borrow();
+        }
+    }
 }
 
 fn spawn_piped_shell_child(

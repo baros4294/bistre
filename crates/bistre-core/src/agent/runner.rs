@@ -48,7 +48,7 @@ pub(crate) enum RecoveryAction {
 pub(crate) fn handle_power_event(
     storage: &StorageHandle,
     settings: &AppSettings,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     event: SystemPowerEvent,
     spent_today: MoneyMicros,
     live_worker_threads: &HashSet<String>,
@@ -69,7 +69,7 @@ pub(crate) fn handle_power_event(
 pub(crate) fn handle_power_event_at(
     storage: &StorageHandle,
     settings: &AppSettings,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     event: SystemPowerEvent,
     spent_today: MoneyMicros,
     live_worker_threads: &HashSet<String>,
@@ -163,7 +163,7 @@ impl ReconcileScope {
 pub(crate) fn reconcile_interrupted_runs(
     storage: &StorageHandle,
     settings: &AppSettings,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     spent_today: MoneyMicros,
 ) -> BistreResult<Vec<RecoveryAction>> {
     reconcile_runs_filtered(
@@ -180,7 +180,7 @@ pub(crate) fn reconcile_interrupted_runs(
 fn reconcile_runs_filtered(
     storage: &StorageHandle,
     settings: &AppSettings,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     spent_today: MoneyMicros,
     scope: ReconcileScope,
     live_worker_threads: &HashSet<String>,
@@ -213,7 +213,7 @@ fn reconcile_runs_filtered(
 
 fn apply_reconcile_transition(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run: &AgentRunRecord,
     status: RunStatus,
     err_key: Option<DiagnosticKey>,
@@ -231,7 +231,7 @@ fn apply_reconcile_transition(
 
 fn reconcile_single_run(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run: AgentRunRecord,
     now_ms: i64,
     wallet_blocked: bool,
@@ -326,7 +326,7 @@ fn settle_executing_intents_on_wallet_block(
 
 fn halt_indeterminate_run(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run: &AgentRunRecord,
     intents: &[bistre_storage::ToolExecutionIntent],
     in_flight: crate::engine::run_machine::recovery::IndeterminateToolEvidence,

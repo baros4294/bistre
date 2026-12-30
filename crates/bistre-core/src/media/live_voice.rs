@@ -101,7 +101,7 @@ impl LiveVoiceManager {
     pub(crate) fn start_session(
         self: &Arc<Self>,
         mut cfg: LiveVoiceSessionConfig,
-        events_tx: broadcast::Sender<EngineEvent>,
+        events_tx: broadcast::Sender<crate::BroadcastEvent>,
     ) -> BistreResult<String> {
         let clean_model = cfg.model.trim().to_owned();
         if clean_model.is_empty() {
@@ -209,7 +209,7 @@ pub(crate) async fn run_live_voice_ws(
     mut cfg: LiveVoiceSessionConfig,
     mut rx: mpsc::Receiver<LiveOutbound>,
     mut close_rx: watch::Receiver<bool>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
 ) -> BistreResult<()> {
     let slots: Vec<Option<String>> = key_attempt_slots(&cfg.keys, &cfg.provider.base_url)?
         .into_iter()
@@ -289,7 +289,7 @@ async fn finish_local_close(
     transport: &mut dyn LiveFrameTransport,
     state: &mut LiveStreamState,
     session_id: &str,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
 ) {
     state.on_barge_in(session_id, false, events_tx);
     send_close_gracefully(transport, session_id).await;
@@ -312,7 +312,7 @@ async fn dispatch_outbound_msg(
     params: &LiveSessionParams<'_>,
     msg: LiveOutbound,
     state: &mut LiveStreamState,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<bool> {
     match msg {
@@ -337,7 +337,7 @@ pub(crate) async fn drive_live_protocol(
     params: &LiveSessionParams<'_>,
     rx: &mut mpsc::Receiver<LiveOutbound>,
     close_rx: &mut watch::Receiver<bool>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     mut billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<()> {
     let setup_frame = build_live_setup_frame(
@@ -420,7 +420,7 @@ pub(crate) async fn drive_live_protocol(
 }
 
 pub(super) fn emit_live_state(
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     session_id: &str,
     state: &str,
     detail: Option<String>,

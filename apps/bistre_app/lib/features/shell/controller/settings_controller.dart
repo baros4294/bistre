@@ -394,20 +394,6 @@ abstract class SettingsControllerBase {
       session.chatState.threadPersistentOverride ??
       prefs.settings.persistentMode;
 
-  Future<void> setThreadPersistentMode(bool enabled) async {
-    final threadId = threadStore.activeThread?.id;
-    if (threadId == null) return;
-    session.chatState.threadPersistentOverride = enabled;
-    folio.notify(StoreMask.sessionComposer);
-    await folio.guardVoid(
-      () => _gw.setKvMeta('thread_persistent:$threadId', enabled ? '1' : '0'),
-    );
-  }
-
-  Future<void> setDefaultPersistentMode(bool enabled) => applySettingMutation(
-    EngineSettingMutation.boolValue('persistent_mode', enabled),
-  );
-
   void setSystemBrightness(bool isDark) {
     if (prefs.systemIsDark == isDark) return;
     prefs.systemIsDark = isDark;

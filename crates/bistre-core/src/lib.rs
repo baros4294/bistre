@@ -28,7 +28,7 @@ pub(crate) mod tools;
 
 pub use agent::agent_tools::{ToolPermission, WireFunctionDef, WireSchema, WireTool};
 #[cfg(feature = "desktop-host")]
-pub use agent::bg_tasks::BackgroundTaskManager;
+pub use agent::bg_tasks::{BackgroundTaskManager, ShellLaunchMode};
 #[cfg(feature = "desktop-host")]
 pub use agent::cron;
 #[cfg(feature = "desktop-host")]
@@ -41,6 +41,7 @@ pub use context::replay_policy;
 pub use daemon::power;
 #[cfg(feature = "daemon-server")]
 pub use daemon::{daemon_launch, daemon_serve, ipc_client};
+pub use engine::events::{BroadcastEvent, EngineEventReceiver};
 pub use media::{attachments, remote_cleanup};
 #[cfg(feature = "desktop-host")]
 #[doc(hidden)]
@@ -211,7 +212,7 @@ pub struct InProcessEngine {
     /// Threads granted one upcoming run of unpriced requests via `allow_unpriced_once`.
     unpriced_allowed: Mutex<std::collections::HashSet<String>>,
     power: Arc<PowerCoordinator>,
-    events_tx: broadcast::Sender<EngineEvent>,
+    events_tx: broadcast::Sender<BroadcastEvent>,
     active_runs: Arc<AtomicU32>,
     /// Coordinates exclusive store swaps (restore / sync pull commit) against active runs and GC.
     pub(crate) maintenance_barrier: Arc<tokio::sync::RwLock<()>>,

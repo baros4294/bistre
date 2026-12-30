@@ -24,7 +24,7 @@ use crate::{
     NodeRole, PowerGuardStatus, ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile,
     RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage, StorageFileEntry,
     StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
-    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult,
     catalog::settings_projection::EngineSettingsClient,
     engine::render_projection::EngineRenderClient, hooks, mcp, skills,
     tools::engine_ops::EngineRewindClient,
@@ -46,8 +46,8 @@ type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
 /// Calls `$callback!` with every `EngineClient` method the daemon answers:
 /// `Wait Mutability Wire fn name(arg: Type, ...) -> Return;`, where `Wire` is:
-/// - `Bin`: 53 core typed binary RPCs dispatched exclusively via `bin_rpc`.
-/// - `BinExtra`: 38 secondary DTO binary RPCs dispatched via `bin_rpc_extra`
+/// - `Bin`: 54 core typed binary RPCs dispatched exclusively via `bin_rpc`.
+/// - `BinExtra`: 39 secondary DTO binary RPCs dispatched via `bin_rpc_extra`
 ///   (`BinaryRpcPayload::RpcBytes`), excluded from JSON dispatch in shipped
 ///   non-`desktop-ipc` builds (`bistre-daemon`, Android `libbistre_ffi.so`) and
 ///   kept in JSON dispatch only when `feature = "desktop-ipc"` is enabled for
@@ -64,7 +64,6 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent Json fn reclaim_idle_memory() -> ();
             Reply Idempotent Bin fn boot_snapshot(node_window_limit: usize) -> BootSnapshot;
             Reply Idempotent Bin fn load_thread_snapshot(request: bistre_protocol::ThreadSnapshotRequest) -> crate::ThreadSnapshot;
-            Reply Mutating Json fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
             Reply Idempotent Bin fn list_providers() -> Vec<ProviderProfile>;
             Reply Mutating Bin fn update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile;
             Reply Mutating Bin fn set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile;
@@ -120,6 +119,7 @@ macro_rules! with_engine_rpc_table {
             Work Mutating Json fn draft_next_message(thread_id: String, note: String) -> String;
             Reply Idempotent BinExtra fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
             Reply Idempotent BinExtra fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
+            Work Mutating BinExtra fn install_skill(source: String) -> skills::SkillIndexEntry;
             Work Mutating BinExtra fn save_reply_as_skill(thread_id: String, node_id: String) -> skills::SkillIndexEntry;
             Reply Mutating Json fn remove_app_skill(skill_path: String) -> ();
             Work Mutating Json fn export_chats_zip(dest_path: String) -> u32;
@@ -202,6 +202,8 @@ macro_rules! with_engine_rpc_table {
             Work Idempotent BinExtra fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
             Work Mutating Bin fn generate_thread_title(thread_id: String) -> ThreadSummary;
             Work Mutating Bin fn translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord;
+            Reply Idempotent Json fn export_provider_share_code(provider_id: String, include_api_key: bool) -> String;
+            Reply Mutating Bin fn import_provider_share_code(code: String) -> ProviderProfile;
             Reply Idempotent Bin fn list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord>;
             Reply Idempotent Bin fn list_nodes_window_around(thread_id: String, anchor_node_id: String, before: u32, after: u32) -> Vec<NodeRecord>;
             Reply Idempotent Bin fn list_thread_summary(thread_id: String) -> ThreadNodeSummary;
@@ -248,6 +250,6 @@ pub trait EngineClient:
     ) -> EngineFuture<'_, Vec<u8>>;
     fn get_checkpoint_blob(&self, checkpoint_id: String) -> EngineFuture<'_, Option<Vec<u8>>>;
     fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>) -> EngineFuture<'_, String>;
-    fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
+    fn subscribe_events(&self) -> crate::EngineEventReceiver;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }

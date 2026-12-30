@@ -1438,7 +1438,7 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_whe
         run_policy: &run_policy,
         run_stepper: None,
     };
-    let (events_tx, mut events_rx) = tokio::sync::broadcast::channel(16);
+    let (events_tx, mut events_rx) = tokio::sync::broadcast::channel::<crate::BroadcastEvent>(16);
     let host_actions = Arc::clone(&services.host_actions);
     let responder = crate::task_spawn::spawn_erased(async move {
         while let Ok(ev) = events_rx.recv().await {
@@ -1446,7 +1446,7 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_whe
                 request_id,
                 action_json,
                 ..
-            } = ev
+            } = ev.into_event()
             {
                 let (ok, output_text) = match serde_json::from_str::<Value>(&action_json) {
                     Ok(parsed) => (

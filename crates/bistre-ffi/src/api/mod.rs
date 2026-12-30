@@ -10,6 +10,7 @@ use crate::state::ActiveEngine;
 use crate::state::{
     LIFECYCLE_LOCK, OpenedEngine, cancel_event_subscribers, current_engine, current_event_stream,
     ffi_err, install_engine, open_engine, open_engine_with_boot_snapshot, retire_engine,
+    start_prewarm_boot_snapshot, take_prewarmed_boot_snapshot,
 };
 
 mod action_stream;
@@ -126,6 +127,11 @@ pub async fn init_runtime(data_dir: String, vault_key: Option<Vec<u8>>) -> Resul
     init_runtime_with(|| open_engine(&data_dir, vault_key)).await
 }
 
+/// Prewarms `TOKIO_RUNTIME` and starts `open_engine_with_boot_snapshot` in the background.
+pub fn prewarm_boot_snapshot(data_dir: String, node_window_limit: usize) -> Result<(), String> {
+    start_prewarm_boot_snapshot(data_dir, node_window_limit)
+}
+
 /// Initializes the local Rust engine or connects to `bistre-daemon` via a single `ipc_mux_boot`
 /// handshake, returning the compact little-endian `BootSnapshotBytes` in one FFI call.
 pub async fn init_and_boot_snapshot_bin(
@@ -133,12 +139,39 @@ pub async fn init_and_boot_snapshot_bin(
     vault_key: Option<Vec<u8>>,
     node_window_limit: usize,
 ) -> Result<Vec<u8>, String> {
+    init_and_boot_snapshot_bin_with(&data_dir, vault_key.is_some(), node_window_limit, || {
+        open_engine_with_boot_snapshot(&data_dir, vault_key, node_window_limit)
+    })
+    .await
+}
+
+pub(crate) async fn init_and_boot_snapshot_bin_with<F, Fut>(
+    data_dir: &str,
+    vault_key_present: bool,
+    node_window_limit: usize,
+    open_fn: F,
+) -> Result<Vec<u8>, String>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<(OpenedEngine, Vec<u8>), String>>,
+{
     let _lifecycle = LIFECYCLE_LOCK.lock().await;
     if let Err(err) = retire_engine().await {
         tracing::warn!(error = %err, "ignoring prior engine retirement error during init_and_boot_snapshot_bin");
     }
-    let (opened, boot_bytes) =
-        open_engine_with_boot_snapshot(&data_dir, vault_key, node_window_limit).await?;
+    let (matched, mismatched) =
+        take_prewarmed_boot_snapshot(data_dir, vault_key_present, node_window_limit);
+    if let Some(stale) = mismatched {
+        stale.discard().await;
+    }
+    let (opened, boot_bytes) = if let Some(prewarmed) = matched {
+        match prewarmed.wait().await {
+            Ok(result) => result?,
+            Err(_) => open_fn().await?,
+        }
+    } else {
+        open_fn().await?
+    };
     install_engine(opened);
     Ok(boot_bytes)
 }

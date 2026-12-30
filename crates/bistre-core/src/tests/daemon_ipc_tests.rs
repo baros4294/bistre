@@ -103,10 +103,7 @@ async fn eventually(mut check: impl FnMut() -> bool) -> bool {
 }
 
 /// Waits up to 10 s for a diagnostic event with `detail`.
-async fn receive_detail(
-    rx: &mut tokio::sync::broadcast::Receiver<EngineEvent>,
-    detail: &str,
-) -> bool {
+async fn receive_detail(rx: &mut crate::EngineEventReceiver, detail: &str) -> bool {
     let wait = async {
         loop {
             match rx.recv().await {
@@ -213,7 +210,7 @@ fn binary_and_json_rpc_dispatch_tables_are_strictly_disjoint() {
         bin_names.len(),
         "duplicate entry in BINARY_RPC_HANDLERS"
     );
-    assert_eq!(bin_set.len(), 53, "expected 53 binary-backed RPCs");
+    assert_eq!(bin_set.len(), 54, "expected 54 binary-backed RPCs");
 
     let overlap: Vec<&str> = json_names
         .iter()
@@ -1010,7 +1007,7 @@ async fn ipc_mux_boot_uses_single_mux_connection_and_resumes_events_asynchronous
         Some(u64::try_from(expected.event_cursor)?)
     );
 
-    let mut rx = client.subscribe_events();
+    let mut rx = crate::EngineEventReceiver::from_plain(client.subscribe_events());
     log_diagnostic(&engine, "after-mux-boot");
     assert!(
         receive_detail(&mut rx, "after-mux-boot").await,

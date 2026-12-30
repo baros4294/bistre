@@ -16,7 +16,7 @@ String normalizeApprovalDecision(String raw) =>
       _ => 'deny',
     };
 
-/// Isolated subagent control, transcript forensics, worktree lifecycle, and scoped approval RPCs.
+/// Isolated subagent control, transcript forensics, and scoped approval RPCs.
 abstract interface class EngineSubagentGateway {
   Future<bool> respondToolApprovalScoped({
     required String threadId,
@@ -36,14 +36,9 @@ abstract interface class EngineSubagentGateway {
   Future<EngineSubagentControlResult> controlSubagent(
     EngineSubagentControlRequest request,
   );
-  Future<EngineWorktreePreviewResult> previewSubagentWorktree(String subRunId);
-  Future<EngineWorktreeConflictResult> applySubagentWorktree(String subRunId);
-  Future<EngineWorktreeConflictResult> discardSubagentWorktree(String subRunId);
-  Future<String> getSubagentConflictDiff(String subRunId);
-  Future<int> gcSubagentWorktrees();
 }
 
-/// FFI RPC implementations for subagent, worktree, and skill-state methods.
+/// FFI RPC implementations for subagent, steering, and skill-state methods.
 mixin FrbSubagentRpcMixin {
   Future<bool> respondToolApprovalScoped({
     required String threadId,
@@ -84,11 +79,6 @@ mixin FrbSubagentRpcMixin {
     req.toWireMap(),
   ]);
 
-  Future<EngineWorktreePreviewResult> previewSubagentWorktree(String id) =>
-      frbRpcBin('preview_subagent_worktree', decodeWorktreePreviewResultBin, [
-        id,
-      ]);
-
   Future<EngineSteeringMessage> enqueueSteering({
     required String threadId,
     required String content,
@@ -119,21 +109,6 @@ mixin FrbSubagentRpcMixin {
     threadId,
     steeringId,
   ]);
-
-  Future<EngineWorktreeConflictResult> applySubagentWorktree(String id) =>
-      frbRpcBin('apply_subagent_worktree', decodeWorktreeConflictResultBin, [
-        id,
-      ]);
-
-  Future<EngineWorktreeConflictResult> discardSubagentWorktree(String id) =>
-      frbRpcBin('discard_subagent_worktree', decodeWorktreeConflictResultBin, [
-        id,
-      ]);
-
-  Future<String> getSubagentConflictDiff(String id) async =>
-      await frbRpcJson('get_subagent_conflict_diff', [id]) as String? ?? '';
-
-  Future<int> gcSubagentWorktrees() => frbRpcInt('gc_subagent_worktrees');
 
   Future<List<EngineSkillStateEntry>> listSkillsState({String? threadId}) =>
       frbRpcBin('list_skills_state', decodeSkillStateEntriesBin, [threadId]);
@@ -253,21 +228,6 @@ class EngineSubagentControlResult {
   final String? heldBy, stopReason;
   final int? mailboxSeq;
   final EngineSubagentTranscriptSlice? inspect;
-}
-
-/// Structured read-only diff preview of a preserved subagent worktree.
-class EngineWorktreePreviewResult {
-  const EngineWorktreePreviewResult({
-    required this.subRunId,
-    required this.status,
-    required this.unifiedDiff,
-    this.filesChanged = const <String>[],
-    this.worktreePath,
-  });
-
-  final String subRunId, status, unifiedDiff;
-  final List<String> filesChanged;
-  final String? worktreePath;
 }
 
 /// Result of applying or discarding a subagent worktree patch.

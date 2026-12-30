@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -117,7 +116,6 @@ class SessionLifecycleController extends _SessionLifecycleBase
       final sw = Stopwatch()..start();
       final snap = await _gw.initAndLoadBootSnapshot(dataDir);
       if (_abortedBoot()) return;
-      _ses.safeMode = CrashRecorder.isSafeModeActive(dataDir);
       _ses.engineInitMs = sw.elapsedMilliseconds;
       _ses.bootSnapshotMs = 0;
       await _applyBootSnapshot(
@@ -231,7 +229,12 @@ class SessionLifecycleController extends _SessionLifecycleBase
       _folio.engineEventController.subscribeEvents();
       final bootDir = _ses.bootDataDir;
       if (bootDir != null && bootDir.isNotEmpty && bootDir != 'memory') {
-        if (!_ses.safeMode) CrashRecorder.clearStartupCrashes(bootDir);
+        final safe = CrashRecorder.isSafeModeActive(bootDir);
+        if (_ses.safeMode != safe) {
+          _ses.safeMode = safe;
+          _folio.notify(StoreMask.session | StoreMask.prefsAppearance);
+        }
+        if (!safe) CrashRecorder.clearStartupCrashes(bootDir);
         if (CrashRecorder.readAndClearPending(bootDir) case final crash?) {
           _folio.attachPendingCrashReport(crash);
           _folio.notify(StoreMask.session);
@@ -255,13 +258,12 @@ class SessionLifecycleController extends _SessionLifecycleBase
         _folio.agentRunController.maybeEnsureSubagentRunsLoaded();
       }
       unawaited(_probeLowMemoryHost());
-      if (restoreMainWindowBounds && (Platform.isWindows || Platform.isLinux)) {
+      final desktop = BistreHostBridge.desktop;
+      if (restoreMainWindowBounds && desktop != null) {
         final bounds = DesktopWindowBounds.tryParseJson(
           _prefs.settings.windowBoundsJson,
         );
-        if (bounds != null && BistreHostBridge.desktop != null) {
-          unawaited(BistreHostBridge.desktop!.restoreWindowBounds(bounds));
-        }
+        if (bounds != null) unawaited(desktop.restoreWindowBounds(bounds));
       }
       unawaited(_hydratePostBootMetadata(deferSecondary: defer));
     }

@@ -55,6 +55,30 @@ void main() {
     expect(minRatio, greaterThanOrEqualTo(4.5));
   });
 
+  test('storageSegmentPalette avoids electric cobalt and aggressive red while meeting WCAG AA across all built-in presets', () {
+    var minRatio = 21.0;
+    var redCount = 0;
+    var cobaltCount = 0;
+    for (final preset in BistreThemePreset.presets) {
+      final t = preset.theme;
+      final surfaces = <int>[
+        t.bgCanvas.toARGB32(),
+        t.bgSurface.toARGB32(),
+        t.bgElevated.toARGB32(),
+      ];
+      for (final kind in BistreContrast.storageSegmentPalette.keys) {
+        final color = t.storageSegmentColor(kind).toARGB32();
+        if (color == 0xFF1D4ED8 || color == 0xFF60A5FA) cobaltCount++;
+        if (BistreOklch.fromArgb(color).isAggressiveRed) redCount++;
+        final ratio = BistreContrast.minContrastAcross(color, surfaces);
+        if (ratio < minRatio) minRatio = ratio;
+      }
+    }
+    expect(cobaltCount, 0);
+    expect(redCount, 0);
+    expect(minRatio, greaterThanOrEqualTo(4.5));
+  });
+
   test('contextRingTrack uses warm sepia/soot hues and stays visible across all presets including Sepia', () {
     var minElevContrast = 21.0;
     var maxChroma = 0.0;
