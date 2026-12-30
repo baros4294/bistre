@@ -105,22 +105,37 @@ extension _FolioSidebarChatList on _FolioSidebarState {
     FolioController ctrl,
   ) {
     if (_dateEntries.isEmpty) {
+      final hasNonDefaultScope =
+          ctrl.sidebarThreadScope != SidebarThreadScope.active;
+      final isFilteredOrScoped = _hasFilter || hasNonDefaultScope;
       return SidebarEmptyListState(
-        icon: _hasFilter ? BistreUiIcon.search : BistreUiIcon.chat,
+        icon: _hasFilter
+            ? BistreUiIcon.search
+            : (hasNonDefaultScope ? BistreUiIcon.sliders : BistreUiIcon.chat),
         emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
-        showTopRule: _hasFilter,
+        showTopRule: isFilteredOrScoped,
         actionLabel: l10n.t(
-          _hasFilter ? L10nKey.settingsClearSearch : L10nKey.sidebarNewFolio,
+          _hasFilter
+              ? L10nKey.settingsClearSearch
+              : (hasNonDefaultScope
+                    ? L10nKey.sidebarScopeActive
+                    : L10nKey.sidebarNewFolio),
         ),
         actionKey: ValueKey<String>(
-          _hasFilter ? 'sidebar_empty_clear_filter' : 'sidebar_empty_new_chat',
+          _hasFilter
+              ? 'sidebar_empty_clear_filter'
+              : (hasNonDefaultScope
+                    ? 'sidebar_empty_reset_scope'
+                    : 'sidebar_empty_new_chat'),
         ),
         onAction: _hasFilter
             ? _clearFilter
-            : () {
-                unawaited(ctrl.createNewFolio());
-                widget.onSelectThreadComplete();
-              },
+            : (hasNonDefaultScope
+                  ? () => ctrl.setSidebarThreadScope(SidebarThreadScope.active)
+                  : () {
+                      unawaited(ctrl.createNewFolio());
+                      widget.onSelectThreadComplete();
+                    }),
       );
     }
     final now = ctrl.now();

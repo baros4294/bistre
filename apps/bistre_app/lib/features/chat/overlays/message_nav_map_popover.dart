@@ -12,6 +12,7 @@ class MessageNavMapPopover extends StatefulWidget {
     required this.mapLink,
     required this.anchorContext,
     required this.reduceMotionOverride,
+    this.branchSlotForNode,
     required this.onDismiss,
     required this.onJumpToIndex,
   });
@@ -20,6 +21,7 @@ class MessageNavMapPopover extends StatefulWidget {
   final LayerLink mapLink;
   final BuildContext? anchorContext;
   final bool reduceMotionOverride;
+  final BranchSlotInfo? Function(String nodeId)? branchSlotForNode;
   final VoidCallback onDismiss;
   final ValueChanged<int> onJumpToIndex;
 
@@ -299,6 +301,10 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
             DateTime.fromMillisecondsSinceEpoch(node.createdAtMs),
           )
         : '';
+    final branchSlot = widget.branchSlotForNode?.call(node.id);
+    final branchLabel = (branchSlot != null && branchSlot.total > 1)
+        ? '${branchSlot.index + 1}/${branchSlot.total}'
+        : '';
     Widget eyebrow(String text, Color color, {bool ltr = false}) => InkText(
       text,
       role: InkTextRole.sectionEyebrow,
@@ -354,6 +360,11 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
                       fontWeight: selected ? FontWeight.w500 : null,
                       singleLine: true,
                     ).exp,
+                    if (branchLabel.isNotEmpty)
+                      bistreRow([
+                        BistreUiIcon.branchTree.glyph(10, railColor),
+                        eyebrow(branchLabel, railColor, ltr: true),
+                      ], spacing: 3),
                     if (timeLabel.isNotEmpty)
                       eyebrow(timeLabel, theme.inkMuted, ltr: true),
                   ],

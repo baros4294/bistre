@@ -197,6 +197,17 @@ class FolioFeedNavRail extends StatelessWidget {
                 visible: always || (whileScrolling && railScrollActive),
                 revealOnFocus: whileScrolling,
                 reduceMotionOverride: controller.reduceMotionOverride,
+                branchSlotForNode: (nodeId) {
+                  final pager = controller.threadStore.branchPagerForNode(
+                    nodeId,
+                  );
+                  if (pager == null || pager.total <= 1) return null;
+                  return BranchSlotInfo(
+                    parentKey: pager.parentKey,
+                    index: pager.index,
+                    total: pager.total,
+                  );
+                },
                 onHoverChanged: cooldown.handleHoverChanged,
                 onFocusChanged: cooldown.handleFocusChanged,
                 onJumpTop: _jumpTop,

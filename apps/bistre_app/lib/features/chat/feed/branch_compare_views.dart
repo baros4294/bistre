@@ -242,7 +242,7 @@ Widget _buildDiffLineRow(
       ),
     );
   }
-  return DecoratedBox(
+  final rowBody = DecoratedBox(
     key: ValueKey<String>('branch_diff_row_$index'),
     decoration: BoxDecoration(
       color: colors.bg,
@@ -250,7 +250,7 @@ Widget _buildDiffLineRow(
           ? Border(bottom: BorderSide(color: theme.borderControl))
           : null,
     ),
-    child: BistreSpacing.steb(8.5, isCode ? 2 : 3, 10, isCode ? 2 : 3).pad(
+    child: BistreSpacing.steb(10, isCode ? 2 : 3, 10, isCode ? 2 : 3).pad(
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 4,
@@ -272,6 +272,21 @@ Widget _buildDiffLineRow(
         ],
       ),
     ),
+  );
+  if (row.kind == BranchDiffRowKind.unchanged || colors.stripe == null) {
+    return rowBody;
+  }
+  return Stack(
+    children: [
+      rowBody,
+      PositionedDirectional(
+        start: 0,
+        top: 0,
+        bottom: 0,
+        width: 2.5,
+        child: ColoredBox(color: colors.stripe!),
+      ),
+    ],
   );
 }
 

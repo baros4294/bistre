@@ -1,9 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart' show EaseDecoration;
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -77,8 +81,9 @@ Widget regenerateWithModelTrigger({
   ),
 );
 
-/// Compact inline branch switcher (`< 1 / 2 >`) with optional fork navigator
-/// popover trigger and side-by-side compare toggle.
+/// Compact inline branch switcher (`< 1 / 2 v > | [branchTree]`) with
+/// architectural hairline-ruled capsule, discoverable fork navigator popover
+/// trigger, keyboard arrow navigation, and side-by-side compare toggle.
 Widget buildPassageBranchPager(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
@@ -87,6 +92,7 @@ Widget buildPassageBranchPager(
   required ValueChanged<int> onDelta,
   bool comparing = false,
   bool navigatorOpen = false,
+  bool reduceMotionOverride = false,
   VoidCallback? onOpenNavigator,
   VoidCallback? onToggleCompare,
 }) {
@@ -94,11 +100,25 @@ Widget buildPassageBranchPager(
   final active = comparing || navigatorOpen;
   final hairline = hc ? theme.borderControl : theme.borderHairline;
   final accentInk = hc ? theme.borderControl : theme.accentBrass;
+  final fill = active
+      ? (hc
+            ? theme.bgSurface
+            : BistreHsv.blendOver(
+                theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+                theme.bgSurface,
+              ))
+      : (hc
+            ? theme.bgSurface
+            : theme.recessedSurfaceOn(
+                theme.bgCanvas,
+                lightDepth: 0.03,
+                darkDepth: 0.22,
+              ));
   final borderColor = active
       ? (hc
             ? theme.borderControl
-            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.42 : 0.30))
-      : const Color(0x00000000);
+            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.44 : 0.34))
+      : hairline;
   final indicatorLabel = l10n.t(L10nKey.chatBranchIndicator, {
     'current': index + 1,
     'total': total,
@@ -106,22 +126,35 @@ Widget buildPassageBranchPager(
   final counterText = Directionality(
     textDirection: TextDirection.ltr,
     child: BistreSpacing.sym(4).pad(
-      InkText.caption(
-        indicatorLabel,
-        color: active ? accentInk : theme.inkSecondary,
-        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-        singleLine: true,
-        tabularFigures: true,
-        textDirection: TextDirection.ltr,
-      ),
+      bistreRow([
+        InkText.caption(
+          indicatorLabel,
+          color: active ? accentInk : theme.inkPrimary,
+          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+          singleLine: true,
+          tabularFigures: true,
+          textDirection: TextDirection.ltr,
+        ),
+        if (onOpenNavigator != null)
+          VSyncDisclosureChevron(
+            open: navigatorOpen,
+            vertical: true,
+            size: 10,
+            color: active ? accentInk : theme.inkMuted,
+            reduceMotionOverride: reduceMotionOverride,
+          ),
+      ], spacing: 3),
     ),
   );
   final Widget counterWidget = onOpenNavigator == null
       ? counterText
       : AdaptiveTapTarget(
+          compact: true,
           child: BistreInteractive(
             key: const ValueKey<String>('passage_branch_counter'),
-            semanticsLabel: indicatorLabel,
+            semanticsLabel:
+                '$indicatorLabel, ${l10n.t(L10nKey.chatBranchCompare)}',
+            expanded: navigatorOpen,
             onTap: onOpenNavigator,
             builder: (_, hovered, focused) => DecoratedBox(
               decoration: BoxDecoration(
@@ -134,63 +167,80 @@ Widget buildPassageBranchPager(
             ),
           ),
         );
-  return DecoratedBox(
-    key: const ValueKey<String>('passage_branch_pager'),
-    decoration: BoxDecoration(
-      color: active
-          ? (hc
-                ? theme.bgSurface
-                : BistreHsv.blendOver(
-                    theme.accentBrass.withValues(
-                      alpha: theme.isDark ? 0.16 : 0.10,
+  final canPrev = index > 0;
+  final canNext = index + 1 < total;
+  return Builder(
+    builder: (context) {
+      final isRtl = Directionality.of(context) == TextDirection.rtl;
+      return CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
+            if (isRtl ? canNext : canPrev) onDelta(isRtl ? 1 : -1);
+          },
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () {
+            if (isRtl ? canPrev : canNext) onDelta(isRtl ? -1 : 1);
+          },
+        },
+        child: EaseDecoration(
+          key: const ValueKey<String>('passage_branch_pager'),
+          decoration: BoxDecoration(
+            color: fill,
+            border: Border.all(color: borderColor),
+            borderRadius: BistreRadius.chip,
+          ),
+          child: BistreSpacing.xy(2, 1).pad(
+            bistreRow([
+              AdaptiveTapTarget(
+                compact: true,
+                child: BistreIconButton(
+                  icon: BistreUiIcon.chevronStart,
+                  size: 12,
+                  dimension: 24,
+                  semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
+                  onPressed: canPrev ? () => onDelta(-1) : null,
+                ),
+              ),
+              counterWidget,
+              AdaptiveTapTarget(
+                compact: true,
+                child: BistreIconButton(
+                  icon: BistreUiIcon.chevronEnd,
+                  size: 12,
+                  dimension: 24,
+                  semanticsLabel: l10n.t(L10nKey.chatBranchNext),
+                  onPressed: canNext ? () => onDelta(1) : null,
+                ),
+              ),
+              if (onToggleCompare != null) ...[
+                BistreSpacing.sym(2).pad(
+                  ColoredBox(
+                    color: hairline,
+                    child: const SizedBox(width: 1, height: 14),
+                  ),
+                ),
+                AdaptiveTapTarget(
+                  compact: true,
+                  child: BistreIconButton(
+                    icon: BistreUiIcon.branchTree,
+                    size: 12,
+                    dimension: 24,
+                    active: comparing,
+                    toggled: comparing,
+                    color: comparing ? accentInk : theme.inkSecondary,
+                    semanticsLabel: l10n.t(
+                      comparing
+                          ? L10nKey.chatBranchCompareClose
+                          : L10nKey.chatBranchCompare,
                     ),
-                    theme.bgSurface,
-                  ))
-          : null,
-      border: Border.all(color: borderColor),
-      borderRadius: BistreRadius.chip,
-    ),
-    child: BistreSpacing.xy(2, 1).pad(
-      bistreRow([
-        BistreIconButton(
-          icon: BistreUiIcon.chevronStart,
-          size: 12,
-          dimension: 24,
-          semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
-          onPressed: index > 0 ? () => onDelta(-1) : null,
-        ),
-        counterWidget,
-        BistreIconButton(
-          icon: BistreUiIcon.chevronEnd,
-          size: 12,
-          dimension: 24,
-          semanticsLabel: l10n.t(L10nKey.chatBranchNext),
-          onPressed: index + 1 < total ? () => onDelta(1) : null,
-        ),
-        if (onToggleCompare != null) ...[
-          BistreSpacing.sym(2).pad(
-            ColoredBox(
-              color: hairline,
-              child: const SizedBox(width: 1, height: 14),
-            ),
+                    onPressed: onToggleCompare,
+                  ),
+                ),
+              ],
+            ]),
           ),
-          BistreIconButton(
-            icon: BistreUiIcon.branchTree,
-            size: 12,
-            dimension: 24,
-            active: comparing,
-            toggled: comparing,
-            color: comparing ? accentInk : theme.inkMuted,
-            semanticsLabel: l10n.t(
-              comparing
-                  ? L10nKey.chatBranchCompareClose
-                  : L10nKey.chatBranchCompare,
-            ),
-            onPressed: onToggleCompare,
-          ),
-        ],
-      ]),
-    ),
+        ),
+      );
+    },
   );
 }
 
@@ -255,6 +305,7 @@ Widget buildPassageBranchNavigatorPager({
     onDelta: onDelta,
     comparing: comparing,
     navigatorOpen: open,
+    reduceMotionOverride: reduceMotionOverride,
     onOpenNavigator: slot.ctrl.toggle,
     onToggleCompare: onToggleCompare,
   ),

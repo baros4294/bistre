@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:bistre_app/bridge/action_stream.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
@@ -11,11 +12,13 @@ import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/branch_compare_header.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/settings/providers/provider_presets.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_thread_tile.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -671,4 +674,187 @@ void main() {
       expect(find.text('Custom'), findsOneWidget);
     },
   );
+
+  testWidgets('Guard 10: touch viewport sidebar tile meets 44 dp min height', (
+    tester,
+  ) async {
+    const thread = EngineThread(
+      id: 't-guard-10',
+      workspaceId: 'ws-guard',
+      title: 'Touch viewport thread row',
+      mode: 'chat',
+      createdAtMs: 1700000000000,
+      updatedAtMs: 1700000000000,
+    );
+    await pumpFresh(
+      tester,
+      Align(
+        alignment: AlignmentDirectional.topStart,
+        child: SizedBox(
+          width: 280,
+          child: ThreadListTile(
+            key: const Key('guard10_touch_tile'),
+            thread: thread,
+            runState: ThreadRunState.idle,
+            isSelected: true,
+            isConfirmingDelete: false,
+            isGeneratingTitle: false,
+            subtitle: null,
+            onTap: () {},
+            onTogglePin: () {},
+            onRename: () {},
+            onRegenerateTitle: () {},
+            onRequestDelete: () {},
+          ),
+        ),
+      ),
+      size: const Size(390, 844),
+      settle: true,
+    );
+    final rect = tester.getRect(find.byKey(const Key('guard10_touch_tile')));
+    expect(rect.height, greaterThanOrEqualTo(44.0));
+  });
+
+  testWidgets('Guard 11: branch compare pickers align cleanly', (tester) async {
+    const frame = BranchCompareFrame(
+      parentKey: 'p-1',
+      activeIndex: 0,
+      compareIndex: 1,
+      siblings: <BranchSiblingSummary>[
+        BranchSiblingSummary(
+          id: 'n-a',
+          index: 0,
+          total: 2,
+          role: 'assistant',
+          modelId: 'gpt-4.1',
+          preview: 'Primary WAL implementation',
+          createdAtMs: 1700000000000,
+          descendantCount: 1,
+          tokenCount: 120,
+          wordCount: 40,
+          isActive: true,
+          isCompared: false,
+        ),
+        BranchSiblingSummary(
+          id: 'n-b',
+          index: 1,
+          total: 2,
+          role: 'assistant',
+          modelId: 'claude-3-7',
+          preview: 'Alternative single-writer actor',
+          createdAtMs: 1700000001000,
+          descendantCount: 1,
+          tokenCount: 135,
+          wordCount: 45,
+          isActive: false,
+          isCompared: true,
+        ),
+      ],
+      addedLines: 4,
+      removedLines: 2,
+      unchangedLines: 8,
+      wordDelta: 5,
+    );
+
+    Widget buildHeader({required bool compact}) => BranchCompareHeader(
+      frame: frame,
+      activeIndex: 0,
+      safeBase: 0,
+      safeCompare: 1,
+      viewMode: BranchCompareViewMode.diffHighlight,
+      promoteTarget: 1,
+      compact: compact,
+      reduceMotionOverride: true,
+      swapAnimation: kAlwaysCompleteAnimation,
+      swapTurns: 0,
+      isSwapTransition: false,
+      onSelectBase: (_) {},
+      onSelectCompare: (_) {},
+      onSwap: () {},
+      onSelectMode: (_) {},
+      onPromote: (_) {},
+      onClose: () {},
+    );
+
+    await pumpFresh(
+      tester,
+      Align(
+        alignment: AlignmentDirectional.topStart,
+        child: SizedBox(width: 390, child: buildHeader(compact: true)),
+      ),
+      size: const Size(390, 400),
+      settle: true,
+    );
+    expectUniformColumnControls(tester, <Finder>[
+      find.byKey(const ValueKey<String>('branch_compare_picker_a')),
+      find.byKey(const ValueKey<String>('branch_compare_picker_b')),
+    ]);
+
+    await pumpFresh(
+      tester,
+      Align(
+        alignment: AlignmentDirectional.topStart,
+        child: SizedBox(width: 900, child: buildHeader(compact: false)),
+      ),
+      size: const Size(960, 240),
+      settle: true,
+    );
+    final rectA = tester.getRect(
+      find.byKey(const ValueKey<String>('branch_compare_picker_a')),
+    );
+    final rectB = tester.getRect(
+      find.byKey(const ValueKey<String>('branch_compare_picker_b')),
+    );
+    expect((rectA.width - rectB.width).abs(), lessThanOrEqualTo(0.5));
+    expect((rectA.center.dy - rectB.center.dy).abs(), lessThanOrEqualTo(1.5));
+  });
+
+  testWidgets('Guard 12: branch pager aligns siblings, supports arrow keys', (
+    tester,
+  ) async {
+    int? stepped;
+    await pumpFresh(
+      tester,
+      Center(
+        child: Builder(
+          builder: (context) => buildPassageBranchPager(
+            BistreTheme.of(context),
+            BistreLocalizations.of(context),
+            index: 1,
+            total: 3,
+            onDelta: (d) => stepped = d,
+            onOpenNavigator: () {},
+            onToggleCompare: () {},
+          ),
+        ),
+      ),
+      size: const Size(480, 160),
+      settle: true,
+    );
+
+    final counter = find.byKey(
+      const ValueKey<String>('passage_branch_counter'),
+    );
+    final buttons = find.descendant(
+      of: find.byKey(const ValueKey<String>('passage_branch_pager')),
+      matching: find.byType(BistreIconButton),
+    );
+    expect(buttons, findsNWidgets(3));
+    expectHorizontalCenterAlignment(tester, <Finder>[
+      buttons.at(0),
+      counter,
+      buttons.at(1),
+      buttons.at(2),
+    ]);
+
+    Focus.of(
+      tester.element(
+        find.descendant(of: counter, matching: find.byType(DecoratedBox)).first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(stepped, 1);
+  });
 }

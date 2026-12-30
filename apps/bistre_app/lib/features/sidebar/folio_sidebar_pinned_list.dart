@@ -14,6 +14,33 @@ import '../chat/feed/plain_preview.dart';
 import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_sections.dart';
 
+/// Lightweight virtualized entry for [SidebarPinnedList].
+sealed class _SidebarPinnedEntry {
+  const _SidebarPinnedEntry();
+}
+
+final class _PinnedThreadsHeader extends _SidebarPinnedEntry {
+  const _PinnedThreadsHeader(this.count);
+  final int count;
+}
+
+final class _PinnedThreadItem extends _SidebarPinnedEntry {
+  const _PinnedThreadItem(this.thread);
+  final EngineThread thread;
+}
+
+final class _PinnedNodesHeader extends _SidebarPinnedEntry {
+  const _PinnedNodesHeader(this.count, {required this.isFirst});
+  final int count;
+  final bool isFirst;
+}
+
+final class _PinnedNodeItem extends _SidebarPinnedEntry {
+  const _PinnedNodeItem(this.node, {required this.showTopDivider});
+  final EngineNode node;
+  final bool showTopDivider;
+}
+
 /// Combined list of pinned chats and pinned replies for the sidebar Pinned tab.
 class SidebarPinnedList extends StatelessWidget {
   const SidebarPinnedList({
@@ -48,37 +75,15 @@ class SidebarPinnedList extends StatelessWidget {
         onAction: hasFilter ? () => ctrl.setSidebarFilter('') : null,
       );
     }
-    final items = <Widget>[
+    final entries = <_SidebarPinnedEntry>[
       if (pinnedThreads.isNotEmpty) ...[
-        sidebarSectionHeader(
-          theme,
-          l10n.t(L10nKey.sidebarTabChat),
-          count: pinnedThreads.length,
-          isPinnedGroup: true,
-        ),
-        for (final t in pinnedThreads) buildThreadRow(t),
+        _PinnedThreadsHeader(pinnedThreads.length),
+        for (final t in pinnedThreads) _PinnedThreadItem(t),
       ],
       if (pinnedNodes.isNotEmpty) ...[
-        sidebarSectionHeader(
-          theme,
-          l10n.t(L10nKey.chatPinnedRepliesTitle),
-          count: pinnedNodes.length,
-          isFirst: pinnedThreads.isEmpty,
-          trailing: EngravedButton(
-            label: l10n.t(L10nKey.chatPinnedRepliesOpen),
-            compact: true,
-            onPressed: () => onCloseThen(ctrl.togglePinnedPanel),
-          ),
-        ),
-        for (var i = 0; i < pinnedNodes.length; i++) ...[
-          if (i > 0) BistreSpacing.xy(10, 0).pad(const FolioDivider()),
-          _SidebarPinnedNodeRow(
-            node: pinnedNodes[i],
-            ctrl: ctrl,
-            use24Hour: l10n.use24HourClock,
-            onCloseThen: onCloseThen,
-          ),
-        ],
+        _PinnedNodesHeader(pinnedNodes.length, isFirst: pinnedThreads.isEmpty),
+        for (var i = 0; i < pinnedNodes.length; i++)
+          _PinnedNodeItem(pinnedNodes[i], showTopDivider: i > 0),
       ],
     ];
     return ListView.builder(
@@ -86,8 +91,37 @@ class SidebarPinnedList extends StatelessWidget {
       scrollCacheExtent: const ScrollCacheExtent.pixels(160),
       addAutomaticKeepAlives: false,
       addRepaintBoundaries: false,
-      itemCount: items.length,
-      itemBuilder: (_, index) => items[index],
+      itemCount: entries.length,
+      itemBuilder: (_, index) => switch (entries[index]) {
+        _PinnedThreadsHeader(:final count) => sidebarSectionHeader(
+          theme,
+          l10n.t(L10nKey.sidebarTabChat),
+          count: count,
+          isPinnedGroup: true,
+        ),
+        _PinnedThreadItem(:final thread) => buildThreadRow(thread),
+        _PinnedNodesHeader(:final count, :final isFirst) =>
+          sidebarSectionHeader(
+            theme,
+            l10n.t(L10nKey.chatPinnedRepliesTitle),
+            count: count,
+            isFirst: isFirst,
+            trailing: EngravedButton(
+              label: l10n.t(L10nKey.chatPinnedRepliesOpen),
+              compact: true,
+              onPressed: () => onCloseThen(ctrl.togglePinnedPanel),
+            ),
+          ),
+        _PinnedNodeItem(:final node, :final showTopDivider) => bistreColumn([
+          if (showTopDivider) BistreSpacing.xy(10, 0).pad(const FolioDivider()),
+          _SidebarPinnedNodeRow(
+            node: node,
+            ctrl: ctrl,
+            use24Hour: l10n.use24HourClock,
+            onCloseThen: onCloseThen,
+          ),
+        ]),
+      },
     );
   }
 }
@@ -119,7 +153,8 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
       l10n: l10n,
       use24Hour: use24Hour,
     );
-    final touch = isTouchPlatform || isPhoneWidth(context);
+    final touch =
+        isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
     void jump() =>
         onCloseThen(() => unawaited(ctrl.revealNode(node.threadId, node.id)));
     void unpin() =>
@@ -127,6 +162,7 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
     return BistreActionRow(
       builder: (_, hovered, focused) {
         final active = hovered || focused;
+        final showActions = active || touch;
         final iconTint = (active || touch || theme.reducedEffects)
             ? theme.inkSecondary
             : theme.inkMuted;
@@ -135,71 +171,91 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
             color: active
                 ? theme.hoverTint
                 : theme.hoverTint.withValues(alpha: 0),
+            borderRadius: BistreRadius.control,
           ),
-          child: BistreSpacing.steb(11, 8, 6, 8).pad(
-            bistreRow(
-              [
-                BistreInteractive(
-                  key: ValueKey<String>('sidebar_pinned_node_${node.id}'),
-                  semanticsLabel: plainPreview(node.content),
-                  focusBorderRadius: BistreRadius.r6,
-                  onTap: jump,
-                  builder: (_, _, _) => bistreColumn(
-                    [
-                      bistreRow([
-                        Flexible(
-                          child: InkText.caption(
-                            role,
-                            color: theme.accentBrass,
-                            fontWeight: FontWeight.w600,
-                            singleLine: true,
-                          ),
-                        ),
-                        if (stamp != null && stamp.isNotEmpty) ...[
-                          InkText.caption('\u00B7', color: theme.inkMuted),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: touch ? 44.0 : 34.0),
+            child: BistreSpacing.steb(11, 8, 6, 8).pad(
+              bistreRow(
+                [
+                  BistreInteractive(
+                    key: ValueKey<String>('sidebar_pinned_node_${node.id}'),
+                    semanticsLabel: plainPreview(node.content),
+                    focusBorderRadius: BistreRadius.r6,
+                    onTap: jump,
+                    builder: (_, _, _) => bistreColumn(
+                      [
+                        bistreRow([
                           Flexible(
                             child: InkText.caption(
-                              stamp,
-                              color: theme.inkMuted,
-                              tabularFigures: true,
-                              textDirection: TextDirection.ltr,
+                              role,
+                              color: theme.accentBrass,
+                              fontWeight: FontWeight.w600,
                               singleLine: true,
                             ),
                           ),
-                        ],
-                      ], spacing: 5),
-                      InkText.caption(
-                        excerpt,
-                        color: theme.inkPrimary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                          if (stamp != null && stamp.isNotEmpty) ...[
+                            InkText.caption('\u00B7', color: theme.inkMuted),
+                            Flexible(
+                              child: InkText.caption(
+                                stamp,
+                                color: theme.inkMuted,
+                                tabularFigures: true,
+                                textDirection: TextDirection.ltr,
+                                singleLine: true,
+                              ),
+                            ),
+                          ],
+                        ], spacing: 5),
+                        InkText.caption(
+                          excerpt,
+                          color: theme.inkPrimary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                      spacing: 2,
+                      start: true,
+                    ),
+                  ).exp,
+                  RestAccessibleActions(
+                    visible: showActions,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    child: bistreRow([
+                      AdaptiveTapTarget(
+                        compact: true,
+                        child: BistreIconButton(
+                          key: ValueKey<String>(
+                            'sidebar_pinned_unpin_${node.id}',
+                          ),
+                          icon: BistreUiIcon.pinFilled,
+                          size: 12,
+                          dimension: 24,
+                          color: iconTint,
+                          semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
+                          onPressed: unpin,
+                        ),
                       ),
-                    ],
-                    spacing: 2,
-                    start: true,
+                      AdaptiveTapTarget(
+                        compact: true,
+                        child: BistreIconButton(
+                          key: ValueKey<String>(
+                            'sidebar_pinned_jump_${node.id}',
+                          ),
+                          icon: BistreUiIcon.chevronEnd,
+                          size: 12,
+                          dimension: 24,
+                          color: active ? theme.accentBrass : iconTint,
+                          semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
+                          onPressed: jump,
+                        ),
+                      ),
+                    ], spacing: 2),
                   ),
-                ).exp,
-                BistreIconButton(
-                  key: ValueKey<String>('sidebar_pinned_unpin_${node.id}'),
-                  icon: BistreUiIcon.pinFilled,
-                  size: 12,
-                  dimension: 24,
-                  color: iconTint,
-                  semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
-                  onPressed: unpin,
-                ),
-                BistreIconButton(
-                  key: ValueKey<String>('sidebar_pinned_jump_${node.id}'),
-                  icon: BistreUiIcon.chevronEnd,
-                  size: 12,
-                  dimension: 24,
-                  color: active ? theme.accentBrass : iconTint,
-                  semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
-                  onPressed: jump,
-                ),
-              ],
-              spacing: 4,
-              max: true,
+                ],
+                spacing: 4,
+                max: true,
+              ),
             ),
           ),
         );

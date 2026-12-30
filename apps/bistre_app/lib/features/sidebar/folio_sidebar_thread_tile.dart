@@ -214,7 +214,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
         e.onSelected!();
       }, autofocusFirst: true),
     );
-    if (isTouchPlatform) return overflowBtn;
+    if (isTouchPlatform) {
+      return AdaptiveTapTarget(compact: true, child: overflowBtn);
+    }
     final isPinned = widget.thread.isPinned;
     final pinColor = isPinned ? theme.accentBrass : theme.inkSecondary;
     return bistreRow([
@@ -255,6 +257,10 @@ class _ThreadListTileState extends State<ThreadListTile> {
     final l10n = BistreLocalizations.of(context);
     final title = widget.thread.title;
     final restingMeta = _buildRestingMeta(theme);
+
+    final touchViewport =
+        isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
+    final rowMinHeight = touchViewport ? 34.0 : 24.0;
 
     return BistreSpacing.only(b: 2).pad(
       ContextMenuRegion(
@@ -324,9 +330,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   ),
                   child: Stack(
                     children: [
-                      BistreSpacing.steb(10, 5, 6, 5).pad(
+                      BistreSpacing.steb(11, 5, 6, 5).pad(
                         ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 24),
+                          constraints: BoxConstraints(minHeight: rowMinHeight),
                           child: bistreRow([
                             if (widget.selectionMode)
                               SidebarBulkCheckbox(
@@ -372,9 +378,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
                           key: ValueKey<String>(
                             'sidebar_thread_rail_${widget.thread.id}',
                           ),
-                          start: 1,
-                          top: 6,
-                          bottom: 6,
+                          start: 3,
+                          top: 7,
+                          bottom: 7,
                           width: 2.5,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
