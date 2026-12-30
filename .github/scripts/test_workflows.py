@@ -1659,6 +1659,102 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"{job_name} must not conditionally disable pub-cache on Windows PRs",
             )
 
+    def test_release_linux_uses_ghcr_glibc231_digest_and_readonly_flutter_cache(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        desktop_linux = release_text.split("  build-desktop-linux:\n", 1)[1].split(
+            "  build-desktop-windows:\n", 1
+        )[0]
+
+        self.assertRegex(
+            desktop_linux,
+            r"(?m)^    container: ghcr\.io/baros4294/bistre-linux-glibc231@sha256:[0-9a-f]{64}\s*$",
+            "build-desktop-linux must pin its GHCR glibc 2.31 builder image by @sha256: digest",
+        )
+        self.assertNotIn("apt-get update", desktop_linux)
+        self.assertNotIn("apt-get install", desktop_linux)
+
+        perms_block = desktop_linux.split("    permissions:\n", 1)[1].split("    steps:\n", 1)[0]
+        self.assertIn("contents: read", perms_block)
+        self.assertIn("id-token: write", perms_block)
+        self.assertIn("attestations: write", perms_block)
+        self.assertNotIn("packages:", perms_block)
+
+        self.assertIn("uses: actions/cache/restore@", desktop_linux)
+        self.assertNotIn("uses: actions/cache@", desktop_linux)
+        self.assertNotIn("uses: actions/cache/save@", desktop_linux)
+        self.assertIn("path: /opt/hostedtoolcache/flutter/stable-${{ env.FLUTTER_VERSION }}-x64", desktop_linux)
+        self.assertIn("flutter-linux-stable-${{ env.FLUTTER_VERSION }}-x64-", desktop_linux)
+        self.assertIn("path: /home/runner/.pub-cache", desktop_linux)
+        self.assertIn("flutter-pub-linux-stable-${{ env.FLUTTER_VERSION }}-x64-", desktop_linux)
+        self.assertIn("FLUTTER_ROOT=", desktop_linux)
+        self.assertIn("PUB_CACHE=", desktop_linux)
+        self.assertIn('>> "$GITHUB_PATH"', desktop_linux)
+        self.assertIn('git config --global --add safe.directory "$GITHUB_WORKSPACE"', desktop_linux)
+        self.assertIn('git config --global --add safe.directory "$FLUTTER_ROOT"', desktop_linux)
+        self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}", desktop_linux)
+
+        self.assertIn("uses: subosito/flutter-action@", desktop_linux)
+        flutter_step = desktop_linux.split("uses: subosito/flutter-action@", 1)[1].split(
+            "\n      # ", 1
+        )[0]
+        self.assertRegex(flutter_step, r"(?m)^\s+cache:\s+false\s*$")
+        self.assertRegex(flutter_step, r"(?m)^\s+pub-cache:\s+false\s*$")
+        self.assertNotRegex(flutter_step, r"(?m)^\s+cache:\s+true\s*$")
+        self.assertNotRegex(flutter_step, r"(?m)^\s+pub-cache:\s+true\s*$")
+        self.assertIn("if: steps.flutter-sdk-env.outputs.restored != 'true'", desktop_linux)
+
+        dockerfile_text = (REPO_ROOT / "packaging/linux/Dockerfile").read_text(encoding="utf-8")
+        self.assertIn(
+            "FROM ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214",
+            dockerfile_text,
+        )
+        required_packages = (
+            "ca-certificates",
+            "curl",
+            "git",
+            "unzip",
+            "xz-utils",
+            "zip",
+            "jq",
+            "file",
+            "clang",
+            "lld",
+            "cmake",
+            "ninja-build",
+            "pkg-config",
+            "libgtk-3-dev",
+            "liblzma-dev",
+            "rpm",
+            "dpkg-dev",
+            "binutils",
+            "appstream",
+        )
+        for pkg in required_packages:
+            self.assertRegex(
+                dockerfile_text,
+                rf"(?m)(?:^|\s){re.escape(pkg)}(?:\s|\\|$)",
+                f"packaging/linux/Dockerfile must install {pkg}",
+            )
+        self.assertIn("/opt/hostedtoolcache", dockerfile_text)
+        self.assertIn("/home/runner/.pub-cache", dockerfile_text)
+        self.assertNotIn("\u2014", dockerfile_text)
+
+        builder_wf = (REPO_ROOT / ".github/workflows/publish-linux-builder.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("workflow_dispatch:", builder_wf)
+        self.assertIn('"packaging/linux/Dockerfile"', builder_wf)
+        self.assertRegex(builder_wf, r"(?m)^permissions:\s*\{\}\s*$")
+        self.assertIn("packages: write", builder_wf)
+        self.assertNotIn("\u2014", builder_wf)
+        for match in re.finditer(r"uses:\s+([^\s#]+)", builder_wf):
+            ref = match.group(1)
+            self.assertRegex(
+                ref,
+                r"@[0-9a-f]{40}$",
+                f"publish-linux-builder.yml action must be pinned to a 40-char SHA: {ref}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1174,21 +1174,28 @@ class InstallRustScriptTests(unittest.TestCase):
 
     def test_release_desktop_job_title_excludes_container_digest(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        dockerfile_text = (REPO_ROOT / "packaging/linux/Dockerfile").read_text(encoding="utf-8")
         desktop_linux = release_text.split("  build-desktop-linux:\n", 1)[1].split(
             "  build-desktop-windows:\n", 1
         )[0]
         desktop_windows = release_text.split("  build-desktop-windows:\n", 1)[1].split(
             "  build-android:\n", 1
         )[0]
-        pinned_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
+        base_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
         self.assertIn("    name: Build & Attest Desktop (linux-x64)\n", desktop_linux)
         self.assertIn("    name: Build & Attest Desktop (windows-x64)\n", desktop_windows)
-        self.assertIn(
-            f"    container: {pinned_image}\n",
+        self.assertRegex(
             desktop_linux,
-            "build-desktop-linux must preserve the SHA-256 pinned ubuntu:20.04 container for linux-x64",
+            r"(?m)^    container: ghcr\.io/baros4294/bistre-linux-glibc231@sha256:[0-9a-f]{64}\n",
+            "build-desktop-linux must pin the GHCR glibc 2.31 container by SHA-256 digest",
         )
-        self.assertNotIn(pinned_image, desktop_windows)
+        self.assertIn(
+            f"FROM {base_image}\n",
+            dockerfile_text,
+            "packaging/linux/Dockerfile must preserve the SHA-256 pinned ubuntu:20.04 base image",
+        )
+        self.assertNotIn("ghcr.io/baros4294/bistre-linux-glibc231", desktop_windows)
+        self.assertNotIn(base_image, desktop_windows)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,86 @@
+name: Publish Linux Builder Image
+
+# Builds and publishes the Ubuntu 20.04 (glibc 2.31 + libstdc++ 3.4.28) Linux desktop
+# release builder image to GHCR. After a publish completes, update the pinned
+# `@sha256:...` digest in `.github/workflows/release.yml` (`build-desktop-linux`).
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "packaging/linux/Dockerfile"
+      - ".github/workflows/publish-linux-builder.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-linux-builder-main
+  cancel-in-progress: false
+
+jobs:
+  publish-linux-builder:
+    name: Publish Linux Builder Image (glibc 2.31)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout packaging/linux/Dockerfile
+      packages: write # push glibc 2.31 builder image to GHCR
+    steps:
+      - name: Verify refs/heads/main target
+        shell: bash
+        env:
+          CURRENT_REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$CURRENT_REF" != "refs/heads/main" ] || [ "$REF_TYPE" != "branch" ] || [ "$TARGET_BRANCH" != "main" ]; then
+            echo "ERROR: publish-linux-builder.yml only supports refs/heads/main (got ref=${CURRENT_REF}, ref_type=${REF_TYPE}, branch=${TARGET_BRANCH})." >&2
+            exit 1
+          fi
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push glibc 2.31 builder image
+        id: build-push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: packaging/linux
+          file: packaging/linux/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/baros4294/bistre-linux-glibc231:glibc231
+            ghcr.io/baros4294/bistre-linux-glibc231:sha-${{ github.sha }}
+      - name: Print pinned image digest
+        shell: bash
+        env:
+          IMAGE_DIGEST: ${{ steps.build-push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${IMAGE_DIGEST:-}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "ERROR: unexpected image digest '${IMAGE_DIGEST:-}'" >&2
+            exit 1
+          fi
+          pinned="ghcr.io/baros4294/bistre-linux-glibc231@${IMAGE_DIGEST}"
+          echo "Published: ${pinned}"
+          {
+            echo "### Published Linux glibc 2.31 Builder Image"
+            echo ""
+            echo "Pin this digest in \`.github/workflows/release.yml\` (\`build-desktop-linux\`):"
+            echo ""
+            echo "\`\`\`yaml"
+            echo "container: ${pinned}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -205,6 +205,7 @@ WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
     "crates/bistre-ffi/build_linker.rs",
     ".config/nextest.toml",
     "crates/bistre-core/Cargo.toml",
+    "packaging/linux/Dockerfile",
 }
 
 ALL_JOBS: List[str] = [
