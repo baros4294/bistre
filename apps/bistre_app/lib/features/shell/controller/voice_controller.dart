@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 
@@ -25,7 +26,6 @@ abstract class _VoiceControllerBase {
   MediaVoiceStore get _med => _folio.media;
 
   static const String _kDictateStatusPrefix = '__bistre_status:';
-  static const int _kFallbackPcmMinBytes = 16000 * 2 ~/ 4;
   static const double _kAmplitudeDeadband = 0.008;
 
   int _ttsEpoch = 0;
@@ -46,6 +46,7 @@ abstract class _VoiceControllerBase {
   String? get liveVoiceError => _med.liveVoiceError;
   String get liveVoiceTranscript => _med.liveVoiceTranscript;
   bool get liveVoiceTranscriptIsUser => _med.liveVoiceTranscriptIsUser;
+  String get dictationPreview => _med.dictationPreview;
 
   void _notifyVoiceControls() {
     if (_ses.disposed) return;
@@ -68,6 +69,12 @@ abstract class _VoiceControllerBase {
     _med
       ..liveVoiceTranscript = text
       ..liveVoiceTranscriptIsUser = isUser;
+    liveVoiceTranscriptNotifier.value++;
+  }
+
+  void _setDictationPreview(String text) {
+    if (_ses.disposed || _med.dictationPreview == text) return;
+    _med.dictationPreview = text;
     liveVoiceTranscriptNotifier.value++;
   }
 
@@ -105,11 +112,78 @@ abstract class _VoiceControllerBase {
       ? Future<String?>.value('${_kDictateStatusPrefix}mic_unavailable')
       : BistreHostBridge.dictateVoiceOnce();
 
-  Future<String?> _captureAndTranscribeFallback(int seq) async {
+  Future<String?> _transcribeSegmentWav(
+    int seq,
+    Uint8List pcm,
+    void Function(Object error) onError,
+  ) async {
+    try {
+      final wav = CalmChime.allocateMonoPcm16Wav(
+        pcm.length,
+        sampleRateHz: 16000,
+      )..setRange(44, 44 + pcm.length, pcm);
+      final text = (await _gw.transcribeDictationAudio(wav)).trim();
+      if (_ses.disposed || _ses.chatState.dictationSeq != seq) return null;
+      return text.isEmpty ? null : text;
+    } catch (e) {
+      if (!_ses.disposed && _ses.chatState.dictationSeq == seq) {
+        _folio.noteNonFatal('dictate_audio_fallback', e);
+        onError(e);
+      }
+      return null;
+    }
+  }
+
+  void _refreshDictationPreview(List<_DictationSegmentSlot> slots) {
+    final ready = <String>[];
+    for (final slot in slots) {
+      if (!slot.done) break;
+      final t = slot.text;
+      if (t != null && t.isNotEmpty) ready.add(t);
+    }
+    _setDictationPreview(ready.join(' '));
+  }
+
+  String _takeReadyPrefix(List<_DictationSegmentSlot> slots) {
+    final ready = <String>[];
+    for (final slot in slots) {
+      if (!slot.done) break;
+      if (slot.committed) continue;
+      slot.committed = true;
+      final t = slot.text;
+      if (t != null && t.isNotEmpty) ready.add(t);
+    }
+    return ready.join(' ');
+  }
+
+  Future<String?> _captureAndTranscribeFallback(
+    int seq, {
+    void Function(String delta)? onCommitChunk,
+  }) async {
     if (!BistreHostBridge.canCaptureMic || _ses.disposed) return null;
     final done = Completer<bool>();
     _ses.chatState.dictationFallbackCompleter = done;
-    final rawPcm = await captureDictationMicPcm(
+    final slots = <_DictationSegmentSlot>[];
+    Object? lastError;
+
+    void enqueueSegment(Uint8List pcm) {
+      if (_ses.disposed || _ses.chatState.dictationSeq != seq) return;
+      late final _DictationSegmentSlot slot;
+      slot = _DictationSegmentSlot(
+        _transcribeSegmentWav(seq, pcm, (e) => lastError = e).then((text) {
+          slot
+            ..text = text
+            ..done = true;
+          if (!_ses.disposed && _ses.chatState.dictationSeq == seq) {
+            _refreshDictationPreview(slots);
+          }
+          return text;
+        }),
+      );
+      slots.add(slot);
+    }
+
+    final tailPcm = await streamDictationMicPcm(
       done: done,
       isActive: () => _ses.chatState.dictationSeq == seq,
       onCleared: () {
@@ -117,57 +191,104 @@ abstract class _VoiceControllerBase {
           _ses.chatState.dictationFallbackCompleter = null;
         }
       },
+      onSegment: enqueueSegment,
       onAmplitude: _pushVoiceAmplitude,
     );
     _resetVoiceAmplitude();
-    if (_ses.disposed || rawPcm?.isEmpty == true) return null;
-    if (rawPcm == null) {
+    if (_ses.disposed || _ses.chatState.dictationSeq != seq) {
+      _med.dictatingTranscribing = false;
+      _setDictationPreview('');
+      _notifyVoiceControls();
+      return null;
+    }
+    if (tailPcm == null) {
+      _med.dictatingTranscribing = false;
+      _setDictationPreview('');
+      _notifyVoiceControls();
       _showMicUnavailable(lastHostAudioError?.compactSummary);
       return null;
     }
-    if (rawPcm.length < _kFallbackPcmMinBytes) {
+    if (tailPcm.isNotEmpty) enqueueSegment(tailPcm);
+    if (slots.isEmpty) {
+      _med.dictatingTranscribing = false;
+      _setDictationPreview('');
+      _notifyVoiceControls();
       _folio.showToast(L10nKey.voiceDictateNoSpeech);
       return null;
     }
-    _med.dictatingTranscribing = true;
-    _notifyVoiceControls();
+
+    final readyPrefix = _takeReadyPrefix(slots);
+    if (onCommitChunk != null && readyPrefix.isNotEmpty) {
+      onCommitChunk(readyPrefix);
+    }
+
+    final hasPending = slots.any((s) => !s.done);
+    if (hasPending && !_med.dictatingTranscribing) {
+      _med.dictatingTranscribing = true;
+      _notifyVoiceControls();
+    }
     try {
-      final wav = CalmChime.allocateMonoPcm16Wav(
-        rawPcm.length,
-        sampleRateHz: 16000,
-      )..setRange(44, 44 + rawPcm.length, rawPcm);
-      final text = (await _gw.transcribeDictationAudio(wav)).trim();
-      if (_ses.disposed) return null;
-      if (text.isNotEmpty) return text;
-      _folio.showToast(L10nKey.voiceDictateNoSpeech);
-    } catch (e) {
-      _folio.noteNonFatal('dictate_audio_fallback', e);
-      if (!_ses.disposed) {
+      for (final slot in slots) {
+        if (!slot.done) await slot.future;
+        if (_ses.disposed || _ses.chatState.dictationSeq != seq) return null;
+        if (onCommitChunk != null && !slot.committed) {
+          slot.committed = true;
+          final t = slot.text;
+          if (t != null && t.isNotEmpty) onCommitChunk(t);
+        }
+      }
+      final combined = slots
+          .map((s) => s.text)
+          .whereType<String>()
+          .where((t) => t.isNotEmpty)
+          .join(' ')
+          .trim();
+      if (combined.isNotEmpty) return combined;
+      if (lastError != null) {
         _folio.showToast(
-          L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(e)) ??
+          L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(lastError!)) ??
               L10nKey.voiceDictateMicUnavailable,
           tone: ToastTone.error,
         );
+      } else {
+        _folio.showToast(L10nKey.voiceDictateNoSpeech);
       }
+      return null;
     } finally {
-      _med.dictatingTranscribing = false;
-      _notifyVoiceControls();
+      if (_ses.chatState.dictationSeq == seq) {
+        _med.dictatingTranscribing = false;
+        _setDictationPreview('');
+        _notifyVoiceControls();
+      }
     }
-    return null;
   }
 
   Future<String?> _resolveDictationText(
     int seq, {
     bool allowCancelled = true,
+    void Function(String delta)? onCommitChunk,
   }) async {
-    final text = (await _readRawDictation() ?? '').trim();
+    final detachPartial = BistreHostBridge.attachDictationPartialListener((p) {
+      if (!_ses.disposed && _ses.chatState.dictationSeq == seq) {
+        _setDictationPreview(p);
+      }
+    });
+    final String text;
+    try {
+      text = (await _readRawDictation() ?? '').trim();
+    } finally {
+      detachPartial();
+    }
     if (_ses.disposed || _ses.chatState.dictationSeq != seq) return null;
     if (text.startsWith(_kDictateStatusPrefix)) {
       switch (text.substring(_kDictateStatusPrefix.length)) {
         case 'mic_unavailable':
           if (allowCancelled && !_med.dictatingActive) return null;
           if (BistreHostBridge.canCaptureMic) {
-            return _captureAndTranscribeFallback(seq);
+            return _captureAndTranscribeFallback(
+              seq,
+              onCommitChunk: onCommitChunk,
+            );
           }
           _showMicUnavailable();
         case 'cancelled' when allowCancelled:
@@ -185,11 +306,19 @@ abstract class _VoiceControllerBase {
       }
       return null;
     }
+    onCommitChunk?.call(text);
     return text;
   }
 
   Future<void> _endDictation({required bool pause, bool commit = true}) async {
     final pending = _ses.chatState.dictationFallbackCompleter;
+    if (!pause &&
+        commit &&
+        pending == null &&
+        !_med.dictatingActive &&
+        _med.dictatingTranscribing) {
+      return;
+    }
     final hadState =
         _med.dictatingActive ||
         _med.dictatingTranscribing ||
@@ -197,17 +326,20 @@ abstract class _VoiceControllerBase {
         pending != null;
     if (!hadState) return;
     if (pause || !commit) _ses.chatState.dictationSeq++;
+    final committingFallback =
+        pending != null && !pending.isCompleted && !pause && commit;
     _ses.chatState
       ..dictationFallbackCompleter = null
       ..dictationPaused = pause;
     _med
       ..dictatingActive = false
-      ..dictatingTranscribing = false;
+      ..dictatingTranscribing = committingFallback;
+    if (!committingFallback) _setDictationPreview('');
     _resetVoiceAmplitude();
     _notifyVoiceControls();
     if (pending != null && !pending.isCompleted) {
       pending.complete(!pause && commit);
-      if (!pause && commit) return;
+      if (committingFallback) return;
     }
     await BistreHostBridge.stopVoiceDictation();
   }
@@ -222,7 +354,9 @@ abstract class _VoiceControllerBase {
 class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
   VoiceController(super.folio);
 
-  Future<String?> dictateVoiceOnce() async {
+  Future<String?> dictateVoiceOnce({
+    void Function(String delta)? onCommitChunk,
+  }) async {
     if (_ses.disposed) return null;
     if (_med.dictatingActive) {
       await stopDictation();
@@ -232,14 +366,16 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
     if (_ses.disposed) return null;
     final seq = ++_ses.chatState.dictationSeq;
     _ses.chatState.dictationPaused = false;
+    _setDictationPreview('');
     _med.dictatingActive = true;
     _folio.showToast(L10nKey.voicePillListeningToast);
     _notifyVoiceControls();
     try {
-      return await _resolveDictationText(seq);
+      return await _resolveDictationText(seq, onCommitChunk: onCommitChunk);
     } finally {
       if (_ses.chatState.dictationSeq == seq) {
         _med.dictatingActive = false;
+        _setDictationPreview('');
         _notifyVoiceControls();
       }
     }
@@ -257,8 +393,20 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
   Future<void> continueDictationIntoComposer() async {
     if (_ses.disposed) return;
     final targetThreadId = _ts.activeThread?.id, targetEpoch = _ts.draftEpoch;
-    final heard = await dictateVoiceOnce();
-    if (heard == null ||
+    var insertedAny = false;
+    final heard = await dictateVoiceOnce(
+      onCommitChunk: (delta) {
+        if (_ses.disposed ||
+            _ts.activeThread?.id != targetThreadId ||
+            _ts.draftEpoch != targetEpoch) {
+          return;
+        }
+        insertedAny = true;
+        _folio.composerDraftController.insertDraftText(delta);
+      },
+    );
+    if (insertedAny ||
+        heard == null ||
         heard.isEmpty ||
         _ses.disposed ||
         _ts.activeThread?.id != targetThreadId ||
@@ -329,4 +477,13 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
     _setSpeakingNodeId(null);
     await BistreHostBridge.stopAudioPlayback();
   }
+}
+
+class _DictationSegmentSlot {
+  _DictationSegmentSlot(this.future);
+
+  final Future<String?> future;
+  bool done = false;
+  String? text;
+  bool committed = false;
 }

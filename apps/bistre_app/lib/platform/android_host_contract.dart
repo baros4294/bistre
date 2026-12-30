@@ -26,6 +26,7 @@ class AndroidHostContract {
       callbackPendingPickerResult = 'onPendingPickerResult',
       callbackFilesDropped = 'onFilesDropped',
       callbackMicPcmChunk = 'onMicPcmChunk',
+      callbackDictationPartial = 'onDictationPartial',
       callbackMediaPlaybackFailed = 'onMediaPlaybackFailed';
 
   static const androidDesktopHostCallbacks = <String>{
@@ -35,6 +36,7 @@ class AndroidHostContract {
     callbackPendingPickerResult,
     callbackFilesDropped,
     callbackMicPcmChunk,
+    callbackDictationPartial,
     callbackMediaPlaybackFailed,
   };
 

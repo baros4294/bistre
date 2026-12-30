@@ -92,7 +92,10 @@ class ThreadController extends _ThreadControllerBase with _ThreadMutations {
       target = _ts.findThread(threadId);
     }
     if (target == null) return;
-    if (_ts.activeThread?.id != target.id) _ses.chatState.dictationSeq++;
+    if (_ts.activeThread?.id != target.id) {
+      _ses.chatState.dictationSeq++;
+      unawaited(_folio.voiceController.cancelDictation());
+    }
     await _folio.guardVoid(() async {
       await _folio.threadActivationController.activateThread(target!);
       if (_ses.disposed) return;
@@ -124,6 +127,7 @@ class ThreadController extends _ThreadControllerBase with _ThreadMutations {
       projectId: projectId,
     );
     if (_ses.disposed) return;
+    unawaited(_folio.voiceController.cancelDictation());
     _ts.upsertThread(created, reorder: true);
     final (_, health, stats) = await (
       _folio.threadActivationController.activateThread(created),

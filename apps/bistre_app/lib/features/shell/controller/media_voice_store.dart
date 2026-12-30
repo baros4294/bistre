@@ -24,7 +24,9 @@ class MediaVoiceStore extends ChangeNotifier {
   bool dictatingActive = false,
       dictatingTranscribing = false,
       liveVoiceConnecting = false;
-  String liveVoiceState = 'idle', liveVoiceTranscript = '';
+  String liveVoiceState = 'idle',
+      liveVoiceTranscript = '',
+      dictationPreview = '';
   bool liveVoiceTranscriptIsUser = false;
 
   String? get speakingNodeId => speakingNodeIdNotifier.value;
@@ -140,31 +142,189 @@ double computePcm16RmsNormalized(Uint8List pcmBytes) {
   return (math.sqrt(rms) * 1.45).clamp(0.0, 1.0);
 }
 
-/// Captures 16 kHz 16-bit mono PCM chunks from the host microphone until [done]
-/// completes or the 30-second cap is reached. Returns `null` if mic startup fails,
-/// empty bytes if cancelled without transcription, or captured PCM bytes otherwise.
-Future<Uint8List?> captureDictationMicPcm({
+/// Voice-activity-detected (VAD) incremental PCM segmenter for 16 kHz 16-bit
+/// mono microphone streams. Trims leading and trailing silence, drops pure
+/// silence clips, flushes segments on short silence boundaries or rolling cap,
+/// and exposes [flushTail] for immediate Stop handling.
+class DictationVadSegmenter {
+  DictationVadSegmenter({
+    this.speechRmsThreshold = kDefaultSpeechRmsThreshold,
+    this.silenceBoundaryBytes = kDefaultSilenceBoundaryBytes,
+    this.minSpeechBytes = kDefaultMinSpeechBytes,
+    this.preRollBytes = kDefaultPreRollBytes,
+    this.postRollBytes = kDefaultPostRollBytes,
+    this.maxSegmentBytes = kDefaultMaxSegmentBytes,
+  });
+
+  static const int kBytesPerSecond = 16000 * 2;
+  static const double kDefaultSpeechRmsThreshold = 0.08;
+  static const int kDefaultSilenceBoundaryBytes = 16000; // 500 ms
+  static const int kDefaultMinSpeechBytes = 4800; // 150 ms
+  static const int kDefaultPreRollBytes = 4800; // 150 ms
+  static const int kDefaultPostRollBytes = 3200; // 100 ms
+  static const int kDefaultMaxSegmentBytes = kBytesPerSecond * 6; // 6 s
+
+  final double speechRmsThreshold;
+  final int silenceBoundaryBytes;
+  final int minSpeechBytes;
+  final int preRollBytes;
+  final int postRollBytes;
+  final int maxSegmentBytes;
+
+  final List<Uint8List> _preRoll = <Uint8List>[];
+  int _preRollBytes = 0;
+
+  final List<Uint8List> _segmentChunks = <Uint8List>[];
+  int _segmentBytes = 0;
+  int _speechBytes = 0;
+  int _trailingSilenceBytes = 0;
+  int _lastSpeechChunkIndex = -1;
+  bool _inSpeech = false;
+
+  /// Whether the active tail buffer currently holds enough speech to transcribe.
+  bool get hasPendingSpeech => _inSpeech && _speechBytes >= minSpeechBytes;
+
+  /// Clears all buffered audio without emitting a segment.
+  void reset() {
+    _preRoll.clear();
+    _preRollBytes = 0;
+    _clearSegment();
+  }
+
+  void _clearSegment() {
+    _segmentChunks.clear();
+    _segmentBytes = 0;
+    _speechBytes = 0;
+    _trailingSilenceBytes = 0;
+    _lastSpeechChunkIndex = -1;
+    _inSpeech = false;
+  }
+
+  /// Feeds one 16-bit PCM chunk and its normalized RMS level (`0.0..1.0`).
+  /// Returns a trimmed speech segment when a silence boundary or max-segment
+  /// cap is reached, or `null` while buffering.
+  Uint8List? addChunk(Uint8List chunk, double rms) {
+    if (chunk.length < 2) return null;
+    final isSpeech = rms >= speechRmsThreshold;
+    if (!_inSpeech) {
+      if (!isSpeech) {
+        _pushPreRoll(chunk);
+        return null;
+      }
+      _inSpeech = true;
+      for (final pre in _preRoll) {
+        _segmentChunks.add(pre);
+        _segmentBytes += pre.length;
+      }
+      _preRoll.clear();
+      _preRollBytes = 0;
+      _segmentChunks.add(chunk);
+      _segmentBytes += chunk.length;
+      _speechBytes = chunk.length;
+      _trailingSilenceBytes = 0;
+      _lastSpeechChunkIndex = _segmentChunks.length - 1;
+      if (_segmentBytes >= maxSegmentBytes) return _drainSegment();
+      return null;
+    }
+
+    _segmentChunks.add(chunk);
+    _segmentBytes += chunk.length;
+    if (isSpeech) {
+      _speechBytes += chunk.length;
+      _trailingSilenceBytes = 0;
+      _lastSpeechChunkIndex = _segmentChunks.length - 1;
+    } else {
+      _trailingSilenceBytes += chunk.length;
+    }
+    if (_trailingSilenceBytes >= silenceBoundaryBytes ||
+        _segmentBytes >= maxSegmentBytes) {
+      return _drainSegment();
+    }
+    return null;
+  }
+
+  /// Flushes any remaining speech in the active buffer on Stop. Returns `null`
+  /// when the tail is pure silence or below [minSpeechBytes].
+  Uint8List? flushTail() => _inSpeech ? _drainSegment() : null;
+
+  void _pushPreRoll(Uint8List chunk) {
+    if (preRollBytes <= 0) return;
+    _preRoll.add(chunk);
+    _preRollBytes += chunk.length;
+    while (_preRoll.length > 1 && _preRollBytes > preRollBytes) {
+      _preRollBytes -= _preRoll.removeAt(0).length;
+    }
+    if (_preRoll.length == 1 && _preRollBytes > preRollBytes) {
+      final kept = preRollBytes & ~1;
+      final only = _preRoll[0];
+      _preRoll[0] = only.sublist(only.length - kept);
+      _preRollBytes = kept;
+    }
+  }
+
+  Uint8List? _drainSegment() {
+    if (_speechBytes < minSpeechBytes || _lastSpeechChunkIndex < 0) {
+      _clearSegment();
+      return null;
+    }
+    final out = BytesBuilder(copy: false);
+    for (var i = 0; i <= _lastSpeechChunkIndex; i++) {
+      out.add(_segmentChunks[i]);
+    }
+    var postAdded = 0;
+    for (
+      var i = _lastSpeechChunkIndex + 1;
+      i < _segmentChunks.length && postAdded < postRollBytes;
+      i++
+    ) {
+      final c = _segmentChunks[i];
+      final take = math.min(c.length, (postRollBytes - postAdded) & ~1);
+      if (take <= 0) break;
+      out.add(take == c.length ? c : c.sublist(0, take));
+      postAdded += take;
+    }
+    _clearSegment();
+    final bytes = out.takeBytes();
+    return bytes.isEmpty ? null : bytes;
+  }
+}
+
+/// Streams 16 kHz 16-bit mono PCM chunks from the host microphone through
+/// [DictationVadSegmenter], invoking [onSegment] for each completed speech
+/// segment during capture. On completion, detaches the listener immediately and
+/// fires native mic teardown concurrently so Stop never blocks tail commit.
+/// Returns `null` if mic startup fails, empty bytes if cancelled or silent tail,
+/// or the trimmed tail PCM bytes otherwise.
+Future<Uint8List?> streamDictationMicPcm({
   required Completer<bool> done,
   required bool Function() isActive,
   required VoidCallback onCleared,
+  required void Function(Uint8List segmentPcm) onSegment,
   ValueChanged<double>? onAmplitude,
+  DictationVadSegmenter? segmenter,
   int maxBytes = 16000 * 2 * 30,
 }) async {
-  final pcm = BytesBuilder(copy: false);
+  final vad = segmenter ?? DictationVadSegmenter();
+  var totalBytes = 0;
   BistreHostBridge.attachMicPcmListener((pcmBase64) {
     if (!isActive() || done.isCompleted) return;
     try {
       final chunk = base64Decode(pcmBase64);
-      if (onAmplitude != null && chunk.length >= 2) {
-        onAmplitude(computePcm16RmsNormalized(chunk));
-      }
-      final remaining = maxBytes - pcm.length;
-      if (remaining > 0) {
-        pcm.add(
-          chunk.length <= remaining ? chunk : chunk.sublist(0, remaining),
-        );
-      }
-      if (pcm.length >= maxBytes && !done.isCompleted) done.complete(true);
+      if (chunk.length < 2) return;
+      final rms = math.max(
+        computePcm16RmsNormalized(chunk),
+        BistreHostBridge.lastMicInputLevel,
+      );
+      onAmplitude?.call(rms);
+      final remaining = maxBytes - totalBytes;
+      if (remaining <= 0) return;
+      final clipped = chunk.length <= remaining
+          ? chunk
+          : chunk.sublist(0, remaining & ~1);
+      totalBytes += clipped.length;
+      final completed = vad.addChunk(clipped, rms);
+      if (completed != null) onSegment(completed);
+      if (totalBytes >= maxBytes && !done.isCompleted) done.complete(true);
     } on FormatException {
       // Ignore malformed PCM chunk.
     }
@@ -184,6 +344,10 @@ Future<Uint8List?> captureDictationMicPcm({
   final shouldTranscribe = await done.future;
   timeout.cancel();
   clear();
-  await BistreHostBridge.stopMicCapture();
-  return shouldTranscribe ? pcm.takeBytes() : Uint8List(0);
+  unawaited(BistreHostBridge.stopMicCapture());
+  if (!shouldTranscribe) {
+    vad.reset();
+    return Uint8List(0);
+  }
+  return vad.flushTail() ?? Uint8List(0);
 }

@@ -86,6 +86,7 @@ class BistreHostBridge {
   static DesktopHostDelegate? desktop;
   static final List<Future<void> Function(MethodCall call)> _extraHandlers = [];
   static final _micPcmListeners = <void Function(String)>{};
+  static final _dictationPartialListeners = <void Function(String)>{};
   static final _micErrorListeners = <void Function(String)>{};
   static final _filesDroppedListeners = <void Function(List<String>)>{};
   static final _mediaPlaybackFailedListeners = <VoidCallback>{};
@@ -136,6 +137,12 @@ class BistreHostBridge {
         if (call.arguments case final String b64 when b64.isNotEmpty) {
           for (final l in List.of(_micPcmListeners)) {
             l(b64);
+          }
+        }
+      case 'onDictationPartial':
+        if (call.arguments case final String text when text.isNotEmpty) {
+          for (final l in List.of(_dictationPartialListeners)) {
+            l(text);
           }
         }
       default:
@@ -219,6 +226,15 @@ class BistreHostBridge {
 
   static void detachMicPcmListener([void Function(String)? cb]) =>
       cb == null ? _micPcmListeners.clear() : _micPcmListeners.remove(cb);
+
+  static VoidCallback attachDictationPartialListener(
+    void Function(String partialText) cb,
+  ) => _attachListener(_dictationPartialListeners, cb);
+
+  static void detachDictationPartialListener([void Function(String)? cb]) =>
+      cb == null
+      ? _dictationPartialListeners.clear()
+      : _dictationPartialListeners.remove(cb);
 
   static VoidCallback attachMicErrorListener(void Function(String error) cb) {
     _micErrorListeners.add(cb);
