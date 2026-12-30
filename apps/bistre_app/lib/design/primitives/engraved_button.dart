@@ -67,30 +67,29 @@ class EngravedButton extends StatefulWidget {
 typedef _ButtonPalette = ({Color bg, Color fg, Color outline});
 
 class _EngravedButtonState extends State<EngravedButton> {
-  bool _pressed = false;
+  Color _destructiveTint(
+    BistreThemeData theme, {
+    required bool hovered,
+    required bool pressed,
+  }) => BistreHsv.blendOver(
+    theme.statusErr.withValues(
+      alpha: pressed
+          ? (theme.isDark ? 0.22 : 0.14)
+          : hovered
+          ? (theme.isDark ? 0.16 : 0.10)
+          : (theme.isDark ? 0.10 : 0.05),
+    ),
+    theme.bgElevated,
+  );
 
-  void _setPressed(bool v) {
-    if (!mounted) return;
-    if (_pressed != v) setState(() => _pressed = v);
-  }
-
-  Color _destructiveTint(BistreThemeData theme, {required bool hovered}) =>
-      BistreHsv.blendOver(
-        theme.statusErr.withValues(
-          alpha: _pressed
-              ? (theme.isDark ? 0.22 : 0.14)
-              : hovered
-              ? (theme.isDark ? 0.16 : 0.10)
-              : (theme.isDark ? 0.10 : 0.05),
-        ),
-        theme.bgElevated,
-      );
-
-  Color _dangerHintBg(BistreThemeData theme, {required bool hovered}) =>
-      hovered || _pressed
+  Color _dangerHintBg(
+    BistreThemeData theme, {
+    required bool hovered,
+    required bool pressed,
+  }) => hovered || pressed
       ? BistreHsv.blendOver(
           theme.statusErr.withValues(
-            alpha: _pressed
+            alpha: pressed
                 ? (theme.isDark ? 0.16 : 0.10)
                 : (theme.isDark ? 0.10 : 0.05),
           ),
@@ -102,14 +101,21 @@ class _EngravedButtonState extends State<EngravedButton> {
     BistreThemeData theme, {
     required bool enabled,
     required bool hovered,
+    required bool pressed,
   }) {
     // Disabled buttons stay legible with distinct tonal fills and zero saveLayer.
     Color? cachedDestructiveTint;
-    Color destructiveTint() =>
-        cachedDestructiveTint ??= _destructiveTint(theme, hovered: hovered);
+    Color destructiveTint() => cachedDestructiveTint ??= _destructiveTint(
+      theme,
+      hovered: hovered,
+      pressed: pressed,
+    );
     Color? cachedDangerHintBg;
-    Color dangerHintBg() =>
-        cachedDangerHintBg ??= _dangerHintBg(theme, hovered: hovered);
+    Color dangerHintBg() => cachedDangerHintBg ??= _dangerHintBg(
+      theme,
+      hovered: hovered,
+      pressed: pressed,
+    );
 
     final Color bg;
     if (!enabled) {
@@ -127,15 +133,15 @@ class _EngravedButtonState extends State<EngravedButton> {
         );
       }
     } else if (widget.borderless || widget.quiet) {
-      bg = hovered || _pressed
-          ? hoverPressTint(theme, pressed: _pressed)
+      bg = hovered || pressed
+          ? hoverPressTint(theme, pressed: pressed)
           : const Color(0x00000000);
     } else if (widget.primary) {
-      bg = _pressed || hovered
+      bg = pressed || hovered
           ? opaqueStateFill(
               theme.accentWax,
               onFill: theme.onAccentWax,
-              amount: _pressed ? 0.17 : 0.09,
+              amount: pressed ? 0.17 : 0.09,
               minRatio: theme.reducedEffects ? 7.0 : 4.5,
             )
           : theme.accentWax;
@@ -152,14 +158,14 @@ class _EngravedButtonState extends State<EngravedButton> {
         tonalBase,
         theme,
         hovered: hovered,
-        pressed: _pressed,
+        pressed: pressed,
       );
     } else {
       bg = oklchSurfaceState(
         theme.bgElevated,
         theme,
         hovered: hovered,
-        pressed: _pressed,
+        pressed: pressed,
       );
     }
 
@@ -173,11 +179,11 @@ class _EngravedButtonState extends State<EngravedButton> {
         ? BistreAccentOption.readableInk(theme.statusErr, <Color>[
             destructiveTint(),
           ], theme.inkPrimary)
-        : widget.dangerHint && (hovered || _pressed)
+        : widget.dangerHint && (hovered || pressed)
         ? BistreAccentOption.readableInk(theme.statusErr, <Color>[
             dangerHintBg(),
           ], theme.inkPrimary)
-        : widget.quiet && !hovered && !_pressed
+        : widget.quiet && !hovered && !pressed
         ? theme.inkSecondary
         : theme.inkPrimary;
 
@@ -197,7 +203,7 @@ class _EngravedButtonState extends State<EngravedButton> {
         : widget.destructive
         ? theme.statusErr
         : widget.dangerHint
-        ? (theme.reducedEffects || hovered || _pressed
+        ? (theme.reducedEffects || hovered || pressed
               ? theme.statusErr
               : BistreHsv.blendOver(
                   theme.statusErr.withValues(alpha: theme.isDark ? 0.42 : 0.34),
@@ -205,12 +211,12 @@ class _EngravedButtonState extends State<EngravedButton> {
                 ))
         : widget.quiet
         ? (theme.reducedEffects
-              ? (hovered || _pressed
+              ? (hovered || pressed
                     ? theme.borderControl
                     : theme.borderHairline)
               : const Color(0x00000000))
         : !theme.reducedEffects
-        ? (hovered || _pressed ? theme.borderControl : theme.borderHairline)
+        ? (hovered || pressed ? theme.borderControl : theme.borderHairline)
         : theme.borderControl;
     return (bg: bg, fg: fg, outline: outline);
   }
@@ -302,41 +308,36 @@ class _EngravedButtonState extends State<EngravedButton> {
           inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
           pressScale: 0.96,
           hoverScale: 1.012,
-          builder: (context, hovered, focused) {
+          stateBuilder: (context, hovered, focused, pressed) {
             final palette = _resolvePalette(
               theme,
               enabled: enabled,
               hovered: hovered,
+              pressed: pressed,
             );
-            final baseShadows = enabled && widget.primary && !_pressed
+            final baseShadows = enabled && widget.primary && !pressed
                 ? (hovered ? folioCardShadows(theme) : theme.cardShadow)
                 : const <BoxShadow>[];
-            return Listener(
-              onPointerDown: enabled ? (_) => _setPressed(true) : null,
-              onPointerUp: (_) => _setPressed(false),
-              onPointerCancel: (_) => _setPressed(false),
-              child: EaseDecoration(
-                decoration: bistreBox(
-                  color: palette.bg,
-                  radius: widget.pill
-                      ? BistreRadius.full
-                      : BistreRadius.control,
-                  borderColor: palette.outline,
-                  boxShadow: enabled && focused
-                      ? calibratedFocusRingShadows(
-                          theme,
-                          baseShadows: baseShadows,
-                        )
-                      : (baseShadows.isEmpty ? null : baseShadows),
-                ),
-                child: _buildContent(
-                  context,
-                  theme,
-                  enabled: enabled,
-                  fg: palette.fg,
-                ),
-              ).constrain(minHeight: minH, minWidth: 40),
-            );
+            return EaseDecoration(
+              snap: pressed,
+              decoration: bistreBox(
+                color: palette.bg,
+                radius: widget.pill ? BistreRadius.full : BistreRadius.control,
+                borderColor: palette.outline,
+                boxShadow: enabled && focused
+                    ? calibratedFocusRingShadows(
+                        theme,
+                        baseShadows: baseShadows,
+                      )
+                    : (baseShadows.isEmpty ? null : baseShadows),
+              ),
+              child: _buildContent(
+                context,
+                theme,
+                enabled: enabled,
+                fg: palette.fg,
+              ),
+            ).constrain(minHeight: minH, minWidth: 40);
           },
         ),
       ),

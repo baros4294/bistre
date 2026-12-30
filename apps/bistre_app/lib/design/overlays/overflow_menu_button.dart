@@ -106,22 +106,23 @@ class BistreOverflowMenuButton extends StatefulWidget {
 
 class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
   final GlobalKey _triggerKey = GlobalKey();
+  final LayerLink _link = LayerLink();
   FolioOverlayController? _ownCtrl, _listenedCtrl;
-  LayerLink? _link;
 
-  FolioOverlayController? get _activeCtrl => widget.controller ?? _ownCtrl;
+  FolioOverlayController get _activeCtrl =>
+      widget.controller ?? (_ownCtrl ??= FolioOverlayController());
 
   void _syncListener() {
     final target = widget.onOpenChanged != null ? _activeCtrl : null;
     if (_listenedCtrl == target) return;
-    _listenedCtrl?.openListenable.removeListener(_notifyOpenChanged);
+    _listenedCtrl?.mountedListenable.removeListener(_notifyOpenChanged);
     _listenedCtrl = target;
-    _listenedCtrl?.openListenable.addListener(_notifyOpenChanged);
+    _listenedCtrl?.mountedListenable.addListener(_notifyOpenChanged);
   }
 
   void _notifyOpenChanged() {
     if (_listenedCtrl case final ctrl?) {
-      widget.onOpenChanged?.call(ctrl.openListenable.value);
+      widget.onOpenChanged?.call(ctrl.mountedListenable.value);
     }
   }
 
@@ -139,16 +140,8 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
 
   @override
   void dispose() {
-    _listenedCtrl?.openListenable.removeListener(_notifyOpenChanged);
+    _listenedCtrl?.mountedListenable.removeListener(_notifyOpenChanged);
     super.dispose();
-  }
-
-  void _openLazy() {
-    final ctrl = _ownCtrl ??= FolioOverlayController();
-    _link ??= LayerLink();
-    _syncListener();
-    setState(() {});
-    ctrl.show();
   }
 
   Widget _buildButton(
@@ -176,16 +169,13 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
   @override
   Widget build(BuildContext context) {
     final ctrl = _activeCtrl;
-    if (ctrl == null) {
-      return _buildButton(context, open: false, onPressed: _openLazy);
-    }
-    final link = _link ??= LayerLink();
     return anchoredPopoverTrigger(
       controller: ctrl,
-      link: link,
+      link: _link,
+      reduceMotionOverride: widget.reduceMotionOverride,
       overlayBuilder: (ctx) => BistreAnchoredPopover(
         anchorContext: context,
-        link: link,
+        link: _link,
         onDismiss: () {
           widget.onDismiss?.call();
           ctrl.hide();

@@ -230,7 +230,7 @@ void main() {
   );
 
   testWidgets(
-    'AppearancePreviewCard keeps MoneyMicros on a single line inside horizontal ScrollEdgeFade at 200% phone width',
+    'AppearancePreviewCard wraps MoneyMicros vertically without horizontal ScrollEdgeFade at 200% phone width',
     (tester) async {
       for (final width in const <double>[320, 390]) {
         await pumpFresh(
@@ -245,32 +245,27 @@ void main() {
         final codeFinder = find.textContaining('MoneyMicros');
         expect(codeFinder, findsOneWidget);
         final codeText = tester.widget<Text>(codeFinder);
-        expect(codeText.softWrap, isFalse);
+        expect(codeText.softWrap, isTrue);
 
         final fadeFinder = find.ancestor(
           of: codeFinder,
           matching: find.byType(ScrollEdgeFade),
         );
-        expect(fadeFinder, findsOneWidget);
-        expect(tester.widget<ScrollEdgeFade>(fadeFinder).axis, Axis.horizontal);
+        expect(fadeFinder, findsNothing);
 
         final scrollFinder = find.ancestor(
           of: codeFinder,
           matching: find.byType(SingleChildScrollView),
         );
-        expect(scrollFinder, findsOneWidget);
-        expect(
-          tester.widget<SingleChildScrollView>(scrollFinder).scrollDirection,
-          Axis.horizontal,
-        );
+        expect(scrollFinder, findsNothing);
 
-        // Single-line height check: must not wrap onto multiple lines.
+        // Multi-line wrapped height check: wraps cleanly instead of clipping horizontally.
         final codeSize = tester.getSize(codeFinder);
         final inkText = tester.widget<InkText>(
           find.ancestor(of: codeFinder, matching: find.byType(InkText)),
         );
-        expect(inkText.softWrap, isFalse);
-        expect(codeSize.height, lessThan(60.0));
+        expect(inkText.softWrap, isTrue);
+        expect(codeSize.height, greaterThan(60.0));
         expect(tester.takeException(), isNull);
       }
     },

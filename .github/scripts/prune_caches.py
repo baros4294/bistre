@@ -19,6 +19,7 @@ TOOL_PREFIXES = (
     "mold-valgrind-debs-v1-",
     "mold-debs-v1-",
     "bistre-tool-bin-v1-",
+    "bistre-tool-win-bin-v1-",
     "mingw-debs-v1-",
     "ci-security-tools-v1-",
 )

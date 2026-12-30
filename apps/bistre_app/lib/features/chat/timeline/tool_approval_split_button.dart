@@ -158,6 +158,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
     final buttonHeight = math.max(32.0, 14.0 + 18.0 * textScaleOf(context));
     return FolioOverlay(
       controller: _popover,
+      scaleChild: false,
       overlayBuilder: _buildMenu,
       child: CompositedTransformTarget(
         link: _link,

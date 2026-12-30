@@ -51,7 +51,7 @@ class ContextMenuRegion extends StatefulWidget {
 class _ContextMenuRegionState extends State<ContextMenuRegion> {
   static const double _menuMinWidth = 220, _menuMaxWidth = 320;
 
-  FolioOverlayController? _menu;
+  final FolioOverlayController _menu = FolioOverlayController();
   FocusScopeNode? _menuScope;
   List<ContextMenuEntry> _activeEntries = const <ContextMenuEntry>[];
   Offset _at = Offset.zero;
@@ -61,7 +61,6 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   void _open(Offset global, {bool byKeyboard = false}) {
     final entries = widget.entriesBuilder();
     if (entries.isEmpty) return;
-    final menu = _menu ??= FolioOverlayController();
     final scope = _menuScope ??= FocusScopeNode();
     _returnFocus = FocusManager.instance.primaryFocus;
     AnchoredPopoverRegistry.register(_dismiss);
@@ -70,15 +69,15 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       _at = global;
       _openedByKeyboard = byKeyboard;
     });
-    menu.show();
+    _menu.show();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && menu.isShowing && !scope.hasFocus) scope.requestFocus();
+      if (mounted && _menu.isShowing && !scope.hasFocus) scope.requestFocus();
     });
   }
 
   void _dismiss() {
     AnchoredPopoverRegistry.unregister(_dismiss);
-    _menu?.hide();
+    _menu.hide();
     final prev = _returnFocus;
     _returnFocus = null;
     restoreFocusNextFrame(prev);
@@ -86,7 +85,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   @override
   void dispose() {
-    if (_menu != null) AnchoredPopoverRegistry.unregister(_dismiss);
+    AnchoredPopoverRegistry.unregister(_dismiss);
     _menuScope?.dispose();
     super.dispose();
   }
@@ -102,7 +101,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   KeyEventResult _handleRegionKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
-        (_menu?.isShowing ?? false) ||
+        _menu.openListenable.value ||
         isPrimaryFocusImeComposing()) {
       return KeyEventResult.ignored;
     }
@@ -117,14 +116,17 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
             !kb.isMetaPressed);
     if (!trigger) return KeyEventResult.ignored;
     _open(_keyboardAnchorOffset(), byKeyboard: true);
-    return (_menu?.isShowing ?? false)
+    return _menu.openListenable.value
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final region = Focus(
+  Widget build(BuildContext context) => FolioOverlay(
+    controller: _menu,
+    scaleChild: false,
+    overlayBuilder: _buildMenu,
+    child: Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: _handleRegionKey,
@@ -133,16 +135,8 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         onSecondaryTapUp: (d) => _open(d.globalPosition),
         child: widget.child,
       ),
-    );
-    final menu = _menu;
-    if (menu == null) return region;
-    return FolioOverlay(
-      controller: menu,
-      scaleChild: false,
-      overlayBuilder: _buildMenu,
-      child: region,
-    );
-  }
+    ),
+  );
 
   void _chooseEntry(ContextMenuEntry entry) {
     final action = entry.onSelected;
@@ -151,7 +145,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     AnchoredPopoverRegistry.unregister(_dismiss);
     final prev = _returnFocus;
     _returnFocus = null;
-    _menu?.hideNow();
+    _menu.hideNow();
     action();
     restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
