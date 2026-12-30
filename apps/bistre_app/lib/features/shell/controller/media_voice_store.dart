@@ -399,17 +399,24 @@ Future<Uint8List?> streamDictationMicPcm({
   return vad.flushTail() ?? Uint8List(0);
 }
 
-/// Reads OS dictation text while forwarding live partial results to [media].
+/// Reads OS dictation text while forwarding live partial results to [media]
+/// and optional [onPartial] listener.
 Future<String> readHostDictationWithPartials({
   required MediaVoiceStore media,
   required bool Function() isActive,
   required String statusPrefix,
+  void Function(String partial)? onPartial,
+  Future<String?> Function()? dictateHost,
 }) async {
   final detach = BistreHostBridge.attachDictationPartialListener((p) {
-    if (isActive()) media.setDictationPreview(p);
+    if (!isActive()) return;
+    media.setDictationPreview(p);
+    onPartial?.call(p);
   });
   try {
-    final raw = !BistreHostBridge.canDictate && BistreHostBridge.canCaptureMic
+    final raw = dictateHost != null
+        ? await dictateHost()
+        : !BistreHostBridge.canDictate && BistreHostBridge.canCaptureMic
         ? '${statusPrefix}mic_unavailable'
         : await BistreHostBridge.dictateVoiceOnce();
     return (raw ?? '').trim();

@@ -2,8 +2,11 @@ package dev.bistre.bistre_app
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,14 +21,19 @@ import java.util.Locale
 /**
  * Background Android speech-to-text controller backed by `SpeechRecognizer` + `RecognitionListener`.
  * Runs entirely behind Bistre's composer pill without launching any foreground speech popup,
- * honors the active in-app locale (`P2-2`), and guards every async callback with a session
- * generation counter + destroyed flag.
+ * honors the active in-app locale (`P2-2`), falls back once to on-device offline recognition on
+ * network drop or offline start, and guards every async callback with a session generation counter.
  */
 class AndroidSpeechDictation(
     private val activity: Activity,
     private val requestAudioPermission: () -> Unit,
     private val onPartialResult: (String) -> Unit = {},
-    private val recognizerFactory: ((Boolean) -> RecognizerHandle?)? = null,
+    internal val recognizerFactory: ((Boolean) -> RecognizerHandle?)? = null,
+    internal val isOnDeviceAvailable: () -> Boolean = {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+    },
+    internal val isNetworkOnline: () -> Boolean = { isDeviceNetworkOnline(activity) },
 ) {
     interface RecognizerHandle {
         fun setRecognitionListener(listener: RecognitionListener)
@@ -50,6 +58,22 @@ class AndroidSpeechDictation(
     internal companion object {
         const val STOP_FALLBACK_WITH_PARTIAL_MS = 220L
         const val STOP_FALLBACK_EMPTY_MS = 900L
+
+        internal fun isDeviceNetworkOnline(context: Context): Boolean =
+            runCatching {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+                    as? ConnectivityManager ?: return true
+                val active = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(active) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }.getOrDefault(true)
+
+        internal fun isRetryableNetworkError(error: Int): Boolean =
+            error == SpeechRecognizer.ERROR_NETWORK ||
+                error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                error == SpeechRecognizer.ERROR_SERVER ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -59,6 +83,7 @@ class AndroidSpeechDictation(
     private var stopRequested = false
     private var triedOnDeviceFallback = false
     private var lastPartialText = ""
+    private var fallbackPrefixText = ""
     private var activeLocaleTag: String? = null
     private var sessionGeneration: Long = 0L
     private var destroyed = false
@@ -75,6 +100,7 @@ class AndroidSpeechDictation(
             stopRequested = false
             triedOnDeviceFallback = false
             lastPartialText = ""
+            fallbackPrefixText = ""
             activeLocaleTag = localeTag?.trim()?.ifEmpty { null }
 
             val hasMic = ContextCompat.checkSelfPermission(
@@ -86,7 +112,7 @@ class AndroidSpeechDictation(
                 requestAudioPermission()
                 return@post
             }
-            beginListening(useOnDevice = false, myGen = sessionGeneration)
+            startSessionListening(myGen = sessionGeneration)
         }
     }
 
@@ -98,8 +124,29 @@ class AndroidSpeechDictation(
                 finishPending("__bistre_status:mic_unavailable")
                 return@post
             }
-            beginListening(useOnDevice = false, myGen = sessionGeneration)
+            startSessionListening(myGen = sessionGeneration)
         }
+    }
+
+    private fun startSessionListening(myGen: Long) {
+        val offline = !isNetworkOnline()
+        val startOnDevice = offline && isOnDeviceAvailable()
+        if (startOnDevice) {
+            triedOnDeviceFallback = true
+        }
+        beginListening(
+            useOnDevice = startOnDevice,
+            preferOffline = startOnDevice || offline,
+            myGen = myGen,
+        )
+    }
+
+    private fun combineWithPrefix(text: String): String {
+        val clean = text.trim()
+        val prefix = fallbackPrefixText
+        if (prefix.isEmpty()) return clean
+        if (clean.isEmpty()) return prefix
+        return "$prefix $clean"
     }
 
     fun stop() {
@@ -160,7 +207,7 @@ class AndroidSpeechDictation(
         return Locale.getDefault().toLanguageTag()
     }
 
-    private fun beginListening(useOnDevice: Boolean, myGen: Long) {
+    private fun beginListening(useOnDevice: Boolean, preferOffline: Boolean, myGen: Long) {
         if (destroyed || activity.isDestroyed || myGen != sessionGeneration) return
         destroyRecognizer()
         val sr = createRecognizer(useOnDevice)
@@ -179,11 +226,12 @@ class AndroidSpeechDictation(
 
             override fun onPartialResults(partialResults: Bundle?) {
                 if (destroyed || myGen != sessionGeneration) return
-                val partial = partialResults
+                val rawPartial = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     ?.trim()
                     .orEmpty()
+                val partial = combineWithPrefix(rawPartial)
                 if (partial.isNotEmpty() && partial != lastPartialText) {
                     val hadPartial = lastPartialText.isNotBlank()
                     lastPartialText = partial
@@ -196,12 +244,16 @@ class AndroidSpeechDictation(
 
             override fun onResults(results: Bundle?) {
                 if (destroyed || myGen != sessionGeneration) return
-                val spoken = results
+                val rawSpoken = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     ?.trim()
                     .orEmpty()
-                    .ifEmpty { lastPartialText }
+                val spoken = if (rawSpoken.isNotEmpty()) {
+                    combineWithPrefix(rawSpoken)
+                } else {
+                    lastPartialText
+                }
                 destroyRecognizer()
                 finishPending(spoken.ifEmpty { "__bistre_status:no_speech" })
             }
@@ -215,15 +267,16 @@ class AndroidSpeechDictation(
                     return
                 }
                 val canRetryOnDevice = !useOnDevice &&
+                    !stopRequested &&
                     !triedOnDeviceFallback &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    SpeechRecognizer.isOnDeviceRecognitionAvailable(activity) &&
-                    (error == SpeechRecognizer.ERROR_NETWORK ||
-                        error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
-                        error == SpeechRecognizer.ERROR_SERVER)
+                    isOnDeviceAvailable() &&
+                    isRetryableNetworkError(error)
                 if (canRetryOnDevice) {
                     triedOnDeviceFallback = true
-                    beginListening(useOnDevice = true, myGen = myGen)
+                    if (partial.isNotEmpty()) {
+                        fallbackPrefixText = partial
+                    }
+                    beginListening(useOnDevice = true, preferOffline = true, myGen = myGen)
                     return
                 }
                 destroyRecognizer()
@@ -251,6 +304,9 @@ class AndroidSpeechDictation(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.packageName)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            if (preferOffline) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
         }
         runCatching { sr.startListening(intent) }.onFailure {
             destroyRecognizer()
@@ -260,8 +316,8 @@ class AndroidSpeechDictation(
 
     private fun createRecognizer(useOnDevice: Boolean): RecognizerHandle? {
         recognizerFactory?.let { return it(useOnDevice) }
-        if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
+        if (useOnDevice) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isOnDeviceAvailable()) {
                 return runCatching {
                     SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
                 }.getOrNull()?.let(::PlatformRecognizerHandle)
@@ -273,9 +329,7 @@ class AndroidSpeechDictation(
                 SpeechRecognizer.createSpeechRecognizer(activity)
             }.getOrNull()?.let(::PlatformRecognizerHandle)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
-        ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isOnDeviceAvailable()) {
             triedOnDeviceFallback = true
             return runCatching {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
@@ -296,6 +350,7 @@ class AndroidSpeechDictation(
         pendingResult = null
         stopRequested = false
         lastPartialText = ""
+        fallbackPrefixText = ""
         cb.success(value)
     }
 }

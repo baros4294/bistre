@@ -5,6 +5,63 @@ typedef ComposerTriggerState = ({String prefix, String query, int selected});
 
 const kEmptyComposerTrigger = (prefix: '', query: '', selected: 0);
 
+/// Text controller that renders an active unfinalized dictation partial span
+/// with subtle soot-and-sepia composing styling without touching OS IME ranges.
+class ComposerTextEditingController extends TextEditingController {
+  TextRange _dictationPartialRange = TextRange.empty;
+
+  /// Character range of the currently live unfinalized dictation partial span.
+  TextRange get dictationPartialRange => _dictationPartialRange;
+
+  void setDictationPartialRange(TextRange range) {
+    if (_dictationPartialRange == range) return;
+    _dictationPartialRange = range;
+    notifyListeners();
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final range = _dictationPartialRange;
+    final raw = text;
+    if (!range.isValid ||
+        range.isCollapsed ||
+        isImeComposing(value) ||
+        range.start < 0 ||
+        range.end > raw.length) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    final theme = BistreTheme.of(context);
+    final partialStyle = (style ?? const TextStyle()).copyWith(
+      color: theme.reducedEffects ? theme.inkSecondary : theme.inkMuted,
+      fontStyle: FontStyle.italic,
+      decoration: TextDecoration.underline,
+      decorationStyle: TextDecorationStyle.dotted,
+      decorationColor: theme.reducedEffects
+          ? theme.borderControl
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.65 : 0.55),
+    );
+    return TextSpan(
+      style: style,
+      children: <InlineSpan>[
+        if (range.start > 0) TextSpan(text: raw.substring(0, range.start)),
+        TextSpan(
+          text: raw.substring(range.start, range.end),
+          style: partialStyle,
+        ),
+        if (range.end < raw.length) TextSpan(text: raw.substring(range.end)),
+      ],
+    );
+  }
+}
+
 /// Owns composer text editing, draft epoch synchronization, IME-safe clearing,
 /// `/` and `@` trigger navigation, dictation, steering pull, and submission.
 class ComposerInputSession {
@@ -20,7 +77,7 @@ class ComposerInputSession {
   final FocusNode focusNode;
   final bool Function() isMounted;
 
-  final textController = TextEditingController();
+  final textController = ComposerTextEditingController();
   final hasNonEmptyText = ValueNotifier(false);
   final triggerState = ValueNotifier(kEmptyComposerTrigger);
   final restoredDraftBannerVisible = ValueNotifier(false);
@@ -33,6 +90,12 @@ class ComposerInputSession {
   String? _sentWhileComposing;
   int _syncedDraftEpoch = -1;
   int _syncedInsertEpoch;
+  int _dictationSessionId = 0;
+  int _dictationSpanStart = -1;
+  int _dictationSpanLength = 0;
+  String _dictationLeadingSep = '';
+  String _dictationTrailingSep = '';
+  bool _applyingDictationUpdate = false;
 
   void attach() {
     controller.threadStore.addListener(syncDraftIfEpochChanged);
@@ -84,6 +147,8 @@ class ComposerInputSession {
     final text = textController.text;
     hasNonEmptyText.value = text.trim().isNotEmpty;
     if (text.isEmpty && isMounted()) restoredDraftBannerVisible.value = false;
+    if (_applyingDictationUpdate) return;
+    if (_hasDictationPartialSpan) _clearDictationPartialTracking();
     if (text == _lastDraftText) return;
     _lastDraftText = text;
     controller.composerDraftController.scheduleDraftSave(text);
@@ -161,6 +226,7 @@ class ComposerInputSession {
     if (epoch == _syncedDraftEpoch) return;
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = insert?.epoch ?? 0;
+    _clearDictationPartialTracking();
     final restored = _lastDraftText = controller.restoredDraft;
     restoredDraftBannerVisible.value = hasNonEmptyText.value = restored
         .trim()
@@ -172,6 +238,7 @@ class ComposerInputSession {
 
   void discardRestoredDraft() {
     clearTriggerMenu();
+    _clearDictationPartialTracking();
     _sentWhileComposing = null;
     _lastDraftText = '';
     textController.value = TextEditingValue.empty;
@@ -183,6 +250,7 @@ class ComposerInputSession {
 
   void clearSentText(String sent, {bool armStaleGuard = false}) {
     clearTriggerMenu();
+    _clearDictationPartialTracking();
     if (isMounted()) restoredDraftBannerVisible.value = false;
     final value = textController.value;
     if (!armStaleGuard && isImeComposing(value)) {
@@ -206,28 +274,137 @@ class ComposerInputSession {
     _setAndNotify(cur.isEmpty ? text : '$cur$sep$text', focus: focus);
   }
 
+  bool get _hasDictationPartialSpan => _dictationSpanStart >= 0;
+
+  void _clearDictationPartialTracking() {
+    _dictationSpanStart = -1;
+    _dictationSpanLength = 0;
+    _dictationLeadingSep = '';
+    _dictationTrailingSep = '';
+    textController.setDictationPartialRange(TextRange.empty);
+  }
+
+  static bool _isBoundarySpace(String s, int index) {
+    final code = s.codeUnitAt(index);
+    return code == 0x20 || code == 0x0A || code == 0x0D || code == 0x09;
+  }
+
+  void _applyDictationPartial(String rawPartial) {
+    final partial = rawPartial.trim();
+    if (partial.isEmpty ||
+        !isMounted() ||
+        isImeComposing(textController.value)) {
+      return;
+    }
+    final cur = textController.text;
+    var start = _dictationSpanStart;
+    var end = start + _dictationSpanLength;
+    if (start < 0 || end > cur.length) {
+      final sel = textController.selection;
+      start = sel.isValid ? sel.end.clamp(0, cur.length) : cur.length;
+      end = start;
+      _dictationLeadingSep = start > 0 && !_isBoundarySpace(cur, start - 1)
+          ? ' '
+          : '';
+      _dictationTrailingSep = end < cur.length && !_isBoundarySpace(cur, end)
+          ? ' '
+          : '';
+    }
+    final inserted = '$_dictationLeadingSep$partial$_dictationTrailingSep';
+    final next = cur.replaceRange(start, end, inserted);
+    final wordStart = start + _dictationLeadingSep.length;
+    final wordEnd = wordStart + partial.length;
+    _dictationSpanStart = start;
+    _dictationSpanLength = inserted.length;
+    _applyingDictationUpdate = true;
+    try {
+      textController
+        ..setDictationPartialRange(TextRange(start: wordStart, end: wordEnd))
+        ..value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: wordEnd),
+        );
+    } finally {
+      _applyingDictationUpdate = false;
+    }
+  }
+
+  void _commitDictationText(String rawText) {
+    final clean = rawText.trim();
+    if (clean.isEmpty || !isMounted() || isImeComposing(textController.value)) {
+      _revertDictationPartial();
+      return;
+    }
+    if (!_hasDictationPartialSpan) {
+      appendDraft(clean, ' ');
+      return;
+    }
+    final cur = textController.text;
+    final start = _dictationSpanStart;
+    final end = start + _dictationSpanLength;
+    final leading = _dictationLeadingSep;
+    final trailing = _dictationTrailingSep;
+    _dictationSpanStart = -1;
+    _dictationSpanLength = 0;
+    _dictationLeadingSep = '';
+    _dictationTrailingSep = '';
+    if (start < 0 || end > cur.length) {
+      textController.setDictationPartialRange(TextRange.empty);
+      appendDraft(clean, ' ');
+      return;
+    }
+    final inserted = '$leading$clean$trailing';
+    final next = cur.replaceRange(start, end, inserted);
+    final caret = start + leading.length + clean.length;
+    textController
+      ..setDictationPartialRange(TextRange.empty)
+      ..value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: caret),
+      );
+    handleTextChanged(next);
+  }
+
+  void _revertDictationPartial() {
+    if (!_hasDictationPartialSpan) return;
+    final cur = textController.text;
+    final start = _dictationSpanStart;
+    final end = start + _dictationSpanLength;
+    _dictationSpanStart = -1;
+    _dictationSpanLength = 0;
+    _dictationLeadingSep = '';
+    _dictationTrailingSep = '';
+    if (!isMounted() || start < 0 || end > cur.length) {
+      textController.setDictationPartialRange(TextRange.empty);
+      return;
+    }
+    final restored = cur.replaceRange(start, end, '');
+    _applyingDictationUpdate = true;
+    try {
+      textController
+        ..setDictationPartialRange(TextRange.empty)
+        ..value = TextEditingValue(
+          text: restored,
+          selection: TextSelection.collapsed(offset: start),
+        );
+    } finally {
+      _applyingDictationUpdate = false;
+    }
+    hasNonEmptyText.value = restored.trim().isNotEmpty;
+    handleTextChanged(restored);
+  }
+
   Future<void> dictate() async {
+    if (controller.voiceController.dictatingActive) {
+      await controller.voiceController.stopDictation();
+      return;
+    }
     final threadId = controller.activeThread?.id;
     final epoch = controller.draftEpoch;
+    final sessionId = ++_dictationSessionId;
     var insertedAny = false;
-    final text = await controller.voiceController.dictateVoiceOnce(
-      onCommitChunk: (delta) {
-        if (!canApplyAsyncComposerInsert(
-          controller,
-          textController,
-          isMounted,
-          threadId,
-          epoch,
-          requireEmpty: false,
-        )) {
-          return;
-        }
-        insertedAny = true;
-        appendDraft(delta, ' ');
-      },
-    );
-    if (!insertedAny &&
-        text != null &&
+    bool canApply() =>
+        sessionId == _dictationSessionId &&
         canApplyAsyncComposerInsert(
           controller,
           textController,
@@ -235,8 +412,30 @@ class ComposerInputSession {
           threadId,
           epoch,
           requireEmpty: false,
-        )) {
-      appendDraft(text, ' ');
+        );
+    final text = await controller.voiceController.dictateVoiceOnce(
+      onPartial: (partial) {
+        if (!canApply()) return;
+        _applyDictationPartial(partial);
+      },
+      onCommitChunk: (delta) {
+        if (!canApply()) {
+          if (sessionId == _dictationSessionId) _revertDictationPartial();
+          return;
+        }
+        insertedAny = true;
+        _commitDictationText(delta);
+      },
+      onCancel: () {
+        if (sessionId == _dictationSessionId) _revertDictationPartial();
+      },
+    );
+    if (!insertedAny && text != null && canApply()) {
+      insertedAny = true;
+      _commitDictationText(text);
+    }
+    if (!insertedAny && sessionId == _dictationSessionId) {
+      _revertDictationPartial();
     }
   }
 

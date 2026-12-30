@@ -198,6 +198,170 @@ class AudioMediaTest {
     }
 
     @Test
+    fun speechDictationFallsBackOnceToOnDeviceOnNetworkErrorsAndPreservesPartialPrefix() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        data class CreatedRecognizer(
+            val useOnDevice: Boolean,
+            var listener: android.speech.RecognitionListener? = null,
+            var startedIntent: android.content.Intent? = null,
+        )
+
+        val created = mutableListOf<CreatedRecognizer>()
+        val partials = mutableListOf<String>()
+        val dictation = AndroidSpeechDictation(
+            activity = activity,
+            requestAudioPermission = {},
+            onPartialResult = { partials.add(it) },
+            recognizerFactory = { useOnDevice ->
+                val rec = CreatedRecognizer(useOnDevice)
+                created.add(rec)
+                object : AndroidSpeechDictation.RecognizerHandle {
+                    override fun setRecognitionListener(listener: android.speech.RecognitionListener) {
+                        rec.listener = listener
+                    }
+                    override fun startListening(intent: android.content.Intent) {
+                        rec.startedIntent = intent
+                    }
+                    override fun stopListening() {}
+                    override fun cancel() {}
+                    override fun destroy() {}
+                }
+            },
+            isOnDeviceAvailable = { true },
+            isNetworkOnline = { true },
+        )
+
+        fun speechBundle(text: String) = android.os.Bundle().apply {
+            putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text))
+        }
+
+        // Network drop mid-utterance falls back to on-device with EXTRA_PREFER_OFFLINE and preserves prefix.
+        val result1 = RecordingResult()
+        dictation.start(result1, localeTag = "en")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, created.size)
+        assertFalse(created[0].useOnDevice)
+        assertFalse(
+            created[0].startedIntent!!.getBooleanExtra(
+                android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,
+                false,
+            ),
+        )
+
+        created[0].listener!!.onPartialResults(speechBundle("hello"))
+        created[0].listener!!.onError(android.speech.SpeechRecognizer.ERROR_NETWORK)
+
+        assertEquals(2, created.size)
+        assertTrue(created[1].useOnDevice)
+        assertTrue(
+            created[1].startedIntent!!.getBooleanExtra(
+                android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,
+                false,
+            ),
+        )
+        created[1].listener!!.onPartialResults(speechBundle("world"))
+        created[1].listener!!.onResults(speechBundle("world today"))
+        assertEquals(listOf("hello", "hello world"), partials)
+        assertEquals(listOf("hello world today"), result1.successValues)
+
+        // ERROR_NETWORK_TIMEOUT, ERROR_SERVER, and ERROR_SERVER_DISCONNECTED all trigger offline fallback.
+        for (errCode in listOf(
+            android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+            android.speech.SpeechRecognizer.ERROR_SERVER,
+            android.speech.SpeechRecognizer.ERROR_SERVER_DISCONNECTED,
+        )) {
+            created.clear()
+            val res = RecordingResult()
+            dictation.start(res, localeTag = "en")
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            created[0].listener!!.onError(errCode)
+            assertEquals(2, created.size)
+            assertTrue(created[1].useOnDevice)
+            assertTrue(
+                created[1].startedIntent!!.getBooleanExtra(
+                    android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,
+                    false,
+                ),
+            )
+            created[1].listener!!.onResults(speechBundle("recovered $errCode"))
+            assertEquals(listOf("recovered $errCode"), res.successValues)
+        }
+        dictation.destroy()
+    }
+
+    @Test
+    fun speechDictationGuardsAgainstInfiniteRetryAndStartsOfflineWhenDisconnected() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        data class CreatedRecognizer(
+            val useOnDevice: Boolean,
+            var listener: android.speech.RecognitionListener? = null,
+            var startedIntent: android.content.Intent? = null,
+        )
+
+        val created = mutableListOf<CreatedRecognizer>()
+        var online = true
+        val dictation = AndroidSpeechDictation(
+            activity = activity,
+            requestAudioPermission = {},
+            recognizerFactory = { useOnDevice ->
+                val rec = CreatedRecognizer(useOnDevice)
+                created.add(rec)
+                object : AndroidSpeechDictation.RecognizerHandle {
+                    override fun setRecognitionListener(listener: android.speech.RecognitionListener) {
+                        rec.listener = listener
+                    }
+                    override fun startListening(intent: android.content.Intent) {
+                        rec.startedIntent = intent
+                    }
+                    override fun stopListening() {}
+                    override fun cancel() {}
+                    override fun destroy() {}
+                }
+            },
+            isOnDeviceAvailable = { true },
+            isNetworkOnline = { online },
+        )
+
+        // Single-fallback guard: if the offline fallback also errors, do not retry a third time.
+        val guardResult = RecordingResult()
+        dictation.start(guardResult, localeTag = "en")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        created[0].listener!!.onError(android.speech.SpeechRecognizer.ERROR_NETWORK)
+        assertEquals(2, created.size)
+        created[1].listener!!.onError(android.speech.SpeechRecognizer.ERROR_NETWORK)
+        assertEquals(2, created.size)
+        assertEquals(listOf("__bistre_status:no_speech"), guardResult.successValues)
+
+        // Offline start: starts directly on on-device recognizer with EXTRA_PREFER_OFFLINE = true.
+        created.clear()
+        online = false
+        val offlineResult = RecordingResult()
+        dictation.start(offlineResult, localeTag = "en")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, created.size)
+        assertTrue(created[0].useOnDevice)
+        assertTrue(
+            created[0].startedIntent!!.getBooleanExtra(
+                android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,
+                false,
+            ),
+        )
+        val bundle = android.os.Bundle().apply {
+            putStringArrayList(
+                android.speech.SpeechRecognizer.RESULTS_RECOGNITION,
+                arrayListOf("offline note"),
+            )
+        }
+        created[0].listener!!.onResults(bundle)
+        assertEquals(listOf("offline note"), offlineResult.successValues)
+        dictation.destroy()
+    }
+
+    @Test
     fun micCaptureRoutesPermissionCallbackAndSupersedesPendingRequest() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         var requestCount = 0

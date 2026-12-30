@@ -26,6 +26,11 @@ abstract class _VoiceControllerBase {
   static const String _kDictateStatusPrefix = '__bistre_status:';
 
   int _ttsEpoch = 0;
+  int _cancelCallbackSeq = -1;
+  VoidCallback? _onDictationCancel;
+
+  @visibleForTesting
+  Future<String?> Function()? debugDictateHostOverride;
 
   ValueNotifier<int> get liveVoiceTranscriptNotifier =>
       _med.liveVoiceTranscriptNotifier;
@@ -121,11 +126,14 @@ abstract class _VoiceControllerBase {
     int seq, {
     bool allowCancelled = true,
     void Function(String delta)? onCommitChunk,
+    void Function(String partial)? onPartial,
   }) async {
     final text = await readHostDictationWithPartials(
       media: _med,
       isActive: () => !_ses.disposed && _ses.chatState.dictationSeq == seq,
       statusPrefix: _kDictateStatusPrefix,
+      onPartial: onPartial,
+      dictateHost: debugDictateHostOverride,
     );
     if (_ses.disposed || _ses.chatState.dictationSeq != seq) return null;
     if (text.startsWith(_kDictateStatusPrefix)) {
@@ -180,7 +188,13 @@ abstract class _VoiceControllerBase {
       if (force) _ses.chatState.dictationSeq++;
       return;
     }
-    if (!committing) _ses.chatState.dictationSeq++;
+    if (!committing) {
+      _ses.chatState.dictationSeq++;
+      final cancelCb = _onDictationCancel;
+      _onDictationCancel = null;
+      _cancelCallbackSeq = -1;
+      cancelCb?.call();
+    }
     final committingFallback =
         pending != null && !pending.isCompleted && committing;
     _ses.chatState
@@ -212,6 +226,8 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
 
   Future<String?> dictateVoiceOnce({
     void Function(String delta)? onCommitChunk,
+    void Function(String partial)? onPartial,
+    VoidCallback? onCancel,
   }) async {
     if (_ses.disposed) return null;
     if (_med.dictatingActive) {
@@ -221,14 +237,24 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
     if (liveVoiceActive) await stopLiveVoice();
     if (_ses.disposed) return null;
     final seq = ++_ses.chatState.dictationSeq;
+    _cancelCallbackSeq = seq;
+    _onDictationCancel = onCancel;
     _ses.chatState.dictationPaused = false;
     _med.clearDictationUi();
     _med.dictatingActive = true;
     _folio.showToast(L10nKey.voicePillListeningToast);
     _notifyVoiceControls();
     try {
-      return await _resolveDictationText(seq, onCommitChunk: onCommitChunk);
+      return await _resolveDictationText(
+        seq,
+        onCommitChunk: onCommitChunk,
+        onPartial: onPartial,
+      );
     } finally {
+      if (_cancelCallbackSeq == seq) {
+        _onDictationCancel = null;
+        _cancelCallbackSeq = -1;
+      }
       if (_ses.chatState.dictationSeq == seq) {
         _med.clearDictationUi(endActive: true);
         _notifyVoiceControls();
