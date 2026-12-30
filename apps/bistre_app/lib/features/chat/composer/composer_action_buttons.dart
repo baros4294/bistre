@@ -191,7 +191,7 @@ Widget composerVoiceIconButton(
 }) => BistreIconButton(
   icon: icon,
   size: 15,
-  dimension: 32,
+  dimension: compact ? 28 : 32,
   borderRadius: BistreRadius.chip,
   active: active,
   color: active

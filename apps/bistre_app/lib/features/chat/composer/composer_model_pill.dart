@@ -85,7 +85,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         ? '$switchLabel: $label, $thinkingLabel'
         : '$switchLabel: $label';
     final maxW = widget.compact
-        ? (textScaleOf(context) >= 1.5 ? 160.0 : 112.0)
+        ? 240.0
         : (textScaleOf(context) >= 1.5 ? 260.0 : 280.0);
     final reducedMotion = BistreMotion.shouldReduceMotion(
       context,
@@ -142,54 +142,58 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                   restFill: _pressed ? pressedFill : null,
                   bordered:
                       open || ((hovered || _pressed) && theme.reducedEffects),
-                  child: BistreSpacing.steb(6, 5, 6, 5).pad(
-                    bistreRow([
-                      LabIcon(
-                        iconSlug: activeProv.iconSlug,
-                        customIconPath: activeProv.customIconPath,
-                        dialect: activeProv.dialect,
-                        providerName: activeProv.name,
-                        modelId: modelName,
-                        size: 14,
-                      ),
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textDirection: TextDirection.ltr,
-                        style: BistreTypography.bodyCompact(
-                          theme.inkPrimary,
-                          config: theme.typography,
-                        ).copyWith(fontWeight: FontWeight.w600),
-                      ).constrain(maxWidth: maxW).flexible,
-                      if (showEffortInline) ...[
-                        SizedBox(
-                          width: 1,
-                          height: 12,
-                          child: ColoredBox(color: hairline),
-                        ),
-                        Text(
-                          effortLabel,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: BistreTypography.bodyCompact(
-                            isExplicitThinkingValue(effort)
-                                ? theme.accentBrass
-                                : theme.inkMuted,
-                            config: theme.typography,
-                          ).copyWith(fontWeight: FontWeight.w500),
-                        ),
-                      ],
-                      VSyncDisclosureChevron(
-                        open: open,
-                        vertical: true,
-                        size: 12,
-                        color: theme.inkMuted,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                      ),
-                    ], spacing: 6),
-                  ),
+                  child:
+                      (widget.compact
+                              ? BistreSpacing.xy(4, 4)
+                              : BistreSpacing.steb(6, 5, 6, 5))
+                          .pad(
+                            bistreRow([
+                              LabIcon(
+                                iconSlug: activeProv.iconSlug,
+                                customIconPath: activeProv.customIconPath,
+                                dialect: activeProv.dialect,
+                                providerName: activeProv.name,
+                                modelId: modelName,
+                                size: 14,
+                              ),
+                              Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textDirection: TextDirection.ltr,
+                                style: BistreTypography.bodyCompact(
+                                  theme.inkPrimary,
+                                  config: theme.typography,
+                                ).copyWith(fontWeight: FontWeight.w600),
+                              ).constrain(maxWidth: maxW).flexible,
+                              if (showEffortInline) ...[
+                                SizedBox(
+                                  width: 1,
+                                  height: 12,
+                                  child: ColoredBox(color: hairline),
+                                ),
+                                Text(
+                                  effortLabel,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BistreTypography.bodyCompact(
+                                    isExplicitThinkingValue(effort)
+                                        ? theme.accentBrass
+                                        : theme.inkMuted,
+                                    config: theme.typography,
+                                  ).copyWith(fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                              VSyncDisclosureChevron(
+                                open: open,
+                                vertical: true,
+                                size: 12,
+                                color: theme.inkMuted,
+                                reduceMotionOverride: ctrl.reduceMotionOverride,
+                              ),
+                            ], spacing: widget.compact ? 4 : 6),
+                          ),
                 ).constrain(minHeight: 32),
               );
             },

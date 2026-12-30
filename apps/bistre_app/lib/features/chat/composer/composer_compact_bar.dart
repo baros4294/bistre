@@ -52,12 +52,18 @@ extension _FolioComposerBars on _FolioComposerState {
       ],
     ];
     if (compact) {
+      final hasModel =
+          ctrl.hasConfiguredProvider && ctrl.activeProvider != null;
       final mediaCompact = buildComposerMediaControl(ctrl, info, compact: true);
+      final minLeading =
+          (hasModel ? (scale >= 1.5 ? 168.0 : 136.0) : 36.0) +
+          (mediaCompact != null ? 68.0 : 0.0);
       return BistreSpacing.steb(8, short ? 0 : 2, 8, short ? 4 : 6).pad(
         FocusTraversalGroup(
           child: ComposerToolbarLayout(
             key: const Key('composer_action_bar'),
-            minHeight: short ? 34 : 44,
+            minHeight: short ? 32 : 36,
+            minLeadingWidth: minLeading,
             gap: 4,
             trailingGap: 4,
             rowGap: 4,
@@ -67,7 +73,7 @@ extension _FolioComposerBars on _FolioComposerState {
                 onInsertTrigger: _session.insertTrigger,
                 compact: true,
               ),
-              if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
+              if (hasModel)
                 ComposerModelPill(controller: ctrl, compact: true).flexible,
               ?mediaCompact,
             ], spacing: 4),

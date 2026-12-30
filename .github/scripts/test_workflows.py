@@ -591,6 +591,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertNotIn("stitch/pr-assets", sync_text)
         release_text = (WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8")
         self.assertIn('.headBranch == "main"', release_text)
+        self.assertIn("git config --system --add safe.directory", release_text)
+        self.assertIn('git -C "$flutter_root" rev-parse HEAD', release_text)
 
         writers: dict[str, set[str]] = {}
         for jname, jdef in ci["jobs"].items():

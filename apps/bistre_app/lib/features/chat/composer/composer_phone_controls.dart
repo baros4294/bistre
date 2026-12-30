@@ -371,6 +371,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
           onToggleLive,
           compact: compact,
         ),
+      if (compact && (canDictate || canCaptureMic)) const SizedBox(width: 4),
       cta,
     ], spacing: compact ? 2 : 4);
   }

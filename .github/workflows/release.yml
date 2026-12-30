@@ -128,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update -qq
-          apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file \
+          apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file zstd \
             clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
           mkdir -p /opt/hostedtoolcache /home/runner/.pub-cache
       - name: Checkout repository
@@ -157,8 +157,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config --global --add safe.directory "$FLUTTER_ROOT"
+          flutter_root="$(readlink -f "$(dirname "$(command -v flutter)")/..")"
+          for dir in "$GITHUB_WORKSPACE" "$flutter_root" "${FLUTTER_ROOT:-}"; do
+            [ -n "$dir" ] || continue
+            git config --system --add safe.directory "$dir"
+            git config --global --add safe.directory "$dir"
+          done
+          git -C "$flutter_root" rev-parse HEAD >/dev/null
           epoch="$(git log -1 --format=%ct)"
           [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "ERROR: could not read commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"

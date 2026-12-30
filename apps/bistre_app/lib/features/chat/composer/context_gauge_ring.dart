@@ -277,36 +277,40 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
                 hovered: hovered,
                 reducedMotion: reducedMotion,
                 accent: activeAccent,
-                child: BistreSpacing.xy(6, 4).pad(
-                  bistreRow([
-                    ring,
-                    if (widget.showLabel && shortLabel != null)
-                      InkText.caption(
-                        shortLabel,
-                        color: textInk,
-                        fontWeight: fw,
-                        tabularFigures: true,
-                        singleLine: true,
-                      ).flexible,
-                    if (widget.showLabel &&
-                        shortLabel != null &&
-                        costLabel != null)
-                      SizedBox(
-                        width: 1,
-                        height: 10,
-                        child: ColoredBox(color: hairline),
-                      ),
-                    if (widget.showLabel && costLabel != null)
-                      InkText.caption(
-                        costLabel,
-                        color: textInk,
-                        fontWeight: fw,
-                        tabularFigures: true,
-                        singleLine: true,
-                      ).flexible,
-                  ], spacing: 6),
-                ),
-              ).constrain(minHeight: 32);
+                child:
+                    (widget.showLabel
+                            ? BistreSpacing.xy(6, 4)
+                            : BistreSpacing.xy(6, 6))
+                        .pad(
+                          bistreRow([
+                            ring,
+                            if (widget.showLabel && shortLabel != null)
+                              InkText.caption(
+                                shortLabel,
+                                color: textInk,
+                                fontWeight: fw,
+                                tabularFigures: true,
+                                singleLine: true,
+                              ).flexible,
+                            if (widget.showLabel &&
+                                shortLabel != null &&
+                                costLabel != null)
+                              SizedBox(
+                                width: 1,
+                                height: 10,
+                                child: ColoredBox(color: hairline),
+                              ),
+                            if (widget.showLabel && costLabel != null)
+                              InkText.caption(
+                                costLabel,
+                                color: textInk,
+                                fontWeight: fw,
+                                tabularFigures: true,
+                                singleLine: true,
+                              ).flexible,
+                          ], spacing: 6),
+                        ),
+              ).constrain(minHeight: widget.showLabel ? 32 : 28);
             },
           ),
         ),
