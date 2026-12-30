@@ -1,4 +1,4 @@
-name: Release tag
+name: Release Tag
 
 # Zero-checkout: once CI passed on a main commit whose version has no tag yet, tags that commit
 # `v<version>` and starts the release on the tag. Raise the version with `just bump` when a PR
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   tag:
-    name: tag
+    name: Create Release Tag
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
@@ -115,7 +115,7 @@ jobs:
           fi
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             # When dispatched by ci.yml's final job, wait briefly for the CI run to record
-            # status=completed and conclusion=success so release.yml's Verify Full CI Run passes.
+            # status=completed and conclusion=success so release.yml's Verify CI passes.
             ci_verified=false
             ci_poll_delay="${RELEASE_TAG_CI_POLL_DELAY_SECONDS:-5}"
             for ((attempt = 1; attempt <= 18; attempt++)); do

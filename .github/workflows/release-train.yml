@@ -43,7 +43,7 @@ concurrency:
 
 jobs:
   prepare:
-    name: Prepare Release Train PR
+    name: Prepare Release PR
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

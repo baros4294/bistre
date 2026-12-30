@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   sync:
-    name: Sync Linux UI Gallery Goldens
+    name: Sync Linux Goldens
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (

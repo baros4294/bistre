@@ -42,7 +42,7 @@ env:
 
 jobs:
   plan:
-    name: Plan Affected Jobs
+    name: Plan Jobs
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -274,7 +274,7 @@ jobs:
           lookup-only: true
 
   guard-and-lint:
-    name: Guard & Static Analysis
+    name: Repo Guards
     needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -326,7 +326,7 @@ jobs:
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
 
   dart-lint:
-    name: Dart & Flutter Static Analysis
+    name: Dart Lint
     needs: [plan]
     if: needs.plan.outputs.dart_guard == 'true'
     runs-on: ubuntu-24.04
@@ -449,7 +449,7 @@ jobs:
           key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
 
   workflow-security:
-    name: Workflow & CI Script Checks
+    name: Workflow Checks
     needs: [plan]
     if: needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
@@ -789,7 +789,7 @@ jobs:
           fi
 
   rust-lint-windows-cross:
-    name: Rust Lint (Windows Cross-Check)
+    name: Rust Lint (Windows Cross)
     needs: [plan]
     if: >-
       needs.plan.outputs.rust_linux == 'true' && (
@@ -1207,7 +1207,7 @@ jobs:
           fi
 
   rust-test:
-    name: Rust Fast Tests
+    name: Rust Tests
     needs: [plan]
     if: needs.plan.outputs.rust_test == 'true'
     strategy:
@@ -1629,7 +1629,7 @@ jobs:
             exit "$rc"
           fi
   build-ffi-debug:
-    name: Build libbistre_ffi (Linux Debug)
+    name: Build FFI Debug (Linux)
     needs: [plan]
     if: needs.plan.outputs.flutter == 'true' && needs.plan.outputs.ffi_cache_hit != 'true'
     runs-on: ubuntu-24.04
@@ -1804,7 +1804,7 @@ jobs:
           printf '%s\tpass\t%s\tjust test-flutter\t%s shard files\n' "$shard_label" "$dur" "${#shard_files[@]}" >> "$gates_tsv"
 
   flutter-goldens:
-    name: Flutter Gallery Goldens (Linux)
+    name: Flutter Goldens (Linux)
     needs: [plan, build-ffi-debug]
     if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
     runs-on: ubuntu-24.04
@@ -1903,7 +1903,7 @@ jobs:
           retention-days: 14
 
   flutter-desktop:
-    name: Desktop Release & Perf
+    name: Desktop Release
     needs: [plan]
     if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     strategy:
@@ -2375,7 +2375,7 @@ jobs:
           fi
 
   android-apk-verify:
-    name: Android arm64 APK & 16 KiB Verify
+    name: Android APK Verify
     needs: [plan]
     if: needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
@@ -2671,7 +2671,7 @@ jobs:
           key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
 
   android-emulator-perf:
-    name: Android x86_64 Emulator Perf
+    name: Android Emulator Perf
     needs: [plan]
     if: >-
       (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) ||
@@ -3006,7 +3006,7 @@ jobs:
           echo "OK: packaging scripts and installer manifests validated."
 
   warm-release-linux-cache:
-    name: Warm Release Linux Cache
+    name: Warm Linux Release Cache
     needs: [plan]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) && (needs.plan.outputs.desktop_linux == 'true' || github.event_name != 'push')
     runs-on: ubuntu-24.04
@@ -3067,7 +3067,7 @@ jobs:
             cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
 
   rust-bench-stress:
-    name: Rust Callgrind & Stress (Linux)
+    name: Rust Benchmarks (Linux)
     needs: [plan]
     if: (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')))
     runs-on: ubuntu-24.04
@@ -3415,7 +3415,7 @@ jobs:
           PY
 
   prune-caches:
-    name: Cache Hygiene
+    name: Prune Caches
     needs: [ci-gate]
     if: always() && !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
@@ -3501,7 +3501,7 @@ jobs:
           echo "Dispatched release-tag.yml on main for ${TESTED_SHA} (${tag})."
 
   trigger-automerge:
-    name: Dispatch Auto-Merge
+    name: Dispatch Automerge
     needs: [plan, ci-gate]
     if: >-
       needs.ci-gate.result == 'success' &&

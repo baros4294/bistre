@@ -1838,6 +1838,64 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         # Guardrail: release.yml Windows cache restore stays read-only.
         self.assertIn("save-if: false", rel_win_job)
 
+    def test_workflow_and_job_names_are_minimalist_and_preserve_ci_gate(self) -> None:
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        workflow_files = sorted(
+            p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+        self.assertTrue(workflow_files, "Expected workflow files under .github/workflows/")
+
+        compound_word_re = re.compile(r"(?:^|[^A-Za-z0-9_])and(?:[^A-Za-z0-9_]|$)", re.IGNORECASE)
+        checked_workflows = 0
+        checked_jobs = 0
+        saw_ci_gate = False
+        violations: list[str] = []
+
+        for wf in workflow_files:
+            top_name: str | None = None
+            in_jobs = False
+            current_job: str | None = None
+            for lineno, raw in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+                stripped = raw.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                indent = len(raw) - len(raw.lstrip(" "))
+                if indent == 0:
+                    if stripped.startswith("name:"):
+                        top_name = stripped[len("name:") :].strip().strip("\"'")
+                        checked_workflows += 1
+                        if "&" in top_name or compound_word_re.search(top_name) or "\u2014" in top_name:
+                            violations.append(f"{wf.name}:{lineno}: compound or em-dash workflow name: {top_name!r}")
+                        if not top_name or not top_name[0].isupper():
+                            violations.append(f"{wf.name}:{lineno}: workflow name must start uppercase: {top_name!r}")
+                    in_jobs = stripped == "jobs:" or stripped.startswith("jobs: #")
+                    current_job = None
+                    continue
+                if not in_jobs:
+                    continue
+                if indent == 2 and stripped.endswith(":"):
+                    current_job = stripped[:-1]
+                    continue
+                if current_job is not None and indent == 4 and stripped.startswith("name:"):
+                    job_name = stripped[len("name:") :].strip().strip("\"'")
+                    checked_jobs += 1
+                    if wf.name == "ci.yml" and current_job == "ci-gate":
+                        saw_ci_gate = True
+                        if job_name != "ci-gate":
+                            violations.append(f"{wf.name}:{lineno}: ci-gate name must stay 'ci-gate', got {job_name!r}")
+                        continue
+                    if "&" in job_name or compound_word_re.search(job_name) or "\u2014" in job_name:
+                        violations.append(f"{wf.name}:{lineno} ({current_job}): compound or em-dash job name: {job_name!r}")
+                    if not job_name or not job_name[0].isupper():
+                        violations.append(f"{wf.name}:{lineno} ({current_job}): job name must start uppercase: {job_name!r}")
+            if top_name is None:
+                violations.append(f"{wf.name}: missing top-level name:")
+
+        self.assertTrue(saw_ci_gate, "Expected ci-gate job in .github/workflows/ci.yml")
+        self.assertGreater(checked_workflows, 0)
+        self.assertGreater(checked_jobs, 0)
+        self.assertEqual(violations, [], "\n".join(violations))
+
 
 if __name__ == "__main__":
     unittest.main()
