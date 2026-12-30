@@ -15,6 +15,8 @@ compile_error!(
 pub mod android_hooks;
 pub mod api;
 pub mod c_abi;
+#[cfg(any(target_os = "android", test))]
+mod elf_reclaim;
 mod state;
 
 /// Returns freed native heap pages back to the OS via Android Bionic Scudo `mallopt`,
@@ -55,6 +57,7 @@ pub(crate) fn reclaim_allocator_memory() {
         unsafe extern "C" {
             fn mallopt(param: core::ffi::c_int, value: core::ffi::c_int) -> core::ffi::c_int;
         }
+        elf_reclaim::advise_readonly_elf_segments();
         #[expect(
             unsafe_code,
             reason = "mallopt with documented Android Bionic M_DECAY_TIME, M_PURGE, and M_PURGE_ALL constants is thread-safe and returns 0/1 without side effects on unsupported APIs."

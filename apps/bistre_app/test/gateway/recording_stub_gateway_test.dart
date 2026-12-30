@@ -271,10 +271,33 @@ void main() {
     addTearDown(
       () => messenger.setMockMethodCallHandler(SystemChannels.skia, null),
     );
-    await configureGpuResourceCacheCap(lowMemory: false);
-    await configureGpuResourceCacheCap(lowMemory: true);
-    await configureGpuResourceCacheCap(lowMemory: false, idle: true);
-    await configureGpuResourceCacheCap(lowMemory: true, idle: true);
+    await configureGpuResourceCacheCap(
+      lowMemory: false,
+      isAndroidOverride: false,
+    );
+    await configureGpuResourceCacheCap(
+      lowMemory: true,
+      isAndroidOverride: false,
+    );
+    await configureGpuResourceCacheCap(
+      lowMemory: false,
+      idle: true,
+      isAndroidOverride: false,
+    );
+    await configureGpuResourceCacheCap(
+      lowMemory: true,
+      idle: true,
+      isAndroidOverride: false,
+    );
+    await configureGpuResourceCacheCap(
+      lowMemory: false,
+      isAndroidOverride: true,
+    );
+    await configureGpuResourceCacheCap(
+      lowMemory: true,
+      idle: true,
+      isAndroidOverride: true,
+    );
     expect(kGpuResourceCacheIdleBytes, lessThan(4 * 1024 * 1024));
     expect(skiaCalls.map((c) => c.method), [
       'Skia.setResourceCacheMaxBytes',

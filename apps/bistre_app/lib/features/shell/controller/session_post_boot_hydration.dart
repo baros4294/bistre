@@ -222,7 +222,6 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
       evictIdleCaches(
         awaitAndroidMaintenance: true,
         notifyMemoryPressure: isAndroid,
-        trimGpuCache: isAndroid,
       );
     }
   }
