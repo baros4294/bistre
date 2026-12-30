@@ -1920,6 +1920,15 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: Exclude workspace and Cargo home from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WORKSPACE_DIR: ${{ github.workspace }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -1963,9 +1972,9 @@ jobs:
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: rust-src
-          cache-shared-key: rust-desktop-release-v3-${{ matrix.os }} # shared read-only with release.yml on Windows (identical release-daemon/release-ffi flags)
+          cache-shared-key: rust-desktop-release-v3-${{ matrix.os }} # shared read-only with release.yml on Windows (identical release-daemon flags)
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' }}
       - name: Build release daemon/FFI and Flutter release bundle in parallel, and smoke-test daemon
         shell: bash
         env:
@@ -2009,9 +2018,8 @@ jobs:
               fi
               echo "Using cached release daemon and FFI binaries."
             else
-              mkdir -p target/release target/release-daemon target/release-ffi
-              daemon_log="${par_dir}/daemon.log"
-              ffi_log="${par_dir}/ffi.log"
+              mkdir -p target/release
+              desktop_rust_log="${par_dir}/desktop-rust.log"
               (
                 set -euo pipefail
                 if [ "$RUNNER_OS_NAME" = "Linux" ]; then
@@ -2027,48 +2035,35 @@ jobs:
                     printf '%s\n' "$serde_content_syms" | head -n 20 >&2
                     exit 1
                   fi
-                  cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
-                  strip --strip-all target/release-daemon/bistre-daemon
-                  objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
-                  cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
+                  cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release/bistre-daemon
+                  strip --strip-all target/release/bistre-daemon
+                  objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
+
+                  RUSTC_BOOTSTRAP=1 \
+                  CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+                  CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+                  RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                    cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+                  cp -f target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so target/release/libbistre_ffi.so
+                  objcopy -R .eh_frame -R .gcc_except_table target/release/libbistre_ffi.so
                 else
                   RUSTC_BOOTSTRAP=1 \
                   CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
                   CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
                   RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                     cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-                  cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
-                  cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-                fi
-              ) >"$daemon_log" 2>&1 &
-              pids+=($!)
-              logs+=("$daemon_log")
+                  cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
 
-              (
-                set -euo pipefail
-                if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-                  CARGO_TARGET_DIR=target-ffi \
                   RUSTC_BOOTSTRAP=1 \
-                  CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-                  CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-                  RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                    cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-                  cp -f target-ffi/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
-                  objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
-                  cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
-                else
-                  CARGO_TARGET_DIR=target-ffi \
-                  RUSTC_BOOTSTRAP=1 \
-                  CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
+                  CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
                   CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
                   RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                    cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-                  cp -f target-ffi/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
-                  cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
+                    cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+                  cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll target/release/bistre_ffi.dll
                 fi
-              ) >"$ffi_log" 2>&1 &
+              ) >"$desktop_rust_log" 2>&1 &
               pids+=($!)
-              logs+=("$ffi_log")
+              logs+=("$desktop_rust_log")
             fi
 
             if [ ! -f "$tool_bin" ]; then
@@ -2126,17 +2121,17 @@ jobs:
           rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
           t_fl1="$(date +%s)"
 
-          echo "::group::Build bistre-daemon (release-daemon), bistre-ffi (release-ffi), and bistre-tool"
+          echo "::group::Build bistre-daemon, bistre-ffi (release-daemon), and bistre-tool"
           cat "$rust_log"
           echo "::endgroup::"
           if [ "$rc_rust" -ne 0 ]; then
-            printf 'Build Release Daemon & FFI\tfail\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\texit %s\n' "$((t_rust1 - t_rust0))" "$rc_rust" >> "$gates_tsv"
+            printf 'Build Release Daemon & FFI\tfail\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-daemon -p bistre-ffi\texit %s\n' "$((t_rust1 - t_rust0))" "$rc_rust" >> "$gates_tsv"
             tail -n 60 "$rust_log" > "$fail_log"
             exit "$rc_rust"
           elif [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ]; then
-            printf 'Build Release Daemon & FFI\tskip\t0\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tcached binaries\n' >> "$gates_tsv"
+            printf 'Build Release Daemon & FFI\tskip\t0\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-daemon -p bistre-ffi\tcached binaries\n' >> "$gates_tsv"
           else
-            printf 'Build Release Daemon & FFI\tpass\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-ffi -p bistre-ffi\tok\n' "$((t_rust1 - t_rust0))" >> "$gates_tsv"
+            printf 'Build Release Daemon & FFI\tpass\t%s\tcargo build --locked --profile release-daemon -p bistre-daemon && cargo build --locked --profile release-daemon -p bistre-ffi\tok\n' "$((t_rust1 - t_rust0))" >> "$gates_tsv"
           fi
 
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
@@ -3010,6 +3005,67 @@ jobs:
           printf 'Windows Inno Setup Manifest\tpass\t%s\tgrep -n PURGEDATA packaging/windows/bistre.iss\t7 contract markers\n' "$((t1 - t0))" >> "$gates_tsv"
           echo "OK: packaging scripts and installer manifests validated."
 
+  warm-release-linux-cache:
+    name: Warm Release Linux Cache
+    needs: [plan]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) && (needs.plan.outputs.desktop_linux == 'true' || github.event_name != 'push')
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
+    timeout-minutes: 25
+    permissions:
+      contents: read # checkout repository to warm glibc 2.31 release Rust dependency cache
+    steps:
+      - name: Install Linux release build dependencies (glibc 2.31 container)
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          echo "::group::Install Linux glibc 2.31 build dependencies"
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git clang lld cmake pkg-config
+          echo "::endgroup::"
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "::group::Install Rust toolchain"
+          bash .github/scripts/install-rust.sh --component rust-src
+          echo "::endgroup::"
+      - name: Restore and save glibc 2.31 release Rust dependency cache
+        id: release-linux-rust-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: release-linux-glibc231-v3
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
+          cache-bin: false
+      - name: Compile desktop release dependencies on cache miss
+        if: steps.release-linux-rust-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
+        run: |
+          set -euo pipefail
+          RUSTC_BOOTSTRAP=1 \
+          CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+          CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+          RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
+            cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
+
+          RUSTC_BOOTSTRAP=1 \
+          CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+          CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+          RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
+            cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+
   rust-bench-stress:
     name: Rust Callgrind & Stress (Linux)
     needs: [plan]
@@ -3226,6 +3282,7 @@ jobs:
       - dart-lint
       - workflow-security
       - packaging-validate
+      - warm-release-linux-cache
       - rust-lint-linux
       - rust-lint-windows-cross
       - rust-lint-android
@@ -3244,6 +3301,7 @@ jobs:
       PLAN_DART_LINT: ${{ needs.plan.outputs.dart_guard }}
       PLAN_WORKFLOW_SECURITY: ${{ needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group' }}
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
+      PLAN_WARM_RELEASE_LINUX: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) && (needs.plan.outputs.desktop_linux == 'true' || github.event_name != 'push') }}
       PLAN_RUST_LINT_LINUX: ${{ needs.plan.outputs.rust_linux }}
       PLAN_RUST_LINT_WIN_CROSS: ${{ needs.plan.outputs.rust_linux == 'true' && ((needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) || (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule'))) }}
       PLAN_RUST_LINT_ANDROID: ${{ needs.plan.outputs.android_clippy }}
@@ -3260,6 +3318,7 @@ jobs:
       RES_DART_LINT: ${{ needs.dart-lint.result }}
       RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}
       RES_PACKAGING: ${{ needs.packaging-validate.result }}
+      RES_WARM_RELEASE_LINUX: ${{ needs.warm-release-linux-cache.result }}
       RES_RUST_LINT_LINUX: ${{ needs.rust-lint-linux.result }}
       RES_RUST_LINT_WIN_CROSS: ${{ needs.rust-lint-windows-cross.result }}
       RES_RUST_LINT_ANDROID: ${{ needs.rust-lint-android.result }}
@@ -3288,6 +3347,7 @@ jobs:
           optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"
           optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
+          optional warm-release-linux-cache "$PLAN_WARM_RELEASE_LINUX" "$RES_WARM_RELEASE_LINUX"
           optional rust-lint-linux "$PLAN_RUST_LINT_LINUX" "$RES_RUST_LINT_LINUX"
           optional rust-lint-windows-cross "$PLAN_RUST_LINT_WIN_CROSS" "$RES_RUST_LINT_WIN_CROSS"
           optional rust-lint-android "$PLAN_RUST_LINT_ANDROID" "$RES_RUST_LINT_ANDROID"
@@ -3316,6 +3376,7 @@ jobs:
               ("dart-lint", os.environ.get("PLAN_DART_LINT") == "true", os.environ.get("RES_DART_LINT", "")),
               ("workflow-security", os.environ.get("PLAN_WORKFLOW_SECURITY") == "true", os.environ.get("RES_WORKFLOW_SECURITY", "")),
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),
+              ("warm-release-linux-cache", os.environ.get("PLAN_WARM_RELEASE_LINUX") == "true", os.environ.get("RES_WARM_RELEASE_LINUX", "")),
               ("rust-lint-linux", os.environ.get("PLAN_RUST_LINT_LINUX") == "true", os.environ.get("RES_RUST_LINT_LINUX", "")),
               ("rust-lint-windows-cross", os.environ.get("PLAN_RUST_LINT_WIN_CROSS") == "true", os.environ.get("RES_RUST_LINT_WIN_CROSS", "")),
               ("rust-lint-android", os.environ.get("PLAN_RUST_LINT_ANDROID") == "true", os.environ.get("RES_RUST_LINT_ANDROID", "")),
