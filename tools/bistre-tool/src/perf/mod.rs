@@ -192,13 +192,13 @@ fn run_profile_perf(
     let env_refs: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let mut child = spawn_piped(&app_path, &[], &env_refs)?;
 
-    let rx = spawn_pipe_collectors(&mut child);
+    let collectors = spawn_pipe_collectors(&mut child);
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
     let mut vm_uri: Option<String> = None;
     let mut chat_ready_ms: Option<u64> = None;
 
     while Instant::now() < deadline {
-        drain_profile_lines(&rx, &mut vm_uri, &mut chat_ready_ms);
+        drain_profile_lines(&collectors, &mut vm_uri, &mut chat_ready_ms);
         if chat_ready_ms.is_none()
             && let Some(text) = read_string_opt(&probe_file)
         {
@@ -229,6 +229,7 @@ fn run_profile_perf(
 
     let _ = child.kill();
     let _ = child.wait();
+    collectors.join();
     result
 }
 
@@ -251,14 +252,14 @@ fn run_app_pass(
     let env_refs: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let mut child = spawn_piped(app_path, &[], &env_refs)?;
     let pid = child.id();
-    let rx = spawn_pipe_collectors(&mut child);
+    let collectors = spawn_pipe_collectors(&mut child);
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
     let mut combined = String::new();
     let mut first_frame_ms: Option<u64> = None;
     let mut chat_ready_ms: Option<u64> = None;
 
     while Instant::now() < deadline {
-        while let Ok(line) = rx.try_recv() {
+        while let Ok((_, line)) = collectors.try_recv() {
             combined.push_str(&line);
             combined.push('\n');
         }
@@ -290,6 +291,7 @@ fn run_app_pass(
 
     let _ = child.kill();
     let _ = child.wait();
+    collectors.join();
 
     if capture_idle && chat_ready_ms.is_some() && idle_daemon_mem.is_none() {
         return Err("bistre-daemon was not running at idle sample time".to_owned());
@@ -303,36 +305,74 @@ fn run_app_pass(
     })
 }
 
-fn spawn_line_reader<R: Read + Send + 'static>(reader: R, tx: mpsc::Sender<String>) {
-    let _ = thread::spawn(move || {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PipeStream {
+    Stdout,
+    Stderr,
+}
+
+#[derive(Debug)]
+pub(super) struct PipeCollectors {
+    rx: mpsc::Receiver<(PipeStream, String)>,
+    handles: Vec<thread::JoinHandle<()>>,
+}
+
+impl PipeCollectors {
+    pub(super) fn try_recv(&self) -> Result<(PipeStream, String), mpsc::TryRecvError> {
+        self.rx.try_recv()
+    }
+
+    pub(super) fn join(self) {
+        drop(self.rx);
+        for handle in self.handles {
+            let _ = handle.join();
+        }
+    }
+
+    pub(super) fn join_and_drain(self) -> Vec<(PipeStream, String)> {
+        let Self { rx, handles } = self;
+        for handle in handles {
+            let _ = handle.join();
+        }
+        rx.into_iter().collect()
+    }
+}
+
+fn spawn_line_reader<R: Read + Send + 'static>(
+    reader: R,
+    stream: PipeStream,
+    tx: mpsc::Sender<(PipeStream, String)>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
         for line in BufReader::new(reader).lines().map_while(|l| match l {
             Ok(s) => Some(s),
             Err(_) => None,
         }) {
-            if tx.send(line).is_err() {
+            if tx.send((stream, line)).is_err() {
                 break;
             }
         }
-    });
+    })
 }
 
-fn spawn_pipe_collectors(child: &mut std::process::Child) -> mpsc::Receiver<String> {
+pub(super) fn spawn_pipe_collectors(child: &mut std::process::Child) -> PipeCollectors {
     let (tx, rx) = mpsc::channel();
+    let mut handles = Vec::new();
     if let Some(stdout) = child.stdout.take() {
-        spawn_line_reader(stdout, tx.clone());
+        handles.push(spawn_line_reader(stdout, PipeStream::Stdout, tx.clone()));
     }
     if let Some(stderr) = child.stderr.take() {
-        spawn_line_reader(stderr, tx);
+        handles.push(spawn_line_reader(stderr, PipeStream::Stderr, tx));
     }
-    rx
+    PipeCollectors { rx, handles }
 }
 
 fn drain_profile_lines(
-    rx: &mpsc::Receiver<String>,
+    collectors: &PipeCollectors,
     vm_uri: &mut Option<String>,
     chat_ready_ms: &mut Option<u64>,
 ) {
-    while let Ok(line) = rx.try_recv() {
+    while let Ok((_, line)) = collectors.try_recv() {
         if vm_uri.is_none()
             && let Some(found) = parse_vm_service_uri(&line)
         {

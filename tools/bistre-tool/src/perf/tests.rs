@@ -356,3 +356,105 @@ fn interactive_perf_mode_computes_combined_footprint() -> Result<(), String> {
     assert!(evaluate_interactive_metrics(Some(app), None).is_err());
     Ok(())
 }
+
+fn spawn_test_shell(
+    unix_script: &str,
+    windows_script: &str,
+) -> Result<std::process::Child, String> {
+    use std::path::Path;
+
+    use crate::io_util::spawn_piped;
+
+    #[cfg(unix)]
+    {
+        let _ = windows_script;
+        spawn_piped(Path::new("/bin/sh"), &["-c", unix_script], &[])
+    }
+    #[cfg(windows)]
+    {
+        let _ = unix_script;
+        spawn_piped(
+            Path::new("powershell"),
+            &["-NoProfile", "-Command", windows_script],
+            &[],
+        )
+    }
+}
+
+#[test]
+fn interactive_ready_succeeds_from_stdout_without_probe_file() -> Result<(), String> {
+    use std::fs;
+    use std::time::Duration;
+
+    use crate::io_util::create_scratch_dir;
+
+    use super::interactive::wait_for_interactive_ready;
+    use super::spawn_pipe_collectors;
+
+    let scratch = create_scratch_dir("bistre_interactive_ready_test")?;
+    let probe_file = scratch.join("missing_probe.txt");
+    let mut child = spawn_test_shell(
+        r"printf '[BISTRE_PERF] first_frame_ms=12 chat_ready_ms=42\n'; exec sleep 30",
+        r"Write-Output '[BISTRE_PERF] first_frame_ms=12 chat_ready_ms=42'; Start-Sleep -Seconds 30",
+    )?;
+    let collectors = spawn_pipe_collectors(&mut child);
+
+    let result =
+        wait_for_interactive_ready(&mut child, collectors, &probe_file, Duration::from_secs(5));
+    let _ = fs::remove_dir_all(&scratch);
+
+    let collectors = result?;
+    assert!(child.try_wait().map_err(|e| e.to_string())?.is_none());
+    let _ = child.kill();
+    let _ = child.wait();
+    collectors.join();
+    Ok(())
+}
+
+#[test]
+fn interactive_ready_fails_fast_on_early_exit_with_stderr_tail() -> Result<(), String> {
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    use crate::io_util::create_scratch_dir;
+
+    use super::interactive::wait_for_interactive_ready;
+    use super::spawn_pipe_collectors;
+
+    let scratch = create_scratch_dir("bistre_interactive_early_exit_test")?;
+    let probe_file = scratch.join("missing_probe.txt");
+    let mut child = spawn_test_shell(
+        r"printf 'fatal: gpu init failed\n' >&2; exit 2",
+        r"[Console]::Error.WriteLine('fatal: gpu init failed'); exit 2",
+    )?;
+    let collectors = spawn_pipe_collectors(&mut child);
+
+    let started = Instant::now();
+    let result =
+        wait_for_interactive_ready(&mut child, collectors, &probe_file, Duration::from_secs(30));
+    let elapsed = started.elapsed();
+    let _ = fs::remove_dir_all(&scratch);
+
+    let err = match result {
+        Ok(collectors) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            collectors.join();
+            return Err("expected early exit to return an error".to_owned());
+        }
+        Err(err) => err,
+    };
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "expected fast failure on early exit, took {elapsed:?}"
+    );
+    assert!(
+        err.contains("exited early"),
+        "expected early-exit diagnostic, got: {err}"
+    );
+    assert!(
+        err.contains("fatal: gpu init failed"),
+        "expected stderr tail in error, got: {err}"
+    );
+    Ok(())
+}
