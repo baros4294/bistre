@@ -24,9 +24,36 @@ import java.util.Locale
 class AndroidSpeechDictation(
     private val activity: Activity,
     private val requestAudioPermission: () -> Unit,
+    private val onPartialResult: (String) -> Unit = {},
+    private val recognizerFactory: ((Boolean) -> RecognizerHandle?)? = null,
 ) {
+    interface RecognizerHandle {
+        fun setRecognitionListener(listener: RecognitionListener)
+        fun startListening(intent: Intent)
+        fun stopListening()
+        fun cancel()
+        fun destroy()
+    }
+
+    private class PlatformRecognizerHandle(
+        private val delegate: SpeechRecognizer,
+    ) : RecognizerHandle {
+        override fun setRecognitionListener(listener: RecognitionListener) =
+            delegate.setRecognitionListener(listener)
+
+        override fun startListening(intent: Intent) = delegate.startListening(intent)
+        override fun stopListening() = delegate.stopListening()
+        override fun cancel() = delegate.cancel()
+        override fun destroy() = delegate.destroy()
+    }
+
+    internal companion object {
+        const val STOP_FALLBACK_WITH_PARTIAL_MS = 220L
+        const val STOP_FALLBACK_EMPTY_MS = 900L
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
+    private var recognizer: RecognizerHandle? = null
     private var pendingResult: MethodChannel.Result? = null
     private var waitingForPermission = false
     private var stopRequested = false
@@ -93,15 +120,25 @@ class AndroidSpeechDictation(
             runCatching { active.stopListening() }.onFailure {
                 destroyRecognizer()
                 finishPending(lastPartialText.ifBlank { "__bistre_status:cancelled" })
+                return@post
             }
             // Safety fallback if the recognizer does not emit onResults/onError after stopListening.
-            mainHandler.postDelayed({
-                if (!destroyed && stopGen == sessionGeneration && stopRequested && pendingResult != null) {
-                    destroyRecognizer()
-                    finishPending(lastPartialText.ifBlank { "__bistre_status:cancelled" })
-                }
-            }, 900L)
+            val delayMs = if (lastPartialText.isNotBlank()) {
+                STOP_FALLBACK_WITH_PARTIAL_MS
+            } else {
+                STOP_FALLBACK_EMPTY_MS
+            }
+            scheduleStopFallback(stopGen, delayMs)
         }
+    }
+
+    private fun scheduleStopFallback(stopGen: Long, delayMs: Long) {
+        mainHandler.postDelayed({
+            if (!destroyed && stopGen == sessionGeneration && stopRequested && pendingResult != null) {
+                destroyRecognizer()
+                finishPending(lastPartialText.ifBlank { "__bistre_status:cancelled" })
+            }
+        }, delayMs)
     }
 
     fun destroy() {
@@ -147,8 +184,13 @@ class AndroidSpeechDictation(
                     ?.firstOrNull()
                     ?.trim()
                     .orEmpty()
-                if (partial.isNotEmpty()) {
+                if (partial.isNotEmpty() && partial != lastPartialText) {
+                    val hadPartial = lastPartialText.isNotBlank()
                     lastPartialText = partial
+                    onPartialResult(partial)
+                    if (stopRequested && !hadPartial) {
+                        scheduleStopFallback(myGen, STOP_FALLBACK_WITH_PARTIAL_MS)
+                    }
                 }
             }
 
@@ -216,19 +258,20 @@ class AndroidSpeechDictation(
         }
     }
 
-    private fun createRecognizer(useOnDevice: Boolean): SpeechRecognizer? {
+    private fun createRecognizer(useOnDevice: Boolean): RecognizerHandle? {
+        recognizerFactory?.let { return it(useOnDevice) }
         if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
                 return runCatching {
                     SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
-                }.getOrNull()
+                }.getOrNull()?.let(::PlatformRecognizerHandle)
             }
             return null
         }
         if (SpeechRecognizer.isRecognitionAvailable(activity)) {
             return runCatching {
                 SpeechRecognizer.createSpeechRecognizer(activity)
-            }.getOrNull()
+            }.getOrNull()?.let(::PlatformRecognizerHandle)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
@@ -236,7 +279,7 @@ class AndroidSpeechDictation(
             triedOnDeviceFallback = true
             return runCatching {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
-            }.getOrNull()
+            }.getOrNull()?.let(::PlatformRecognizerHandle)
         }
         return null
     }

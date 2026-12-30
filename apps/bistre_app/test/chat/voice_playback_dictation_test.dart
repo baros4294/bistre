@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
@@ -755,7 +756,7 @@ void main() {
         await tester.tap(mic);
         await tester.pump();
         expect(micStarted, 1);
-        final pcmChunk = base64Encode(Uint8List(16000));
+        final pcmChunk = base64Encode(_tonePcm16(4000, 8000));
         await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
           'bistre/desktop_host',
           const StandardMethodCodec().encodeMethodCall(
@@ -968,6 +969,197 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'streaming dictation commits immediately on silence-tail Stop with zero extra STT calls',
+    (tester) async {
+      void Function(Uint8List pcm16, double rmsLevel)? capturedOnFrame;
+      var stopMicCalls = 0;
+      debugDesktopStartMicCaptureOverride =
+          ({required onFrame, required onError}) async {
+            capturedOnFrame = onFrame;
+            return true;
+          };
+      debugDesktopStopMicCaptureOverride = () async {
+        stopMicCalls++;
+      };
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
+      mockHostChannel(tester, (call) {
+        if (call.method == 'dictateVoiceOnce') {
+          return '__bistre_status:mic_unavailable';
+        }
+        return null;
+      });
+      var sttCalls = 0;
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('transcribeDictationAudio', (_) async {
+        sttCalls++;
+        return 'already transcribed';
+      });
+      await withShell(tester, gw: gw, (s) async {
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        String composerText() =>
+            tester.widget<EditableText>(input).controller.text;
+
+        await tester.tap(mic);
+        await tester.pump();
+        // Speech followed by >= 500 ms silence boundary flushes segment in background.
+        capturedOnFrame?.call(_tonePcm16(4000, 8000), 0.35);
+        capturedOnFrame?.call(Uint8List(16000), 0.0);
+        await tester.pump();
+        expect(sttCalls, 1);
+        expect(
+          s.controller.voiceController.dictationPreview,
+          'already transcribed',
+        );
+
+        // Press Stop after pause: 0 extra STT calls, words appear immediately.
+        await tester.tap(mic);
+        await tester.pump();
+        expect(sttCalls, 1);
+        expect(stopMicCalls, 1);
+        expect(composerText(), 'already transcribed');
+        expect(FloatingVoicePill.shows(s.controller), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'streaming dictation commits ready segments immediately on Stop while tail finishes and keeps pill visible',
+    (tester) async {
+      void Function(Uint8List pcm16, double rmsLevel)? capturedOnFrame;
+      debugDesktopStartMicCaptureOverride =
+          ({required onFrame, required onError}) async {
+            capturedOnFrame = onFrame;
+            return true;
+          };
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
+      mockHostChannel(tester, (call) {
+        if (call.method == 'dictateVoiceOnce') {
+          return '__bistre_status:mic_unavailable';
+        }
+        return null;
+      });
+      final pendingStt = <Completer<String>>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('transcribeDictationAudio', (_) {
+        final c = Completer<String>();
+        pendingStt.add(c);
+        return c.future;
+      });
+      await withShell(tester, gw: gw, (s) async {
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        String composerText() =>
+            tester.widget<EditableText>(input).controller.text;
+
+        await tester.tap(mic);
+        await tester.pump();
+        // Segment 1 flushes on pause and finishes before Stop.
+        capturedOnFrame?.call(_tonePcm16(4000, 8000), 0.35);
+        capturedOnFrame?.call(Uint8List(16000), 0.0);
+        await tester.pump();
+        expect(pendingStt.length, 1);
+        pendingStt.removeAt(0).complete('first sentence');
+        await tester.pump();
+        expect(s.controller.voiceController.dictationPreview, 'first sentence');
+
+        // User speaks tail and immediately presses Stop.
+        capturedOnFrame?.call(_tonePcm16(4000, 6400), 0.35);
+        await tester.tap(mic);
+        await tester.pump();
+
+        // First segment is in composer immediately; pill stays visible while tail finishes.
+        expect(composerText(), 'first sentence');
+        expect(s.controller.voiceController.dictatingTranscribing, isTrue);
+        expect(FloatingVoicePill.shows(s.controller), isTrue);
+        expect(pendingStt.length, 1);
+
+        // Tail returns and appends cleanly.
+        pendingStt.removeAt(0).complete('and tail');
+        await tester.pumpAndSettle();
+        expect(composerText(), 'first sentence and tail');
+        expect(s.controller.voiceController.dictatingTranscribing, isFalse);
+        expect(FloatingVoicePill.shows(s.controller), isFalse);
+      });
+    },
+  );
+
+  testWidgets(
+    'cancelDictation discards pending streaming segments without inserting into composer',
+    (tester) async {
+      void Function(Uint8List pcm16, double rmsLevel)? capturedOnFrame;
+      debugDesktopStartMicCaptureOverride =
+          ({required onFrame, required onError}) async {
+            capturedOnFrame = onFrame;
+            return true;
+          };
+      debugDesktopStopMicCaptureOverride = () async {};
+      addTearDown(() {
+        debugDesktopStartMicCaptureOverride = null;
+        debugDesktopStopMicCaptureOverride = null;
+      });
+      mockHostChannel(tester, (call) {
+        if (call.method == 'dictateVoiceOnce') {
+          return '__bistre_status:mic_unavailable';
+        }
+        return null;
+      });
+      final pendingStt = <Completer<String>>[];
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<String>('transcribeDictationAudio', (_) {
+        final c = Completer<String>();
+        pendingStt.add(c);
+        return c.future;
+      });
+      await withShell(tester, gw: gw, (s) async {
+        final input = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        final mic = iconButtonByLabel(s.t(L10nKey.composerVoiceDictate));
+        String composerText() =>
+            tester.widget<EditableText>(input).controller.text;
+
+        await tester.tap(mic);
+        await tester.pump();
+        capturedOnFrame?.call(_tonePcm16(4000, 8000), 0.35);
+        capturedOnFrame?.call(Uint8List(16000), 0.0);
+        await tester.pump();
+        expect(pendingStt.length, 1);
+
+        await s.controller.voiceController.cancelDictation();
+        await tester.pump();
+        pendingStt.removeAt(0).complete('discarded words');
+        await tester.pumpAndSettle();
+        expect(composerText(), isEmpty);
+        expect(FloatingVoicePill.shows(s.controller), isFalse);
+      });
+    },
+  );
+}
+
+Uint8List _tonePcm16(int sampleValue, int sampleCount) {
+  final pcm = Uint8List(sampleCount * 2);
+  final data = ByteData.sublistView(pcm);
+  for (var i = 0; i < sampleCount; i++) {
+    data.setInt16(i * 2, sampleValue, Endian.little);
+  }
+  return pcm;
 }
 
 void _mockFallbackDictationHost(WidgetTester tester) {
@@ -988,14 +1180,20 @@ void _mockFallbackDictationHost(WidgetTester tester) {
   });
 }
 
-Future<void> _sendFallbackPcmChunk(WidgetTester tester) =>
-    tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-      'bistre/desktop_host',
-      const StandardMethodCodec().encodeMethodCall(
-        MethodCall('onMicPcmChunk', base64Encode(Uint8List(16000))),
-      ),
-      (_) {},
-    );
+Future<void> _sendFallbackPcmChunk(WidgetTester tester) {
+  final pcm = Uint8List(16000);
+  final data = ByteData.sublistView(pcm);
+  for (var i = 0; i < pcm.length ~/ 2; i++) {
+    data.setInt16(i * 2, 4000, Endian.little);
+  }
+  return tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'bistre/desktop_host',
+    const StandardMethodCodec().encodeMethodCall(
+      MethodCall('onMicPcmChunk', base64Encode(pcm)),
+    ),
+    (_) {},
+  );
+}
 
 Future<void> _pump50(WidgetTester t) async {
   await t.pump();
