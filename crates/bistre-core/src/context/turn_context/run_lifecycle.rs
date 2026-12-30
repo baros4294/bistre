@@ -62,7 +62,7 @@ pub(super) fn evaluate_goal_check_step(
 /// The run that goes on with a user turn it adds itself (queued steering or a work check).
 pub(crate) struct RunTurn<'a> {
     pub(crate) storage: &'a StorageHandle,
-    pub(crate) events_tx: &'a broadcast::Sender<EngineEvent>,
+    pub(crate) events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: &'a str,
     pub(crate) total_cost: MoneyMicros,
@@ -168,7 +168,7 @@ impl RunTurn<'_> {
 )]
 pub(crate) fn finish_run(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     final_status: bistre_protocol::RunStatus,

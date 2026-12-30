@@ -167,7 +167,7 @@ fn setup_guard_test_run(
 }
 
 fn has_run_finished_event(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut crate::EngineEventReceiver,
     thread_id: &str,
     node_id: &str,
     cancelled: bool,

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 #[cfg(feature = "in-process-engine")]
 use bistre_core::{EngineClient, InProcessEngine};
-#[cfg(any(feature = "in-process-engine", test))]
+#[cfg(test)]
 use bistre_protocol::EngineEvent;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SequencedEngineEvent};
 use tokio::sync::{
@@ -28,7 +28,9 @@ pub(crate) use self::lifecycle::*;
 pub(crate) enum EventReceiver {
     #[cfg(any(windows, target_os = "linux"))]
     Sequenced(broadcast::Receiver<SequencedEngineEvent>),
-    #[cfg(any(feature = "in-process-engine", test))]
+    #[cfg(feature = "in-process-engine")]
+    InProcess(bistre_core::EngineEventReceiver),
+    #[cfg(test)]
     Plain(broadcast::Receiver<EngineEvent>),
 }
 
@@ -37,7 +39,13 @@ impl EventReceiver {
         match self {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Sequenced(rx) => rx.recv().await,
-            #[cfg(any(feature = "in-process-engine", test))]
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(rx) => rx.recv().await.map(|event| SequencedEngineEvent {
+                daemon_epoch: None,
+                event_seq: None,
+                event,
+            }),
+            #[cfg(test)]
             Self::Plain(rx) => rx.recv().await.map(|event| SequencedEngineEvent {
                 daemon_epoch: None,
                 event_seq: None,
@@ -50,7 +58,13 @@ impl EventReceiver {
         match self {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Sequenced(rx) => rx.try_recv(),
-            #[cfg(any(feature = "in-process-engine", test))]
+            #[cfg(feature = "in-process-engine")]
+            Self::InProcess(rx) => rx.try_recv().map(|event| SequencedEngineEvent {
+                daemon_epoch: None,
+                event_seq: None,
+                event,
+            }),
+            #[cfg(test)]
             Self::Plain(rx) => rx.try_recv().map(|event| SequencedEngineEvent {
                 daemon_epoch: None,
                 event_seq: None,
@@ -277,7 +291,7 @@ impl ActiveEngine {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => EventReceiver::Sequenced(client.subscribe_sequenced_events()),
             #[cfg(feature = "in-process-engine")]
-            Self::InProcess { client, .. } => EventReceiver::Plain(client.subscribe_events()),
+            Self::InProcess { client, .. } => EventReceiver::InProcess(client.subscribe_events()),
             #[cfg(test)]
             Self::TestStub(stub) => EventReceiver::Plain(stub.events_tx.subscribe()),
         }

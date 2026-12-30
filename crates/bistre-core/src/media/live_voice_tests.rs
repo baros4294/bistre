@@ -140,13 +140,18 @@ async fn write_server_text_frame(stream: &mut TcpStream, text: &str) -> Result<(
 }
 
 async fn wait_for_state(
-    events_rx: &mut broadcast::Receiver<EngineEvent>,
+    events_rx: &mut broadcast::Receiver<crate::BroadcastEvent>,
     expected: &str,
 ) -> Result<(), String> {
     tokio::time::timeout(TEST_TIMEOUT, async {
         loop {
             match events_rx.recv().await {
-                Ok(EngineEvent::LiveVoiceState { state, .. }) if state == expected => {
+                Ok(ev)
+                    if matches!(
+                        ev.event(),
+                        EngineEvent::LiveVoiceState { state, .. } if state == expected
+                    ) =>
+                {
                     return Ok(());
                 }
                 Ok(_) => {}
@@ -499,7 +504,8 @@ async fn loopback_abnormal_close_frame_emits_structured_error_state() -> TestRes
 
     let err_detail = tokio::time::timeout(TEST_TIMEOUT, async {
         loop {
-            if let Ok(EngineEvent::LiveVoiceState { state, detail, .. }) = events_rx.recv().await
+            if let Ok(ev) = events_rx.recv().await
+                && let EngineEvent::LiveVoiceState { state, detail, .. } = ev.into_event()
                 && state == "error"
             {
                 return detail;
@@ -541,7 +547,8 @@ async fn loopback_malformed_rsv_frame_fails_closed_with_structured_error() -> Te
 
     let err_detail = tokio::time::timeout(TEST_TIMEOUT, async {
         loop {
-            if let Ok(EngineEvent::LiveVoiceState { state, detail, .. }) = events_rx.recv().await
+            if let Ok(ev) = events_rx.recv().await
+                && let EngineEvent::LiveVoiceState { state, detail, .. } = ev.into_event()
                 && state == "error"
             {
                 return detail;

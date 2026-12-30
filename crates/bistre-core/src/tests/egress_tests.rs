@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use bistre_protocol::{DiagnosticKey, EngineEvent, ProviderDialect, ThreadMode, ThreadPatch};
-use tokio::sync::broadcast;
 
 use crate::test_support::{MockServer, Scripted};
 
@@ -20,7 +19,7 @@ pub(crate) fn chat_reply(text: &str) -> Scripted {
 }
 
 pub(crate) async fn diagnostics_until_finished(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut crate::EngineEventReceiver,
     thread_id: &str,
 ) -> Result<Vec<(DiagnosticKey, Option<String>)>, Box<dyn std::error::Error>> {
     let deadline = tokio::time::Instant::now() + EVENT_WAIT;

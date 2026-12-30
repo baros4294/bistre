@@ -467,7 +467,7 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
                 assert!(spawned.is_ok());
             })
         }));
-    let mut rx = engine.events_tx.subscribe();
+    let mut rx = engine.subscribe_events();
     let _user = engine
         .send_and_stream_reply(thread_id.clone(), None, "Go".to_owned())
         .await?;

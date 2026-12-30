@@ -6,7 +6,6 @@ use bistre_protocol::{
     EngineEvent, ProviderDialect, ThreadMode, ThreadPatch, ToolApprovalDecision,
     ToolApprovalResponse,
 };
-use tokio::sync::broadcast;
 
 use crate::test_support::{MockServer, Scripted};
 
@@ -79,7 +78,7 @@ async fn open_harness(
 }
 
 async fn next_approval(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut crate::EngineEventReceiver,
     tid: &str,
 ) -> Result<Option<(String, String, String, Option<String>)>, Box<dyn std::error::Error>> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);

@@ -176,7 +176,7 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
 )]
 pub(crate) fn emit_tool_done_sync_fold(
     storage: &StorageHandle,
-    events_tx: &tokio::sync::broadcast::Sender<crate::EngineEvent>,
+    events_tx: &tokio::sync::broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     call: &crate::replay_policy::StoredToolCall,

@@ -202,7 +202,7 @@ async fn wait_for_quiesce(waiters: Vec<tokio::sync::watch::Receiver<bool>>) {
 fn reconcile_power_event_parts(
     power: &crate::PowerCoordinator,
     storage: &bistre_storage::StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     event: SystemPowerEvent,
     live_worker_threads: &HashSet<String>,
     now_ms: i64,

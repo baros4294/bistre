@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 
-use crate::{EngineEvent, broadcast};
+use crate::broadcast;
 
 /// Transitions a newly created `agent_runs` row to `Failed` if worker spawn fails or unwinds.
 pub(super) struct PendingRunRollbackGuard<'a> {
     pub(super) storage: &'a bistre_storage::StorageHandle,
-    pub(super) events_tx: &'a broadcast::Sender<EngineEvent>,
+    pub(super) events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     pub(super) run_id: String,
     pub(super) thread_id: String,
     pub(super) error_key: Option<String>,
@@ -46,7 +46,7 @@ impl Drop for PendingRunRollbackGuard<'_> {
 /// blocking pool if dropped while still armed.
 pub(super) struct AsyncPendingRunRollbackGuard {
     pub(super) storage: Arc<bistre_storage::StorageHandle>,
-    pub(super) events_tx: broadcast::Sender<EngineEvent>,
+    pub(super) events_tx: broadcast::Sender<crate::BroadcastEvent>,
     pub(super) run_id: String,
     pub(super) thread_id: String,
     pub(super) armed: bool,
@@ -79,7 +79,7 @@ impl Drop for AsyncPendingRunRollbackGuard {
 
 pub(super) async fn rollback_pending_run_async(
     storage: Arc<bistre_storage::StorageHandle>,
-    events_tx: broadcast::Sender<EngineEvent>,
+    events_tx: broadcast::Sender<crate::BroadcastEvent>,
     run_id: String,
     thread_id: String,
     error_key: String,
@@ -96,7 +96,7 @@ pub(super) async fn rollback_pending_run_async(
 
 pub(super) fn rollback_pending_run(
     storage: &bistre_storage::StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run_id: &str,
     thread_id: &str,
     error_key: String,

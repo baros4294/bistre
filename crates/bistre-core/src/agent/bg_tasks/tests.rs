@@ -10,6 +10,7 @@ use crate::{
     agent::bg_task_io::{MAX_TAIL_BYTES, OutputAccumulator},
     providers::trigger_cancel,
 };
+use bistre_protocol::EngineEvent;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -460,7 +461,7 @@ fn delayed_finalization_after_kill_thread_tasks_persists_killed_without_stale_wa
 
     let mut old_sup = mgr.register_test_supervisor("task_old", &thread.id, "run-1", false);
     assert!(matches!(
-        rx.try_recv(),
+        rx.try_recv().map(crate::BroadcastEvent::into_event),
         Ok(EngineEvent::BackgroundTaskUpdated { ref task })
             if task.id == "task_old" && task.status == BackgroundTaskStatus::Running
     ));
@@ -471,7 +472,7 @@ fn delayed_finalization_after_kill_thread_tasks_persists_killed_without_stale_wa
     // A new task in the next epoch still delivers its wakeup even if the old supervisor finishes later.
     let new_sup = mgr.register_test_supervisor("task_new", &thread.id, "run-2", false);
     assert!(matches!(
-        rx.try_recv(),
+        rx.try_recv().map(crate::BroadcastEvent::into_event),
         Ok(EngineEvent::BackgroundTaskUpdated { ref task })
             if task.id == "task_new" && task.status == BackgroundTaskStatus::Running
     ));
@@ -479,7 +480,7 @@ fn delayed_finalization_after_kill_thread_tasks_persists_killed_without_stale_wa
     old_sup.finalize_with(BackgroundTaskStatus::Killed, None, "stale output");
     assert!(mgr.drain_wakeups(&thread.id).is_empty());
     assert!(matches!(
-        rx.try_recv(),
+        rx.try_recv().map(crate::BroadcastEvent::into_event),
         Ok(EngineEvent::BackgroundTaskUpdated { ref task })
             if task.id == "task_old" && task.status == BackgroundTaskStatus::Killed
     ));
@@ -575,7 +576,7 @@ fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestRes
 
         assert!(out.ok);
         assert!(matches!(
-            rx.try_recv(),
+            rx.try_recv().map(crate::BroadcastEvent::into_event),
             Ok(EngineEvent::BackgroundTaskUpdated { ref task })
                 if task.status == BackgroundTaskStatus::Running
         ));
@@ -651,7 +652,7 @@ fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
         assert!(out.ok);
         assert!(out.output_text.contains("Background task started:"));
         assert!(matches!(
-            rx.try_recv(),
+            rx.try_recv().map(crate::BroadcastEvent::into_event),
             Ok(EngineEvent::BackgroundTaskUpdated { ref task })
                 if task.status == BackgroundTaskStatus::Running
         ));
@@ -696,7 +697,7 @@ fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResul
         let notifier = mgr.wakeup_notifier(&thread.id);
         let sup = mgr.register_test_supervisor("task_sup_offload", &thread.id, "run-sup", false);
         assert!(matches!(
-            rx.try_recv(),
+            rx.try_recv().map(crate::BroadcastEvent::into_event),
             Ok(EngineEvent::BackgroundTaskUpdated { ref task })
                 if task.id == "task_sup_offload" && task.status == BackgroundTaskStatus::Running
         ));
@@ -715,7 +716,7 @@ fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResul
         ))
         .await?;
         assert!(matches!(
-            rx.try_recv(),
+            rx.try_recv().map(crate::BroadcastEvent::into_event),
             Ok(EngineEvent::BackgroundTaskUpdated { ref task })
                 if task.id == "task_sup_offload" && task.output_tail.contains("progress_line")
         ));
@@ -727,7 +728,7 @@ fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResul
         ))
         .await?;
         assert!(matches!(
-            rx.try_recv(),
+            rx.try_recv().map(crate::BroadcastEvent::into_event),
             Ok(EngineEvent::BackgroundTaskUpdated { ref task })
                 if task.id == "task_sup_offload" && task.status == BackgroundTaskStatus::Completed
         ));

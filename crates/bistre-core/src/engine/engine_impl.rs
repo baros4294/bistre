@@ -8,8 +8,7 @@ use crate::{
     Ordering, Path, PowerGuardStatus, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage,
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
-    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp,
-    skills,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, hooks, mcp, skills,
 };
 use crate::{
     chat_files::ChatFile,
@@ -382,7 +381,7 @@ impl EngineClient for InProcessEngine {
         Work Mutating Json fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }
 
-    fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
+    fn subscribe_events(&self) -> crate::EngineEventReceiver {
         InProcessEngine::subscribe_events(self)
     }
 

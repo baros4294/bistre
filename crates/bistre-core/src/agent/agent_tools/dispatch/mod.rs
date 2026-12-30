@@ -7,7 +7,7 @@ mod tests;
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, EngineEvent, ToolRiskTier};
+use bistre_protocol::{BistreResult, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 use tokio::sync::broadcast;
@@ -31,7 +31,7 @@ pub(crate) async fn dispatch_with_progress(
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     node_id: Option<&str>,
@@ -91,7 +91,7 @@ async fn dispatch_progress_local(
     services: &StreamServices,
     catalog: &ActiveToolCatalog,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     node_id: Option<&str>,
