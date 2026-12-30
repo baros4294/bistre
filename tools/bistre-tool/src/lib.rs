@@ -28,7 +28,6 @@ pub mod release_prepare;
 pub mod settings_checks;
 mod shard_checks;
 pub mod size_check;
-mod slop_blockquote;
 pub mod slop_checks;
 mod slop_parrot;
 pub mod text_checks;
@@ -82,6 +81,7 @@ pub use allowlist_checks::check_stale_guard_allowlists;
 #[cfg(test)]
 pub(crate) use allowlist_checks::{
     check_allowlist_dirs, check_allowlist_paths, check_dart_lint_allowlists,
+    check_presets_allowlist_active_hits,
 };
 pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
 pub use shard_checks::{

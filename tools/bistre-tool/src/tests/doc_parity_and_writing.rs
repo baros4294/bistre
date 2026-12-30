@@ -579,6 +579,23 @@ fn doc_technical_writing_blocks_me_too_parity_editorial_polish_and_allows_code_i
         !clean.iter().any(|f| f.rule == "doc-technical-writing"),
         "inline code identifiers and technical elevation terms must not false-positive: {clean:?}"
     );
+
+    // Unified buzzword module also catches inflected forms across doc-technical-writing and no-ai-marketing-slop.
+    let inflected = "Seamlessly polished game-changers leveraging ideas.\nWeave tapestries.\n";
+    let mut inflected_findings = Vec::new();
+    crate::text_checks::scan_text_file("docs/UI_DESIGN.md", inflected, &mut inflected_findings);
+    assert!(
+        inflected_findings
+            .iter()
+            .any(|f| f.rule == "doc-technical-writing" && f.message.contains("Seamlessly")),
+        "expected inflected doc-technical-writing hit: {inflected_findings:?}"
+    );
+    assert!(
+        inflected_findings
+            .iter()
+            .any(|f| f.rule == "no-ai-marketing-slop" && f.message.contains("tapestries")),
+        "expected inflected no-ai-marketing-slop hit: {inflected_findings:?}"
+    );
 }
 
 #[test]

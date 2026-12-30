@@ -33,6 +33,10 @@ class ForbidHardcodedPresetsAndTemplatesRule extends AnalysisRule {
   ];
 
   static const Set<String> _forbiddenTemplateIdentifiers = <String>{
+    'STARTER_PROMPTS',
+    'PROMPT_TEMPLATES',
+    'CANNED_PROMPTS',
+    'SYSTEM_PROMPT_TEMPLATES',
     '_templateOptions',
     'templateOptions',
     'starterTemplates',

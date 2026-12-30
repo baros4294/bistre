@@ -589,6 +589,61 @@ fn bistre_lints_registry_sync_passes_on_current_repo_and_catches_drift() -> Resu
 }
 
 #[test]
+fn bistre_lints_registry_sync_flags_unknown_doc_rule_citations_and_allows_crate_names()
+-> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_lints_doc_citations")?;
+    crate::io_util::write_string(
+        &root.join("tools/bistre_lints/lib/main.dart"),
+        "void register(PluginRegistry registry) {\n  registry.registerLintRule(AlphaRule());\n}\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("tools/bistre_lints/lib/src/alpha.dart"),
+        "class AlphaRule extends AnalysisRule {\n  static const LintCode code = LintCode('bistre_forbid_alpha', 'msg');\n}\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("analysis_options.yaml"),
+        "plugins:\n  bistre_lints:\n    diagnostics:\n      bistre_forbid_alpha: true\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("CONTRIBUTING.md"),
+        concat!(
+            "Valid rule: `bistre_forbid_alpha`.\n",
+            "Packages: `bistre_lints`, `bistre_app`, `bistre_ffi`, `bistre_core`.\n",
+            "Stale rules: `bistre_forbid_bare_tap_gesture` and `bistre_require_ghost_rule`.\n",
+            "```\n`bistre_forbid_ignored_in_fence`\n```\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::lints_registry_checks::check_bistre_lints_registry_sync(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        findings.len(),
+        2,
+        "expected only the 2 unknown doc rule citations: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.rule == "bistre-lints-registry-sync"
+                && f.file == "CONTRIBUTING.md"
+                && f.line == 3)
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("bistre_forbid_bare_tap_gesture"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.message.contains("bistre_require_ghost_rule"))
+    );
+    Ok(())
+}
+
+#[test]
 fn no_scheduled_auto_release_passes_on_current_repo_and_rejects_schedule_block()
 -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

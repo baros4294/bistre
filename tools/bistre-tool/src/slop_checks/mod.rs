@@ -1,5 +1,6 @@
 //! Permanent anti-AI-slop guards for UI copy, docs, comments, docstrings, and compatibility shims.
 
+pub(crate) mod buzzwords;
 mod code_comments;
 
 use std::path::Path;
@@ -15,28 +16,6 @@ pub(super) fn compile_re(pat: &str) -> Option<Regex> {
         Err(_) => None,
     }
 }
-
-static AI_MARKETING_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_re(concat!(
-        "(?i)\\b(?:",
-        "ai[- ]powered|",
-        "supercharg(?:e|es|ed|ing)|",
-        "seamless(?:ly)?|",
-        "unlock(?:s|ed|ing)?\\s+(?:the\\s+power|your|full|new|endless|limitless)|",
-        "elevat(?:e|es|ing)\\s+your|",
-        "revolutioniz(?:e|es|ed|ing)|",
-        "effortless(?:ly)?|",
-        "next[- ]gen|",
-        "game[- ]chang(?:er|ing)|",
-        "delv(?:e|es|ed|ing)|",
-        "tapestry|",
-        "cutting[- ]edge|",
-        "streamline\\s+your\\s+workflow|",
-        "empowers?\\s+you\\s+to|",
-        "everything\\s+you\\s+need",
-        ")\\b"
-    ))
-});
 
 static INSTRUCTIONAL_FILLER_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     compile_re(concat!(
@@ -81,6 +60,31 @@ fn is_prod_dart(rel: &str) -> bool {
         && !rel.ends_with(".g.dart")
 }
 
+fn is_tooling_rust(rel: &str) -> bool {
+    rel.starts_with("tools/bistre-tool/src/")
+        && Path::new(rel)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+        && !rel.starts_with("tools/bistre-tool/src/tests/")
+        && !rel.ends_with("_tests.rs")
+        && rel != buzzwords::BUZZWORDS_SOURCE_REL
+}
+
+fn is_tooling_dart(rel: &str) -> bool {
+    rel.starts_with("tools/bistre_lints/lib/")
+        && Path::new(rel)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
+        && !rel.ends_with(".g.dart")
+}
+
+fn is_tooling_script(rel: &str) -> bool {
+    rel.starts_with(".github/scripts/")
+        && Path::new(rel)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("py") || e.eq_ignore_ascii_case("sh"))
+}
+
 fn is_arb_file(rel: &str) -> bool {
     Path::new(rel)
         .extension()
@@ -99,7 +103,7 @@ pub fn scan_l10n_message(rel: &str, key: &str, msg: &str, findings: &mut Vec<Fin
             "Remove decorative emoji and use pre-compiled `.vec` icons from `BistreUiIcon` (see `docs/UI_DESIGN.md`).",
         ));
     }
-    if let Some(re) = AI_MARKETING_RE.as_ref()
+    if let Some(re) = buzzwords::ai_marketing_re()
         && let Some(m) = re.find(msg)
     {
         findings.push(Finding::error(
@@ -129,30 +133,37 @@ pub fn scan_l10n_message(rel: &str, key: &str, msg: &str, findings: &mut Vec<Fin
     }
 }
 
-/// Scans a tracked source, ARB, or documentation file for anti-AI-slop violations.
+/// Scans a tracked source, tooling, ARB, or documentation file for anti-AI-slop violations.
 pub fn scan_slop_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     let prod_rust = is_prod_rust(rel);
     let prod_dart = is_prod_dart(rel);
+    let tooling_rust = is_tooling_rust(rel);
+    let tooling_dart = is_tooling_dart(rel);
+    let tooling_script = is_tooling_script(rel);
     let arb = is_arb_file(rel);
     let doc_md = crate::doc_checks::is_scoped_doc(rel);
 
-    if !(prod_rust || prod_dart || arb || doc_md) {
+    if !(prod_rust || prod_dart || tooling_rust || tooling_dart || tooling_script || arb || doc_md)
+    {
         return;
     }
 
     if prod_dart || arb {
         scan_ui_text_slop(rel, text, findings);
     }
-    if prod_dart {
-        crate::slop_blockquote::scan_colorized_blockquote_borders(rel, text, findings);
-    }
     if doc_md {
         scan_doc_marketing_slop(rel, text, findings);
     }
     if prod_rust || prod_dart {
         code_comments::scan_code_comment_and_compat_slop(rel, text, prod_rust, findings);
-        code_comments::scan_code_buzzwords(rel, text, prod_rust, findings);
+        code_comments::scan_code_buzzwords(rel, text, prod_rust, prod_dart, findings);
         crate::slop_parrot::scan_parrot_docstrings(rel, text, prod_rust, findings);
+    }
+    if tooling_rust || tooling_dart {
+        code_comments::scan_code_buzzwords(rel, text, tooling_rust, false, findings);
+    }
+    if tooling_script {
+        code_comments::scan_script_buzzwords(rel, text, findings);
     }
 }
 
@@ -168,7 +179,7 @@ fn scan_ui_text_slop(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                 "Remove decorative emoji and use pre-compiled `.vec` icons from `BistreUiIcon` (see `docs/UI_DESIGN.md`).",
             ));
         }
-        if let Some(re) = AI_MARKETING_RE.as_ref()
+        if let Some(re) = buzzwords::ai_marketing_re()
             && let Some(m) = re.find(line)
         {
             findings.push(Finding::error(
@@ -197,7 +208,7 @@ fn scan_ui_text_slop(rel: &str, text: &str, findings: &mut Vec<Finding>) {
 }
 
 fn scan_doc_marketing_slop(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    let Some(re) = AI_MARKETING_RE.as_ref() else {
+    let Some(re) = buzzwords::ai_marketing_re() else {
         return;
     };
     for (idx, line) in text.lines().enumerate() {

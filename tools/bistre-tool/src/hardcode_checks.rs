@@ -3,10 +3,12 @@
 //! Enforces:
 //! - `no-extra-provider-presets`: allows only the 4 built-in providers
 //!   (`OpenRouter`, `OpenAI`, `Anthropic`, `Google`) and forbids hardcoded extra
-//!   provider preset endpoints in production Rust and Dart code.
+//!   provider preset endpoints in production Rust code (Dart is enforced by
+//!   `bistre_forbid_hardcoded_presets_and_templates`).
 //! - `no-canned-prompt-templates`: forbids hardcoded canned prompt template
-//!   catalogs in production Rust and Dart code (without flagging user-editable
-//!   `title_prompt_template` settings).
+//!   catalogs in production Rust code (without flagging user-editable
+//!   `title_prompt_template` settings; Dart is enforced by
+//!   `bistre_forbid_hardcoded_presets_and_templates`).
 //! - `no-instant-transition-bypass`: forbids instant route transition durations
 //!   (`Duration.zero` / `BistreMotion.instant`) and `BouncingScrollPhysics` in
 //!   production Dart code.
@@ -16,12 +18,8 @@ use std::path::Path;
 use crate::Finding;
 
 /// Narrow pre-migration baseline allowlist for legacy provider presets.
-/// Removed once the 4-provider KISS cleanup deletes extra presets and default
-/// Ollama loopback URLs from `presets.rs` and `dialect.rs`.
-pub(crate) const PRESETS_BASELINE_ALLOWLIST: &[&str] = &[
-    "crates/bistre-protocol/src/presets.rs",
-    "crates/bistre-protocol/src/dialect.rs",
-];
+/// Removed once the default Ollama loopback URL is removed from `dialect.rs`.
+pub(crate) const PRESETS_BASELINE_ALLOWLIST: &[&str] = &["crates/bistre-protocol/src/dialect.rs"];
 
 const FORBIDDEN_EXTRA_PRESET_HOSTS: &[&str] = &[
     "api.deepseek.com",
@@ -93,8 +91,31 @@ fn contains_identifier(haystack: &str, ident: &str) -> bool {
     false
 }
 
-/// Scans production Rust and Dart files for extra hardcoded provider presets,
-/// canned prompt templates, and instant transition or bouncing scroll bypasses.
+/// Returns true when production code in `rel` contains at least one forbidden
+/// extra provider preset host (ignoring `PRESETS_BASELINE_ALLOWLIST`).
+pub(crate) fn has_forbidden_preset_host_hit(rel: &str, text: &str) -> bool {
+    if !is_prod_rust(rel) {
+        return false;
+    }
+    let body = crate::checks::strip_inline_cfg_test(text);
+    for line in body.lines() {
+        if line.trim_start().starts_with("//") {
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        if FORBIDDEN_EXTRA_PRESET_HOSTS
+            .iter()
+            .any(|host| lower.contains(host))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Scans production Rust files for extra hardcoded provider presets and canned
+/// prompt templates, and production Dart files for instant transition or
+/// bouncing scroll bypasses.
 pub fn scan_hardcode_and_motion_guards(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     let prod_rust = is_prod_rust(rel);
     let prod_dart = is_prod_dart(rel);
@@ -108,7 +129,8 @@ pub fn scan_hardcode_and_motion_guards(rel: &str, text: &str, findings: &mut Vec
         text
     };
 
-    let check_presets = !PRESETS_BASELINE_ALLOWLIST.contains(&rel);
+    let check_presets = prod_rust && !PRESETS_BASELINE_ALLOWLIST.contains(&rel);
+    let check_templates = prod_rust;
     let check_motion = prod_dart;
 
     for (idx, line) in body.lines().enumerate() {
@@ -135,17 +157,19 @@ pub fn scan_hardcode_and_motion_guards(rel: &str, text: &str, findings: &mut Vec
             }
         }
 
-        for ident in FORBIDDEN_TEMPLATE_IDENTIFIERS {
-            if contains_identifier(line, ident) {
-                findings.push(Finding::error(
-                    rel,
-                    line_no,
-                    "no-canned-prompt-templates",
-                    format!(
-                        "Forbidden canned prompt template catalog identifier `{ident}` in production source."
-                    ),
-                    "Remove hardcoded starter or canned prompt templates; keep user-authored prompts and templates user-managed (KISS).",
-                ));
+        if check_templates {
+            for ident in FORBIDDEN_TEMPLATE_IDENTIFIERS {
+                if contains_identifier(line, ident) {
+                    findings.push(Finding::error(
+                        rel,
+                        line_no,
+                        "no-canned-prompt-templates",
+                        format!(
+                            "Forbidden canned prompt template catalog identifier `{ident}` in production source."
+                        ),
+                        "Remove hardcoded starter or canned prompt templates; keep user-authored prompts and templates user-managed (KISS).",
+                    ));
+                }
             }
         }
 

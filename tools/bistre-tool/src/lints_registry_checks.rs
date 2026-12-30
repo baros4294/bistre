@@ -10,6 +10,7 @@ use regex_lite::Regex;
 
 use crate::Finding;
 use crate::asset_checks::clean_yaml_scalar;
+use crate::doc_checks::{collect_doc_files, extract_inline_code_spans, is_scoped_doc};
 use crate::io_util::{collect_files, path_is_dir, path_is_file, read_string_opt};
 
 const RULE_NAME: &str = "bistre-lints-registry-sync";
@@ -35,6 +36,14 @@ static CLASS_RE: LazyLock<Option<Regex>> =
 static LINT_CODE_RE: LazyLock<Option<Regex>> =
     LazyLock::new(
         || match Regex::new(r#"LintCode\(\s*(?:name\s*:\s*)?['"]([A-Za-z0-9_]+)['"]"#) {
+            Ok(re) => Some(re),
+            Err(_) => None,
+        },
+    );
+
+static DOC_LINT_RULE_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(
+        || match Regex::new(r"\b(bistre_(?:forbid|require)_[A-Za-z0-9_]+)\b") {
             Ok(re) => Some(re),
             Err(_) => None,
         },
@@ -90,6 +99,7 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
     };
 
     compare_registry_and_diagnostics(&registered_codes, &diagnostics, findings);
+    check_doc_lint_rule_citations(repo_root, &registered_codes, findings);
 }
 
 fn scan_bistre_lints_lib(lints_dir: &Path) -> (BTreeSet<String>, BTreeMap<String, String>) {
@@ -299,6 +309,76 @@ fn compare_registry_and_diagnostics(
                     "Remove stale rule `{name}` from `{ANALYSIS_OPTIONS_REL}` or register it in `{LINTS_MAIN_REL}` (see `docs/CI_AND_RELEASE.md`)."
                 ),
             ));
+        }
+    }
+}
+
+fn collect_scoped_doc_paths(repo_root: &Path) -> Vec<String> {
+    let mut paths: BTreeSet<String> = collect_doc_files(repo_root)
+        .into_iter()
+        .filter(|rel| is_scoped_doc(rel))
+        .collect();
+    if path_is_file(&repo_root.join(".github/PULL_REQUEST_TEMPLATE.md")) {
+        paths.insert(".github/PULL_REQUEST_TEMPLATE.md".to_owned());
+    }
+    let pr_tpl_dir = repo_root.join(".github/PULL_REQUEST_TEMPLATE");
+    if path_is_dir(&pr_tpl_dir) {
+        for path in collect_files(&pr_tpl_dir) {
+            let Ok(stripped) = path.strip_prefix(repo_root) else {
+                continue;
+            };
+            let rel = crate::normalize_posix_rel(&stripped.to_string_lossy());
+            if is_scoped_doc(&rel) {
+                paths.insert(rel);
+            }
+        }
+    }
+    paths.into_iter().collect()
+}
+
+fn check_doc_lint_rule_citations(
+    repo_root: &Path,
+    registered_codes: &BTreeSet<String>,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(rule_re) = DOC_LINT_RULE_RE.as_ref() else {
+        return;
+    };
+    for rel in collect_scoped_doc_paths(repo_root) {
+        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
+            continue;
+        };
+        let mut in_fence = false;
+        for (idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            for span in extract_inline_code_spans(line) {
+                for cap in rule_re.captures_iter(span) {
+                    let Some(m) = cap.get(1) else {
+                        continue;
+                    };
+                    let rule_name = m.as_str();
+                    if !registered_codes.contains(rule_name) {
+                        findings.push(Finding::error(
+                            &rel,
+                            idx + 1,
+                            RULE_NAME,
+                            format!(
+                                "Documentation `{rel}` references unknown or unregistered lint rule `{rule_name}`."
+                            ),
+                            format!(
+                                "Remove stale rule `{rule_name}` from `{rel}` or register it in `{LINTS_MAIN_REL}` (see `docs/CI_AND_RELEASE.md`)."
+                            ),
+                        ));
+                    }
+                }
+            }
         }
     }
 }

@@ -36,12 +36,7 @@ const BINARY_EXTS: &[&str] = &[
     ".zip", ".apk", ".so", ".dll", ".exe", ".bin", ".pdf", ".wav", ".mp3", ".mp4", ".ogg", ".flac",
 ];
 
-pub(crate) const SELF_FILES: &[&str] = &[
-    "tools/bistre-tool/src/hardcode_checks.rs",
-    "tools/bistre-tool/src/slop_checks/code_comments.rs",
-    "tools/bistre-tool/src/slop_checks/mod.rs",
-    "tools/bistre-tool/src/text_checks/mod.rs",
-];
+pub(crate) const SELF_FILES: &[&str] = &["tools/bistre-tool/src/text_checks/mod.rs"];
 
 fn is_scannable_text(rel: &str) -> bool {
     if SELF_FILES.contains(&rel)
