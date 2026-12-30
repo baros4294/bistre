@@ -13,6 +13,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
 import 'provider_detail_panel.dart';
 import 'provider_model_config_row.dart';
+import 'provider_share_panel.dart';
 import 'provider_subpages.dart';
 import 'providers_settings_rows.dart';
 
@@ -36,7 +37,7 @@ enum _ProviderSubpage { main, advanced, model }
 class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     with SettingsControllerListenerMixin<ProvidersSettingsView> {
   String? _selectedId, _editingModelId;
-  bool _creating = false, _advLoaded = false;
+  bool _creating = false, _importing = false, _advLoaded = false;
   EngineProviderPreset? _createPreset;
   _ProviderSubpage _subpage = _ProviderSubpage.main;
   ProviderAdvancedConfig _advConfig = const ProviderAdvancedConfig();
@@ -143,6 +144,10 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       });
       return true;
     }
+    if (_importing) {
+      setState(() => _importing = false);
+      return true;
+    }
     if (_creating && widget.controller.providers.isNotEmpty) {
       setState(() => _creating = false);
       return true;
@@ -222,7 +227,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   void _loadProviderIntoForm(EngineProvider p) {
     final epoch = ++_advLoadEpoch;
     _selectedId = p.id;
-    _creating = _advLoaded = false;
+    _creating = _importing = _advLoaded = false;
     _subpage = _ProviderSubpage.main;
     _editingModelId = null;
     _advConfig = const ProviderAdvancedConfig();
@@ -322,6 +327,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     FolioController ctrl,
     EngineProvider? selected,
   ) {
+    if (_importing) {
+      return ProviderShareImportSubpage(
+        controller: ctrl,
+        onBack: () => setState(() => _importing = false),
+        onImported: (created) => setState(() => _loadProviderIntoForm(created)),
+      );
+    }
     if (_creating) {
       return ProviderCreatePanel(
         controller: ctrl,
@@ -353,6 +365,10 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             _creating = true;
             _createPreset = ctrl.gateway.providerPresets().firstOrNull;
           });
+        },
+        onImportShareCode: () {
+          _flushIfDirty();
+          setState(() => _importing = true);
         },
         onSelectProvider: (p) {
           _flushIfDirty(exceptId: p.id);
@@ -427,6 +443,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             child: FolioFadeSlide(
               key: ValueKey<Object>((
                 _creating,
+                _importing,
                 _subpage,
                 _selectedId,
                 _editingModelId,

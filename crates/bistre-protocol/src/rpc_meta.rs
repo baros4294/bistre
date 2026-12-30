@@ -61,6 +61,7 @@ fn is_work_rpc(method: &str) -> bool {
             | "regenerate_reply_guided"
             | "continue_turn"
             | "draft_next_message"
+            | "install_skill"
             | "save_reply_as_skill"
             | "export_chats_zip"
             | "import_chats_zip"
@@ -166,6 +167,7 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "workspace_hooks_status",
     "list_cron_jobs",
     "inspect_next_request",
+    "export_provider_share_code",
     "list_nodes_window",
     "list_nodes_window_around",
     "list_thread_summary",

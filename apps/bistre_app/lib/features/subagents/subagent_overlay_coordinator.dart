@@ -10,7 +10,6 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
-import 'subagent_conflict_sheet.dart';
 import 'subagent_live_drawer.dart';
 import 'subagent_models.dart';
 
@@ -25,9 +24,7 @@ typedef SubagentRowActions = ({
 
 SubagentRowActions _runActions(BuildContext ctx, EngineAgentRun run) => (
   onInspect: () => SubagentOverlayCoordinator.openDrawer(ctx, run),
-  onReviewConflict: run.hasPendingWorktreeReview
-      ? () => unawaited(SubagentOverlayCoordinator.openConflictSheet(ctx, run))
-      : null,
+  onReviewConflict: null,
 );
 
 /// Inherited scope exposing [FolioController] and [SubagentOverlayHost] to descendant
@@ -199,7 +196,7 @@ Widget? buildSubagentWakeupNote(
   );
 }
 
-/// `FolioOverlay`-backed host for [SubagentConflictSheet] and standalone [SubagentLiveDrawer] fallback.
+/// `FolioOverlay`-backed host for standalone [SubagentLiveDrawer] fallback.
 class SubagentOverlayHost extends StatefulWidget {
   const SubagentOverlayHost({
     super.key,
@@ -217,12 +214,8 @@ class SubagentOverlayHost extends StatefulWidget {
 }
 
 class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
-  final _drawerCtrl = OverlayPortalController(),
-      _conflictCtrl = OverlayPortalController();
+  final _drawerCtrl = OverlayPortalController();
   bool _ownsDrawerOverlay = false;
-  ({EngineAgentRun run, SubagentConflictDetails details, String resolvePrompt})?
-  _conflictState;
-  int _conflictSeq = 0;
 
   @override
   void didChangeDependencies() {
@@ -277,60 +270,8 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     super.dispose();
   }
 
-  void _closeConflict() {
-    _conflictSeq++;
-    if (_conflictCtrl.isShowing) _conflictCtrl.hide();
-    if (mounted) setState(() => _conflictState = null);
-  }
-
   void openDrawer(EngineAgentRun run) =>
       widget.controller.openSubagentDrawer(run);
-
-  Future<void> openConflictSheet(EngineAgentRun run) async {
-    final seq = ++_conflictSeq, ctrl = widget.controller;
-    final id = effectiveSubRunId(run);
-    var (diff, files, wt) = ('', const <String>[], run.worktreePath);
-    L10nKey? previewErrorKey;
-    try {
-      if (!run.isReviewPending) {
-        diff = await ctrl.gateway.getSubagentConflictDiff(id);
-      }
-      if (diff.isEmpty) {
-        final p = await ctrl.gateway.previewSubagentWorktree(id);
-        (diff, files, wt) = (
-          p.unifiedDiff,
-          p.filesChanged,
-          p.worktreePath ?? wt,
-        );
-      }
-    } catch (e) {
-      ctrl.noteNonFatal('subagent_worktree_preview', e);
-      previewErrorKey = subagentDiagKey(e);
-    }
-    if (!mounted || seq != _conflictSeq) return;
-    final l10n = BistreLocalizations.of(context);
-    final rawStatus = (run.stopReason?.trim().isNotEmpty ?? false)
-        ? run.stopReason!
-        : run.status.wireValue;
-    setState(() {
-      _conflictState = (
-        run: run,
-        details: SubagentConflictDetails(
-          subRunId: id,
-          unifiedDiff: diff,
-          filesChanged: files.isNotEmpty
-              ? files
-              : parseChangedFilesFromDiff(diff),
-          testStatus: rawStatus,
-          worktreePath: wt,
-          isReviewPending: run.isReviewPending,
-          previewErrorKey: previewErrorKey,
-        ),
-        resolvePrompt: l10n.t(L10nKey.subagentConflictResolvePrompt),
-      );
-    });
-    if (!_conflictCtrl.isShowing) _conflictCtrl.show();
-  }
 
   Widget _buildDrawerOverlay(BuildContext _) =>
       switch (widget.controller.inspectedSubagentRun) {
@@ -339,73 +280,25 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
           controller: widget.controller,
           run: run,
           onClose: widget.controller.closeSubagentDrawer,
-          onOpenConflict: (liveRun) => unawaited(openConflictSheet(liveRun)),
         ),
         null => const SizedBox.shrink(),
       };
 
-  Widget _buildConflictOverlay(BuildContext _) {
-    final s = _conflictState;
-    if (s == null) return const SizedBox.shrink();
-    final c = widget.controller, id = s.details.subRunId;
-    Future<T> refresh<T>(Future<T> Function() fn) async {
-      final r = await fn();
-      await c.refreshAgentRuns();
-      return r;
-    }
-
-    return SubagentConflictSheet(
-      details: s.details,
-      reduceMotionOverride: c.reduceMotionOverride,
-      onReload: () => openConflictSheet(s.run),
-      onApply: () => refresh(() => c.gateway.applySubagentWorktree(id)),
-      onInspect: () {
-        _closeConflict();
-        openDrawer(s.run);
-      },
-      onContinueToResolve: () => refresh(
-        () => c.gateway.controlSubagent(
-          EngineSubagentControlRequest(
-            subRunId: id,
-            action: 'continue',
-            message: s.resolvePrompt,
-          ),
-        ),
-      ),
-      onDiscardAndGc: () => refresh(() async {
-        await c.gateway.discardSubagentWorktree(id);
-        await c.gateway.gcSubagentWorktrees();
-      }),
-      onClose: _closeConflict,
-    );
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final conflictOverlay = FolioOverlay(
-      controller: _conflictCtrl,
-      overlayBuilder: _buildConflictOverlay,
-      child: widget.child,
-    );
-    return !_ownsDrawerOverlay
-        ? conflictOverlay
-        : FolioOverlay(
-            controller: _drawerCtrl,
-            overlayBuilder: _buildDrawerOverlay,
-            child: conflictOverlay,
-          );
-  }
+  Widget build(BuildContext context) => !_ownsDrawerOverlay
+      ? widget.child
+      : FolioOverlay(
+          controller: _drawerCtrl,
+          overlayBuilder: _buildDrawerOverlay,
+          child: widget.child,
+        );
 }
 
-/// Shared overlay launcher for `SubagentLiveDrawer` and `SubagentConflictSheet`.
+/// Shared overlay launcher for `SubagentLiveDrawer`.
 abstract final class SubagentOverlayCoordinator {
   static _SubagentOverlayHostState? _host(BuildContext ctx) =>
       ctx.findAncestorStateOfType<_SubagentOverlayHostState>();
 
   static void openDrawer(BuildContext c, EngineAgentRun r) =>
       _host(c)?.openDrawer(r);
-  static Future<void> openConflictSheet(
-    BuildContext c,
-    EngineAgentRun r,
-  ) async => _host(c)?.openConflictSheet(r);
 }

@@ -158,9 +158,6 @@ List<Widget> _buildNavigationOverlays(
         controller: ctrl,
         run: run,
         onClose: ctrl.closeSubagentDrawer,
-        onOpenConflict: (liveRun) => unawaited(
-          SubagentOverlayCoordinator.openConflictSheet(context, liveRun),
-        ),
       ),
     CommandPaletteHost(
       controller: ctrl,
