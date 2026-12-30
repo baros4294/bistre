@@ -2,6 +2,36 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.2.0
+
+### Speech-to-Text and Dictation
+
+- Desktop local offline speech-to-text: Added an offline desktop local STT engine and model manager in `bistre-core` and wired local offline dictation end-to-end across daemon IPC, FFI, and the Flutter composer and settings UI.
+- Android live dictation partials and offline fallback: Streamed Android dictation live partial transcripts directly into the composer and added an offline fallback path.
+- Low-latency dictation finalization: Removed dictation stop-to-composer latency across Desktop, Android, and Rust STT pipelines.
+
+### UI, Color, and Accessibility
+
+- Dark and Sepia OKLCH color retuning: Retuned Dark and Sepia OKLCH palette tokens and upgraded APCA contrast guards.
+- Overlay, banner, and layout transitions: Adopted `FolioOverlayController`, `FolioBannerMotion`, and explicit layout sizing, and fixed button and overlay reparenting reflashes and outside-click dismissal races.
+- Scaling, error banners, and settings fixes: Pinned the model picker footer with a scrollbar, measured headers and wrapped text at 200% text scale, sanitized error banners, persisted dialog and slider edits, localized bulk counts, added slash precondition feedback, and removed the stale auto-compact setting and static 15% context reserve.
+
+### Performance and Memory
+
+- Desktop frame-1 startup and idle compaction: Prewarmed FFI and IPC in native desktop runners, mounted the shell scaffold on frame 1, unified desktop idle compaction, replaced packed English localization tables with `BL10`, and evicted unmounted icons.
+- Android idle memory and host drain: Replaced post-trim repaints with idle ELF `madvise` and host drain on Android.
+- Protocol and IPC throughput: Added the zero-dependency `ThinDeserialize` derive macro, removed `SliceRead`, carried the persisted cursor on the broadcast bus, and batched IPC frame writes.
+
+### Backend and RPC Parity
+
+- Supervisor and shell launch hardening: Enforced typed shell launch modes and single-writer supervisor promotion.
+- Frontend-backend RPC parity: Fixed frontend-backend RPC parity across providers, skills, subagents, and threads.
+
+### CI and Tooling
+
+- Automerge and workflow cleanup: Enforced Git Refs API branch deletion and stale merged-branch sweeps in `automerge.yml`, paginated `ci-gate` checks, skipped behind or blocked PRs, and standardized workflow and matrix job display names.
+- Build caching and demo capture: Unified desktop Rust builds in `target/`, warmed `main` release caches, ignored workspace version-only Cargo bumps in Android perf diffs, and sped up demo asset capture, encoding, audit, and FFI coordination.
+
 ## v3.1.0
 
 ### UI, Motion, and Layout
