@@ -290,4 +290,81 @@ void main() {
       }
     },
   );
+
+  test('DictationVadSegmenter trims silence, drops pure silence, flushes on pause and max cap, and returns null silence tail', () {
+    final vad = DictationVadSegmenter(
+      preRollBytes: 3200,
+      postRollBytes: 1600,
+      maxSegmentBytes: 32000,
+    );
+    final silence4k = Uint8List(4000);
+    final speech8k = _pcm16Constant(5000, 4000);
+
+    // Pure silence produces no segments and null tail.
+    expect(vad.addChunk(silence4k, 0.0), isNull);
+    expect(vad.addChunk(silence4k, 0.01), isNull);
+    expect(vad.flushTail(), isNull);
+
+    // Excess leading silence (12 kB) is trimmed to preRollBytes (3.2 kB),
+    // and trailing silence (16 kB) is trimmed to postRollBytes (1.6 kB).
+    for (var i = 0; i < 3; i++) {
+      expect(vad.addChunk(silence4k, 0.0), isNull);
+    }
+    expect(vad.addChunk(speech8k, 0.35), isNull);
+    expect(vad.addChunk(silence4k, 0.0), isNull);
+    expect(vad.addChunk(silence4k, 0.0), isNull);
+    expect(vad.addChunk(silence4k, 0.0), isNull);
+    final seg = vad.addChunk(silence4k, 0.0);
+    expect(seg, isNotNull);
+    expect(seg!.length, 3200 + 8000 + 1600);
+    expect(vad.flushTail(), isNull);
+
+    // Uninterrupted speech flushes on rolling maxSegmentBytes cap.
+    expect(vad.addChunk(speech8k, 0.4), isNull);
+    expect(vad.addChunk(speech8k, 0.4), isNull);
+    expect(vad.addChunk(speech8k, 0.4), isNull);
+    final capped = vad.addChunk(speech8k, 0.4);
+    expect(capped, isNotNull);
+    expect(capped!.length, 32000);
+
+    // Short sub-threshold click below minSpeechBytes is dropped on flushTail.
+    final tinyClick = _pcm16Constant(5000, 500); // 1000 bytes < 4800
+    expect(vad.addChunk(tinyClick, 0.3), isNull);
+    expect(vad.flushTail(), isNull);
+  });
+
+  testWidgets(
+    'FloatingVoicePill stays visible during dictatingTranscribing and displays live dictation preview',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Voice');
+      await ctrl.lifecycleController.bootstrap('memory');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      ctrl.media
+        ..dictatingActive = false
+        ..dictatingTranscribing = true
+        ..dictationPreview = 'ready words';
+      ctrl.voiceControlsState.value++;
+
+      expect(FloatingVoicePill.shows(ctrl), isTrue);
+      expect(
+        FloatingVoicePill.resolvePhase(ctrl),
+        VoiceAcousticPhase.transcribing,
+      );
+
+      await tester.pumpWidget(
+        _wrapVoice(
+          FloatingVoicePill(controller: ctrl),
+          disableAnimations: true,
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('floating_voice_strip')), findsOneWidget);
+      expect(find.text('ready words'), findsOneWidget);
+    },
+  );
 }
