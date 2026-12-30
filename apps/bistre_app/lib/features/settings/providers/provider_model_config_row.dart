@@ -30,6 +30,7 @@ class ProviderListOverview extends StatelessWidget {
     required this.onSearchChanged,
     required this.onAddProvider,
     required this.onSelectProvider,
+    this.onImportShareCode,
   });
 
   final List<EngineProvider> providers;
@@ -37,6 +38,7 @@ class ProviderListOverview extends StatelessWidget {
   final TextEditingController searchCtrl;
   final FocusNode searchFocus;
   final VoidCallback onSearchChanged, onAddProvider;
+  final VoidCallback? onImportShareCode;
   final ValueChanged<EngineProvider> onSelectProvider;
 
   @override
@@ -66,6 +68,13 @@ class ProviderListOverview extends StatelessWidget {
               iconColor: theme.accentBrass,
               onPressed: onAddProvider,
             ),
+            if (onImportShareCode != null)
+              EngravedButton(
+                key: const ValueKey('providers_import_share_button'),
+                label: l10n.t(L10nKey.providerImportShareCode),
+                compact: true,
+                onPressed: onImportShareCode,
+              ),
             if (showSearch)
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 320),

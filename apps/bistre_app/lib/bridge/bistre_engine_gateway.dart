@@ -154,10 +154,6 @@ abstract interface class EngineCatalogGateway
     bool clearTopP = false,
   });
   Future<void> deleteAssistant(String assistantId);
-  Future<int> moveThreadsToProjectBatch(
-    List<String> threadIds,
-    String? projectId,
-  );
   Future<EngineStorageStats> getStorageStats();
   Future<List<EngineStorageFileEntry>> listStorageFiles();
   Future<bool> deleteStorageFile(String relPath);

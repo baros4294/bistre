@@ -10,7 +10,7 @@ use bistre_storage::StorageHandle;
 
 use crate::{
     InProcessEngine, PowerLeasePolicy, credentials,
-    engine::execution_target::hydrate_provider_with_vault,
+    engine::execution_target::{hydrate_provider_with_vault, load_key_ring_from_vault},
     events::{emit, emit_diag},
     off_worker::off_worker,
 };
@@ -185,6 +185,66 @@ impl InProcessEngine {
         .await
     }
 
+    pub(crate) async fn export_provider_share_code_inner(
+        &self,
+        provider_id: String,
+        include_api_key: bool,
+    ) -> BistreResult<String> {
+        let vault = self.vault();
+        off_worker(&self.storage, move |s| {
+            let existing = s
+                .get_provider(&provider_id)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            let profile = hydrate_provider_with_vault(&vault, existing);
+            let adv = crate::provider_prefs::load_provider_advanced(s, &provider_id);
+            let key_opt = if include_api_key {
+                load_key_ring_from_vault(&vault, &provider_id)?
+                    .rotation()
+                    .first()
+                    .copied()
+                    .filter(|k| !k.is_empty())
+                    .map(str::to_owned)
+            } else {
+                None
+            };
+            crate::providers::provider_share::export_provider_share_code(
+                &profile,
+                &adv,
+                key_opt.as_deref(),
+            )
+        })
+        .await
+    }
+
+    pub(crate) async fn import_provider_share_code_inner(
+        &self,
+        code: String,
+    ) -> BistreResult<ProviderProfile> {
+        let payload = crate::providers::provider_share::import_provider_share_code(&code)?;
+        let dialect = ProviderDialect::parse(&payload.dialect);
+        let adv_json = crate::providers::provider_share::adv_json_for_payload(&payload);
+        let vault = self.vault();
+        off_worker(&self.storage, move |s| {
+            let created = s.create_provider(
+                payload.name.trim(),
+                dialect,
+                payload.base_url.trim(),
+                payload.default_model.trim(),
+                "",
+                "",
+            )?;
+            s.set_kv_meta(format!("provider.adv:{}", created.id), adv_json)?;
+            let updated = match payload.api_key.as_deref() {
+                Some(key) => store_provider_keys_sync(s, &vault, &created.id, key, true)?,
+                None => None,
+            };
+            let profile = updated.unwrap_or(created);
+            activate_provider_if_unset_sync(s, &profile.id, &profile.default_model)?;
+            Ok(hydrate_provider_with_vault(&vault, profile))
+        })
+        .await
+    }
+
     pub(crate) async fn save_settings_inner(
         &self,
         settings: AppSettings,
@@ -210,21 +270,6 @@ impl InProcessEngine {
             self.revoke_approvals();
         }
         Ok(updated)
-    }
-
-    pub(crate) async fn move_threads_to_project_batch_inner(
-        &self,
-        thread_ids: Vec<String>,
-        project_id: Option<String>,
-    ) -> BistreResult<u32> {
-        let moved = off_worker(&self.storage, move |s| {
-            s.move_threads_to_project_batch(thread_ids, project_id)
-        })
-        .await?;
-        if moved > 0 {
-            self.revoke_approvals();
-        }
-        Ok(moved)
     }
 
     pub(crate) async fn retry_run_now_inner(&self, thread_id: String) -> BistreResult<bool> {

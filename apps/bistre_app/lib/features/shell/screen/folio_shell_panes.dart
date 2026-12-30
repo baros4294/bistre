@@ -97,9 +97,6 @@ extension _FolioShellPanes on _FolioShellScreenState {
                 docked: true,
                 dockedWidth: w,
                 onClose: ctrl.closeSubagentDrawer,
-                onOpenConflict: (r) => unawaited(
-                  SubagentOverlayCoordinator.openConflictSheet(ctx, r),
-                ),
               ),
               onDismiss: ctrl.closeSubagentDrawer,
             ),

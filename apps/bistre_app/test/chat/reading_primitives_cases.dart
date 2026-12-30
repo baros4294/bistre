@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -32,9 +33,13 @@ void registerReadingPrimitivesTests() {
 
     expect(ctrl.codeWrapFor(1024, textScale: 2.0), isTrue);
     expect(ctrl.codeWrapFor(1024), isFalse);
-    await ctrl.setCodeWrapMode('off');
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('code_wrap_mode', 'off'),
+    );
     expect(ctrl.codeWrapFor(1024, textScale: 2.0), isFalse);
-    await ctrl.setCodeWrapMode('on');
+    await ctrl.applySettingMutation(
+      const EngineSettingMutation.textValue('code_wrap_mode', 'on'),
+    );
     expect(ctrl.codeWrapFor(1024), isTrue);
   });
 
