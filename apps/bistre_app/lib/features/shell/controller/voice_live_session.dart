@@ -2,7 +2,7 @@ part of 'voice_controller.dart';
 
 mixin _VoiceLiveSession on _VoiceControllerBase {
   Future<void> _stopMicAndResetAmplitude() {
-    _resetVoiceAmplitude();
+    _med.resetVoiceAmplitude();
     BistreHostBridge.detachMicPcmListener();
     return BistreHostBridge.stopMicCapture();
   }
@@ -24,8 +24,9 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
     final realtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
     _ses.chatState.liveVoiceHandsFree = !realtime;
-    _med.liveVoiceError = null;
-    _setLiveVoiceTranscript('', isUser: false);
+    _med
+      ..liveVoiceError = null
+      ..setLiveVoiceTranscript('', isUser: false);
     if (!realtime) {
       _med.liveVoiceSessionId = 'hands_free';
       return runHandsFreeVoiceTurn();
@@ -58,7 +59,7 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
           try {
             final bytes = base64Decode(pcm);
             if (bytes.length >= 2) {
-              _pushVoiceAmplitude(computePcm16RmsNormalized(bytes));
+              _med.pushVoiceAmplitude(computePcm16RmsNormalized(bytes));
             }
           } on FormatException catch (e) {
             _folio.noteNonFatal('live_voice_mic_pcm_decode', e);
@@ -106,7 +107,7 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
         heard.isEmpty) {
       return;
     }
-    _setLiveVoiceTranscript(heard, isUser: true);
+    _med.setLiveVoiceTranscript(heard, isUser: true);
     await _folio.submitPassage(heard);
   }
 
@@ -125,11 +126,7 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
     _ses.chatState
       ..liveVoiceHandsFree = false
       ..dictationFallbackCompleter = null;
-    _med
-      ..liveVoiceSessionId = null
-      ..liveVoiceState = 'idle'
-      ..liveVoiceError = null;
-    _setLiveVoiceTranscript('', isUser: false);
+    _med.clearLiveVoiceUi();
     if (pendingFallback != null && !pendingFallback.isCompleted) {
       pendingFallback.complete(false);
     }
@@ -175,7 +172,7 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
         event.isFinal ||
         isUser != _med.liveVoiceTranscriptIsUser ||
         _med.liveVoiceTranscript.length > 600;
-    _setLiveVoiceTranscript(
+    _med.setLiveVoiceTranscript(
       reset ? event.text : '${_med.liveVoiceTranscript}${event.text}',
       isUser: isUser,
     );

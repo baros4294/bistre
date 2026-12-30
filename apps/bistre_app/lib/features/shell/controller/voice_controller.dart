@@ -26,11 +26,6 @@ abstract class _VoiceControllerBase {
   static const String _kDictateStatusPrefix = '__bistre_status:';
 
   int _ttsEpoch = 0;
-  int _cancelCallbackSeq = -1;
-  VoidCallback? _onDictationCancel;
-
-  @visibleForTesting
-  Future<String?> Function()? debugDictateHostOverride;
 
   ValueNotifier<int> get liveVoiceTranscriptNotifier =>
       _med.liveVoiceTranscriptNotifier;
@@ -62,15 +57,8 @@ abstract class _VoiceControllerBase {
     if (!_ses.disposed) _folio.hostHandoffController.syncAndroidVoiceService();
   }
 
-  void _setLiveVoiceTranscript(String text, {required bool isUser}) =>
-      _med.setLiveVoiceTranscript(text, isUser: isUser);
-
-  void _pushVoiceAmplitude(double raw) => _med.pushVoiceAmplitude(raw);
-
   @visibleForTesting
   void pushVoiceAmplitudeForTest(double raw) => _med.pushVoiceAmplitude(raw);
-
-  void _resetVoiceAmplitude() => _med.resetVoiceAmplitude();
 
   void _showMicUnavailable([String? detail]) => _folio.showToast(
     L10nKey.voiceDictateMicUnavailable,
@@ -133,7 +121,6 @@ abstract class _VoiceControllerBase {
       isActive: () => !_ses.disposed && _ses.chatState.dictationSeq == seq,
       statusPrefix: _kDictateStatusPrefix,
       onPartial: onPartial,
-      dictateHost: debugDictateHostOverride,
     );
     if (_ses.disposed || _ses.chatState.dictationSeq != seq) return null;
     if (text.startsWith(_kDictateStatusPrefix)) {
@@ -190,21 +177,14 @@ abstract class _VoiceControllerBase {
     }
     if (!committing) {
       _ses.chatState.dictationSeq++;
-      final cancelCb = _onDictationCancel;
-      _onDictationCancel = null;
-      _cancelCallbackSeq = -1;
-      cancelCb?.call();
+      _med.fireDictationCancel();
     }
     final committingFallback =
         pending != null && !pending.isCompleted && committing;
     _ses.chatState
       ..dictationFallbackCompleter = null
       ..dictationPaused = pause;
-    _med
-      ..dictatingActive = false
-      ..dictatingTranscribing = committingFallback;
-    if (!committingFallback) _med.setDictationPreview('');
-    _resetVoiceAmplitude();
+    _med.endDictationUi(committingFallback: committingFallback);
     _notifyVoiceControls();
     if (pending != null && !pending.isCompleted) {
       pending.complete(committing);
@@ -237,11 +217,8 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
     if (liveVoiceActive) await stopLiveVoice();
     if (_ses.disposed) return null;
     final seq = ++_ses.chatState.dictationSeq;
-    _cancelCallbackSeq = seq;
-    _onDictationCancel = onCancel;
     _ses.chatState.dictationPaused = false;
-    _med.clearDictationUi();
-    _med.dictatingActive = true;
+    _med.beginDictationUi(seq, onCancel);
     _folio.showToast(L10nKey.voicePillListeningToast);
     _notifyVoiceControls();
     try {
@@ -251,12 +228,10 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
         onPartial: onPartial,
       );
     } finally {
-      if (_cancelCallbackSeq == seq) {
-        _onDictationCancel = null;
-        _cancelCallbackSeq = -1;
-      }
-      if (_ses.chatState.dictationSeq == seq) {
-        _med.clearDictationUi(endActive: true);
+      if (_med.finishDictationUi(
+        seq,
+        currentSeq: _ses.chatState.dictationSeq,
+      )) {
         _notifyVoiceControls();
       }
     }

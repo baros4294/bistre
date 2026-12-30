@@ -1158,8 +1158,7 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(tester, gw: gw, (s) async {
         final pendingHost = Completer<String?>();
-        s.controller.voiceController.debugDictateHostOverride = () =>
-            pendingHost.future;
+        s.controller.media.debugDictateHostOverride = () => pendingHost.future;
         final input = find.descendant(
           of: find.byKey(const Key('composer_input')),
           matching: find.byType(EditableText),
@@ -1212,8 +1211,7 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(tester, gw: gw, (s) async {
         final pendingHost = Completer<String?>();
-        s.controller.voiceController.debugDictateHostOverride = () =>
-            pendingHost.future;
+        s.controller.media.debugDictateHostOverride = () => pendingHost.future;
         final input = find.descendant(
           of: find.byKey(const Key('composer_input')),
           matching: find.byType(EditableText),
@@ -1256,8 +1254,7 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(tester, gw: gw, (s) async {
         var pendingHost = Completer<String?>();
-        s.controller.voiceController.debugDictateHostOverride = () =>
-            pendingHost.future;
+        s.controller.media.debugDictateHostOverride = () => pendingHost.future;
         final input = find.descendant(
           of: find.byKey(const Key('composer_input')),
           matching: find.byType(EditableText),
