@@ -9,7 +9,6 @@ import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/layout/fuzzy_search.dart';
-import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/ink_text_style.dart';
@@ -81,7 +80,7 @@ class ThreadListTile extends StatefulWidget {
 
 class _ThreadListTileState extends State<ThreadListTile> {
   final FocusNode _menuFocus = FocusNode(debugLabel: 'thread_tile_actions');
-  FolioOverlayController? _menuCtrl;
+  final FolioOverlayController _menuCtrl = FolioOverlayController();
   bool _menuOpen = false;
 
   @override
@@ -91,11 +90,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
   }
 
   void _openMenuFromRest() {
-    final ctrl = _menuCtrl ??= FolioOverlayController();
-    setState(() => _menuOpen = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ctrl.show();
-    });
+    _menuCtrl.show();
   }
 
   List<ContextMenuEntry> _buildEntries(BistreLocalizationController l10n) =>
@@ -197,24 +192,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
   Widget _buildActions(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    bool visible,
   ) {
     final actionsLabel = l10n.t(L10nKey.shellHeaderChatActions);
-    if (!visible) {
-      return Semantics(
-        button: true,
-        enabled: true,
-        label: actionsLabel,
-        onTap: _openMenuFromRest,
-        child: FocusableActionDetector(
-          focusNode: _menuFocus,
-          child: GestureDetector(
-            onTap: _openMenuFromRest,
-            child: const SizedBox(width: 1, height: 1),
-          ),
-        ),
-      );
-    }
     final overflowBtn = BistreOverflowMenuButton(
       controller: _menuCtrl,
       focusNode: _menuFocus,
@@ -379,16 +358,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
                             if (!widget.selectionMode)
                               RestAccessibleActions(
                                 visible: showActions,
-                                child: showActions
-                                    ? FolioFadeSlide(
-                                        fade: true,
-                                        beginOffset: const Offset(0.06, 0),
-                                        duration: BistreMotion.micro,
-                                        reduceMotionOverride:
-                                            widget.reduceMotionOverride,
-                                        child: _buildActions(theme, l10n, true),
-                                      )
-                                    : _buildActions(theme, l10n, false),
+                                reduceMotionOverride:
+                                    widget.reduceMotionOverride,
+                                child: _buildActions(theme, l10n),
                               ),
                             if (!showActions && restingMeta != null)
                               restingMeta,

@@ -256,55 +256,32 @@ pub(super) fn default_models_section(s: &AppSettings) -> SettingSection {
     SettingSection {
         id: sec.to_owned(),
         tab: dm,
-        title_key: "settings.default_models.auto_compact".to_owned(),
-        rows: vec![
-            make_row(
-                RowMeta {
-                    id: SettingId::AutoCompactAtPercent,
-                    anchor: "providers.auto_compact",
-                    tab: dm,
-                    sec,
-                    label: "settings.default_models.auto_compact",
-                    desc: None,
-                    platform: SettingPlatform::All,
-                    verb: Some("/compact-at"),
-                },
-                ControlSpec::Slider {
-                    value: i64::from(s.auto_compact_at_percent.clamp(50, 95)),
-                    min: 50,
-                    max: 95,
-                    step: 5,
-                    default_value: 85,
-                    unit_key: Some("settings.default_models.auto_compact_unit".to_owned()),
-                    scale_divisor: None,
-                },
-            ),
-            make_row(
-                RowMeta {
-                    id: SettingId::ReasoningEffort,
-                    anchor: "providers.reasoning_effort",
-                    tab: dm,
-                    sec,
-                    label: "chat.reasoning_effort",
-                    desc: None,
-                    platform: SettingPlatform::All,
-                    verb: Some("/thinking"),
-                },
-                ControlSpec::SegmentedChoice {
-                    value: s.reasoning_effort.clone(),
-                    choices: vec![
-                        choice("adaptive", "chat.effort.adaptive", None),
-                        choice("off", "chat.effort_off", None),
-                        choice("minimal", "chat.effort_minimal", None),
-                        choice("low", "chat.effort_low", None),
-                        choice("medium", "chat.effort_medium", None),
-                        choice("high", "chat.effort_high", None),
-                        choice("xhigh", "chat.effort_extra", None),
-                        choice("max", "chat.effort_max", None),
-                    ],
-                    presentation: ChoicePresentation::SearchableDropdown,
-                },
-            ),
-        ],
+        title_key: "settings.default_models.summary_heading".to_owned(),
+        rows: vec![make_row(
+            RowMeta {
+                id: SettingId::ReasoningEffort,
+                anchor: "providers.reasoning_effort",
+                tab: dm,
+                sec,
+                label: "chat.reasoning_effort",
+                desc: None,
+                platform: SettingPlatform::All,
+                verb: Some("/thinking"),
+            },
+            ControlSpec::SegmentedChoice {
+                value: s.reasoning_effort.clone(),
+                choices: vec![
+                    choice("adaptive", "chat.effort.adaptive", None),
+                    choice("off", "chat.effort_off", None),
+                    choice("minimal", "chat.effort_minimal", None),
+                    choice("low", "chat.effort_low", None),
+                    choice("medium", "chat.effort_medium", None),
+                    choice("high", "chat.effort_high", None),
+                    choice("xhigh", "chat.effort_extra", None),
+                    choice("max", "chat.effort_max", None),
+                ],
+                presentation: ChoicePresentation::SearchableDropdown,
+            },
+        )],
     }
 }

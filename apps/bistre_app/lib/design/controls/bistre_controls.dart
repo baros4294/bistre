@@ -361,7 +361,7 @@ class _BistreSliderState extends State<BistreSlider>
   }
 }
 
-/// Leaf painter for [BistreSlider]; exposed for geometry tests (`auto_compact_setting_test.dart`).
+/// Leaf painter for [BistreSlider]; exposed for geometry tests.
 @visibleForTesting
 class BistreSliderPainter extends CustomPainter {
   BistreSliderPainter({

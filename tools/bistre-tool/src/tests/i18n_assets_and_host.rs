@@ -106,7 +106,7 @@ fn i18n_callsite_placeholders_catches_mismatches_and_allows_valid_calls() -> Res
             "void demo(dynamic l10n, dynamic tr, int shown, int? attempt) {\n",
             "  // Valid calls\n",
             "  l10n.t(L10nKey.appTitle);\n",
-            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'percent': shown});\n",
+            "  l10n.t(L10nKey.chatContextPercent, {'percent': shown});\n",
             "  l10n.t(\n",
             "    L10nKey.composerPromptsBodyHint,\n",
             "    const {\n",
@@ -124,10 +124,10 @@ fn i18n_callsite_placeholders_catches_mismatches_and_allows_valid_calls() -> Res
             "    args: <String, Object?>{'durationMs': 42, 'count': 3},\n",
             "  );\n",
             "  // Mismatches\n",
-            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'pct': shown});\n",
-            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue);\n",
+            "  l10n.t(L10nKey.chatContextPercent, {'pct': shown});\n",
+            "  l10n.t(L10nKey.chatContextPercent);\n",
             "  l10n.t(L10nKey.composerPromptsBodyHint, {'topic': 'code'});\n",
-            "  l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'percent': shown, 'extra': 1});\n",
+            "  l10n.t(L10nKey.chatContextPercent, {'percent': shown, 'extra': 1});\n",
             "  l10n.t(L10nKey.appTitle, const {'unused': 1});\n",
             "  l10n.t(L10nKey.appTitle, const {});\n",
             "  helper('y', L10nKey.toastImageTooLarge, {'wrongKey': 10});\n",
@@ -140,10 +140,7 @@ fn i18n_callsite_placeholders_catches_mismatches_and_allows_valid_calls() -> Res
     };
     let mut en_placeholders = BTreeMap::new();
     en_placeholders.insert("app.title", ph(&[]));
-    en_placeholders.insert(
-        "settings.default_models.auto_compact_value",
-        ph(&["percent"]),
-    );
+    en_placeholders.insert("chat.context.percent", ph(&["percent"]));
     en_placeholders.insert("composer.prompts.body_hint", ph(&["topic", "style"]));
     en_placeholders.insert("chat.backoff.notice", ph(&["duration"]));
     en_placeholders.insert("chat.backoff.notice_attempt", ph(&["duration", "attempt"]));

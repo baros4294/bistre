@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -98,12 +97,6 @@ class _SchemaSliderRowState extends State<SchemaSliderRow> {
     String iso(String value) => rtl ? l10n.isolateLtr(value) : value;
     if (_c.scaleDivisor != null && _c.scaleDivisor! > 0) {
       return iso((shown / _c.scaleDivisor!).toStringAsFixed(2));
-    }
-    if (_c.unitKey == 'settings.default_models.auto_compact_unit') {
-      final raw = l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
-        'percent': shown,
-      });
-      return isolateRtlPercent(l10n, raw, '$shown');
     }
     if (_c.unitKey == 'settings.appearance.px_unit') {
       final raw = l10n.t(L10nKey.settingsAppearancePixels, {'px': shown});

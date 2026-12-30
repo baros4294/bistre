@@ -337,7 +337,6 @@ fn scrub_settings_paths(settings: &mut AppSettings) {
         code_wrap_mode: _,
         pricing_auto_refresh: _,
         user_display_name: _,
-        auto_compact_at_percent: _,
         persistent_mode: _,
         android_keep_ready: _,
         disabled_thinking_levels: _,

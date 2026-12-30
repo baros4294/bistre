@@ -71,8 +71,6 @@ pub struct ContextBreakdown {
     pub categories: Vec<ContextCategory>,
     /// The model's context window, when known.
     pub limit_tokens: Option<u64>,
-    /// The share of the window kept free before an automatic shorten.
-    pub reserve_tokens: u64,
     pub mcp: Vec<McpServerUsage>,
     /// More servers or tools existed than the lists hold.
     pub mcp_truncated: bool,
@@ -269,9 +267,6 @@ pub(crate) fn build_invariant_breakdown(
     let tools = tool_rows(storage, &thread, &history, m_ref)?;
     let att = attachment_totals(&history, data_dir, m_ref);
     let categories = assemble_base_categories(&history, m_ref, (sys_t, proj_t, ws_t), &tools, att);
-    let pct = u64::from(settings.auto_compact_at_percent.clamp(50, 95));
-    let reserve_tokens =
-        limit_tokens.map_or(0, |lim| lim.saturating_sub(lim.saturating_mul(pct) / 100));
     let cost_ctx = cost::resolve_request_cost_context(
         storage,
         thread_id,
@@ -283,7 +278,6 @@ pub(crate) fn build_invariant_breakdown(
     let base = ContextBreakdown {
         categories,
         limit_tokens,
-        reserve_tokens,
         mcp: tools.servers,
         mcp_truncated: tools.truncated,
         estimated_request_cost_micros: None,

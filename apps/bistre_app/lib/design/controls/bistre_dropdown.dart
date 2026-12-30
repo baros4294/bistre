@@ -75,11 +75,12 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     debugLabelPrefix: 'bistre_dropdown_option',
   );
 
-  bool _open = false, _keyboardFocus = false, _pressed = false;
+  bool _open = false, _keyboardFocus = false;
   int _highlightedIndex = 0;
 
-  void _setPressed(bool v) {
-    if (_pressed != v && mounted) setState(() => _pressed = v);
+  void _onPopoverOpenChanged() {
+    final next = _popover.openListenable.value;
+    if (_open != next && mounted) setState(() => _open = next);
   }
 
   bool get _useSearch =>
@@ -93,6 +94,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   @override
   void initState() {
     super.initState();
+    _popover.openListenable.addListener(_onPopoverOpenChanged);
     _syncRoving();
   }
 
@@ -104,6 +106,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
   @override
   void dispose() {
+    _popover.openListenable.removeListener(_onPopoverOpenChanged);
     _triggerFocus.dispose();
     _menuScroll.dispose();
     _roving.dispose();
@@ -146,7 +149,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   void _closeMenu({bool restoreFocus = false, bool immediate = false}) {
     if (_open) setState(() => _open = false);
     immediate ? _popover.hideNow() : _popover.hide();
-    if (restoreFocus && mounted) _triggerFocus.requestFocus();
+    if (restoreFocus && mounted && _triggerFocus.canRequestFocus) {
+      _triggerFocus.requestFocus();
+    }
   }
 
   void _toggleMenu() => _open
@@ -258,6 +263,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     BistreDropdownOption<T>? current,
     String currentLabel,
     bool hovered,
+    bool pressed,
   ) {
     final isForm = widget.formField;
     final isQuiet = widget.quiet;
@@ -273,17 +279,17 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             activeBase,
             theme,
             hovered: hovered,
-            pressed: _pressed,
+            pressed: pressed,
           )
         : isQuiet
-        ? (_open || hovered || _pressed
-              ? hoverPressTint(theme, pressed: _pressed)
+        ? (_open || hovered || pressed
+              ? hoverPressTint(theme, pressed: pressed)
               : null)
         : oklchSurfaceState(
             isForm || _open ? theme.bgElevated : theme.bgSurface,
             theme,
             hovered: hovered,
-            pressed: _pressed,
+            pressed: pressed,
           );
     final hoverBorder = theme.inkSecondary.withValues(
       alpha: theme.isDark ? 0.55 : 0.45,
@@ -295,12 +301,12 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         : isQuiet
         ? (theme.reducedEffects
               ? theme.borderControl
-              : hovered || _pressed
+              : hovered || pressed
               ? theme.borderHairline
               : theme.borderHairline.withValues(alpha: 0))
-        : (widget.pill && !theme.reducedEffects && !hovered && !_pressed
+        : (widget.pill && !theme.reducedEffects && !hovered && !pressed
               ? theme.borderHairline
-              : hovered || _pressed
+              : hovered || pressed
               ? hoverBorder
               : theme.borderControl);
     final chevron = VSyncDisclosureChevron(
@@ -318,6 +324,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             isQuiet ? 5 : (widget.pill ? 6 : 7),
           );
     final box = EaseDecoration(
+      snap: pressed,
       decoration: bistreBox(
         color: fill,
         radius: radius,
@@ -396,12 +403,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
             },
             onTap: _toggleMenu,
-            builder: (context, hovered, _) => Listener(
-              onPointerDown: (_) => _setPressed(true),
-              onPointerUp: (_) => _setPressed(false),
-              onPointerCancel: (_) => _setPressed(false),
-              child: _buildTrigger(theme, current, currentLabel, hovered),
-            ),
+            stateBuilder: (context, hovered, _, pressed) =>
+                _buildTrigger(theme, current, currentLabel, hovered, pressed),
           ),
         ),
       ),

@@ -889,19 +889,6 @@ async fn provider_advanced_model_overrides_feed_limits() -> TestResult {
         .context_breakdown(chat.thread_id.clone(), user_node.id.clone(), String::new())
         .await?;
     assert_eq!(breakdown.limit_tokens, Some(64_000));
-    assert_eq!(breakdown.reserve_tokens, 9_600, "the default point is 85 %");
-
-    // The user's auto-shorten point sets what stays free; out-of-range values clamp.
-    for (at_percent, reserve) in [(60, 25_600), (5, 32_000), (100, 3_200)] {
-        let mut settings = chat.engine.load_settings().await?;
-        settings.auto_compact_at_percent = at_percent;
-        chat.engine.save_settings(settings).await?;
-        let breakdown = chat
-            .engine
-            .context_breakdown(chat.thread_id.clone(), user_node.id.clone(), String::new())
-            .await?;
-        assert_eq!(breakdown.reserve_tokens, reserve, "at {at_percent} %");
-    }
     Ok(())
 }
 

@@ -318,20 +318,20 @@ void main() {
         ),
       );
       const sliderSpec = EngineSliderControlSpec(
-        value: 85,
-        min: 50,
-        max: 95,
-        step: 5,
-        defaultValue: 85,
-        unitKey: 'settings.default_models.auto_compact_unit',
+        value: 16,
+        min: 12,
+        max: 28,
+        step: 1,
+        defaultValue: 16,
+        unitKey: 'settings.appearance.px_unit',
         scaleDivisor: 0,
       );
       const sliderRow = EngineSettingRowSpec(
-        id: 'auto_compact_pct',
-        anchorKey: 'auto_compact_pct',
-        tab: 'models',
-        sectionId: 'defaults',
-        labelKey: 'settings.default_models.auto_compact_label',
+        id: 'font_size_px',
+        anchorKey: 'appearance.font_size',
+        tab: 'appearance',
+        sectionId: 'appearance.typography',
+        labelKey: 'settings.appearance.font_size',
         platform: EngineSettingPlatform.all,
         control: sliderSpec,
       );
@@ -352,7 +352,7 @@ void main() {
                   controller: ctrl,
                   row: sliderRow,
                   control: sliderSpec,
-                  label: 'الضغط التلقائي',
+                  label: 'حجم الخط',
                 ),
               ],
             ),
@@ -371,7 +371,7 @@ void main() {
       expect(moreFinder, findsOneWidget);
       expect(Directionality.of(tester.element(moreFinder)), TextDirection.rtl);
 
-      final sliderFinder = find.text('ممتلئ بنسبة \u206685%\u2069');
+      final sliderFinder = find.text('\u206616\u2069 بكسل');
       expect(sliderFinder, findsOneWidget);
       expect(
         Directionality.of(tester.element(sliderFinder)),

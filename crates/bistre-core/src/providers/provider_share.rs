@@ -145,16 +145,25 @@ pub(crate) fn import_provider_share_code(raw: &str) -> BistreResult<ProviderShar
 
 /// Serializes the `provider.adv:<id>` JSON blob for an imported share-code payload.
 pub(crate) fn adv_json_for_payload(payload: &ProviderSharePayload) -> String {
-    serde_json::json!({
-        "customDialect": payload.custom_dialect,
-        "endpointPathOverride": payload.endpoint_path,
-        "authHeaderMode": match payload.auth_mode.as_str() {
-            "bearer" | "bearer_only" => "bearer_only",
-            "query" | "query_param" => "query_param",
-            _ => "native",
-        },
-    })
-    .to_string()
+    let auth_header_mode = match payload.auth_mode.as_str() {
+        "bearer" | "bearer_only" => "bearer_only",
+        "query" | "query_param" => "query_param",
+        _ => "native",
+    };
+    let mut map = serde_json::Map::with_capacity(3);
+    map.insert(
+        "customDialect".to_owned(),
+        serde_json::Value::String(payload.custom_dialect.clone()),
+    );
+    map.insert(
+        "endpointPathOverride".to_owned(),
+        serde_json::Value::String(payload.endpoint_path.clone()),
+    );
+    map.insert(
+        "authHeaderMode".to_owned(),
+        serde_json::Value::String(auth_header_mode.to_owned()),
+    );
+    serde_json::Value::Object(map).to_string()
 }
 
 #[cfg(test)]

@@ -248,14 +248,6 @@ fn apply_typography_layout_mutation(
 
 fn apply_runtime_mutation(s: &mut AppSettings, m: &SettingMutation) -> BistreResult<()> {
     match m.id {
-        SettingId::AutoCompactAtPercent => {
-            let v = expect_int(&m.value)?;
-            if !(50..=95).contains(&v) {
-                return Err(invalid("setting_auto_compact_out_of_range"));
-            }
-            s.auto_compact_at_percent =
-                u8::try_from(v).map_err(|_| invalid("setting_auto_compact_range"))?;
-        }
         SettingId::ReasoningEffort => {
             let v = expect_text(&m.value)?.trim().to_ascii_lowercase();
             if !matches!(
@@ -423,14 +415,6 @@ pub fn parse_slash_setting(input: &str) -> Option<BistreResult<SettingMutation>>
         }),
         "motion" => text(SettingId::ReduceMotionOverride, &arg.to_ascii_lowercase()),
         "thinking" => text(SettingId::ReasoningEffort, &arg.to_ascii_lowercase()),
-        "compact-at" => arg
-            .trim_end_matches('%')
-            .parse::<i64>()
-            .map_err(|_| invalid("setting_auto_compact_out_of_range"))
-            .map(|n| SettingMutation {
-                id: SettingId::AutoCompactAtPercent,
-                value: SettingValue::Int(n),
-            }),
         "persistent" => parse_bool_arg(arg).map(|b| SettingMutation {
             id: SettingId::PersistentMode,
             value: SettingValue::Bool(b),

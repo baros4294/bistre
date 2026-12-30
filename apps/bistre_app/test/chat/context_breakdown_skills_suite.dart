@@ -485,7 +485,6 @@ void main() {
         ],
         totalSent: 4290,
         limitTokens: 128000,
-        reserveTokens: 4000,
       );
       const sentKinds = <String>[
         'system_prompt',
@@ -551,10 +550,7 @@ void main() {
             .map((b) => b.color)
             .toList();
         expect(barColors.take(sentKinds.length).toList(), expectedSentColors);
-        expect(
-          barColors[sentKinds.length],
-          theme.contextSegmentColor('reserve'),
-        );
+        expect(barColors[sentKinds.length], theme.contextRingTrack);
 
         final swatchBoxes = find.descendant(
           of: find.byType(ContextBreakdownPanel),
@@ -581,10 +577,7 @@ void main() {
           legendColors.take(sentKinds.length).toList(),
           barColors.take(sentKinds.length).toList(),
         );
-        expect(
-          legendColors[sentKinds.length],
-          theme.contextSegmentColor('reserve'),
-        );
+        expect(legendColors[sentKinds.length], theme.bgSurface);
         expect(
           legendColors.last,
           theme.contextSegmentColor('deferred_mcp_tools'),

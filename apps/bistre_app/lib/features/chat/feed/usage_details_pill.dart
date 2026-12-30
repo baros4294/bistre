@@ -138,8 +138,12 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
 
     return OverlayPortal(
       controller: _popover,
-      overlayChildBuilder: (ctx) =>
-          FolioOverlayFade(controller: _popover, child: _buildPopover(ctx)),
+      overlayChildBuilder: (ctx) => FolioOverlayFade(
+        controller: _popover,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        scaleChild: false,
+        child: _buildPopover(ctx),
+      ),
       child: CompositedTransformTarget(
         link: _link,
         child: TapTargetExpander(

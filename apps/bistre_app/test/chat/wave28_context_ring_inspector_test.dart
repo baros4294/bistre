@@ -140,7 +140,6 @@ void main() {
         ],
         totalSent: 88000,
         limitTokens: 100000,
-        reserveTokens: 4000,
         estimatedRequestCostMicros: 12400,
         promptCacheHitPct: 86,
       );

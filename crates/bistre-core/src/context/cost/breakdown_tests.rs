@@ -80,7 +80,6 @@ fn tool_rows_match_run_tokens() -> Result<(), Box<dyn std::error::Error>> {
         crate::agent_tools::resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?
             .schema_tokens(None)
     );
-    assert_eq!(b.reserve_tokens, 0, "no window known, nothing reserved");
     assert_eq!(b.estimated_request_cost_micros, None);
     Ok(())
 }

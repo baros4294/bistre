@@ -110,7 +110,6 @@ class EngineSettings {
     this.codeWrapMode = 'auto',
     this.pricingAutoRefresh = true,
     this.userDisplayName = '',
-    this.autoCompactAtPercent = 85,
     this.persistentMode = true,
     this.userAvatarPath = '',
     this.androidKeepReady = false,
@@ -127,7 +126,7 @@ class EngineSettings {
   final bool daemonKeepAliveWhenActive, termuxBridgeEnabled;
   final bool pricingAutoRefresh, persistentMode, androidKeepReady;
   final bool maskWindowTitleAndNotifications;
-  final int fontSizePx, lineHeightBps, readingWidthPx, autoCompactAtPercent;
+  final int fontSizePx, lineHeightBps, readingWidthPx;
   final String proseFontFamily, proseFontPath, monoFontFamily, monoFontPath;
   final String accentPreset, customAccentHex, activeProviderId, activeModelId;
   final String otaFeedUrl, otaChannel, windowBoundsJson, customShortcutsJson;
@@ -173,7 +172,6 @@ class EngineSettings {
     String? codeWrapMode,
     bool? pricingAutoRefresh,
     String? userDisplayName,
-    int? autoCompactAtPercent,
     bool? persistentMode,
     String? userAvatarPath,
     bool? androidKeepReady,
@@ -220,7 +218,6 @@ class EngineSettings {
     codeWrapMode: codeWrapMode ?? this.codeWrapMode,
     pricingAutoRefresh: pricingAutoRefresh ?? this.pricingAutoRefresh,
     userDisplayName: userDisplayName ?? this.userDisplayName,
-    autoCompactAtPercent: autoCompactAtPercent ?? this.autoCompactAtPercent,
     persistentMode: persistentMode ?? this.persistentMode,
     userAvatarPath: userAvatarPath ?? this.userAvatarPath,
     androidKeepReady: androidKeepReady ?? this.androidKeepReady,
@@ -266,7 +263,6 @@ class EngineSettings {
     'code_wrap_mode': codeWrapMode,
     'pricing_auto_refresh': pricingAutoRefresh,
     'user_display_name': userDisplayName,
-    'auto_compact_at_percent': autoCompactAtPercent,
     'persistent_mode': persistentMode,
     'user_avatar_path': userAvatarPath,
     'android_keep_ready': androidKeepReady,
@@ -313,7 +309,6 @@ class EngineSettings {
           codeWrapMode == other.codeWrapMode &&
           pricingAutoRefresh == other.pricingAutoRefresh &&
           userDisplayName == other.userDisplayName &&
-          autoCompactAtPercent == other.autoCompactAtPercent &&
           persistentMode == other.persistentMode &&
           userAvatarPath == other.userAvatarPath &&
           androidKeepReady == other.androidKeepReady &&
@@ -358,7 +353,6 @@ class EngineSettings {
     codeWrapMode,
     pricingAutoRefresh,
     userDisplayName,
-    autoCompactAtPercent,
     persistentMode,
     userAvatarPath,
     androidKeepReady,

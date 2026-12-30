@@ -343,7 +343,6 @@ void main() {
       for (final txt in [
         shell.t(L10nKey.chatContextPercentUsed, {'percent': '50'}),
         shell.t(L10nKey.chatContextPercent, {'percent': '40'}),
-        shell.t(L10nKey.chatContextCatReserve),
         shell.t(L10nKey.chatContextNotSent),
         shell.t(L10nKey.chatContextCatFree),
       ]) {
@@ -543,26 +542,26 @@ void main() {
       l10n = await openAt(const Size(1280, 800), 2.0);
       final surface200 = tester.getRect(find.byType(FolioSurface));
       expect(surface200.width, closeTo(576, 0.5));
-      final reserve200 = tester.getRect(
-        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      final free200 = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatFree)),
       );
       final tok200 = tester.getRect(
-        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '50k'})),
       );
-      expect(tok200.left, greaterThan(reserve200.left));
+      expect(tok200.left, greaterThan(free200.left));
       expect(tester.takeException(), isNull);
 
       // Phone 360 dp at 200%: clamps to 336 px, stacks rows uniformly, and drills into MCP cleanly.
       l10n = await openAt(const Size(360, 740), 2.0);
       final surfacePhone = tester.getRect(find.byType(FolioSurface));
       expect(surfacePhone.width, closeTo(336, 0.5));
-      final reservePhone = tester.getRect(
-        find.text(l10n.t(L10nKey.chatContextCatReserve)),
+      final freePhone = tester.getRect(
+        find.text(l10n.t(L10nKey.chatContextCatFree)),
       );
       final tokPhone = tester.getRect(
-        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '15k'})),
+        find.text(l10n.t(L10nKey.chatContextTokens, {'tokens': '50k'})),
       );
-      expect(tokPhone.top, greaterThanOrEqualTo(reservePhone.bottom - 1));
+      expect(tokPhone.top, greaterThanOrEqualTo(freePhone.bottom - 1));
       await tester.tap(
         find.text(l10n.t(L10nKey.chatContextCatMcpTools, {'count': 6})),
       );

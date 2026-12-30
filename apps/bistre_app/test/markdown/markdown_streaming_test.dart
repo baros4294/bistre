@@ -839,12 +839,13 @@ fn main() {
         ),
       );
       expect(buildCount, 0);
-      expect(find.byType(FolioOverlay), findsNothing);
+      expect(find.byType(FolioOverlay), findsOneWidget);
+      expect(find.byType(FolioOverlayFade), findsNothing);
 
       await tester.tap(find.text('Row target'), buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
       expect(buildCount, 1);
-      expect(find.byType(FolioOverlay), findsOneWidget);
+      expect(find.byType(FolioOverlayFade), findsOneWidget);
       expect(find.text('Inspect item'), findsOneWidget);
 
       await tester.tap(find.text('Inspect item'));

@@ -1384,13 +1384,6 @@
       "max_chars": 25,
       "placeholders": {}
     },
-    "chat.context.cat.reserve": {
-      "message": "Kept free for shortening",
-      "context": "Breakdown row: the part of the window kept free so the chat can be shortened before it fills",
-      "tone": "calm_editorial",
-      "max_chars": 30,
-      "placeholders": {}
-    },
     "chat.context.cat.saved_memory": {
       "message": "{count, plural, =1{Saved memory (1)} other{Saved memory ({count})}}",
       "context": "Breakdown row: saved memory notes included in the request; {count} is how many",
@@ -7928,32 +7921,6 @@
       "tone": "calm_editorial",
       "max_chars": 72,
       "placeholders": {}
-    },
-    "settings.default_models.auto_compact": {
-      "message": "Shorten automatically at",
-      "context": "Settings > Default models > Shorten conversation: label of the slider and number box setting how full (percent of the model's context window) a chat may get before it is shortened automatically",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "settings.default_models.auto_compact_unit": {
-      "message": "%",
-      "context": "Percent sign shown after the auto-shorten number box",
-      "tone": "concise_action",
-      "max_chars": 4,
-      "placeholders": {}
-    },
-    "settings.default_models.auto_compact_value": {
-      "message": "{percent}% full",
-      "context": "Screen-reader value of the auto-shorten slider: the chosen fill level of the context window",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {
-        "percent": {
-          "type": "int",
-          "example": "85"
-        }
-      }
     },
     "settings.default_models.follow_global": {
       "message": "Follow global choice",
