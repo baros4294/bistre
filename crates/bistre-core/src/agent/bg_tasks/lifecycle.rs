@@ -4,8 +4,59 @@
 //! `Queued -> Running { promoted } -> Completing { promoted, exit_code } -> Terminal`
 //! `Queued | Running | Completing -> Cancelling { promoted, reason } -> Terminal`
 
+use std::num::NonZeroU64;
+
 #[cfg(any(test, feature = "desktop-host"))]
 use bistre_protocol::BackgroundTaskStatus;
+
+use super::DEFAULT_SHELL_WAIT_MS;
+
+/// Normalized launch policy parsed once from raw shell tool flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellLaunchMode {
+    /// Starts in background mode with initial SQLite persistence before supervisor spawn.
+    ImmediateBackground { is_daemon: bool },
+    /// Waits synchronously up to `wait_ms`, then requests supervisor promotion.
+    SyncThenPromote { wait_ms: NonZeroU64 },
+}
+
+impl ShellLaunchMode {
+    /// Normalizes `background`, `is_daemon`, and `wait_ms` into a closed launch mode.
+    #[must_use]
+    pub const fn from_flags(
+        background: Option<bool>,
+        is_daemon: Option<bool>,
+        wait_ms: Option<u64>,
+    ) -> Self {
+        let daemon = matches!(is_daemon, Some(true));
+        if matches!(background, Some(true)) || daemon {
+            return Self::ImmediateBackground { is_daemon: daemon };
+        }
+        let effective_wait = match wait_ms {
+            Some(ms) => ms,
+            None => DEFAULT_SHELL_WAIT_MS,
+        };
+        match NonZeroU64::new(effective_wait) {
+            Some(wait_ms) => Self::SyncThenPromote { wait_ms },
+            None => Self::ImmediateBackground { is_daemon: false },
+        }
+    }
+
+    #[cfg(feature = "desktop-host")]
+    #[must_use]
+    pub(super) const fn is_daemon(self) -> bool {
+        match self {
+            Self::ImmediateBackground { is_daemon } => is_daemon,
+            Self::SyncThenPromote { .. } => false,
+        }
+    }
+
+    #[cfg(feature = "desktop-host")]
+    #[must_use]
+    pub(super) const fn starts_promoted(self) -> bool {
+        matches!(self, Self::ImmediateBackground { .. })
+    }
+}
 
 /// Reason a background task transitioned into `Cancelling`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

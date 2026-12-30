@@ -109,7 +109,13 @@ async fn background_shell_rejects_secret_path_commands_fail_closed()
     let res = services
         .bg_tasks
         .run_or_background_shell(
-            &ws, "t-sec", "r-sec", "cat .env", None, 1000, false, false, &stop,
+            &ws,
+            "t-sec",
+            "r-sec",
+            "cat .env",
+            None,
+            crate::bg_tasks::ShellLaunchMode::from_flags(None, None, Some(1000)),
+            &stop,
         )
         .await;
     assert_eq!(
