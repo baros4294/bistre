@@ -1,48 +1,98 @@
 name: Sync Linux Goldens
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional open same-repo PR number to update Linux goldens on (defaults to main)"
+        required: false
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: sync-goldens-${{ github.ref }}
+  group: sync-goldens-${{ inputs.pr_number || github.ref }}
   cancel-in-progress: false
 
 jobs:
-  sync:
-    name: Sync Linux Goldens
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (
-        github.event_name == 'push' &&
-        github.ref == 'refs/heads/main' &&
-        contains(github.event.head_commit.message, 'Sync-Goldens: true')
-      )
+  render-goldens:
+    name: Render Linux Goldens
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write # commit and push refreshed Linux golden PNGs
-      pull-requests: write # open a pull request against main when syncing on main
-      actions: write # dispatch CI on the synced commit
+      contents: read # inspect PR metadata and checkout verified same-repo commit SHA
+      pull-requests: read # verify open same-repo PR target before checkout
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+      checkout_sha: ${{ steps.resolve.outputs.checkout_sha }}
+      target_branch: ${{ steps.resolve.outputs.target_branch }}
+      pr_number: ${{ steps.resolve.outputs.pr_number }}
+      changed: ${{ steps.render.outputs.changed }}
+      png_count: ${{ steps.render.outputs.png_count }}
     steps:
-      - name: Verify refs/heads/main target
+      - name: Resolve and verify same-repo target
+        id: resolve
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           CURRENT_REF: ${{ github.ref }}
           REF_TYPE: ${{ github.ref_type }}
           TARGET_BRANCH: ${{ github.ref_name }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          INPUT_PR: ${{ inputs.pr_number }}
         run: |
-          set -euo pipefail
-          if [ "$CURRENT_REF" != "refs/heads/main" ] || [ "$REF_TYPE" != "branch" ] || [ "$TARGET_BRANCH" != "main" ]; then
-            echo "ERROR: sync-goldens.yml only supports refs/heads/main." >&2
-            exit 1
-          fi
-      - name: Checkout repository
+          python3 - <<'PY'
+          import json, os, re, shutil, subprocess, urllib.parse
+
+          gh_bin = shutil.which("gh") or "gh"
+          repo = os.environ["REPO"]
+          input_pr = os.environ.get("INPUT_PR", "").strip()
+          out_path = os.environ["GITHUB_OUTPUT"]
+          SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+          PERMANENT = frozenset({"main", "assets", "stitch/pr-assets"})
+
+          def gh_json(args: list[str]) -> dict:
+              proc = subprocess.run([gh_bin, *args], capture_output=True, text=True, check=True)
+              return json.loads(proc.stdout)
+
+          if os.environ.get("CURRENT_REF") != "refs/heads/main" or os.environ.get("REF_TYPE") != "branch" or os.environ.get("TARGET_BRANCH") != "main":
+              raise SystemExit("ERROR: sync-goldens.yml must be dispatched from refs/heads/main.")
+
+          if not input_pr:
+              sha = os.environ.get("WORKFLOW_SHA", "").strip()
+              if not SHA_RE.fullmatch(sha):
+                  raise SystemExit(f"ERROR: invalid main SHA '{sha}'")
+              outputs = {"mode": "main", "checkout_sha": sha, "target_branch": "main", "pr_number": ""}
+          else:
+              if not input_pr.isdigit():
+                  raise SystemExit(f"ERROR: invalid pr_number '{input_pr}'")
+              pr = gh_json(["api", f"repos/{repo}/pulls/{input_pr}"])
+              head = pr.get("head") or {}
+              head_ref = head.get("ref") or ""
+              head_sha = head.get("sha") or ""
+              head_repo = (head.get("repo") or {}).get("full_name") or ""
+              base_ref = (pr.get("base") or {}).get("ref") or ""
+              if pr.get("state") != "open" or base_ref != "main" or head_repo != repo:
+                  raise SystemExit(f"ERROR: PR #{input_pr} must be an open same-repo PR targeting main.")
+              if not head_ref or head_ref in PERMANENT or not SHA_RE.fullmatch(head_sha):
+                  raise SystemExit(f"ERROR: refusing disallowed PR head '{head_ref}' ({head_sha}).")
+              enc = "/".join(urllib.parse.quote(seg, safe="") for seg in head_ref.split("/"))
+              br = gh_json(["api", f"repos/{repo}/branches/{enc}"])
+              if br.get("protected"):
+                  raise SystemExit(f"ERROR: refusing to push goldens to protected branch '{head_ref}'.")
+              outputs = {"mode": "pr", "checkout_sha": head_sha, "target_branch": head_ref, "pr_number": input_pr}
+
+          with open(out_path, "a", encoding="utf-8") as fh:
+              for k, v in outputs.items():
+                  fh.write(f"{k}={v}\n")
+          print(f"Resolved sync target: {outputs}")
+          PY
+      - name: Checkout verified commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ steps.resolve.outputs.checkout_sha }}
+          fetch-depth: 1
           persist-credentials: false
       - name: Read pinned Flutter and Rust versions from ci.yml
         id: toolchain
@@ -54,7 +104,7 @@ jobs:
           [[ "$flutter_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf 'flutter_version=%s\nrust_version=%s\n' "$flutter_version" "$rust_version" >> "$GITHUB_OUTPUT"
       - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs in contents: read job on verified same-repo SHA
         with:
           flutter-version: ${{ steps.toolchain.outputs.flutter_version }}
       - name: Restore cached libbistre_ffi library
@@ -65,7 +115,7 @@ jobs:
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Setup Rust toolchain on FFI cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs in contents: read job on verified same-repo SHA
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
         with:
@@ -79,9 +129,9 @@ jobs:
           CARGO_INCREMENTAL: "0"
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo build --locked -p bistre-ffi
-      - name: Restore or save cached Arabic fallback font
+      - name: Restore cached Arabic fallback font
         id: arabic-font-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
           key: noto-arabic-font-ubuntu-24.04-v1
@@ -89,7 +139,8 @@ jobs:
         if: steps.arabic-font-cache.outputs.cache-hit != 'true'
         shell: bash
         run: bash .github/scripts/ci-helpers.sh arabic-font
-      - name: Render, validate, and atomically promote Linux UI gallery goldens
+      - name: Render, validate, and stage Linux UI gallery goldens
+        id: render
         working-directory: apps/bistre_app
         shell: bash
         env:
@@ -101,11 +152,14 @@ jobs:
           rm -rf build/ui_gallery
           env BISTRE_GOLDENS=write flutter test --no-pub -P gallery test/gallery_test.dart
           python3 - "$stage_dir" <<'PY'
-          import pathlib, shutil, struct, sys
+          import pathlib, re, shutil, struct, sys
+          SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+\.png$")
           pngs = sorted(pathlib.Path("build/ui_gallery").glob("*.png"))
           if not (1 <= len(pngs) <= 96):
               raise SystemExit(f"ERROR: expected 1..96 PNGs, found {len(pngs)}")
           for png in pngs:
+              if png.is_symlink() or not SAFE_NAME.fullmatch(png.name):
+                  raise SystemExit(f"ERROR: invalid golden filename {png.name}")
               data = png.read_bytes()
               if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
                   raise SystemExit(f"ERROR: invalid PNG {png.name}")
@@ -118,36 +172,137 @@ jobs:
           rm -f test/goldens/linux/*.png
           cp "$stage_dir"/*.png test/goldens/linux/
           env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
-      - name: Commit, push, and dispatch CI if baselines changed
+          if [ -z "$(git status --porcelain -- test/goldens/linux)" ]; then
+            echo "Linux goldens are already up to date."
+            printf 'changed=false\npng_count=0\n' >> "$GITHUB_OUTPUT"
+          else
+            count="$(git status --porcelain -- test/goldens/linux | wc -l | tr -d ' ')"
+            printf 'changed=true\npng_count=%s\n' "$count" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload validated Linux golden PNGs
+        if: steps.render.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-goldens-synced
+          path: apps/bistre_app/test/goldens/linux/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+  commit-goldens:
+    name: Commit Linux Goldens
+    needs: [render-goldens]
+    if: needs.render-goldens.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push validated Linux golden PNGs to sync branch or verified same-repo PR branch
+      pull-requests: write # open sync PR against main and verify target PR state
+      actions: write # dispatch PR-scoped ci.yml when falling back to github.token
+    steps:
+      - name: Checkout target commit (data only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.render-goldens.outputs.checkout_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Download validated Linux golden PNGs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-goldens-synced
+          path: ${{ runner.temp }}/linux-goldens-synced
+      - name: Validate artifact PNGs, commit, and push
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret so golden-sync pushes trigger pull_request CI directly
+          GITHUB_FALLBACK_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SOURCE_SHA: ${{ github.sha }}
+          MODE: ${{ needs.render-goldens.outputs.mode }}
+          SOURCE_SHA: ${{ needs.render-goldens.outputs.checkout_sha }}
+          TARGET_BRANCH: ${{ needs.render-goldens.outputs.target_branch }}
+          PR_NUMBER: ${{ needs.render-goldens.outputs.pr_number }}
+          ARTIFACT_DIR: ${{ runner.temp }}/linux-goldens-synced
         run: |
           set -euo pipefail
+          if [ -n "${AUTOMERGE_TOKEN:-}" ]; then
+            export GH_TOKEN="$AUTOMERGE_TOKEN"; used_custom_token=true
+          else
+            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"; used_custom_token=false
+          fi
+          unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          python3 - "$ARTIFACT_DIR" <<'PY'
+          import pathlib, re, shutil, struct, sys
+          SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+\.png$")
+          src = pathlib.Path(sys.argv[1])
+          dst = pathlib.Path("apps/bistre_app/test/goldens/linux")
+          entries = sorted(src.iterdir())
+          if not (1 <= len(entries) <= 96):
+              raise SystemExit(f"ERROR: expected 1..96 artifact PNGs, found {len(entries)}")
+          for entry in entries:
+              if entry.is_symlink() or not entry.is_file() or not SAFE_NAME.fullmatch(entry.name):
+                  raise SystemExit(f"ERROR: unexpected artifact entry '{entry.name}'")
+              data = entry.read_bytes()
+              if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+                  raise SystemExit(f"ERROR: invalid PNG artifact '{entry.name}'")
+              w, h = struct.unpack(">II", data[16:24])
+              if w == 0 or h == 0:
+                  raise SystemExit(f"ERROR: zero-dimension PNG artifact '{entry.name}'")
+          dst.mkdir(parents=True, exist_ok=True)
+          for old in dst.glob("*.png"):
+              old.unlink()
+          for entry in entries:
+              shutil.copy2(entry, dst / entry.name)
+          PY
+
           if [ -z "$(git status --porcelain -- apps/bistre_app/test/goldens/linux)" ]; then
             echo "Linux goldens are already up to date."
             exit 0
           fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- apps/bistre_app/test/goldens/linux
           count="$(git diff --cached --name-only -- apps/bistre_app/test/goldens/linux | wc -l | tr -d ' ')"
           title="chore(goldens): sync Linux UI gallery baselines (${count} PNGs)"
           git commit -m "$title"
+
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
-          SYNC_BRANCH="chore/sync-goldens-${SOURCE_SHA:0:7}"
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
-            git push --force origin "HEAD:refs/heads/${SYNC_BRANCH}"
-          existing="$(gh pr list --repo "$REPO" --base main --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')"
-          if [ -z "$existing" ]; then
-            pr_url="$(gh pr create --repo "$REPO" --base main --head "$SYNC_BRANCH" --title "$title" --body "Automated Linux UI gallery golden baseline sync for \`${SOURCE_SHA}\` (${count} PNGs).")"
-            pr_number="${pr_url##*/}"
+          git_push() {
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+              git push "$@"
+          }
+
+          if [ "$MODE" = "pr" ]; then
+            [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+            gh api "repos/${REPO}/pulls/${PR_NUMBER}" | python3 - "$REPO" "$TARGET_BRANCH" "$SOURCE_SHA" <<'PY'
+          import json, sys
+          pr = json.load(sys.stdin)
+          repo, branch, sha = sys.argv[1], sys.argv[2], sys.argv[3]
+          head = pr.get("head") or {}
+          if pr.get("state") != "open" or (pr.get("base") or {}).get("ref") != "main" or (head.get("repo") or {}).get("full_name") != repo:
+              raise SystemExit("ERROR: target PR is no longer an open same-repo PR targeting main.")
+          if head.get("ref") != branch or head.get("sha") != sha:
+              raise SystemExit(f"ERROR: target PR moved concurrently (expected {branch}@{sha}, got {head.get('ref')}@{head.get('sha')}).")
+          PY
+            git_push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+            if [ "$used_custom_token" != true ]; then
+              gh workflow run ci.yml --repo "$REPO" --ref "$TARGET_BRANCH" -f "pr_number=${PR_NUMBER}" -f "base_ref=main"
+            fi
+            echo "Synced ${count} Linux golden PNG(s) directly to PR #${PR_NUMBER} (${TARGET_BRANCH})."
           else
-            pr_number="$existing"
+            SYNC_BRANCH="chore/sync-goldens-${SOURCE_SHA:0:7}"
+            git_push --force origin "HEAD:refs/heads/${SYNC_BRANCH}"
+            existing="$(gh pr list --repo "$REPO" --base main --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')"
+            if [ -z "$existing" ]; then
+              pr_url="$(gh pr create --repo "$REPO" --base main --head "$SYNC_BRANCH" --title "$title" --body "Automated Linux UI gallery golden baseline sync for \`${SOURCE_SHA}\` (${count} PNGs).")"
+              pr_number="${pr_url##*/}"
+            else
+              pr_number="$existing"
+            fi
+            [[ "$pr_number" =~ ^[0-9]+$ ]]
+            if [ "$used_custom_token" != true ]; then
+              gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH" -f "pr_number=${pr_number}" -f "base_ref=main"
+            fi
+            echo "Synced ${count} Linux golden PNG(s) to ${SYNC_BRANCH} for PR #${pr_number}."
           fi
-          [[ "$pr_number" =~ ^[0-9]+$ ]]
-          gh workflow run ci.yml --repo "$REPO" --ref "$SYNC_BRANCH" -f "pr_number=${pr_number}" -f "base_ref=main"
-          echo "Synced ${count} Linux golden PNG(s) to ${SYNC_BRANCH} and dispatched CI for PR #${pr_number}."

@@ -111,8 +111,10 @@ pub fn check_workflow_doc_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
 }
 
 const SHOWCASE_REQUIRED_MARKERS: &[(&str, &str)] = &[
+    ("workflow_run:", "`workflow_run` post-CI trigger"),
     ("workflow_dispatch:", "`workflow_dispatch` trigger"),
     ("main", "`main` branch target"),
+    ("source-sha:", "`source-sha:` freshness tracking trailer"),
     (
         "test/demo_capture.dart",
         "`test/demo_capture.dart` frame capture step",
@@ -140,8 +142,9 @@ const SHOWCASE_REQUIRED_MARKERS: &[(&str, &str)] = &[
 ];
 
 /// Verifies `.github/workflows/publish-demo-assets.yml` stays wired to refresh
-/// showcase hero PNGs and 60 fps MP4 walkthroughs via `workflow_dispatch` and stays
-/// referenced in `docs/UI_DESIGN.md`, `docs/CI_RELEASE.md`, and `CONTRIBUTING.md`.
+/// showcase hero PNGs and 60 fps MP4 walkthroughs via post-CI `workflow_run`
+/// (with `source-sha:` gating) and `workflow_dispatch` (never raw `push:`), and
+/// stays referenced in `docs/UI_DESIGN.md`, `docs/CI_RELEASE.md`, and `CONTRIBUTING.md`.
 pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Finding>) {
     let Some(wf_text) = read_string_opt(&repo_root.join(PUBLISH_DEMO_WORKFLOW_REL)) else {
         findings.push(Finding::error(
@@ -159,8 +162,8 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
             PUBLISH_DEMO_WORKFLOW_REL,
             1,
             SHOWCASE_FRESHNESS_RULE,
-            "Showcase asset workflow must not auto-trigger on every `main` push.",
-            "Trigger `.github/workflows/publish-demo-assets.yml` via `workflow_dispatch` so `main` CI and caches are not thrashed.",
+            "Showcase asset workflow must not auto-trigger on raw `main` `push:` events.",
+            "Trigger `.github/workflows/publish-demo-assets.yml` via post-CI `workflow_run` (gated on `source-sha:`) and `workflow_dispatch` so `main` CI and caches are not thrashed.",
         ));
     }
 

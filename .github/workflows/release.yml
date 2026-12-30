@@ -42,7 +42,7 @@ jobs:
           out=""
           for attempt in 1 2 3; do
             rc=0
-            out="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success --limit 100 --json event --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length' 2>&1)" || rc=$?
+            out="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success --limit 100 --json event,headBranch --jq '[.[] | select(.headBranch == "main" and (.event == "push" or .event == "workflow_dispatch"))] | length' 2>&1)" || rc=$?
             [ "$rc" -eq 0 ] && break
             echo "$out" >&2
             if [ "$attempt" -lt 3 ] && printf '%s' "${out,,}" | grep -Eq "$transient"; then

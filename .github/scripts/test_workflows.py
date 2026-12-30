@@ -34,22 +34,26 @@ def _bash() -> str:
     raise unittest.SkipTest("bash not available on this host")
 
 
-def _extract_inline_python(workflow_file: str) -> str:
+def _extract_inline_python(workflow_file: str, job_id: str | None = None) -> str:
     data = yaml.safe_load((WORKFLOWS_DIR / workflow_file).read_text(encoding="utf-8"))
-    for job in (data.get("jobs") or {}).values():
+    jobs = data.get("jobs") or {}
+    selected = [jobs[job_id]] if job_id is not None else list(jobs.values())
+    for job in selected:
         for step in job.get("steps") or []:
             run = step.get("run") or ""
             if "python3 - <<'PY'\n" in run:
                 return run.split("python3 - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
-    raise AssertionError(f"no inline python block found in {workflow_file}")
+    raise AssertionError(f"no inline python block found in {workflow_file} (job={job_id})")
 
 
 def _install_python_shim(bin_dir: pathlib.Path, cmd: str, py_body: str) -> None:
     (bin_dir / f"_{cmd}_stub.py").write_text(py_body, encoding="utf-8")
 
 
-def _run_inline(workflow_file: str, bin_dir: pathlib.Path, extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    code = _extract_inline_python(workflow_file)
+def _run_inline(
+    workflow_file: str, bin_dir: pathlib.Path, extra_env: dict[str, str], *, job_id: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    code = _extract_inline_python(workflow_file, job_id=job_id)
     stub = str(bin_dir / "_gh_stub.py")
     harness = (
         "import pathlib, subprocess, sys\n"
@@ -66,11 +70,31 @@ def _run_inline(workflow_file: str, bin_dir: pathlib.Path, extra_env: dict[str, 
     return subprocess.run([sys.executable, "-B", "-c", harness], env=env, capture_output=True, text=True)
 
 
-def _make_pr(num: int, ref: str, sha: str, author: str, *, state: str = "clean", repo: str = "owner/bistre", draft: bool = False) -> dict:
+def _make_pr(
+    num: int,
+    ref: str,
+    sha: str,
+    author: str,
+    *,
+    state: str = "clean",
+    repo: str = "owner/bistre",
+    draft: bool = False,
+    assoc: str = "OWNER",
+    labels: list[str] | None = None,
+    mergeable: bool | None = None,
+) -> dict:
+    resolved_mergeable = (state != "dirty" and state != "unknown") if mergeable is None else mergeable
     return {
-        "number": num, "state": "open", "draft": draft, "base": {"ref": "main"},
+        "number": num,
+        "state": "open",
+        "draft": draft,
+        "author_association": assoc,
+        "labels": [{"name": lbl} for lbl in (labels or [])],
+        "base": {"ref": "main"},
         "head": {"ref": ref, "sha": sha, "repo": {"full_name": repo}},
-        "user": {"login": author}, "mergeable": state != "dirty", "mergeable_state": state,
+        "user": {"login": author},
+        "mergeable": resolved_mergeable,
+        "mergeable_state": state,
     }
 
 
@@ -86,12 +110,18 @@ def save():
 
 if args[:2] == ["api", "repos/owner/bistre"] and "--jq" in args:
     print("main")
+elif args[:2] == ["api", "user"]:
+    print(st.get("token_owner", "owner"))
 elif args[0] == "api" and "pulls?state=open&base=main" in " ".join(args):
     print(json.dumps(st["open_prs"]))
 elif args[0] == "api" and "/check-runs?" in " ".join(args):
     url = next(a for a in args if "/check-runs?" in a)
     sha = url.split("/commits/")[1].split("/")[0]
     print(json.dumps({"check_runs": st["checks"].get(sha, [])}))
+elif args[0] == "api" and "/reviews?" in " ".join(args):
+    url = next(a for a in args if "/reviews?" in a)
+    num = url.split("/pulls/")[1].split("/")[0]
+    print(json.dumps(st.get("reviews", {}).get(num, [])))
 elif args[0] == "api" and any(a.startswith("repos/owner/bistre/pulls/") for a in args):
     num = int(next(a for a in args if a.startswith("repos/owner/bistre/pulls/")).rsplit("/", 1)[1])
     pr = next(p for p in st["open_prs"] if p["number"] == num)
@@ -102,6 +132,7 @@ elif args[:2] == ["pr", "review"]:
     for p in st["open_prs"]:
         if p["number"] == num and p["mergeable_state"] == "blocked":
             p["mergeable_state"] = "clean"
+            p["mergeable"] = True
 elif args[:2] == ["pr", "merge"]:
     num = int(args[2])
     failures = st.get("merge_failures", {}).get(str(num), [])
@@ -128,6 +159,7 @@ elif args[0] == "api" and "branches?per_page=100" in " ".join(args):
 elif args[0] == "api" and "pulls?state=all&head=" in " ".join(args):
     url = next(a for a in args if "pulls?state=all&head=" in a)
     head = url.split("head=", 1)[1].split("&", 1)[0]
+    st.setdefault("queried_heads", []).append(head)
     print(json.dumps(st.get("branch_pulls", {}).get(head, [])))
 elif args[:2] == ["workflow", "run"]:
     st["dispatches"].append(args)
@@ -165,23 +197,44 @@ elif args[:2] == ["workflow", "run"]:
 save()
 '''
 
+_DEMO_FRESHNESS_STUB = r'''
+import json, os, pathlib, sys
+st = json.loads(pathlib.Path(os.environ["STUB_STATE"]).read_text(encoding="utf-8"))
+args = sys.argv[1:]
+endpoint = args[1] if len(args) >= 2 and args[0] == "api" else ""
+if endpoint.endswith("/commits/main"):
+    print(json.dumps({"sha": st["main_sha"]}))
+elif endpoint.endswith("/commits/assets"):
+    if st.get("assets_missing"):
+        sys.stderr.write("HTTP 404 Not Found\n")
+        raise SystemExit(1)
+    print(json.dumps({"commit": {"message": st["assets_msg"]}}))
+elif "/compare/" in endpoint:
+    print(json.dumps(st["compare"]))
+else:
+    raise SystemExit(f"unexpected gh call: {args}")
+'''
+
 
 class WorkflowBehaviorTests(unittest.TestCase):
-    def test_automerge_allowlist_fallback_dispatch_cleanup(self) -> None:
+    def test_automerge_trusted_owners_bots_fork_refusal(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             _install_python_shim(root, "gh", _AUTOMERGE_STUB)
             state_path = root / "state.json"
             good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
+            shas = [c * 40 for c in "abcdefg"]
             state = {
                 "open_prs": [
-                    _make_pr(10, "stitch/ui-fix", "a" * 40, "user"),
-                    _make_pr(11, "feat/manual", "b" * 40, "user"),
-                    _make_pr(12, "stitch/fork-pr", "c" * 40, "ext", repo="fork/bistre"),
-                    _make_pr(13, "dependabot/cargo/serde-1", "d" * 40, "dependabot[bot]", state="blocked"),
-                    _make_pr(14, "chore/release-train", "e" * 40, "github-actions[bot]"),
+                    _make_pr(10, "phase2/clean-sheet-dag-ui", shas[0], "owner", assoc="OWNER"),
+                    _make_pr(11, "feat/collab-fix", shas[1], "collab", assoc="COLLABORATOR"),
+                    _make_pr(12, "stitch/ui-fix", shas[2], "google-labs-stitch[bot]", assoc="CONTRIBUTOR"),
+                    _make_pr(13, "dependabot/cargo/serde-1", shas[3], "dependabot[bot]", state="blocked", assoc="CONTRIBUTOR"),
+                    _make_pr(14, "chore/release-train", shas[4], "github-actions[bot]", assoc="CONTRIBUTOR"),
+                    _make_pr(15, "phase2/fork-pr", shas[5], "ext", repo="fork/bistre", assoc="NONE"),
+                    _make_pr(16, "feat/untrusted", shas[6], "random-user", assoc="CONTRIBUTOR"),
                 ],
-                "checks": {s: good_check for s in ("a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40)},
+                "checks": {s: good_check for s in shas},
                 "approved": [], "merged": [], "deleted_refs": [], "dispatches": [], "calls": [],
             }
             state_path.write_text(json.dumps(state), encoding="utf-8")
@@ -191,11 +244,52 @@ class WorkflowBehaviorTests(unittest.TestCase):
             })
             self.assertEqual(res.returncode, 0, res.stderr)
             out = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertEqual(out["merged"], [10, 13, 14])
+            self.assertEqual(out["merged"], [10, 11, 12, 13, 14])
             self.assertEqual(out["approved"], [13])
             self.assertEqual(len(out["dispatches"]), 1)
             self.assertIn("ci.yml", out["dispatches"][0])
-            self.assertIn("stitch/ui-fix", out["deleted_refs"])
+            self.assertIn("phase2/clean-sheet-dag-ui", out["deleted_refs"])
+
+    def test_automerge_opt_outs_hold_labels_reviews_states(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            _install_python_shim(root, "gh", _AUTOMERGE_STUB)
+            state_path = root / "state.json"
+            good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
+            shas = [c * 40 for c in "12345678"]
+            state = {
+                "open_prs": [
+                    _make_pr(30, "feat/hold-label", shas[0], "owner", labels=["Do-Not-Merge"]),
+                    _make_pr(31, "feat/changes-req", shas[1], "owner"),
+                    _make_pr(32, "feat/reapproved", shas[2], "owner"),
+                    _make_pr(33, "feat/unstable", shas[3], "owner", state="unstable"),
+                    _make_pr(34, "feat/unknown", shas[4], "owner", state="unknown", mergeable=None),
+                    _make_pr(35, "feat/has-hooks", shas[5], "owner", state="has_hooks", mergeable=True),
+                    _make_pr(36, "stitch/pr-assets", shas[6], "owner"),
+                    _make_pr(37, "feat/draft", shas[7], "owner", draft=True),
+                ],
+                "checks": {s: good_check for s in shas},
+                "reviews": {
+                    "31": [
+                        {"user": {"login": "rev1"}, "state": "CHANGES_REQUESTED"},
+                        {"user": {"login": "rev1"}, "state": "COMMENTED"},
+                    ],
+                    "32": [
+                        {"user": {"login": "rev1"}, "state": "CHANGES_REQUESTED"},
+                        {"user": {"login": "rev1"}, "state": "APPROVED"},
+                    ],
+                },
+                "approved": [], "merged": [], "deleted_refs": [], "dispatches": [], "calls": [],
+            }
+            state_path.write_text(json.dumps(state), encoding="utf-8")
+            res = _run_inline("automerge.yml", root, {
+                "STUB_STATE": str(state_path), "REPO": "owner/bistre", "EVENT_NAME": "pull_request_target",
+                "AUTOMERGE_TOKEN": "custom-tok", "GITHUB_FALLBACK_TOKEN": "fb", "AUTOMERGE_RETRY_DELAY_SECONDS": "0",
+            })
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(out["merged"], [32, 35])
+            self.assertNotIn("stitch/pr-assets", out["deleted_refs"])
 
     def test_automerge_retries_conflict_isolation_stale_sweep(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -205,20 +299,34 @@ class WorkflowBehaviorTests(unittest.TestCase):
             good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
             state = {
                 "open_prs": [
-                    _make_pr(20, "stitch/fail-422", "1" * 40, "u"),
-                    _make_pr(21, "stitch/retry-ok", "2" * 40, "u"),
-                    _make_pr(22, "stitch/dirty", "3" * 40, "u", state="dirty"),
+                    _make_pr(20, "stitch/fail-422", "1" * 40, "owner"),
+                    _make_pr(21, "stitch/retry-ok", "2" * 40, "owner"),
+                    _make_pr(22, "stitch/dirty", "3" * 40, "owner", state="dirty"),
                 ],
                 "checks": {"1" * 40: good_check, "2" * 40: good_check, "3" * 40: good_check},
                 "merge_failures": {"20": ["HTTP 422: merge conflict"], "21": ["Base branch was modified"]},
                 "branches": [
                     {"name": "main", "protected": True, "commit": {"sha": "9" * 40}},
+                    {"name": "assets", "protected": False, "commit": {"sha": "a" * 40}},
+                    {"name": "stitch/pr-assets", "protected": False, "commit": {"sha": "b" * 40}},
                     {"name": "stitch/old-merged", "protected": False, "commit": {"sha": "7" * 40}},
+                    {"name": "phase1/old-merged", "protected": False, "commit": {"sha": "6" * 40}},
+                    {"name": "chore/release-train", "protected": False, "commit": {"sha": "5" * 40}},
+                    {"name": "feat/empty-tip", "protected": False, "commit": {"sha": ""}},
                     {"name": "stitch/protected", "protected": True, "commit": {"sha": "8" * 40}},
                 ],
                 "branch_pulls": {
                     "owner%3Astitch%2Fold-merged": [
                         {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "stitch/old-merged", "sha": "7" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    ],
+                    "owner%3Aphase1%2Fold-merged": [
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "phase1/old-merged", "sha": "6" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    ],
+                    "owner%3Achore%2Frelease-train": [
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "chore/release-train", "sha": "5" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    ],
+                    "owner%3Afeat%2Fempty-tip": [
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "feat/empty-tip", "sha": "4" * 40, "repo": {"full_name": "owner/bistre"}}}
                     ],
                 },
                 "approved": [], "merged": [], "deleted_refs": [], "dispatches": [], "calls": [],
@@ -233,9 +341,51 @@ class WorkflowBehaviorTests(unittest.TestCase):
             out = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertEqual(out["merged"], [21])
             self.assertEqual(out["dispatches"], [])
-            self.assertIn("stitch/old-merged", out["deleted_refs"])
-            self.assertNotIn("main", out["deleted_refs"])
-            self.assertNotIn("stitch/protected", out["deleted_refs"])
+            for expected in ("stitch/old-merged", "phase1/old-merged", "chore/release-train"):
+                self.assertIn(expected, out["deleted_refs"])
+            for protected in ("main", "assets", "stitch/pr-assets", "stitch/protected", "feat/empty-tip"):
+                self.assertNotIn(protected, out["deleted_refs"])
+            self.assertNotIn("owner%3Astitch%2Fpr-assets", out.get("queried_heads", []))
+            self.assertNotIn("owner%3Aassets", out.get("queried_heads", []))
+
+    def test_publish_demo_assets_freshness_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            _install_python_shim(root, "gh", _DEMO_FRESHNESS_STUB)
+            sp, gh_out = root / "state.json", root / "gh_out.txt"
+            sha_new, sha_old = "a" * 40, "b" * 40
+
+            def run_gate(st_obj: dict, extra: dict[str, str]) -> dict[str, str]:
+                sp.write_text(json.dumps(st_obj), encoding="utf-8")
+                gh_out.write_text("", encoding="utf-8")
+                env = {
+                    "STUB_STATE": str(sp), "REPO": "owner/bistre", "GITHUB_OUTPUT": str(gh_out),
+                    "CURRENT_REF": "refs/heads/main", "REF_TYPE": "branch", "TARGET_BRANCH": "main",
+                    "GITHUB_SHA": sha_new, "WORKFLOW_RUN_SHA": sha_new, **extra,
+                }
+                res = _run_inline("publish-demo-assets.yml", root, env, job_id="check-freshness")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                return dict(ln.split("=", 1) for ln in gh_out.read_text(encoding="utf-8").splitlines() if "=" in ln)
+
+            out_disp = run_gate({"main_sha": sha_new}, {"EVENT_NAME": "workflow_dispatch"})
+            self.assertEqual(out_disp, {"should_run": "true", "source_sha": sha_new})
+
+            out_moved = run_gate({"main_sha": "c" * 40}, {"EVENT_NAME": "workflow_run"})
+            self.assertEqual(out_moved["should_run"], "false")
+
+            out_skip = run_gate({
+                "main_sha": sha_new,
+                "assets_msg": f"chore(assets): publish from {sha_old[:7]}\n\nsource-sha: {sha_old}",
+                "compare": {"status": "ahead", "ahead_by": 1, "files": [{"filename": "crates/bistre-core/src/lib.rs"}]},
+            }, {"EVENT_NAME": "workflow_run"})
+            self.assertEqual(out_skip["should_run"], "false")
+
+            out_ui = run_gate({
+                "main_sha": sha_new,
+                "assets_msg": f"chore(assets): publish from {sha_old[:7]}",
+                "compare": {"status": "ahead", "ahead_by": 2, "files": [{"filename": "apps/bistre_app/lib/app.dart"}]},
+            }, {"EVENT_NAME": "workflow_run"})
+            self.assertEqual(out_ui, {"should_run": "true", "source_sha": sha_new})
 
     def test_release_tag_workflow_zero_checkout_semantics(self) -> None:
         for wf in ("automerge.yml", "release-tag.yml"):
@@ -383,6 +533,11 @@ class WorkflowBehaviorTests(unittest.TestCase):
         gate_needs = set(ci["jobs"]["ci-gate"]["needs"])
         post_gate = {"ci-gate", "prune-caches", "trigger-release-tag", "trigger-automerge"}
         self.assertEqual(gate_needs, set(ci["jobs"]) - post_gate)
+
+        sync_wf = yaml.safe_load((WORKFLOWS_DIR / "sync-goldens.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("push", sync_wf.get(True) or sync_wf.get("on") or {})
+        release_text = (WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8")
+        self.assertIn('.headBranch == "main"', release_text)
 
         writers: dict[str, set[str]] = {}
         for jname, jdef in ci["jobs"].items():
