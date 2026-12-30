@@ -12,9 +12,8 @@ import '../../l10n/l10n_keys.g.dart';
 import '../settings/providers/provider_verify_helper.dart';
 import '../shell/controller/folio_controller.dart';
 import 'onboarding_setup_parts.dart';
-import 'onboarding_setup_sections.dart';
 
-/// First-run onboarding and provider setup surface. Renders a single-column
+/// First-run onboarding and provider setup surface. Renders one single-column
 /// rounded-rectangle card with searchable vertical provider selection and
 /// critically damped step transitions (`0 ms` under reduced motion).
 class ProviderQuickSetupCard extends StatefulWidget {
@@ -80,10 +79,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       ? null
       : starters.where((p) => p.id == _selectedId).firstOrNull ??
             starters.firstOrNull;
-
-  bool _hasEnteredCredentials(EngineProvider? selected) => selected != null
-      ? _ctrls[0].text.trim().isNotEmpty
-      : isValidServerUrl(_ctrls[1].text.trim());
 
   void _resetError() {
     _fieldError = _errorMessage = null;
@@ -282,12 +277,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       context,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
     );
-    final stage = resolveOnboardingStage(
-      hasCredentials: _hasEnteredCredentials(selected),
-      verifying: _saving,
-      hasFieldError: _fieldError != null,
-      hasRequestError: _errorMessage != null || _verificationFailed,
-    );
     final border = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -322,20 +311,12 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                         ),
                         child: bistreColumn([
                           BistreSpacing.steb(hPad, 20, hPad, 16).pad(
-                            bistreColumn([
-                              buildQuickSetupBrandHeader(
-                                context,
-                                theme,
-                                l10n,
-                                compact: compact,
-                              ),
-                              const SizedBox(height: 14),
-                              OnboardingProgressRail(
-                                stage: stage,
-                                reduceMotionOverride: reduce,
-                                compact: compact,
-                              ),
-                            ]),
+                            buildQuickSetupBrandHeader(
+                              context,
+                              theme,
+                              l10n,
+                              compact: compact,
+                            ),
                           ),
                           if (_saving)
                             FolioProgressBar(
@@ -395,7 +376,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                             compact: compact,
                             saving: _saving,
                             verificationFailed: _verificationFailed,
-                            reduceMotion: reduce,
                             onSubmit: () => unawaited(_submit()),
                             onSaveAnyway: () =>
                                 unawaited(_submit(verify: false)),

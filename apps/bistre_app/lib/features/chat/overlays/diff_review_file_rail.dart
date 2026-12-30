@@ -1,81 +1,7 @@
 part of 'diff_review_workbench.dart';
 
-/// Shared flush borderless fuzzy search input with tabular match count and clear button for rail headers.
-Widget buildRailSearchInput(
-  BistreThemeData t,
-  BistreLocalizationController l, {
-  required Key fieldKey,
-  required TextEditingController controller,
-  required FocusNode focusNode,
-  required String placeholder,
-  required int matchedCount,
-  required int totalCount,
-  required ValueChanged<String> onChanged,
-  required VoidCallback onClear,
-  required VoidCallback onSubmitted,
-}) {
-  final hasQuery = controller.text.isNotEmpty;
-  return BistreSpacing.steb(12, 7, 8, 7).pad(
-    bistreRow(
-      [
-        BistreUiIcon.search.glyph(
-          13,
-          focusNode.hasFocus ? t.accentBrass : t.inkMuted,
-        ),
-        Stack(
-          alignment: AlignmentDirectional.centerStart,
-          children: [
-            if (!hasQuery)
-              IgnorePointer(
-                child: InkText.compact(
-                  placeholder,
-                  color: t.inkMuted,
-                  singleLine: true,
-                ),
-              ),
-            Semantics(
-              label: placeholder,
-              textField: true,
-              child: EditableText(
-                key: fieldKey,
-                controller: controller,
-                focusNode: focusNode,
-                style: BistreTypography.bodyCompact(
-                  t.inkPrimary,
-                  config: t.typography,
-                ),
-                cursorColor: t.accentWax,
-                backgroundCursorColor: t.bgSurface,
-                selectionColor: t.accentBrass.withValues(alpha: 0.25),
-                textInputAction: TextInputAction.done,
-                onChanged: onChanged,
-                onSubmitted: (_) => onSubmitted(),
-              ),
-            ),
-          ],
-        ).exp,
-        if (hasQuery) ...[
-          InkText.caption(
-            '$matchedCount/$totalCount',
-            color: t.inkMuted,
-            tabularFigures: true,
-            textDirection: TextDirection.ltr,
-          ),
-          bistreCloseButton(
-            l.t(L10nKey.settingsClearSearch),
-            onClear,
-            size: 11,
-            dimension: 20,
-          ),
-        ],
-      ],
-      spacing: 6,
-      max: true,
-    ),
-  );
-}
-
-/// Borderless vertical file rail with built-in fuzzy search and keyboard listbox navigation.
+/// Borderless vertical file rail with [BistreSearchField] fuzzy search and
+/// keyboard listbox navigation (zero unrounded vertical left bar).
 class DiffReviewFileRail extends StatefulWidget {
   const DiffReviewFileRail({
     super.key,
@@ -162,8 +88,7 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
 
   @override
   Widget build(BuildContext context) {
-    final t = BistreTheme.of(context);
-    final l = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final filtered = _index.search(_searchCtrl.text);
     final safeIdx = filtered.isEmpty
         ? 0
@@ -185,7 +110,28 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
       },
       child: bistreColumn([
         if (widget.files.length > 1) ...[
-          _buildSearchHeader(t, l, filtered, safeIdx),
+          BistreSpacing.xy(8, 6).pad(
+            BistreSearchField(
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              inputKey: widget.searchFieldKey,
+              placeholder: l.t(L10nKey.toolNameGrep),
+              visibleCount: filtered.length,
+              totalCount: widget.files.length,
+              compact: true,
+              canvasBase: false,
+              onChanged: (_) => setState(() => _highlightedIndex = 0),
+              onClear: () => setState(() {
+                _searchCtrl.clear();
+                _highlightedIndex = 0;
+              }),
+              onSubmitted: () {
+                if (filtered.isNotEmpty) {
+                  widget.onSelectFile(filtered[safeIdx].path);
+                }
+              },
+            ),
+          ),
           const FolioDivider(),
         ],
         if (filtered.isEmpty)
@@ -199,30 +145,6 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
       ], max: true),
     );
   }
-
-  Widget _buildSearchHeader(
-    BistreThemeData t,
-    BistreLocalizationController l,
-    List<DiffReviewFileItem> filtered,
-    int safeIdx,
-  ) => buildRailSearchInput(
-    t,
-    l,
-    fieldKey: widget.searchFieldKey,
-    controller: _searchCtrl,
-    focusNode: _searchFocus,
-    placeholder: l.t(L10nKey.toolNameGrep),
-    matchedCount: filtered.length,
-    totalCount: widget.files.length,
-    onChanged: (_) => setState(() => _highlightedIndex = 0),
-    onClear: () => setState(() {
-      _searchCtrl.clear();
-      _highlightedIndex = 0;
-    }),
-    onSubmitted: () {
-      if (filtered.isNotEmpty) widget.onSelectFile(filtered[safeIdx].path);
-    },
-  );
 
   Widget _buildFileList(
     BistreThemeData t,
@@ -278,13 +200,7 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
             color: item.badgeColor ?? t.inkMuted,
             fontWeight: FontWeight.w600,
           );
-    final selBg = BistreHsv.blendOver(
-      t.accentWax.withValues(alpha: t.isDark ? 0.14 : 0.08),
-      t.bgSurface,
-    );
-    final railColor = item.hasConflict
-        ? t.statusErr
-        : (t.reducedEffects ? t.borderControl : t.accentWax);
+    final selBg = t.activeSelectionFill(t.bgSurface);
     return BistreSpacing.xy(6, 1).pad(
       BistreInteractive(
         semanticsLabel: parentDir.isNotEmpty
@@ -294,74 +210,58 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail> {
         onTap: () => widget.onSelectFile(item.path),
         builder: (_, hovered, focused) {
           final kbFocus = (highlighted || focused) && !selected;
-          return ClipRRect(
-            borderRadius: BistreRadius.control,
-            child: Stack(
-              children: [
-                EaseDecoration(
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? selBg
-                        : (hovered || kbFocus ? t.hoverTint : null),
-                    borderRadius: BistreRadius.control,
-                    border: Border.all(
-                      color: selected
-                          ? (t.reducedEffects
-                                ? t.borderControl
-                                : t.accentWax.withValues(
-                                    alpha: t.isDark ? 0.28 : 0.20,
-                                  ))
-                          : kbFocus
-                          ? (t.reducedEffects ? t.borderControl : t.accentBrass)
-                          : const Color(0x00000000),
-                      width: kbFocus ? 1.5 : 1.0,
+          return EaseDecoration(
+            decoration: BoxDecoration(
+              color: selected
+                  ? selBg
+                  : (hovered || kbFocus ? t.hoverTint : null),
+              borderRadius: BistreRadius.control,
+              border: Border.all(
+                color: selected
+                    ? (t.reducedEffects
+                          ? t.borderControl
+                          : (item.hasConflict ? t.statusErr : t.accentWax)
+                                .withValues(alpha: t.isDark ? 0.34 : 0.24))
+                    : kbFocus
+                    ? (t.reducedEffects ? t.borderControl : t.accentBrass)
+                    : const Color(0x00000000),
+                width: kbFocus ? 1.5 : 1.0,
+              ),
+            ),
+            child: BistreSpacing.xy(8, 6).pad(
+              bistreRow(
+                [
+                  item.hasConflict
+                      ? bistreDot(t.statusErr, 6)
+                      : BistreUiIcon.document.glyph(
+                          12,
+                          selected
+                              ? t.accentWax
+                              : (item.badgeColor ?? t.inkMuted),
+                        ),
+                  bistreColumn([
+                    InkText(
+                      baseName,
+                      role: selected
+                          ? InkTextRole.labelStrong
+                          : InkTextRole.bodyCompact,
+                      color: selected ? t.accentWax : t.inkPrimary,
+                      singleLine: true,
+                      textDirection: TextDirection.ltr,
                     ),
-                  ),
-                  child: BistreSpacing.steb(selected ? 10 : 8, 6, 8, 6).pad(
-                    bistreRow(
-                      [
-                        item.hasConflict
-                            ? bistreDot(t.statusErr, 6)
-                            : BistreUiIcon.document.glyph(
-                                12,
-                                selected
-                                    ? t.accentWax
-                                    : (item.badgeColor ?? t.inkMuted),
-                              ),
-                        bistreColumn([
-                          InkText(
-                            baseName,
-                            role: selected
-                                ? InkTextRole.labelStrong
-                                : InkTextRole.bodyCompact,
-                            color: selected ? t.accentWax : t.inkPrimary,
-                            singleLine: true,
-                            textDirection: TextDirection.ltr,
-                          ),
-                          if (parentDir.isNotEmpty)
-                            InkText.caption(
-                              parentDir,
-                              color: t.inkMuted,
-                              singleLine: true,
-                              textDirection: TextDirection.ltr,
-                            ),
-                        ], start: true).exp,
-                        ?trailing,
-                      ],
-                      spacing: 7,
-                      max: true,
-                    ),
-                  ),
-                ),
-                if (selected)
-                  PositionedDirectional(
-                    start: 0,
-                    top: 5,
-                    bottom: 5,
-                    width: 2.5,
-                    child: ColoredBox(color: railColor),
-                  ),
-              ],
+                    if (parentDir.isNotEmpty)
+                      InkText.caption(
+                        parentDir,
+                        color: t.inkMuted,
+                        singleLine: true,
+                        textDirection: TextDirection.ltr,
+                      ),
+                  ], start: true).exp,
+                  ?trailing,
+                ],
+                spacing: 7,
+                max: true,
+              ),
             ),
           );
         },

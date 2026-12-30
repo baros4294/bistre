@@ -118,7 +118,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   void _syncFieldsFromSettings({bool force = false}) {
     final s = widget.controller.settings, hexCtrl = _fields.ctrls[0];
-    final hex = s.customAccentHex.isNotEmpty ? s.customAccentHex : '#57351C';
+    final hex = s.customAccentHex;
     if (!force &&
         (hex == _syncedHex ||
             _fields.focus[0].hasFocus ||
@@ -174,7 +174,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     return buildHubScrollView(
       context,
       top: textScaleOf(context) >= 1.5 ? 10 : 18,
-      bottom: (36.0 * textScaleOf(context)).clamp(48.0, 64.0),
+      bottom: (40.0 * textScaleOf(context)).clamp(48.0, 80.0),
       children: _buildAppearanceRoot(context, theme, l10n, ctrl),
     );
   }
@@ -338,6 +338,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                             activeAccent,
                             theme.bgCanvas,
                           ),
+                          isDarkSurface: theme.isDark,
                           compact: true,
                         );
                       },

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -10,18 +12,15 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_layout_surface.dart';
-import '../shared/settings_modal.dart';
-
-export '../shared/settings_modal.dart'
-    show buildSettingsModalDialog, pushSettingsModal;
 
 /// Opens the guided Android Accessibility setup modal for Phone use.
 Future<void> showAndroidPhoneUseSetupModal(
   BuildContext context, {
   required FolioController controller,
-}) => pushSettingsModal(
+}) => pushBistreModal(
   context,
   (onClose) => _androidPhoneUseSetupModal(controller, onClose),
+  reduceMotionOverride: controller.reduceMotionOverride,
 );
 
 /// Opens the guided Android Termux `RUN_COMMAND` permission and `allow-external-apps` modal.
@@ -29,14 +28,56 @@ Future<void> showAndroidTermuxSetupModal(
   BuildContext context, {
   required FolioController controller,
   bool showReinstallHint = false,
-}) => pushSettingsModal(
+}) => pushBistreModal(
   context,
   (onClose) => _AndroidTermuxSetupModal(
     controller: controller,
     showReinstallHint: showReinstallHint,
     onClose: onClose,
   ),
+  reduceMotionOverride: controller.reduceMotionOverride,
 );
+
+Widget _modalDialog(
+  BuildContext context, {
+  required FolioController controller,
+  required String title,
+  required VoidCallback onClose,
+  required double maxWidthCap,
+  required double maxHeightFactor,
+  required List<Widget> body,
+  List<Widget> actions = const <Widget>[],
+  Widget? footer,
+}) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final media = MediaQuery.sizeOf(context);
+  return BistreModalDialog(
+    title: title,
+    closeLabel: l10n.t(L10nKey.shellClose),
+    onClose: onClose,
+    maxWidth: (media.width - 32).clamp(280.0, maxWidthCap),
+    maxHeight: media.height * maxHeightFactor,
+    reduceMotionOverride: controller.reduceMotionOverride,
+    showDivider: footer != null,
+    footer: footer,
+    child: ScrollEdgeFade.singleChild(
+      fadeColor: theme.bgElevated,
+      child: bistreColumn([
+        ...body,
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: BistreSpacing.s16),
+          bistreWrap(
+            actions,
+            spacing: BistreSpacing.s8,
+            alignment: WrapAlignment.end,
+            center: true,
+          ),
+        ],
+      ]),
+    ),
+  );
+}
 
 Widget _modalBtn(
   BistreLocalizationController l10n,
@@ -62,7 +103,7 @@ Widget _androidPhoneUseSetupModal(
         l10n = BistreLocalizations.of(context);
     final a11y = controller.hostHandoffController.androidAccessibilityStatus;
     final restricted = a11y.hasRestrictedSettingsGate || a11y.sdkInt == 0;
-    return buildSettingsModalDialog(
+    return _modalDialog(
       context,
       controller: controller,
       title: l10n.t(L10nKey.settingsAgentPhoneUseModalTitle),
@@ -76,7 +117,7 @@ Widget _androidPhoneUseSetupModal(
         ),
         if (restricted) ...[
           const SizedBox(height: BistreSpacing.s12),
-          SettingsEditorialPanel(
+          FolioSurface(
             child: InkText.caption(
               l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
               color: theme.inkSecondary,
@@ -155,7 +196,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
                 theme.inkSecondary,
               )
             : null;
-        return buildSettingsModalDialog(
+        return _modalDialog(
           context,
           controller: widget.controller,
           title: l10n.t(L10nKey.settingsAgentTermuxModalTitle),
@@ -175,13 +216,14 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
                 color: theme.inkSecondary,
               ),
               if (note case (final key, final color))
-                SettingsEditorialPanel(
-                  child: InkText.caption(l10n.t(key), color: color),
-                ),
-              SettingsEditorialPanel(
+                FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
+              FolioSurface(
                 borderRadius: BistreRadius.r8,
                 padding: const EdgeInsetsDirectional.all(10),
-                child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
+                ),
               ),
             ], spacing: BistreSpacing.s12),
           ],

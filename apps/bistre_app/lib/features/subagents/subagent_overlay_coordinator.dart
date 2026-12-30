@@ -69,10 +69,6 @@ class _SubagentActionsInherited extends InheritedWidget {
       !identical(oldWidget.controller, controller);
 }
 
-/// Small status indicator dot shared by helper strip, inspector, and drawer steps.
-Widget subagentStatusDot(Color color, [double size = 8]) =>
-    bistreDot(color, size);
-
 /// Shared controller/busy-state lifecycle for subagent strip and Studio inspector.
 mixin SubagentRunControlMixin<T extends StatefulWidget> on State<T> {
   FolioController get subagentController;
@@ -282,6 +278,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     if (_ownsDrawerOverlay) {
       widget.controller.stores.panes.removeListener(_onPanesChanged);
     }
+    _drawerCtrl.dispose();
     super.dispose();
   }
 

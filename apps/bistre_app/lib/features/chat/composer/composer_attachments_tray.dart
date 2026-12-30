@@ -304,10 +304,14 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
                       tabularFigures: true,
                     ),
                     if (totalSize.isNotEmpty) ...[
-                      InkText.caption(
-                        '\u00b7',
-                        color: theme.inkMuted,
-                        singleLine: true,
+                      SizedBox(
+                        width: 1,
+                        height: 10,
+                        child: ColoredBox(
+                          color: theme.reducedEffects
+                              ? theme.borderControl
+                              : theme.borderHairline,
+                        ),
                       ),
                       InkText.caption(
                         totalSize,

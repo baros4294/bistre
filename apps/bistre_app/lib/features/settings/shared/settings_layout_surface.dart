@@ -6,43 +6,6 @@ import '../../../design/theme/bistre_theme.dart';
 /// Semantic tone for [SettingsStatusIndicator], mapped to WCAG 2.2 AA readable inks.
 enum SettingsStatusTone { ok, warn, error, accent, neutral }
 
-/// Quiet, flat hairline panel used across Settings surfaces.
-///
-/// Uses a stepped tonal fill (`bgSurface` or `bgElevated`), a 1 dp translucent
-/// hairline border (`borderControl` in High Contrast / `reducedEffects`), and
-/// zero drop shadows.
-class SettingsEditorialPanel extends StatelessWidget {
-  const SettingsEditorialPanel({
-    super.key,
-    required this.child,
-    this.tone = FolioTone.surface,
-    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
-    this.borderRadius = BistreRadius.r10,
-  });
-
-  final Widget child;
-  final FolioTone tone;
-  final EdgeInsetsGeometry padding;
-  final double borderRadius;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final fill = switch (tone) {
-      FolioTone.canvas => theme.bgCanvas,
-      FolioTone.surface => theme.bgSurface,
-      FolioTone.elevated => theme.bgElevated,
-    };
-    return bistrePanel(
-      fill,
-      radius: BistreRadius.circular(borderRadius),
-      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      padding: padding,
-      child: child,
-    );
-  }
-}
-
 /// Compact status indicator pairing a 6 dp status dot with
 /// semantic ink typography (never relies on color alone, zero pill chrome).
 class SettingsStatusIndicator extends StatelessWidget {

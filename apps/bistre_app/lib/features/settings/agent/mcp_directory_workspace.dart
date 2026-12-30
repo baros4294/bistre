@@ -16,7 +16,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart';
 import '../shared/settings_helpers.dart' show SettingsEntityTile;
-import '../shared/settings_ledger_widgets.dart' show SettingsLedgerSearchField;
 import '../shared/settings_rows.dart' show SettingsSubpageHeader;
 import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
@@ -147,7 +146,10 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
             ...server.args,
           ].where((p) => p.isNotEmpty).join(' ');
     final subtitle = endpoint.isNotEmpty
-        ? '${server.transport.toUpperCase()} · $endpoint'
+        ? l10n.joinMeta(<String>[
+            server.transport.toUpperCase(),
+            bidiIsolateLtr(endpoint),
+          ])
         : server.transport.toUpperCase();
     final toolCount =
         outcome?.report?.toolNames.length ??
@@ -270,7 +272,6 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
               trailing: VSyncDisclosureChevron(
                 open: widget.registryOpen,
                 vertical: true,
-                size: 11,
                 color: widget.registryOpen
                     ? theme.accentBrass
                     : theme.inkSecondary,
@@ -287,17 +288,17 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
           ],
         ),
         if (servers.isNotEmpty) ...[
-          SettingsLedgerSearchField(
+          BistreSearchField(
             controller: _searchCtrl,
             focusNode: _searchFocus,
-            query: _query,
             inputKey: const Key('mcp_server_search_input'),
-            countKey: const Key('mcp_directory_count'),
+            counterKey: const Key('mcp_directory_count'),
             placeholder: tr(L10nKey.settingsAgentMcpSearchServers),
             semanticsLabel: tr(L10nKey.settingsAgentMcpSearchServers),
             clearSemanticsLabel: tr(L10nKey.settingsClearSearch),
             visibleCount: filtered.length,
             totalCount: servers.length,
+            counterOutside: true,
             onChanged: (v) => setState(() => _query = v),
             onClear: () {
               _searchCtrl.clear();

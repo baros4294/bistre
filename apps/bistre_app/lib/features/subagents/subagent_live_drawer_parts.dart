@@ -16,6 +16,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../chat/timeline/tool_approval_controls.dart';
 import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
+import '../studio/studio_telemetry_widgets.dart' show runStatusPresentation;
 import 'subagent_models.dart';
 import 'subagent_transcript_step.dart';
 
@@ -101,7 +102,7 @@ Widget buildSubagentDrawerHeader(
                 )
               else
                 BistreStatusMark(
-                  shape: subagentRunStatusShape(run.status),
+                  shape: runStatusPresentation(theme, run.status).$2,
                   color: statusColor,
                   size: 9,
                 ),
@@ -339,6 +340,8 @@ Widget buildSubagentModalBackdrop(
   required bool reduceMotionOverride,
   required VoidCallback onDismiss,
   required Widget panel,
+  bool visible = true,
+  VoidCallback? onExitComplete,
 }) => FolioModalBackdrop(
   debugLabel: 'subagent_live_drawer',
   registerInPopoverRegistry: true,
@@ -346,6 +349,8 @@ Widget buildSubagentModalBackdrop(
   alignment: AlignmentDirectional.centerEnd,
   duration: BistreMotion.travelling,
   slideBeginOffset: const Offset(1, 0),
+  visible: visible,
+  onExitComplete: onExitComplete,
   onDismiss: onDismiss,
   child: GestureDetector(
     behavior: HitTestBehavior.opaque,

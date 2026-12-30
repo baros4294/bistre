@@ -135,7 +135,6 @@ mixin SettingsControllerFacade on FolioControllerBase {
       _settings.openRewindMenu(checkpointId: checkpointId);
   bool get workbenchOpen => _settings.workbenchOpen;
   WorkbenchTab get workbenchTab => _settings.workbenchTab;
-  bool get studioPaneOpen => _settings.studioPaneOpen;
   EngineAgentRun? get inspectedSubagentRun => _settings.inspectedSubagentRun;
   void openSubagentDrawer(EngineAgentRun run) =>
       _settings.openSubagentDrawer(run);
@@ -146,7 +145,6 @@ mixin SettingsControllerFacade on FolioControllerBase {
   void setWorkbenchTab(WorkbenchTab tab) => _settings.setWorkbenchTab(tab);
   void closeWorkbench() => _settings.closeWorkbench();
   void openStudioPane() => _settings.openStudioPane();
-  void toggleStudioPane() => _settings.toggleStudioPane();
   bool dismissActiveModal({bool includeWorkspace = false}) =>
       _settings.dismissActiveModal(includeWorkspace: includeWorkspace);
   void handleEscape() => _settings.handleEscape();

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -182,7 +183,10 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final matches = _index.search(_queryCtrl.text);
+    final showSearch = widget.siblings.length > 3;
+    final matches = showSearch
+        ? _index.search(_queryCtrl.text)
+        : widget.siblings;
     _selectedRow = matches.isEmpty
         ? 0
         : _selectedRow.clamp(0, matches.length - 1);
@@ -218,7 +222,7 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildHeader(theme, l10n, headerBg, ruleColor, counter),
-              _buildSearchWell(l10n, ruleColor, matches),
+              if (showSearch) _buildSearchWell(l10n, ruleColor, matches),
               Flexible(
                 child: matches.isEmpty
                     ? BistreLiveStatus.text(
@@ -251,7 +255,7 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
                               isFirst: i == 0,
                               isLast: i == matches.length - 1,
                               isCompared: matches[i].isCompared,
-                              searchQuery: _queryCtrl.text,
+                              searchQuery: showSearch ? _queryCtrl.text : '',
                               reduceMotionOverride: widget.reduceMotionOverride,
                               onSelect: () =>
                                   widget.onSelectBranch(matches[i].index),
@@ -299,7 +303,7 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
           ),
           Expanded(
             child: InkText(
-              l10n.t(L10nKey.chatBranchCompare),
+              l10n.t(L10nKey.chatBranchesTitle),
               role: InkTextRole.sectionEyebrow,
               color: theme.inkSecondary,
               singleLine: true,
@@ -337,15 +341,13 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
       border: Border(bottom: BorderSide(color: ruleColor)),
     ),
     child: BistreSpacing.xy(10, 8).pad(
-      QuillInput(
-        key: const ValueKey<String>('branch_navigator_search'),
+      BistreSearchField(
         controller: _queryCtrl,
         focusNode: _queryFocus,
+        inputKey: const ValueKey<String>('branch_navigator_search'),
         placeholder: l10n.t(L10nKey.chatBranchCompareSearchPlaceholder),
-        semanticsLabel: l10n.t(L10nKey.chatBranchCompareSearchPlaceholder),
-        maxLines: 1,
         compact: true,
-        submitOnEnter: false,
+        canvasBase: false,
         onChanged: (_) => setState(() => _selectedRow = 0),
         onSubmitted: () {
           if (matches.isNotEmpty) {

@@ -10,84 +10,9 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'palette_modal_frame.dart' show buildPaletteTile;
-import 'search_vector_glyphs.dart';
 
-/// Retains a modal overlay through its exit animation and snaps immediately
-/// when reduced motion is active.
-class PaletteOverlayHost extends StatefulWidget {
-  const PaletteOverlayHost({
-    super.key,
-    required this.listenable,
-    required this.isOpen,
-    required this.reduceMotionOverride,
-    required this.builder,
-  });
-
-  final Listenable listenable;
-  final bool Function() isOpen;
-  final bool Function() reduceMotionOverride;
-  final Widget Function(bool visible, VoidCallback onExitComplete) builder;
-
-  @override
-  State<PaletteOverlayHost> createState() => _PaletteOverlayHostState();
-}
-
-class _PaletteOverlayHostState extends State<PaletteOverlayHost> {
-  bool _mountedOverlay = false;
-  bool _visible = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _mountedOverlay = _visible = widget.isOpen();
-    widget.listenable.addListener(_sync);
-  }
-
-  @override
-  void didUpdateWidget(covariant PaletteOverlayHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.listenable != widget.listenable) {
-      oldWidget.listenable.removeListener(_sync);
-      widget.listenable.addListener(_sync);
-      _sync();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.listenable.removeListener(_sync);
-    super.dispose();
-  }
-
-  void _sync() {
-    if (widget.isOpen()) {
-      if (!_mountedOverlay || !_visible) {
-        setState(() => _mountedOverlay = _visible = true);
-      }
-      return;
-    }
-    if (!_mountedOverlay) return;
-    final reduced =
-        mounted &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride(),
-        );
-    setState(() {
-      _visible = false;
-      if (reduced) _mountedOverlay = false;
-    });
-  }
-
-  void _onExitComplete() {
-    if (mounted && !_visible) setState(() => _mountedOverlay = false);
-  }
-
-  @override
-  Widget build(BuildContext context) => _mountedOverlay
-      ? widget.builder(_visible, _onExitComplete)
-      : const SizedBox.shrink();
-}
+export '../screen/shell_overlay_host.dart'
+    show PaletteOverlayHost, ShellOverlayHost;
 
 /// Shared backdrop, keyboard focus wrapper, and elevated sheet shell for
 /// `CommandPalette`, `GlobalSearchModal`, and `ShortcutsOverlay`.
@@ -155,7 +80,7 @@ class PaletteModalShell extends StatelessWidget {
   }
 }
 
-/// Shared recessed search bar with animated lens glyph, single-line
+/// Shared recessed search bar with vector search glyph, single-line
 /// [QuillInput], clear button, optional tabular LTR counter, and trailing slot.
 class PaletteSearchInput extends StatelessWidget {
   const PaletteSearchInput({
@@ -207,10 +132,11 @@ class PaletteSearchInput extends StatelessWidget {
         child: bistreRow([
           ListenableBuilder(
             listenable: Listenable.merge([controller, focusNode]),
-            builder: (_, _) => SearchLensGlyph(
-              active: controller.text.isNotEmpty || focusNode.hasFocus,
-              size: 16,
-              reduceMotionOverride: reduceMotionOverride,
+            builder: (_, _) => BistreUiIcon.search.glyph(
+              15,
+              controller.text.isNotEmpty || focusNode.hasFocus
+                  ? theme.accentBrass
+                  : theme.inkMuted,
             ),
           ),
           const SizedBox(width: 10),
@@ -231,15 +157,12 @@ class PaletteSearchInput extends StatelessWidget {
             valueListenable: controller,
             builder: (_, val, _) => val.text.isEmpty
                 ? const SizedBox.shrink()
-                : AdaptiveTapTarget(
-                    compact: true,
-                    child: BistreIconButton(
-                      key: clearKey,
-                      iconBuilder: (Color c) => SearchClearGlyph(color: c),
-                      dimension: 26,
-                      semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                      onPressed: _clear,
-                    ),
+                : bistreCloseButton(
+                    l10n.t(L10nKey.settingsClearSearch),
+                    _clear,
+                    key: clearKey,
+                    size: 12,
+                    dimension: 26,
                   ),
           ),
           if (matchCounter case final counter?) ...[
@@ -286,9 +209,13 @@ class PaletteSearchInput extends StatelessWidget {
           key: wellKey,
           decoration: BoxDecoration(
             color: wellColor,
-            border: focusNode.hasFocus
-                ? Border(bottom: BorderSide(color: focusColor, width: 1.5))
-                : null,
+            border: Border(
+              bottom: BorderSide(
+                color: focusNode.hasFocus
+                    ? focusColor
+                    : const Color(0x00000000),
+              ),
+            ),
           ),
           child: child!,
         ),
@@ -319,9 +246,6 @@ class PaletteSearchInput extends StatelessWidget {
             color: fill,
             radius: radius,
             borderColor: border,
-            borderWidth: focused && (theme.reducedEffects || !canvasBase)
-                ? 1.5
-                : 1.0,
           ),
           child: child!,
         );
@@ -387,7 +311,6 @@ class PaletteKeyHintFooter extends StatelessWidget {
 class PaletteActionRow extends StatelessWidget {
   const PaletteActionRow({
     super.key,
-    required this.tileKey,
     required this.icon,
     required this.iconColor,
     required this.label,
@@ -396,18 +319,16 @@ class PaletteActionRow extends StatelessWidget {
     required this.isSelected,
     required this.onHoverEnter,
     required this.onTap,
-    this.header,
     this.trailing,
     this.stackTrailing = false,
   });
 
-  final GlobalKey tileKey;
   final BistreUiIcon icon;
   final Color iconColor;
   final String label, semanticsLabel, query;
   final bool isSelected, stackTrailing;
   final VoidCallback onHoverEnter, onTap;
-  final Widget? header, trailing;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -439,23 +360,16 @@ class PaletteActionRow extends StatelessWidget {
             const SizedBox(width: 10),
             trailing!,
           ], max: true);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ?header,
-        buildPaletteTile(
-          tileKey: tileKey,
-          theme: theme,
-          semanticsLabel: semanticsLabel,
-          isSelected: isSelected,
-          externalSelectionHighlight: true,
-          flush: true,
-          onHoverEnter: onHoverEnter,
-          onTap: onTap,
-          padding: BistreSpacing.xy(16, 9),
-          child: content,
-        ),
-      ],
+    return BistreSpacing.xy(8, 1).pad(
+      buildPaletteTile(
+        theme: theme,
+        semanticsLabel: semanticsLabel,
+        isSelected: isSelected,
+        onHoverEnter: onHoverEnter,
+        onTap: onTap,
+        padding: BistreSpacing.xy(10, 8),
+        child: content,
+      ),
     );
   }
 }

@@ -17,7 +17,7 @@ class VSyncDisclosureChevron extends StatelessWidget {
   const VSyncDisclosureChevron({
     super.key,
     required this.open,
-    this.size = 12,
+    this.size = 16,
     this.color,
     this.vertical = false,
     this.reduceMotionOverride = false,
@@ -54,8 +54,8 @@ class VSyncDisclosureChevron extends StatelessWidget {
   }
 }
 
-/// GPU-composited vertical selection rail that glides a 3 px `accentWax` rubric bar
-/// and tonal highlight pill between active items on a critically damped spring.
+/// GPU-composited vertical selection rail that glides a tonal highlight pill between
+/// active items on a critically damped spring.
 ///
 /// Zero idle tickers when settled; instant 0 ms settle under reduced motion; RTL-safe;
 /// zero `saveLayer`.

@@ -6,9 +6,11 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_interactive.dart';
+import '../../design/controls/focusable_horizontal_scroller.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
+import '../../design/overlays/bistre_selection_controls.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -25,11 +27,16 @@ typedef _PromptPayloadSummary = ({
   int toolCount,
 });
 
+const _PromptPayloadSummary _kEmptyPayloadSummary = (
+  prettyJson: '{}',
+  byteLength: 2,
+  messageCount: 0,
+  toolCount: 0,
+);
+
 _PromptPayloadSummary _analyzeRequestBody(String raw) {
   final trimmed = raw.trim();
-  if (trimmed.isEmpty) {
-    return (prettyJson: '{}', byteLength: 2, messageCount: 0, toolCount: 0);
-  }
+  if (trimmed.isEmpty) return _kEmptyPayloadSummary;
   final byteLength = utf8.encode(trimmed).length;
   try {
     final decoded = jsonDecode(trimmed);
@@ -62,7 +69,8 @@ _PromptPayloadSummary _analyzeRequestBody(String raw) {
 }
 
 /// Prompt Inspector for `RunsDockPanel`: structured request telemetry,
-/// collapsible headers disclosure, and flat architectural JSON body slab.
+/// collapsible headers disclosure, and selectable JSON body slab with JSON
+/// pretty-printing cached off `build()`.
 class StudioPromptInspector extends StatefulWidget {
   const StudioPromptInspector({
     super.key,
@@ -80,12 +88,42 @@ class StudioPromptInspector extends StatefulWidget {
 class _StudioPromptInspectorState extends State<StudioPromptInspector> {
   bool _headersOpen = false;
   String? _cachedRaw;
-  _PromptPayloadSummary? _cachedSummary;
+  _PromptPayloadSummary _summary = _kEmptyPayloadSummary;
 
-  _PromptPayloadSummary _summaryFor(String raw) {
-    if (_cachedRaw == raw && _cachedSummary != null) return _cachedSummary!;
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.threadStore.addListener(_onThreadChanged);
+    _syncPayload();
+  }
+
+  @override
+  void didUpdateWidget(covariant StudioPromptInspector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.threadStore.removeListener(_onThreadChanged);
+      widget.controller.threadStore.addListener(_onThreadChanged);
+    }
+    _syncPayload();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.threadStore.removeListener(_onThreadChanged);
+    super.dispose();
+  }
+
+  void _onThreadChanged() {
+    if (_syncPayload() && mounted) setState(() {});
+  }
+
+  bool _syncPayload() {
+    final raw =
+        widget.controller.threadWorkspaceController.inspectedRequest?.bodyJson;
+    if (raw == _cachedRaw) return false;
     _cachedRaw = raw;
-    return _cachedSummary = _analyzeRequestBody(raw);
+    _summary = raw == null ? _kEmptyPayloadSummary : _analyzeRequestBody(raw);
+    return true;
   }
 
   @override
@@ -110,7 +148,7 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
       );
     }
 
-    final summary = _summaryFor(req.bodyJson);
+    final summary = _summary;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -151,11 +189,19 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
           child: ScrollEdgeFade.singleChild(
             fadeColor: theme.codeCardSurface,
             padding: const EdgeInsetsDirectional.all(10),
-            child: InkText(
-              summary.prettyJson,
-              role: InkTextRole.codeBlock,
-              color: theme.inkSecondary,
+            child: Directionality(
               textDirection: TextDirection.ltr,
+              child: FocusableHorizontalScroller(
+                fadeColor: theme.codeCardSurface,
+                child: BistreSelectableRegion(
+                  child: InkText(
+                    summary.prettyJson,
+                    role: InkTextRole.codeBlock,
+                    color: theme.inkSecondary,
+                    textDirection: TextDirection.ltr,
+                  ),
+                ),
+              ),
             ),
           ),
         ).constrain(maxHeight: 240),
@@ -248,7 +294,7 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
               StudioLtrMetricText('${headers.length}', color: theme.inkMuted),
               VSyncDisclosureChevron(
                 open: _headersOpen,
-                size: 11,
+                size: 16,
                 color: _headersOpen ? theme.inkSecondary : theme.inkMuted,
                 reduceMotionOverride: widget.reduceMotionOverride,
               ),

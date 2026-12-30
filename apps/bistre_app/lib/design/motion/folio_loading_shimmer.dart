@@ -7,7 +7,7 @@ import '../theme/bistre_theme.dart';
 
 /// Structural rhythm preset for [FolioLoadingShimmer].
 enum FolioSkeletonVariant {
-  /// Prose/document rhythm anchored by a quiet start-edge rubric hairline.
+  /// Prose/document rhythm of rounded warm-ink skeleton lines.
   prose,
 
   /// Hairline-separated list rows with leading glyph stub, title bar, and quiet metadata bar.
@@ -16,7 +16,7 @@ enum FolioSkeletonVariant {
   /// Search-hit skeleton rhythm with eyebrow, two snippet bars, and hairline row dividers.
   searchHits,
 
-  /// Compact inline workbench section skeleton (2 tight rows with start rubric hairline).
+  /// Compact inline workbench section skeleton (2 tight rows of rounded skeleton bars).
   compactSection,
 }
 
@@ -252,12 +252,6 @@ class _FolioSkeletonPainter extends CustomPainter {
     canvas.drawRect(Rect.fromLTWH(0, y, width, 1.0), linePaint);
   }
 
-  void _drawStartRail(Canvas canvas, Size size, Paint linePaint) {
-    const railWidth = 2.5;
-    final x = isRtl ? size.width - railWidth : 0.0;
-    canvas.drawRect(Rect.fromLTWH(x, 0, railWidth, size.height), linePaint);
-  }
-
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
@@ -268,14 +262,12 @@ class _FolioSkeletonPainter extends CustomPainter {
 
     switch (variant) {
       case FolioSkeletonVariant.prose:
-        _drawStartRail(canvas, size, linePaint);
-        final avail = (size.width - 12.0).clamp(0.0, size.width);
         for (var i = 0; i < count; i++) {
-          final w = avail * _primaryWidths[i % _primaryWidths.length];
+          final w = size.width * _primaryWidths[i % _primaryWidths.length];
           _drawBar(
             canvas,
             size.width,
-            12.0,
+            0.0,
             2.0 + i * 20.0,
             w,
             10.0,
@@ -346,16 +338,14 @@ class _FolioSkeletonPainter extends CustomPainter {
           );
         }
       case FolioSkeletonVariant.compactSection:
-        _drawStartRail(canvas, size, linePaint);
-        final avail = (size.width - 10.0).clamp(0.0, size.width);
         for (var i = 0; i < count; i++) {
           final y = i * 30.0;
           _drawBar(
             canvas,
             size.width,
-            10.0,
+            0.0,
             y + 2.0,
-            avail * _primaryWidths[i % _primaryWidths.length],
+            size.width * _primaryWidths[i % _primaryWidths.length],
             9.0,
             basePaint,
             sweep,
@@ -363,9 +353,9 @@ class _FolioSkeletonPainter extends CustomPainter {
           _drawBar(
             canvas,
             size.width,
-            10.0,
+            0.0,
             y + 15.0,
-            avail * _secondaryWidths[i % _secondaryWidths.length],
+            size.width * _secondaryWidths[i % _secondaryWidths.length],
             6.5,
             subPaint,
             sweep,

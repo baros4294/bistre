@@ -73,9 +73,28 @@ class ProviderDetailPanel extends StatefulWidget {
 class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
   bool _showKey = false, _iconPickerOpen = false;
   String _modelFilter = '';
+  FuzzySearchIndex<EngineProviderModel>? _modelIndex;
+  int _modelIndexSig = 0;
   List<String> _storedKeys = const <String>[];
   final Set<int> _revealedKeyIndices = <int>{};
   int _keysEpoch = 0;
+
+  List<EngineProviderModel> _filterModels(List<EngineProviderModel> models) {
+    if (_modelFilter.isEmpty) return models;
+    final sig = Object.hashAll([for (final m in models) m.id]);
+    if (_modelIndex == null || _modelIndexSig != sig) {
+      _modelIndexSig = sig;
+      _modelIndex = FuzzySearchIndex<EngineProviderModel>(
+        models,
+        fieldsOf: (m) => [
+          m.displayName,
+          m.id,
+          ...capabilitySearchTokens(m.catalog),
+        ],
+      );
+    }
+    return _modelIndex!.search(_modelFilter);
+  }
 
   @override
   void initState() {
@@ -131,9 +150,6 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
     final p = widget.provider;
     final isActive = ctrl.activeProvider?.id == p.id && p.isReady;
     final loading = ctrl.loadingModelsProviderId == p.id;
-    final subtitle = p.defaultModel.isNotEmpty
-        ? '${p.defaultModel} · ${p.baseUrl}'
-        : p.baseUrl;
     return bistrePanel(
       theme.bgElevated,
       radius: BistreRadius.card,
@@ -146,9 +162,8 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
               SizedBox.square(
                 dimension: 40,
                 child: bistrePanel(
-                  theme.bgSurface,
-                  radius: BistreRadius.card,
-                  border: theme.reducedEffects ? theme.borderControl : null,
+                  theme.recessedSurfaceOn(theme.bgElevated),
+                  radius: BistreRadius.control,
                   child: providerLabIcon(p, size: 22).centered,
                 ),
               ),
@@ -179,10 +194,30 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
                     runSpacing: 4,
                     center: true,
                   ),
-                  InkText.caption(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  bistreWrap(
+                    [
+                      if (p.defaultModel.isNotEmpty)
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: InkText.caption(
+                            p.defaultModel,
+                            color: theme.inkSecondary,
+                            singleLine: true,
+                          ),
+                        ),
+                      if (p.baseUrl.isNotEmpty)
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: InkText.caption(
+                            p.baseUrl,
+                            color: theme.inkMuted,
+                            singleLine: true,
+                          ),
+                        ),
+                    ],
+                    spacing: 8,
+                    runSpacing: 2,
+                    center: true,
                   ),
                 ],
                 spacing: 2,
@@ -249,11 +284,7 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
     final p = widget.provider;
     final fields = widget.fields;
     final loadedModels = ctrl.modelsForProvider(p.id);
-    final filteredModels = fuzzyFilter<EngineProviderModel>(
-      loadedModels,
-      _modelFilter,
-      (m) => [m.displayName, m.id, ...capabilitySearchTokens(m.catalog)],
-    );
+    final filteredModels = _filterModels(loadedModels);
 
     return bistreColumn([
       SettingsSubpageHeader(

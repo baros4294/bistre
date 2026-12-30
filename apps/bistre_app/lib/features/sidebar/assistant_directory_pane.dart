@@ -17,9 +17,8 @@ import 'folio_sidebar_sections.dart';
 /// Unlimited-item vertical Assistant directory for the sidebar Assistant tab.
 ///
 /// Features built-in diacritic-tolerant fuzzy search, tabular item counts,
-/// `1 px` hairline row rules, `2.5 px` start-edge `accentBrass` active rail,
-/// quiet borderless actions at rest, and a virtualized single-column
-/// `ListView.separated`.
+/// `1 px` hairline row rules, flat tonal active selection, quiet borderless
+/// actions at rest, and a virtualized single-column `ListView.separated`.
 class AssistantDirectoryPane extends StatefulWidget {
   const AssistantDirectoryPane({
     super.key,
@@ -43,7 +42,6 @@ class AssistantDirectoryPane extends StatefulWidget {
 class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  bool _searchFocused = false;
   String _query = '';
   List<EngineAssistant> _indexedSource = const <EngineAssistant>[];
   FuzzySearchIndex<EngineAssistant> _index = FuzzySearchIndex<EngineAssistant>(
@@ -61,22 +59,14 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
   @override
   void initState() {
     super.initState();
-    _searchFocus.addListener(_onSearchFocus);
     _syncIndex(widget.controller.assistants);
   }
 
   @override
   void dispose() {
-    _searchFocus.removeListener(_onSearchFocus);
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
-  }
-
-  void _onSearchFocus() {
-    if (_searchFocused != _searchFocus.hasFocus) {
-      setState(() => _searchFocused = _searchFocus.hasFocus);
-    }
   }
 
   void _syncIndex(List<EngineAssistant> assistants) {
@@ -107,80 +97,25 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
   );
 
   Widget _buildSearchBar(
-    BistreThemeData theme,
     BistreLocalizationController l10n,
     int visibleCount,
     int totalCount,
-  ) {
-    final countText = _query.trim().isEmpty
-        ? '$totalCount'
-        : '$visibleCount / $totalCount';
-    final fill = _searchFocused || theme.reducedEffects
-        ? theme.bgElevated
-        : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.05);
-    final border = _searchFocused
-        ? theme.accentBrass
-        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
-    return BistreSpacing.steb(12, 0, 12, 8).pad(
-      EaseDecoration(
-        decoration: bistreBox(
-          color: fill,
-          radius: BistreRadius.control,
-          borderColor: border,
-          borderWidth: 1,
-        ),
-        child: BistreSpacing.xy(10, 5).pad(
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 24),
-            child: bistreRow([
-              BistreUiIcon.search.glyph(
-                14,
-                _searchFocused ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 8),
-              QuillInput(
-                key: const Key('sidebar_assistant_search'),
-                controller: _searchCtrl,
-                focusNode: _searchFocus,
-                placeholder: l10n.t(L10nKey.sidebarAssistantsSearchPlaceholder),
-                semanticsLabel: l10n.t(
-                  L10nKey.sidebarAssistantsSearchPlaceholder,
-                ),
-                maxLines: 1,
-                submitOnEnter: false,
-                frameless: true,
-                showFocusBorder: false,
-                onSubmitted: () {},
-                onChanged: (v) => setState(() => _query = v),
-              ).exp,
-              if (totalCount > 0) ...[
-                const SizedBox(width: 6),
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: InkText.caption(
-                    countText,
-                    key: const Key('sidebar_assistant_count'),
-                    color: theme.inkMuted,
-                    tabularFigures: true,
-                    singleLine: true,
-                  ),
-                ),
-              ],
-              if (_query.isNotEmpty) ...[
-                const SizedBox(width: 4),
-                bistreCloseButton(
-                  l10n.t(L10nKey.settingsClearSearch),
-                  _clearSearch,
-                  size: 12,
-                  dimension: 24,
-                ),
-              ],
-            ], max: true),
-          ),
-        ),
-      ),
-    );
-  }
+  ) => BistreSpacing.steb(12, 0, 12, 8).pad(
+    BistreSearchField(
+      controller: _searchCtrl,
+      focusNode: _searchFocus,
+      inputKey: const Key('sidebar_assistant_search'),
+      counterKey: const Key('sidebar_assistant_count'),
+      placeholder: l10n.t(L10nKey.sidebarAssistantsSearchPlaceholder),
+      clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+      visibleCount: visibleCount,
+      totalCount: totalCount,
+      compact: true,
+      canvasBase: false,
+      onChanged: (v) => setState(() => _query = v),
+      onClear: _clearSearch,
+    ),
+  );
 
   Widget _buildRosterPane(
     BistreThemeData theme,
@@ -191,7 +126,7 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
     required bool canDelete,
   }) => bistreColumn([
     _buildHeader(theme, l10n),
-    _buildSearchBar(theme, l10n, filtered.length, all.length),
+    _buildSearchBar(l10n, filtered.length, all.length),
     BistreSpacing.xy(12, 0).pad(const FolioDivider()),
     if (filtered.isEmpty)
       FolioEmptyState(

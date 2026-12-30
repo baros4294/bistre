@@ -15,7 +15,7 @@ Widget buildProviderPresetPicker(
   required ValueChanged<EngineProviderPreset> onSelected,
 }) => VerticalFuzzyPicker<EngineProviderPreset>(
   items: presets,
-  maxHeight: 180,
+  maxHeight: 210,
   searchFieldKey: const ValueKey('provider_preset_search'),
   searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchPresets),
   labelOf: (tpl) => tpl.name,

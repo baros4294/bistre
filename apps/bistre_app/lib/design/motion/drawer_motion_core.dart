@@ -25,7 +25,7 @@ SidebarDockMode resolveSidebarDockMode({
   required bool visible,
 }) {
   if (!visible) return SidebarDockMode.docked;
-  return viewportWidth < minDockedContentWidth + math.max(240.0, panelWidth)
+  return viewportWidth < minDockedContentWidth + math.max(220.0, panelWidth)
       ? SidebarDockMode.overlay
       : SidebarDockMode.docked;
 }
@@ -329,7 +329,7 @@ class RenderSidebarDock extends RenderBox
     final visible = _config.open || _config.closing;
     if (!visible || panel == null) {
       _mode = SidebarDockMode.docked;
-      onModeResolved(_mode, size.width, 240.0);
+      onModeResolved(_mode, size.width, 220.0);
       _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
       _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
       return;
@@ -344,7 +344,7 @@ class RenderSidebarDock extends RenderBox
       parentUsesSize: true,
     );
     final panelW = panel.size.width;
-    final effPanelW = math.max(240.0, panelW);
+    final effPanelW = math.max(220.0, panelW);
     _mode = resolveSidebarDockMode(
       viewportWidth: size.width,
       panelWidth: effPanelW,

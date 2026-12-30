@@ -15,7 +15,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
-import 'search_vector_glyphs.dart';
 
 /// GPU-composited VSYNC reveal/dismiss host for [InlineFindBar].
 ///
@@ -214,16 +213,14 @@ class InlineFindBar extends StatelessWidget {
     return KeyEventResult.ignored;
   }
 
-  Widget _glyphBtn(
-    Widget Function(Color color) iconBuilder,
-    String label,
-    VoidCallback? onPressed,
-  ) => BistreIconButton(
-    iconBuilder: iconBuilder,
-    dimension: 28,
-    semanticsLabel: label,
-    onPressed: onPressed,
-  );
+  Widget _iconBtn(BistreUiIcon icon, String label, VoidCallback? onPressed) =>
+      BistreIconButton(
+        icon: icon,
+        size: 13,
+        dimension: 28,
+        semanticsLabel: label,
+        onPressed: onPressed,
+      );
 
   Widget _buildInputRow(
     BistreThemeData theme,
@@ -234,10 +231,9 @@ class InlineFindBar extends StatelessWidget {
     builder: (_, _) {
       final hasText = textController.text.isNotEmpty;
       return bistreRow([
-        SearchLensGlyph(
-          active: hasText || focusNode.hasFocus,
-          size: 14,
-          reduceMotionOverride: controller.reduceMotionOverride,
+        BistreUiIcon.search.glyph(
+          14,
+          hasText || focusNode.hasFocus ? theme.accentBrass : theme.inkMuted,
         ),
         const SizedBox(width: 8),
         QuillInput(
@@ -254,16 +250,16 @@ class InlineFindBar extends StatelessWidget {
           onChanged: (q) => unawaited(controller.updateSearch(q)),
         ).exp,
         if (hasText)
-          BistreIconButton(
-            key: const ValueKey<String>('inline_find_clear_query'),
-            iconBuilder: (c) => SearchClearGlyph(color: c),
-            dimension: 28,
-            semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-            onPressed: () {
+          bistreCloseButton(
+            l10n.t(L10nKey.settingsClearSearch),
+            () {
               textController.clear();
               unawaited(controller.updateSearch(''));
               focusNode.requestFocus();
             },
+            key: const ValueKey<String>('inline_find_clear_query'),
+            size: 12,
+            dimension: 28,
           ),
       ], max: true);
     },
@@ -361,20 +357,19 @@ class InlineFindBar extends StatelessWidget {
             : total == 0
             ? '0 / 0'
             : '${activeIdx >= 0 ? activeIdx + 1 : 1} / $total';
-        final prevBtn = _glyphBtn(
-          (c) => FindChevronGlyph(direction: FindChevronDirection.up, color: c),
+        final prevBtn = _iconBtn(
+          BistreUiIcon.chevronUp,
           l10n.t(L10nKey.chatFindPrev),
           hasMatches ? () => unawaited(search.stepInlineFind(-1)) : null,
         );
-        final nextBtn = _glyphBtn(
-          (c) =>
-              FindChevronGlyph(direction: FindChevronDirection.down, color: c),
+        final nextBtn = _iconBtn(
+          BistreUiIcon.chevronDown,
           l10n.t(L10nKey.chatFindNext),
           hasMatches ? () => unawaited(search.stepInlineFind(1)) : null,
         );
         final scopeBtn = _buildScopeAction(theme, l10n);
-        final closeBtn = _glyphBtn(
-          (c) => SearchCloseGlyph(color: c),
+        final closeBtn = _iconBtn(
+          BistreUiIcon.close,
           l10n.t(L10nKey.shellClose),
           onClose,
         );

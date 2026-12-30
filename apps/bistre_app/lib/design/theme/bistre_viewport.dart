@@ -2,16 +2,36 @@ import 'package:flutter/widgets.dart';
 
 import 'bistre_theme.dart';
 
+/// Material Design 3 window width classes (`docs/UI_DESIGN.md` §3).
+enum BistreWindowClass { compact, medium, expanded, large }
+
 /// Single-source responsive layout contract across all OS targets.
 abstract final class BistreBreakpoints {
-  /// Compact tablet / unfolded foldable floor (600-900 dp tablet ergonomics band).
+  /// MD3 Compact ceiling (`< 600 dp`: modal drawer max `304 dp`, `44-48 dp` touch targets).
+  static const double compact = 600.0;
+
+  /// Compact tablet / MD3 Medium floor (`600-839 dp`: overlay drawer `260 dp`).
   static const double tablet = 600.0;
 
-  /// Below 720 dp: phone / narrow split-screen (overlay drawer, bottom-sheet pickers, 12 dp gutters).
+  /// Below 720 dp: phone / narrow split-screen (bottom-sheet pickers, 2-step Settings, 12 dp gutters).
   static const double phone = 720.0;
 
-  /// Upper bound of the tablet touch-ergonomics band (600-900 dp).
+  /// MD3 Expanded floor (`840-1199 dp`: persistent unified sidebar `248 dp`, resizable `220-320 dp`).
+  static const double expanded = 840.0;
+
+  /// Upper bound of the tablet touch-ergonomics band (`600-900 dp`).
   static const double tabletMax = 900.0;
+
+  /// MD3 Large/XL floor (`>= 1200 dp`: persistent unified sidebar `260 dp`, centered `720 dp` prose rail).
+  static const double large = 1200.0;
+
+  /// Resolves the MD3 [BistreWindowClass] for [width].
+  static BistreWindowClass windowClassFor(double width) {
+    if (width < compact) return BistreWindowClass.compact;
+    if (width < expanded) return BistreWindowClass.medium;
+    if (width < large) return BistreWindowClass.expanded;
+    return BistreWindowClass.large;
+  }
 
   /// Below 480 dp total height: landscape phone / short viewport (non-docked sidebar, compact chrome).
   static const double shortViewportHeight = 480.0;
@@ -48,6 +68,7 @@ enum ViewportLayoutAspect {
   keyboardOpen,
   canShowNavRail,
   isCompactCodeWrap,
+  windowClass,
 }
 
 /// Snapshot of discrete viewport breakpoint flags so resize ticks within a
@@ -66,6 +87,7 @@ class ViewportLayoutData {
     required this.keyboardOpen,
     required this.canShowNavRail,
     required this.isCompactCodeWrap,
+    this.windowClass = BistreWindowClass.large,
   });
 
   final bool isWide,
@@ -79,8 +101,9 @@ class ViewportLayoutData {
       keyboardOpen,
       canShowNavRail,
       isCompactCodeWrap;
+  final BistreWindowClass windowClass;
 
-  bool flagFor(ViewportLayoutAspect aspect) => switch (aspect) {
+  Object valueFor(ViewportLayoutAspect aspect) => switch (aspect) {
     ViewportLayoutAspect.isWide => isWide,
     ViewportLayoutAspect.canDockInspector => canDockInspector,
     ViewportLayoutAspect.isPhone => isPhone,
@@ -92,7 +115,10 @@ class ViewportLayoutData {
     ViewportLayoutAspect.keyboardOpen => keyboardOpen,
     ViewportLayoutAspect.canShowNavRail => canShowNavRail,
     ViewportLayoutAspect.isCompactCodeWrap => isCompactCodeWrap,
+    ViewportLayoutAspect.windowClass => windowClass,
   };
+
+  bool flagFor(ViewportLayoutAspect aspect) => valueFor(aspect) as bool;
 
   @override
   bool operator ==(Object other) =>
@@ -108,7 +134,8 @@ class ViewportLayoutData {
           other.isCompactViewport == isCompactViewport &&
           other.keyboardOpen == keyboardOpen &&
           other.canShowNavRail == canShowNavRail &&
-          other.isCompactCodeWrap == isCompactCodeWrap);
+          other.isCompactCodeWrap == isCompactCodeWrap &&
+          other.windowClass == windowClass);
 
   @override
   int get hashCode => Object.hash(
@@ -123,6 +150,7 @@ class ViewportLayoutData {
     keyboardOpen,
     canShowNavRail,
     isCompactCodeWrap,
+    windowClass,
   );
 }
 
@@ -139,7 +167,7 @@ class _ViewportLayoutModel extends InheritedModel<ViewportLayoutAspect> {
   bool updateShouldNotifyDependent(
     covariant _ViewportLayoutModel oldWidget,
     Set<ViewportLayoutAspect> dependencies,
-  ) => dependencies.any((a) => data.flagFor(a) != oldWidget.data.flagFor(a));
+  ) => dependencies.any((a) => data.valueFor(a) != oldWidget.data.valueFor(a));
 }
 
 /// Root viewport breakpoint publisher that absorbs per-pixel `MediaQuery`
@@ -166,6 +194,18 @@ class ViewportLayoutScope extends StatefulWidget {
     ViewportLayoutAspect aspect,
     bool Function() fallback,
   ) => maybeOf(context, aspect: aspect)?.flagFor(aspect) ?? fallback();
+
+  static BistreWindowClass windowClassOf(BuildContext context) =>
+      maybeOf(context, aspect: ViewportLayoutAspect.windowClass)?.windowClass ??
+      BistreBreakpoints.windowClassFor(MediaQuery.sizeOf(context).width);
+
+  static bool isCompactClassOf(BuildContext context) =>
+      windowClassOf(context) == BistreWindowClass.compact;
+
+  static bool isExpandedOrLargerOf(BuildContext context) {
+    final wc = windowClassOf(context);
+    return wc == BistreWindowClass.expanded || wc == BistreWindowClass.large;
+  }
 
   static bool isWideOf(BuildContext context) =>
       _flag(context, ViewportLayoutAspect.isWide, () {
@@ -272,6 +312,7 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
         canShowNavRail: !isPhone && size.width >= readingWidthPx + 88,
         isCompactCodeWrap:
             size.width / textScale < BistreBreakpoints.compactPane,
+        windowClass: BistreBreakpoints.windowClassFor(size.width),
       ),
       child: widget.child,
     );

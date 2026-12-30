@@ -14,7 +14,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../settings/shared/settings_ledger_widgets.dart'
-    show resolveAgentPermissionBaseColor, resolvePermissionPolicyRailColor;
+    show resolveAgentPermissionBaseColor;
 import '../shell/controller/folio_controller.dart';
 import '../shell/controller/mcp_permission_helpers.dart';
 
@@ -196,8 +196,8 @@ List<AssistantCapabilityItem> buildAssistantCapabilityItems(
   ];
 }
 
-/// Resolves localized label, semantic ink, and optional rail accent for a tool permission.
-(String label, Color ink, Color? rail) resolveAssistantPermPresentation(
+/// Resolves localized label and semantic ink for a tool permission override.
+(String label, Color ink) resolveAssistantPermPresentation(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   String? perm,
@@ -209,17 +209,9 @@ List<AssistantCapabilityItem> buildAssistantCapabilityItems(
     _ => null,
   };
   if (key == null || perm == null) {
-    return (
-      l10n.t(L10nKey.settingsAssistantsPermDefault),
-      theme.inkMuted,
-      null,
-    );
+    return (l10n.t(L10nKey.settingsAssistantsPermDefault), theme.inkMuted);
   }
-  return (
-    l10n.t(key),
-    resolveAgentPermissionBaseColor(theme, perm),
-    resolvePermissionPolicyRailColor(theme, perm),
-  );
+  return (l10n.t(key), resolveAgentPermissionBaseColor(theme, perm));
 }
 
 /// Trailing created-at timestamp and unsaved indicator for [AssistantEditorDialog].
@@ -359,13 +351,12 @@ Widget buildAssistantEditorFooter(
   );
 }
 
-/// Responsive two-pane or stacked scrollable body for [AssistantEditorDialog].
+/// Single-column continuous scrollable body for [AssistantEditorDialog].
 Widget buildAssistantEditorScrollBody(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
-  required bool wideSplit,
-  required Widget left,
-  required Widget right,
+  required Widget identityAndPrompt,
+  required Widget modelAndCapabilities,
   required bool saveFailed,
   required String? lastDiagnosticKey,
   required bool reduceMotionOverride,
@@ -373,35 +364,9 @@ Widget buildAssistantEditorScrollBody(
 }) => ScrollEdgeFade.singleChild(
   fadeColor: theme.bgElevated,
   child: bistreColumn([
-    if (wideSplit)
-      Row(
-        key: const Key('assistant_editor_two_pane'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 11, child: left),
-          const SizedBox(width: 20),
-          Expanded(
-            flex: 9,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: BorderDirectional(
-                  start: BorderSide(
-                    color: theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline,
-                  ),
-                ),
-              ),
-              child: BistreSpacing.only(s: 20).pad(right),
-            ),
-          ),
-        ],
-      )
-    else ...[
-      left,
-      const FolioDivider(),
-      right,
-    ],
+    identityAndPrompt,
+    const FolioDivider(),
+    modelAndCapabilities,
     if (saveFailed)
       KeyedSubtree(
         key: const Key('assistant_editor_error_banner'),

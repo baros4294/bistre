@@ -5,9 +5,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/plain_preview.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
-import '../../chat/feed/plain_preview.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 

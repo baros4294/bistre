@@ -211,7 +211,7 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
                   l10n.t(L10nKey.chatStatusWordCount, {'count': words}),
                 elapsedStr,
               ];
-              final meta = l10n.joinMeta(parts);
+              final meta = parts.join(' ');
               message = widget.compactMetaOnly && !hasAnswer
                   ? meta
                   : l10n.t(
@@ -260,16 +260,11 @@ class _InlineLiveRunStatusState extends State<InlineLiveRunStatus> {
             final inner = widget.compactMetaOnly
                 ? label
                 : bistreRow([
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: resolvedInk.withValues(
-                          alpha: theme.reducedEffects ? 1.0 : 0.82,
-                        ),
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(1),
-                        ),
+                    bistreDot(
+                      resolvedInk.withValues(
+                        alpha: theme.reducedEffects ? 1.0 : 0.85,
                       ),
-                      child: const SizedBox(width: 2, height: 10),
+                      5,
                     ),
                     label.flexible,
                   ], spacing: 7);

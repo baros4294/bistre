@@ -3,9 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart'
+    show RestAccessibleActions;
 import '../../../design/controls/focusable_horizontal_scroller.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -13,9 +13,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_code_card.dart'
     show
         buildArtifactCopyButton,
-        buildArtifactHeaderStrip,
         buildHoverFocusRegion,
-        buildMarkdownCardFrame,
         resolveArtifactActionInk;
 import 'math_fraction_layout.dart';
 import 'math_spoken_semantics.dart';
@@ -144,13 +142,15 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final phone = isPhoneWidth(context);
-    final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
-    final prominent =
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final showCopy =
         phone || theme.reducedEffects || _hovered || _hasFocusWithin || _copied;
     final actionInk = resolveArtifactActionInk(
       theme,
-      sheetBg,
-      prominent: prominent,
+      widget.plateBg,
+      prominent: showCopy,
     );
 
     return buildHoverFocusRegion(
@@ -160,54 +160,29 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate> {
       onFocusChanged: (v) {
         if (_hasFocusWithin != v) setState(() => _hasFocusWithin = v);
       },
-      child: KeyedSubtree(
+      child: DecoratedBox(
         key: const Key('math_display_plate'),
-        child: buildMarkdownCardFrame(
-          theme,
-          surfaceColor: widget.plateBg,
+        decoration: BoxDecoration(
+          color: widget.plateBg,
+          border: Border(
+            top: BorderSide(color: hairline),
+            bottom: BorderSide(color: hairline),
+          ),
+        ),
+        child: Stack(
           children: [
-            buildArtifactHeaderStrip(
-              theme,
-              sheetSurface: sheetBg,
-              icon: BistreUiIcon.bookOpen,
-              label: InkText(
-                'LaTeX',
-                role: InkTextRole.sectionEyebrow,
-                color: theme.reducedEffects
-                    ? theme.inkSecondary
-                    : theme.inkMuted,
-                singleLine: true,
-                textDirection: TextDirection.ltr,
-              ),
-              actions: [
-                buildArtifactCopyButton(
-                  key: const Key('math_copy_latex'),
-                  theme: theme,
-                  ink: actionInk,
-                  phone: phone,
-                  semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                  onCopiedChanged: (v) {
-                    if (_copied != v && mounted) setState(() => _copied = v);
-                  },
-                  onCopy: () => widget.onCopyLatex(widget.latex),
-                ),
-              ],
-            ),
-            const FolioDivider(),
             LayoutBuilder(
               builder: (_, constraints) {
                 final minInnerWidth = constraints.maxWidth.isFinite
-                    ? math.max(0.0, constraints.maxWidth - 40.0)
+                    ? math.max(0.0, constraints.maxWidth - 48.0)
                     : 0.0;
                 return Directionality(
                   textDirection: TextDirection.ltr,
                   child: FocusableHorizontalScroller(
                     fadeColor: widget.plateBg,
-                    borderRadius: BistreRadius.tiny,
                     padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 20,
-                      vertical: 16,
+                      horizontal: 24,
+                      vertical: 18,
                     ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(minWidth: minInnerWidth),
@@ -216,6 +191,29 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate> {
                   ),
                 );
               },
+            ),
+            PositionedDirectional(
+              top: 6,
+              end: 6,
+              child: SelectionContainer.disabled(
+                child: RestAccessibleActions(
+                  visible: showCopy,
+                  collapseWhenHidden: false,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  child: buildArtifactCopyButton(
+                    key: const Key('math_copy_latex'),
+                    theme: theme,
+                    ink: actionInk,
+                    phone: phone,
+                    semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopiedChanged: (v) {
+                      if (_copied != v && mounted) setState(() => _copied = v);
+                    },
+                    onCopy: () => widget.onCopyLatex(widget.latex),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -230,7 +228,7 @@ final RegExp _kMathOperatorRe = RegExp(
 
 String _formatMathOperators(String text) {
   if (text.length <= 1) return text;
-  return text.replaceAllMapped(_kMathOperatorRe, (m) => '\u2009${m[1]}\u2009');
+  return text.replaceAllMapped(_kMathOperatorRe, (m) => '\u2004${m[1]}\u2004');
 }
 
 Widget _buildMathExpr(
@@ -262,22 +260,22 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
     MathTextNode(:final text) => Text.rich(
       TextSpan(text: _formatMathOperators(text), style: style),
     ),
-    MathFracNode(:final num, :final den) => BistreSpacing.sym(4).pad(
+    MathFracNode(:final num, :final den) => BistreSpacing.sym(6).pad(
       MathFractionBox(
         barColor: hairlineColor,
         barHeight: 1.15,
-        gap: 3.0,
+        gap: 4.5,
         numerator: child(num, 0.84),
         denominator: child(den, 0.84),
       ),
     ),
     MathSqrtNode(:final body) => bistreRow([
-      glyph('√', 1.08),
+      glyph('√', 1.12),
       DecoratedBox(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: hairlineColor, width: 1.1)),
         ),
-        child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
+        child: BistreSpacing.steb(3, 3, 4, 0).pad(child(body, 0.94)),
       ),
     ]),
     MathScriptNode(:final base, :final sup, :final sub) => Padding(

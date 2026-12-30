@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../chat/feed/plain_preview.dart';
+import '../../../design/layout/plain_preview.dart';
 import '../../chat/timeline/tool_args_cache.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import '../../subagents/subagent_models.dart' show isSubagentToolRef;

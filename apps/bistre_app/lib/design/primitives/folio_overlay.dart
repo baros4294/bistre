@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../motion/bistre_motion_widgets.dart' show CriticallyDampedSpringCurve;
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_theme.dart';
 import 'quill_input_helpers.dart';
@@ -93,6 +94,13 @@ class FolioOverlayController extends OverlayPortalController {
     _mountedNotifier.value = false;
     onHidden?.call();
   }
+
+  /// Releases internal [ValueNotifier]s when the owning widget disposes.
+  void dispose() {
+    _fade = null;
+    _openNotifier.dispose();
+    _mountedNotifier.dispose();
+  }
 }
 
 class _FolioOverlayMotionScope extends InheritedWidget {
@@ -152,8 +160,8 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   );
   late final CurvedAnimation _curved = CurvedAnimation(
     parent: _opacity,
-    curve: BistreMotion.easeOut,
-    reverseCurve: BistreMotion.easeIn,
+    curve: CriticallyDampedSpringCurve.open,
+    reverseCurve: CriticallyDampedSpringCurve.close,
   );
   bool _closing = false, _started = false;
   int _overlayDepth = 0;

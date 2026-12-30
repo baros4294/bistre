@@ -15,11 +15,9 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'global_search_filter_bar.dart';
 import 'global_search_hit_card.dart';
-import 'global_search_preview_pane.dart';
-import 'search_vector_glyphs.dart';
 
-/// Keyboard-navigable cross-chat search modal (`Ctrl+Shift+F`) with speaker
-/// role, date-range, and thread filters backed by SQLite FTS5 queries.
+/// Single-column virtualized cross-chat search modal (`Ctrl+Shift+F`) with
+/// speaker role, date-range, and thread filters backed by SQLite FTS5 queries.
 class GlobalSearchModal extends StatefulWidget {
   const GlobalSearchModal({
     super.key,
@@ -27,12 +25,16 @@ class GlobalSearchModal extends StatefulWidget {
     required this.onClose,
     required this.onSelectHit,
     this.initialQuery = '',
+    this.visible = true,
+    this.onExitComplete,
   });
 
   final FolioController controller;
   final VoidCallback onClose;
   final void Function(EngineSearchHit hit, String query) onSelectHit;
   final String initialQuery;
+  final bool visible;
+  final VoidCallback? onExitComplete;
 
   @override
   State<GlobalSearchModal> createState() => _GlobalSearchModalState();
@@ -104,8 +106,9 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     _debounce?.cancel();
     final q = queryController.text.trim();
     final seq = ++_searchSeq;
-    if (!canDispatchGlobalSearch(q))
+    if (!canDispatchGlobalSearch(q)) {
       return _setPanel(const _SearchState.empty());
+    }
     _setPanel(_panelState.busy, reset: false);
     try {
       final hits = await widget.controller.threadSearchController
@@ -158,12 +161,9 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     final canActivate = _panelState is AsyncPanelReady && hits.isNotEmpty;
     final use24Hour = l10n.use24HourClock;
     final highScale = MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
-    final twoPane = canActivate && media.width >= 740 && !highScale;
     final topPad = media.height < 520 || highScale ? 16.0 : 56.0;
     final availH = math.max(240.0, media.height - topPad - 16.0);
-    final targetH = twoPane
-        ? (media.height * 0.82).clamp(500.0, 640.0)
-        : (media.height * 0.80).clamp(440.0, 560.0);
+    final targetH = (media.height * 0.80).clamp(440.0, 600.0);
     final showCount =
         canDispatchGlobalSearch(queryController.text.trim()) &&
         (_panelState is AsyncPanelReady || _panelState.isRefreshing);
@@ -183,16 +183,10 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       onThreadChanged: (v) => _applyFilter(() => _selectedThreadId = v),
       onClearFilters: _clearFilters,
     );
-    final resultsBody = _buildResultsBody(
-      theme,
-      l10n,
-      hits,
-      clampedIndex,
-      use24Hour: use24Hour,
-      compactPreview: !twoPane,
-    );
     return PaletteModalFrame(
       onDismiss: widget.onClose,
+      visible: widget.visible,
+      onExitComplete: widget.onExitComplete,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       flushHeader: true,
       onKeyEvent: (_, event) => handlePaletteKeyEvent(
@@ -200,15 +194,13 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         editingValue: queryController.value,
         itemCount: canActivate ? hits.length : 0,
         selectedIndex: clampedIndex,
-        onSelect: selectAndReveal,
+        onSelect: (idx) => selectAndRevealIndex(idx, totalCount: hits.length),
         onActivate: () => _activateHit(hits[clampedIndex]),
       ),
       topPadding: topPad,
-      maxWidth: twoPane
-          ? (media.width * 0.88).clamp(740.0, 1060.0)
-          : (media.width * 0.92)
-                .clamp(math.min(300.0, media.width), 640.0)
-                .toDouble(),
+      maxWidth: (media.width * 0.92)
+          .clamp(math.min(300.0, media.width), 640.0)
+          .toDouble(),
       maxHeight: math.min(availH, targetH),
       queryController: queryController,
       queryFocus: queryFocus,
@@ -218,52 +210,22 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         if (canActivate) _activateHit(hits[clampedIndex]);
       },
       onChanged: (_) => _scheduleSearch(),
-      trailing: AdaptiveTapTarget(
-        compact: true,
-        child: BistreIconButton(
-          iconBuilder: (c) => SearchCloseGlyph(color: c),
-          dimension: 30,
-          semanticsLabel: l10n.t(L10nKey.shellClose),
-          onPressed: widget.onClose,
-        ),
+      trailing: bistreCloseButton(
+        l10n.t(L10nKey.shellClose),
+        widget.onClose,
+        size: 13,
+        dimension: 30,
       ),
       children: [
-        if (twoPane)
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 11,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      filterBar,
-                      const FolioDivider(),
-                      resultsBody.flexible,
-                    ],
-                  ),
-                ),
-                const FolioDivider(vertical: true),
-                Expanded(
-                  flex: 10,
-                  child: GlobalSearchPreviewPane(
-                    controller: ctrl,
-                    hit: hits[clampedIndex],
-                    query: queryController.text.trim(),
-                    use24Hour: use24Hour,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onActivate: () => _activateHit(hits[clampedIndex]),
-                  ),
-                ),
-              ],
-            ),
-          )
-        else ...[
-          filterBar,
-          const FolioDivider(),
-          resultsBody.flexible,
-        ],
+        filterBar,
+        const FolioDivider(),
+        _buildResultsBody(
+          theme,
+          l10n,
+          hits,
+          clampedIndex,
+          use24Hour: use24Hour,
+        ).flexible,
       ],
     );
   }
@@ -274,7 +236,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     List<EngineSearchHit> visibleHits,
     int clampedIndex, {
     required bool use24Hour,
-    required bool compactPreview,
   }) {
     final trimmed = queryController.text.trim();
     if (!canDispatchGlobalSearch(trimmed)) {
@@ -316,35 +277,28 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         ),
       ),
       builder: (_, _) => RepaintBoundary(
-        child: ScrollEdgeFade.singleChild(
+        child: ScrollEdgeFade(
           fadeColor: theme.bgElevated,
-          controller: scrollCtrl,
-          padding: EdgeInsetsDirectional.zero,
-          child: PaletteSelectionGlide(
-            activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-            flush: true,
-            railColor: theme.accentBrass,
-            child: bistreColumn([
-              for (var i = 0; i < visibleHits.length; i++) ...[
-                if (i > 0) const FolioDivider(),
-                GlobalSearchHitCard(
-                  key: itemKeys.putIfAbsent(i, GlobalKey.new),
-                  tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
-                  controller: widget.controller,
-                  hit: visibleHits[i],
-                  query: trimmed,
-                  isSelected: i == clampedIndex,
-                  externalSelectionHighlight: true,
-                  expandedSnippet: compactPreview && i == clampedIndex,
-                  use24Hour: use24Hour,
-                  onHoverEnter: () {
-                    if (selectedIndex != i) setState(() => selectedIndex = i);
-                  },
-                  onTap: () => _activateHit(visibleHits[i]),
-                ),
-              ],
-            ]),
+          child: ListView.separated(
+            controller: scrollCtrl,
+            padding: BistreSpacing.steb(8, 6, 8, 8),
+            scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+            addAutomaticKeepAlives: false,
+            itemCount: visibleHits.length,
+            separatorBuilder: (_, _) =>
+                BistreSpacing.xy(8, 2).pad(const FolioDivider()),
+            itemBuilder: (_, i) => GlobalSearchHitCard(
+              controller: widget.controller,
+              hit: visibleHits[i],
+              query: trimmed,
+              isSelected: i == clampedIndex,
+              expandedSnippet: i == clampedIndex,
+              use24Hour: use24Hour,
+              onHoverEnter: () {
+                if (selectedIndex != i) setState(() => selectedIndex = i);
+              },
+              onTap: () => _activateHit(visibleHits[i]),
+            ),
           ),
         ),
       ),

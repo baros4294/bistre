@@ -1,5 +1,5 @@
 import '../../../bridge/bistre_engine.dart';
-import '../../chat/feed/search_highlight_spans.dart';
+import '../../../design/layout/search_highlight_spans.dart';
 
 /// One navigable match inside the active conversation for `Ctrl+F` inline find.
 typedef InlineFindMatch = ({

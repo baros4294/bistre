@@ -13,6 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import '../screen/folio_shell_parts.dart';
+import 'header_branch_switcher.dart';
 import 'thread_export_sheet.dart';
 
 /// Single source of truth for thread export formats, icons, and l10n keys.
@@ -84,14 +85,15 @@ class ChatHeaderActions extends StatelessWidget {
     BistreLocalizationController l10n,
     BistreUiIcon icon,
     L10nKey key,
-    VoidCallback onPressed, [
+    VoidCallback onPressed, {
+    double dimension = 34,
     bool? active,
     String? sc,
-  ]) {
+  }) {
     final label = l10n.t(key);
     return BistreIconButton(
       icon: icon,
-      dimension: 34,
+      dimension: dimension,
       active: active,
       semanticsLabel: label,
       tooltip: sc == null
@@ -103,16 +105,6 @@ class ChatHeaderActions extends StatelessWidget {
 
   static final Widget _menuDivider = BistreSpacing.symV(4)
       .pad(const FolioDivider());
-
-  List<(BistreUiIcon, L10nKey, VoidCallback, bool, String?)> _headerTools() => [
-    (
-      BistreUiIcon.search,
-      L10nKey.shellHeaderSearchMessages,
-      onToggleSearch,
-      controller.searchPanelOpen,
-      'find_in_chat',
-    ),
-  ];
 
   ContextMenuRow _menuRow(
     _MenuRowCtx ctx,
@@ -182,6 +174,7 @@ class ChatHeaderActions extends StatelessWidget {
             pushBistreModal(
               hostContext,
               (c) => ThreadExportSheet(controller: ctrl, onClose: c),
+              reduceMotionOverride: ctrl.reduceMotionOverride,
             ),
           ),
         ),
@@ -206,6 +199,8 @@ class ChatHeaderActions extends StatelessWidget {
       ctx.$1,
       controller,
     );
+    final dag = controller.dagProjection;
+    final latestFork = dag.latestActiveForkParentKey;
     final divider = ledger ? const FolioDivider() : _menuDivider;
     final list = SingleChildScrollView(
       child: bistreColumn([
@@ -227,18 +222,48 @@ class ChatHeaderActions extends StatelessWidget {
           divider,
         ],
         if (!isWide) ...[
-          for (final (i, t) in _headerTools().indexed) ...[
-            if (ledger && i > 0) const FolioDivider(),
-            _menuRow(
-              ctx,
-              t.$1,
-              t.$2,
-              t.$3,
-              sc: t.$5,
-              active: t.$4,
-              auto: deferredOta == null && i == 0,
+          if (dag.hasMultipleBranches) ...[
+            ContextMenuRow(
+              key: const ValueKey<String>('chat_header_mobile_branches'),
+              icon: BistreUiIcon.branchTree,
+              label: ctx.$1.t(L10nKey.shellHeaderBranchSwitcher),
+              trailing: InkText.caption(
+                '${dag.activeBranchIndex + 1} / ${dag.totalBranches}',
+                color: BistreTheme.of(context).inkMuted,
+                tabularFigures: true,
+                textDirection: TextDirection.ltr,
+                singleLine: true,
+              ),
+              autofocus: deferredOta == null,
+              ledger: ledger,
+              onSelected: () {
+                close(immediate: true);
+                unawaited(
+                  showMobileBranchSwitcherSheet(hostContext, controller),
+                );
+              },
             ),
+            if (latestFork != null) ...[
+              if (ledger) const FolioDivider(),
+              _menuRow(
+                ctx,
+                BistreUiIcon.sliders,
+                L10nKey.chatBranchCompare,
+                () => controller.toggleBranchCompare(latestFork),
+                active: controller.isComparingBranch(latestFork),
+              ),
+            ],
+            divider,
           ],
+          _menuRow(
+            ctx,
+            BistreUiIcon.search,
+            L10nKey.shellHeaderSearchMessages,
+            onToggleSearch,
+            sc: 'find_in_chat',
+            active: controller.searchPanelOpen,
+            auto: deferredOta == null && !dag.hasMultipleBranches,
+          ),
           if (ledger) const FolioDivider(),
           _menuRow(
             ctx,
@@ -323,12 +348,13 @@ class ChatHeaderActions extends StatelessWidget {
         !isWide &&
         (ViewportLayoutScope.isTightPhoneOf(context) ||
             textScaleOf(context) >= 1.5);
+    final btnDim = tightPhone ? 30.0 : 34.0;
     final overflowButton = isWide
         ? BistreOverflowMenuButton(
             key: const ValueKey<String>('chat_header_overflow'),
             semanticsLabel: overflowLabel,
             tooltip: overflowLabel,
-            dimension: 34,
+            dimension: btnDim,
             preferredWidth: 268,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             menuBuilder: (_, close) => ListenableBuilder(
@@ -340,7 +366,7 @@ class ChatHeaderActions extends StatelessWidget {
             key: const ValueKey<String>('chat_header_overflow'),
             semanticsLabel: overflowLabel,
             tooltip: overflowLabel,
-            dimension: 34,
+            dimension: btnDim,
             onPressed: () => _openMobileActionSheet(context),
             iconBuilder: (fg) =>
                 BistreOverflowDotsGlyph(color: fg, scale: scale),
@@ -352,12 +378,19 @@ class ChatHeaderActions extends StatelessWidget {
           BistreUiIcon.newChat,
           L10nKey.sidebarNewFolio,
           () => unawaited(ctrl.createNewFolio()),
-          null,
-          'new_chat',
+          dimension: btnDim,
+          sc: 'new_chat',
         ),
       if (isWide) ...[
-        for (final t in _headerTools())
-          _btn(l10n, t.$1, t.$2, t.$3, t.$4, t.$5),
+        _btn(
+          l10n,
+          BistreUiIcon.search,
+          L10nKey.shellHeaderSearchMessages,
+          onToggleSearch,
+          dimension: btnDim,
+          active: controller.searchPanelOpen,
+          sc: 'find_in_chat',
+        ),
         _buildStudioButton(l10n),
       ],
       if (deferredOta != null)
@@ -366,8 +399,8 @@ class ChatHeaderActions extends StatelessWidget {
           children: [
             overflowButton,
             PositionedDirectional(
-              top: (6.0 * scale).roundToDouble(),
-              end: (6.0 * scale).roundToDouble(),
+              top: 6.0,
+              end: 6.0,
               child: IgnorePointer(
                 key: const ValueKey<String>('chat_header_ota_dot'),
                 child: SizedBox.square(
@@ -392,8 +425,8 @@ class ChatHeaderActions extends StatelessWidget {
           BistreUiIcon.settings,
           L10nKey.sidebarSettings,
           ctrl.openSettings,
-          null,
-          'settings',
+          dimension: btnDim,
+          sc: 'settings',
         ),
     ];
     return Row(

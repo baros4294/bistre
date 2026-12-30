@@ -6,13 +6,13 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/content_direction.dart';
 
 /// Supplies message grounding sources down to inline citation badges
 /// so hover/tap popovers display rich title, domain, and cited excerpt metadata.
@@ -87,6 +87,7 @@ class _EditorialCitationBadgeState extends State<EditorialCitationBadge> {
   void dispose() {
     _closeTimer?.cancel();
     if (_overlay.isShowing) _overlay.hideNow();
+    _overlay.dispose();
     super.dispose();
   }
 
@@ -404,7 +405,6 @@ class _CitationSourcePreviewContent extends StatelessWidget {
           dimension: phone ? 32 : 26,
           color: theme.inkSecondary,
           copiedColor: theme.statusOk,
-          deferChrome: true,
           semanticsLabel: copyLabel,
           copiedSemanticsLabel: copiedLabel,
           onCopy: onCopy,

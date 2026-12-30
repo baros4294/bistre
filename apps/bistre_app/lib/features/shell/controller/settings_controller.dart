@@ -220,7 +220,6 @@ abstract class SettingsControllerBase {
     for (final id in oldIds) {
       if (!newIds.contains(id)) folio.cleanupThreadState(id);
     }
-    threadStore.openTabIds.clear();
     threadStore.threads = snap.threads;
     if (snap.threads.isEmpty) {
       threadStore

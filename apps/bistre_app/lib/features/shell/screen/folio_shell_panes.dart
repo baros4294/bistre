@@ -129,7 +129,6 @@ extension _FolioShellPanes on _FolioShellScreenState {
               reduceMotionOverride: reduceMotion,
               semanticsLabel: cfg.label,
               semanticsHint: l10n.t(L10nKey.shellResizeHint),
-              activePaneNotifier: _nav.activeResizePane,
               paneBuilder: cfg.build,
             ),
             child: ws!,
@@ -147,7 +146,12 @@ extension _FolioShellPanes on _FolioShellScreenState {
       paneId: 'sidebar',
       widthNotifier: _nav.sidebarWidth,
       defaultWidth: math.min(
-        textScaledWidth(context, BistreSpacing.sidebarWidth),
+        textScaledWidth(
+          context,
+          BistreSpacing.sidebarDefaultWidthFor(
+            MediaQuery.sizeOf(context).width,
+          ),
+        ),
         BistreSpacing.sidebarMaxWidth,
       ),
       minWidth: BistreSpacing.sidebarMinWidth,
@@ -156,7 +160,6 @@ extension _FolioShellPanes on _FolioShellScreenState {
       reduceMotionOverride: ctrl.reduceMotionOverride,
       semanticsLabel: l10n.t(L10nKey.shellResizeSidebar),
       semanticsHint: l10n.t(L10nKey.shellResizeHint),
-      activePaneNotifier: _nav.activeResizePane,
       paneBuilder: (_, _) => ListenableBuilder(
         listenable: ctrl.stores.sidebar,
         builder: (_, _) => FolioSidebar(
@@ -187,7 +190,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
             builder: (context, open, child) => SidebarDock(
               open: open,
               reduceMotionOverride: ctrl.reduceMotionOverride,
-              minDockedContentWidth: theme.typography.readingWidthPx,
+              minDockedContentWidth: 560.0,
               onDismissOverlay: ctrl.toggleSidebar,
               sidebarBuilder: (_) =>
                   cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
@@ -242,7 +245,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
             valueListenable: _nav.sidebarOpenListenable(ctrl, isWide: isWide),
             builder: (_, open, _) => BistreIconButton(
               icon: BistreUiIcon.sidebar,
-              dimension: 34,
+              dimension: tightPhone ? 30.0 : 34.0,
               color: open ? theme.inkPrimary : theme.inkSecondary,
               expanded: open,
               semanticsLabel: toggleLabel,
@@ -273,9 +276,9 @@ extension _FolioShellPanes on _FolioShellScreenState {
         ),
         gap: gap,
         stackGap: 4,
-        minLabelWidth: 220,
+        minLabelWidth: isWide ? 220 : 180,
         alignStackedControlEnd: true,
-        forceStacked: isWide && scale >= kHeaderStackTextScale ? null : false,
+        forceStacked: scale >= kHeaderStackTextScale ? null : false,
       ),
     );
     final hPad = tightPhone ? 8.0 : 16.0;
@@ -287,7 +290,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
         ),
         child: BistreSpacing.xy(
           hPad,
-          tightPhone ? 6.0 : 8.0,
+          tightPhone ? 4.0 : 8.0,
         ).pad(headerContent),
       ),
       const FolioDivider(),

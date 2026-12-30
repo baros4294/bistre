@@ -10,21 +10,25 @@ class BistreScaffoldBody extends StatelessWidget {
 
   final Widget child;
 
-  /// Global top `dy` of the nearest ancestor [BistreScaffoldBody], if laid out.
-  static double? topOf(BuildContext context) {
-    double? top;
+  /// Global vertical `[top, bottom]` bounds of the nearest ancestor [BistreScaffoldBody], if laid out.
+  static ({double top, double bottom})? boundsOf(BuildContext context) {
+    ({double top, double bottom})? bounds;
     context.visitAncestorElements((el) {
       if (el.widget is BistreScaffoldBody) {
         final box = el.findRenderObject();
         if (box is RenderBox && box.hasSize && box.attached) {
-          top = box.localToGlobal(Offset.zero).dy;
+          final top = box.localToGlobal(Offset.zero).dy;
+          bounds = (top: top, bottom: top + box.size.height);
         }
         return false;
       }
       return true;
     });
-    return top;
+    return bounds;
   }
+
+  /// Global top `dy` of the nearest ancestor [BistreScaffoldBody], if laid out.
+  static double? topOf(BuildContext context) => boundsOf(context)?.top;
 
   @override
   Widget build(BuildContext context) => child;

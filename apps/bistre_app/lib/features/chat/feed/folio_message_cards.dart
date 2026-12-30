@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
@@ -12,13 +13,15 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope, buildSubagentWakeupNote;
-import 'content_direction.dart';
 
-export 'earlier_messages_button.dart'
+export 'branch_junction_bar.dart'
+    show
+        BranchJunctionBar,
+        buildPassageBranchNavigatorPager,
+        buildPassageBranchPager;
+export 'folio_passage_item.dart'
     show
         PickerAnchorSlot,
-        buildPassageBranchNavigatorPager,
-        buildPassageBranchPager,
         buildPassageMenuEntries,
         buildPassageSpeakButton,
         passageActionBuilder,
@@ -141,24 +144,106 @@ mixin InlineEditCardMixin<T extends StatefulWidget>
   }
 }
 
-/// Centers one feed item inside the reading measure while the scroll surface stays full width.
+/// Centers one feed item inside the reading measure (`720 dp` default, with
+/// optional rail breakout for `800 dp` code or `960 dp` split compare) and
+/// optionally paints a quiet `1 px` DAG lineage spine in the start margin on
+/// expanded/desktop viewports (`>= 840 dp`).
 class ReadingColumn extends StatelessWidget {
-  const ReadingColumn({super.key, required this.child});
+  const ReadingColumn({
+    super.key,
+    required this.child,
+    this.maxWidthOverride,
+    this.showDagSpine = false,
+    this.isForkPoint = false,
+  });
 
   final Widget child;
+  final double? maxWidthOverride;
+  final bool showDagSpine, isForkPoint;
 
   @override
   Widget build(BuildContext context) {
-    final readingWidth = BistreTheme.of(context).typography.readingWidthPx
+    final theme = BistreTheme.of(context);
+    final readingWidth = (maxWidthOverride ?? theme.typography.readingWidthPx)
         .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
-    final horizontalPad = isPhoneWidth(context)
-        ? BistreSpacing.s12
-        : BistreSpacing.s24;
-    return BistreSpacing.sym(horizontalPad)
-        .pad(child)
-        .constrain(maxWidth: readingWidth)
-        .centered;
+    final phone = isPhoneWidth(context);
+    final horizontalPad = phone ? BistreSpacing.s12 : BistreSpacing.s24;
+    final padded = BistreSpacing.sym(horizontalPad).pad(child);
+    final paintSpine =
+        showDagSpine &&
+        !phone &&
+        MediaQuery.sizeOf(context).width >= BistreBreakpoints.expanded;
+    if (!paintSpine) {
+      return padded.constrain(maxWidth: readingWidth).centered;
+    }
+    final hc = theme.reducedEffects;
+    final spineColor = hc
+        ? theme.borderControl
+        : theme.borderHairline.withValues(alpha: theme.isDark ? 0.72 : 0.85);
+    final nodeColor = hc ? theme.borderControl : theme.accentBrass;
+    return Stack(
+      children: [
+        padded,
+        PositionedDirectional(
+          start: 9,
+          top: 0,
+          bottom: 0,
+          width: 7,
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _DagMarginSpinePainter(
+                spineColor: spineColor,
+                nodeColor: nodeColor,
+                isForkPoint: isForkPoint,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ).constrain(maxWidth: readingWidth).centered;
   }
+}
+
+class _DagMarginSpinePainter extends CustomPainter {
+  const _DagMarginSpinePainter({
+    required this.spineColor,
+    required this.nodeColor,
+    required this.isForkPoint,
+  });
+
+  final Color spineColor, nodeColor;
+  final bool isForkPoint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final cx = size.width * 0.5;
+    canvas.drawLine(
+      Offset(cx, 0),
+      Offset(cx, size.height),
+      Paint()
+        ..color = spineColor
+        ..strokeWidth = 1.0,
+    );
+    if (isForkPoint) {
+      const nodeY = 23.0;
+      if (size.height >= nodeY + 4) {
+        canvas
+          ..drawCircle(
+            Offset(cx, nodeY),
+            3.5,
+            Paint()..color = nodeColor.withValues(alpha: 0.24),
+          )
+          ..drawCircle(Offset(cx, nodeY), 2.1, Paint()..color = nodeColor);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DagMarginSpinePainter old) =>
+      old.spineColor != spineColor ||
+      old.nodeColor != nodeColor ||
+      old.isForkPoint != isForkPoint;
 }
 
 /// [name] cut in the middle to at most [max] characters, keeping the extension.
@@ -214,7 +299,7 @@ BistreUiIcon attachmentIconFor(String mimeType, String name) {
   return m.startsWith('image/') ? BistreUiIcon.eye : BistreUiIcon.document;
 }
 
-/// Stateless folded-branch summary banner projected from Stage 2 DAG `BranchFold` nodes.
+/// Clean flush hairline folded-branch summary card.
 class BranchFoldBannerCard extends StatelessWidget {
   const BranchFoldBannerCard({
     super.key,
@@ -233,20 +318,19 @@ class BranchFoldBannerCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final hc = theme.reducedEffects;
-    final railColor = hc ? theme.borderControl : theme.accentBrass;
-    final borderColor = hc ? theme.borderControl : theme.borderHairline;
-    final surfaceBg = hc
+    final accent = hc ? theme.borderControl : theme.accentBrass;
+    final border = hc ? theme.borderControl : theme.borderHairline;
+    final bg = hc
         ? theme.bgSurface
         : theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.58);
-    final card = DecoratedBox(
-      key: const ValueKey<String>('branch_fold_banner'),
-      decoration: BoxDecoration(
-        color: surfaceBg,
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: borderColor),
-      ),
-      child: BistreSpacing.xy(14, 10).pad(
-        bistreColumn([
+    return BistreSpacing.symV(8).pad(
+      bistrePanel(
+        bg,
+        key: const ValueKey<String>('branch_fold_banner'),
+        radius: BistreRadius.card,
+        border: border,
+        padding: BistreSpacing.xy(14, 10),
+        child: bistreColumn([
           SizedBox(
             width: double.infinity,
             child: bistreWrap(
@@ -254,33 +338,27 @@ class BranchFoldBannerCard extends StatelessWidget {
                 bistreWrap(
                   [
                     bistreRow([
-                      BistreUiIcon.branchTree.glyph(13, railColor),
+                      BistreUiIcon.branchTree.glyph(13, accent),
                       InkText.label(
-                        l10n.t(L10nKey.chatCompactedTitle),
-                        color: railColor,
+                        l10n.t(L10nKey.chatBranchFoldTitle),
+                        color: accent,
                         isHeader: true,
                       ).flexible,
                     ], spacing: 6),
-                    if (fold.foldedCount > 0)
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: hc
-                              ? theme.bgCanvas
-                              : theme.bgElevated.withValues(alpha: 0.72),
-                          borderRadius: BistreRadius.tiny,
-                          border: Border.all(color: borderColor),
-                        ),
-                        child: BistreSpacing.xy(6, 2).pad(
-                          InkText(
-                            l10n.t(L10nKey.chatBranchFoldCount, {
-                              'count': fold.foldedCount,
-                            }),
-                            role: InkTextRole.sectionEyebrow,
-                            color: theme.inkSecondary,
-                            tabularFigures: true,
-                          ),
-                        ),
+                    if (fold.foldedCount > 0) ...[
+                      ColoredBox(
+                        color: border,
+                        child: const SizedBox(width: 1, height: 11),
                       ),
+                      InkText(
+                        l10n.t(L10nKey.chatBranchFoldCount, {
+                          'count': fold.foldedCount,
+                        }),
+                        role: InkTextRole.sectionEyebrow,
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                      ),
+                    ],
                   ],
                   spacing: BistreSpacing.s8,
                   runSpacing: BistreSpacing.s4,
@@ -313,28 +391,6 @@ class BranchFoldBannerCard extends StatelessWidget {
           ),
         ], spacing: 6),
       ),
-    );
-    if (hc) return BistreSpacing.symV(8).pad(card);
-    return BistreSpacing.symV(8).pad(
-      bistreColumn([
-        card,
-        BistreSpacing.sym(14).pad(
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: surfaceBg,
-              borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(BistreRadius.r6),
-              ),
-              border: BorderDirectional(
-                start: BorderSide(color: borderColor),
-                end: BorderSide(color: borderColor),
-                bottom: BorderSide(color: borderColor),
-              ),
-            ),
-            child: const SizedBox(height: 4, width: double.infinity),
-          ),
-        ),
-      ]),
     );
   }
 }
@@ -407,49 +463,3 @@ BistreThemeData excludedMutedTheme(BistreThemeData theme) => BistreThemeData(
   reducedEffects: theme.reducedEffects,
   syntaxThemeId: theme.syntaxThemeId,
 );
-
-/// Hover/focus bottom caption scrim for [SentPictureThumb] frames.
-Widget? buildSentPictureCaptionOverlay({
-  required BistreThemeData theme,
-  required String name,
-  required bool active,
-  required bool reduce,
-  required bool focused,
-  required Animation<double> opacity,
-}) {
-  if (name.isEmpty) return null;
-  final bg = theme.reducedEffects
-      ? theme.bgElevated
-      : theme.scrim.withValues(alpha: 0.76);
-  final ink = theme.reducedEffects ? theme.inkPrimary : theme.onAccentWax;
-  final bar = IgnorePointer(
-    child: DecoratedBox(
-      key: const ValueKey<String>('sent_picture_caption_scrim'),
-      decoration: BoxDecoration(color: bg),
-      child: BistreSpacing.xy(8, 5).pad(
-        bistreRow(
-          [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                middleEllipsis(name),
-                color: ink,
-                fontWeight: FontWeight.w500,
-                singleLine: true,
-              ),
-            ).exp,
-            BistreUiIcon.eye.glyph(11, ink),
-          ],
-          spacing: 6,
-          max: true,
-        ),
-      ),
-    ),
-  );
-  final child = (reduce || focused)
-      ? (active ? bar : null)
-      : FadeTransition(opacity: opacity, child: bar);
-  return child == null
-      ? null
-      : PositionedDirectional(start: 0, end: 0, bottom: 0, child: child);
-}

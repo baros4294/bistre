@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
-import '../../design/controls/press_feedback.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -16,8 +15,7 @@ import '../shell/controller/folio_controller.dart';
 import 'assistant_editor_helpers.dart';
 
 /// Model routing and collapsible sampling parameters section for the Assistant
-/// Editor, with harmonized selector heights, LTR technical inputs, and a
-/// directional 2.5 px active rubric rail when sampling overrides are set.
+/// Editor with harmonized selector heights and LTR technical inputs.
 class AssistantModelParametersSection extends StatelessWidget {
   const AssistantModelParametersSection({
     super.key,
@@ -31,7 +29,6 @@ class AssistantModelParametersSection extends StatelessWidget {
     required this.tempFocus,
     required this.maxTokensFocus,
     required this.topPFocus,
-    required this.wideSplit,
     required this.samplingExpanded,
     required this.hasCustomSampling,
     required this.tempValid,
@@ -54,7 +51,6 @@ class AssistantModelParametersSection extends StatelessWidget {
   final FocusNode tempFocus;
   final FocusNode maxTokensFocus;
   final FocusNode topPFocus;
-  final bool wideSplit;
   final bool samplingExpanded;
   final bool hasCustomSampling;
   final bool tempValid;
@@ -159,9 +155,6 @@ class AssistantModelParametersSection extends StatelessWidget {
     BistreLocalizationController l10n,
   ) {
     final toggleLabel = l10n.t(L10nKey.settingsAssistantsSamplingSection);
-    final railColor = hasCustomSampling
-        ? theme.accentBrass
-        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
     return bistreColumn([
       bistreRow(
         [
@@ -197,7 +190,7 @@ class AssistantModelParametersSection extends StatelessWidget {
                       VSyncDisclosureChevron(
                         open: samplingExpanded,
                         vertical: true,
-                        size: 13,
+                        size: 16,
                         color: theme.inkSecondary,
                         reduceMotionOverride: controller.reduceMotionOverride,
                       ),
@@ -226,24 +219,20 @@ class AssistantModelParametersSection extends StatelessWidget {
         open: samplingExpanded,
         reduceMotionOverride: controller.reduceMotionOverride,
         child: BistreSpacing.only(t: BistreSpacing.s8).pad(
-          Stack(
-            children: [
-              PositionedDirectional(
-                start: 0,
-                top: 0,
-                bottom: 0,
-                width: hasCustomSampling ? 2.5 : 1,
-                child: EaseDecoration(
-                  decoration: BoxDecoration(
-                    color: railColor,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-              BistreSpacing.only(s: BistreSpacing.s12)
-                  .pad(_buildSamplingFields(theme, l10n)),
-            ],
+          DecoratedBox(
+            decoration: bistreBox(
+              color: hasCustomSampling
+                  ? theme.activeSelectionFill(theme.bgElevated)
+                  : theme.bgSurface,
+              radius: BistreRadius.control,
+              borderColor: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+            ),
+            child: BistreSpacing.xy(
+              12,
+              10,
+            ).pad(_buildSamplingFields(theme, l10n)),
           ),
         ),
       ),
@@ -295,29 +284,8 @@ class AssistantModelParametersSection extends StatelessWidget {
     );
 
     return bistreColumn([
-      if (wideSplit) ...[
-        providerField,
-        modelField,
-      ] else
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final stack =
-                isPhoneWidth(context) ||
-                constraints.maxWidth < BistreBreakpoints.compactHeight ||
-                textScaleOf(context) >= kHeaderStackTextScale;
-            return stack
-                ? bistreColumn([
-                    providerField,
-                    modelField,
-                  ], spacing: BistreSpacing.s12)
-                : bistreRow(
-                    [providerField.exp, modelField.exp],
-                    spacing: BistreSpacing.s12,
-                    max: true,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                  );
-          },
-        ),
+      providerField,
+      modelField,
       const FolioDivider(),
       _buildSamplingDisclosure(context, theme, l10n),
     ], spacing: BistreSpacing.s12);

@@ -5,18 +5,17 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_haptics.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/controls/bistre_two_press_confirm.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_ledger_widgets.dart'
-    show SettingsLedgerSearchField, SettingsRubricRow;
 
 /// Shared removable monospace row used by Workspace Folders and Allowed Shell Command Prefixes.
 Widget buildAgentRemovableListRow(
@@ -38,13 +37,9 @@ Widget buildAgentRemovableListRow(
     t.inkPrimary,
     minRatio: t.reducedEffects ? 7.0 : 4.5,
   );
-  return SettingsRubricRow(
-    rubricKey: rubricKey,
-    rubricColor: t.reducedEffects
-        ? t.borderControl
-        : t.accentBrass.withValues(alpha: 0.72),
-    rubricInset: 6,
-    padding: BistreSpacing.steb(12, 10, BistreSpacing.s4, 10),
+  return Padding(
+    key: rubricKey,
+    padding: BistreSpacing.steb(BistreSpacing.s4, 10, BistreSpacing.s4, 10),
     child: BistreActionRow(
       builder: (ctx, hovered, focused) => bistreRow([
         icon.glyph(13, accentInk),
@@ -148,10 +143,9 @@ class _ShellPrefixAllowlistCardState extends State<ShellPrefixAllowlistCard> {
       children: [
         if (allEntries.length > 4)
           BistreSpacing.xy(BistreSpacing.s4, 10).pad(
-            SettingsLedgerSearchField(
+            BistreSearchField(
               controller: _searchCtrl,
               focusNode: _searchFocus,
-              query: _query,
               inputKey: const Key('shell_allowlist_search_input'),
               placeholder: l.t(L10nKey.settingsAgentFilterFolders),
               semanticsLabel: l.t(L10nKey.settingsAgentShellAllowlistTitle),
@@ -159,6 +153,7 @@ class _ShellPrefixAllowlistCardState extends State<ShellPrefixAllowlistCard> {
               visibleCount: filtered.length,
               totalCount: allEntries.length,
               compact: true,
+              counterOutside: true,
               onChanged: (v) => setState(() => _query = v),
               onClear: () {
                 _searchCtrl.clear();

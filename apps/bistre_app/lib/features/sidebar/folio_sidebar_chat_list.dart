@@ -70,6 +70,7 @@ extension _FolioSidebarChatList on _FolioSidebarState {
           initial: initial,
           onClose: onClose,
         ),
+        reduceMotionOverride: ctrl.reduceMotionOverride,
       ),
     );
 
@@ -230,11 +231,12 @@ extension _FolioSidebarChatList on _FolioSidebarState {
       );
     }
     final isConfirmingDelete = _mode.pendingDeleteThreadId == thread.id;
-    return ThreadListTile(
+    final isSelected = ctrl.activeThread?.id == thread.id;
+    final tile = ThreadListTile(
       thread: thread,
       focusNode: _threadFocusNodes.nodeFor(thread.id),
       runState: ctrl.agentRunController.threadRunState(thread.id),
-      isSelected: ctrl.activeThread?.id == thread.id,
+      isSelected: isSelected,
       isConfirmingDelete: isConfirmingDelete,
       isGeneratingTitle: ctrl.sessionOpsController.isGeneratingTitle(thread.id),
       selectionMode: _mode.isSelectionMode,
@@ -276,5 +278,17 @@ extension _FolioSidebarChatList on _FolioSidebarState {
         unawaited(ctrl.threadController.deleteThread(thread.id));
       },
     );
+    if (!isSelected ||
+        _mode.isSelectionMode ||
+        !ctrl.dagProjection.hasMultipleBranches) {
+      return tile;
+    }
+    return bistreColumn([
+      tile,
+      SidebarActiveBranchTree(
+        controller: ctrl,
+        onSelectBranchComplete: widget.onSelectThreadComplete,
+      ),
+    ]);
   }
 }

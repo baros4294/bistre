@@ -72,12 +72,12 @@ class BranchCompareHeader extends StatelessWidget {
     final turnsLabel = l10n.t(L10nKey.chatBranchCompareTurns, {
       'count': s.descendantCount,
     });
-    final primaryLabel = l10n.joinMeta(<String>[
+    final primaryLabel = <String>[
       branchLabel,
       if (s.modelId.isNotEmpty) l10n.isolate(s.modelId),
       if (timeLabel.isNotEmpty) l10n.isolate(timeLabel),
       turnsLabel,
-    ]);
+    ].join(', ');
     return BistreDropdownOption<int>(
       value: s.index,
       label: primaryLabel,

@@ -1,15 +1,17 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'composer_phone_controls.dart';
-import 'composer_popover_anchor.dart';
+import 'composer_phone_controls.dart'
+    show ComposerPopoverAnchorScope, buildComposerInteractivePill;
 import 'media_options_models.dart';
 import 'media_options_popover.dart';
 
@@ -40,26 +42,65 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
   final LayerLink _link = LayerLink();
 
   @override
+  void dispose() {
+    _popover.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final summary = widget.value.summaryFor(l10n, widget.info);
     final full = l10n.t(L10nKey.chatMediaChip, {'value': summary});
     final active = widget.value.hasActiveFor(widget.info);
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    final displayLabel = widget.compact ? summary : full;
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
+      reduceMotionOverride: widget.reduceMotionOverride,
       overlayBuilder: _buildPopover,
-      builder: (_, isOpen) => ComposerGhostChip(
-        label: widget.compact ? summary : full,
-        semanticsLabel: full,
-        active: active,
-        expanded: isOpen,
-        leading: BistreUiIcon.sliders.glyph(
-          13,
-          active ? theme.accentBrass : theme.inkSecondary,
+      builder: (_, isOpen) => AdaptiveTapTarget(
+        child: HoverHint(
+          message: full,
+          child: BistreInteractive(
+            onTap: _popover.toggle,
+            semanticsLabel: full,
+            expanded: isOpen,
+            pressScale: 0.96,
+            hoverScale: 1.012,
+            focusBorderRadius: BistreRadius.r6,
+            builder: (_, hovered, _) => buildComposerInteractivePill(
+              theme,
+              open: isOpen,
+              hovered: hovered,
+              reducedMotion: reduced,
+              accent: theme.accentBrass,
+              bordered: isOpen || (hovered && theme.reducedEffects),
+              child: BistreSpacing.xy(7, 4).pad(
+                bistreRow([
+                  BistreUiIcon.sliders.glyph(
+                    13,
+                    active ? theme.accentBrass : theme.inkSecondary,
+                  ),
+                  if (displayLabel.isNotEmpty)
+                    InkText.label(
+                      displayLabel,
+                      softWrap: false,
+                      color: active || isOpen
+                          ? theme.inkPrimary
+                          : theme.inkSecondary,
+                      singleLine: true,
+                    ).flexible,
+                ], spacing: 5),
+              ),
+            ).constrain(minHeight: 32),
+          ),
         ),
-        onPressed: _popover.toggle,
       ),
     );
   }

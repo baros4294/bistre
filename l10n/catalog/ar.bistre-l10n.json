@@ -1121,6 +1121,13 @@
         }
       }
     },
+    "chat.branch.fold_title": {
+      "message": "فرع مطوي",
+      "context": "Title on a collapsed branch fold card in the conversation feed",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "chat.branch_fold.count": {
       "message": "{count, plural, zero{0 أدوار مطوية} one{دور واحد مطوي} two{دوران مطويان} few{{count} أدوار مطوية} many{{count} دورًا مطويًا} other{{count} دور مطوي}}",
       "context": "Badge showing how many earlier conversation turns are folded inside a summary banner",
@@ -1167,6 +1174,13 @@
       "context": "Switch to earlier reply version",
       "tone": "concise_action",
       "max_chars": 28,
+      "placeholders": {}
+    },
+    "chat.branches_title": {
+      "message": "الفروع",
+      "context": "Heading for the conversation branches panel and branch switcher",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "chat.callout.caution": {
@@ -1425,6 +1439,13 @@
       "context": "Breakdown row: workspace rule files included in the request",
       "tone": "calm_editorial",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.context.cat_messages_plain": {
+      "message": "الرسائل",
+      "context": "Category label for plain chat messages in the context ring breakdown",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "chat.context.est_request_cost": {
@@ -2836,13 +2857,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.mermaid.diagram_title": {
-      "message": "مخطط",
-      "context": "Header label on a rendered vector diagram card",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "chat.mermaid.expand": {
       "message": "توسيع المخطط",
       "context": "Action button to open a rendered diagram or SVG in the fullscreen viewer",
@@ -3070,20 +3084,6 @@
       "context": "Title for message navigation map popover",
       "tone": "calm_editorial",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "chat.nav.next": {
-      "message": "الرسالة التالية",
-      "context": "Next turn navigation tooltip",
-      "tone": "calm_editorial",
-      "max_chars": 27,
-      "placeholders": {}
-    },
-    "chat.nav.prev": {
-      "message": "الرسالة السابقة",
-      "context": "Previous turn navigation tooltip",
-      "tone": "calm_editorial",
-      "max_chars": 27,
       "placeholders": {}
     },
     "chat.nav.prompts_only": {
@@ -3390,25 +3390,11 @@
       "max_chars": 16,
       "placeholders": {}
     },
-    "chat.svg.preview_hint": {
-      "message": "اعرض رسم SVG هذا محليًا داخل البطاقة",
-      "context": "Hover hint for switching an SVG code card to rendered preview",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {}
-    },
     "chat.svg.source": {
       "message": "المصدر",
       "context": "Button on an SVG card to toggle back to source code",
       "tone": "concise_action",
       "max_chars": 16,
-      "placeholders": {}
-    },
-    "chat.svg.source_hint": {
-      "message": "العودة إلى عرض شيفرة SVG المصدرية",
-      "context": "Hover hint for switching an SVG preview card back to source markup",
-      "tone": "concise_action",
-      "max_chars": 72,
       "placeholders": {}
     },
     "chat.table.copy_csv": {
@@ -3440,13 +3426,6 @@
           "example": "4"
         }
       }
-    },
-    "chat.table.title": {
-      "message": "جدول",
-      "context": "Header label on a rendered Markdown table card",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
     },
     "chat.thinking.custom_apply": {
       "message": "تطبيق",
@@ -3930,18 +3909,6 @@
       "tone": "calm_editorial",
       "max_chars": 32,
       "placeholders": {}
-    },
-    "composer.placeholder_assistant": {
-      "message": "راسل {name}...",
-      "context": "Composer placeholder naming the active assistant",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Default"
-        }
-      }
     },
     "composer.queue_action": {
       "message": "إضافة",
@@ -5572,44 +5539,6 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "provider.setup.step_announcement": {
-      "message": "الخطوة {step} من {total}: {stage}",
-      "context": "Screen-reader live-region announcement for the active onboarding progress stage",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "stage": {
-          "type": "String"
-        },
-        "step": {
-          "type": "int"
-        },
-        "total": {
-          "type": "int"
-        }
-      }
-    },
-    "provider.setup.step_credentials": {
-      "message": "بيانات الاعتماد",
-      "context": "Second stage label in onboarding progress rail",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "provider.setup.step_provider": {
-      "message": "المزوّد",
-      "context": "First stage label in onboarding progress rail",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "provider.setup.step_verify": {
-      "message": "التحقق",
-      "context": "Third stage label in onboarding progress rail",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "provider.setup.title": {
       "message": "اربط مزود ذكاء اصطناعي",
       "context": "Onboarding card title when no API key is saved yet",
@@ -5977,6 +5906,20 @@
       "context": "Key-value row label for SQLite schema version and WAL mode",
       "tone": "calm_editorial",
       "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.state_off": {
+      "message": "متوقف",
+      "context": "Short inactive state label in the About runtime specimen (WAL and daemon status)",
+      "tone": "concise_action",
+      "max_chars": 12,
+      "placeholders": {}
+    },
+    "settings.about.state_on": {
+      "message": "مفعّل",
+      "context": "Short active state label in the About runtime specimen (WAL and daemon status)",
+      "tone": "concise_action",
+      "max_chars": 12,
       "placeholders": {}
     },
     "settings.about.telemetry": {
@@ -9456,15 +9399,11 @@
       }
     },
     "settings.provider.requests_go_to": {
-      "message": "تُرسل الطلبات إلى {url}",
-      "context": "Line in a provider's Advanced settings showing the exact address chat requests are sent to; {url} is that address",
+      "message": "نقطة الطلب",
+      "context": "Label in a provider's Advanced settings showing the exact endpoint URL for chat requests",
       "tone": "calm_editorial",
-      "max_chars": 160,
-      "placeholders": {
-        "url": {
-          "type": "string"
-        }
-      }
+      "max_chars": 32,
+      "placeholders": {}
     },
     "settings.provider.server_compaction": {
       "message": "دع Anthropic يختصر المحادثات الطويلة",
@@ -10428,8 +10367,8 @@
       "placeholders": {}
     },
     "shell.composer.message_bistre": {
-      "message": "اسأل أي شيء، / للأوامر، @ للسياق...",
-      "context": "Composer placeholder when using the built-in default assistant",
+      "message": "اسأل أي شيء، @ للإشارة، / للإجراءات",
+      "context": "Unified default composer placeholder across all chat, welcome, assistant, desktop, and mobile states; preserve @ and / triggers",
       "tone": "calm_editorial",
       "max_chars": 72,
       "placeholders": {}
@@ -10467,6 +10406,13 @@
       "context": "Accessible name and hint of the x button that dismisses a notice (toast, banner, error)",
       "tone": "calm_editorial",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "shell.header.branch_switcher": {
+      "message": "تبديل الفرع",
+      "context": "Tooltip and semantic label for the header branch switcher button",
+      "tone": "concise_action",
+      "max_chars": 28,
       "placeholders": {}
     },
     "shell.header.chat_actions": {

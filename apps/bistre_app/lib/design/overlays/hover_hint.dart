@@ -9,7 +9,6 @@ import '../motion/bistre_motion_widgets.dart' show CriticallyDampedMotionDriver;
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'hover_hint_coordinator.dart';
-import 'hover_hint_surface.dart';
 
 export 'hover_hint_coordinator.dart' show EscapeKeyGuard;
 

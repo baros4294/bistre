@@ -158,17 +158,11 @@ class BistreScrollBehavior extends ScrollBehavior {
     BuildContext context,
     Widget child,
     ScrollableDetails details,
-  ) {
-    final controller = details.controller;
-    if (controller == null) {
-      return child;
-    }
-    return BistreSmoothWheelScroll(
-      controller: controller,
-      direction: details.direction,
-      child: child,
-    );
-  }
+  ) => BistreSmoothWheelScroll(
+    controller: details.controller,
+    direction: details.direction,
+    child: child,
+  );
 
   @override
   Widget buildScrollbar(

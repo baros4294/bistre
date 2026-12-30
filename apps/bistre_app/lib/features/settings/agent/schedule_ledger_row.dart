@@ -102,54 +102,44 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     required String? nextRun,
     required String? status,
     required bool isFailed,
-    required bool inlineSeparators,
-  }) {
-    Widget sep() => ExcludeSemantics(
-      child: InkText.caption('\u00B7', color: t.inkMuted, singleLine: true),
-    );
-    return bistreWrap(
-      [
-        InkText.caption(
-          cadence,
-          color: t.inkMuted,
-          tabularFigures: true,
-          singleLine: true,
-        ),
-        if (nextRun != null) ...[
-          if (inlineSeparators) sep(),
-          Directionality(
+  }) => bistreWrap(
+    [
+      InkText.caption(
+        cadence,
+        color: t.inkMuted,
+        tabularFigures: true,
+        singleLine: true,
+      ),
+      if (nextRun != null)
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: InkText.caption(
+            nextRun,
+            key: ValueKey<String>('schedule_next_run_${widget.job.id}'),
+            color: t.inkSecondary,
+            tabularFigures: true,
             textDirection: TextDirection.ltr,
-            child: InkText.caption(
-              nextRun,
-              key: ValueKey<String>('schedule_next_run_${widget.job.id}'),
-              color: t.inkSecondary,
-              tabularFigures: true,
-              textDirection: TextDirection.ltr,
-              singleLine: true,
-            ),
-          ),
-        ],
-        if (status != null) ...[
-          if (inlineSeparators) sep(),
-          InkText.caption(
-            status,
-            color: isFailed ? t.statusErr : t.inkMuted,
-            fontWeight: isFailed ? FontWeight.w600 : null,
             singleLine: true,
           ),
-        ],
-        if (_savedPulse)
-          BistreSavedHairlinePulse(
-            key: ValueKey<String>('schedule_saved_pulse_${widget.job.id}'),
-            active: _savedPulse,
-            reduceMotionOverride: widget.controller.reduceMotionOverride,
-          ),
-      ],
-      spacing: 6,
-      runSpacing: 2,
-      center: true,
-    );
-  }
+        ),
+      if (status != null)
+        InkText.caption(
+          status,
+          color: isFailed ? t.statusErr : t.inkMuted,
+          fontWeight: isFailed ? FontWeight.w600 : null,
+          singleLine: true,
+        ),
+      if (_savedPulse)
+        BistreSavedHairlinePulse(
+          key: ValueKey<String>('schedule_saved_pulse_${widget.job.id}'),
+          active: _savedPulse,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+        ),
+    ],
+    spacing: 10,
+    runSpacing: 2,
+    center: true,
+  );
 
   Widget _buildActionBar(
     BistreThemeData t,
@@ -209,7 +199,6 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
           child: VSyncDisclosureChevron(
             open: _expanded,
             vertical: true,
-            size: 13,
             color: hov ? t.inkPrimary : t.inkMuted,
             reduceMotionOverride: widget.controller.reduceMotionOverride,
           ).centered,
@@ -282,9 +271,6 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     final showPrompt =
         promptPreview.isNotEmpty && promptPreview != job.name.trim();
     final active = _hovered || _hasFocus;
-    final viewportW = MediaQuery.sizeOf(context).width;
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final inlineSeparators = textScale < 1.5 && viewportW >= 560;
 
     final infoColumn = bistreColumn(
       [
@@ -300,7 +286,6 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
           nextRun: nextRun,
           status: status,
           isFailed: isFailed,
-          inlineSeparators: inlineSeparators,
         ),
         if (showPrompt && !_expanded)
           InkText.caption(promptPreview, color: t.inkMuted, singleLine: true),

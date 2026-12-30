@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -14,7 +15,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_ledger_widgets.dart' show SettingsLedgerSearchField;
 import '../shared/settings_rows.dart' show buildSettingsLedgerFilter;
 import 'add_memory_dialog.dart';
 import 'memory_ledger_facets.dart';
@@ -219,17 +219,17 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
           center: true,
         ),
         if (showSearch)
-          SettingsLedgerSearchField(
+          BistreSearchField(
             controller: _searchCtrl,
             focusNode: _searchFocus,
-            query: _query,
             inputKey: const Key('memory_search_input'),
-            countKey: const Key('memory_match_count'),
+            counterKey: const Key('memory_match_count'),
             placeholder: l.t(L10nKey.memoryTitle),
             semanticsLabel: l.t(L10nKey.memoryTitle),
             clearSemanticsLabel: l.t(L10nKey.settingsClearSearch),
             visibleCount: visibleCount,
             totalCount: totalCount,
+            counterOutside: true,
             onChanged: (v) => setState(() => _query = v),
             onClear: _clearSearch,
           ),

@@ -14,8 +14,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../model_picker/model_picker_popover.dart';
-import 'composer_phone_controls.dart' show buildComposerInteractivePill;
-import 'composer_popover_anchor.dart';
+import 'composer_phone_controls.dart'
+    show ComposerPopoverAnchorScope, buildComposerInteractivePill;
 import 'thinking_control.dart';
 
 const Map<ShortcutActivator, Intent> _kModelTriggerShortcuts = {
@@ -53,6 +53,12 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
   }
 
   @override
+  void dispose() {
+    _popoverCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
     final activeProv = ctrl.activeProvider;
@@ -79,16 +85,21 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         ? '$switchLabel: $label, $thinkingLabel'
         : '$switchLabel: $label';
     final maxW = widget.compact
-        ? 96.0
-        : (textScaleOf(context) >= 1.5 ? 164.0 : 220.0);
+        ? (textScaleOf(context) >= 1.5 ? 160.0 : 112.0)
+        : (textScaleOf(context) >= 1.5 ? 260.0 : 280.0);
     final reducedMotion = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: ctrl.reduceMotionOverride,
     );
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final showEffortInline = supportsThinking && !widget.compact;
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
       controller: _popoverCtrl,
       link: _link,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
       overlayBuilder: (_) => ModelPickerPopover(
         controller: ctrl,
         link: _link,
@@ -141,40 +152,45 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         modelId: modelName,
                         size: 14,
                       ),
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: label,
-                              style: BistreTypography.bodyCompact(
-                                theme.inkPrimary,
-                                config: theme.typography,
-                              ).copyWith(fontWeight: FontWeight.w600),
-                            ),
-                            if (supportsThinking)
-                              TextSpan(
-                                text: ' \u00B7 $effortLabel',
-                                style: BistreTypography.bodyCompact(
-                                  theme.inkMuted,
-                                  config: theme.typography,
-                                ).copyWith(fontWeight: FontWeight.w500),
-                              ),
-                          ],
-                        ),
+                      Text(
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textDirection: TextDirection.ltr,
+                        style: BistreTypography.bodyCompact(
+                          theme.inkPrimary,
+                          config: theme.typography,
+                        ).copyWith(fontWeight: FontWeight.w600),
                       ).constrain(maxWidth: maxW).flexible,
+                      if (showEffortInline) ...[
+                        SizedBox(
+                          width: 1,
+                          height: 12,
+                          child: ColoredBox(color: hairline),
+                        ),
+                        Text(
+                          effortLabel,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: BistreTypography.bodyCompact(
+                            isExplicitThinkingValue(effort)
+                                ? theme.accentBrass
+                                : theme.inkMuted,
+                            config: theme.typography,
+                          ).copyWith(fontWeight: FontWeight.w500),
+                        ),
+                      ],
                       VSyncDisclosureChevron(
                         open: open,
                         vertical: true,
-                        size: 11,
+                        size: 12,
                         color: theme.inkMuted,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                       ),
                     ], spacing: 6),
                   ),
-                ).constrain(minHeight: 30),
+                ).constrain(minHeight: 32),
               );
             },
           ),

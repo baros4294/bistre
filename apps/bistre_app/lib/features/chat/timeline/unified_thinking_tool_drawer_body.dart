@@ -112,12 +112,11 @@ Widget buildDrawerCollapsedLivePeek(
   required bool isLiveToolCard,
   Color? peekFadeColor,
 }) {
-  final headline = peek.activeToolName != null
-      ? humanToolName(peek.activeToolName!, l10n)
-      : peek.headline;
+  final headline = peek.headline.trim();
   final body = peek.preview.isNotEmpty
       ? peek.preview
       : (!peek.isToolActive ? headline : '');
+  if (headline.isEmpty && body.isEmpty) return const SizedBox.shrink();
   final fadeBase = isLiveToolCard
       ? (theme.isDark ? theme.bgSurface : theme.bgElevated)
       : (peekFadeColor ?? theme.bgCanvas);
@@ -133,10 +132,12 @@ Widget buildDrawerCollapsedLivePeek(
       bistreRow(
         [
           toolIconFor(peek.activeToolName ?? '').glyph(13, theme.accentBrass),
-          InkText.label(
+          InkText(
             headline,
-            color: theme.inkPrimary,
+            role: InkTextRole.codeBlock,
+            color: theme.inkSecondary,
             singleLine: true,
+            textDirection: TextDirection.ltr,
           ).exp,
         ],
         spacing: 8,
@@ -410,6 +411,7 @@ Widget frameDrawerSurface(
           : theme.bgElevated.withValues(alpha: 0.68),
       border,
       bistreColumn([
+        BistreSpacing.xy(12, 7).pad(bodyCol),
         RepaintBoundary(
           child: LiveHairlineActivityRule(
             active: true,
@@ -417,7 +419,6 @@ Widget frameDrawerSurface(
             reduceMotionOverride: reduceMotionOverride,
           ),
         ),
-        BistreSpacing.xy(12, 7).pad(bodyCol),
       ]),
     );
   }

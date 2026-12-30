@@ -219,7 +219,12 @@ class FolioFadeSlide extends StatefulWidget {
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin {
-  late final _driver = CriticallyDampedMotionDriver(vsync: this);
+  late final _driver = CriticallyDampedMotionDriver(
+    vsync: this,
+    onSettled: (_) {
+      if (mounted) setState(() {});
+    },
+  );
   late final _slide = _unitTween(
     _driver.animation,
     widget.beginOffset,
@@ -272,16 +277,19 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
   }
 
   @override
-  Widget build(BuildContext context) => _reduce
-      ? widget.child
-      : _wrapMotionLayer(
-          context,
-          child: widget.child,
-          scale: widget.beginScale != 1.0 ? _scale : null,
-          scaleAlignment: widget.scaleAlignment,
-          slide: widget.beginOffset != Offset.zero ? _slide : null,
-          opacity: widget.fade ? _opacity : null,
-        );
+  Widget build(BuildContext context) {
+    if (_reduce || (!_driver.isAnimating && _driver.value >= 1.0)) {
+      return widget.child;
+    }
+    return _wrapMotionLayer(
+      context,
+      child: widget.child,
+      scale: widget.beginScale != 1.0 ? _scale : null,
+      scaleAlignment: widget.scaleAlignment,
+      slide: widget.beginOffset != Offset.zero ? _slide : null,
+      opacity: widget.fade ? _opacity : null,
+    );
+  }
 }
 
 /// GPU-composited critically damped entrance/exit wrapper for inline banners.
@@ -417,6 +425,9 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
     vsync: this,
     initialValue: 1.0,
     openSpring: BistreMotion.hoverLiftSpring,
+    onSettled: (_) {
+      if (mounted) setState(() {});
+    },
   );
   late var _slide = _unitTween(
     _driver.animation,
@@ -453,12 +464,15 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
   }
 
   @override
-  Widget build(BuildContext context) => _reduce
-      ? widget.child
-      : _wrapMotionLayer(
-          context,
-          child: widget.child,
-          slide: widget.beginOffset != Offset.zero ? _slide : null,
-          opacity: widget.beginOpacity < 1.0 ? _opacity : null,
-        );
+  Widget build(BuildContext context) {
+    if (_reduce || (!_driver.isAnimating && _driver.value >= 1.0)) {
+      return widget.child;
+    }
+    return _wrapMotionLayer(
+      context,
+      child: widget.child,
+      slide: widget.beginOffset != Offset.zero ? _slide : null,
+      opacity: widget.beginOpacity < 1.0 ? _opacity : null,
+    );
+  }
 }

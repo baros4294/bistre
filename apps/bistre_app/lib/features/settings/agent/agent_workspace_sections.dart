@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -13,11 +14,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
-import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_layout_surface.dart';
-import '../shared/settings_ledger_widgets.dart'
-    show SettingsRubricRow, resolvePermissionPolicyRailColor;
 import '../shared/settings_rows.dart';
 
 /// Unlimited-item workspace folders list with fuzzy search and virtualized scrolling.
@@ -69,11 +67,8 @@ class _AgentWorkspaceFoldersSectionState
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
-    return SettingsRubricRow(
-      rubricColor: active
-          ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-          : theme.accentBrass.withValues(alpha: 0),
-      padding: BistreSpacing.steb(12, 8, BistreSpacing.s4, 8),
+    return Padding(
+      padding: BistreSpacing.steb(BistreSpacing.s4, 8, BistreSpacing.s4, 8),
       child: BistreActionRow(
         builder: (ctx, hovered, focused) => bistreRow([
           AdaptiveTapTarget(
@@ -321,11 +316,8 @@ class _AgentToolPermissionsSectionState
     void onSelected(String value) => unawaited(
       ctrl.threadWorkspaceController.setToolPermission(tool, value),
     );
-    return SettingsRubricRow(
-      rubricKey: ValueKey<String>('tool_perm_rail_$tool'),
-      rubricColor: resolvePermissionPolicyRailColor(theme, perm),
-      rubricInset: 6,
-      padding: EdgeInsetsDirectional.zero,
+    return KeyedSubtree(
+      key: ValueKey<String>('tool_perm_rail_$tool'),
       child: BistreSettingRow(
         key: ValueKey('tool_perm_row_$tool'),
         label: label,

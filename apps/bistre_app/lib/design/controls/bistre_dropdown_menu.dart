@@ -1,8 +1,6 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../l10n/bistre_localizations.dart';
-import '../../l10n/l10n_keys.g.dart';
+import '../layout/bistre_searchable_ledger.dart';
 import '../layout/fuzzy_search.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
@@ -10,7 +8,6 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_focus_ring.dart';
 import 'bistre_interactive.dart';
-import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
 
 /// One choice inside a [BistreDropdown].
@@ -51,7 +48,7 @@ List<BistreDropdownOption<T>> filterDropdownOptions<T>(
   ).search(query);
 }
 
-/// Shared vertical option list that switches lazily to `ListView.builder` for large lists.
+/// Shared vertical option list switching lazily to `ListView.builder` for large lists.
 class BistreDropdownOptionList extends StatelessWidget {
   const BistreDropdownOptionList({
     super.key,
@@ -89,7 +86,7 @@ class BistreDropdownOptionList extends StatelessWidget {
   );
 }
 
-/// Shared vertical option row rendered by both searchable and non-searchable dropdowns.
+/// Shared vertical option row rendered by dropdown menus (zero vertical left accent bars).
 class BistreDropdownOptionRow<T> extends StatelessWidget {
   const BistreDropdownOptionRow({
     super.key,
@@ -126,12 +123,7 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
     final semantics = includeBadgeInSemantics && hasBadge
         ? '${option.label} ($badge)'
         : option.label;
-    final selectedFill = theme.reducedEffects
-        ? theme.hoverTint
-        : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.09),
-            theme.bgElevated,
-          );
+    final selectedFill = theme.activeSelectionFill(theme.bgElevated);
     return BistreInteractive(
       focusNode: focusNode,
       autofocus: autofocus,
@@ -141,22 +133,20 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
       semanticsLabel: semantics,
       onHoverChanged: onHoverChanged,
       showDefaultFocusRing: false,
-      builder: (context, hovered, focused) {
+      stateBuilder: (context, hovered, focused, pressed) {
         final isActive = highlighted || hovered || focused;
         final rowFill = selected
-            ? (isActive
-                  ? oklchSurfaceState(selectedFill, theme, hovered: true)
+            ? (isActive || pressed
+                  ? oklchSurfaceState(
+                      selectedFill,
+                      theme,
+                      hovered: isActive,
+                      pressed: pressed,
+                    )
                   : selectedFill)
-            : (isActive ? theme.hoverTint : null);
-        final indicatorColor = selected
-            ? theme.accentBrass
-            : (isActive
-                  ? (theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderControl.withValues(
-                            alpha: theme.isDark ? 0.72 : 0.62,
-                          ))
-                  : const Color(0x00000000));
+            : (isActive || pressed
+                  ? hoverPressTint(theme, pressed: pressed)
+                  : null);
         final labelWidget = searchQuery.isNotEmpty
             ? buildFuzzyHighlightedLabel(
                 context: context,
@@ -164,6 +154,7 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
                 text: option.label,
                 query: searchQuery,
                 isSelected: selected,
+                color: selected ? theme.accentBrass : theme.inkPrimary,
               )
             : InkText(
                 option.label,
@@ -173,32 +164,23 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
                 color: selected ? theme.accentBrass : theme.inkPrimary,
                 singleLine: true,
               );
+        final showBorder = useFocusBorder && focused && showKeyCue;
         final content = EaseDecoration(
+          snap: pressed,
           decoration: BoxDecoration(
             color: rowFill,
             borderRadius: BistreRadius.chip,
-            border: useFocusBorder
-                ? Border.all(
-                    color: focused && showKeyCue
-                        ? calibratedFocusRingColor(theme)
-                        : const Color(0x00000000),
-                    width: 2,
-                  )
-                : null,
+            border: Border.all(
+              color: showBorder
+                  ? calibratedFocusRingColor(theme)
+                  : (selected && theme.reducedEffects
+                        ? theme.borderControl
+                        : const Color(0x00000000)),
+            ),
           ),
-          child: BistreSpacing.steb(6, 8, 10, 8).pad(
+          child: BistreSpacing.xy(10, 8).pad(
             bistreRow(
               [
-                SizedBox(
-                  width: 2.5,
-                  height: 14,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: indicatorColor,
-                      borderRadius: BistreRadius.full,
-                    ),
-                  ),
-                ),
                 if (option.leading != null) option.leading!,
                 labelWidget.exp,
                 if (hasBadge)
@@ -208,7 +190,7 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
                     tabularFigures: true,
                     singleLine: true,
                   ),
-                if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
+                if (selected) BistreUiIcon.check.glyph(14, theme.accentBrass),
               ],
               spacing: 8,
               max: true,
@@ -227,8 +209,9 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
   }
 }
 
-/// Searchable vertical listbox body rendered inside [BistreDropdown]'s popover.
-class BistreSearchableDropdownBody<T> extends StatefulWidget {
+/// Searchable vertical listbox body rendered inside [BistreDropdown]'s popover,
+/// backed by [BistreSearchableLedger].
+class BistreSearchableDropdownBody<T> extends StatelessWidget {
   const BistreSearchableDropdownBody({
     super.key,
     required this.options,
@@ -249,207 +232,36 @@ class BistreSearchableDropdownBody<T> extends StatefulWidget {
   final double listMaxHeight;
 
   @override
-  State<BistreSearchableDropdownBody<T>> createState() =>
-      _BistreSearchableDropdownBodyState<T>();
-}
-
-class _BistreSearchableDropdownBodyState<T>
-    extends State<BistreSearchableDropdownBody<T>> {
-  final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode(
-    debugLabel: 'bistre_dropdown_search',
-  );
-  final ScrollController _scrollCtrl = ScrollController();
-  late FuzzySearchIndex<BistreDropdownOption<T>> _index;
-  int _highlightedIndex = 0;
-  bool _keyboardFocus = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _index = _buildIndex();
-    final idx = widget.options.indexWhere((o) => o.value == widget.selected);
-    _highlightedIndex = idx >= 0 ? idx : 0;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _searchFocus.requestFocus();
-      if (_highlightedIndex > 0) {
-        BistreListboxScroll.revealScrollIndex(
-          context,
-          _scrollCtrl,
-          index: _highlightedIndex,
-          itemCount: widget.options.length,
-          reduceMotionOverride: true,
-        );
-      }
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant BistreSearchableDropdownBody<T> oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.options, widget.options)) _index = _buildIndex();
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    _searchFocus.dispose();
-    _scrollCtrl.dispose();
-    super.dispose();
-  }
-
-  FuzzySearchIndex<BistreDropdownOption<T>> _buildIndex() =>
-      FuzzySearchIndex<BistreDropdownOption<T>>(
-        widget.options,
-        fieldsOf: dropdownOptionSearchFields,
+  Widget build(BuildContext context) =>
+      BistreSearchableLedger<BistreDropdownOption<T>>(
+        items: options,
+        labelOf: (o) => o.label,
+        badgeOf: (o) => o.badge ?? '',
+        leadingOf: (o, _) => o.leading ?? const SizedBox.shrink(),
+        searchFieldsOf: dropdownOptionSearchFields,
+        isSelected: (o) => o.value == selected,
+        onSelected: onSelected,
+        onDismiss: onDismiss,
+        searchPlaceholder: searchPlaceholder ?? '',
+        searchFieldKey:
+            searchFieldKey ??
+            const ValueKey<String>('bistre_dropdown_search_input'),
+        showDividers: false,
+        frameless: true,
+        autofocus: true,
+        compact: true,
+        maxHeight: listMaxHeight,
+        fadeColor: BistreTheme.of(context).bgElevated,
+        itemBuilder: (_, opt, sel, highlighted, query, onTap, onHover) =>
+            BistreDropdownOptionRow<T>(
+              option: opt,
+              selected: sel,
+              highlighted: highlighted,
+              showKeyCue: highlighted,
+              includeBadgeInSemantics: true,
+              searchQuery: query,
+              onTap: onTap,
+              onHoverChanged: onHover,
+            ),
       );
-
-  KeyEventResult _handleKey(
-    FocusNode _,
-    KeyEvent event,
-    List<BistreDropdownOption<T>> filtered,
-  ) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      widget.onDismiss();
-      return KeyEventResult.handled;
-    }
-    if (filtered.isEmpty) return KeyEventResult.ignored;
-    final next = BistreListboxStep.nextIndex(
-      event,
-      currentIndex: _highlightedIndex,
-      itemCount: filtered.length,
-      allowHomeEnd: _searchCtrl.text.isEmpty,
-      allowRepeat: true,
-      composingValue: _searchCtrl.value,
-    );
-    if (next == null) return KeyEventResult.ignored;
-    setState(() {
-      _highlightedIndex = next;
-      _keyboardFocus = true;
-    });
-    BistreListboxScroll.revealScrollIndex(
-      context,
-      _scrollCtrl,
-      index: next,
-      itemCount: filtered.length,
-    );
-    return KeyEventResult.handled;
-  }
-
-  String _resolvePlaceholder(BistreLocalizationController? l10n) =>
-      widget.searchPlaceholder != null && widget.searchPlaceholder!.isNotEmpty
-      ? widget.searchPlaceholder!
-      : l10n?.t(L10nKey.settingsSearchPlaceholder) ?? 'Search...';
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = context
-        .dependOnInheritedWidgetOfExactType<BistreLocalizations>()
-        ?.notifier;
-    final query = _searchCtrl.text.trim();
-    final filtered = _index.search(query);
-    final safeIdx = filtered.isEmpty
-        ? 0
-        : _highlightedIndex.clamp(0, filtered.length - 1);
-    final placeholder = _resolvePlaceholder(l10n);
-    final countText = query.isNotEmpty
-        ? '${filtered.length} / ${widget.options.length}'
-        : '${widget.options.length}';
-
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: (node, event) => _handleKey(node, event, filtered),
-      child: bistreColumn([
-        BistreSpacing.steb(2, 2, 2, 6).pad(
-          QuillInput(
-            key:
-                widget.searchFieldKey ??
-                const ValueKey<String>('bistre_dropdown_search_input'),
-            controller: _searchCtrl,
-            focusNode: _searchFocus,
-            placeholder: placeholder,
-            semanticsLabel: placeholder,
-            maxLines: 1,
-            compact: true,
-            leading: BistreUiIcon.search.glyph(13, theme.inkSecondary),
-            trailing: bistreRow([
-              if (widget.options.isNotEmpty)
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: InkText.caption(
-                    countText,
-                    color: theme.inkMuted,
-                    tabularFigures: true,
-                    singleLine: true,
-                  ),
-                ),
-              if (_searchCtrl.text.isNotEmpty)
-                bistreCloseButton(
-                  l10n?.t(L10nKey.settingsClearSearch) ?? 'Clear search',
-                  () {
-                    setState(() {
-                      _searchCtrl.clear();
-                      _highlightedIndex = 0;
-                    });
-                    _searchFocus.requestFocus();
-                  },
-                  size: 12,
-                ),
-            ], spacing: 4),
-            onChanged: (_) => setState(() {
-              _highlightedIndex = 0;
-              _keyboardFocus = true;
-            }),
-            onSubmitted: () {
-              if (filtered.isNotEmpty) widget.onSelected(filtered[safeIdx]);
-            },
-          ),
-        ),
-        const FolioDivider(),
-        if (filtered.isEmpty)
-          FolioEmptyState.compact(
-            icon: BistreUiIcon.search,
-            title: l10n?.t(L10nKey.commonNoMatches) ?? 'No matches',
-            announce: true,
-            padding: BistreSpacing.xy(10, 10),
-          )
-        else
-          Flexible(
-            child: BistreDropdownOptionList(
-              itemCount: filtered.length,
-              fadeColor: theme.bgElevated,
-              controller: _scrollCtrl,
-              itemBuilder: (_, i) {
-                final opt = filtered[i];
-                final highlighted = i == safeIdx;
-                return BistreDropdownOptionRow<T>(
-                  option: opt,
-                  selected: opt.value == widget.selected,
-                  highlighted: highlighted,
-                  showKeyCue:
-                      highlighted && (_keyboardFocus || query.isNotEmpty),
-                  includeBadgeInSemantics: true,
-                  searchQuery: query,
-                  onTap: () => widget.onSelected(opt),
-                  onHoverChanged: (inside) {
-                    if (inside && _highlightedIndex != i) {
-                      setState(() {
-                        _highlightedIndex = i;
-                        _keyboardFocus = false;
-                      });
-                    }
-                  },
-                );
-              },
-            ).constrain(maxHeight: widget.listMaxHeight),
-          ),
-      ]),
-    );
-  }
 }

@@ -11,14 +11,9 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_ledger_widgets.dart';
 import '../shared/settings_rows.dart' show settingsTrailingActionWidth;
 
 /// Calm archival hairline-ruled ledger for destructive local data reset and wipe actions.
-///
-/// Separates irreversible operations from routine storage inspection using directional
-/// `2.5 px` `statusErr` rubric rails and inline two-press confirmation (zero modal
-/// boilerplate or nested boxes).
 class StorageResetLedger extends StatelessWidget {
   const StorageResetLedger({super.key, required this.controller});
 
@@ -46,21 +41,11 @@ class StorageResetLedger extends StatelessWidget {
     ),
   );
 
-  Widget _rubricRow(
-    BistreThemeData theme, {
-    required Key rubricKey,
-    required Widget child,
-  }) => SettingsRubricRow(
-    rubricKey: rubricKey,
-    rubricColor: theme.statusErr,
-    padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 0, 0),
-    rubricInset: 10,
-    child: child,
-  );
+  Widget _rubricRow({required Key rubricKey, required Widget child}) =>
+      KeyedSubtree(key: rubricKey, child: child);
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final tr = l10n.t;
     final ctrl = controller;
@@ -70,7 +55,6 @@ class StorageResetLedger extends StatelessWidget {
       children: [
         if (ctrl.threads.isNotEmpty)
           _rubricRow(
-            theme,
             rubricKey: const Key('storage_reset_chats_rubric'),
             child: BistreSettingRow(
               label: tr(L10nKey.settingsStorageDeleteAllChats),
@@ -87,7 +71,6 @@ class StorageResetLedger extends StatelessWidget {
             ),
           ),
         _rubricRow(
-          theme,
           rubricKey: const Key('storage_reset_settings_rubric'),
           child: BistreSettingRow(
             anchorKey: 'updates.reset_settings',
@@ -104,7 +87,6 @@ class StorageResetLedger extends StatelessWidget {
           ),
         ),
         _rubricRow(
-          theme,
           rubricKey: const Key('storage_erase_all_rubric'),
           child: BistreSettingRow(
             anchorKey: 'updates.erase_all',

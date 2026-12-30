@@ -2,7 +2,6 @@ import 'package:flutter/rendering.dart' show SelectionRegistrar;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/formatters.dart' show bidiIsolateRtl;
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -128,87 +127,32 @@ final class CodeSurfaceEnv {
       isPhone == other.isPhone;
 }
 
-/// Interactive header button kinds rendered directly by `RenderCodeBlockSurface`.
-enum CodeActionKind { svgToggle, wrap, fold, save, copy }
-
-/// Single source of truth for code block header actions, semantics overlay, and
-/// context menu entries.
-typedef CodeActionSpec = ({
-  CodeActionKind kind,
-  BistreUiIcon icon,
-  String label,
-  bool active,
-  bool? expanded,
-  bool? toggled,
-  String? text,
-});
-
-/// Immutable presentation config passed from `CodeBlockRenderSurface` to
-/// `RenderCodeBlockSurface` and `paintCodeBlockSurface`.
+/// Immutable body presentation config passed to [RenderCodeBlockSurface].
 final class CodeSurfaceConfig {
   const CodeSurfaceConfig({
     required this.env,
     required this.wrap,
-    required this.folded,
-    required this.foldProgress,
-    required this.foldTurns,
-    required this.copied,
-    required this.copyProgress,
-    required this.isSvg,
-    required this.previewSvg,
-    this.hasExternalBody = false,
-    this.actionsProminent = true,
     this.highlight = true,
-    required this.hasSaveAction,
-    required this.onAction,
     required this.onOverflowChanged,
   });
 
   final CodeSurfaceEnv env;
-  final bool wrap,
-      folded,
-      copied,
-      isSvg,
-      previewSvg,
-      hasExternalBody,
-      actionsProminent,
-      highlight,
-      hasSaveAction;
-  final double foldProgress, foldTurns, copyProgress;
-  final ValueChanged<CodeActionKind> onAction;
+  final bool wrap, highlight;
   final ValueChanged<bool> onOverflowChanged;
 
   CodeSurfaceConfig withEnv(CodeSurfaceEnv nextEnv) => CodeSurfaceConfig(
     env: nextEnv,
     wrap: wrap,
-    folded: folded,
-    foldProgress: foldProgress,
-    foldTurns: foldTurns,
-    copied: copied,
-    copyProgress: copyProgress,
-    isSvg: isSvg,
-    previewSvg: previewSvg,
-    hasExternalBody: hasExternalBody,
-    actionsProminent: actionsProminent,
     highlight: highlight,
-    hasSaveAction: hasSaveAction,
-    onAction: onAction,
     onOverflowChanged: onOverflowChanged,
   );
 
-  ({
-    bool styleReset,
-    bool layoutChanged,
-    bool paintOnlyChanged,
-    bool copiedChanged,
-  })
-  diff(
+  ({bool styleReset, bool layoutChanged, bool paintOnlyChanged}) diff(
     CodeSurfaceConfig next, {
     required CodeSurfaceEnv oldEnv,
     required CodeSurfaceEnv nextEnv,
     required bool languageChanged,
   }) {
-    final copiedChanged = copied != next.copied;
     final styleReset =
         oldEnv.theme != nextEnv.theme ||
         languageChanged ||
@@ -218,53 +162,16 @@ final class CodeSurfaceConfig {
     final layoutChanged =
         styleReset ||
         wrap != next.wrap ||
-        folded != next.folded ||
-        (foldProgress - next.foldProgress).abs() > 0.0001 ||
-        isSvg != next.isSvg ||
-        previewSvg != next.previewSvg ||
-        hasExternalBody != next.hasExternalBody ||
-        hasSaveAction != next.hasSaveAction ||
-        oldEnv.textScaler != nextEnv.textScaler ||
-        oldEnv.iconScale != nextEnv.iconScale ||
-        oldEnv.l10n?.currentCatalog != nextEnv.l10n?.currentCatalog ||
-        oldEnv.textDirection != nextEnv.textDirection;
+        oldEnv.textScaler != nextEnv.textScaler;
     final paintOnlyChanged =
-        (foldTurns - next.foldTurns).abs() > 0.0001 ||
-        copiedChanged ||
-        actionsProminent != next.actionsProminent ||
-        (copyProgress - next.copyProgress).abs() > 0.0001 ||
         oldEnv.dpr != nextEnv.dpr ||
         oldEnv.selectionColor != nextEnv.selectionColor;
     return (
       styleReset: styleReset,
       layoutChanged: layoutChanged,
       paintOnlyChanged: paintOnlyChanged,
-      copiedChanged: copiedChanged,
     );
   }
-}
-
-/// Hit-testable and semantically exposed header action button descriptor.
-final class CodeActionSlot {
-  const CodeActionSlot({
-    required this.kind,
-    required this.icon,
-    required this.label,
-    required this.rect,
-    this.active = false,
-    this.expanded,
-    this.toggled,
-    this.textLabel,
-  });
-
-  final CodeActionKind kind;
-  final BistreUiIcon icon;
-  final String label;
-  final Rect rect;
-  final bool active;
-  final bool? expanded;
-  final bool? toggled;
-  final String? textLabel;
 }
 
 /// Counts non-trailing-whitespace lines in a code block tail.
@@ -418,6 +325,7 @@ final class CodeBlockController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Updates only the shared environment snapshot.
   void updateEnv(CodeSurfaceEnv env) {
     if (_env != null && _env!.sameVisuals(env)) return;
     _env = env;

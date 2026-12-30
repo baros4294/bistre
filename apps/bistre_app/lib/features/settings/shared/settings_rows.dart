@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
@@ -114,11 +116,11 @@ double settingsTrailingDropdownWidth(BuildContext context) =>
 
 /// Viewport-clamped uniform column width for trailing Settings dropdowns, ledger filters,
 /// and stacked trailing action buttons.
-double settingsClampedTrailingWidth(BuildContext context, {double? target}) =>
-    (MediaQuery.sizeOf(context).width - 48.0).clamp(
-      140.0,
-      target ?? settingsTrailingDropdownWidth(context),
-    );
+double settingsClampedTrailingWidth(BuildContext context, {double? target}) {
+  final maxW = target ?? settingsTrailingDropdownWidth(context);
+  final minW = math.min(140.0, maxW);
+  return (MediaQuery.sizeOf(context).width - 48.0).clamp(minW, maxW);
+}
 
 /// Uniform trailing column width for stacked Settings action buttons.
 double settingsTrailingActionWidth(BuildContext context) =>
@@ -415,7 +417,7 @@ class SettingsInputRow extends StatelessWidget {
   }
 }
 
-/// Compact single-line search [QuillInput] with an inline clear button when non-empty.
+/// Compact single-line search field backed by [BistreSearchField] with inline clear.
 Widget buildSettingsSearchField(
   BistreLocalizationController l10n, {
   Key? fieldKey,
@@ -424,31 +426,18 @@ Widget buildSettingsSearchField(
   required String placeholder,
   required VoidCallback onChanged,
   VoidCallback? onSubmitted,
-}) => QuillInput(
-  key: fieldKey,
+}) => BistreSearchField(
+  inputKey: fieldKey,
   controller: controller,
   focusNode: focusNode,
   placeholder: placeholder,
   semanticsLabel: placeholder,
-  maxLines: 1,
+  clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
   compact: true,
-  tonal: true,
-  inset: true,
-  submitOnEnter: false,
   onChanged: (_) => onChanged(),
-  onSubmitted: onSubmitted ?? () {},
-  leading: Builder(
-    builder: (ctx) => BistreUiIcon.search.glyph(
-      13,
-      focusNode.hasFocus
-          ? BistreTheme.of(ctx).accentBrass
-          : BistreTheme.of(ctx).inkMuted,
-    ),
-  ),
-  trailing: controller.text.isEmpty
-      ? null
-      : bistreCloseButton(l10n.t(L10nKey.settingsClearSearch), () {
-          controller.clear();
-          onChanged();
-        }, size: 12),
+  onClear: () {
+    controller.clear();
+    onChanged();
+  },
+  onSubmitted: onSubmitted,
 );

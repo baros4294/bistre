@@ -4,12 +4,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/feed/content_direction.dart';
 import 'memory_ledger_facets.dart';
 
 /// Formats a compact, tabular-numeral timestamp for a memory ledger row using
@@ -96,8 +96,6 @@ class MemoryLedgerRow extends StatelessWidget {
   final Future<void> Function() onDelete;
   final VoidCallback? onCopy;
   final VoidCallback? onSelect;
-
-  static const double _kRailStartInset = 12.0;
 
   @override
   Widget build(BuildContext context) {
@@ -271,77 +269,67 @@ class MemoryLedgerRow extends StatelessWidget {
 
     if (compactPhone) {
       return rowPadding.pad(
-        BistreSpacing.only(s: _kRailStartInset).pad(
-          bistreColumn(
-            [
-              selectableProse,
-              if (meta != null) meta,
-              Align(alignment: AlignmentDirectional.centerEnd, child: actions),
-            ],
-            spacing: 4,
-            start: true,
-          ),
+        bistreColumn(
+          [
+            selectableProse,
+            if (meta != null) meta,
+            Align(alignment: AlignmentDirectional.centerEnd, child: actions),
+          ],
+          spacing: 4,
+          start: true,
         ),
       );
     }
 
     return rowPadding.pad(
-      BistreSpacing.only(s: _kRailStartInset).pad(
-        bistreRow([
-          bistreColumn(
-            [selectableProse, if (meta != null) meta],
-            spacing: 4,
-            start: true,
-          ).exp,
-          RestAccessibleActions(
-            visible: showActions,
-            child: BistreSpacing.only(s: BistreSpacing.s8).pad(actions),
-          ),
-        ], max: true),
-      ),
+      bistreRow([
+        bistreColumn(
+          [selectableProse, if (meta != null) meta],
+          spacing: 4,
+          start: true,
+        ).exp,
+        RestAccessibleActions(
+          visible: showActions,
+          child: BistreSpacing.only(s: BistreSpacing.s8).pad(actions),
+        ),
+      ], max: true),
     );
   }
 
   Widget _buildEditRow(BistreThemeData t, BistreLocalizationController l) =>
-      Stack(
-        children: [
-          ColoredBox(
-            color: t.hoverTint,
-            child: rowPadding.pad(
-              BistreSpacing.only(s: _kRailStartInset).pad(
-                bistreColumn([
-                  QuillInput(
-                    controller: editController,
-                    focusNode: editFocus,
-                    placeholder: placeholder,
-                    semanticsLabel: l.t(L10nKey.memoryEdit, {
-                      'content': entry.content,
-                    }),
-                    maxLines: 3,
-                    compact: true,
-                    onSubmitted: () => unawaited(onCommitEdit()),
-                  ),
-                  bistreWrap(
-                    [
-                      EngravedButton(
-                        label: l.t(L10nKey.threadCancel),
-                        compact: true,
-                        onPressed: onCancelEdit,
-                      ),
-                      EngravedButton(
-                        label: l.t(L10nKey.threadSave),
-                        primary: true,
-                        compact: true,
-                        onPressed: () => unawaited(onCommitEdit()),
-                      ),
-                    ],
-                    spacing: BistreSpacing.s8,
-                    alignment: WrapAlignment.end,
-                  ),
-                ], spacing: BistreSpacing.s8),
-              ),
+      ColoredBox(
+        color: t.hoverTint,
+        child: rowPadding.pad(
+          bistreColumn([
+            QuillInput(
+              controller: editController,
+              focusNode: editFocus,
+              placeholder: placeholder,
+              semanticsLabel: l.t(L10nKey.memoryEdit, {
+                'content': entry.content,
+              }),
+              maxLines: 3,
+              compact: true,
+              onSubmitted: () => unawaited(onCommitEdit()),
             ),
-          ),
-        ],
+            bistreWrap(
+              [
+                EngravedButton(
+                  label: l.t(L10nKey.threadCancel),
+                  compact: true,
+                  onPressed: onCancelEdit,
+                ),
+                EngravedButton(
+                  label: l.t(L10nKey.threadSave),
+                  primary: true,
+                  compact: true,
+                  onPressed: () => unawaited(onCommitEdit()),
+                ),
+              ],
+              spacing: BistreSpacing.s8,
+              alignment: WrapAlignment.end,
+            ),
+          ], spacing: BistreSpacing.s8),
+        ),
       );
 }

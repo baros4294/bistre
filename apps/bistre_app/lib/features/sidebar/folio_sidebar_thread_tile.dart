@@ -8,30 +8,26 @@ import '../../design/controls/bistre_haptics.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/layout/content_direction.dart';
 import '../../design/layout/fuzzy_search.dart';
 import '../../design/overlays/context_menu.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/ink_text_style.dart';
-import '../../design/primitives/tap_target_expander.dart';
-import '../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_bulk_bar.dart';
 import 'folio_sidebar_rows.dart';
-
-export 'folio_sidebar_pin_mark.dart' show SidebarPinMark, SidebarPinMarkPainter;
 
 const Map<ShortcutActivator, Intent> _kThreadEnterShortcut = {
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
 };
 
-/// Thread history row with a `2.5 px` start-edge `accentBrass`
-/// active rail (RTL-mirrored), flat tonal active/hover hierarchy, subtle tabular
+/// Thread history row with flat tonal active/hover hierarchy, subtle tabular
 /// timestamp at rest, VSYNC live streaming indicator, and quiet hover/focus-reveal
-/// row actions.
+/// row actions (`32 dp` desktop / `44 dp` mobile).
 class ThreadListTile extends StatefulWidget {
   const ThreadListTile({
     super.key,
@@ -85,6 +81,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
 
   @override
   void dispose() {
+    _menuCtrl.dispose();
     _menuFocus.dispose();
     super.dispose();
   }
@@ -171,13 +168,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
         : theme.inkMuted;
     return BistreSpacing.only(s: 6, e: 4).pad(
       bistreRow([
-        if (showPin)
-          SidebarPinMark(
-            pinned: true,
-            size: 10,
-            color: theme.accentBrass,
-            reduceMotionOverride: widget.reduceMotionOverride,
-          ),
+        if (showPin) BistreUiIcon.pinFilled.glyph(10, theme.accentBrass),
         if (ts != null && ts.isNotEmpty)
           InkText.caption(
             ts,
@@ -214,38 +205,19 @@ class _ThreadListTileState extends State<ThreadListTile> {
         e.onSelected!();
       }, autofocusFirst: true),
     );
-    if (isTouchPlatform) {
-      return AdaptiveTapTarget(compact: true, child: overflowBtn);
-    }
+    if (isTouchPlatform) return overflowBtn;
     final isPinned = widget.thread.isPinned;
-    final pinColor = isPinned ? theme.accentBrass : theme.inkSecondary;
     return bistreRow([
-      BistreInteractive(
+      BistreIconButton(
+        icon: isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+        morphIcon: true,
+        size: 12,
+        dimension: 24,
+        color: isPinned ? theme.accentBrass : theme.inkSecondary,
         semanticsLabel: l10n.t(
           isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
         ),
-        focusBorderRadius: 6,
-        onTap: widget.onTogglePin,
-        builder: (ctx, hovered, _) => SizedBox.square(
-          dimension: 24 * iconScaleOf(ctx),
-          child: DecoratedBox(
-            decoration: bistreBox(
-              color: hovered ? theme.hoverTint : null,
-              radius: BistreRadius.chip,
-              borderColor: hovered && theme.reducedEffects
-                  ? theme.borderControl
-                  : null,
-            ),
-            child: Center(
-              child: SidebarPinMark(
-                pinned: isPinned,
-                size: 12,
-                color: hovered && !isPinned ? theme.inkPrimary : pinColor,
-                reduceMotionOverride: widget.reduceMotionOverride,
-              ),
-            ),
-          ),
-        ),
+        onPressed: widget.onTogglePin,
       ),
       overflowBtn,
     ], spacing: 2);
@@ -260,7 +232,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
 
     final touchViewport =
         isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
-    final rowMinHeight = touchViewport ? 34.0 : 24.0;
+    final rowMinHeight = touchViewport ? 34.0 : 22.0;
 
     return BistreSpacing.only(b: 2).pad(
       ContextMenuRegion(
@@ -278,36 +250,16 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       widget.isConfirmingDelete ||
                       _menuOpen ||
                       (isTouchPlatform && widget.isSelected));
-              final activeFill = theme.reducedEffects
-                  ? theme.bgElevated
-                  : (theme.isDark
-                        ? BistreHsv.blendOver(
-                            theme.accentBrass.withValues(alpha: 0.11),
-                            theme.bgElevated,
-                          )
-                        : BistreHsv.blendOver(
-                            theme.accentBrass.withValues(alpha: 0.12),
-                            theme.bgSurface,
-                          ));
-              final activeBorder = theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.accentBrass.withValues(
-                      alpha: theme.isDark ? 0.28 : 0.24,
-                    );
+              final activeFill = theme.activeSelectionFill(theme.bgSurface);
               final bulkFill = theme.reducedEffects
                   ? theme.bgElevated
                   : BistreHsv.blendOver(
                       theme.accentWax.withValues(
-                        alpha: theme.isDark ? 0.16 : 0.10,
+                        alpha: theme.isDark ? 0.22 : 0.14,
                       ),
                       theme.bgSurface,
                     );
               final rowHighlighted = widget.isBulkSelected || widget.isSelected;
-              final railColor = widget.isBulkSelected
-                  ? (theme.reducedEffects ? theme.inkPrimary : theme.accentWax)
-                  : (theme.reducedEffects
-                        ? theme.inkPrimary
-                        : theme.accentBrass);
               return BistreFocusWithinRing(
                 hasFocusWithin: hasFocusWithin,
                 borderRadius: BistreRadius.control,
@@ -320,78 +272,48 @@ class _ThreadListTileState extends State<ThreadListTile> {
                         ? activeFill
                         : (hovered ? theme.hoverTint : null),
                     radius: BistreRadius.control,
-                    borderColor: widget.isBulkSelected
-                        ? (theme.reducedEffects
-                              ? theme.borderControl
-                              : theme.accentWax.withValues(alpha: 0.30))
-                        : widget.isSelected
-                        ? activeBorder
+                    borderColor: rowHighlighted && theme.reducedEffects
+                        ? theme.borderControl
                         : null,
                   ),
-                  child: Stack(
-                    children: [
-                      BistreSpacing.steb(11, 5, 6, 5).pad(
-                        ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: rowMinHeight),
-                          child: bistreRow([
-                            if (widget.selectionMode)
-                              SidebarBulkCheckbox(
-                                visible: true,
-                                checked: widget.isBulkSelected,
-                                semanticsLabel: joinSemanticsLabel(
-                                  l10n.t(L10nKey.threadSelect),
-                                  title,
-                                ),
-                                reduceMotionOverride:
-                                    widget.reduceMotionOverride,
-                                onTap:
-                                    widget.onToggleBulkSelect ?? widget.onTap,
-                              ),
-                            BistreInteractive(
-                              focusNode: widget.focusNode,
-                              selected: rowHighlighted,
-                              showDefaultFocusRing: false,
-                              semanticsLabel: joinSemanticsLabel(
-                                title,
-                                widget.subtitle,
-                              ),
-                              shortcuts: _kThreadEnterShortcut,
-                              onTap: widget.onTap,
-                              builder: (_, _, _) => _buildLeading(theme),
-                            ).exp,
-                            if (widget.runState != ThreadRunState.idle)
-                              _ThreadRunMark(state: widget.runState),
-                            if (!widget.selectionMode)
-                              RestAccessibleActions(
-                                visible: showActions,
-                                reduceMotionOverride:
-                                    widget.reduceMotionOverride,
-                                child: _buildActions(theme, l10n),
-                              ),
-                            if (!showActions && restingMeta != null)
-                              restingMeta,
-                          ], max: true),
-                        ),
-                      ),
-                      if (rowHighlighted)
-                        PositionedDirectional(
-                          key: ValueKey<String>(
-                            'sidebar_thread_rail_${widget.thread.id}',
-                          ),
-                          start: 3,
-                          top: 7,
-                          bottom: 7,
-                          width: 2.5,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: railColor,
-                              borderRadius: const BorderRadius.all(
-                                Radius.circular(2),
-                              ),
+                  child: BistreSpacing.steb(11, 5, 6, 5).pad(
+                    ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: rowMinHeight),
+                      child: bistreRow([
+                        if (widget.selectionMode)
+                          SidebarBulkCheckbox(
+                            visible: true,
+                            checked: widget.isBulkSelected,
+                            semanticsLabel: joinSemanticsLabel(
+                              l10n.t(L10nKey.threadSelect),
+                              title,
                             ),
+                            reduceMotionOverride: widget.reduceMotionOverride,
+                            onTap: widget.onToggleBulkSelect ?? widget.onTap,
                           ),
-                        ),
-                    ],
+                        BistreInteractive(
+                          focusNode: widget.focusNode,
+                          selected: rowHighlighted,
+                          showDefaultFocusRing: false,
+                          semanticsLabel: joinSemanticsLabel(
+                            title,
+                            widget.subtitle,
+                          ),
+                          shortcuts: _kThreadEnterShortcut,
+                          onTap: widget.onTap,
+                          builder: (_, _, _) => _buildLeading(theme),
+                        ).exp,
+                        if (widget.runState != ThreadRunState.idle)
+                          _ThreadRunMark(state: widget.runState),
+                        if (!widget.selectionMode)
+                          RestAccessibleActions(
+                            visible: showActions,
+                            reduceMotionOverride: widget.reduceMotionOverride,
+                            child: _buildActions(theme, l10n),
+                          ),
+                        if (!showActions && restingMeta != null) restingMeta,
+                      ], max: true),
+                    ),
                   ),
                 ),
               );

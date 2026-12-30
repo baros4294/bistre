@@ -375,6 +375,7 @@ Widget buildComposerContextGauge(
     uploadedFilesCount: ctrl.attachments.length,
     showLabel: !compact,
     overLimit: overLimit,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
     loadWithDraft: () =>
         ctrl.threadBranchController.contextBreakdownWithDraft(draftText()),
     onShorten: () =>

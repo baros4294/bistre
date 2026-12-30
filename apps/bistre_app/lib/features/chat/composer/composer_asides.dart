@@ -13,7 +13,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/markdown_folio_view.dart';
-import 'composer_attachments_tray.dart';
 
 /// Tallest side answer above the composer before it scrolls, at 100% text.
 const double kSideAnswerMaxHeight = 280;
@@ -49,20 +48,31 @@ BoxDecoration _cardDecoration(BistreThemeData t) => BoxDecoration(
 Widget _composerCalloutBanner(
   BistreThemeData theme, {
   required Key bannerKey,
+  bool topRounded = false,
   EdgeInsetsGeometry padding = const EdgeInsetsDirectional.fromSTEB(
     BistreSpacing.s12,
-    6,
-    8,
-    6,
+    7,
+    10,
+    7,
   ),
   required Widget child,
-}) => BistreSpacing.steb(8, 8, 8, 0).pad(
-  DecoratedBox(
+}) {
+  final fill = theme.reducedEffects
+      ? theme.bgSurface
+      : theme.bgSurface.withValues(alpha: theme.isDark ? 0.42 : 0.48);
+  final band = ColoredBox(
     key: bannerKey,
-    decoration: _cardDecoration(theme),
-    child: padding.pad(child),
-  ),
-);
+    color: fill,
+    child: bistreColumn([padding.pad(child), const FolioDivider()]),
+  );
+  if (!topRounded) return band;
+  return ClipRRect(
+    borderRadius: const BorderRadius.vertical(
+      top: Radius.circular(BistreRadius.r14 - 1),
+    ),
+    child: band,
+  );
+}
 
 /// Queued steering & follow-up banner rendered above the composer input.
 Widget buildComposerSteeringBanner(
@@ -213,6 +223,7 @@ Widget buildComposerDraftRecoveryBanner(
   return _composerCalloutBanner(
     t,
     bannerKey: const Key('composer_draft_recovery_banner'),
+    topRounded: true,
     child: bistreRow(
       [
         const BistreIcon.accent(BistreUiIcon.edit, size: 13),
@@ -248,6 +259,7 @@ Widget buildComposerQuoteBanner(
   return _composerCalloutBanner(
     t,
     bannerKey: const Key('composer_quote_banner'),
+    topRounded: topRounded,
     child: bistreRow(
       [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
@@ -370,15 +382,3 @@ class _SideAnswerCard extends StatelessWidget {
     ).constrain(maxHeight: viewportCap);
   }
 }
-
-/// Builds the composer's staged attachment tray above the text field.
-Widget buildComposerAttachments(BuildContext context, FolioController ctrl) =>
-    ComposerAttachmentsTray(controller: ctrl);
-
-/// Removable attachment row shown inside [ComposerAttachmentsTray].
-Widget buildComposerAttachmentChip(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  FolioController ctrl,
-  ComposerAttachment att,
-) => buildComposerAttachmentRow(theme, l10n, ctrl, att);

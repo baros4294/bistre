@@ -20,13 +20,14 @@ class ContextBudgetMeter extends StatefulWidget {
     required this.trackColor,
     this.height = 3.0,
     this.highContrast = false,
+    this.reduceMotionOverride = false,
     this.highlightedIndex,
   });
 
   final List<ContextBudgetSegment> segments;
   final Color trackColor;
   final double height;
-  final bool highContrast;
+  final bool highContrast, reduceMotionOverride;
 
   /// Optional index into [segments] illuminated when hovering/focusing a ledger row.
   final int? highlightedIndex;
@@ -85,10 +86,15 @@ class _ContextBudgetMeterState extends State<ContextBudgetMeter>
     return result;
   }
 
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_controller.isAnimating && BistreMotion.shouldReduceMotion(context)) {
+    if (_controller.isAnimating && _reduced) {
       _controller.stop();
       _fromSlices = _toSlices;
       _controller.value = 1.0;
@@ -100,7 +106,7 @@ class _ContextBudgetMeterState extends State<ContextBudgetMeter>
     super.didUpdateWidget(oldWidget);
     final next = _normalize(widget.segments);
     if (listEquals(next, _toSlices)) return;
-    if (BistreMotion.shouldReduceMotion(context)) {
+    if (_reduced) {
       _controller.stop();
       _fromSlices = next;
       _toSlices = next;

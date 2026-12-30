@@ -1,8 +1,8 @@
 import 'dart:convert';
 
+import '../../../design/layout/plain_preview.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/plain_preview.dart';
 import 'tool_timeline_view.dart';
 import 'turn_timeline.dart';
 

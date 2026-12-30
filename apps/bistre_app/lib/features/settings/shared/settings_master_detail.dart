@@ -57,7 +57,7 @@ class SettingsDrilldownRow extends StatelessWidget {
               spacing: 2,
               start: true,
             ).exp,
-            BistreUiIcon.chevronEnd.glyph(14, theme.inkMuted),
+            BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
           ],
           spacing: BistreSpacing.s12,
           max: true,
@@ -227,7 +227,7 @@ class SettingsEntityTile extends StatelessWidget {
       ],
       if (cardRow) ...[
         const SizedBox(width: 8),
-        BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
+        BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
       ],
     ], max: true);
   }
@@ -330,7 +330,6 @@ class SettingsExpandableSection extends StatelessWidget {
             VSyncDisclosureChevron(
               open: expanded,
               vertical: true,
-              size: 14,
               color: expanded ? railColor : theme.inkMuted,
               reduceMotionOverride: reduceMotionOverride,
             ),

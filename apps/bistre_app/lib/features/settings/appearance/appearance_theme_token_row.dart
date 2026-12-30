@@ -103,19 +103,13 @@ class _AppearanceThemeTokenRow extends StatelessWidget {
         ? theme.borderControl
         : theme.borderHairline;
     return BistreActionRow(
-      builder: (_, hovered, hasFocusWithin) => EaseDecoration(
+      builder: (_, hovered, _) => EaseDecoration(
         decoration: bistreBox(
           color: isOpen
-              ? (theme.reducedEffects
-                    ? theme.hoverTint
-                    : theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.14 : 0.08,
-                      ))
+              ? theme.activeSelectionFill(theme.bgElevated)
               : (hovered ? theme.hoverTint : null),
           radius: BistreRadius.chip,
-          borderColor: (isOpen || hasFocusWithin || isOverridden)
-              ? ruleColor
-              : null,
+          borderColor: isOpen && theme.reducedEffects ? ruleColor : null,
         ),
         child: BistreSpacing.steb(14, vPad, BistreSpacing.s4, vPad).pad(
           Row(
@@ -136,26 +130,23 @@ class _AppearanceThemeTokenRow extends StatelessWidget {
                 ),
               ).exp,
               if (isOverridden)
-                AdaptiveTapTarget(
-                  child: BistreIconButton(
-                    key: ValueKey<String>('surface_token_reset_$wireKey'),
-                    icon: BistreUiIcon.refresh,
-                    size: 12,
-                    dimension: 28,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAppearanceResetColor,
-                      <String, Object?>{'name': label},
-                    ),
-                    onPressed: () =>
-                        onCommit(overrides.withToken(wireKey, null)),
+                BistreIconButton(
+                  key: ValueKey<String>('surface_token_reset_$wireKey'),
+                  icon: BistreUiIcon.refresh,
+                  size: 13,
+                  dimension: 28,
+                  semanticsLabel: l10n.t(
+                    L10nKey.settingsAppearanceResetColor,
+                    <String, Object?>{'name': label},
                   ),
+                  onPressed: () => onCommit(overrides.withToken(wireKey, null)),
                 ),
               ExcludeSemantics(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: toggle,
                   child: SizedBox(
-                    width: 20,
+                    width: 24,
                     height: touchRow ? 48.0 : 32.0,
                     child: Center(
                       child: VSyncDisclosureChevron(

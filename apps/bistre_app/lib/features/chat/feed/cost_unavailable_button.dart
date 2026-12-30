@@ -25,6 +25,12 @@ class _CostUnavailableButtonState extends State<CostUnavailableButton> {
   final LayerLink _link = LayerLink();
 
   @override
+  void dispose() {
+    _popover.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);

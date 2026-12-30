@@ -105,18 +105,15 @@ class _BistreIconButtonState extends State<BistreIconButton> {
         pressScale: 0.96,
         hoverScale: 1.012,
         stateBuilder: (context, hovered, focused, pressed) {
-          final baseFg =
-              widget.color ??
-              (isActive
-                  ? theme.accentBrass
-                  : hovered || pressed
-                  ? theme.inkPrimary
-                  : theme.inkSecondary);
-          final fgAlpha = !enabled ? 0.40 : 1.0;
-          final fg = fgAlpha == 1.0
-              ? baseFg
-              : baseFg.withValues(alpha: baseFg.a * fgAlpha);
-          final pressBgMul = !enabled ? 0.40 : (pressed ? 1.75 : 1.0);
+          final fg = !enabled
+              ? theme.disabledInk
+              : (widget.color ??
+                    (isActive
+                        ? theme.accentBrass
+                        : hovered || pressed
+                        ? theme.inkPrimary
+                        : theme.inkSecondary));
+          final pressBgMul = !enabled ? 0.40 : (pressed ? 1.5 : 1.0);
           Color scaleBg(Color c) =>
               c.withValues(alpha: (c.a * pressBgMul).clamp(0.0, 1.0));
           final bg = isActive && widget.activeBackgroundColor != null

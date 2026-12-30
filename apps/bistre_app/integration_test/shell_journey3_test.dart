@@ -72,7 +72,6 @@ _bootRealShell(
         walletDailyCeilingMicros: null,
         fontSizePx: 16,
         lineHeightBps: 16500,
-        readingWidthPx: 720,
         activeProviderId: provider.id,
         activeModelId: 'shell-j3-model',
       ),

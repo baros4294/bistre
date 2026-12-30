@@ -63,7 +63,7 @@ class InteractiveSidebarHost extends StatefulWidget {
   final bool gestureEnabled, reduceMotionOverride;
   final ValueChanged<bool>? onOpenChanged;
 
-  static const double maxDrawerWidth = 308.0, drawerWidthFactor = 0.84;
+  static const double maxDrawerWidth = 304.0, drawerWidthFactor = 0.84;
   static const double flingVelocityPxPerSec = 320.0, settleOpenThreshold = 0.42;
 
   @override

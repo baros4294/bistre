@@ -170,7 +170,6 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     return BistreSpacing.only(s: 24, b: accent ? 4 : 2).pad(
       PressFeedback(
         pressScale: kRowPressScale,
-        hoverScale: 1,
         child: PressableArea(
           label: label,
           selected: expanded == null ? active : null,

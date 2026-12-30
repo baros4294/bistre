@@ -7,6 +7,7 @@ import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/folio_surfaces.dart';
+import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -102,7 +103,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     final wrapByDefault = switch (ctrl.settings.codeWrapMode) {
       'on' => true,
       'off' => false,
-      _ => ViewportLayoutScope.isCompactCodeWrapOf(context),
+      _ =>
+        ViewportLayoutScope.isCompactCodeWrapOf(context) &&
+            textScaleOf(context) < 1.5,
     };
 
     return RepaintBoundary(
@@ -270,6 +273,8 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant),
       userName: ctrl.settings.userDisplayName.trim(),
       isPhoneTouch: isTouchPlatform && isPhoneWidth(context),
+      hasMultipleBranches: ctrl.dagProjection.hasMultipleBranches,
+      lastBranchDelta: _coordinator.lastBranchDelta,
       revealNodeId: _coordinator.revealNodeId,
       revealKey: _coordinator.revealKey,
       revealCompare: _coordinator.revealCompare,
@@ -353,6 +358,18 @@ class _MemoizedFeedRowState extends State<_MemoizedFeedRow> {
     final pager = row.branchPager;
     final isComparing =
         pager != null && ctrl.isComparingBranch(pager.parentKey);
+    final compareState = isComparing
+        ? (
+            ctrl.compareBaseIndexFor(pager.parentKey),
+            ctrl.compareSiblingIndexFor(pager.parentKey),
+            ctrl.compareViewModeFor(pager.parentKey),
+            ctrl.compareHydrationErrorFor(pager.parentKey),
+            ctrl.branchCompareFrameFor(
+              pager.parentKey,
+              activeIndex: pager.index,
+            ),
+          )
+        : null;
     final isRevealTarget =
         rowCtx.revealNodeId != null && row.matchesNodeId(rowCtx.revealNodeId!);
     final isAst = row.kind == 'assistant_turn' || row.role == 'assistant';
@@ -363,7 +380,9 @@ class _MemoizedFeedRowState extends State<_MemoizedFeedRow> {
     return (
       row,
       rowCtx.projection.threadId,
-      isComparing,
+      rowCtx.hasMultipleBranches,
+      compareState,
+      pager != null && nodeId != null ? ctrl.descendantCountFor(nodeId) : 0,
       row.kind == 'branch_fold_banner' &&
           ctrl.threadBranchController.isUnfoldingBranch(row.key),
       rowCtx.isPhoneTouch && widget.index + 2 >= rowCtx.itemCount,

@@ -5,11 +5,13 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
-import 'markdown_fenced_special_bodies.dart'
-    show TerminalTranscriptBand, kTerminalPromptLineRe;
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
 
 export 'code_wrap_scope.dart' show kCodeChunkLines;
 
@@ -47,7 +49,6 @@ Widget buildArtifactCopyButton({
   dimension: artifactActionDimension(phone),
   color: ink,
   copiedColor: theme.statusOk,
-  deferChrome: true,
   semanticsLabel: semanticsLabel,
   copiedSemanticsLabel: copiedSemanticsLabel,
   onCopiedChanged: onCopiedChanged,
@@ -228,156 +229,6 @@ BistreUiIcon codeLanguageIcon(String language) {
   };
 }
 
-/// Terminal command + output body with recessed command band and hairline
-/// `1 px` separation between command and output.
-class FencedTerminalBody extends StatelessWidget {
-  const FencedTerminalBody({
-    super.key,
-    required this.bands,
-    required this.wrap,
-    required this.surface,
-  });
-
-  final List<TerminalTranscriptBand> bands;
-  final bool wrap;
-  final Color surface;
-
-  static Color _solve(Color bg, Color fg, double minRatio) => Color(
-    BistreContrast.solveSyntaxToken(
-      bg.toARGB32(),
-      fg.toARGB32(),
-      minRatio: minRatio,
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final dividerColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    final cmdBg = theme.reducedEffects
-        ? theme.bgSurface
-        : theme.recessedSurfaceOn(surface, lightDepth: 0.038, darkDepth: 0.26);
-    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
-    final promptColor = _solve(cmdBg, theme.accentBrass, minRatio);
-    final cmdStyle = BistreTypography.codeBlock(
-      _solve(cmdBg, theme.inkPrimary, minRatio),
-      config: theme.typography,
-      tabularFigures: true,
-    );
-    final outStyle = BistreTypography.codeBlock(
-      _solve(surface, theme.inkSecondary, minRatio),
-      config: theme.typography,
-      tabularFigures: true,
-    );
-    Widget buildColumn(double minW) {
-      Widget bound(Widget child) => wrap
-          ? child
-          : ConstrainedBox(
-              constraints: BoxConstraints(minWidth: minW),
-              child: child,
-            );
-      return Column(
-        crossAxisAlignment: wrap
-            ? CrossAxisAlignment.stretch
-            : CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < bands.length; i++) ...[
-            if (i > 0)
-              bound(
-                SizedBox(
-                  key: ValueKey<String>('terminal_band_divider_$i'),
-                  height: 1,
-                  child: ColoredBox(color: dividerColor),
-                ),
-              ),
-            bound(
-              _buildBand(
-                bands[i],
-                index: i,
-                cmdBg: cmdBg,
-                promptColor: promptColor,
-                style: bands[i].isCommand ? cmdStyle : outStyle,
-              ),
-            ),
-          ],
-        ],
-      );
-    }
-
-    return buildLtrHorizontalScroller(
-      key: const ValueKey<String>('fenced_terminal_body'),
-      wrap: wrap,
-      fadeColor: surface,
-      child: wrap
-          ? buildColumn(0.0)
-          : LayoutBuilder(
-              builder: (_, constraints) => buildColumn(constraints.minWidth),
-            ),
-    );
-  }
-
-  Widget _buildBand(
-    TerminalTranscriptBand band, {
-    required int index,
-    required Color cmdBg,
-    required Color promptColor,
-    required TextStyle style,
-  }) {
-    if (!band.isCommand) {
-      return Padding(
-        key: ValueKey<String>('terminal_output_band_$index'),
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 16, 12),
-        child: Text(
-          band.lines.join('\n'),
-          textDirection: TextDirection.ltr,
-          softWrap: wrap,
-          style: style,
-        ),
-      );
-    }
-    final promptStyle = style.copyWith(
-      color: promptColor,
-      fontWeight: FontWeight.w600,
-    );
-    final cmdStyle = style.copyWith(fontWeight: FontWeight.w500);
-    final spans = <InlineSpan>[
-      for (var i = 0; i < band.lines.length; i++) ...[
-        if (i > 0) const TextSpan(text: '\n'),
-        ..._splitPromptSpans(band.lines[i], promptStyle, cmdStyle),
-      ],
-    ];
-    return DecoratedBox(
-      key: ValueKey<String>('terminal_command_band_$index'),
-      decoration: BoxDecoration(color: cmdBg),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 16, 9),
-        child: Text.rich(
-          TextSpan(children: spans),
-          textDirection: TextDirection.ltr,
-          softWrap: wrap,
-        ),
-      ),
-    );
-  }
-
-  List<InlineSpan> _splitPromptSpans(
-    String line,
-    TextStyle promptStyle,
-    TextStyle cmdStyle,
-  ) {
-    final m = kTerminalPromptLineRe.firstMatch(line);
-    if (m == null) return <InlineSpan>[TextSpan(text: line, style: cmdStyle)];
-    final end = line.indexOf(m.group(1)!) + m.group(1)!.length;
-    return <InlineSpan>[
-      TextSpan(text: line.substring(0, end), style: promptStyle),
-      TextSpan(text: line.substring(end), style: cmdStyle),
-    ];
-  }
-}
-
 /// Interactive zoom-percentage reset chip shared by [DiagramViewerStage].
 Widget buildDiagramZoomResetChip({
   required BistreThemeData theme,
@@ -450,3 +301,93 @@ Widget buildDiagramFloatingBar({
     ),
   ],
 );
+
+/// Builds standard code-block header actions (SVG toggle, wrap, fold, save, copy).
+List<Widget> buildCodeHeaderActions({
+  required BistreThemeData theme,
+  required BistreLocalizationController? l10n,
+  required Color sheetSurface,
+  required bool isPhone,
+  required bool reduceMotion,
+  required bool prominent,
+  required bool isSvg,
+  required bool previewSvg,
+  required bool canWrap,
+  required bool wrap,
+  required bool folded,
+  required VoidCallback onToggleSvg,
+  required VoidCallback onToggleWrap,
+  required VoidCallback onToggleFold,
+  required VoidCallback? onSave,
+  required VoidCallback onCopy,
+  required ValueChanged<bool> onCopiedChanged,
+}) {
+  String label(L10nKey k, String fb) => l10n?.t(k) ?? fb;
+  final dim = artifactActionDimension(isPhone);
+  final ink = resolveArtifactActionInk(
+    theme,
+    sheetSurface,
+    prominent: prominent,
+  );
+  return <Widget>[
+    if (isSvg)
+      EngravedButton(
+        label: previewSvg
+            ? label(L10nKey.chatSvgSource, 'Source')
+            : label(L10nKey.chatSvgPreview, 'Preview'),
+        icon: previewSvg ? BistreUiIcon.code : BistreUiIcon.diagram,
+        iconSize: 12,
+        compact: true,
+        borderless: true,
+        selected: previewSvg,
+        onPressed: onToggleSvg,
+      ),
+    if (canWrap)
+      BistreIconButton(
+        icon: BistreUiIcon.wrap,
+        size: 13,
+        dimension: dim,
+        active: wrap,
+        toggled: wrap,
+        color: ink,
+        semanticsLabel: wrap
+            ? label(L10nKey.chatCodeNoWrap, 'Disable wrap')
+            : label(L10nKey.chatCodeWrap, 'Wrap lines'),
+        onPressed: onToggleWrap,
+      ),
+    BistreIconButton(
+      iconBuilder: (c) => VSyncDisclosureChevron(
+        open: !folded,
+        vertical: true,
+        size: 13,
+        color: c,
+        reduceMotionOverride: reduceMotion,
+      ),
+      dimension: dim,
+      color: ink,
+      expanded: !folded,
+      semanticsLabel: folded
+          ? label(L10nKey.chatCodeUnfold, 'Unfold')
+          : label(L10nKey.chatCodeFold, 'Fold'),
+      onPressed: onToggleFold,
+    ),
+    if (onSave != null)
+      BistreIconButton(
+        icon: BistreUiIcon.download,
+        size: 13,
+        dimension: dim,
+        color: ink,
+        semanticsLabel: label(L10nKey.chatCodeSave, 'Save'),
+        onPressed: onSave,
+      ),
+    buildArtifactCopyButton(
+      theme: theme,
+      ink: ink,
+      phone: isPhone,
+      semanticsLabel: label(L10nKey.chatCodeCopy, 'Copy'),
+      copiedSemanticsLabel: label(L10nKey.chatActionCopied, 'Copied'),
+      onCopiedChanged: onCopiedChanged,
+      onCopy: onCopy,
+    ),
+  ];
+}

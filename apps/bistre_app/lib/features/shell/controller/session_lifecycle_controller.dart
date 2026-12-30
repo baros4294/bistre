@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/plain_preview.dart' show clearPlainPreviewCache;
 import '../../../design/primitives/engraved_icon.dart'
     show clearEngravedVectorPictureCache;
 import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
@@ -11,7 +12,6 @@ import '../../../platform/crash_recorder.dart';
 import '../../../platform/host_bridge.dart';
 import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
-import '../../chat/feed/plain_preview.dart' show clearPlainPreviewCache;
 import '../../chat/markdown/code_syntax_highlighter.dart'
     show clearSyntaxHighlightCaches;
 import '../../chat/markdown/markdown_folio_view.dart';

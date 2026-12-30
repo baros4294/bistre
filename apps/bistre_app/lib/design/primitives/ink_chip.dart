@@ -7,8 +7,9 @@ import '../theme/bistre_theme.dart';
 import 'ink_text.dart';
 import 'tap_target_expander.dart';
 
-/// 8. `InkChip`: Compact toggleable chip with explicit selected state semantics & focus ring.
-class InkChip extends StatefulWidget {
+/// 8. `InkChip`: Compact toggleable chip with explicit selected state semantics,
+/// constant 1 px hairline border (zero layout shift), and keyboard focus ring.
+class InkChip extends StatelessWidget {
   const InkChip({
     super.key,
     required this.label,
@@ -23,90 +24,65 @@ class InkChip extends StatefulWidget {
   final bool selected;
   final VoidCallback onSelected;
   final String? semanticsLabel, tooltip;
-
-  /// Drawn before the label (a format chip's shape).
   final Widget? leading;
-
-  @override
-  State<InkChip> createState() => _InkChipState();
-}
-
-class _InkChipState extends State<InkChip> {
-  bool _pressed = false;
-
-  void _setPressed(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final hintMessage =
-        widget.tooltip ??
-        (widget.semanticsLabel != null && widget.semanticsLabel != widget.label
-            ? widget.semanticsLabel!
+        tooltip ??
+        (semanticsLabel != null && semanticsLabel != label
+            ? semanticsLabel!
             : '');
-    // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return AdaptiveTapTarget(
       compact: true,
       child: HoverHint(
         message: hintMessage,
         child: BistreInteractive(
-          onTap: widget.onSelected,
-          selected: widget.selected,
-          semanticsLabel: widget.semanticsLabel ?? widget.label,
-          pressScale: 0.96,
-          hoverScale: 1.012,
-          builder: (context, hovered, _) => Listener(
-            onPointerDown: (_) => _setPressed(true),
-            onPointerUp: (_) => _setPressed(false),
-            onPointerCancel: (_) => _setPressed(false),
-            child: EaseDecoration(
-              decoration: bistreBox(
-                color: widget.selected
-                    ? oklchSurfaceState(
-                        theme.bgElevated,
-                        theme,
-                        hovered: hovered,
-                        pressed: _pressed,
-                      )
-                    : oklchSurfaceState(
-                        theme.bgSurface,
-                        theme,
-                        hovered: hovered,
-                        pressed: _pressed,
-                      ),
-                borderColor: widget.selected
-                    ? theme.accentBrass
-                    : (hovered || _pressed || theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.borderHairline),
-                borderWidth: widget.selected ? 1.5 : 1,
-                radius: BistreRadius.control,
-                boxShadow: widget.selected && !_pressed
-                    ? theme.cardShadow
-                    : null,
+          onTap: onSelected,
+          selected: selected,
+          semanticsLabel: semanticsLabel ?? label,
+          pressScale: 0.98,
+          stateBuilder: (context, hovered, _, pressed) => EaseDecoration(
+            snap: pressed,
+            decoration: bistreBox(
+              color: selected
+                  ? oklchSurfaceState(
+                      theme.activeSelectionFill(theme.bgSurface),
+                      theme,
+                      hovered: hovered,
+                      pressed: pressed,
+                    )
+                  : oklchSurfaceState(
+                      theme.bgSurface,
+                      theme,
+                      hovered: hovered,
+                      pressed: pressed,
+                    ),
+              borderColor: selected
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.accentBrass)
+                  : (hovered || pressed || theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline),
+              radius: BistreRadius.control,
+            ),
+            child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+              Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: bistreRow([
+                  if (leading case final lead?) lead,
+                  InkText.caption(
+                    label,
+                    color: selected ? theme.inkPrimary : theme.inkSecondary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ).flexible,
+                ], spacing: 6),
               ),
-              child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
-                Center(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: bistreRow([
-                    if (widget.leading case final lead?) lead,
-                    InkText.caption(
-                      widget.label,
-                      color: widget.selected
-                          ? theme.inkPrimary
-                          : theme.inkSecondary,
-                      fontWeight: widget.selected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                    ).flexible,
-                  ], spacing: 6),
-                ),
-              ),
-            ).constrain(minHeight: 36, minWidth: 36),
-          ),
+            ),
+          ).constrain(minHeight: 36, minWidth: 36),
         ),
       ),
     );

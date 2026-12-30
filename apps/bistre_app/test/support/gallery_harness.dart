@@ -302,7 +302,7 @@ const String kRichReply =
     '| Layer | Implementation | Budget |\n| :--- | :---: | ---: |\n'
     '| UI Shell | Pure Widgets | 10 primitives |\n'
     '| Daemon | Rust Tokio | <= 30 MB |\n| Storage | SQLite WAL | p95 <= 15 ms |\n\n'
-    '```mermaid\nflowchart LR\n  UI[Sepia UI] --> FFI[FRB v2 16ms]\n'
+    '```mermaid\nflowchart LR\n  UI[Sepia UI] --> FFI[Direct FFI 16ms]\n'
     '  FFI --> Core[Rust Core]\n  Core --> DB[SQLite WAL]\n```\n';
 
 const String kWriteReply =

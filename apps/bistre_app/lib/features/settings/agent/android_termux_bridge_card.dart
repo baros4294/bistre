@@ -83,7 +83,7 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
     return BistreSettingAnchor(
       anchorKey: 'agent.termux',
       borderRadius: BistreRadius.surface,
-      child: SettingsEditorialPanel(
+      child: FolioSurface(
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(18),
         child: bistreColumn([

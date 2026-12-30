@@ -209,11 +209,15 @@ class _ThreadExportFormatRow extends StatelessWidget {
       semanticsLabel: '$title, $hint',
       focusBorderRadius: 0,
       builder: (_, hov, focused) => EaseDecoration(
-        decoration: activeRailDecoration(
-          theme,
-          selected: selected,
-          hovered: hov,
-          highlighted: focused,
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.activeSelectionFill(theme.bgSurface)
+              : (hov || focused ? theme.hoverTint : null),
+          border: (selected || focused) && theme.reducedEffects
+              ? Border.symmetric(
+                  horizontal: BorderSide(color: theme.borderControl),
+                )
+              : null,
         ),
         child: BistreSpacing.steb(12, vPad, 10, vPad)
             .pad(

@@ -157,6 +157,8 @@ class _SchemaSliderRowState extends State<SchemaSliderRow> {
                 compact: true,
                 inset: true,
                 submitOnEnter: false,
+                textDirection: TextDirection.ltr,
+                technical: true,
                 semanticsLabel: widget.label,
                 onSubmitted: _commitEdit,
               ),

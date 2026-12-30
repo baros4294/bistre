@@ -2,17 +2,14 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_status_mark.dart';
+import '../../design/layout/content_direction.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
-
-/// Standard width for directional start-edge semantic rubric rails in Studio ledgers.
-const double kStudioRubricWidth = 2.5;
 
 /// Viewport width threshold at which Studio row actions reveal quietly on hover/focus.
 const double kStudioDesktopActionBreakpoint = 720.0;
@@ -190,34 +187,6 @@ class StudioLtrMetricText extends StatelessWidget {
   }
 }
 
-/// Flush hairline ledger row with clean spacing and zero vertical accent bars.
-class StudioRubricRow extends StatelessWidget {
-  const StudioRubricRow({
-    super.key,
-    required this.rubricColor,
-    required this.child,
-    this.rubricKey,
-    this.padding = const EdgeInsetsDirectional.fromSTEB(4, 7, 4, 7),
-    this.rubricInset = 5.0,
-    this.rubricVisible = true,
-  });
-
-  final Color rubricColor;
-  final Widget child;
-  final Key? rubricKey;
-  final EdgeInsetsGeometry padding;
-  final double rubricInset;
-  final bool rubricVisible;
-
-  @override
-  Widget build(BuildContext context) {
-    final content = Padding(padding: padding, child: child);
-    return rubricKey == null
-        ? content
-        : KeyedSubtree(key: rubricKey, child: content);
-  }
-}
-
 /// Right-aligned tabular telemetry row pairing a concise label with an LTR-pinned
 /// numeric/timestamp readout and consistent horizontal guttering.
 class StudioTelemetryRow extends StatelessWidget {
@@ -270,33 +239,6 @@ class StudioTelemetryRow extends StatelessWidget {
   }
 }
 
-/// GPU-composited indeterminate hairline activity rule for running Studio jobs.
-/// Snaps cleanly to a static hairline under reduced motion.
-class StudioLiveHairlineRule extends StatelessWidget {
-  const StudioLiveHairlineRule({
-    super.key,
-    this.color,
-    this.height = 2.0,
-    this.reduceMotionOverride = false,
-    this.semanticsLabel,
-  });
-
-  final Color? color;
-  final double height;
-  final bool reduceMotionOverride;
-  final String? semanticsLabel;
-
-  @override
-  Widget build(BuildContext context) => FolioProgressBar(
-    progress: -1,
-    color: color,
-    height: height,
-    borderless: true,
-    reduceMotionOverride: reduceMotionOverride,
-    semanticsLabel: semanticsLabel,
-  );
-}
-
 /// Snapshot of run telemetry displayed in Baseline vs Candidate comparison panes.
 typedef StudioComparisonSnapshot = ({
   EngineAgentRun run,
@@ -336,9 +278,8 @@ class StudioComparisonPane extends StatelessWidget {
         ? formatStudioDurationMs(l10n, snap.avgToolLatencyMs)
         : '-';
     final ts = formatStudioIsoTimestamp(context, l10n, snap.run.updatedAtMs);
-    return StudioRubricRow(
-      rubricKey: ValueKey<String>('studio_compare_rubric_$keyPrefix'),
-      rubricColor: rubricColor,
+    return Padding(
+      key: ValueKey<String>('studio_compare_rubric_$keyPrefix'),
       padding: const EdgeInsetsDirectional.fromSTEB(11, 6, 4, 6),
       child: bistreColumn([
         bistreRow(
@@ -402,8 +343,11 @@ class StudioComparisonPane extends StatelessWidget {
         if (snap.run.status == EngineRunStatus.running)
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
-            child: StudioLiveHairlineRule(
+            child: FolioProgressBar(
+              progress: -1,
               color: theme.accentBrass,
+              height: 2.0,
+              borderless: true,
               reduceMotionOverride: reduceMotionOverride,
             ),
           ),

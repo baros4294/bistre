@@ -2,17 +2,15 @@ import 'dart:collection' show LinkedHashMap;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/api.dart' show projectMarkdownPlainTextOrNull;
+import '../../bridge/api.dart' show projectMarkdownPlainTextOrNull;
 
-/// [text] cut to at most [max] characters, then "…". A character is what a reader sees
-/// (an emoji, an accented letter), so a cut never splits one.
+/// Cuts [text] to at most [max] user-perceived characters, then appends an ellipsis.
 String clipText(String text, int max) {
   final chars = text.characters;
   return chars.length <= max ? text : '${chars.take(max)}…';
 }
 
-/// [n] moved one unit on when `text.substring(0, n)` would end in half of a surrogate pair
-/// (most emoji), so a cut by length never shows a broken character.
+/// Advances [n] by one code unit when cutting at [n] would split a UTF-16 surrogate pair.
 int wholeUnits(String text, int n) {
   if (n <= 0 || n >= text.length) return n;
   final unit = text.codeUnitAt(n - 1);
@@ -53,7 +51,7 @@ void resetPlainPreviewCacheForTest() {
   _plainPreviewComputeCount = 0;
 }
 
-/// One line of a message as plain words, for previews (the conversation tree).
+/// Single-line plain-text summary of a Markdown message for tree and sidebar previews.
 String plainPreview(String markdown, {int maxChars = 108}) {
   final source = markdown.length > 4096
       ? markdown.substring(0, 4096)

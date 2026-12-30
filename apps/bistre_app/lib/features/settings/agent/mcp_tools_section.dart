@@ -12,7 +12,6 @@ import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../shared/settings_ledger_widgets.dart' show SettingsLedgerSearchField;
 
 /// Expandable, fuzzy-searchable, virtualized list of MCP server tools.
 class McpToolsDisclosureSection extends StatefulWidget {
@@ -94,7 +93,6 @@ class _McpToolsDisclosureSectionState extends State<McpToolsDisclosureSection> {
               borderColor: focused
                   ? theme.accentBrass
                   : (theme.reducedEffects ? theme.borderControl : null),
-              borderWidth: focused ? 1.5 : 1,
             ),
             child: BistreSpacing.xy(0, 6).pad(
               bistreRow(
@@ -102,7 +100,6 @@ class _McpToolsDisclosureSectionState extends State<McpToolsDisclosureSection> {
                   VSyncDisclosureChevron(
                     key: ValueKey<String>('mcp_tools_chevron_$sid'),
                     open: _expanded,
-                    size: 11,
                     color: _expanded ? theme.accentBrass : theme.inkSecondary,
                     reduceMotionOverride: widget.reduceMotionOverride,
                   ),
@@ -126,18 +123,18 @@ class _McpToolsDisclosureSectionState extends State<McpToolsDisclosureSection> {
         childBuilder: (_) => BistreSpacing.only(t: 8).pad(
           bistreColumn([
             if (tools.length > 3)
-              SettingsLedgerSearchField(
+              BistreSearchField(
                 controller: _searchCtrl,
                 focusNode: _searchFocus,
-                query: _query,
                 inputKey: ValueKey<String>('mcp_tool_search_$sid'),
-                countKey: ValueKey<String>('mcp_tool_count_$sid'),
+                counterKey: ValueKey<String>('mcp_tool_count_$sid'),
                 placeholder: l10n.t(L10nKey.settingsAgentMcpSearchTools),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchTools),
                 clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
                 visibleCount: filtered.length,
                 totalCount: tools.length,
                 compact: true,
+                counterOutside: true,
                 onChanged: (v) => setState(() => _query = v),
                 onClear: () {
                   _searchCtrl.clear();

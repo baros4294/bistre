@@ -237,12 +237,12 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final images = scan.images;
     final durMs = _effectiveDurationMs;
     final headerLabel = _resolveHeaderLabel(toolCount, durMs);
-    final durLabel = _l.joinMeta([
+    final durLabel = [
       if (!effectiveOpen && toolCount >= 2)
         _l.t(L10nKey.chatActivityActionsCount, {'count': toolCount}),
       if ((hasTools || widget.isStreaming) && durMs >= 100)
         _l.formatDuration(durMs, subSecondDecimals: true),
-    ]);
+    ].join(', ');
     final hasRunningTool = scan.hasRunningTool;
     final hasFailedTool = scan.hasFailedTool;
     final peek = widget.isStreaming && !effectiveOpen

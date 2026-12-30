@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -60,11 +60,9 @@ class DiagnosticLogLedger extends StatelessWidget {
   Widget _buildMetadataStrip(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => SettingsRubricRow(
-    rubricKey: const Key('diagnostic_log_rubric'),
-    rubricColor: theme.reducedEffects ? theme.borderControl : theme.accentBrass,
-    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 6),
-    rubricInset: 4,
+  ) => Padding(
+    key: const Key('diagnostic_log_rubric'),
+    padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 0, 6),
     child: metadata.isEmpty
         ? InkText.caption(
             l10n.t(L10nKey.settingsDiagEmptyLog),
@@ -84,65 +82,20 @@ class DiagnosticLogLedger extends StatelessWidget {
           ),
   );
 
-  Widget _buildSearchField(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
+  Widget _buildSearchField(BistreLocalizationController l10n) {
     final placeholder = l10n.t(L10nKey.settingsDiagSearchPlaceholder);
-    final rule = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    return ListenableBuilder(
-      listenable: searchFocus,
-      builder: (_, child) => DecoratedBox(
-        decoration: bistreBox(
-          color: searchFocus.hasFocus || theme.reducedEffects
-              ? theme.bgElevated
-              : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04),
-          radius: BistreRadius.control,
-          borderColor: searchFocus.hasFocus
-              ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-              : rule,
-          borderWidth: searchFocus.hasFocus ? 1.5 : 1.0,
-        ),
-        child: child,
-      ),
-      child: BistreSpacing.xy(8, 5).pad(
-        bistreRow([
-          BistreUiIcon.search.glyph(
-            12,
-            query.isNotEmpty ? theme.accentBrass : theme.inkMuted,
-          ),
-          const SizedBox(width: 6),
-          QuillInput(
-            key: const Key('diagnostic_log_search'),
-            controller: searchController,
-            focusNode: searchFocus,
-            placeholder: placeholder,
-            semanticsLabel: placeholder,
-            maxLines: 1,
-            submitOnEnter: false,
-            frameless: true,
-            showFocusBorder: false,
-            onChanged: onQueryChanged,
-            onSubmitted: () {},
-          ).exp,
-          if (query.isNotEmpty)
-            BistreIconButton(
-              icon: BistreUiIcon.close,
-              size: 12,
-              dimension: 24,
-              semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-              onPressed: onClearSearch,
-            ),
-          const SizedBox(width: 6),
-          SettingsLtrMetricText(
-            '${entries.length} / $totalEntries',
-            key: const Key('diagnostic_log_count'),
-            color: theme.inkMuted,
-          ),
-        ], max: true),
-      ),
+    return BistreSearchField(
+      inputKey: const Key('diagnostic_log_search'),
+      counterKey: const Key('diagnostic_log_count'),
+      controller: searchController,
+      focusNode: searchFocus,
+      placeholder: placeholder,
+      semanticsLabel: placeholder,
+      clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+      counterText: '${entries.length} / $totalEntries',
+      compact: true,
+      onChanged: onQueryChanged,
+      onClear: onClearSearch,
     );
   }
 
@@ -170,7 +123,7 @@ class DiagnosticLogLedger extends StatelessWidget {
           ),
       ],
     );
-    final searchField = _buildSearchField(theme, l10n);
+    final searchField = _buildSearchField(l10n);
     if (isPhoneWidth(context) ||
         MediaQuery.textScalerOf(context).scale(1.0) >= 1.3) {
       return bistreColumn([dropdown, searchField], spacing: BistreSpacing.s8);
@@ -184,10 +137,8 @@ class DiagnosticLogLedger extends StatelessWidget {
 
   Widget _buildEntryRow(BistreThemeData theme, DiagnosticLogEntry entry) {
     final railColor = _severityColor(theme, entry.severity);
-    return SettingsRubricRow(
-      rubricColor: railColor,
-      rubricInset: 4,
-      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 4, 6),
       child: Directionality(
         textDirection: TextDirection.ltr,
         child: bistreColumn(

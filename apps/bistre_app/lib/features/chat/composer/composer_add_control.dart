@@ -11,14 +11,13 @@ import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'composer_phone_controls.dart' show buildComposerInteractivePill;
-import 'composer_popover_anchor.dart';
+import 'composer_phone_controls.dart'
+    show ComposerPopoverAnchorScope, buildComposerInteractivePill;
 import 'composer_tools_control.dart';
 
 const Map<ShortcutActivator, Intent> _kAddMenuTriggerShortcuts = {
@@ -57,6 +56,12 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
   final LayerLink _link = LayerLink();
 
   @override
+  void dispose() {
+    _popover.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
@@ -93,7 +98,7 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
         final outline = theme.reducedEffects
             ? theme.borderControl
             : theme.borderHairline;
-        final dim = 30.0 * iconScaleOf(context);
+        const dim = 32.0;
         return AdaptiveTapTarget(
           child: HoverHint(
             message: semanticsLabel,

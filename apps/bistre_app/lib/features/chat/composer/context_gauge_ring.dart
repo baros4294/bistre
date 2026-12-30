@@ -16,7 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'composer_phone_controls.dart' show buildComposerInteractivePill;
-import 'composer_popover_anchor.dart';
+import 'composer_phone_controls.dart' show ComposerPopoverAnchorScope;
 import 'context_breakdown_popover.dart';
 import 'context_gauge_painter.dart';
 import 'context_mcp_page.dart';
@@ -47,11 +47,11 @@ class ContextGaugeRing extends StatefulWidget {
     this.onToggleMcpTool,
     this.showLabel = true,
     this.overLimit = false,
+    this.reduceMotionOverride = false,
     this.skillsState = const <EngineSkillStateEntry>[],
   });
 
-  final bool overLimit;
-  final bool showLabel;
+  final bool overLimit, showLabel, reduceMotionOverride;
   final EngineContextBreakdown usage;
   final int? limitTokens;
   final double size;
@@ -93,12 +93,14 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
   double get _targetActive =>
       _popover.openListenable.value ? 1.0 : (_hovered ? 0.45 : 0.0);
 
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
   void _syncActiveMorph() {
     if (!mounted) return;
-    _activeDriver.animateTo(
-      _targetActive,
-      reduced: BistreMotion.shouldReduceMotion(context),
-    );
+    _activeDriver.animateTo(_targetActive, reduced: _reduced);
   }
 
   @override
@@ -110,7 +112,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (BistreMotion.shouldReduceMotion(context)) {
+    if (_reduced) {
       if (_arcDriver.isAnimating) _arcDriver.snapTo(_targetFraction);
       if (_activeDriver.isAnimating) _activeDriver.snapTo(_targetActive);
     }
@@ -124,15 +126,13 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
     if ((next - _arcDriver.value).abs() < 1e-5 && !_arcDriver.isAnimating) {
       return;
     }
-    _arcDriver.animateTo(
-      next,
-      reduced: BistreMotion.shouldReduceMotion(context),
-    );
+    _arcDriver.animateTo(next, reduced: _reduced);
   }
 
   @override
   void dispose() {
     _popover.openListenable.removeListener(_syncActiveMorph);
+    _popover.dispose();
     _activeDriver.dispose();
     _arcDriver.dispose();
     super.dispose();
@@ -237,13 +237,14 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
     final costLabel = estCost == null
         ? null
         : formatLocalizedUsd(l10n, estCost);
-    final displayLabel = shortLabel != null && costLabel != null
-        ? l10n.joinMeta(<String>[shortLabel, costLabel])
-        : shortLabel ?? costLabel;
+    final reducedMotion = _reduced;
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
-      reduceMotionOverride: theme.reducedEffects,
+      reduceMotionOverride: reducedMotion,
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => AdaptiveTapTarget(
         child: HoverHint(
@@ -261,32 +262,52 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
             expanded: isOpen,
             pressScale: 0.96,
             hoverScale: 1.012,
-            builder: (_, hovered, _) => buildComposerInteractivePill(
-              theme,
-              open: isOpen,
-              hovered: hovered,
-              reducedMotion: BistreMotion.shouldReduceMotion(context),
-              accent: activeAccent,
-              child: BistreSpacing.xy(6, 3).pad(
-                bistreRow([
-                  ring,
-                  if (widget.showLabel && displayLabel != null)
-                    InkText.caption(
-                      displayLabel,
-                      color: contextThresholdInk(
-                        theme,
-                        level,
-                        emphasized: hovered || isOpen,
+            builder: (_, hovered, _) {
+              final textInk = contextThresholdInk(
+                theme,
+                level,
+                emphasized: hovered || isOpen,
+              );
+              final fw = (hovered || isOpen)
+                  ? FontWeight.w500
+                  : FontWeight.w400;
+              return buildComposerInteractivePill(
+                theme,
+                open: isOpen,
+                hovered: hovered,
+                reducedMotion: reducedMotion,
+                accent: activeAccent,
+                child: BistreSpacing.xy(6, 4).pad(
+                  bistreRow([
+                    ring,
+                    if (widget.showLabel && shortLabel != null)
+                      InkText.caption(
+                        shortLabel,
+                        color: textInk,
+                        fontWeight: fw,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ).flexible,
+                    if (widget.showLabel &&
+                        shortLabel != null &&
+                        costLabel != null)
+                      SizedBox(
+                        width: 1,
+                        height: 10,
+                        child: ColoredBox(color: hairline),
                       ),
-                      fontWeight: (hovered || isOpen)
-                          ? FontWeight.w500
-                          : FontWeight.w400,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ).flexible,
-                ], spacing: 6),
-              ),
-            ),
+                    if (widget.showLabel && costLabel != null)
+                      InkText.caption(
+                        costLabel,
+                        color: textInk,
+                        fontWeight: fw,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ).flexible,
+                  ], spacing: 6),
+                ),
+              ).constrain(minHeight: 32);
+            },
           ),
         ),
       ),
@@ -294,9 +315,12 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
   }
 
   Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final scale = textScaleOf(context);
     final phone = isPhoneWidth(context);
+    final media = MediaQuery.sizeOf(context);
+    final insets = MediaQuery.viewInsetsOf(context).bottom;
+    final safePad = MediaQuery.paddingOf(context).vertical;
+    final availH = (media.height - insets - safePad - 88).clamp(240.0, 560.0);
     return BistreAnchoredPopover(
       surfaceKey: const Key('context_breakdown_popover_surface'),
       anchorContext: this.context,
@@ -305,10 +329,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
           : ComposerPopoverAnchorScope.maybeOf(this.context),
       link: _link,
       onDismiss: _hidePopover,
-      reduceMotionOverride: theme.reducedEffects,
+      reduceMotionOverride: widget.reduceMotionOverride,
       preferredWidth: 360,
       minWidth: 300,
-      preferredMaxHeight: (phone ? 480 : 440) * scale.clamp(1.0, 1.45),
+      preferredMaxHeight: availH,
       minAboveBeforeFlip: 260,
       alignStart: false,
       scrollable: true,
@@ -316,7 +340,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
         16,
         14,
         16,
-        scale >= 1.5 ? 18 : (phone ? 16 : 14),
+        scale >= 1.5 ? 20 : (phone ? 16 : 14),
       ),
       child: ContextBreakdownPanel(
         breakdown: _withDraft ?? widget.usage,
@@ -324,6 +348,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
         sessionSpendMicros: widget.sessionSpendMicros,
         uploadedFilesCount: widget.uploadedFilesCount,
         overLimit: widget.overLimit,
+        reduceMotionOverride: widget.reduceMotionOverride,
         onClose: _hidePopover,
         onShorten: widget.onShorten,
         onOpenPrices: widget.onOpenPrices,

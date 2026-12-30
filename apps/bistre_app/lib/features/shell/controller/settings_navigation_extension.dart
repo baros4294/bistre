@@ -220,7 +220,6 @@ mixin SettingsNavigationMixin
 
   bool get workbenchOpen => prefs.workbenchOpen;
   WorkbenchTab get workbenchTab => prefs.workbenchTab;
-  bool get studioPaneOpen => prefs.studioPaneOpen;
   EngineAgentRun? get inspectedSubagentRun => prefs.inspectedSubagentRun;
 
   void openSubagentDrawer(EngineAgentRun run) => _setBoolFlag(
@@ -275,7 +274,6 @@ mixin SettingsNavigationMixin
   );
 
   void openStudioPane() => openWorkbenchTab(WorkbenchTab.work);
-  void toggleStudioPane() => toggleWorkbench(tab: WorkbenchTab.work);
 
   bool dismissActiveModal({bool includeWorkspace = false}) {
     for (final (open, dismiss) in <(bool, VoidCallback)>[

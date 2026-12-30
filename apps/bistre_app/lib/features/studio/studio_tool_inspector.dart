@@ -10,6 +10,7 @@ import '../../design/controls/focusable_horizontal_scroller.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
+import '../../design/overlays/bistre_selection_controls.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -40,6 +41,8 @@ class StudioToolInspectorList extends StatefulWidget {
 
 class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
   final Set<String> _expandedIds = <String>{};
+  final Map<String, (String raw, String pretty)> _prettyArgsCache =
+      <String, (String, String)>{};
 
   static (BistreStatusShape, Color) _statusMark(
     BistreThemeData theme,
@@ -71,9 +74,33 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
         : toolName;
   }
 
-  void _toggle(String id) {
+  void _primePrettyArgs(ToolActivityEntry entry) {
+    final raw = entry.argumentsJson;
+    if (_prettyArgsCache[entry.id] case (final cachedRaw, _)
+        when cachedRaw == raw) {
+      return;
+    }
+    _prettyArgsCache[entry.id] = (raw, _prettyPayload(raw));
+  }
+
+  @override
+  void didUpdateWidget(covariant StudioToolInspectorList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_expandedIds.isEmpty) return;
+    final liveIds = <String>{};
+    for (final e in widget.entries) {
+      liveIds.add(e.id);
+      if (_expandedIds.contains(e.id)) _primePrettyArgs(e);
+    }
+    _prettyArgsCache.removeWhere((id, _) => !liveIds.contains(id));
+  }
+
+  void _toggle(ToolActivityEntry entry) {
     setState(() {
-      if (!_expandedIds.remove(id)) _expandedIds.add(id);
+      if (!_expandedIds.remove(entry.id)) {
+        _expandedIds.add(entry.id);
+        _primePrettyArgs(entry);
+      }
     });
   }
 
@@ -105,74 +132,68 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
         entry.outputText.trim().isNotEmpty ||
         (entry.diffText?.trim().isNotEmpty ?? false);
 
-    final rowContent = bistreColumn(
-      [
-        bistreRow(
-          [
-            BistreStatusMark(shape: shape, color: statusColor, size: 9),
-            InkText(
-              displayName,
-              role: InkTextRole.labelStrong,
-              fontWeight: expanded ? FontWeight.w600 : FontWeight.w500,
-              color: theme.inkPrimary,
-              singleLine: true,
-              textDirection: TextDirection.ltr,
-            ).exp,
-            if (isMcp)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 56),
-                child: StudioLtrMetricText(
-                  'MCP',
-                  color: BistreAccentOption.readableInk(
-                    theme.accentBrass,
-                    <Color>[theme.bgCanvas, theme.bgSurface],
-                    theme.inkPrimary,
-                    minRatio: theme.reducedEffects ? 7.0 : 4.5,
-                  ),
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            if (duration.isNotEmpty)
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 44, maxWidth: 72),
-                child: StudioLtrMetricText(
-                  duration,
-                  color: theme.inkMuted,
-                  textAlign: TextAlign.end,
-                ),
-              ),
-            if (hasPayload)
-              VSyncDisclosureChevron(
-                open: expanded,
-                size: 11,
-                color: expanded ? theme.inkSecondary : theme.inkMuted,
-                reduceMotionOverride: widget.reduceMotionOverride,
-              ),
-          ],
-          spacing: 7,
-          max: true,
-        ),
-        if (entry.summary.trim().isNotEmpty)
-          BistreSpacing.only(s: 16).pad(
-            InkText.caption(
-              entry.summary.trim(),
-              color: theme.inkMuted,
-              maxLines: expanded ? 3 : 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-      spacing: 2,
-      start: true,
-    );
-
-    final rubricWrapped = StudioRubricRow(
-      rubricColor: statusColor.withValues(
-        alpha: theme.reducedEffects ? 0.90 : 0.68,
-      ),
-      rubricInset: 6.0,
+    final rowContent = Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
-      child: rowContent,
+      child: bistreColumn(
+        [
+          bistreRow(
+            [
+              BistreStatusMark(shape: shape, color: statusColor, size: 9),
+              InkText(
+                displayName,
+                role: InkTextRole.labelStrong,
+                fontWeight: expanded ? FontWeight.w600 : FontWeight.w500,
+                color: theme.inkPrimary,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ).exp,
+              if (isMcp)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 56),
+                  child: StudioLtrMetricText(
+                    'MCP',
+                    color: BistreAccentOption.readableInk(
+                      theme.accentBrass,
+                      <Color>[theme.bgCanvas, theme.bgSurface],
+                      theme.inkPrimary,
+                      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+                    ),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              if (duration.isNotEmpty)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 44, maxWidth: 72),
+                  child: StudioLtrMetricText(
+                    duration,
+                    color: theme.inkMuted,
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+              if (hasPayload)
+                VSyncDisclosureChevron(
+                  open: expanded,
+                  size: 16,
+                  color: expanded ? theme.inkSecondary : theme.inkMuted,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
+            ],
+            spacing: 7,
+            max: true,
+          ),
+          if (entry.summary.trim().isNotEmpty)
+            BistreSpacing.only(s: 16).pad(
+              InkText.caption(
+                entry.summary.trim(),
+                color: theme.inkMuted,
+                maxLines: expanded ? 3 : 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        spacing: 2,
+        start: true,
+      ),
     );
 
     final header = hasPayload
@@ -181,14 +202,14 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
             semanticsLabel: '$displayName, ${entry.status}',
             selected: expanded,
             expanded: expanded,
-            onTap: () => _toggle(entry.id),
+            onTap: () => _toggle(entry),
             builder: (_, hovered, _) => bistrePanel(
               hovered ? theme.hoverTint : null,
               radius: BistreRadius.control,
-              child: rubricWrapped,
+              child: rowContent,
             ),
           )
-        : rubricWrapped;
+        : rowContent;
 
     if (!hasPayload) return header;
     return bistreColumn([
@@ -196,7 +217,7 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
       DisclosureReveal(
         open: expanded,
         reduceMotionOverride: widget.reduceMotionOverride,
-        childBuilder: (_) => _buildPayloadSlab(theme, l10n, entry, statusColor),
+        childBuilder: (_) => _buildPayloadSlab(theme, l10n, entry),
       ),
     ], max: true);
   }
@@ -205,9 +226,9 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     ToolActivityEntry entry,
-    Color accentColor,
   ) {
-    final prettyArgs = _prettyPayload(entry.argumentsJson);
+    final prettyArgs =
+        _prettyArgsCache[entry.id]?.$2 ?? entry.argumentsJson.trim();
     final rawOut = entry.outputText.trim();
     final rawDiff = entry.diffText?.trim() ?? '';
 
@@ -218,7 +239,6 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
             _architecturalCodeSlab(
               theme,
               text: prettyArgs,
-              ruleColor: theme.accentBrass,
               maxHeight: 130,
               headerLabel: l10n.t(L10nKey.studioTelemetryPayload),
               copySemanticsLabel: l10n.t(L10nKey.chatActionCopy),
@@ -232,7 +252,6 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
             _architecturalCodeSlab(
               theme,
               text: rawOut,
-              ruleColor: accentColor,
               maxHeight: 150,
               headerLabel: l10n.t(L10nKey.subagentEventToolResult),
               copySemanticsLabel: l10n.t(L10nKey.chatActionCopy),
@@ -251,7 +270,6 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
 Widget _architecturalCodeSlab(
   BistreThemeData theme, {
   required String text,
-  required Color ruleColor,
   required double maxHeight,
   required String headerLabel,
   required String copySemanticsLabel,
@@ -269,11 +287,13 @@ Widget _architecturalCodeSlab(
       textDirection: TextDirection.ltr,
       child: FocusableHorizontalScroller(
         fadeColor: theme.codeCardSurface,
-        child: InkText(
-          text,
-          role: InkTextRole.codeBlock,
-          color: theme.inkSecondary,
-          textDirection: TextDirection.ltr,
+        child: BistreSelectableRegion(
+          child: InkText(
+            text,
+            role: InkTextRole.codeBlock,
+            color: theme.inkSecondary,
+            textDirection: TextDirection.ltr,
+          ),
         ),
       ),
     ),

@@ -16,7 +16,6 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart'
     show updateMcpServerConfig;
 import '../shared/settings_helpers.dart' show SettingsTextFields;
-import '../shared/settings_ledger_widgets.dart' show SettingsRubricRow;
 
 export '../../shell/controller/mcp_permission_helpers.dart'
     show updateMcpServerConfig;
@@ -95,12 +94,8 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     String key,
-  ) => SettingsRubricRow(
-    rubricColor: theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentBrass.withValues(alpha: 0.55),
-    rubricInset: 4,
-    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 6),
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 0, 6),
     child: LabelControlLayout(
       gap: 8,
       stackGap: 4,
@@ -184,7 +179,6 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
               expanded: _editing,
               leading: VSyncDisclosureChevron(
                 open: _editing,
-                size: 11,
                 color: _editing ? theme.accentBrass : theme.inkSecondary,
                 reduceMotionOverride: reduceMotion,
               ),

@@ -8,11 +8,11 @@ export 'bistre_interactive.dart' show PressableArea;
 /// 300 px row by 12 px, which reads as a jump rather than a press.
 const double kRowPressScale = 0.985;
 
-final Map<(int, bool, bool, int, bool), Color> _oklchSurfaceStateCache =
-    <(int, bool, bool, int, bool), Color>{};
+final Map<(int, int, bool, bool), Color> _surfaceStateCache =
+    <(int, int, bool, bool), Color>{};
 
-/// Computes an OKLCH-calibrated soot-and-sepia surface fill for hover and press
-/// states while preserving perceptual hue and gamut-safe chroma.
+/// Composites interactive state layers using `text.primary` opacity overlays
+/// (`+6-8%` hover, `+10-12%` pressed; stepped in High Contrast) per `docs/UI_DESIGN.md` §1.
 Color oklchSurfaceState(
   Color base,
   BistreThemeData theme, {
@@ -21,35 +21,25 @@ Color oklchSurfaceState(
 }) {
   if (!hovered && !pressed) return base;
   final baseArgb = base.toARGB32();
-  final key = (
-    baseArgb,
-    theme.isDark,
-    theme.reducedEffects,
-    theme.reducedEffects ? theme.hoverTint.toARGB32() : 0,
-    pressed,
-  );
-  if (_oklchSurfaceStateCache[key] case final cached?) return cached;
-  if (_oklchSurfaceStateCache.length >= 32) _oklchSurfaceStateCache.clear();
-  if (theme.reducedEffects) {
-    final tint = theme.hoverTint.withValues(
-      alpha: (theme.hoverTint.a * (pressed ? 1.65 : 1.0)).clamp(0.0, 1.0),
-    );
-    return _oklchSurfaceStateCache[key] = BistreHsv.blendOver(tint, base);
-  }
-  final ok = BistreOklch.fromArgb(baseArgb);
-  final deltaL = theme.isDark
-      ? (pressed ? -0.028 : 0.038)
-      : (pressed ? -0.056 : -0.024);
-  final nextL = (ok.l + deltaL).clamp(0.04, 0.96);
-  return _oklchSurfaceStateCache[key] = Color(
-    BistreOklch(nextL, ok.c, ok.h).toArgb(),
-  );
+  final inkArgb = theme.inkPrimary.toARGB32();
+  final key = (baseArgb, inkArgb, theme.reducedEffects, pressed);
+  if (_surfaceStateCache[key] case final cached?) return cached;
+  if (_surfaceStateCache.length >= 48) _surfaceStateCache.clear();
+  final alpha = theme.reducedEffects
+      ? (pressed ? 0.18 : 0.12)
+      : (pressed ? (theme.isDark ? 0.12 : 0.11) : (theme.isDark ? 0.08 : 0.07));
+  final tint = theme.inkPrimary.withValues(alpha: alpha);
+  return _surfaceStateCache[key] = BistreHsv.blendOver(tint, base);
 }
 
-/// Translucent hover/press overlay tint for borderless, quiet, or recessed tracks.
+/// Translucent `text.primary` hover/press state-layer overlay (`+7-8%` hover, `+11-12%` pressed).
 Color hoverPressTint(BistreThemeData theme, {required bool pressed}) =>
-    theme.hoverTint.withValues(
-      alpha: (theme.hoverTint.a * (pressed ? 1.65 : 1.0)).clamp(0.0, 1.0),
+    theme.inkPrimary.withValues(
+      alpha: theme.reducedEffects
+          ? (pressed ? 0.18 : 0.12)
+          : (pressed
+                ? (theme.isDark ? 0.12 : 0.11)
+                : (theme.isDark ? 0.08 : 0.07)),
     );
 
 /// Responsive press and hover feedback (`docs/UI_DESIGN.md` §6):
@@ -60,8 +50,8 @@ class PressFeedback extends StatefulWidget {
     super.key,
     required this.child,
     this.enabled = true,
-    this.pressScale = 0.96,
-    this.hoverScale = 1.012,
+    this.pressScale = 0.98,
+    this.hoverScale = 1.0,
     this.hovered,
     this.pressed,
   });
@@ -74,8 +64,6 @@ class PressFeedback extends StatefulWidget {
   @override
   State<PressFeedback> createState() => _PressFeedbackState();
 }
-
-final Matrix4 _kIdentityMatrix = Matrix4.identity();
 
 class _PressFeedbackState extends State<PressFeedback>
     with SingleTickerProviderStateMixin {
@@ -182,25 +170,22 @@ class _PressFeedbackState extends State<PressFeedback>
   @override
   Widget build(BuildContext context) {
     final reduced = BistreMotion.shouldReduceMotion(context);
-    final double s, y;
+    final double s;
     if (reduced || !widget.enabled) {
       s = 1.0;
-      y = 0.0;
     } else if (_effectivePressed) {
       s = widget.pressScale;
-      y = 0.0;
     } else {
       final t = BistreMotion.easeOut.transform(_hoverCtrl?.value ?? 0.0);
       s = 1.0 + (widget.hoverScale - 1.0) * t;
-      y = -0.75 * t;
     }
-    final transformed = Transform(
-      alignment: Alignment.center,
-      transform: s == 1.0 && y == 0.0
-          ? _kIdentityMatrix
-          : (Matrix4.translationValues(0, y, 0)..scaleByDouble(s, s, 1, 1)),
-      child: widget.child,
-    );
+    final transformed = s == 1.0
+        ? widget.child
+        : Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()..scaleByDouble(s, s, 1, 1),
+            child: widget.child,
+          );
     if (_external) return transformed;
     return MouseRegion(
       opaque: false,

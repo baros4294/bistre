@@ -9,6 +9,8 @@ import '../theme/bistre_theme.dart';
 /// Duration a search-revealed settings row stays highlighted before clearing.
 const Duration kSettingsHighlightDuration = Duration(seconds: 2);
 
+typedef _HighlightState = ({String? key, int epoch});
+
 /// Inherited coordinator for settings search anchoring, lazy-sliver scrolling,
 /// transient brass row highlighting, and screen-reader live-region announcements.
 class SettingsAnchorScope extends StatefulWidget {
@@ -47,38 +49,32 @@ class SettingsAnchorScope extends StatefulWidget {
 }
 
 class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
-  final Map<String, GlobalKey> _anchors = {};
+  final Map<String, GlobalKey> _anchors = <String, GlobalKey>{};
+  final ValueNotifier<_HighlightState> _highlight =
+      ValueNotifier<_HighlightState>((key: null, epoch: 0));
   ScrollController? Function()? _scrollProvider;
-
-  String? _highlightedAnchorKey, _liveAnnouncement;
-  int _highlightEpoch = 0;
+  String? _liveAnnouncement;
   Timer? _clearTimer;
   int _lastHandledSeq = -1;
 
-  String? get highlightedAnchorKey => _highlightedAnchorKey;
-  int get highlightEpoch => _highlightEpoch;
+  String? get highlightedAnchorKey => _highlight.value.key;
+  int get highlightEpoch => _highlight.value.epoch;
   bool get reduceMotionOverride => widget.reduceMotionOverride;
 
-  bool isHighlighted(String anchorKey) => _highlightedAnchorKey == anchorKey;
+  bool isHighlighted(String anchorKey) => _highlight.value.key == anchorKey;
 
-  void registerAnchor(String key, GlobalKey globalKey) {
-    _anchors[key] = globalKey;
-  }
+  void registerAnchor(String key, GlobalKey globalKey) =>
+      _anchors[key] = globalKey;
 
   void unregisterAnchor(String key, GlobalKey globalKey) {
-    if (identical(_anchors[key], globalKey)) {
-      _anchors.remove(key);
-    }
+    if (identical(_anchors[key], globalKey)) _anchors.remove(key);
   }
 
-  void registerScrollController(ScrollController? Function() provider) {
-    _scrollProvider = provider;
-  }
+  void registerScrollController(ScrollController? Function() provider) =>
+      _scrollProvider = provider;
 
   void unregisterScrollController(ScrollController? Function() provider) {
-    if (identical(_scrollProvider, provider)) {
-      _scrollProvider = null;
-    }
+    if (identical(_scrollProvider, provider)) _scrollProvider = null;
   }
 
   @override
@@ -96,7 +92,7 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
   @override
   void dispose() {
     _clearTimer?.cancel();
-    _clearTimer = null;
+    _highlight.dispose();
     _anchors.clear();
     _scrollProvider = null;
     super.dispose();
@@ -149,12 +145,10 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
         _activateHighlight(anchorKey);
         return;
       }
-
       if (attempt >= 24) {
         widget.onAnchorConsumed();
         return;
       }
-
       var nextWrapped = wrappedFromTop;
       final sc = _scrollProvider?.call();
       if (sc != null && sc.hasClients) {
@@ -189,24 +183,21 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
 
   void _activateHighlight(String anchorKey) {
     _clearTimer?.cancel();
+    _highlight.value = (key: anchorKey, epoch: _highlight.value.epoch + 1);
     final announcement = widget.announcementForAnchor?.call(anchorKey);
-    setState(() {
-      _highlightedAnchorKey = anchorKey;
-      _highlightEpoch++;
-      _liveAnnouncement = announcement;
-    });
+    if (announcement != _liveAnnouncement && mounted) {
+      setState(() => _liveAnnouncement = announcement);
+    }
     _clearTimer = Timer(kSettingsHighlightDuration, _clearHighlight);
   }
 
   void _clearHighlight() {
     _clearTimer?.cancel();
     _clearTimer = null;
-    if (_highlightedAnchorKey == null && _liveAnnouncement == null) return;
+    if (_highlight.value.key == null && _liveAnnouncement == null) return;
     if (!mounted) return;
-    setState(() {
-      _highlightedAnchorKey = null;
-      _liveAnnouncement = null;
-    });
+    _highlight.value = (key: null, epoch: _highlight.value.epoch);
+    if (_liveAnnouncement != null) setState(() => _liveAnnouncement = null);
     widget.onHighlightCleared?.call();
   }
 
@@ -215,8 +206,6 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
     final announcement = _liveAnnouncement;
     return _SettingsAnchorInherited(
       state: this,
-      highlightedAnchorKey: _highlightedAnchorKey,
-      highlightEpoch: _highlightEpoch,
       reduceMotionOverride: widget.reduceMotionOverride,
       child: Listener(
         behavior: HitTestBehavior.translucent,
@@ -249,21 +238,16 @@ class SettingsAnchorScopeState extends State<SettingsAnchorScope> {
 class _SettingsAnchorInherited extends InheritedWidget {
   const _SettingsAnchorInherited({
     required this.state,
-    required this.highlightedAnchorKey,
-    required this.highlightEpoch,
     required this.reduceMotionOverride,
     required super.child,
   });
 
   final SettingsAnchorScopeState state;
-  final String? highlightedAnchorKey;
-  final int highlightEpoch;
   final bool reduceMotionOverride;
 
   @override
   bool updateShouldNotify(covariant _SettingsAnchorInherited oldWidget) =>
-      oldWidget.highlightedAnchorKey != highlightedAnchorKey ||
-      oldWidget.highlightEpoch != highlightEpoch ||
+      oldWidget.state != state ||
       oldWidget.reduceMotionOverride != reduceMotionOverride;
 }
 
@@ -309,9 +293,8 @@ class _SettingsScrollAnchorHostState extends State<SettingsScrollAnchorHost> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Shared anchor wrapper for `BistreSettingsSection` and `BistreSettingRow` that registers
-/// a `GlobalKey` with the nearest [SettingsAnchorScope] and paints a transient warm brass
-/// highlight pulse on arrival (or a static accent outline when reduced motion is enabled).
+/// Anchor wrapper for `BistreSettingsSection` and `BistreSettingRow` with a narrow
+/// highlight subscription (zero whole-tree rebuilds) and foreground highlight (zero shift).
 class BistreSettingAnchor extends StatefulWidget {
   const BistreSettingAnchor({
     super.key,
@@ -336,17 +319,35 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
     duration: const Duration(milliseconds: 650),
   );
   SettingsAnchorScopeState? _scope;
+  bool _active = false;
   int _lastPulseEpoch = -1;
+
+  void _attachScope(SettingsAnchorScopeState? next) {
+    if (identical(_scope, next)) return;
+    _scope?._highlight.removeListener(_onHighlightChanged);
+    _scope?.unregisterAnchor(widget.anchorKey, _targetKey);
+    _scope = next;
+    _scope?.registerAnchor(widget.anchorKey, _targetKey);
+    _scope?._highlight.addListener(_onHighlightChanged);
+  }
+
+  void _onHighlightChanged() {
+    if (!mounted) return;
+    final scope = _scope;
+    final nextActive = scope != null && scope.isHighlighted(widget.anchorKey);
+    if (nextActive == _active &&
+        (!nextActive || scope.highlightEpoch == _lastPulseEpoch)) {
+      return;
+    }
+    setState(() => _active = nextActive);
+    _syncHighlightAnimation();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final nextScope = SettingsAnchorScope.maybeOf(context);
-    if (!identical(_scope, nextScope)) {
-      _scope?.unregisterAnchor(widget.anchorKey, _targetKey);
-      _scope = nextScope;
-      _scope?.registerAnchor(widget.anchorKey, _targetKey);
-    }
+    _attachScope(SettingsAnchorScope.maybeOf(context));
+    _active = _scope?.isHighlighted(widget.anchorKey) ?? false;
     _syncHighlightAnimation();
   }
 
@@ -357,26 +358,27 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       _scope?.unregisterAnchor(oldWidget.anchorKey, _targetKey);
       _scope?.registerAnchor(widget.anchorKey, _targetKey);
     }
+    _active = _scope?.isHighlighted(widget.anchorKey) ?? false;
     _syncHighlightAnimation();
   }
 
   void _syncHighlightAnimation() {
     final scope = _scope;
-    final active = scope != null && scope.isHighlighted(widget.anchorKey);
-    if (!active) {
+    if (!_active || scope == null) {
       if (_pulseCtrl.isAnimating || _pulseCtrl.value != 0.0) {
-        _pulseCtrl.stop();
-        _pulseCtrl.value = 0.0;
+        _pulseCtrl
+          ..stop()
+          ..value = 0.0;
       }
       return;
     }
-    final reduceMotion = BistreMotion.shouldReduceMotion(
+    if (BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: scope.reduceMotionOverride,
-    );
-    if (reduceMotion) {
-      _pulseCtrl.stop();
-      _pulseCtrl.value = 1.0;
+    )) {
+      _pulseCtrl
+        ..stop()
+        ..value = 1.0;
       return;
     }
     if (scope.highlightEpoch != _lastPulseEpoch) {
@@ -388,6 +390,7 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
 
   @override
   void dispose() {
+    _scope?._highlight.removeListener(_onHighlightChanged);
     _scope?.unregisterAnchor(widget.anchorKey, _targetKey);
     _pulseCtrl.dispose();
     super.dispose();
@@ -395,21 +398,20 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
 
   @override
   Widget build(BuildContext context) {
-    final scope = SettingsAnchorScope.maybeOf(context);
-    final active = scope != null && scope.isHighlighted(widget.anchorKey);
+    if (!_active) return KeyedSubtree(key: _targetKey, child: widget.child);
     final theme = BistreTheme.of(context);
     final reduceMotion = BistreMotion.shouldReduceMotion(
       context,
-      reduceMotionOverride: scope?.reduceMotionOverride ?? false,
+      reduceMotionOverride: _scope?.reduceMotionOverride ?? false,
     );
-
-    Widget highlight(
+    Widget overlay(
       String kind,
       double fillAlpha,
       double borderAlpha,
       Widget? child,
     ) => DecoratedBox(
       key: ValueKey('setting_highlight_${kind}_${widget.anchorKey}'),
+      position: DecorationPosition.foreground,
       decoration: bistreBox(
         color: theme.accentBrass.withValues(alpha: fillAlpha),
         radius: widget.borderRadius,
@@ -418,21 +420,17 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       ),
       child: child,
     );
-
     return KeyedSubtree(
       key: _targetKey,
-      child: !active
-          ? widget.child
-          : reduceMotion
-          ? highlight('static', theme.isDark ? 0.16 : 0.11, 1.0, widget.child)
+      child: reduceMotion
+          ? overlay('static', theme.isDark ? 0.16 : 0.11, 1.0, widget.child)
           : AnimatedBuilder(
               animation: _pulseCtrl,
               child: widget.child,
-              builder: (context, child) {
-                // Brief brass pulse peak then settle into a warm brass tint.
+              builder: (_, child) {
                 final peak = math.sin(_pulseCtrl.value * math.pi);
                 final baseAlpha = theme.isDark ? 0.18 : 0.14;
-                return highlight(
+                return overlay(
                   'pulse',
                   (baseAlpha + peak * 0.12).clamp(0.0, 0.35),
                   (0.45 + peak * 0.45).clamp(0.0, 1.0),

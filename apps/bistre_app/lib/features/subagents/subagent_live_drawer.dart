@@ -35,13 +35,16 @@ class SubagentLiveDrawer extends StatefulWidget {
     this.onOpenConflict,
     this.docked = false,
     this.dockedWidth,
+    this.visible = true,
+    this.onExitComplete,
   });
 
   final FolioController controller;
   final EngineAgentRun run;
   final VoidCallback onClose;
+  final VoidCallback? onExitComplete;
   final ValueChanged<EngineAgentRun>? onOpenConflict;
-  final bool docked;
+  final bool docked, visible;
   final double? dockedWidth;
 
   @override
@@ -384,6 +387,8 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
       theme,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       onDismiss: widget.onClose,
+      visible: widget.visible,
+      onExitComplete: widget.onExitComplete,
       panel: panel,
     );
   }

@@ -7,8 +7,10 @@ import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/layout/search_highlight_spans.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/context_menu.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -19,12 +21,12 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import '../markdown/markdown_folio_view.dart';
+import '../model_picker/model_picker_popover.dart';
 import '../timeline/inline_sources_drawer.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';
 import 'cost_unavailable_button.dart';
 import 'folio_message_cards.dart';
-import 'search_highlight_spans.dart';
 import 'sent_picture_thumb.dart';
 import 'usage_details_pill.dart';
 
@@ -53,10 +55,10 @@ class PassageItem extends StatefulWidget {
     required this.showTokenMetrics,
     this.prefs = const UiDisplayPrefs(),
     this.isPinnedContextStart = false,
-    required this.branchInfo,
     required this.showBottomDivider,
     required this.reduceMotionOverride,
     this.showActionsAtRest = false,
+    this.hasJunctionAbove = false,
     required this.onCopy,
     this.onCopyPlain,
     this.onBranchNewChat,
@@ -72,10 +74,6 @@ class PassageItem extends StatefulWidget {
     this.onRegenerateWithModel,
     this.onContinue,
     required this.onDelete,
-    required this.onBranchDelta,
-    this.onBranchSelectIndex,
-    this.isComparingBranch = false,
-    this.onToggleBranchCompare,
     this.isPinnedReply = false,
     this.onTogglePinReply,
     this.onInspectTurnDetails,
@@ -102,10 +100,12 @@ class PassageItem extends StatefulWidget {
   final FolioController? controller;
   final void Function(String providerId, String modelId)? onRegenerateWithModel;
   final UiDisplayPrefs prefs;
-  final BranchSlotInfo? branchInfo;
   final bool showTokenMetrics, isPinnedContextStart, isPinnedReply;
-  final bool showBottomDivider, reduceMotionOverride, showActionsAtRest;
-  final bool isSpeaking, isExcluded, isComparingBranch;
+  final bool showBottomDivider,
+      reduceMotionOverride,
+      showActionsAtRest,
+      hasJunctionAbove;
+  final bool isSpeaking, isExcluded;
   final ValueNotifier<String?>? speakingNodeIdListenable;
   final VoidCallback? onCopy, onReply;
   final VoidCallback? onCopyPlain, onBranchNewChat, onSaveAsSkill;
@@ -120,9 +120,6 @@ class PassageItem extends StatefulWidget {
   final Future<bool> Function(String edited)? onEditResend, onEditReply;
   final List<EngineGroundingSource> sources;
   final EngineRenderTurn? renderTurn;
-  final ValueChanged<int>? onBranchDelta;
-  final ValueChanged<int>? onBranchSelectIndex;
-  final VoidCallback? onToggleBranchCompare;
 
   @override
   State<PassageItem> createState() => _PassageItemState();
@@ -137,12 +134,11 @@ class _PassageItemState extends State<PassageItem>
   bool _focused = false, _actionFocusWithin = false, _revealed = false;
   bool _moreActionsOpen = false, _longOpen = false;
   bool _regenerateArmed = false, _pickerMounted = false;
-  PickerAnchorSlot? _headerPicker, _phonePicker, _branchNavSlot;
+  PickerAnchorSlot? _headerPicker, _phonePicker;
 
   static PickerAnchorSlot _makeSlot() =>
       (ctrl: FolioOverlayController(), link: LayerLink(), key: GlobalKey());
 
-  PickerAnchorSlot _branchSlot() => _branchNavSlot ??= _makeSlot();
   PickerAnchorSlot _pickerSlot(bool phone) =>
       phone ? (_phonePicker ??= _makeSlot()) : (_headerPicker ??= _makeSlot());
 
@@ -206,8 +202,9 @@ class _PassageItemState extends State<PassageItem>
     required Widget contentBody,
     required Widget actionBar,
   }) {
+    final topPad = widget.hasJunctionAbove ? 6.0 : 14.0;
     if (isAssistant) {
-      return BistreSpacing.only(t: 14, b: 20).pad(
+      return BistreSpacing.only(t: topPad, b: 20).pad(
         bistreColumn([
           speakerHeader,
           const SizedBox(height: 10),
@@ -252,7 +249,7 @@ class _PassageItemState extends State<PassageItem>
                 ),
               ),
     );
-    return BistreSpacing.only(t: 14, b: 10).pad(
+    return BistreSpacing.only(t: topPad, b: 10).pad(
       bistreColumn([
         userRegister,
         if (!phone && !hasCustomUserHeader)
@@ -362,6 +359,8 @@ class _PassageItemState extends State<PassageItem>
 
   @override
   void dispose() {
+    _headerPicker?.ctrl.dispose();
+    _phonePicker?.ctrl.dispose();
     _hovered.dispose();
     super.dispose();
   }

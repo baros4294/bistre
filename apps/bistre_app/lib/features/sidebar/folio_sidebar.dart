@@ -15,9 +15,10 @@ import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../assistants/assistant_editor_dialog.dart';
 import '../shell/controller/folio_controller.dart';
 import 'assistant_directory_pane.dart';
-import 'assistant_editor_dialog.dart';
+import 'folio_sidebar_branch_tree.dart';
 import 'folio_sidebar_bulk_bar.dart';
 import 'folio_sidebar_controls.dart';
 import 'folio_sidebar_rows.dart';
@@ -33,7 +34,7 @@ export 'folio_sidebar_controls.dart'
 
 part 'folio_sidebar_chat_list.dart';
 
-/// Unified 268 dp Warm Studio Atelier sidebar rail.
+/// Unified MD3 sidebar rail (`248 dp` Expanded / `260 dp` Large).
 class FolioSidebar extends StatefulWidget {
   const FolioSidebar({
     super.key,
@@ -63,7 +64,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
   final _kineticThreadIds = <String>{};
 
   SidebarInteractionMode _mode = const SidebarBrowseMode();
-  bool _filterFocused = false, _hasFilter = false;
+  bool _hasFilter = false;
   List<SidebarChatEntry> _dateEntries = const <SidebarChatEntry>[];
   SidebarTab? _lastTab;
   SidebarThreadScope? _lastScope;
@@ -73,24 +74,10 @@ class _FolioSidebarState extends State<FolioSidebar> {
   @override
   void initState() {
     super.initState();
-    _filterFocus.addListener(_onFilterFocus);
     _filterController.text = widget.controller.sidebarFilter;
     _hasFilter = _filterController.text.isNotEmpty;
     _setControllerListeners(widget.controller, attach: true);
-    HardwareKeyboard.instance.addHandler(_onHardwareKey);
     _recomputeSidebarState();
-  }
-
-  bool _onHardwareKey(KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.escape ||
-        _scopeMenu.openListenable.value) {
-      return false;
-    }
-    final (next, handled) = _mode.handleEscape();
-    if (!handled) return false;
-    _setMode(next);
-    return true;
   }
 
   void _setControllerListeners(FolioController ctrl, {required bool attach}) {
@@ -117,9 +104,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _setControllerListeners(widget.controller, attach: false);
-    _filterFocus.removeListener(_onFilterFocus);
+    _scopeMenu.dispose();
     _filterController.dispose();
     _filterFocus.dispose();
     _renameController.dispose();
@@ -176,12 +162,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
   void _clearFilter() {
     _filterController.clear();
     widget.controller.setSidebarFilter('');
-  }
-
-  void _onFilterFocus() {
-    if (_filterFocused != _filterFocus.hasFocus) {
-      setState(() => _filterFocused = _filterFocus.hasFocus);
-    }
   }
 
   void _setMode(SidebarInteractionMode next) => setState(() => _mode = next);
@@ -288,15 +268,18 @@ class _FolioSidebarState extends State<FolioSidebar> {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (node, event) {
-          if (_mode.isSelectionMode &&
-              event is KeyDownEvent &&
+          if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.escape &&
+              !_scopeMenu.openListenable.value &&
               !(node.context
                       ?.findAncestorWidgetOfExactType<BistreOverlayFocusTrap>()
                       ?.active ??
                   false)) {
-            _exitSelectionMode();
-            return KeyEventResult.handled;
+            final (next, handled) = _mode.handleEscape();
+            if (handled) {
+              _setMode(next);
+              return KeyEventResult.handled;
+            }
           }
           return KeyEventResult.ignored;
         },
@@ -331,7 +314,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   ctrl,
                   filterController: _filterController,
                   filterFocus: _filterFocus,
-                  filterFocused: _filterFocused,
                   hasFilter: _hasFilter,
                   selectionMode: _mode.isSelectionMode,
                   scopeMenu: _scopeMenu,

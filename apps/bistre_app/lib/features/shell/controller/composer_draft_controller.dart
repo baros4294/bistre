@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/plain_preview.dart';
 import '../../chat/composer/composer_context_mentions.dart';
-import '../../chat/feed/plain_preview.dart';
 import 'folio_controller.dart';
 import 'stores/thread_workspace_helpers.dart';
 

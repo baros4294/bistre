@@ -10,27 +10,13 @@ import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 /// Callback fired when a user toggles an MCP tool on or off from the context panel.
 typedef ContextMcpToolToggle = Future<void> Function(String, String, bool);
-
-/// Second page of `ContextBreakdownPanel`: lists each MCP server and its tool schemas with
-/// hairline-separated rows, LTR `tabularFigures` token counts, instant fuzzy
-/// search when tools grow, and quick enable/disable switches.
-Widget buildContextMcpPage(
-  BuildContext context,
-  EngineContextBreakdown breakdown,
-  VoidCallback onBack, {
-  ContextMcpToolToggle? onToggleTool,
-}) => ContextMcpPage(
-  breakdown: breakdown,
-  onBack: onBack,
-  onToggleTool: onToggleTool,
-);
 
 typedef _IndexedMcpTool = ({
   EngineMcpServerUsage server,
@@ -62,12 +48,10 @@ class _ContextMcpPageState extends State<ContextMcpPage> {
   late List<_IndexedMcpTool> _allTools;
   late FuzzySearchIndex<_IndexedMcpTool> _index;
   String _query = '';
-  bool _searchFocused = false;
 
   @override
   void initState() {
     super.initState();
-    _searchFocus.addListener(_onFocusChange);
     _rebuildIndex();
   }
 
@@ -79,17 +63,9 @@ class _ContextMcpPageState extends State<ContextMcpPage> {
 
   @override
   void dispose() {
-    _searchFocus
-      ..removeListener(_onFocusChange)
-      ..dispose();
+    _searchFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  void _onFocusChange() {
-    if (_searchFocused != _searchFocus.hasFocus && mounted) {
-      setState(() => _searchFocused = _searchFocus.hasFocus);
-    }
   }
 
   void _rebuildIndex() {
@@ -111,10 +87,9 @@ class _ContextMcpPageState extends State<ContextMcpPage> {
         for (final s in widget.breakdown.mcp) (server: s, tools: s.tools),
       ];
     }
-    final matched = _index.search(trimmed);
     final byServer = <String, List<EngineMcpToolUsage>>{};
     final order = <EngineMcpServerUsage>[];
-    for (final hit in matched) {
+    for (final hit in _index.search(trimmed)) {
       final sid = hit.server.serverId;
       if (!byServer.containsKey(sid)) {
         order.add(hit.server);
@@ -150,7 +125,15 @@ class _ContextMcpPageState extends State<ContextMcpPage> {
         center: true,
       ),
       if (showSearch)
-        _buildSearchField(theme, l10n.t(L10nKey.chatContextMcpPageTitle)),
+        BistreSearchField(
+          controller: _searchCtrl,
+          focusNode: _searchFocus,
+          inputKey: const Key('context_mcp_search_input'),
+          placeholder: l10n.t(L10nKey.chatContextMcpPageTitle),
+          compact: true,
+          canvasBase: false,
+          onChanged: (v) => setState(() => _query = v),
+        ),
       const FolioDivider(),
       ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
@@ -198,35 +181,6 @@ class _ContextMcpPageState extends State<ContextMcpPage> {
       ).constrain(maxHeight: 320.0 * math.max(1.0, textScaleOf(context))),
     ], spacing: BistreSpacing.s8);
   }
-
-  Widget _buildSearchField(BistreThemeData theme, String label) => bistrePanel(
-    theme.bgSurface,
-    radius: BistreRadius.control,
-    border: _searchFocused
-        ? theme.accentBrass
-        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
-    padding: BistreSpacing.xy(10, 6),
-    child: bistreRow([
-      BistreUiIcon.search.glyph(
-        13,
-        _searchFocused ? theme.accentBrass : theme.inkMuted,
-      ),
-      const SizedBox(width: 8),
-      QuillInput(
-        key: const Key('context_mcp_search_input'),
-        controller: _searchCtrl,
-        focusNode: _searchFocus,
-        placeholder: label,
-        semanticsLabel: label,
-        maxLines: 1,
-        submitOnEnter: false,
-        frameless: true,
-        compact: true,
-        onChanged: (v) => setState(() => _query = v),
-        onSubmitted: () {},
-      ).exp,
-    ], max: true),
-  );
 }
 
 Widget _mcpTokenRow(
@@ -236,7 +190,7 @@ Widget _mcpTokenRow(
   int tokens, {
   bool header = false,
   bool muted = false,
-  bool activeRail = false,
+  bool active = false,
   Widget? trailing,
 }) {
   final tok = InkText.caption(
@@ -245,44 +199,23 @@ Widget _mcpTokenRow(
     tabularFigures: true,
     textDirection: TextDirection.ltr,
   );
-  final inner =
-      (header
-              ? BistreSpacing.only(t: 10, b: 4)
-              : BistreSpacing.steb(activeRail ? 8 : 0, 5, 0, 5))
-          .pad(
-            LabelControlLayout(
-              gap: 8,
-              stackGap: 2,
-              label: InkText(
-                label,
-                role: header
-                    ? InkTextRole.sectionEyebrow
-                    : InkTextRole.bodyCompact,
-                color: muted ? theme.inkMuted : null,
-                isHeader: header,
-              ),
-              control: trailing == null
-                  ? tok
-                  : bistreRow([tok, trailing], spacing: 8),
-            ),
-          );
-  if (!activeRail) return inner;
-  return Stack(
-    children: [
-      PositionedDirectional(
-        start: 0,
-        top: 6,
-        bottom: 6,
-        width: 2,
-        child: ColoredBox(
-          color: theme.reducedEffects
-              ? theme.borderControl
-              : theme.accentBrass.withValues(alpha: 0.72),
+  return (header ? BistreSpacing.only(t: 10, b: 4) : BistreSpacing.xy(4, 5))
+      .pad(
+        LabelControlLayout(
+          gap: 8,
+          stackGap: 2,
+          label: InkText(
+            label,
+            role: header ? InkTextRole.sectionEyebrow : InkTextRole.bodyCompact,
+            color: muted ? theme.inkMuted : null,
+            fontWeight: active ? FontWeight.w500 : null,
+            isHeader: header,
+          ),
+          control: trailing == null
+              ? tok
+              : bistreRow([tok, trailing], spacing: 8),
         ),
-      ),
-      inner,
-    ],
-  );
+      );
 }
 
 Widget _mcpToolEntry(
@@ -299,7 +232,7 @@ Widget _mcpToolEntry(
       : tool.name,
   tool.tokens,
   muted: tool.deferred || tool.disabled,
-  activeRail: !tool.deferred && !tool.disabled,
+  active: !tool.deferred && !tool.disabled,
   trailing: onToggleTool == null
       ? null
       : BistreSwitch(

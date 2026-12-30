@@ -1,14 +1,14 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/layout/fuzzy_search.dart'
     show fuzzyMatchHighlightColors;
+import '../../../design/layout/search_highlight_spans.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/feed/content_direction.dart';
-import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller.dart';
 import 'palette_modal_frame.dart';
 
@@ -28,14 +28,13 @@ class GlobalSearchHitCard extends StatelessWidget {
     required this.onTap,
     this.query = '',
     this.tileKey,
-    this.externalSelectionHighlight = false,
     this.expandedSnippet = false,
   });
 
   final FolioController controller;
   final EngineSearchHit hit;
   final String query;
-  final bool isSelected, use24Hour, externalSelectionHighlight, expandedSnippet;
+  final bool isSelected, use24Hour, expandedSnippet;
   final VoidCallback onHoverEnter, onTap;
   final Key? tileKey;
 
@@ -113,21 +112,6 @@ class GlobalSearchHitCard extends StatelessWidget {
     return sameDay ? clock : iso;
   }
 
-  /// Formats [createdAtMs] relative to [now] for recent hits (`< 7d`),
-  /// falling back to ISO date (`YYYY-MM-DD`) for archived hits.
-  static String formatHitTimestamp(int createdAtMs, DateTime now) {
-    if (createdAtMs <= 0) return '';
-    final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
-    final diff = now.difference(dt);
-    if (!diff.isNegative && diff.inDays < 7) {
-      if (diff.inMinutes < 1) return '<1m';
-      if (diff.inHours < 1) return '${diff.inMinutes}m';
-      if (diff.inDays < 1) return '${diff.inHours}h';
-      return '${diff.inDays}d';
-    }
-    return '${dt.year}-${_pad2(dt.month)}-${_pad2(dt.day)}';
-  }
-
   Widget _buildSnippet(
     BuildContext context,
     BistreThemeData theme,
@@ -138,7 +122,7 @@ class GlobalSearchHitCard extends StatelessWidget {
     final ranges = engineRanges.isNotEmpty || query.isEmpty
         ? engineRanges
         : findSearchMatchRanges(snippet, query);
-    final lines = expandedSnippet ? 4 : 2;
+    final lines = expandedSnippet ? 5 : 2;
     final snippetColor = isSelected ? theme.inkPrimary : theme.inkSecondary;
     if (ranges.isEmpty) {
       return InkText.compact(
@@ -301,12 +285,9 @@ class GlobalSearchHitCard extends StatelessWidget {
       theme: theme,
       semanticsLabel: '$title, $roleLabel, $timestamp: $snippet',
       isSelected: isSelected,
-      externalSelectionHighlight: externalSelectionHighlight,
-      flush: true,
-      railColor: theme.accentBrass,
       onHoverEnter: onHoverEnter,
       onTap: onTap,
-      padding: BistreSpacing.xy(16, 12),
+      padding: BistreSpacing.xy(12, 10),
       child: bistreColumn(
         [
           _buildHeader(context, theme, title, roleLabel, timestamp),

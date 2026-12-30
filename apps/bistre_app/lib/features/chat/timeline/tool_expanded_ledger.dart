@@ -6,13 +6,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/content_direction.dart';
+import '../../../design/layout/plain_preview.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/content_direction.dart';
-import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'tool_approval_controls.dart';
 import 'tool_timeline_view.dart';

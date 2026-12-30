@@ -198,7 +198,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                           compact: true,
                           child: PressFeedback(
                             pressScale: kRowPressScale,
-                            hoverScale: 1,
                             child: PressableArea(
                               label: joinSemanticsLabel(
                                 sk.name,
@@ -224,7 +223,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                   VSyncDisclosureChevron(
                                     open: _expandedSkillPath == sk.path,
                                     vertical: true,
-                                    size: 12,
                                     color: _expandedSkillPath == sk.path
                                         ? theme.accentBrass
                                         : theme.inkMuted,

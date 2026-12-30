@@ -7,6 +7,8 @@ import '../theme/bistre_theme.dart';
 import 'bistre_color_picker_painters.dart';
 import 'bistre_focus_ring.dart';
 
+export 'bistre_color_picker_painters.dart' show LinearSpectrumPainter;
+
 /// Pure pointer normalization helper for color picker tracks (`0..1`, RTL-aware).
 double colorPickerNormX(Offset local, double width, TextDirection dir) {
   final raw = (local.dx / width).clamp(0.0, 1.0);
@@ -14,17 +16,19 @@ double colorPickerNormX(Offset local, double width, TextDirection dir) {
 }
 
 /// Inline WCAG and APCA Lc contrast readout (`tabular-nums`, LTR-pinned).
+/// Flags APCA UI-label shortfall (`Lc < 60`) and dark-surface halation (`Lc > 90`).
 class BistreColorContrastLedger extends StatelessWidget {
   const BistreColorContrastLedger({
     super.key,
     required this.ratio,
     this.apcaLc,
+    this.isDarkSurface = false,
     this.compact = false,
   });
 
   final double ratio;
   final double? apcaLc;
-  final bool compact;
+  final bool isDarkSurface, compact;
 
   (String, Color) _gradeAndTone(BistreThemeData theme) {
     if (ratio >= 7.0) return ('AAA', theme.statusOk);
@@ -33,10 +37,17 @@ class BistreColorContrastLedger extends StatelessWidget {
     return ('<3:1', theme.statusErr);
   }
 
+  Color _apcaTone(BistreThemeData theme, double lc) {
+    if (lc < 45.0) return theme.statusErr;
+    if (lc < 60.0 || (isDarkSurface && lc > 90.0)) return theme.statusWarn;
+    return theme.inkMuted;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final (grade, tone) = _gradeAndTone(theme);
+    final lc = apcaLc?.abs();
     return Directionality(
       textDirection: TextDirection.ltr,
       child: bistreWrap(
@@ -55,10 +66,10 @@ class BistreColorContrastLedger extends StatelessWidget {
             tabularFigures: true,
             singleLine: true,
           ),
-          if (apcaLc != null)
+          if (lc != null)
             InkText.caption(
-              'Lc ${apcaLc!.abs().round()}',
-              color: theme.inkMuted,
+              'Lc ${lc.round()}',
+              color: _apcaTone(theme, lc),
               tabularFigures: true,
               singleLine: true,
             ),
@@ -115,6 +126,15 @@ class BistreColorLinearSlider extends StatefulWidget {
 }
 
 class _BistreColorLinearSliderState extends State<BistreColorLinearSlider> {
+  static const _shortcuts = <ShortcutActivator, Intent>{
+    SingleActivator(LogicalKeyboardKey.arrowLeft): _LinearIntent(-1, false),
+    SingleActivator(LogicalKeyboardKey.arrowRight): _LinearIntent(1, false),
+    SingleActivator(LogicalKeyboardKey.pageDown): _LinearIntent(-1, true),
+    SingleActivator(LogicalKeyboardKey.pageUp): _LinearIntent(1, true),
+    SingleActivator(LogicalKeyboardKey.home): _LinearIntent(0, false),
+    SingleActivator(LogicalKeyboardKey.end): _LinearIntent(0, true),
+  };
+
   bool _focused = false;
 
   double _step(double delta) => widget.wrap
@@ -139,38 +159,17 @@ class _BistreColorLinearSliderState extends State<BistreColorLinearSlider> {
       child: FocusableActionDetector(
         key: widget.detectorKey,
         onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.arrowLeft): _LinearStepIntent(
-            -1,
-            false,
-          ),
-          SingleActivator(LogicalKeyboardKey.arrowRight): _LinearStepIntent(
-            1,
-            false,
-          ),
-          SingleActivator(LogicalKeyboardKey.pageDown): _LinearStepIntent(
-            -1,
-            true,
-          ),
-          SingleActivator(LogicalKeyboardKey.pageUp): _LinearStepIntent(
-            1,
-            true,
-          ),
-          SingleActivator(LogicalKeyboardKey.home): _LinearEdgeIntent(false),
-          SingleActivator(LogicalKeyboardKey.end): _LinearEdgeIntent(true),
-        },
+        shortcuts: _shortcuts,
         actions: <Type, Action<Intent>>{
-          _LinearStepIntent: CallbackAction<_LinearStepIntent>(
-            onInvoke: (intent) {
-              final mag = intent.large ? widget.largeStep : widget.smallStep;
-              final signed = intent.sign * mag;
+          _LinearIntent: CallbackAction<_LinearIntent>(
+            onInvoke: (i) {
+              if (i.sign == 0) {
+                _commit(i.large ? (widget.endValue ?? widget.max) : 0.0);
+                return null;
+              }
+              final signed =
+                  i.sign * (i.large ? widget.largeStep : widget.smallStep);
               _commit(_step(dir == TextDirection.rtl ? -signed : signed));
-              return null;
-            },
-          ),
-          _LinearEdgeIntent: CallbackAction<_LinearEdgeIntent>(
-            onInvoke: (intent) {
-              _commit(intent.toEnd ? (widget.endValue ?? widget.max) : 0.0);
               return null;
             },
           ),
@@ -239,6 +238,13 @@ class BistreColorSvPad extends StatefulWidget {
 }
 
 class _BistreColorSvPadState extends State<BistreColorSvPad> {
+  static const _shortcuts = <ShortcutActivator, Intent>{
+    SingleActivator(LogicalKeyboardKey.arrowLeft): _SvStepIntent(-0.05, 0),
+    SingleActivator(LogicalKeyboardKey.arrowRight): _SvStepIntent(0.05, 0),
+    SingleActivator(LogicalKeyboardKey.arrowUp): _SvStepIntent(0, 0.05),
+    SingleActivator(LogicalKeyboardKey.arrowDown): _SvStepIntent(0, -0.05),
+  };
+
   bool _focused = false;
 
   BistreHsv _withSv({double? sat, double? val}) => BistreHsv(
@@ -270,29 +276,15 @@ class _BistreColorSvPadState extends State<BistreColorSvPad> {
       ),
       child: FocusableActionDetector(
         onShowFocusHighlight: (v) => setState(() => _focused = v),
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.arrowLeft): _SvStepIntent(
-            -0.05,
-            0,
-          ),
-          SingleActivator(LogicalKeyboardKey.arrowRight): _SvStepIntent(
-            0.05,
-            0,
-          ),
-          SingleActivator(LogicalKeyboardKey.arrowUp): _SvStepIntent(0, 0.05),
-          SingleActivator(LogicalKeyboardKey.arrowDown): _SvStepIntent(
-            0,
-            -0.05,
-          ),
-        },
+        shortcuts: _shortcuts,
         actions: <Type, Action<Intent>>{
           _SvStepIntent: CallbackAction<_SvStepIntent>(
-            onInvoke: (intent) {
-              final dx = dir == TextDirection.rtl ? -intent.dx : intent.dx;
+            onInvoke: (i) {
+              final dx = dir == TextDirection.rtl ? -i.dx : i.dx;
               widget.onHsvChanged(
                 _withSv(
                   sat: widget.hsv.saturation + dx,
-                  val: widget.hsv.value + intent.dy,
+                  val: widget.hsv.value + i.dy,
                 ),
                 coalesce: false,
                 commit: true,
@@ -302,7 +294,7 @@ class _BistreColorSvPadState extends State<BistreColorSvPad> {
           ),
         },
         child: LayoutBuilder(
-          builder: (context, constraints) {
+          builder: (_, constraints) {
             final padSize = Size(constraints.maxWidth, widget.height);
             return _PointerDragSurface(
               onPointer: (pos, {required coalesce, commit = false}) {
@@ -417,15 +409,10 @@ class _PointerDragSurface extends StatelessWidget {
   );
 }
 
-class _LinearStepIntent extends Intent {
-  const _LinearStepIntent(this.sign, this.large);
+class _LinearIntent extends Intent {
+  const _LinearIntent(this.sign, this.large);
   final int sign;
   final bool large;
-}
-
-class _LinearEdgeIntent extends Intent {
-  const _LinearEdgeIntent(this.toEnd);
-  final bool toEnd;
 }
 
 class _SvStepIntent extends Intent {

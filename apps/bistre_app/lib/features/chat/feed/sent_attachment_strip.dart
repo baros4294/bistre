@@ -16,45 +16,27 @@ import 'sent_picture_thumb.dart';
 
 Widget _buildAttachmentLedgerRow({
   Key? interactiveKey,
-  Key? activeRailKey,
   required BistreThemeData theme,
   required String semanticsLabel,
   required EdgeInsetsGeometry padding,
   required double minHeight,
   required VoidCallback onTap,
   required Widget Function(bool active) childBuilder,
-}) {
-  final railColor = theme.reducedEffects
-      ? theme.borderControl
-      : theme.accentBrass;
-  return AdaptiveTapTarget(
-    child: BistreInteractive(
-      key: interactiveKey,
-      semanticsLabel: semanticsLabel,
-      focusBorderRadius: 0,
-      onTap: onTap,
-      builder: (_, hovered, focused) {
-        final active = hovered || focused;
-        return Stack(
-          children: [
-            ColoredBox(
-              color: active ? theme.hoverTint : const Color(0x00000000),
-              child: padding.pad(childBuilder(active)),
-            ).constrain(minHeight: minHeight),
-            if (active)
-              PositionedDirectional(
-                start: 0,
-                top: 0,
-                bottom: 0,
-                width: 2,
-                child: ColoredBox(key: activeRailKey, color: railColor),
-              ),
-          ],
-        );
-      },
-    ),
-  );
-}
+}) => AdaptiveTapTarget(
+  child: BistreInteractive(
+    key: interactiveKey,
+    semanticsLabel: semanticsLabel,
+    focusBorderRadius: 0,
+    onTap: onTap,
+    builder: (_, hovered, focused) {
+      final active = hovered || focused;
+      return ColoredBox(
+        color: active ? theme.hoverTint : const Color(0x00000000),
+        child: padding.pad(childBuilder(active)),
+      ).constrain(minHeight: minHeight);
+    },
+  ),
+);
 
 /// Folio file attachment row shown inside sent messages.
 class SentAttachmentCard extends StatelessWidget {
@@ -92,7 +74,6 @@ class SentAttachmentCard extends StatelessWidget {
       ),
     );
     return _buildAttachmentLedgerRow(
-      activeRailKey: const ValueKey<String>('sent_att_active_rail'),
       theme: theme,
       semanticsLabel: name,
       padding: BistreSpacing.steb(12, phone ? 8 : 7, 10, phone ? 8 : 7),
@@ -101,28 +82,33 @@ class SentAttachmentCard extends StatelessWidget {
       childBuilder: (active) {
         final meta = Directionality(
           textDirection: TextDirection.ltr,
-          child: bistreWrap([
-            InkText.caption(
-              badge,
-              color: active ? theme.accentBrass : theme.inkMuted,
-              fontWeight: FontWeight.w600,
-              singleLine: true,
-              tabularFigures: true,
-            ),
-            if (sizeText.isNotEmpty) ...[
+          child: bistreWrap(
+            [
               InkText.caption(
-                '\u00b7',
-                color: theme.inkMuted,
-                singleLine: true,
-              ),
-              InkText.caption(
-                sizeText,
-                color: theme.inkMuted,
+                badge,
+                color: active ? theme.accentBrass : theme.inkMuted,
+                fontWeight: FontWeight.w600,
                 singleLine: true,
                 tabularFigures: true,
               ),
+              if (sizeText.isNotEmpty) ...[
+                ColoredBox(
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                  child: const SizedBox(width: 1, height: 10),
+                ),
+                InkText.caption(
+                  sizeText,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+              ],
             ],
-          ], spacing: 6),
+            spacing: 6,
+            center: true,
+          ),
         );
         final inspectInk = BistreAccentOption.readableInk(
           active

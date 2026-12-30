@@ -65,6 +65,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
 
   @override
   void dispose() {
+    _popover.dispose();
     _caretFocus.dispose();
     _menuFocus.dispose();
     super.dispose();
@@ -324,9 +325,6 @@ class _ApproveScopeMenuRow extends StatelessWidget {
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
-    final railColor = highlighted
-        ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
-        : theme.accentBrass.withValues(alpha: 0);
     return AdaptiveTapTarget(
       compact: true,
       child: BistreInteractive(
@@ -337,47 +335,37 @@ class _ApproveScopeMenuRow extends StatelessWidget {
         onHoverChanged: (inside) {
           if (inside) onHover();
         },
-        builder: (_, _, focused) => Stack(
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: highlighted ? theme.hoverTint : null,
-                border: menuFocusBorder(theme, focused: highlighted || focused),
-              ),
-              child: BistreSpacing.steb(12, 8, 10, 8).pad(
-                bistreRow(
-                  [
-                    if (item.icon case final icon?)
-                      icon.glyph(
-                        13,
-                        highlighted ? activeIconColor : theme.inkMuted,
-                      ),
-                    InkText.compact(
-                      item.label,
-                      color: theme.inkPrimary,
-                      singleLine: true,
-                    ).exp,
-                    if (item.shortcutHint case final hint?)
-                      InkText.caption(
-                        hint,
-                        color: theme.inkMuted,
-                        singleLine: true,
-                        textDirection: TextDirection.ltr,
-                      ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  max: true,
-                ),
-              ),
+        builder: (_, _, focused) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: highlighted ? theme.hoverTint : null,
+            borderRadius: BistreRadius.chip,
+            border: menuFocusBorder(theme, focused: highlighted || focused),
+          ),
+          child: BistreSpacing.steb(10, 8, 10, 8).pad(
+            bistreRow(
+              [
+                if (item.icon case final icon?)
+                  icon.glyph(
+                    13,
+                    highlighted ? activeIconColor : theme.inkMuted,
+                  ),
+                InkText.compact(
+                  item.label,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ).exp,
+                if (item.shortcutHint case final hint?)
+                  InkText.caption(
+                    hint,
+                    color: theme.inkMuted,
+                    singleLine: true,
+                    textDirection: TextDirection.ltr,
+                  ),
+              ],
+              spacing: BistreSpacing.s8,
+              max: true,
             ),
-            PositionedDirectional(
-              start: 0,
-              top: 4,
-              bottom: 4,
-              width: 2,
-              child: DecoratedBox(decoration: BoxDecoration(color: railColor)),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
-import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'engraved_icon.dart';
@@ -231,27 +230,11 @@ class LabIcon extends StatelessWidget {
   final double size;
   final bool framed;
 
-  /// Whether a custom icon file exists, checked once per path (never disk I/O on every build).
-  static final BoundedByteLruCache<String, bool> _existsCache =
-      BoundedByteLruCache<String, bool>(
-        name: 'custom_icon_exists',
-        maxEntries: 128,
-        maxBytes: 16 * 1024,
-      );
-
-  static bool _customIconExists(String path) {
-    if (isWindowsUncPath(path)) return false;
-    if (_existsCache.get(path) case final cached?) return cached;
-    final exists = File(path).existsSync();
-    _existsCache.put(path, exists, bytes: path.length * 2 + 32);
-    return exists;
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final customPath = customIconPath?.trim() ?? '';
-    final Widget mark = customPath.isNotEmpty && _customIconExists(customPath)
+    final Widget mark = customPath.isNotEmpty && !isWindowsUncPath(customPath)
         ? ClipRRect(
             borderRadius: BistreRadius.tiny,
             child: Image.file(

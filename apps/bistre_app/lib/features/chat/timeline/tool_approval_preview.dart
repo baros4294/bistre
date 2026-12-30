@@ -7,13 +7,13 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
+import '../../../design/layout/plain_preview.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
 import 'tool_timeline_view.dart';
 

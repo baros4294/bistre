@@ -168,11 +168,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     final isAnthropic = wire == 'anthropic_messages';
     final isGemini = wire == 'gemini_interactions';
     final chatUrl = _previewChatUrl(ctrl, p, wire);
-    final reqLabel = l10n
-        .t(L10nKey.settingsProviderRequestsGoTo, {'url': '\u0000'})
-        .split('\u0000')
-        .first
-        .trim();
+    final reqLabel = l10n.t(L10nKey.settingsProviderRequestsGoTo);
     return BistreSettingsSection(
       title: l10n.t(L10nKey.settingsProviderProtocolHeading),
       children: [
