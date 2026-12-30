@@ -91,8 +91,8 @@ Preserve the dark brown soot-and-sepia pigment palette of the name "Bistre" acro
 - `accentBrass`: Light Bistre `#794B0B`, Dark Bistre `#E5BC80` - Focus rings, active tabs, interactive highlights
 - `statusOk`: Light Bistre `#285E41`, Dark Bistre `#86C49D` - Verified status (muted green, paired with icon + text)
 - `statusWarn`: Light Bistre `#7E4E11`, Dark Bistre `#DFB173` - Budget warning, degraded fallback (warm ochre)
-- `statusErr`: Light Bistre `#862A2B`, Dark Bistre `#DF8982` - Muted red reserved for fatal errors, danger warnings, and destructive actions
-- `borderHairline`: Light Bistre `#1C1814` @ 14%, Dark Bistre `#E6E1DB` @ 14% - 1px translucent ink dividers and outlines
+- `statusErr`: Light Bistre `#862A2B`, Dark Bistre `#FAA39C` - Muted red reserved for fatal errors, danger warnings, and destructive actions
+- `borderHairline`: Light Bistre `#1C1814` @ 16%, Dark Bistre `#E6E1DB` @ 31% - 1px translucent ink dividers and outlines
 - `borderControl`: Light Bistre `#6D6660`, Dark Bistre `#938E88` - Interactive control outlines (`>= 3.0:1`, `>= 7.0:1` in High Contrast)
 - `selectionFill`: Light Bistre `#C8923E` @ 21%, Dark Bistre `#E5BC80` @ 24% - Text selection highlight
 - `hoverTint`: Light Bistre `#1C1814` @ 7%, Dark Bistre `#E6E1DB` @ 8% - Subtle hover highlight on rows and buttons

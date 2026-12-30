@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -10,14 +11,54 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
+import 'package:bistre_app/features/settings/providers/provider_presets.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_thread_tile.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../fixtures/provider_presets_fixture.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'ui_guard_helpers.dart';
+
+File _resolvePresetsRs() {
+  var dir = Directory.current.absolute;
+  for (var i = 0; i < 6; i++) {
+    final file = File('${dir.path}/crates/bistre-protocol/src/presets.rs');
+    if (file.existsSync()) return file;
+    final parent = dir.parent;
+    if (parent.path == dir.path) break;
+    dir = parent;
+  }
+  throw StateError(
+    'Could not locate crates/bistre-protocol/src/presets.rs from ${Directory.current.path}',
+  );
+}
+
+List<({String name, bool requiresApiKey, String iconSlug})>
+_parseCanonicalRustPresets(String source) {
+  final blockMatch = RegExp(
+    r'pub const PROVIDER_PRESETS:\s*\[ProviderPresetDescriptor;\s*\d+\]\s*=\s*\[(.*?)\];',
+    dotAll: true,
+  ).firstMatch(source);
+  if (blockMatch == null) {
+    throw StateError('PROVIDER_PRESETS block not found in presets.rs');
+  }
+  final entryRe = RegExp(r'ProviderPresetDescriptor\s*\{(.*?)\}', dotAll: true);
+  final nameRe = RegExp(r'name:\s*"([^"]+)"');
+  final keyRe = RegExp(r'requires_api_key:\s*(true|false)');
+  final slugRe = RegExp(r'icon_slug:\s*"([^"]+)"');
+  return <({String name, bool requiresApiKey, String iconSlug})>[
+    for (final m in entryRe.allMatches(blockMatch.group(1)!))
+      (
+        name: nameRe.firstMatch(m.group(1)!)!.group(1)!,
+        requiresApiKey: keyRe.firstMatch(m.group(1)!)!.group(1)! == 'true',
+        iconSlug: slugRe.firstMatch(m.group(1)!)!.group(1)!,
+      ),
+  ];
+}
 
 void main() {
   testWidgets(
@@ -228,36 +269,48 @@ void main() {
     },
   );
 
-  test('Guard 5: static APCA Lc floors and critical-red hue/chroma ban hold across Light, Sepia, and Dark presets', () {
+  test('Guard 5: static APCA Lc floors across bgCanvas/bgSurface/bgElevated and critical-red ban hold for all presets', () {
     var minPrimaryLc = 108.0;
     var minSecondaryLc = 108.0;
+    var minMutedLc = 108.0;
+    var minErrorLc = 108.0;
     var minBorderControlLc = 108.0;
-    var minHairlineRatio = 21.0;
+    var minHairlineLc = 108.0;
     var nonCriticalRedCount = 0;
 
     for (final preset in BistreThemePreset.presets) {
       final t = preset.theme;
-      final bg = t.bgCanvas.toARGB32();
-      final primaryLc = BistreContrast.apcaAbsLc(t.inkPrimary.toARGB32(), bg);
-      final secondaryLc = BistreContrast.apcaAbsLc(
-        t.inkSecondary.toARGB32(),
-        bg,
-      );
-      final borderControlLc = BistreContrast.apcaAbsLc(
-        t.borderControl.toARGB32(),
-        bg,
-      );
-      final compositedBorder = BistreHsv.blendOver(
-        t.borderHairline,
-        t.bgCanvas,
-      ).toARGB32();
-      final hairlineRatio = BistreContrast.contrastRatio(compositedBorder, bg);
-      if (primaryLc < minPrimaryLc) minPrimaryLc = primaryLc;
-      if (secondaryLc < minSecondaryLc) minSecondaryLc = secondaryLc;
-      if (borderControlLc < minBorderControlLc) {
-        minBorderControlLc = borderControlLc;
+      final surfaces = <int>[
+        t.bgCanvas.toARGB32(),
+        t.bgSurface.toARGB32(),
+        t.bgElevated.toARGB32(),
+      ];
+      for (final bg in surfaces) {
+        final primaryLc = BistreContrast.apcaAbsLc(t.inkPrimary.toARGB32(), bg);
+        final secondaryLc = BistreContrast.apcaAbsLc(
+          t.inkSecondary.toARGB32(),
+          bg,
+        );
+        final mutedLc = BistreContrast.apcaAbsLc(t.inkMuted.toARGB32(), bg);
+        final errorLc = BistreContrast.apcaAbsLc(t.statusErr.toARGB32(), bg);
+        final borderControlLc = BistreContrast.apcaAbsLc(
+          t.borderControl.toARGB32(),
+          bg,
+        );
+        final compositedHairline = BistreContrast.alphaBlend(
+          t.borderHairline.toARGB32(),
+          bg,
+        );
+        final hairlineLc = BistreContrast.apcaAbsLc(compositedHairline, bg);
+        if (primaryLc < minPrimaryLc) minPrimaryLc = primaryLc;
+        if (secondaryLc < minSecondaryLc) minSecondaryLc = secondaryLc;
+        if (mutedLc < minMutedLc) minMutedLc = mutedLc;
+        if (errorLc < minErrorLc) minErrorLc = errorLc;
+        if (borderControlLc < minBorderControlLc) {
+          minBorderControlLc = borderControlLc;
+        }
+        if (hairlineLc < minHairlineLc) minHairlineLc = hairlineLc;
       }
-      if (hairlineRatio < minHairlineRatio) minHairlineRatio = hairlineRatio;
 
       for (final color in <Color>[
         t.accentWax,
@@ -267,6 +320,7 @@ void main() {
         t.bgElevated,
         t.inkPrimary,
         t.inkSecondary,
+        t.inkMuted,
         t.statusOk,
         t.statusWarn,
       ]) {
@@ -279,8 +333,10 @@ void main() {
 
     expect(minPrimaryLc, greaterThanOrEqualTo(75.0));
     expect(minSecondaryLc, greaterThanOrEqualTo(60.0));
+    expect(minMutedLc, greaterThanOrEqualTo(45.0));
+    expect(minErrorLc, greaterThanOrEqualTo(60.0));
     expect(minBorderControlLc, greaterThanOrEqualTo(15.0));
-    expect(minHairlineRatio, greaterThan(1.15));
+    expect(minHairlineLc, greaterThanOrEqualTo(15.0));
     expect(nonCriticalRedCount, 0);
   });
 
@@ -556,17 +612,58 @@ void main() {
     },
   );
 
-  test('Guard 9: built-in provider specification allows exactly 4 providers (OpenRouter, OpenAI, Anthropic, Google)', () {
-    const builtInProviders = <String>{
-      'openrouter',
-      'openai',
-      'anthropic',
-      'google',
-    };
-    expect(builtInProviders, hasLength(4));
-    expect(
-      builtInProviders,
-      containsAll(<String>['openrouter', 'openai', 'anthropic', 'google']),
-    );
-  });
+  testWidgets(
+    'Guard 9: canonical provider preset catalog and picker expose exactly 4 built-in cloud providers plus Custom',
+    (tester) async {
+      final rustPresets = _parseCanonicalRustPresets(
+        _resolvePresetsRs().readAsStringSync(),
+      );
+      final keyedRust = rustPresets.where((p) => p.requiresApiKey).toList();
+      final keylessRust = rustPresets.where((p) => !p.requiresApiKey).toList();
+      expect(keyedRust.map((p) => p.name).toSet(), <String>{
+        'OpenAI',
+        'Google Gemini',
+        'Anthropic',
+        'OpenRouter',
+      });
+      expect(keylessRust.map((p) => p.name).toList(), <String>['Custom']);
+
+      expect(
+        kTestProviderPresets
+            .map(
+              (p) => (
+                name: p.name,
+                requiresApiKey: p.requiresApiKey,
+                iconSlug: p.iconSlug,
+              ),
+            )
+            .toList(),
+        rustPresets,
+      );
+
+      final l10n = BistreLocalizationController();
+      EngineProviderPreset? picked;
+      await pumpFresh(
+        tester,
+        SizedBox(
+          width: 360,
+          child: buildProviderPresetPicker(
+            l10n,
+            kTestProviderPresets,
+            selectedDialect: kTestProviderPresets.first.dialect,
+            selectedIconSlug: kTestProviderPresets.first.iconSlug,
+            onSelected: (preset) => picked = preset,
+          ),
+        ),
+        size: const Size(600, 360),
+        settle: true,
+      );
+      for (final preset in rustPresets) {
+        expect(find.text(preset.name), findsOneWidget);
+      }
+      await tester.tap(find.text('OpenRouter'));
+      await tester.pumpAndSettle();
+      expect(picked?.name, 'OpenRouter');
+    },
+  );
 }
