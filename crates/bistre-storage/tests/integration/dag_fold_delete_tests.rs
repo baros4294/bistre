@@ -575,3 +575,104 @@ fn delete_root_branch_fold_preserves_single_parent_messages() -> TestResult {
     assert_eq!(active.len(), 4);
     Ok(())
 }
+
+#[test]
+fn persist_branch_fold_rejects_malformed_tail_fold_and_count_mismatch() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_fail_closed.sqlite"))?;
+    let t = storage.create_thread(None, "FoldFailClosed", ThreadMode::Act, None, None)?;
+    let m1 = storage.append_node(t.id.clone(), None, NodeRole::User, "m1".into(), None)?;
+    let m2 = storage.append_node(
+        t.id.clone(),
+        Some(m1.id.clone()),
+        NodeRole::Assistant,
+        "m2".into(),
+        None,
+    )?;
+    let m3 = storage.append_node(
+        t.id.clone(),
+        Some(m2.id.clone()),
+        NodeRole::User,
+        "m3".into(),
+        None,
+    )?;
+    let m1_id = NodeId::parse(&m1.id)?;
+    let m2_id = NodeId::parse(&m2.id)?;
+    let m3_id = NodeId::parse(&m3.id)?;
+
+    // Malformed single-parent BranchFold in tail pointing to outer fold instead of folded_branch_head.
+    let outer_fold = DagNode::new(
+        t.id.clone(),
+        vec![m1_id],
+        NodePayload::BranchFold {
+            summary: "[Outer 1]".into(),
+            folded_branch_head: m1_id,
+            folded_count: 1,
+        },
+        100,
+    )?;
+    let bad_tail_fold = DagNode::new(
+        t.id.clone(),
+        vec![outer_fold.id],
+        NodePayload::BranchFold {
+            summary: "[Corrupt tail fold]".into(),
+            folded_branch_head: m2_id,
+            folded_count: 1,
+        },
+        101,
+    )?;
+    let err_invalid = storage
+        .persist_branch_fold(&m3_id, &outer_fold, &[bad_tail_fold], &[])
+        .err()
+        .ok_or("must reject malformed BranchFold in tail")?;
+    assert_eq!(
+        err_invalid.key,
+        bistre_protocol::DiagnosticKey::InvalidInput
+    );
+    assert_eq!(
+        err_invalid.detail_code.as_deref(),
+        Some("dag_invalid_branch_fold")
+    );
+    assert_eq!(
+        storage
+            .get_thread(&t.id)?
+            .and_then(|th| th.active_head_node_id)
+            .as_deref(),
+        Some(m3.id.as_str())
+    );
+
+    // Mismatched folded_count must also fail closed and roll back.
+    let bad_count_fold = DagNode::new(
+        t.id.clone(),
+        vec![m2_id],
+        NodePayload::BranchFold {
+            summary: "[Wrong count]".into(),
+            folded_branch_head: m2_id,
+            folded_count: 9,
+        },
+        102,
+    )?;
+    let err_count = storage
+        .persist_branch_fold(&m3_id, &bad_count_fold, &[], &[])
+        .err()
+        .ok_or("must reject mismatched folded_count")?;
+    assert_eq!(err_count.key, bistre_protocol::DiagnosticKey::InvalidInput);
+    assert_eq!(
+        err_count.detail_code.as_deref(),
+        Some("dag_folded_count_mismatch")
+    );
+    assert_eq!(
+        storage
+            .get_thread(&t.id)?
+            .and_then(|th| th.active_head_node_id)
+            .as_deref(),
+        Some(m3.id.as_str())
+    );
+    assert_eq!(
+        storage
+            .list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?
+            .len(),
+        0
+    );
+    Ok(())
+}

@@ -852,3 +852,255 @@ fn build_fold_node_deduplicates_identical_ancestor_and_head_and_groups_orphan_to
     assert_eq!(partition_dag_turn_groups(&active), vec![(0, 2), (2, 3)]);
     Ok(())
 }
+
+fn unfold_contents(
+    dag: &InMemoryDag,
+    head: &NodeId,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    Ok(unfold_branch(dag, head)?
+        .into_iter()
+        .filter_map(|n| match n.payload.as_ref() {
+            NodePayload::Message { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect())
+}
+
+#[test]
+fn pin_fold_unpin_fold_absorbs_prior_fold_and_unfolds_losslessly() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(8, 8)?;
+    let head0 = *ids.last().ok_or("head0")?;
+    let pin = *ids.get(1).ok_or("pin")?;
+    let expected = unfold_contents(&dag, &head0)?;
+
+    let first = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head0,
+            budget: FoldBudget::with_recent(0, 1, 2),
+            pinned_start: Some(&pin),
+            ref_name: Some("main"),
+            created_at_ms: 100,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        fold_node_id: fold1_id,
+        new_head_id: head1,
+        ..
+    } = first
+    else {
+        return Err("expected first fold".into());
+    };
+
+    // Unpin and request a large tail (min_recent_groups = 4) that would otherwise keep fold1.
+    let active1 = project_folded_context(&dag, &head1)?;
+    let plan2 = plan_branch_fold(
+        &active1,
+        &FoldBudget::with_recent(0, 1, 4),
+        None,
+        default_dag_node_tokens,
+    )
+    .ok_or("expected second fold plan")?;
+    assert!(plan2.folded_node_ids.contains(&fold1_id));
+    assert!(
+        plan2
+            .kept_node_ids
+            .iter()
+            .all(|id| dag.get(id).is_some_and(|n| n.kind != NodeKind::BranchFold))
+    );
+    assert_eq!(plan2.folded_count, 6);
+
+    let second = fold_and_project_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head1,
+            budget: FoldBudget::with_recent(0, 1, 4),
+            pinned_start: None,
+            ref_name: Some("main"),
+            created_at_ms: 200,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        fold_node_id: fold2_id,
+        new_head_id: head2,
+        ..
+    } = second.outcome
+    else {
+        return Err("expected second fold".into());
+    };
+    let fold2 = dag.get(&fold2_id).ok_or("missing fold2")?;
+    match fold2.payload.as_ref() {
+        NodePayload::BranchFold { folded_count, .. } => assert_eq!(*folded_count, 6),
+        other => return Err(format!("expected BranchFold, got {other:?}").into()),
+    }
+    let projected2 = project_folded_context(&dag, &head2)?;
+    assert_eq!(
+        projected2
+            .iter()
+            .filter(|n| n.kind == NodeKind::BranchFold)
+            .count(),
+        1
+    );
+    assert_eq!(unfold_contents(&dag, &head2)?, expected);
+    Ok(())
+}
+
+#[test]
+fn fold_at_final_index_is_unfoldable_and_single_fold_stays_idempotent() -> TestResult {
+    let mut dag = InMemoryDag::new();
+    let m0 = append_msg(&mut dag, "t1", None, NodeRole::User, "m0", (None, 1))?;
+    let m1 = append_msg(
+        &mut dag,
+        "t1",
+        Some(m0),
+        NodeRole::Assistant,
+        "m1",
+        (None, 2),
+    )?;
+    let f1 = DagNode::new(
+        "t1".to_owned(),
+        vec![m0, m1],
+        NodePayload::BranchFold {
+            summary: "[Folded 1]".to_owned(),
+            folded_branch_head: m1,
+            folded_count: 1,
+        },
+        3,
+    )?;
+    let f1_id = f1.id;
+    dag.insert(f1)?;
+
+    // Last BranchFold at final foldable index must be Unfoldable on both paths.
+    let active_end = project_folded_context(&dag, &f1_id)?;
+    assert!(
+        plan_branch_fold(
+            &active_end,
+            &FoldBudget::with_recent(0, 1, 1),
+            None,
+            default_dag_node_tokens,
+        )
+        .is_none()
+    );
+    let out_end = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t1",
+            head_id: &f1_id,
+            budget: FoldBudget::with_recent(0, 1, 1),
+            pinned_start: None,
+            ref_name: None,
+            created_at_ms: 4,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    assert!(matches!(out_end, FoldOutcome::Unchanged { head_id, .. } if head_id == f1_id));
+
+    // Root BranchFold followed by two kept turns stays idempotent (single_existing_fold).
+    let f_root = DagNode::new(
+        "t1".to_owned(),
+        vec![m1],
+        NodePayload::BranchFold {
+            summary: "[Folded 2]".to_owned(),
+            folded_branch_head: m1,
+            folded_count: 2,
+        },
+        5,
+    )?;
+    let f_root_id = f_root.id;
+    dag.insert(f_root)?;
+    let m2 = append_msg(
+        &mut dag,
+        "t1",
+        Some(f_root_id),
+        NodeRole::User,
+        "m2",
+        (None, 6),
+    )?;
+    let m3 = append_msg(
+        &mut dag,
+        "t1",
+        Some(m2),
+        NodeRole::Assistant,
+        "m3",
+        (None, 7),
+    )?;
+    let active_idem = project_folded_context(&dag, &m3)?;
+    assert!(
+        plan_branch_fold(
+            &active_idem,
+            &FoldBudget::with_recent(0, 1, 2),
+            None,
+            default_dag_node_tokens,
+        )
+        .is_none()
+    );
+    let out_idem = fold_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t1",
+            head_id: &m3,
+            budget: FoldBudget::with_recent(0, 1, 2),
+            pinned_start: None,
+            ref_name: None,
+            created_at_ms: 8,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    assert!(matches!(out_idem, FoldOutcome::Unchanged { head_id, .. } if head_id == m3));
+    Ok(())
+}
+
+#[test]
+fn reanchor_kept_slot_rejects_branch_fold_fail_closed() -> TestResult {
+    let mut dag = InMemoryDag::new();
+    let m0 = append_msg(&mut dag, "t1", None, NodeRole::User, "m0", (None, 1))?;
+    let m1 = append_msg(
+        &mut dag,
+        "t1",
+        Some(m0),
+        NodeRole::Assistant,
+        "m1",
+        (None, 2),
+    )?;
+    let fold = DagNode::new(
+        "t1".to_owned(),
+        vec![m1],
+        NodePayload::BranchFold {
+            summary: "[Folded 2]".to_owned(),
+            folded_branch_head: m1,
+            folded_count: 2,
+        },
+        3,
+    )?;
+    let fold_id = fold.id;
+    dag.insert(fold)?;
+
+    let fold_slot = dag.get_slot_index(&fold_id).ok_or("missing fold slot")?;
+    let parent_slot = dag.get_slot_index(&m0).ok_or("missing parent slot")?;
+    let thread_id: Arc<str> = Arc::from("t1");
+    let mut buf = Vec::new();
+    let mut cached_kind = None;
+    let err = dag
+        .reanchor_kept_slot(
+            fold_slot,
+            parent_slot,
+            m0,
+            &thread_id,
+            &mut buf,
+            0,
+            &mut cached_kind,
+        )
+        .err()
+        .ok_or("expected reanchor_kept_slot to reject BranchFold")?;
+    assert_eq!(err.key, crate::DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("dag_reanchor_branch_fold"));
+    Ok(())
+}

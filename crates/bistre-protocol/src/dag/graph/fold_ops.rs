@@ -119,6 +119,12 @@ impl InMemoryDag {
             .meta
             .get(idx)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        if old_meta.is_branch_fold() || old.kind == NodeKind::BranchFold {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "dag_reanchor_branch_fold",
+            ));
+        }
         let payload_digest = *self
             .payload_digests
             .get(idx)
@@ -176,17 +182,9 @@ impl InMemoryDag {
                     payload,
                     created_at_ms: ts,
                 };
-                let (meta, summary_line) = if old_meta.is_branch_fold() {
-                    slot_meta_and_summary_for(&node, parent_slot_idx)
-                } else {
-                    (
-                        old_meta.with_linear_parent(parent_slot_idx),
-                        old_summary_line,
-                    )
-                };
                 self.nodes.push(node);
-                self.meta.push(meta);
-                self.summary_lines.push(summary_line);
+                self.meta.push(old_meta.with_linear_parent(parent_slot_idx));
+                self.summary_lines.push(old_summary_line);
                 self.payload_digests.push(payload_digest);
                 Ok((inserted_idx, old_id, new_id))
             }

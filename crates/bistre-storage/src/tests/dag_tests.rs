@@ -1382,3 +1382,121 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
     assert_eq!(listed.len(), 2);
     Ok(())
 }
+
+fn fold_and_persist_once(
+    storage: &StorageHandle,
+    thread_id: &str,
+    head: &NodeId,
+    pinned: Option<&NodeId>,
+    min_groups: usize,
+    ts: i64,
+) -> Result<NodeId, Box<dyn std::error::Error>> {
+    let mut dag = storage.load_thread_dag(thread_id)?;
+    let req = bistre_protocol::dag::FoldBranchRequest {
+        thread_id,
+        head_id: head,
+        budget: bistre_protocol::dag::FoldBudget::with_recent(0, 1, min_groups),
+        pinned_start: pinned,
+        ref_name: None,
+        created_at_ms: ts,
+    };
+    let proj = bistre_protocol::dag::fold_and_project_branch_in_dag(
+        &mut dag,
+        &req,
+        bistre_protocol::dag::deterministic_fold_summary,
+        bistre_protocol::dag::default_dag_node_tokens,
+    )?;
+    let bistre_protocol::dag::FoldOutcome::Folded {
+        fold_node_id,
+        reanchored_tail_ids,
+        ..
+    } = proj.outcome
+    else {
+        return Err("expected folded outcome".into());
+    };
+    let fold_pos = proj.projected_slots.len() - reanchored_tail_ids.len() - 1;
+    let fold_node = proj
+        .projected_slots
+        .get(&dag, fold_pos)
+        .filter(|n| n.id == fold_node_id)
+        .ok_or("missing fold node")?;
+    let mut tail = Vec::with_capacity(reanchored_tail_ids.len());
+    for offset in 0..reanchored_tail_ids.len() {
+        tail.push(
+            proj.projected_slots
+                .get(&dag, fold_pos + 1 + offset)
+                .ok_or("missing tail node")?
+                .clone(),
+        );
+    }
+    Ok(storage.persist_branch_fold(head, fold_node, &tail, &reanchored_tail_ids)?)
+}
+
+fn unfolded_message_texts(
+    storage: &StorageHandle,
+    thread_id: &str,
+    head: &NodeId,
+) -> Result<(Vec<String>, Vec<String>), Box<dyn std::error::Error>> {
+    let dag = storage.load_thread_dag(thread_id)?;
+    let mem_texts = bistre_protocol::dag::unfold_branch(&dag, head)?
+        .into_iter()
+        .filter_map(|n| match n.payload.as_ref() {
+            NodePayload::Message { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    let conn = storage.open_reader()?;
+    let head_hex = head.to_hex();
+    let sql_texts = crate::thread_queries::list_unfolded_branch_records_on(
+        &conn,
+        thread_id,
+        head_hex.as_str(),
+    )?
+    .into_iter()
+    .map(|r| r.content)
+    .collect();
+    Ok((mem_texts, sql_texts))
+}
+
+#[test]
+fn pin_fold_unpin_fold_matches_sqlite_unfolded_transcript_and_allows_delete() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("pin_unpin_fold.sqlite"))?;
+    let t = storage.create_thread(None, "PinUnpinFold", ThreadMode::Act, None, None)?;
+    let mut ids = Vec::new();
+    let mut expected = Vec::new();
+    let mut parent: Option<String> = None;
+    for i in 0..8 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let text = format!("msg-{i}");
+        let rec = storage.append_node(t.id.clone(), parent.clone(), role, text.clone(), None)?;
+        parent = Some(rec.id.clone());
+        ids.push(rec.id);
+        expected.push(text);
+    }
+    let head0 = NodeId::parse(ids.last().ok_or("head0")?)?;
+    let pin = NodeId::parse(ids.get(1).ok_or("pin")?)?;
+
+    let head1 = fold_and_persist_once(&storage, &t.id, &head0, Some(&pin), 2, 100)?;
+    let head2 = fold_and_persist_once(&storage, &t.id, &head1, None, 4, 200)?;
+    let (mem_texts, sql_texts) = unfolded_message_texts(&storage, &t.id, &head2)?;
+    assert_eq!(mem_texts, expected);
+    assert_eq!(sql_texts, expected);
+
+    let del_id = ids.get(2).ok_or("missing msg-2")?.clone();
+    storage.delete_node(t.id.clone(), del_id)?;
+    let head3_hex = storage
+        .get_thread(&t.id)?
+        .and_then(|th| th.active_head_node_id)
+        .ok_or("missing active head after delete")?;
+    let head3 = NodeId::parse(&head3_hex)?;
+    let (after_mem, after_sql) = unfolded_message_texts(&storage, &t.id, &head3)?;
+    let expected_after: Vec<String> = expected.into_iter().filter(|m| m != "msg-2").collect();
+    assert_eq!(after_mem, expected_after);
+    assert_eq!(after_sql, expected_after);
+    Ok(())
+}

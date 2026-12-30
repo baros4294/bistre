@@ -103,10 +103,10 @@ impl StorageHandle {
         list_dag_refs_on(&*self.open_reader()?, thread_id)
     }
 
-    /// Atomically verifies `threads.active_head_node_id == expected_head_id`, persists a
-    /// `BranchFold` node and re-anchored tail nodes, remaps side-table/`kv_meta` rows for
-    /// `tail_id_map`, advances `dag_refs` `main` and `threads.active_head_node_id`, and verifies
-    /// remapped rows resolve on the committed head's lineage.
+    /// Atomically verifies `threads.active_head_node_id == expected_head_id` and DAG invariants
+    /// over the `BranchFold` and re-anchored tail, persists those nodes, remaps side-table/`kv_meta`
+    /// rows for `tail_id_map`, advances `dag_refs` `main` and `threads.active_head_node_id`, and
+    /// verifies remapped rows resolve on the committed head's lineage.
     pub fn persist_branch_fold(
         &self,
         expected_head_id: &NodeId,
@@ -138,6 +138,7 @@ impl StorageHandle {
                     STORAGE_DETAIL_HEAD_CONFLICT,
                 ));
             }
+            mutations::verify_branch_fold_nodes_in_tx(tx, &fold.thread_id, &fold, &tail)?;
             let fts_active = shared.fts_active();
             for node in std::iter::once(&fold).chain(&tail) {
                 insert_dag_node_in_tx(tx, node, fts_active)?;
