@@ -5,7 +5,8 @@
 //! handle-confined to the target directory, refuses symlinks/junctions/hardlinks, enforces
 //! `is_forbidden_secret_path`, and bounds bytes with `Read::take` (`3D-P0-1` / `D1-01`).
 
-use serde::{Deserialize, Serialize};
+use bistre_protocol::ThinDeserialize;
+use serde::Serialize;
 
 mod discovery;
 mod dispatch;
@@ -15,7 +16,7 @@ mod fs;
 mod tests;
 
 /// Compact metadata entry indexed from `SKILL.md` YAML frontmatter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SkillIndexEntry {
     pub name: String,
     pub description: String,

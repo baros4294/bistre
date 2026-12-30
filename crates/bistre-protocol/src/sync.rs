@@ -1,9 +1,10 @@
 //! Protocol DTO for local SQLite database restore.
 
-use serde::{Deserialize, Serialize};
+use crate::ThinDeserialize;
+use serde::Serialize;
 
 /// Summary returned after restoring a local SQLite backup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct RestoreDatabaseResult {
     pub safety_backup_path: String,
     pub schema_version: u32,

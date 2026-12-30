@@ -3,6 +3,7 @@
 //! messages (`history_search`) and open any saved message of the branch in full
 //! (`history_open`), so nothing a summary left out is lost (Spec 04, ADR-0005).
 
+use bistre_protocol::ThinDeserialize;
 use std::sync::LazyLock;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NodeRecord, TrustPreset};
@@ -247,10 +248,10 @@ impl<'de> Deserialize<'de> for RawOffset {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct HistoryOpenArgs<'a> {
     id: &'a str,
-    #[serde(default)]
+    #[thin_serde(default)]
     offset: Option<RawOffset>,
 }
 

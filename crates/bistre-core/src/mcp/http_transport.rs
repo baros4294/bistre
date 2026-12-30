@@ -3,14 +3,15 @@
 //! builds fail-closed headers, streams incremental `text/event-stream` replies, and enforces
 //! bounded post-decompression reads (`D2-4`).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bistre_protocol::finish::OptStr;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use serde::Serialize;
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::http_clients::{HttpClient, HttpResponse};
@@ -241,18 +242,18 @@ pub(super) fn text_signals_expired_session(text: &str) -> bool {
             || lower.contains("missing"))
 }
 
-#[derive(Deserialize)]
-#[serde(bound(deserialize = "'de: 'a"))]
+#[derive(ThinDeserialize)]
+#[thin_serde(bound(deserialize = "'de: 'a"))]
 struct HttpJsonRpcErrorBody<'a> {
     code: i64,
-    #[serde(default)]
+    #[thin_serde(default)]
     message: OptStr<'a>,
 }
 
-#[derive(Deserialize)]
-#[serde(bound(deserialize = "'de: 'a"))]
+#[derive(ThinDeserialize)]
+#[thin_serde(bound(deserialize = "'de: 'a"))]
 struct HttpJsonRpcErrorEnvelope<'a> {
-    #[serde(rename = "jsonrpc")]
+    #[thin_serde(rename = "jsonrpc")]
     _jsonrpc: IgnoredAny,
     error: HttpJsonRpcErrorBody<'a>,
 }
@@ -382,12 +383,12 @@ pub(super) async fn stream_mcp_sse_response(
     Err(mcp_err("mcp_sse_empty"))
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct McpSseEnvelope<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     method: Option<&'a RawValue>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     id: Option<&'a RawValue>,
 }
 

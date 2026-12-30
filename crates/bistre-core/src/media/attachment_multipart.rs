@@ -1,12 +1,13 @@
 //! Multipart HTTP payload builders, upload transport, and Gemini activation polling for
 //! provider Files API attachment uploads.
 
+use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{ProviderDialect, StoredAttachment};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 
 use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use uuid::Uuid;
@@ -28,14 +29,14 @@ struct GeminiUploadMetaFile<'a> {
     mime_type: &'a str,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiFileFields {
     uri: Option<String>,
     state: Option<String>,
     name: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(crate) struct GeminiFileResponse {
     file: Option<GeminiFileFields>,
     uri: Option<String>,
@@ -66,7 +67,7 @@ impl GeminiFileResponse {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(crate) struct ProviderFileIdResponse {
     pub(crate) id: Option<String>,
 }

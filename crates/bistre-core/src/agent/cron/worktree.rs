@@ -9,6 +9,7 @@
 //! - Fail-closed: if isolated worktree creation fails, returns a typed error instead
 //!   of silently falling back to the live user workspace.
 
+use bistre_protocol::ThinDeserialize;
 use std::{
     collections::HashSet,
     ffi::OsStr,
@@ -115,7 +116,7 @@ pub const CRON_WORKTREE_ROOT_NAME: &str = "cron-worktrees";
 pub const CRON_WORKTREE_DIR_PREFIX: &str = "bistre-cron-";
 
 /// Durable registry entry recording a cron-created isolated worktree in SQLite `kv_meta`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ThinDeserialize)]
 pub struct RegisteredCronWorktree {
     pub path: String,
     pub source_root: String,

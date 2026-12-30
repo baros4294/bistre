@@ -5,6 +5,7 @@
 //! Resolving todos against an active branch's ancestor set automatically hides todos created on
 //! other/rewound branches and reverts completions made after a rewind point back to `Pending`.
 
+use crate::ThinDeserialize;
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -82,7 +83,7 @@ pub enum TodoProofKind {
 }
 
 /// Structured proof-of-done link attached to a [`TodoItemRecord`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct TodoProofLink {
     pub kind: TodoProofKind,
     pub target: String,
@@ -91,7 +92,7 @@ pub struct TodoProofLink {
 }
 
 /// Canonical DAG-anchored todo item persisted in Schema v1 `todo_items`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct TodoItemRecord {
     pub id: String,
     pub thread_id: String,
@@ -114,7 +115,7 @@ pub struct TodoItemRecord {
 }
 
 /// Input payload for creating a new DAG-anchored todo item.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct CreateTodoInput {
     pub thread_id: String,
     pub title: String,
@@ -135,7 +136,7 @@ pub struct CreateTodoInput {
 }
 
 /// Partial update patch for an existing [`TodoItemRecord`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct UpdateTodoPatch {
     pub title: Option<String>,
     pub details: Option<String>,

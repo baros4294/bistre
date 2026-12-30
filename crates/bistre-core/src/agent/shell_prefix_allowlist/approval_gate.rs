@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+#[cfg(feature = "desktop-host")]
+use bistre_protocol::ThinDeserialize;
 use bistre_storage::StorageHandle;
 
 #[cfg(feature = "desktop-host")]
@@ -15,13 +17,13 @@ pub(crate) struct ShellApprovalContext {
 }
 
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, ThinDeserialize)]
 struct SpeculativeVerifyCheck {
     command: String,
 }
 
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, ThinDeserialize)]
 struct SpeculativeVerifyArgs {
     verify: Vec<SpeculativeVerifyCheck>,
 }

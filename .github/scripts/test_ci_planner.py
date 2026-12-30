@@ -21,7 +21,7 @@ class CiPlannerTests(unittest.TestCase):
         pr_plan = ci_planner.plan_single_pr(["crates/bistre-protocol/src/lib.rs"], NO_FLAGS)
         self.assertEqual(
             pr_plan["selected_jobs"],
-            ["guard-and-lint", "rust-linux", "flutter-desktop-linux", "flutter-desktop-windows"],
+            ["repo-guards", "rust-linux", "flutter-desktop-linux", "flutter-desktop-windows"],
         )
         self.assertIn("bistre-core", pr_plan["impacted_crates"])
         self.assertIn("bistre-ffi", pr_plan["impacted_crates"])
@@ -124,7 +124,7 @@ class CiPlannerTests(unittest.TestCase):
         self.assertEqual(
             dart_plan["selected_jobs"],
             [
-                "guard-and-lint",
+                "repo-guards",
                 "flutter-test-linux",
                 "flutter-desktop-linux",
                 "flutter-desktop-windows",
@@ -136,7 +136,7 @@ class CiPlannerTests(unittest.TestCase):
         pr_kt = ci_planner.plan_single_pr([kt_file], NO_FLAGS)
         self.assertEqual(
             pr_kt["selected_jobs"],
-            ["guard-and-lint", "flutter-test-linux", "android-arm64-16kb"],
+            ["repo-guards", "flutter-test-linux", "android-arm64-16kb"],
         )
         self.assertTrue(pr_kt["dart_guard"])
 
@@ -146,7 +146,7 @@ class CiPlannerTests(unittest.TestCase):
         )
         self.assertEqual(
             pr_android_app["selected_jobs"],
-            ["guard-and-lint", "android-arm64-16kb"],
+            ["repo-guards", "android-arm64-16kb"],
         )
         self.assertTrue(pr_android_app["dart_guard"])
 
@@ -519,7 +519,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
 
     def test_ci_workflow_uses_unified_stable_android_perf_ceiling(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  repo-guards:\n", 1)[0]
         self.assertIn("android_perf: ${{ steps.plan.outputs.android_perf }}", plan_job)
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
@@ -578,7 +578,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(ffi_outputs["android_perf"], "true")
 
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  repo-guards:\n", 1)[0]
         self.assertIn("android_clippy: ${{ steps.plan.outputs.android_clippy }}", plan_job)
 
         rust_lint_android_job = ci_text.split("  rust-lint-android:\n", 1)[1].split("  rust-lint-windows:\n", 1)[0]
@@ -656,7 +656,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
 
     def test_ci_workflow_gates_callgrind_on_core_crate_pull_requests(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  repo-guards:\n", 1)[0]
         self.assertIn("rust_callgrind: ${{ steps.plan.outputs.rust_callgrind }}", plan_job)
 
         bench_job = ci_text.split("  rust-bench-stress:\n", 1)[1].split("  ci-gate:\n", 1)[0]
@@ -740,7 +740,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertNotIn("github.event_name == 'push'", stress_if_line)
         self.assertIn("github.event_name == 'workflow_dispatch'", stress_if_line)
 
-        guard_job = ci_text.split("  guard-and-lint:\n", 1)[1].split("  dart-lint:\n", 1)[0]
+        guard_job = ci_text.split("  repo-guards:\n", 1)[1].split("  dart-lint:\n", 1)[0]
         self.assertIn("cargo build --locked --release -p bistre-tool", guard_job)
         self.assertIn("cargo test --locked --release -p bistre-tool", guard_job)
         self.assertNotIn("cargo test --locked -p bistre-tool", guard_job)
@@ -749,13 +749,13 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
         self.assertEqual(
             ci_planner.plan_single_pr([pkg_file], NO_FLAGS)["selected_jobs"],
-            ["guard-and-lint", "flutter-desktop-linux"],
+            ["repo-guards", "flutter-desktop-linux"],
         )
         main_pkg = ci_planner.plan_single_pr([pkg_file], NO_FLAGS, is_main_commit=True)
         self.assertEqual(
             main_pkg["selected_jobs"],
             [
-                "guard-and-lint",
+                "repo-guards",
                 "packaging-validate",
                 "flutter-desktop-linux",
                 "flutter-desktop-windows",
@@ -799,11 +799,11 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(ci_planner.plan_single_pr(["docs/NOTES.md"], NO_FLAGS)["selected_jobs"], [])
         self.assertEqual(
             ci_planner.plan_single_pr(["docs/ARCHITECTURE.md"], NO_FLAGS)["selected_jobs"],
-            ["guard-and-lint"],
+            ["repo-guards"],
         )
         self.assertEqual(
             ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS)["selected_jobs"],
-            ["guard-and-lint", "workflow-security"],
+            ["repo-guards", "workflow-security"],
         )
 
         for test_script in (
@@ -814,7 +814,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             ".github/scripts/test_repo_configs.py",
         ):
             test_plan = ci_planner.plan_single_pr([test_script], NO_FLAGS)
-            self.assertEqual(test_plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+            self.assertEqual(test_plan["selected_jobs"], ["repo-guards", "workflow-security"])
             self.assertFalse(test_plan["dart_guard"])
             self.assertFalse(test_plan["rust_full_workspace"])
 
@@ -840,8 +840,8 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             outputs = ci_planner.format_outputs(plan)
             self.assertEqual(
                 plan["selected_jobs"],
-                ["guard-and-lint", "workflow-security"],
-                f"Expected guard-and-lint + workflow-security for {py_path}",
+                ["repo-guards", "workflow-security"],
+                f"Expected repo-guards + workflow-security for {py_path}",
             )
             self.assertFalse(plan["dart_guard"], f"Expected dart_guard=False for {py_path}")
             self.assertNotIn("flutter-test-linux", plan["selected_jobs"])
@@ -853,20 +853,20 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         lints_outputs = ci_planner.format_outputs(lints_plan)
         self.assertEqual(
             lints_plan["selected_jobs"],
-            ["guard-and-lint", "flutter-test-linux"],
+            ["repo-guards", "flutter-test-linux"],
         )
         self.assertTrue(lints_plan["dart_guard"])
         self.assertEqual(lints_outputs["dart_guard"], "true")
         self.assertEqual(lints_outputs["flutter"], "true")
 
         tool_crate_plan = ci_planner.plan_single_pr(["tools/bistre-tool/src/main.rs"], NO_FLAGS)
-        self.assertEqual(tool_crate_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertEqual(tool_crate_plan["selected_jobs"], ["repo-guards", "rust-linux"])
         self.assertFalse(tool_crate_plan["dart_guard"])
 
         fallback_plan = ci_planner.plan_single_pr(["tools/custom_helper.sh"], NO_FLAGS)
         self.assertEqual(
             fallback_plan["selected_jobs"],
-            ["guard-and-lint", "workflow-security", "flutter-test-linux"],
+            ["repo-guards", "workflow-security", "flutter-test-linux"],
         )
         self.assertTrue(fallback_plan["dart_guard"])
 
@@ -894,7 +894,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             ".github/scripts/test_prune_caches.py",
         ):
             plan = ci_planner.plan_single_pr([script_path], NO_FLAGS)
-            self.assertEqual(plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+            self.assertEqual(plan["selected_jobs"], ["repo-guards", "workflow-security"])
             self.assertFalse(plan["dart_guard"])
             self.assertFalse(plan["rust_full_workspace"])
 
@@ -904,7 +904,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         )
         self.assertEqual(
             gradle_pr_plan["selected_jobs"],
-            ["guard-and-lint", "workflow-security", "android-arm64-16kb"],
+            ["repo-guards", "workflow-security", "android-arm64-16kb"],
         )
         self.assertFalse(gradle_pr_plan["dart_guard"])
         self.assertFalse(gradle_pr_plan["rust_full_workspace"])
@@ -915,7 +915,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(
             gradle_main_plan["selected_jobs"],
             [
-                "guard-and-lint",
+                "repo-guards",
                 "workflow-security",
                 "flutter-desktop-linux",
                 "flutter-desktop-windows",
@@ -1038,14 +1038,14 @@ strong-leaf = { path = "../strong-leaf", optional = true }
                 )
                 return plan, ci_planner.format_outputs(plan)
 
-        # Simulate PR #969: editing only flutter-desktop in ci.yml.
+        # Editing only flutter-desktop in ci.yml stays scoped to desktop jobs.
         desktop_edit = base_workflow.replace("echo desktop-flags", "echo desktop-flags-v2")
         pr_plan, pr_out = run_case(desktop_edit, is_main_commit=False)
         self.assertEqual(pr_out["android"], "false")
         self.assertEqual(pr_out["android_perf"], "false")
         self.assertEqual(
             pr_plan["selected_jobs"],
-            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+            ["repo-guards", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
         )
 
         main_plan, main_out = run_case(desktop_edit, is_main_commit=True)
@@ -1053,7 +1053,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(main_out["android_perf"], "false")
         self.assertEqual(
             main_plan["selected_jobs"],
-            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+            ["repo-guards", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
         )
 
         # Deletion-only hunk inside flutter-desktop stays scoped.
@@ -1063,7 +1063,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(del_out["android_perf"], "false")
         self.assertEqual(
             del_plan["selected_jobs"],
-            ["guard-and-lint", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
+            ["repo-guards", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"],
         )
 
         # Editing android-apk-verify or android-emulator-perf enables android and android_perf on PRs.
@@ -1391,7 +1391,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         )
         self.assertEqual(
             baseline_plan["selected_jobs"],
-            ["guard-and-lint", "android-arm64-16kb"],
+            ["repo-guards", "android-arm64-16kb"],
         )
         self.assertTrue(baseline_plan["android_perf"])
         self.assertEqual(ci_planner.format_outputs(baseline_plan)["android_perf"], "true")
@@ -1403,8 +1403,8 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             linux_plan = ci_planner.plan_single_pr([linux_cmake], NO_FLAGS)
             self.assertEqual(
                 linux_plan["selected_jobs"],
-                ["guard-and-lint", "flutter-desktop-linux"],
-                f"Expected guard-and-lint + flutter-desktop-linux for {linux_cmake}",
+                ["repo-guards", "flutter-desktop-linux"],
+                f"Expected repo-guards + flutter-desktop-linux for {linux_cmake}",
             )
 
         windows_plan = ci_planner.plan_single_pr(
@@ -1412,7 +1412,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         )
         self.assertEqual(
             windows_plan["selected_jobs"],
-            ["guard-and-lint", "flutter-desktop-windows"],
+            ["repo-guards", "flutter-desktop-windows"],
         )
 
         fonts_plan = ci_planner.plan_single_pr(
@@ -1420,7 +1420,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         )
         self.assertEqual(
             fonts_plan["selected_jobs"],
-            ["guard-and-lint", "flutter-test-linux"],
+            ["repo-guards", "flutter-test-linux"],
         )
 
     def test_plan_single_pr_guarded_docs_match_bistre_tool_collect_doc_files(self) -> None:
@@ -1433,8 +1433,8 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             plan = ci_planner.plan_single_pr([guarded_doc], NO_FLAGS)
             self.assertEqual(
                 plan["selected_jobs"],
-                ["guard-and-lint"],
-                f"Expected guard-and-lint for {guarded_doc}",
+                ["repo-guards"],
+                f"Expected repo-guards for {guarded_doc}",
             )
 
         self.assertEqual(

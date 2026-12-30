@@ -138,6 +138,66 @@ class AudioMediaTest {
     }
 
     @Test
+    fun speechDictationEmitsLivePartialsAndFastCommitsOnStop() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        var capturedListener: android.speech.RecognitionListener? = null
+        val fakeRecognizer = object : AndroidSpeechDictation.RecognizerHandle {
+            override fun setRecognitionListener(listener: android.speech.RecognitionListener) {
+                capturedListener = listener
+            }
+            override fun startListening(intent: android.content.Intent) {}
+            override fun stopListening() {}
+            override fun cancel() {}
+            override fun destroy() {}
+        }
+        val partials = mutableListOf<String>()
+        val dictation = AndroidSpeechDictation(
+            activity = activity,
+            requestAudioPermission = {},
+            onPartialResult = { partials.add(it) },
+            recognizerFactory = { fakeRecognizer },
+        )
+
+        val fastResult = RecordingResult()
+        dictation.start(fastResult, localeTag = "en")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val partialBundle = android.os.Bundle().apply {
+            putStringArrayList(
+                android.speech.SpeechRecognizer.RESULTS_RECOGNITION,
+                arrayListOf("hello fast stop"),
+            )
+        }
+        capturedListener?.onPartialResults(partialBundle)
+        assertEquals(listOf("hello fast stop"), partials)
+
+        // Stop with non-empty partial commits within the 220 ms fast-stop window, not 900 ms.
+        dictation.stop()
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(
+            java.time.Duration.ofMillis(AndroidSpeechDictation.STOP_FALLBACK_WITH_PARTIAL_MS + 10L),
+        )
+        assertEquals(listOf("hello fast stop"), fastResult.successValues)
+
+        // Stop with empty partial keeps the full 900 ms fallback window.
+        val emptyResult = RecordingResult()
+        dictation.start(emptyResult, localeTag = "en")
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        dictation.stop()
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(
+            java.time.Duration.ofMillis(AndroidSpeechDictation.STOP_FALLBACK_WITH_PARTIAL_MS + 50L),
+        )
+        assertTrue(emptyResult.successValues.isEmpty())
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(
+            java.time.Duration.ofMillis(AndroidSpeechDictation.STOP_FALLBACK_EMPTY_MS),
+        )
+        assertEquals(listOf("__bistre_status:cancelled"), emptyResult.successValues)
+        dictation.destroy()
+    }
+
+    @Test
     fun micCaptureRoutesPermissionCallbackAndSupersedesPendingRequest() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         var requestCount = 0

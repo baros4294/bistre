@@ -2,6 +2,7 @@
 
 #![cfg(any(target_os = "linux", test))]
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_core::InProcessEngine;
@@ -39,18 +40,18 @@ fn read_kv_meta(engine: &InProcessEngine, key: &str, ctx: &str) -> Option<String
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 struct TrayPrefsWire<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     system_tray_enabled: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct TrayLabelsWire<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     open: Option<&'a RawValue>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     quit: Option<&'a RawValue>,
 }
 

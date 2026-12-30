@@ -1,9 +1,10 @@
 //! Fail-closed lifecycle state machine, rollback planner, and outcome formatters
 //! for checkpoint-verified speculative edits.
 
+use crate::ThinDeserialize;
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
@@ -211,7 +212,7 @@ impl SpeculativeBatchMachine {
 }
 
 /// Complete structured outcome of a checkpoint-verified speculative edit batch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SpeculativeEditOutcome {
     pub phase: SpeculativeEditPhase,
     pub committed_files: Vec<String>,

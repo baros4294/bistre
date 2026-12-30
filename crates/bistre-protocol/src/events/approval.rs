@@ -1,5 +1,6 @@
 //! Live tool-approval responses, `/goal` lifecycle status, and background task records.
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 /// User's response to a live tool-approval request paused inside an agent run.
@@ -51,7 +52,7 @@ impl TryFrom<&str> for ToolApprovalDecision {
 
 /// Complete user response to a live tool-approval prompt: decision, optional steering feedback,
 /// and whether to persist the verified shell command prefix in the workspace allowlist.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ToolApprovalResponse {
     pub decision: ToolApprovalDecision,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,7 +195,7 @@ impl TryFrom<&str> for BackgroundTaskStatus {
 }
 
 /// Persisted background shell or async task linked to a chat thread (`background_tasks` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct BackgroundTaskRecord {
     pub id: String,
     pub thread_id: String,

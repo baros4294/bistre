@@ -228,7 +228,8 @@ fn parse_openrouter_doc(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
             Ok(entries)
         }
     }
-    let mut de = serde_json::Deserializer::from_slice(body);
+    let text = std::str::from_utf8(body).map_err(serde::de::Error::custom)?;
+    let mut de = serde_json::Deserializer::from_str(text);
     let entries = Deserializer::deserialize_map(&mut de, CatalogDocVisitor)?;
     de.end()?;
     Ok(entries)

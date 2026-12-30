@@ -27,6 +27,7 @@ class FloatingVoicePill extends StatelessWidget {
   static bool shows(FolioController ctrl) {
     final vc = ctrl.voiceController;
     return vc.dictatingActive ||
+        vc.dictatingTranscribing ||
         vc.dictationPaused ||
         vc.liveVoiceActive ||
         vc.liveVoiceConnecting ||
@@ -139,6 +140,8 @@ class FloatingVoicePill extends StatelessWidget {
                       ),
                       'text': l10n.isolate(vc.liveVoiceTranscript),
                     })
+                  : !hasError && !isLive && vc.dictationPreview.isNotEmpty
+                  ? vc.dictationPreview
                   : fallbackStatus,
               color: statusColor,
               singleLine: true,

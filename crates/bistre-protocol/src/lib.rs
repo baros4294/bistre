@@ -11,6 +11,10 @@
 //!   policy enums (`TrustPreset`, `ToolRiskTier`, `ToolApprovalDecision`, `UnattendedPolicy`)
 //!   intentionally remain fail-closed.
 
+extern crate self as bistre_protocol;
+
+pub use bistre_protocol_macros::ThinDeserialize;
+
 pub mod action_stream;
 mod action_stream_bin;
 pub use action_stream::{

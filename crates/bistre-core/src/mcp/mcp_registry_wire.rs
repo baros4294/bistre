@@ -1,5 +1,6 @@
 //! Serde wire types and strict ASCII package/version grammar validators for the MCP Registry.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
@@ -108,77 +109,77 @@ pub(super) fn is_safe_version(raw: &str) -> bool {
         && matches_version_grammar(raw)
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawRegistryPage<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) servers: Vec<RawServerWrapper<'a>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) metadata: Option<RawMetadata<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawMetadata<'a> {
-    #[serde(default, borrow, rename = "nextCursor")]
+    #[thin_serde(default, borrow, rename = "nextCursor")]
     pub(super) next_cursor: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawServerWrapper<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) server: Option<RawServer<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawServer<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) name: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) description: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) version: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) title: Option<Cow<'a, str>>,
-    #[serde(default, borrow, deserialize_with = "deserialize_lenient_vec")]
+    #[thin_serde(default, borrow, deserialize_with = "deserialize_lenient_vec")]
     pub(super) remotes: Vec<RawRemote<'a>>,
-    #[serde(default, borrow, deserialize_with = "deserialize_lenient_vec")]
+    #[thin_serde(default, borrow, deserialize_with = "deserialize_lenient_vec")]
     pub(super) packages: Vec<RawPackage<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawRemote<'a> {
-    #[serde(default, borrow, rename = "type")]
+    #[thin_serde(default, borrow, rename = "type")]
     pub(super) kind: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) url: Option<Cow<'a, str>>,
-    #[serde(default, deserialize_with = "deserialize_lenient_vec")]
+    #[thin_serde(default, deserialize_with = "deserialize_lenient_vec")]
     pub(super) headers: Vec<RawInputField>,
-    #[serde(default, deserialize_with = "deserialize_lenient_vec")]
+    #[thin_serde(default, deserialize_with = "deserialize_lenient_vec")]
     pub(super) variables: Vec<RawInputField>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawPackage<'a> {
-    #[serde(default, borrow, rename = "registryType")]
+    #[thin_serde(default, borrow, rename = "registryType")]
     pub(super) registry_type: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) identifier: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) version: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     pub(super) transport: Option<RawTransport<'a>>,
-    #[serde(
+    #[thin_serde(
         default,
         rename = "environmentVariables",
         deserialize_with = "deserialize_lenient_vec"
     )]
     pub(super) environment_variables: Vec<RawInputField>,
-    #[serde(
+    #[thin_serde(
         default,
         rename = "packageArguments",
         deserialize_with = "deserialize_lenient_vec"
     )]
     pub(super) package_arguments: Vec<RawInputField>,
-    #[serde(
+    #[thin_serde(
         default,
         rename = "runtimeArguments",
         deserialize_with = "deserialize_lenient_vec"
@@ -186,19 +187,19 @@ pub(super) struct RawPackage<'a> {
     pub(super) runtime_arguments: Vec<RawInputField>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawTransport<'a> {
-    #[serde(default, borrow, rename = "type")]
+    #[thin_serde(default, borrow, rename = "type")]
     pub(super) kind: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct RawInputField {
-    #[serde(default, rename = "isRequired")]
+    #[thin_serde(default, rename = "isRequired")]
     pub(super) is_required: Option<bool>,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(super) value: Option<IgnoredAny>,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(super) default: Option<IgnoredAny>,
 }
 

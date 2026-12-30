@@ -2,6 +2,7 @@
 
 mod runtime;
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -19,7 +20,7 @@ pub use runtime::{
     clippy::struct_excessive_bools,
     reason = "Independent wire usage and service-tier flags serialized with serde defaults."
 )]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 #[serde(default)]
 pub struct UsageMetrics {
     pub input_tokens: u64,
@@ -82,7 +83,7 @@ impl UsageMetrics {
     clippy::struct_excessive_bools,
     reason = "Flat provider DTO mirroring independent SQLite boolean columns and vault key presence."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ProviderProfile {
     pub id: String,
     pub name: String,
@@ -109,7 +110,7 @@ impl ProviderProfile {
 }
 
 /// Optional fields for atomically updating a provider profile.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ProviderPatch {
     pub name: Option<String>,
     pub base_url: Option<String>,
@@ -122,7 +123,7 @@ pub struct ProviderPatch {
 }
 
 /// Attachment selected by the user to be ingested into Bistre's content-addressed blob store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct AttachmentInput {
     pub name: String,
     pub mime_type: String,
@@ -130,7 +131,7 @@ pub struct AttachmentInput {
 }
 
 /// Canonical attachment stored inside `<data_dir>/attachments/` and linked from a user node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct StoredAttachment {
     pub id: String,
     pub name: String,
@@ -205,7 +206,7 @@ impl TryFrom<&str> for StorageFileCategory {
 }
 
 /// File entry reported by the Storage & File Manager inside Bistre's data directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct StorageFileEntry {
     pub rel_path: String,
     pub category: StorageFileCategory,
@@ -215,7 +216,7 @@ pub struct StorageFileEntry {
 }
 
 /// Assistant persona persisted in SQLite (`default_assistant` created on fresh install if empty).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct AssistantRecord {
     pub id: String,
     pub name: String,
@@ -244,7 +245,7 @@ fn deserialize_double_option<'de, T: Deserialize<'de>, D: serde::Deserializer<'d
 }
 
 /// Optional fields for updating an assistant atomically.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct AssistantPatch {
     pub name: Option<String>,
     pub role_subtitle: Option<String>,
@@ -276,7 +277,7 @@ pub struct AssistantPatch {
 }
 
 /// Summary row for a conversation thread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ThreadSummary {
     pub id: String,
     pub workspace_id: String,
@@ -297,7 +298,7 @@ pub struct ThreadSummary {
 }
 
 /// Optional fields for updating thread metadata atomically.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct ThreadPatch {
     #[serde(default)]
     pub workspace_id: Option<String>,
@@ -345,7 +346,7 @@ pub struct ThreadPatch {
 }
 
 /// Detailed local storage and runtime diagnostics exposed to Storage & Updates UI.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct StorageStats {
     pub data_dir: String,
     pub db_size_bytes: u64,
@@ -358,7 +359,7 @@ pub struct StorageStats {
 }
 
 /// Zero-telemetry Track-A / Track-B OTA update check snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct UpdateCheckResult {
     pub current_version: String,
     pub latest_version: String,
@@ -375,7 +376,7 @@ pub struct UpdateCheckResult {
 }
 
 /// Canonical DAG node stored in local SQLite history.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct NodeRecord {
     pub id: String,
     pub thread_id: String,
@@ -387,7 +388,7 @@ pub struct NodeRecord {
 }
 
 /// Persistent unsent composer draft stored per thread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct DraftRecord {
     pub thread_id: String,
     pub text: String,
@@ -395,7 +396,7 @@ pub struct DraftRecord {
 }
 
 /// Incremental streaming chunk coalesced across the FFI / IPC boundary.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct StreamChunk {
     pub node_id: String,
     pub text_delta: String,

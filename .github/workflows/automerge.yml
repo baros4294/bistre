@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   automerge:
-    name: Squash-merge verified bot PRs
+    name: Automerge PRs
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (

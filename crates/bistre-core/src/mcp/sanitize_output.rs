@@ -1,6 +1,7 @@
 //! Rich MCP `tools/call` output parsing with bounded media attachment caps and magic-byte MIME
 //! verification.
 
+use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 
 use base64::Engine as _;
@@ -96,22 +97,22 @@ impl<'de: 'a, 'a> Deserialize<'de> for BoundedContent<'a> {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct McpCallResultWire<'a> {
-    #[serde(rename = "isError")]
+    #[thin_serde(rename = "isError")]
     is_error_camel: OptBool,
     is_error: OptBool,
     content: BoundedContent<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ContentItemWire<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     kind: OptStr<'a>,
     text: OptStr<'a>,
-    #[serde(rename = "mimeType")]
+    #[thin_serde(rename = "mimeType")]
     mime_type_camel: OptStr<'a>,
     mime_type: OptStr<'a>,
     data: OptStr<'a>,
@@ -120,8 +121,8 @@ struct ContentItemWire<'a> {
     resource: Option<&'a RawValue>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ResourceWire<'a> {
     uri: OptStr<'a>,
     text: OptStr<'a>,

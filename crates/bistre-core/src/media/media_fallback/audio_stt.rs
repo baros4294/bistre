@@ -4,14 +4,16 @@
 use std::path::Path;
 use std::sync::Arc;
 
+#[cfg(test)]
+use bistre_protocol::{BistreError, DiagnosticKey};
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile, StoredAttachment,
-    UsageMetrics,
+    BistreResult, ProviderDialect, ProviderProfile, StoredAttachment, UsageMetrics,
 };
 use bistre_storage::StorageHandle;
 use tokio::sync::Semaphore;
 
 use super::video_extract::cache_dir_for;
+#[cfg(test)]
 use crate::attachments::MAX_ATTACHMENT_BYTES;
 use crate::credentials::KeyRing;
 use crate::media::attachment_multipart::read_attachment_bytes_capped;
@@ -23,11 +25,11 @@ use crate::registry::ModelRates;
 
 pub(super) const MAX_TRANSCRIPT_BYTES: usize = 64 * 1024;
 
-pub(super) struct PreparedStt {
-    pub(super) provider: ProviderProfile,
-    pub(super) keys: KeyRing,
-    pub(super) model: String,
-    pub(super) cfg: MediaHttpConfig,
+pub(crate) struct PreparedStt {
+    pub(crate) provider: ProviderProfile,
+    pub(crate) keys: KeyRing,
+    pub(crate) model: String,
+    pub(crate) cfg: MediaHttpConfig,
 }
 
 #[derive(Clone, Copy)]
@@ -210,8 +212,37 @@ pub(super) async fn transcribe_audio_cached(
     Some(trimmed)
 }
 
+/// Transcribes an already-prepared ephemeral WAV clip whose provider config and Wallet Shield
+/// reservation were loaded in a single blocking hop.
+pub(crate) async fn transcribe_prepared_ephemeral_wav(
+    client: &crate::http_clients::HttpClient,
+    stt: &PreparedStt,
+    reservation: SttReservation,
+    wav_bytes: &[u8],
+) -> BistreResult<String> {
+    let att = StoredAttachment {
+        id: String::new(),
+        name: "dictation.wav".to_owned(),
+        mime_type: "audio/wav".to_owned(),
+        blake3_hex: String::new(),
+        blob_rel_path: String::new(),
+        size_bytes: u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX),
+    };
+    match call_stt_trimmed(client, stt, &att, wav_bytes).await {
+        Ok((secs, usage, text)) => {
+            reservation.settle_async(secs, &usage, &text).await;
+            Ok(text)
+        }
+        Err(err) => {
+            reservation.release_async().await;
+            Err(err)
+        }
+    }
+}
+
 /// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
 /// audio-capable provider with audio-duration Wallet Shield billing and zero disk persistence.
+#[cfg(test)]
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable dictation STT parameters keep billing and transport isolated."
@@ -236,22 +267,29 @@ pub(crate) async fn transcribe_ephemeral_wav(
     if keys.is_empty() && provider.requires_api_key() {
         return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
     }
-    let att = StoredAttachment {
-        id: String::new(),
-        name: "dictation.wav".to_owned(),
-        mime_type: "audio/wav".to_owned(),
-        blake3_hex: String::new(),
-        blob_rel_path: String::new(),
-        size_bytes: len,
-    };
-    let (st_cfg, prov_cfg) = (Arc::clone(storage), provider.clone());
-    let cfg =
-        crate::off_worker::blocking(move || MediaHttpConfig::load(&st_cfg, &prov_cfg)).await?;
+    let duration_ms = crate::media::pcm_audio::estimate_audio_duration_ms("audio/wav", wav_bytes);
+    let (st_cfg, prov_cfg, model_owned) = (
+        Arc::clone(storage),
+        provider.clone(),
+        clean_model.to_owned(),
+    );
+    let (cfg, reservation) = crate::off_worker::blocking(move || {
+        let cfg = MediaHttpConfig::load(&st_cfg, &prov_cfg)?;
+        let reservation = SttReservation::reserve_for_duration(
+            &st_cfg,
+            &prov_cfg,
+            &model_owned,
+            catalog_rates,
+            duration_ms,
+        )?;
+        Ok((cfg, reservation))
+    })
+    .await?;
     let stt = PreparedStt {
         provider: provider.clone(),
         keys: keys.clone(),
         model: clean_model.to_owned(),
         cfg,
     };
-    reserve_and_transcribe(storage, client, &stt, catalog_rates, &att, wav_bytes).await
+    transcribe_prepared_ephemeral_wav(client, &stt, reservation, wav_bytes).await
 }

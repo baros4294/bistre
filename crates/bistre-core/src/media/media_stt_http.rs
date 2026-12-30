@@ -1,6 +1,7 @@
 //! Authenticated STT HTTP transport (`/audio/transcriptions` and Gemini `:generateContent`)
 //! with `KeyRing` failover, `ProviderAdvancedPrefs`, custom headers, explicit timeouts, and retries.
 
+use bistre_protocol::ThinDeserialize;
 use std::time::Duration;
 
 use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -80,14 +81,14 @@ impl<'de> Deserialize<'de> for SttSeconds {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiSttUsage {
     seconds: Option<SttSeconds>,
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiSttResponse {
     text: Option<String>,
     duration: Option<SttSeconds>,
@@ -118,35 +119,50 @@ struct GeminiSttContent<'a> {
 }
 
 #[derive(Serialize)]
-struct GeminiSttRequest<'a> {
-    contents: [GeminiSttContent<'a>; 1],
+#[serde(rename_all = "camelCase")]
+struct GeminiSttThinkingConfig {
+    thinking_budget: u32,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct GeminiSttGenConfig {
+    thinking_config: GeminiSttThinkingConfig,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiSttRequest<'a> {
+    contents: [GeminiSttContent<'a>; 1],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation_config: Option<GeminiSttGenConfig>,
+}
+
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 struct GeminiSttResponse {
     candidates: Option<Vec<GeminiSttCandidate>>,
     usage_metadata: Option<GeminiSttUsageMetadata>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiSttCandidate {
     content: Option<GeminiSttCandidateContent>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiSttCandidateContent {
     parts: Option<Vec<GeminiSttResponsePart>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct GeminiSttResponsePart {
     thought: Option<bool>,
     text: Option<String>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 struct GeminiSttUsageMetadata {
     prompt_token_count: Option<u64>,
     candidates_token_count: Option<u64>,
@@ -346,6 +362,56 @@ pub(super) async fn transcribe_openai_audio(
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal Gemini STT request helper separates thinking-budget attempt from HTTP 400 fallback."
+)]
+async fn send_gemini_stt(
+    client: &crate::http_clients::HttpClient,
+    provider: &ProviderProfile,
+    keys: &KeyRing,
+    cfg: &MediaHttpConfig,
+    url: &str,
+    mime_type: &str,
+    b64: &str,
+    disable_thinking: bool,
+) -> BistreResult<GeminiSttResponse> {
+    let payload = GeminiSttRequest {
+        contents: [GeminiSttContent {
+            role: "user",
+            parts: [
+                GeminiSttPart::InlineData {
+                    inline_data: GeminiSttInlineData {
+                        mime_type,
+                        data: b64,
+                    },
+                },
+                GeminiSttPart::Text {
+                    text: "Transcribe the spoken audio verbatim. Output only the transcript.",
+                },
+            ],
+        }],
+        generation_config: disable_thinking.then_some(GeminiSttGenConfig {
+            thinking_config: GeminiSttThinkingConfig { thinking_budget: 0 },
+        }),
+    };
+    let body = serde_json::to_vec(&payload)
+        .map_err(|_| fail(DiagnosticKey::InternalError, "stt_encode"))?;
+    let ct = HeaderValue::from_static("application/json");
+    send_stt_with_rotation_and_retry(
+        client,
+        keys,
+        cfg,
+        SttPayload {
+            url,
+            base_url: &provider.base_url,
+            content_type: &ct,
+            body: &body,
+        },
+    )
+    .await
+}
+
 /// Transcribes audio via Google Gemini `:generateContent` with `KeyRing` rotation and timeouts.
 #[expect(
     clippy::too_many_arguments,
@@ -369,37 +435,38 @@ pub(super) async fn transcribe_gemini_audio(
     let base = ProviderDialect::GoogleGemini.api_root(&resolved);
     let url = format!("{base}/v1beta/models/{clean_model}:generateContent");
     let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    let payload = GeminiSttRequest {
-        contents: [GeminiSttContent {
-            role: "user",
-            parts: [
-                GeminiSttPart::InlineData {
-                    inline_data: GeminiSttInlineData {
-                        mime_type: &att.mime_type,
-                        data: &b64,
-                    },
-                },
-                GeminiSttPart::Text {
-                    text: "Transcribe the spoken audio verbatim. Output only the transcript.",
-                },
-            ],
-        }],
-    };
-    let body = serde_json::to_vec(&payload)
-        .map_err(|_| fail(DiagnosticKey::InternalError, "stt_encode"))?;
-    let ct = HeaderValue::from_static("application/json");
-    let resp: GeminiSttResponse = send_stt_with_rotation_and_retry(
+    let resp = match send_gemini_stt(
         client,
+        provider,
         keys,
         cfg,
-        SttPayload {
-            url: &url,
-            base_url: &provider.base_url,
-            content_type: &ct,
-            body: &body,
-        },
+        &url,
+        &att.mime_type,
+        &b64,
+        true,
     )
-    .await?;
+    .await
+    {
+        Ok(r) => r,
+        Err(err) if err.detail_code.as_deref() == Some("stt_http_400") => {
+            tracing::debug!(
+                model = clean_model,
+                "gemini stt rejected thinkingBudget=0; retrying without thinkingConfig"
+            );
+            send_gemini_stt(
+                client,
+                provider,
+                keys,
+                cfg,
+                &url,
+                &att.mime_type,
+                &b64,
+                false,
+            )
+            .await?
+        }
+        Err(err) => return Err(err),
+    };
     let text = extract_gemini_stt_text(&resp)
         .ok_or_else(|| fail(DiagnosticKey::ProviderRequestFailed, "stt_empty_text"))?;
     let mut usage = UsageMetrics::default();

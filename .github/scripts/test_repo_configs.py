@@ -1004,8 +1004,8 @@ class InstallRustScriptTests(unittest.TestCase):
             wf_text,
         )
         self.assertIn('python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"', wf_text)
-        prepare_job = wf_text.split("  prepare-ffi:\n", 1)[1].split("  capture-and-encode:\n", 1)[0]
-        capture_job = wf_text.split("  capture-and-encode:\n", 1)[1].split("  publish:\n", 1)[0]
+        prepare_job = wf_text.split("  prepare-ffi:\n", 1)[1].split("  capture-demo:\n", 1)[0]
+        capture_job = wf_text.split("  capture-demo:\n", 1)[1].split("  publish:\n", 1)[0]
         self.assertIn("should_run:", prepare_job)
         self.assertIn("apps/bistre_app/pubspec.yaml", prepare_job)
         self.assertIn("name: bistre-ffi-debug-linux", prepare_job)
@@ -1112,9 +1112,9 @@ class InstallRustScriptTests(unittest.TestCase):
                 f"Linux runner source {rel} must trigger workflow-security",
             )
             self.assertIn(
-                "guard-and-lint",
+                "repo-guards",
                 plan["selected_jobs"],
-                f"Linux runner source {rel} must trigger guard-and-lint",
+                f"Linux runner source {rel} must trigger repo-guards",
             )
             self.assertEqual(
                 ci_planner.format_outputs(plan)["security"],
@@ -1205,8 +1205,8 @@ class InstallRustScriptTests(unittest.TestCase):
             "  build-android:\n", 1
         )[0]
         pinned_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
-        self.assertIn("    name: Build & Attest Desktop (linux-x64)\n", desktop_linux)
-        self.assertIn("    name: Build & Attest Desktop (windows-x64)\n", desktop_windows)
+        self.assertIn("    name: Build Desktop (linux-x64)\n", desktop_linux)
+        self.assertIn("    name: Build Desktop (windows-x64)\n", desktop_windows)
         self.assertIn(
             f"    container: {pinned_image}\n",
             desktop_linux,

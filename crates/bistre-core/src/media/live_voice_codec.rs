@@ -1,11 +1,12 @@
 //! Outbound Live Voice JSON wire encoders, incremental PCM streaming state, and pure inbound
 //! frame dispatch shared by RFC 6455 and `WinHTTP` `WebSocket` drivers (`D3-2`).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use base64::Engine as _;
 use bistre_protocol::{BistreResult, EngineEvent, ProviderDialect};
-use serde::{Deserialize, Serialize, ser::SerializeMap as _};
+use serde::{Serialize, ser::SerializeMap as _};
 use tokio::sync::broadcast;
 
 use super::live_voice::emit_live_state;
@@ -32,69 +33,69 @@ impl Serialize for EmptyObject {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 pub(super) struct GeminiLiveEvent<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) error: Option<GeminiLiveError<'a>>,
     pub(super) usage_metadata: Option<GeminiUsageMetadata>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) server_content: Option<GeminiServerContent<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct GeminiLiveError<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) message: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 pub(super) struct GeminiUsageMetadata {
     pub(super) prompt_token_count: Option<u64>,
     pub(super) candidates_token_count: Option<u64>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 pub(super) struct GeminiServerContent<'a> {
     pub(super) interrupted: Option<bool>,
     pub(super) turn_complete: Option<bool>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) input_transcription: Option<GeminiTranscription<'a>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) output_transcription: Option<GeminiTranscription<'a>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) model_turn: Option<GeminiModelTurn<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct GeminiTranscription<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) text: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 pub(super) struct GeminiModelTurn<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) parts: Option<Vec<GeminiPart<'a>>>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 pub(super) struct GeminiPart<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) text: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) inline_data: Option<GeminiInlineData<'a>>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 pub(super) struct GeminiInlineData<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) mime_type: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     pub(super) data: Option<Cow<'a, str>>,
 }
 

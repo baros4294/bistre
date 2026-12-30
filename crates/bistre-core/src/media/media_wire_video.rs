@@ -1,6 +1,7 @@
 //! Typed Serde request/response wire codecs for video generation jobs (`/videos`,
 //! `/contents/generations/tasks`) and Gemini Interactions video endpoints (ADR-0019, Spec 02 §7).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use base64::Engine as _;
@@ -194,7 +195,7 @@ pub(crate) enum JobState {
 }
 
 /// Typed video job submit/poll reply.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, ThinDeserialize)]
 pub(crate) struct VideoJobReply {
     pub(crate) id: Option<String>,
     pub(crate) status: Option<String>,
@@ -205,19 +206,19 @@ pub(crate) struct VideoJobReply {
     pub(crate) error: Option<Box<RawValue>>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, ThinDeserialize)]
 pub(crate) struct VideoJobContent {
     pub(crate) video_url: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, ThinDeserialize)]
 pub(crate) struct VideoJobUsage {
     pub(crate) cost: Option<Box<RawValue>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct VideoErrorObject<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     message: Option<Cow<'a, str>>,
 }
 
@@ -385,19 +386,19 @@ pub(crate) fn gemini_video_request<'a>(
 }
 
 /// Typed reply of a Gemini Interactions response (`steps[]` of type `model_output`).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, ThinDeserialize)]
 pub(crate) struct GeminiInteractionReply {
     pub(crate) steps: Option<Vec<GeminiInteractionStep>>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, ThinDeserialize)]
 pub(crate) struct GeminiInteractionStep {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(crate) kind: Option<String>,
     pub(crate) content: Option<Vec<GeminiInteractionBlock>>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, ThinDeserialize)]
 pub(crate) struct GeminiInteractionBlock {
     pub(crate) mime_type: Option<String>,
     pub(crate) uri: Option<String>,

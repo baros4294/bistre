@@ -1,5 +1,6 @@
 //! Durable agent run, checkpoint, memory, schedule, and OS power records.
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -178,7 +179,7 @@ impl TryFrom<&str> for RunStepKind {
 }
 
 /// Individual step journaled inside `run_steps` with deterministic idempotency metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct RunStepRecord {
     pub id: String,
     pub run_id: String,
@@ -196,7 +197,7 @@ pub struct RunStepRecord {
 }
 
 /// Pre-edit workspace file snapshot enabling instant 1-click Rewind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct WorkspaceCheckpointRecord {
     pub id: String,
     pub thread_id: String,
@@ -210,7 +211,7 @@ pub struct WorkspaceCheckpointRecord {
 }
 
 /// Persistent cross-chat / workspace / assistant memory item (`memory_entries` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct MemoryEntryRecord {
     pub id: String,
     pub scope: MemoryScopeKind,
@@ -223,7 +224,7 @@ pub struct MemoryEntryRecord {
 }
 
 /// Scheduled recurring cron or one-shot automation record (`cron_jobs` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct CronJobRecord {
     pub id: String,
     pub name: String,
@@ -245,7 +246,7 @@ pub struct CronJobRecord {
     clippy::struct_excessive_bools,
     reason = "Cross-platform OS sleep/daemon status snapshot with independent runtime flags."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct PowerGuardStatus {
     pub platform: String,
     pub keep_awake_active: bool,

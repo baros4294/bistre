@@ -7,7 +7,7 @@ mod i18n_assets_and_host;
 mod perf_and_size;
 mod rust_lints;
 mod slop_and_text;
-mod workflow_and_ci;
+mod workflows;
 
 use std::collections::BTreeMap;
 

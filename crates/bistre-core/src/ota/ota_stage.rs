@@ -1,6 +1,7 @@
 //! Verified OTA payload download, streaming SHA-256 verification, and atomic staging commit
 //! (`3B-P0-4`, `D5-8`).
 
+use bistre_protocol::ThinDeserialize;
 use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -26,7 +27,7 @@ const OTA_PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(100);
 /// Receipt written atomically to `<data_dir>/ota_staging/staged.json` once a payload passes
 /// SHA-256 verification. Carries the signed manifest & Ed25519 signature so `ota_install`
 /// never trusts unsigned disk metadata.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ThinDeserialize)]
 pub(crate) struct StagedUpdateReceipt {
     pub version: String,
     pub payload_path: String,

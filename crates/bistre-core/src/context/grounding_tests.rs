@@ -1,5 +1,6 @@
 //! Unit tests and JSON frame scanner harness for `context::grounding`.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -34,25 +35,25 @@ impl<'de> DeserializeSeed<'de> for GroundingScanSeed<'_> {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ScanNestedCitation<'a> {
-    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    #[thin_serde(borrow, default, deserialize_with = "de_opt_str")]
     url: Option<Cow<'a, str>>,
-    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    #[thin_serde(borrow, default, deserialize_with = "de_opt_str")]
     title: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ScanGroundingWeb<'a> {
-    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    #[thin_serde(borrow, default, deserialize_with = "de_opt_str")]
     uri: Option<Cow<'a, str>>,
-    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    #[thin_serde(borrow, default, deserialize_with = "de_opt_str")]
     title: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ScanGroundingChunk<'a> {
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     web: Option<ScanGroundingWeb<'a>>,
 }
 

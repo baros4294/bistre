@@ -611,6 +611,80 @@ async fn transcribe_ephemeral_wav_bills_duration_rotates_keys_and_releases_on_er
     Ok(())
 }
 
+/// Gemini STT disables thinking tokens (`thinkingBudget: 0`) by default and retries cleanly
+/// without `generationConfig` when a model rejects `thinkingBudget: 0` with HTTP 400.
+#[tokio::test]
+async fn transcribe_gemini_audio_disables_thinking_and_falls_back_on_http_400() -> TestResult {
+    let server = MockServer::start(vec![
+        Scripted::json(
+            200,
+            &json!({"candidates": [{"content": {"parts": [{"text": "fast gemini transcript"}]}}]}),
+        ),
+        Scripted::status(400),
+        Scripted::json(
+            200,
+            &json!({"candidates": [{"content": {"parts": [{"text": "fallback gemini transcript"}]}}]}),
+        ),
+    ])
+    .await?;
+    let dir = tempfile::tempdir()?;
+    let engine = crate::InProcessEngine::open(dir.path(), Some(crate::VaultKey::generate()?))?;
+    let prof = engine
+        .create_provider(
+            "Gemini STT".to_owned(),
+            ProviderDialect::GoogleGemini,
+            server.base().to_owned(),
+            "test-gemini-stt".to_owned(),
+            "google".to_owned(),
+            String::new(),
+            Some("gk-test".to_owned()),
+        )
+        .await?;
+    let wav = crate::media::pcm_audio::wrap_pcm16_as_wav(&vec![0_u8; 32_000], 16_000);
+    let ring = crate::test_support::keys(&["gk-test"]);
+    let http = engine.http_client()?;
+
+    let first = crate::media_fallback::transcribe_ephemeral_wav(
+        &engine.storage,
+        &http,
+        &prof,
+        &ring,
+        "test-gemini-stt",
+        None,
+        &wav,
+    )
+    .await?;
+    assert_eq!(first, "fast gemini transcript");
+
+    let second = crate::media_fallback::transcribe_ephemeral_wav(
+        &engine.storage,
+        &http,
+        &prof,
+        &ring,
+        "test-gemini-stt",
+        None,
+        &wav,
+    )
+    .await?;
+    assert_eq!(second, "fallback gemini transcript");
+
+    let reqs = server.finish().await;
+    assert_eq!(reqs.len(), 3);
+    let first_req = reqs.first().ok_or("missing initial gemini stt request")?;
+    let first_body: serde_json::Value =
+        serde_json::from_str(std::str::from_utf8(&first_req.body)?)?;
+    assert_eq!(
+        first_body.pointer("/generationConfig/thinkingConfig/thinkingBudget"),
+        Some(&json!(0))
+    );
+    let retry_req = reqs.get(2).ok_or("missing fallback gemini stt request")?;
+    let retry_body: serde_json::Value =
+        serde_json::from_str(std::str::from_utf8(&retry_req.body)?)?;
+    assert!(retry_body.get("generationConfig").is_none());
+    engine.shutdown().await?;
+    Ok(())
+}
+
 /// On a single-threaded Tokio runtime, image attachment reads in `build_request` and generated
 /// attachment writes in `produce` run on the blocking pool without panicking on `block_in_place`.
 #[tokio::test(flavor = "current_thread")]

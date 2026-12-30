@@ -1,5 +1,6 @@
 //! `JSONPath` parsing, slot descent, and partial argument patching for Gemini tool calls.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use serde::Deserialize;
@@ -65,18 +66,18 @@ impl<'de: 'a, 'a> Deserialize<'de> for GeminiPartialArgsWire<'a> {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiPartialEntryWire<'a> {
-    #[serde(rename = "jsonPath", alias = "json_path", borrow)]
+    #[thin_serde(rename = "jsonPath", alias = "json_path", borrow)]
     json_path: Option<Cow<'a, str>>,
-    #[serde(rename = "stringValue", alias = "string_value", borrow)]
+    #[thin_serde(rename = "stringValue", alias = "string_value", borrow)]
     string_value: Option<Cow<'a, str>>,
-    #[serde(rename = "numberValue", alias = "number_value")]
+    #[thin_serde(rename = "numberValue", alias = "number_value")]
     number_value: Option<serde_json::Number>,
-    #[serde(rename = "boolValue", alias = "bool_value")]
+    #[thin_serde(rename = "boolValue", alias = "bool_value")]
     bool_value: Option<bool>,
-    #[serde(
+    #[thin_serde(
         rename = "nullValue",
         alias = "null_value",
         deserialize_with = "deserialize_present"

@@ -1,5 +1,6 @@
 //! Wire decoding and reconnect/backoff state machine for `subscriptions/listen` (MCP `2026-07-28`).
 
+use bistre_protocol::ThinDeserialize;
 use std::marker::PhantomData;
 use std::time::Duration;
 
@@ -176,27 +177,27 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for LenientObject<T> {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default)]
 struct ListenNotifications {
-    #[serde(rename = "toolsListChanged")]
+    #[thin_serde(rename = "toolsListChanged")]
     tools_list_changed: OptBool,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default)]
 struct ListenParams {
     notifications: Option<LenientObject<ListenNotifications>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct ListenEnvelope<'a> {
     method: OptStr<'a>,
     params: Option<LenientObject<ListenParams>>,
-    #[serde(rename = "error", deserialize_with = "deserialize_present")]
+    #[thin_serde(rename = "error", deserialize_with = "deserialize_present")]
     has_error: bool,
-    #[serde(rename = "result", deserialize_with = "deserialize_present")]
+    #[thin_serde(rename = "result", deserialize_with = "deserialize_present")]
     has_result: bool,
 }
 

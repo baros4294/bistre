@@ -6,13 +6,14 @@
 //! - `fold`: commits a reversible `NodeRole::CompactionSummary` node with the model's own
 //!   subtask summary plus engine-enforced provenance pointers (0 extra LLM calls, 1-tap undo).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -25,7 +26,7 @@ mod recovery;
 pub(crate) use recovery::prune_thread_context;
 
 /// Result of a single-shot [`prune_thread_context`] recovery pass.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct PruneThreadContextResult {
     pub pruned: bool,
     pub tokens_before: u64,
@@ -171,12 +172,12 @@ fn schema() -> crate::agent_tools::WireFunctionDef {
     CONTEXT_PRUNE_SCHEMA.clone()
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ContextPruneActionArgs {
     action: String,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct ContextPruneMaskArgs {
     node_ids: Vec<Value>,
 }
