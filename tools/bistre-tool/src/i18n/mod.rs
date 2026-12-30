@@ -91,7 +91,7 @@ pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
     write_string(&repo_root.join(GENERATED_KEYS_DART), &dart_src)?;
     written.push(GENERATED_KEYS_DART.to_owned());
 
-    let catalogs_src = codegen::render_l10n_catalogs_dart(&catalogs, en)?;
+    let catalogs_src = codegen::render_l10n_catalogs_dart(&catalogs, en);
     write_string(&repo_root.join(GENERATED_CATALOGS_DART), &catalogs_src)?;
     written.push(GENERATED_CATALOGS_DART.to_owned());
 

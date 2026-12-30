@@ -53,13 +53,12 @@ class BistreLocalizationController extends ChangeNotifier {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  /// Gzip-compressed default English catalog embedded synchronously in Dart.
-  static const BistreLocaleCatalog embeddedEnglishCatalog =
-      BistreLocaleCatalog.packed(
-        locale: 'en',
-        direction: TextDirection.ltr,
-        packedMessages: kEnglishMessagesGzipLatin1,
-      );
+  /// Direct indexed default English catalog embedded synchronously in Dart.
+  static const BistreLocaleCatalog embeddedEnglishCatalog = BistreLocaleCatalog(
+    locale: 'en',
+    direction: TextDirection.ltr,
+    messages: kEnglishMessages,
+  );
 
   /// Creates a zero-I/O controller initialized from the platform locale.
   factory BistreLocalizationController.fromPlatformLocale({

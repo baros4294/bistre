@@ -16,16 +16,6 @@ class BistreLocaleCatalog {
     List<String> messages = const <String>[],
   }) : this._(locale: locale, direction: direction, messages: messages);
 
-  const BistreLocaleCatalog.packed({
-    required String locale,
-    required TextDirection direction,
-    required String packedMessages,
-  }) : this._(
-         locale: locale,
-         direction: direction,
-         packedMessages: packedMessages,
-       );
-
   BistreLocaleCatalog._utf8Table({
     required String locale,
     required TextDirection direction,
@@ -45,47 +35,27 @@ class BistreLocaleCatalog {
     required this.locale,
     required this.direction,
     List<String>? messages,
-    String? packedMessages,
     Uint8List? bytes,
     Uint32List? offsets,
     Uint32List? lengths,
     Map<int, String>? cache,
   }) : _messages = messages,
-       _packedMessages = packedMessages,
        _bytes = bytes,
        _offsets = offsets,
        _lengths = lengths,
        _cache = cache;
 
   static const int kMaxDecodedCacheEntries = 256;
-  static String? _lastPackedSource;
-  static List<String>? _lastUnpacked;
-
-  static List<String> _unpack(String packed) {
-    if (identical(_lastPackedSource, packed) && _lastUnpacked != null) {
-      return _lastUnpacked!;
-    }
-    final decoded = packed.isEmpty
-        ? ''
-        : utf8.decode(gzip.decode(packed.codeUnits));
-    final list = decoded.isEmpty ? const <String>[] : decoded.split('\x00');
-    _lastPackedSource = packed;
-    return _lastUnpacked = list;
-  }
 
   final String locale;
   final TextDirection direction;
   final List<String>? _messages;
-  final String? _packedMessages;
   final Uint8List? _bytes;
   final Uint32List? _offsets;
   final Uint32List? _lengths;
   final Map<int, String>? _cache;
 
-  List<String>? get _resolvedMessages =>
-      _messages ?? (_packedMessages == null ? null : _unpack(_packedMessages));
-
-  int get length => _offsets?.length ?? _resolvedMessages!.length;
+  int get length => _offsets?.length ?? _messages!.length;
   bool get isEmpty => length == 0;
   bool get isNotEmpty => length > 0;
 
@@ -98,7 +68,7 @@ class BistreLocaleCatalog {
   /// Returns the non-empty message for [key], or `null` if absent or empty.
   String? lookup(L10nKey key) {
     final idx = key.index;
-    final messages = _resolvedMessages;
+    final messages = _messages;
     if (messages != null) {
       if (idx >= messages.length) return null;
       final msg = messages[idx];
