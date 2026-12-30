@@ -83,6 +83,13 @@ def _run_automerge_with_stub_gh(
     pull_details_by_pr: dict[str, list[dict[str, object]]] | None = None,
     max_passes: int | None = None,
     now_epoch: int | None = None,
+    default_branch: str = "main",
+    branches_pages: list[list[dict[str, object]]] | None = None,
+    branch_info_by_name: dict[str, dict[str, object] | tuple[int, str]] | None = None,
+    delete_ref_outcomes: list[tuple[int, str]] | None = None,
+    delete_ref_outcomes_by_branch: dict[str, list[tuple[int, str]]] | None = None,
+    pulls_by_head: dict[str, list[dict[str, object]]] | None = None,
+    sweep_max_branches: int | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
@@ -98,13 +105,19 @@ def _run_automerge_with_stub_gh(
                 "pulls_passes": pulls_passes or [],
                 "check_runs_by_sha": check_runs_by_sha or {},
                 "pull_details_by_pr": pull_details_by_pr or {},
+                "default_branch": default_branch,
+                "branches_pages": branches_pages or [],
+                "branch_info_by_name": branch_info_by_name or {},
+                "delete_ref": delete_ref_outcomes or [],
+                "delete_ref_by_branch": delete_ref_outcomes_by_branch or {},
+                "pulls_by_head": pulls_by_head or {},
             }),
             encoding="utf-8",
         )
         stub_gh = root / "gh"
         stub_gh.write_text(
             "#!/usr/bin/env python3\n"
-            "import json, os, pathlib, re, sys\n"
+            "import json, os, pathlib, re, sys, urllib.parse\n"
             f"log = pathlib.Path({str(log_path)!r})\n"
             f"outcomes_path = pathlib.Path({str(outcomes_path)!r})\n"
             "args = sys.argv[1:]\n"
@@ -135,7 +148,28 @@ def _run_automerge_with_stub_gh(
             "        (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
             "    if rc:\n"
             "        sys.exit(rc)\n"
-            "api_path = next((a for a in args[1:] if not a.startswith('-')), '') if args[:1] == ['api'] else ''\n"
+            "api_method = 'GET'\n"
+            "api_path = ''\n"
+            "if args[:1] == ['api']:\n"
+            "    i = 1\n"
+            "    while i < len(args):\n"
+            "        a = args[i]\n"
+            "        if a in ('-X', '--method') and i + 1 < len(args):\n"
+            "            api_method = args[i + 1].upper()\n"
+            "            i += 2\n"
+            "            continue\n"
+            "        if a.startswith('--method='):\n"
+            "            api_method = a.split('=', 1)[1].upper()\n"
+            "            i += 1\n"
+            "            continue\n"
+            "        if a in ('--jq', '-q', '-f', '-F', '-H', '--header', '--input') and i + 1 < len(args):\n"
+            "            i += 2\n"
+            "            continue\n"
+            "        if a.startswith('-'):\n"
+            "            i += 1\n"
+            "            continue\n"
+            "        api_path = a\n"
+            "        break\n"
             "pull_match = re.search(r'/pulls/(\\d+)$', api_path) if args[:1] == ['api'] else None\n"
             "if pull_match:\n"
             "    pr_id = pull_match.group(1)\n"
@@ -157,6 +191,12 @@ def _run_automerge_with_stub_gh(
             "    }\n"
             "    payload.update(detail)\n"
             "    print(json.dumps(payload))\n"
+            "elif args[:1] == ['api'] and '/pulls?' in api_path and 'head=' in api_path:\n"
+            "    qs = urllib.parse.parse_qs(api_path.split('?', 1)[1])\n"
+            "    head_val = qs.get('head', [''])[0]\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    prs = data.get('pulls_by_head', {}).get(head_val, [])\n"
+            "    print(json.dumps(prs))\n"
             "elif args[:1] == ['api'] and '/pulls?' in api_path:\n"
             "    pop_outcome('api_pull')\n"
             "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
@@ -166,6 +206,40 @@ def _run_automerge_with_stub_gh(
             "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
             "    for page in pages:\n"
             "        print(json.dumps(page))\n"
+            "elif args[:1] == ['api'] and api_method == 'DELETE' and '/git/refs/heads/' in api_path:\n"
+            "    ref_name = api_path.split('/git/refs/heads/', 1)[1]\n"
+            "    decoded_ref = urllib.parse.unquote(ref_name)\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    by_branch = data.get('delete_ref_by_branch', {})\n"
+            "    if ref_name in by_branch:\n"
+            "        pop_outcome('delete_ref_by_branch', ref_name)\n"
+            "    elif decoded_ref in by_branch:\n"
+            "        pop_outcome('delete_ref_by_branch', decoded_ref)\n"
+            "    else:\n"
+            "        pop_outcome('delete_ref')\n"
+            "elif args[:1] == ['api'] and '/branches?' in api_path:\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    for page in data.get('branches_pages', []):\n"
+            "        print(json.dumps(page))\n"
+            "elif args[:1] == ['api'] and '/branches/' in api_path:\n"
+            "    branch_enc = api_path.split('/branches/', 1)[1]\n"
+            "    branch_dec = urllib.parse.unquote(branch_enc)\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    info_map = data.get('branch_info_by_name', {})\n"
+            "    entry = info_map.get(branch_enc, info_map.get(branch_dec))\n"
+            "    if isinstance(entry, list) and len(entry) == 2:\n"
+            "        rc, msg = entry\n"
+            "        if msg:\n"
+            "            (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
+            "        if rc:\n"
+            "            sys.exit(rc)\n"
+            "    elif isinstance(entry, dict):\n"
+            "        print(json.dumps(entry))\n"
+            "    else:\n"
+            "        print(json.dumps({'name': branch_dec, 'protected': False}))\n"
+            "elif args[:1] == ['api'] and re.fullmatch(r'repos/[^/]+/[^/]+', api_path):\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    print(data.get('default_branch', 'main'))\n"
             "elif args[:2] == ['api', 'user']:\n"
             f"    print({token_owner!r})\n"
             "elif args[:1] == ['api'] and '/check-runs' in api_path:\n"
@@ -216,6 +290,8 @@ def _run_automerge_with_stub_gh(
         }
         if max_passes is not None:
             env["AUTOMERGE_MAX_PASSES"] = str(max_passes)
+        if sweep_max_branches is not None:
+            env["AUTOMERGE_SWEEP_MAX_BRANCHES"] = str(sweep_max_branches)
         proc = subprocess.run(["bash", "-c", script], env=env, check=check, capture_output=True, text=True)
         calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         return proc, calls
@@ -692,6 +768,212 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertNotIn("701", review_prs)
         self.assertNotIn("702", review_prs)
         self.assertNotIn("703", review_prs)
+
+    def test_automerge_deletes_merged_branch_via_git_refs_api_and_handles_404_422(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        # Special characters are URL-encoded per path segment and transient 502 retries succeed.
+        proc_ok, calls_ok = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            head_ref="stitch/fix#123%20branch",
+            delete_ref_outcomes=[(1, "gh: non-200 OK status code: 502 Bad Gateway"), (0, "")],
+        )
+        self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+        delete_calls = [
+            c["args"]
+            for c in calls_ok
+            if c["args"][:3] == ["api", "-X", "DELETE"]
+        ]
+        self.assertEqual(
+            delete_calls,
+            [
+                ["api", "-X", "DELETE", "repos/baros4294/bistre/git/refs/heads/stitch/fix%23123%2520branch"],
+                ["api", "-X", "DELETE", "repos/baros4294/bistre/git/refs/heads/stitch/fix%23123%2520branch"],
+            ],
+        )
+
+        # HTTP 404 on branch lookup means --delete-branch already removed it; no DELETE call needed.
+        proc_get_404, calls_get_404 = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            head_ref="stitch/already-gone-get",
+            branch_info_by_name={"stitch/already-gone-get": (1, "gh: Branch not found (HTTP 404)")},
+        )
+        self.assertEqual(proc_get_404.returncode, 0, proc_get_404.stderr)
+        self.assertIn("Branch 'stitch/already-gone-get' already deleted (PR #42).", proc_get_404.stdout)
+        self.assertFalse(any(c["args"][:3] == ["api", "-X", "DELETE"] for c in calls_get_404))
+
+        # HTTP 422 "Reference does not exist" and HTTP 404 on DELETE are treated as already deleted.
+        for err_msg in (
+            "gh: Reference does not exist (HTTP 422)",
+            "gh: Not Found (HTTP 404)",
+        ):
+            proc_race, calls_race = _run_automerge_with_stub_gh(
+                script,
+                "ghp_custom_token",
+                "ghs_fallback_token",
+                head_ref="stitch/already-gone-delete",
+                delete_ref_outcomes=[(1, err_msg)],
+            )
+            self.assertEqual(proc_race.returncode, 0, proc_race.stderr)
+            self.assertIn("Branch 'stitch/already-gone-delete' already deleted (PR #42).", proc_race.stdout)
+            self.assertEqual(
+                sum(1 for c in calls_race if c["args"][:3] == ["api", "-X", "DELETE"]),
+                1,
+            )
+
+    def test_automerge_refuses_to_delete_default_protected_and_fork_branches(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        # Protected branch is skipped after inspecting branch metadata.
+        proc_prot, calls_prot = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            head_ref="stitch/protected-branch",
+            branch_info_by_name={"stitch/protected-branch": {"name": "stitch/protected-branch", "protected": True}},
+        )
+        self.assertEqual(proc_prot.returncode, 0, proc_prot.stderr)
+        self.assertIn("Skipping branch 'stitch/protected-branch' (PR #42): branch is protected.", proc_prot.stdout)
+        self.assertFalse(any(c["args"][:3] == ["api", "-X", "DELETE"] for c in calls_prot))
+
+        # Directly invoke delete_head_branch for main, custom default branch, fork, and protected branches.
+        helper_prefix = script.split('echo "Starting automerge sweeper', 1)[0]
+        guard_script = (
+            helper_prefix
+            + 'delete_head_branch "main" "$REPO" "guard-main"\n'
+            + 'delete_head_branch "trunk" "$REPO" "guard-default"\n'
+            + 'delete_head_branch "stitch/from-fork" "other/bistre" "guard-fork"\n'
+            + 'delete_head_branch "stitch/known-protected" "$REPO" "guard-protected" "true"\n'
+        )
+        proc_guard, calls_guard = _run_automerge_with_stub_gh(
+            guard_script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            default_branch="trunk",
+        )
+        self.assertEqual(proc_guard.returncode, 0, proc_guard.stderr)
+        self.assertIn("Skipping branch 'main' (guard-main): refusing to delete default branch.", proc_guard.stdout)
+        self.assertIn("Skipping branch 'trunk' (guard-default): refusing to delete default branch.", proc_guard.stdout)
+        self.assertIn("Skipping branch 'stitch/from-fork' (guard-fork): head repo 'other/bistre' does not match 'baros4294/bistre'.", proc_guard.stdout)
+        self.assertIn("Skipping branch 'stitch/known-protected' (guard-protected): branch is protected.", proc_guard.stdout)
+        self.assertFalse(any(c["args"][:3] == ["api", "-X", "DELETE"] for c in calls_guard))
+
+    def test_automerge_sweeps_stale_merged_branches_with_safety_guards_and_bound(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        def _make_pr_hist(
+            ref: str,
+            sha: str,
+            *,
+            state: str = "closed",
+            merged_at: str | None = "2026-12-29T00:00:00Z",
+            head_repo: str = "baros4294/bistre",
+        ) -> dict[str, object]:
+            return {
+                "state": state,
+                "merged_at": merged_at,
+                "head": {"ref": ref, "sha": sha, "repo": {"full_name": head_repo}},
+            }
+
+        page1 = [
+            {"name": "main", "protected": True, "commit": {"sha": "sha-main"}},
+            {"name": "trunk", "protected": False, "commit": {"sha": "sha-trunk"}},
+            {"name": "feature/manual", "protected": False, "commit": {"sha": "sha-manual"}},
+            {"name": "stitch/protected-old", "protected": True, "commit": {"sha": "sha-prot"}},
+            {"name": "stitch/has-open-pr", "protected": False, "commit": {"sha": "sha-open"}},
+            {"name": "stitch/closed-unmerged", "protected": False, "commit": {"sha": "sha-closed"}},
+        ]
+        page2 = [
+            {"name": "stitch/fork-only", "protected": False, "commit": {"sha": "sha-fork"}},
+            {"name": "stitch/reused-new-commit", "protected": False, "commit": {"sha": "sha-new"}},
+            {"name": "stitch/merged-stale", "protected": False, "commit": {"sha": "sha-merged-1"}},
+            {"name": "chore/sync-goldens-a1b2c3d", "protected": False, "commit": {"sha": "sha-merged-2"}},
+            {"name": "dependabot/cargo/serde-1.0", "protected": False, "commit": {"sha": "sha-merged-3"}},
+        ]
+        pulls_by_head = {
+            "baros4294:stitch/has-open-pr": [
+                _make_pr_hist("stitch/has-open-pr", "sha-open", state="open", merged_at=None),
+                _make_pr_hist("stitch/has-open-pr", "sha-open"),
+            ],
+            "baros4294:stitch/closed-unmerged": [
+                _make_pr_hist("stitch/closed-unmerged", "sha-closed", state="closed", merged_at=None),
+            ],
+            "baros4294:stitch/fork-only": [
+                _make_pr_hist("stitch/fork-only", "sha-fork", head_repo="other/bistre"),
+            ],
+            "baros4294:stitch/reused-new-commit": [
+                _make_pr_hist("stitch/reused-new-commit", "sha-old"),
+            ],
+            "baros4294:stitch/merged-stale": [
+                _make_pr_hist("stitch/merged-stale", "sha-merged-1"),
+            ],
+            "baros4294:chore/sync-goldens-a1b2c3d": [
+                _make_pr_hist("chore/sync-goldens-a1b2c3d", "sha-merged-2"),
+            ],
+            "baros4294:dependabot/cargo/serde-1.0": [
+                _make_pr_hist("dependabot/cargo/serde-1.0", "sha-merged-3"),
+            ],
+        }
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_dispatch",
+            pulls_passes=[[[]]],
+            default_branch="trunk",
+            branches_pages=[page1, page2],
+            pulls_by_head=pulls_by_head,
+            delete_ref_outcomes_by_branch={
+                "dependabot/cargo/serde-1.0": [(1, "gh: Reference does not exist (HTTP 422)")],
+            },
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        deleted_refs = [
+            c["args"][3].split("/git/refs/heads/", 1)[1]
+            for c in calls
+            if c["args"][:3] == ["api", "-X", "DELETE"]
+        ]
+        self.assertEqual(
+            deleted_refs,
+            [
+                "chore/sync-goldens-a1b2c3d",
+                "dependabot/cargo/serde-1.0",
+                "stitch/merged-stale",
+            ],
+        )
+        self.assertIn("Stale sweep: skipping protected branch 'stitch/protected-old'.", proc.stdout)
+        self.assertIn("Stale sweep: skipping branch 'stitch/has-open-pr' (1 open PR(s)).", proc.stdout)
+        self.assertIn("Branch 'dependabot/cargo/serde-1.0' already deleted (stale merged sweep).", proc.stdout)
+
+        # Verify AUTOMERGE_SWEEP_MAX_BRANCHES bounds the number of inspected branches.
+        proc_bounded, calls_bounded = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_dispatch",
+            pulls_passes=[[[]]],
+            branches_pages=[page2],
+            pulls_by_head=pulls_by_head,
+            sweep_max_branches=2,
+        )
+        self.assertEqual(proc_bounded.returncode, 0, proc_bounded.stderr)
+        self.assertIn("Stale sweep: reached max inspected branches (2); stopping.", proc_bounded.stdout)
+        bounded_deleted = [
+            c["args"][3].split("/git/refs/heads/", 1)[1]
+            for c in calls_bounded
+            if c["args"][:3] == ["api", "-X", "DELETE"]
+        ]
+        self.assertEqual(bounded_deleted, ["chore/sync-goldens-a1b2c3d", "dependabot/cargo/serde-1.0"])
 
     def test_release_train_and_cyclonedx_sbom_workflows_enforce_invariants(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")

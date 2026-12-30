@@ -107,6 +107,211 @@ jobs:
           failed_count=0
           failed_prs=()
           declare -A failed_pr_sha=()
+          declare -A deleted_branches=()
+          repo_default_branch=""
+
+          url_encode_ref() {
+            jq -rn --arg ref "$1" '$ref | split("/") | map(@uri) | join("/")'
+          }
+
+          get_default_branch() {
+            if [ -n "$repo_default_branch" ]; then
+              return 0
+            fi
+            local rc=0
+            local fetched=""
+            fetched="$(gh_retry api "repos/${REPO}" --jq '.default_branch // ""')" || rc=$?
+            if [ "$rc" -eq 0 ] && [ -n "$fetched" ]; then
+              repo_default_branch="$fetched"
+            else
+              if [ "$rc" -ne 0 ]; then
+                echo "WARNING: failed to query default branch for ${REPO} (exit ${rc}); defaulting guard to 'main'." >&2
+              fi
+              repo_default_branch="main"
+            fi
+          }
+
+          delete_head_branch() {
+            local branch="$1"
+            local head_repo="$2"
+            local context="$3"
+            local known_protected="${4:-}"
+            local encoded_branch branch_json branch_lc is_protected del_out del_lc rc
+            local not_found_re='http 404|not found'
+            local ref_missing_re='http 404|not found|reference does not exist'
+
+            if [ -z "$branch" ]; then
+              echo "Skipping branch deletion (${context}): empty branch name."
+              return 0
+            fi
+            if [ "$head_repo" != "$REPO" ]; then
+              echo "Skipping branch '${branch}' (${context}): head repo '${head_repo}' does not match '${REPO}'."
+              return 0
+            fi
+            get_default_branch
+            if [ "$branch" = "main" ] || [ "$branch" = "$repo_default_branch" ]; then
+              echo "Skipping branch '${branch}' (${context}): refusing to delete default branch."
+              return 0
+            fi
+            if [ "$known_protected" = "true" ]; then
+              echo "Skipping branch '${branch}' (${context}): branch is protected."
+              return 0
+            fi
+
+            encoded_branch="$(url_encode_ref "$branch")"
+
+            if [ "$known_protected" != "false" ]; then
+              rc=0
+              branch_json="$(gh_retry api "repos/${REPO}/branches/${encoded_branch}" 2>&1)" || rc=$?
+              if [ "$rc" -ne 0 ]; then
+                branch_lc="${branch_json,,}"
+                if [[ "$branch_lc" =~ $not_found_re ]]; then
+                  echo "Branch '${branch}' already deleted (${context})."
+                  deleted_branches["$branch"]=1
+                  return 0
+                fi
+                echo "WARNING: failed to inspect branch '${branch}' before deletion (${context}) (exit ${rc}): ${branch_json}" >&2
+                return "$rc"
+              fi
+              is_protected="false"
+              if [ -n "$branch_json" ]; then
+                if ! is_protected="$(jq -r '.protected // false' <<< "$branch_json")"; then
+                  echo "WARNING: failed to parse branch metadata for '${branch}' (${context}); refusing deletion." >&2
+                  return 1
+                fi
+              fi
+              if [ "$is_protected" = "true" ]; then
+                echo "Skipping branch '${branch}' (${context}): branch is protected."
+                return 0
+              fi
+            fi
+
+            rc=0
+            del_out="$(gh_retry api -X DELETE "repos/${REPO}/git/refs/heads/${encoded_branch}" 2>&1)" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              echo "Deleted branch '${branch}' (${context})."
+              deleted_branches["$branch"]=1
+              return 0
+            fi
+            del_lc="${del_out,,}"
+            if [[ "$del_lc" =~ $ref_missing_re ]]; then
+              echo "Branch '${branch}' already deleted (${context})."
+              deleted_branches["$branch"]=1
+              return 0
+            fi
+            echo "WARNING: failed to delete branch '${branch}' (${context}) (exit ${rc}): ${del_out}" >&2
+            return "$rc"
+          }
+
+          is_sweepable_branch() {
+            case "${1:-}" in
+              stitch/*|chore/sync-goldens-*|dependabot/*)
+                return 0
+                ;;
+              *)
+                return 1
+                ;;
+            esac
+          }
+
+          sweep_stale_merged_branches() {
+            local max_branches="${AUTOMERGE_SWEEP_MAX_BRANCHES:-25}"
+            local repo_owner="${REPO%%/*}"
+            local branches_jsonl branch_entry branch_name branch_protected branch_sha
+            local encoded_head branch_prs_json open_count merged_count_for_branch
+            local inspected=0 deleted=0 skipped=0 rc
+
+            if ! [[ "$max_branches" =~ ^[1-9][0-9]*$ ]]; then
+              echo "ERROR: invalid AUTOMERGE_SWEEP_MAX_BRANCHES '${max_branches}'" >&2
+              return 1
+            fi
+
+            get_default_branch
+
+            rc=0
+            branches_jsonl="$(gh_retry api --paginate "repos/${REPO}/branches?per_page=100" \
+              | jq -cs 'add // [] | sort_by(.name) | .[]')" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "WARNING: failed to list branches for stale merged-branch sweep (exit ${rc})." >&2
+              return 0
+            fi
+            if [ -z "$branches_jsonl" ]; then
+              echo "Stale merged-branch sweep: no branches returned."
+              return 0
+            fi
+
+            while IFS= read -r branch_entry; do
+              [ -n "$branch_entry" ] || continue
+              branch_name="$(jq -r '.name // ""' <<< "$branch_entry")"
+              branch_protected="$(jq -r '.protected // false' <<< "$branch_entry")"
+              branch_sha="$(jq -r '.commit.sha // ""' <<< "$branch_entry")"
+
+              [ -n "$branch_name" ] || continue
+              if [ "$branch_name" = "main" ] || [ "$branch_name" = "$repo_default_branch" ]; then
+                continue
+              fi
+              if ! is_sweepable_branch "$branch_name"; then
+                continue
+              fi
+              if [ "${deleted_branches[$branch_name]:-0}" = "1" ]; then
+                continue
+              fi
+              if [ "$branch_protected" = "true" ]; then
+                echo "Stale sweep: skipping protected branch '${branch_name}'."
+                skipped=$((skipped + 1))
+                continue
+              fi
+              if [ "$inspected" -ge "$max_branches" ]; then
+                echo "Stale sweep: reached max inspected branches (${max_branches}); stopping."
+                break
+              fi
+              inspected=$((inspected + 1))
+
+              encoded_head="$(jq -rn --arg h "${repo_owner}:${branch_name}" '$h | @uri')"
+              rc=0
+              branch_prs_json="$(gh_retry api --paginate "repos/${REPO}/pulls?state=all&head=${encoded_head}&per_page=100" \
+                | jq -cs 'add // []')" || rc=$?
+              if [ "$rc" -ne 0 ]; then
+                echo "WARNING: stale sweep failed to list PRs for branch '${branch_name}' (exit ${rc}); skipping." >&2
+                skipped=$((skipped + 1))
+                continue
+              fi
+
+              open_count="$(jq -r --arg branch "$branch_name" \
+                '[.[] | select(.state == "open" and (.head.ref // "") == $branch)] | length' \
+                <<< "$branch_prs_json")"
+              if [ "${open_count:-0}" -gt 0 ]; then
+                echo "Stale sweep: skipping branch '${branch_name}' (${open_count} open PR(s))."
+                skipped=$((skipped + 1))
+                continue
+              fi
+
+              merged_count_for_branch="$(jq -r \
+                --arg branch "$branch_name" \
+                --arg repo "$REPO" \
+                --arg sha "$branch_sha" \
+                '[.[] | select(
+                  .merged_at != null
+                  and (.head.ref // "") == $branch
+                  and (.head.repo.full_name // "") == $repo
+                  and ($sha == "" or (.head.sha // "") == "" or .head.sha == $sha)
+                )] | length' \
+                <<< "$branch_prs_json")"
+              if [ "${merged_count_for_branch:-0}" -lt 1 ]; then
+                echo "Stale sweep: skipping branch '${branch_name}' (no merged same-repo PR matching branch tip)."
+                skipped=$((skipped + 1))
+                continue
+              fi
+
+              if delete_head_branch "$branch_name" "$REPO" "stale merged sweep" "false"; then
+                deleted=$((deleted + 1))
+              else
+                skipped=$((skipped + 1))
+              fi
+            done <<< "$branches_jsonl"
+
+            echo "Stale merged-branch sweep complete (inspected=${inspected}, deleted=${deleted}, skipped=${skipped})."
+          }
 
           fetch_mergeability() {
             local force_fetch="${1:-false}"
@@ -279,6 +484,7 @@ jobs:
             fi
 
             echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
+            delete_head_branch "$head_ref" "$head_repo" "PR #${pr_num}" || true
             merged_count=$((merged_count + 1))
             pass_merged=$((pass_merged + 1))
           }
@@ -333,6 +539,8 @@ jobs:
               echo "Dispatched ci.yml on main after merging ${merged_count} PR(s)."
             fi
           fi
+
+          sweep_stale_merged_branches
 
           if [ "$failed_count" -gt 0 ]; then
             echo "ERROR: ${failed_count} eligible PR(s) failed to merge: ${failed_prs[*]}" >&2
