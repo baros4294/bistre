@@ -365,3 +365,31 @@ async fn cold_boot_snapshot_hydrates_configured_provider_preserves() -> TestResu
     assert_ne!(openai.key_hint, "");
     Ok(())
 }
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn concurrent_unlock_preserves_unlocked_vault() -> TestResult {
+    let dir = TempDir::new()?;
+    let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x77)?))?;
+    let provider = create_test_provider(
+        &engine,
+        "ConcurrentVault",
+        "https://api.openai.com/v1",
+        "sk-concurrent-guard",
+    )
+    .await?;
+
+    let (health_res, ok_unlock, bad_unlock) = tokio::join!(
+        engine.health(),
+        engine.unlock_vault(Some(key_b64(0x77))),
+        engine.unlock_vault(Some(key_b64(0x88))),
+    );
+    assert_eq!(health_res?.vault_state, VaultState::Unlocked);
+    assert_eq!(ok_unlock?, VaultState::Unlocked);
+    assert!(bad_unlock.is_err());
+    assert_eq!(engine.health().await?.vault_state, VaultState::Unlocked);
+
+    let keys = engine.get_provider_api_keys(provider.id).await?;
+    assert_eq!(keys, vec!["sk-concurrent-guard".to_string()]);
+    Ok(())
+}

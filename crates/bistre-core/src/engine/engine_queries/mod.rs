@@ -175,7 +175,7 @@ impl InProcessEngine {
                 snap.providers.push(self.hydrate_provider(provider));
             }
         } else if !snap.providers.is_empty() {
-            if self.vault.get().is_none() && !self.vault_file_exists_on_disk() {
+            if self.is_vault_absent_unopened() {
                 for provider in &mut snap.providers {
                     provider.has_api_key = false;
                     provider.key_hint.clear();

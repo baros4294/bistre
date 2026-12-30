@@ -8,8 +8,11 @@ pub(crate) mod mutations;
 mod read;
 mod write;
 
+use std::collections::HashSet;
+
 use bistre_protocol::{
     BistreError, BistreResult, DagNode, DagRef, DiagnosticKey, InMemoryDag, NodeId, NodeKind,
+    NodePayload,
 };
 use rusqlite::params;
 
@@ -37,6 +40,78 @@ pub(crate) use write::{
 /// Typed `BistreError::detail_code` returned when `persist_branch_fold` observes that
 /// `threads.active_head_node_id` no longer matches the caller's `expected_head_id`.
 pub const STORAGE_DETAIL_HEAD_CONFLICT: &str = "branch_fold_head_conflict";
+
+fn validate_branch_fold_commit(
+    fold: &DagNode,
+    tail: &[DagNode],
+    remap: &[(NodeId, NodeId)],
+) -> BistreResult<()> {
+    let (folded_branch_head, folded_count) = match (fold.kind, fold.payload.as_ref()) {
+        (
+            NodeKind::BranchFold,
+            NodePayload::BranchFold {
+                folded_branch_head,
+                folded_count,
+                ..
+            },
+        ) => (*folded_branch_head, *folded_count),
+        _ => {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "dag_invalid_branch_fold",
+            ));
+        }
+    };
+    if folded_count == 0 {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "dag_invalid_folded_count",
+        ));
+    }
+    let valid_fold_parents = match fold.parents.as_slice() {
+        [head] => *head == folded_branch_head,
+        [anc, head] => *head == folded_branch_head && anc != head,
+        _ => false,
+    };
+    if !valid_fold_parents {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "dag_invalid_branch_fold",
+        ));
+    }
+    let mut expected_parent = fold.id;
+    for node in tail {
+        if node.thread_id != fold.thread_id {
+            return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
+        }
+        if node.parents.as_slice() != [expected_parent] {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "branch_fold_tail_anchor",
+            ));
+        }
+        expected_parent = node.id;
+    }
+    if !remap.is_empty() {
+        if tail.len() != remap.len() {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "branch_fold_tail_mismatch",
+            ));
+        }
+        let mut seen_old = HashSet::with_capacity(remap.len());
+        let mut seen_new = HashSet::with_capacity(remap.len());
+        for (node, &(old_id, new_id)) in tail.iter().zip(remap) {
+            if node.id != new_id || !seen_old.insert(old_id) || !seen_new.insert(new_id) {
+                return Err(err_detail(
+                    DiagnosticKey::InvalidInput,
+                    "branch_fold_tail_mismatch",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 
 impl StorageHandle {
     /// Persists a content-addressed [`DagNode`] and its parent edges atomically.
@@ -114,6 +189,7 @@ impl StorageHandle {
         reanchored_tail: &[DagNode],
         tail_id_map: &[(NodeId, NodeId)],
     ) -> BistreResult<NodeId> {
+        validate_branch_fold_commit(fold_node, reanchored_tail, tail_id_map)?;
         let (expected_head, fold, tail, remap) = (
             *expected_head_id,
             fold_node.clone(),

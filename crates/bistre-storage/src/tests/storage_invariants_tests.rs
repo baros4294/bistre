@@ -96,6 +96,66 @@ fn read_pool_quiesce_blocks_rewarm_drop() -> TestResult {
 }
 
 #[test]
+fn deferred_snapshot_releases_txn_on_unwind() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("snapshot_unwind.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let _thread = storage.create_thread(None, "UnwindThread", ThreadMode::Act, None, None)?;
+
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let res = crate::node_lookup::with_deferred_snapshot(
+            &storage,
+            "unwind_test",
+            |snap| -> bistre_protocol::BistreResult<()> {
+                let rows: i64 = snap
+                    .query_row("SELECT count(*) FROM threads", [], |r| r.get(0))
+                    .map_err(crate::durability::map_sqlite_err)?;
+                assert_eq!(rows, 1);
+                assert!(!snap.is_autocommit());
+                std::panic::resume_unwind(Box::new("simulated snapshot panic"));
+            },
+        );
+        assert!(res.is_ok());
+    }));
+    assert!(panicked.is_err());
+
+    let count = crate::node_lookup::with_deferred_snapshot(&storage, "post_unwind", |snap| {
+        snap.query_row("SELECT count(*) FROM threads", [], |r| r.get::<_, i64>(0))
+            .map_err(crate::durability::map_sqlite_err)
+    })?;
+    assert_eq!(count, 1);
+
+    let writer = Connection::open(&db_path)?;
+    checkpoint_truncate_checked_with_pool(&writer, 1, Some(&storage.read_pool))?;
+    Ok(())
+}
+
+#[test]
+fn pooled_reader_drop_rolls_back_open_txn() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("reader_drop_rollback.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let _thread = storage.create_thread(None, "RollbackThread", ThreadMode::Act, None, None)?;
+
+    {
+        let reader = storage.read_pool.checkout()?;
+        reader.execute_batch("BEGIN DEFERRED; SELECT count(*) FROM threads;")?;
+        assert!(!reader.is_autocommit());
+    }
+
+    let reused = storage.read_pool.checkout()?;
+    assert!(
+        reused.is_autocommit(),
+        "returned pooled reader must be in autocommit mode"
+    );
+    drop(reused);
+
+    let writer = Connection::open(&db_path)?;
+    checkpoint_truncate_checked_with_pool(&writer, 1, Some(&storage.read_pool))?;
+    Ok(())
+}
+
+#[test]
 fn update_agent_run_preserves_clears_chunks() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("run_chunks.sqlite"))?;

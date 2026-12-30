@@ -288,11 +288,25 @@ impl Drop for InterruptibleReader {
 
 impl Drop for PooledReader {
     fn drop(&mut self) {
-        let conn = self.conn.take();
+        let mut conn = self.conn.take();
+        let mut dirty_conn = false;
+        if let Some(c) = conn.as_ref()
+            && !c.is_autocommit()
+        {
+            if let Err(err) = exec_batch(c, "ROLLBACK;") {
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "failed to roll back open read transaction on pooled reader drop"
+                );
+                dirty_conn = true;
+            } else if !c.is_autocommit() {
+                dirty_conn = true;
+            }
+        }
         let drop_before_notify = {
             let mut state = lock_state(&self.inner);
-            if state.quiescing == 0 {
-                if let Some(c) = conn {
+            if state.quiescing == 0 && !dirty_conn {
+                if let Some(c) = conn.take() {
                     state.idle.push(c);
                 }
                 state.checked_out = state.checked_out.saturating_sub(1);

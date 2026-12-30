@@ -408,3 +408,46 @@ fn vault_file_exists_for_key_tracks_active_platform_vault() -> TestResult {
     assert!(vault_file_exists_for_key(dir.path(), true));
     Ok(())
 }
+
+#[test]
+fn unlock_preserves_unlocked_state_on_wrong_key() -> TestResult {
+    let dir = tempdir()?;
+    let right_key = [0x41_u8; 32];
+    let wrong_key = [0x99_u8; 32];
+    let vault = sealed_vault(dir.path(), &right_key)?;
+    vault.put("provider:openai", b"sk-guard-test")?;
+    let snap = vault.snapshot_raw()?;
+
+    // Matching key unlock is idempotent.
+    assert_eq!(
+        vault.unlock(VaultKey::from_slice(&right_key)?)?,
+        VaultState::Unlocked
+    );
+
+    // Wrong key unlock fails closed without downgrading the active Unlocked state.
+    let err = vault
+        .unlock(VaultKey::from_slice(&wrong_key)?)
+        .err()
+        .ok_or("wrong key unlock must fail")?;
+    assert_eq!(err.key, DiagnosticKey::CryptoVaultUnavailable);
+    assert_eq!(err.detail_code.as_deref(), Some("vault_key_mismatch"));
+    assert_eq!(vault.state(), VaultState::Unlocked);
+    assert_eq!(
+        vault.get("provider:openai")?.as_deref().map(Vec::as_slice),
+        Some(b"sk-guard-test".as_slice())
+    );
+
+    // Locked vault rejects restore_snapshot fail-closed.
+    let locked = LocalSecretVault::with_protection(
+        dir.path(),
+        VaultProtection::Locked {
+            reason: Some("no_vault_key".to_owned()),
+        },
+    )?;
+    let restore_err = locked
+        .restore_snapshot(&snap)
+        .err()
+        .ok_or("restore_snapshot must fail while locked")?;
+    assert_eq!(restore_err.key, DiagnosticKey::CryptoVaultUnavailable);
+    Ok(())
+}

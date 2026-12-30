@@ -111,6 +111,7 @@ fn fold_active_branch_with_budget(
         outcome:
             FoldOutcome::Folded {
                 fold_node_id,
+                new_head_id,
                 reanchored_tail_ids,
                 ..
             },
@@ -133,14 +134,21 @@ fn fold_active_branch_with_budget(
         .filter(|n| n.id == fold_node_id)
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
     let mut reanchored_tail = Vec::with_capacity(reanchored_tail_ids.len());
-    for offset in 0..reanchored_tail_ids.len() {
+    for (offset, &(_, expected_new_id)) in reanchored_tail_ids.iter().enumerate() {
         let node = projected_slots
             .get(&dag, fold_pos + 1 + offset)
+            .filter(|n| n.id == expected_new_id)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         reanchored_tail.push(node.clone());
     }
     let persisted_head =
         storage.persist_branch_fold(&head_id, fold_node, &reanchored_tail, &reanchored_tail_ids)?;
+    if persisted_head != new_head_id {
+        return Err(BistreError::with_detail(
+            DiagnosticKey::InternalError,
+            "branch_fold_head_mismatch",
+        ));
+    }
     Ok(Some(persisted_head))
 }
 

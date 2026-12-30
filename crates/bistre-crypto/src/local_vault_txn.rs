@@ -47,7 +47,8 @@ impl LocalSecretVault {
 
     /// Atomically restores the sealed vault map captured by [`Self::snapshot_raw`].
     pub fn restore_snapshot(&self, snapshot: &VaultSnapshot) -> BistreResult<()> {
-        let _guard = self.lock_state();
+        let guard = self.lock_state();
+        guard.ensure_writable()?;
         self.write_map(&snapshot.0)
     }
 

@@ -266,6 +266,26 @@ impl LocalSecretVault {
     /// Attempts to unlock a running vault at runtime with `key` without restarting the engine.
     pub fn unlock(&self, key: VaultKey) -> BistreResult<VaultState> {
         let mut guard = self.lock_state();
+        match &*guard {
+            #[cfg(windows)]
+            VaultProtection::Dpapi => return Ok(VaultState::Unlocked),
+            VaultProtection::Unlocked(active_key) => {
+                let mut diff = 0_u8;
+                for (&a, &b) in active_key.as_bytes().iter().zip(key.as_bytes()) {
+                    diff |= a ^ b;
+                }
+                if diff == 0 {
+                    return Ok(VaultState::Unlocked);
+                }
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::CryptoVaultUnavailable,
+                    "vault_key_mismatch",
+                ));
+            }
+            VaultProtection::Locked { .. }
+            | VaultProtection::KeyMismatch { .. }
+            | VaultProtection::Corrupt { .. } => {}
+        }
         if let Some(failed_state) = self.evaluate_sealed_key(&key)? {
             let detail = failed_state
                 .detail()

@@ -72,28 +72,94 @@ impl std::ops::Deref for SnapshotConn<'_> {
     }
 }
 
+/// RAII guard for a `BEGIN DEFERRED` SQLite read snapshot on a [`crate::read_pool::PooledReader`].
+///
+/// Deterministically closes the read transaction via `COMMIT` on normal completion or `ROLLBACK`
+/// on early drop or unwind so pooled readers never leak open read transactions.
+pub(crate) struct DeferredSnapshotGuard<'a> {
+    conn: crate::read_pool::PooledReader,
+    label: &'a str,
+    active: bool,
+}
+
+impl<'a> DeferredSnapshotGuard<'a> {
+    pub(crate) fn begin(
+        conn: crate::read_pool::PooledReader,
+        label: &'a str,
+    ) -> BistreResult<Self> {
+        conn.prepare_cached("BEGIN DEFERRED;")
+            .and_then(|mut stmt| stmt.execute([]))
+            .map_err(map_sqlite_err)?;
+        Ok(Self {
+            conn,
+            label,
+            active: true,
+        })
+    }
+
+    pub(crate) fn snapshot(&self) -> SnapshotConn<'_> {
+        SnapshotConn(&self.conn)
+    }
+
+    pub(crate) fn finish(mut self) {
+        self.active = false;
+        let commit_res = self
+            .conn
+            .prepare_cached("COMMIT;")
+            .and_then(|mut stmt| stmt.execute([]));
+        if let Err(err) = commit_res {
+            tracing::warn!(error = %err, snapshot = self.label, "failed to end read snapshot");
+            if !self.conn.is_autocommit()
+                && let Err(rb_err) = self
+                    .conn
+                    .prepare_cached("ROLLBACK;")
+                    .and_then(|mut stmt| stmt.execute([]))
+            {
+                tracing::warn!(
+                    error = %rb_err,
+                    snapshot = self.label,
+                    "failed to roll back read snapshot after commit error"
+                );
+            }
+        }
+        if cfg!(target_os = "android")
+            && self.label == "boot_snapshot"
+            && let Err(err) = self.conn.execute_batch("PRAGMA shrink_memory;")
+        {
+            tracing::warn!(error = %err, snapshot = self.label, "failed to shrink reader memory");
+        }
+    }
+}
+
+impl Drop for DeferredSnapshotGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        self.active = false;
+        if !self.conn.is_autocommit()
+            && let Err(err) = self
+                .conn
+                .prepare_cached("ROLLBACK;")
+                .and_then(|mut stmt| stmt.execute([]))
+        {
+            tracing::warn!(
+                error = %err,
+                snapshot = self.label,
+                "failed to roll back read snapshot on drop"
+            );
+        }
+    }
+}
+
 pub(crate) fn with_deferred_snapshot<T>(
     storage: &StorageHandle,
     label: &str,
     f: impl FnOnce(SnapshotConn<'_>) -> BistreResult<T>,
 ) -> BistreResult<T> {
-    let conn = storage.open_reader()?;
-    conn.prepare_cached("BEGIN DEFERRED;")
-        .and_then(|mut stmt| stmt.execute([]))
-        .map_err(map_sqlite_err)?;
-    let result = f(SnapshotConn(&conn));
-    let commit_res = conn
-        .prepare_cached("COMMIT;")
-        .and_then(|mut stmt| stmt.execute([]));
-    if let Err(err) = commit_res {
-        tracing::warn!(error = %err, snapshot = label, "failed to end read snapshot");
-    }
-    if cfg!(target_os = "android")
-        && label == "boot_snapshot"
-        && let Err(err) = conn.execute_batch("PRAGMA shrink_memory;")
-    {
-        tracing::warn!(error = %err, snapshot = label, "failed to shrink reader memory");
-    }
+    let guard = DeferredSnapshotGuard::begin(storage.open_reader()?, label)?;
+    let result = f(guard.snapshot());
+    guard.finish();
     result
 }
 
