@@ -67,7 +67,7 @@ fn atomic_dispatch_updates_tables_fts5_ring() -> TestRes {
 
     let cursor_before = storage.latest_event_cursor()?.cursor;
     let before_post = storage.write_commit_count();
-    let node = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
+    let (node, cursor) = storage.commit_tool_post_dispatch(AtomicToolPostDispatch {
         run_id: run_id.clone(),
         thread_id: thread_id.clone(),
         parent_id: Some(parent_id),
@@ -83,6 +83,7 @@ fn atomic_dispatch_updates_tables_fts5_ring() -> TestRes {
         provider_meta_json: Some(r#"{"tool":"read"}"#.to_owned()),
         now_ms: 1_012,
     })?;
+    assert!(cursor > cursor_before);
     assert_eq!(storage.write_commit_count() - before_post, 1);
     assert_post_dispatch_state(&storage, &run_id, &thread_id, &node.id, cursor_before)?;
     Ok(())
@@ -293,7 +294,7 @@ fn run_coalesced_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)>
             replay_safe: true,
             now_ms: 100,
         })?;
-        let node = db.commit_tool_post_dispatch(AtomicToolPostDispatch {
+        let (node, _cursor) = db.commit_tool_post_dispatch(AtomicToolPostDispatch {
             run_id: run_id.clone(),
             thread_id: thread_id.clone(),
             parent_id: Some(parent_id),

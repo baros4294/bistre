@@ -207,7 +207,7 @@ impl StorageHandle {
     pub fn commit_tool_post_dispatch(
         &self,
         commit: AtomicToolPostDispatch,
-    ) -> BistreResult<NodeRecord> {
+    ) -> BistreResult<(NodeRecord, u64)> {
         let node = NodeRecord {
             id: Uuid::now_v7().to_string(),
             thread_id: commit.thread_id,
@@ -261,7 +261,7 @@ impl StorageHandle {
                 &full_event,
                 commit.now_ms,
             );
-            Ok(persisted)
+            Ok((persisted, cursor))
         })
     }
 }

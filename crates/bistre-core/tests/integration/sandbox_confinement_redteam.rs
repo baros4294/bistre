@@ -572,9 +572,7 @@ async fn spawn_owned_background_task(
             "run-1",
             "echo owned",
             Some("Owned"),
-            0,
-            true,
-            false,
+            bistre_core::ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         )
         .await?;

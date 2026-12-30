@@ -119,14 +119,14 @@ impl InProcessEngine {
         load_mcp_bearer_from_vault(&self.vault(), server_id)
     }
 
-    pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
-        self.events_tx.subscribe()
+    pub fn subscribe_events(&self) -> crate::EngineEventReceiver {
+        crate::EngineEventReceiver::from_broadcast(self.events_tx.subscribe())
     }
 }
 
 fn emit_steering_queue_changed_on(
     storage: &bistre_storage::StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
 ) -> BistreResult<()> {
     let pending_count =

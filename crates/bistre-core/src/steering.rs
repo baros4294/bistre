@@ -322,7 +322,7 @@ pub(crate) fn has_pending_steer_lane(storage: &StorageHandle, thread_id: &str) -
 )]
 pub(crate) fn take_steering(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     parent_id: String,
@@ -491,7 +491,7 @@ mod tests {
         let outcome = run.take_steering_in_lane(&root.id, &mut step_index, None);
         assert!(matches!(outcome, Some(Steering::Continue { .. })));
 
-        let ev = rx.try_recv()?;
+        let ev = rx.try_recv()?.into_event();
         assert!(matches!(
             ev,
             EngineEvent::SteeringQueueChanged {
@@ -555,7 +555,7 @@ mod tests {
         let outcome =
             run.take_steering_in_lane(&root.id, &mut step_index, Some(SteeringLane::Steer));
         assert!(outcome.is_none());
-        let ev = rx.try_recv()?;
+        let ev = rx.try_recv()?.into_event();
         assert!(matches!(
             ev,
             EngineEvent::SteeringQueueChanged {

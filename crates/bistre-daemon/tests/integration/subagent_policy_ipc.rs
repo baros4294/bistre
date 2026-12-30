@@ -145,7 +145,7 @@ async fn git_ok(dir: &Path, args: &[&str]) -> TestResult {
 }
 
 async fn wait_parent_done(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut bistre_core::EngineEventReceiver,
     thread_id: &str,
     seen_done: &mut HashSet<String>,
 ) -> TestResult {

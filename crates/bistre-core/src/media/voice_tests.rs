@@ -239,10 +239,13 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
     );
     assert_eq!(state.pending_pcm_len(), 400);
     assert!(matches!(
-        rx.try_recv()?,
+        rx.try_recv()?.into_event(),
         EngineEvent::LiveVoiceState { ref state, .. } if state == "speaking"
     ));
-    assert!(matches!(rx.try_recv()?, EngineEvent::LiveVoiceAudio { .. }));
+    assert!(matches!(
+        rx.try_recv()?.into_event(),
+        EngineEvent::LiveVoiceAudio { .. }
+    ));
 
     handle_openai_live_json(
         "s1",
@@ -252,7 +255,7 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
         None,
     );
     assert!(matches!(
-        rx.try_recv()?,
+        rx.try_recv()?.into_event(),
         EngineEvent::LiveVoiceTranscript { ref text, is_final: false, .. } if text == "Hi"
     ));
 
@@ -268,7 +271,7 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
         None,
     );
     assert!(matches!(
-        rx.try_recv()?,
+        rx.try_recv()?.into_event(),
         EngineEvent::LiveVoiceTranscript { ref text, is_final: true, .. } if text == "Done"
     ));
 
@@ -282,7 +285,7 @@ fn live_voice_streaming_barge_in_and_openai_ga_events() -> TestResult {
     assert_eq!(state.pending_pcm_len(), 0);
     assert!(state.pending_cancel_response);
     assert!(matches!(
-        rx.try_recv()?,
+        rx.try_recv()?.into_event(),
         EngineEvent::LiveVoiceState { ref state, .. } if state == "interrupted"
     ));
 
@@ -316,7 +319,7 @@ fn live_voice_gemini_barge_in_clears_buffered_audio() -> TestResult {
     assert_eq!(gem_state.pending_pcm_len(), 0);
     assert!(!gem_state.pending_cancel_response);
     assert!(matches!(
-        rx.try_recv()?,
+        rx.try_recv()?.into_event(),
         EngineEvent::LiveVoiceState { ref state, .. } if state == "interrupted"
     ));
     Ok(())

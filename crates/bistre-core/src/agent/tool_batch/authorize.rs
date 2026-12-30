@@ -32,7 +32,7 @@ use super::BatchContext;
 /// `SUBAGENT_TIMEOUT`.
 struct PendingApprovalGuard<'a, 'b> {
     pending: &'a PendingApprovalMap,
-    events_tx: &'a broadcast::Sender<EngineEvent>,
+    events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     power: &'a crate::power::PowerCoordinator,
     run_stepper: Option<&'a LiveRunStepper<'b>>,
     approval_stop_flag: &'a Arc<AtomicStopSignal>,

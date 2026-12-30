@@ -150,7 +150,7 @@ pub(crate) async fn build_replay_engine<T: ProviderStreamTransport + 'static>(
 }
 
 pub(crate) async fn wait_for_run_finished(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut bistre_core::EngineEventReceiver,
     thread_id: &str,
 ) -> EvalResult<(bool, bool, Vec<EngineEvent>)> {
     let mut seen = Vec::new();

@@ -41,7 +41,7 @@ fn write_file(root: &Path, rel: &str, content: &str) -> TestResult {
 }
 
 async fn wait_run_finished(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut bistre_core::EngineEventReceiver,
     thread_id: &str,
 ) -> TestResult<(bool, bool)> {
     let out = tokio::time::timeout(Duration::from_secs(10), async {

@@ -16,7 +16,7 @@ use crate::{BoxFuture, CORE_VERSION, InProcessEngine};
 pub(crate) fn emit_degraded_vault_state(
     vault_state: VaultState,
     detail_code: Option<String>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
 ) {
     if vault_state != VaultState::Unlocked {
         tracing::warn!(
@@ -32,7 +32,7 @@ pub(crate) fn emit_degraded_vault_state(
     }
 }
 
-fn emit_vault_invalidated(events_tx: &broadcast::Sender<EngineEvent>) {
+fn emit_vault_invalidated(events_tx: &broadcast::Sender<crate::BroadcastEvent>) {
     emit(
         events_tx,
         EngineEvent::ContextStateInvalidated {
