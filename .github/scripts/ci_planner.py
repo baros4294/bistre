@@ -699,6 +699,23 @@ def plan_single_pr(
     }
 
 
+OS_LABELS: Dict[str, str] = {
+    "ubuntu-24.04": "Linux",
+    "windows-2025": "Windows",
+}
+
+
+def _os_label(runner_os: str) -> str:
+    return OS_LABELS.get(runner_os, runner_os)
+
+
+def _shard_label(runner_os: str, shard: int, shards: int) -> str:
+    os_name = _os_label(runner_os)
+    if shards <= 1:
+        return os_name
+    return f"{os_name} Shard {shard}/{shards}"
+
+
 def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     jobs = set(plan["selected_jobs"])
     rust_linux = "rust-linux" in jobs
@@ -706,12 +723,13 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     ffi_roundtrip = "ffi-roundtrip" in jobs
     desktop_linux = "flutter-desktop-linux" in jobs
     desktop_windows = "flutter-desktop-windows" in jobs
-    rust_os = [
+    rust_os_runners = [
         *(["ubuntu-24.04"] if rust_linux else []),
         *(["windows-2025"] if rust_windows else []),
     ]
-    if ffi_roundtrip and not rust_os:
-        rust_os = ["ubuntu-24.04"]
+    if ffi_roundtrip and not rust_os_runners:
+        rust_os_runners = ["ubuntu-24.04"]
+    rust_os = [{"os": os_name, "label": _os_label(os_name)} for os_name in rust_os_runners]
     rust_test_matrix = [
         *(
             [
@@ -719,6 +737,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
                     "os": "ubuntu-24.04",
                     "shard": 1,
                     "shards": 1,
+                    "label": _shard_label("ubuntu-24.04", 1, 1),
                 }
             ]
             if rust_linux
@@ -730,6 +749,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
                     "os": "windows-2025",
                     "shard": shard,
                     "shards": 4,
+                    "label": _shard_label("windows-2025", shard, 4),
                 }
                 for shard in (1, 2, 3, 4)
             ]
@@ -738,8 +758,11 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         ),
     ]
     desktop_os = [
-        *(["ubuntu-24.04"] if desktop_linux else []),
-        *(["windows-2025"] if desktop_windows else []),
+        {"os": os_name, "label": _os_label(os_name)}
+        for os_name in (
+            *(["ubuntu-24.04"] if desktop_linux else []),
+            *(["windows-2025"] if desktop_windows else []),
+        )
     ]
     dart_guard = bool(plan.get("dart_guard", True))
     rust_full_workspace = bool(plan.get("rust_full_workspace", True))

@@ -55,7 +55,7 @@ class CiPlannerTests(unittest.TestCase):
             linux_shards = [entry for entry in matrix if entry["os"] == "ubuntu-24.04"]
             self.assertEqual(
                 linux_shards,
-                [{"os": "ubuntu-24.04", "shard": 1, "shards": 1}],
+                [{"os": "ubuntu-24.04", "shard": 1, "shards": 1, "label": "Linux"}],
                 f"Expected 1 Linux shard for {path}",
             )
             win_shards = [entry["shard"] for entry in matrix if entry["os"] == "windows-2025"]
@@ -1373,13 +1373,19 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(pr_out["rust_windows"], "false")
         self.assertEqual(pr_out["rust_test"], "false")
         self.assertEqual(json.loads(pr_out["rust_test_matrix"]), [])
-        self.assertEqual(json.loads(pr_out["rust_os_matrix"]), ["ubuntu-24.04"])
+        self.assertEqual(
+            json.loads(pr_out["rust_os_matrix"]),
+            [{"os": "ubuntu-24.04", "label": "Linux"}],
+        )
 
         # Normal FFI PR still selects rust-linux and keeps rust_os_matrix scoped to Linux.
         ffi_pr_plan = ci_planner.plan_single_pr(["crates/bistre-ffi/src/lib.rs"], NO_FLAGS, is_main_commit=False)
         ffi_pr_out = ci_planner.format_outputs(ffi_pr_plan)
         self.assertEqual(ffi_pr_out["ffi_roundtrip"], "true")
-        self.assertEqual(json.loads(ffi_pr_out["rust_os_matrix"]), ["ubuntu-24.04"])
+        self.assertEqual(
+            json.loads(ffi_pr_out["rust_os_matrix"]),
+            [{"os": "ubuntu-24.04", "label": "Linux"}],
+        )
 
         # Unrelated docs/workflow edits without rust or ffi-roundtrip keep rust_os_matrix empty.
         doc_plan = ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS, is_main_commit=False)
