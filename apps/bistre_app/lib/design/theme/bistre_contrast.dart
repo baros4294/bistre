@@ -109,10 +109,10 @@ abstract final class BistreContrast {
   }
 
   /// Distinct WCAG-checked, zero-red light/dark ARGB colors keyed by storage footprint category.
-  /// Spaced across blue, teal, amber, and violet hues so adjacent segments stay clearly legible.
+  /// Spaced across sepia, teal, amber, and violet hues so adjacent segments stay clearly legible.
   static const Map<String, (int, int)> storageSegmentPalette =
       <String, (int, int)>{
-        'database': (0xFF1D4ED8, 0xFF60A5FA),
+        'database': (0xFF57351C, 0xFFD29F7B),
         'attachments': (0xFF0B5F58, 0xFF2DD4BF),
         'cache': (0xFF8A5A00, 0xFFF59E0B),
         'other': (0xFF6D28D9, 0xFFB084FC),
