@@ -110,6 +110,13 @@ class MainActivity : FlutterActivity() {
             requestAudioPermission = {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERM_SPEECH)
             },
+            onPartialResult = { text ->
+                lifecycleCoordinator.invokeChannelMethod(
+                    HOST_CHANNEL,
+                    AndroidHostContract.CALLBACK_DICTATION_PARTIAL,
+                    text,
+                )
+            },
         ).also { speechDictation = it }
 
     @Suppress("DEPRECATION")

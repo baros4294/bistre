@@ -9,10 +9,11 @@ use crate::engine::execution_target::{
     hydrate_provider_with_vault, hydrated_providers_with, load_key_ring_from_vault,
 };
 use crate::live_voice::LiveVoiceSessionConfig;
+use crate::media::media_gen_http::MediaHttpConfig;
 use crate::media::stt_billing::{
-    reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
+    SttReservation, reserve_live_voice_billing, reserve_tts_billing, resolve_dictation_provider,
 };
-use crate::media_fallback::transcribe_ephemeral_wav;
+use crate::media_fallback::{PreparedStt, transcribe_prepared_ephemeral_wav};
 use crate::off_worker::blocking;
 use crate::voice::{SpeechOptions, settle_tts_cost_micros, synthesize_speech_with_privacy};
 
@@ -156,35 +157,50 @@ impl InProcessEngine {
         &self,
         wav_bytes: Vec<u8>,
     ) -> BistreResult<String> {
+        let len = u64::try_from(wav_bytes.len()).unwrap_or(u64::MAX);
         if wav_bytes.is_empty() {
             return Err(crate::tool_spill::err_invalid("dictation_empty"));
         }
+        if len > crate::attachments::MAX_ATTACHMENT_BYTES {
+            return Err(crate::tool_spill::err_invalid("dictation_invalid_wav"));
+        }
+        let duration_ms =
+            crate::media::pcm_audio::estimate_audio_duration_ms("audio/wav", &wav_bytes);
         let (storage, vault, snap) = (
             Arc::clone(&self.storage),
             self.vault(),
             self.pricing().snapshot(),
         );
-        let (chosen, model, keys) = blocking(move || {
+        let (stt, reservation) = blocking(move || {
             let profiles = hydrated_providers_with(&storage, &vault)?;
             let (chosen, model) = resolve_dictation_provider(&storage, &profiles, &snap)?;
+            let clean_model = model.trim();
+            if clean_model.is_empty() {
+                return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
+            }
             let keys = load_key_ring_from_vault(&vault, &chosen.id)?;
-            Ok((chosen, model, keys))
+            if keys.is_empty() && chosen.requires_api_key() {
+                return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
+            }
+            let cfg = MediaHttpConfig::load(&storage, &chosen)?;
+            let rates = snap.lookup(&crate::registry::CatalogScope::of(&chosen), clean_model);
+            let reservation = SttReservation::reserve_for_duration(
+                &storage,
+                &chosen,
+                clean_model,
+                rates,
+                duration_ms,
+            )?;
+            let stt = PreparedStt {
+                provider: chosen,
+                keys,
+                model: clean_model.to_owned(),
+                cfg,
+            };
+            Ok((stt, reservation))
         })
         .await?;
-        let rates = self
-            .pricing()
-            .rates_for(&crate::registry::CatalogScope::of(&chosen), &model)
-            .await;
         let http = self.http_client()?;
-        transcribe_ephemeral_wav(
-            &self.storage,
-            &http,
-            &chosen,
-            &keys,
-            &model,
-            rates,
-            &wav_bytes,
-        )
-        .await
+        transcribe_prepared_ephemeral_wav(&http, &stt, reservation, &wav_bytes).await
     }
 }
