@@ -13,7 +13,6 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/user_avatar_thumb.dart';
-import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';

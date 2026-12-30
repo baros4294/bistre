@@ -155,6 +155,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
 
     return FolioOverlay(
       controller: _popover,
+      scaleChild: false,
       overlayBuilder: _buildMenu,
       child: CompositedTransformTarget(
         link: _link,

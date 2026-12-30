@@ -426,6 +426,7 @@ class TestPruneCaches(unittest.TestCase):
             "mold-valgrind-debs-v1-Linux-ubuntu-24.04",
             "mold-debs-v1-Linux-ubuntu-24.04",
             "bistre-tool-bin-v1-Linux-1.100.1-" + "a" * 64,
+            "bistre-tool-win-bin-v1-1.100.1-" + "b" * 64,
             "mingw-debs-v1-Linux-ubuntu-24.04",
             "ci-security-tools-v1-Linux-actionlint-1.7.12-zizmor-1.33.1",
         )
@@ -436,31 +437,32 @@ class TestPruneCaches(unittest.TestCase):
             make_cache(401, protected_keys[0], 40 * MIB, last_accessed_at="2026-12-19T00:00:00Z"),
             make_cache(402, protected_keys[1], 20 * MIB, last_accessed_at="2026-12-19T01:00:00Z"),
             make_cache(403, protected_keys[2], 30 * MIB, last_accessed_at="2026-12-19T02:00:00Z"),
-            make_cache(404, protected_keys[3], 60 * MIB, last_accessed_at="2026-12-19T03:00:00Z"),
-            make_cache(405, protected_keys[4], 25 * MIB, last_accessed_at="2026-12-19T04:00:00Z"),
+            make_cache(404, protected_keys[3], 35 * MIB, last_accessed_at="2026-12-19T02:30:00Z"),
+            make_cache(405, protected_keys[4], 60 * MIB, last_accessed_at="2026-12-19T03:00:00Z"),
+            make_cache(406, protected_keys[5], 25 * MIB, last_accessed_at="2026-12-19T04:00:00Z"),
             make_cache(
-                406,
+                407,
                 "flutter-Linux-x64-stable-3.50.1-" + "2" * 40,
                 5500 * MIB,
                 last_accessed_at="2026-12-20T00:00:00Z",
             ),
             make_cache(
-                407,
+                408,
                 "v0-rust-rust-lint-linux-v1-ubuntu-24.04-11111111-22222222",
                 1700 * MIB,
                 last_accessed_at="2026-12-21T00:00:00Z",
             ),
             make_cache(
-                408,
+                409,
                 "v0-rust-rust-callgrind-v1-ubuntu-24.04-deadbeef-12345678",
                 1700 * MIB,
                 last_accessed_at="2026-12-25T00:00:00Z",
             ),
         ]
-        # Total is 9075 MiB (~8.86 GiB) > 8.6 GiB target: protected tool caches (401..405) have the
-        # oldest timestamps, but non-protected 407 must be evicted first.
+        # Total is 9110 MiB (~8.90 GiB) > 8.6 GiB target: protected tool caches (401..406) have the
+        # oldest timestamps, but non-protected 408 must be evicted first.
         plan = prune_caches.plan_prune(caches)
-        self.assertEqual(plan["delete_ids"], [407])
+        self.assertEqual(plan["delete_ids"], [408])
         self.assertLessEqual(plan["total_after"], prune_caches.TARGET_BYTES)
 
         # Exceeding HARD_CAP_BYTES (9.5 GiB) with only protected caches evicts oldest protected entry.

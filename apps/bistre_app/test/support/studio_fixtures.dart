@@ -390,27 +390,43 @@ RecordingStubGateway wireOtaCheckGateway({
   return gw;
 }
 
-/// Returns the [TextBox] for [part] inside a [RenderParagraph] matching [speaker] + [model].
+/// Returns the global [TextBox] for [part] inside the passage header [Wrap] matching [speaker] + [model].
 TextBox findRichHeaderBox(
   WidgetTester t,
   String speaker,
   String model,
   String part,
 ) {
+  final headerWrap = find.byWidgetPredicate((w) {
+    if (w is! Wrap) return false;
+    final texts = w.children
+        .whereType<Text>()
+        .map((c) => c.data ?? '')
+        .join(' ');
+    return texts.contains(speaker) && texts.contains(model);
+  });
   final hdr = t.renderObject<RenderParagraph>(
-    find.byWidgetPredicate(
-      (w) =>
-          w is RichText &&
-          w.text.toPlainText().contains(speaker) &&
-          w.text.toPlainText().contains(model),
+    find.descendant(
+      of: headerWrap,
+      matching: find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains(part),
+      ),
     ),
   );
   final i = hdr.text.toPlainText().indexOf(part);
-  return hdr
+  final local = hdr
       .getBoxesForSelection(
         TextSelection(baseOffset: i, extentOffset: i + part.length),
       )
       .first;
+  final origin = hdr.localToGlobal(Offset.zero);
+  return TextBox.fromLTRBD(
+    local.left + origin.dx,
+    local.top + origin.dy,
+    local.right + origin.dx,
+    local.bottom + origin.dy,
+    local.direction,
+  );
 }
 
 /// Taps [f] and pumps until settled.

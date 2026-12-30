@@ -3971,6 +3971,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "composer.slash.busy_streaming": {
+      "message": "Hãy đợi câu trả lời hiện tại hoàn tất.",
+      "context": "Inline notice when a bare slash command cannot run while a reply is streaming",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "composer.slash.clear_desc": {
       "message": "Mở đoạn chat mới (giữ đoạn chat này)",
       "context": "Description for /clear slash command: opens a new chat without deleting the current one",
@@ -3992,6 +3999,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "composer.slash.continue_empty": {
+      "message": "Gửi một tin nhắn trước khi tiếp tục.",
+      "context": "Inline notice when /continue is invoked on an empty thread",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "composer.slash.diff_desc": {
       "message": "Xem các tệp đã chỉnh sửa và diff",
       "context": "Description for /diff slash command: opens Studio Files filtered to edited files",
@@ -4004,6 +4018,13 @@
       "context": "Slash command menu: /draft writes your next message into the field; words after it shape the draft",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.slash.fork_empty": {
+      "message": "Gửi một tin nhắn trước khi tách cuộc trò chuyện này.",
+      "context": "Inline notice when /fork is invoked on an empty thread",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "composer.slash.guide_desc": {
@@ -4659,6 +4680,13 @@
       "context": "Input placeholder for adding a memory item",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "memory.content_required": {
+      "message": "Nhập thông tin hoặc sở thích cần nhớ.",
+      "context": "Inline validation error when the add-memory dialog input is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
       "placeholders": {}
     },
     "memory.delete": {
