@@ -229,6 +229,7 @@ class BistreAppShellHost extends StatefulWidget {
     required this.folioController,
     required this.home,
     this.syncAndroidSystemUi = false,
+    this.deferHostListenersUntilReady = false,
     this.onLanguageChanged,
     this.onAttachPlatformListeners,
     this.onPostFirstFrame,
@@ -238,6 +239,7 @@ class BistreAppShellHost extends StatefulWidget {
   final FolioController folioController;
   final Widget home;
   final bool syncAndroidSystemUi;
+  final bool deferHostListenersUntilReady;
   final VoidCallback? onLanguageChanged;
   final VoidCallback? Function(FolioController controller)?
   onAttachPlatformListeners;
@@ -252,6 +254,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     with WidgetsBindingObserver {
   bool _appResumed = true;
   bool _hostListenersAttached = false;
+  bool _waitingBootReady = false;
   VoidCallback? _detachPlatformListeners;
   VoidCallback? _detachL10nIdleClear;
   String? _lastSyncedLocale;
@@ -290,16 +293,39 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     );
   }
 
+  void _onDesktopBootStateChanged() {
+    if (widget.folioController.bootState == BootState.loading) return;
+    if (_waitingBootReady) {
+      _waitingBootReady = false;
+      widget.folioController.session.removeListener(_onDesktopBootStateChanged);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Timer(Duration.zero, () {
+        if (!mounted) return;
+        _attachDeferredListeners();
+        widget.onPostFirstFrame?.call(widget.folioController, () => mounted);
+      });
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.folioController.liveTurn.coalescePerVsync = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _attachDeferredListeners();
-      widget.onPostFirstFrame?.call(widget.folioController, () => mounted);
-    });
+    if (widget.deferHostListenersUntilReady &&
+        kTargetIsDesktop &&
+        widget.folioController.bootState == BootState.loading) {
+      _waitingBootReady = true;
+      widget.folioController.session.addListener(_onDesktopBootStateChanged);
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _attachDeferredListeners();
+        widget.onPostFirstFrame?.call(widget.folioController, () => mounted);
+      });
+    }
   }
 
   @override
@@ -325,6 +351,10 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
 
   @override
   void dispose() {
+    if (_waitingBootReady) {
+      _waitingBootReady = false;
+      widget.folioController.session.removeListener(_onDesktopBootStateChanged);
+    }
     WidgetsBinding.instance.removeObserver(this);
     if (_hostListenersAttached) {
       _hostListenersAttached = false;

@@ -76,6 +76,36 @@ pub extern "C" fn bistre_default_title_prompt() -> BistreBuf {
         .map_or_else(|_| string_to_buf(String::new()), string_to_buf)
 }
 
+/// Prewarms `TOKIO_RUNTIME` and starts `open_engine_with_boot_snapshot` in the background
+/// so `bistre_init_and_boot_snapshot_bin` can consume the completed snapshot immediately.
+///
+/// Returns [`STATUS_OK`] when prewarm was scheduled, or [`STATUS_ERR`] on invalid input or panic.
+///
+/// # Safety
+/// `data_dir_ptr` must reference valid readable UTF-8 memory for `data_dir_len` bytes.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_prewarm_boot_snapshot(
+    data_dir_ptr: *const u8,
+    data_dir_len: usize,
+    node_window_limit: usize,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let Ok(data_dir) = (unsafe { read_utf8(data_dir_ptr, data_dir_len) }) else {
+            return STATUS_ERR;
+        };
+        match api::prewarm_boot_snapshot(data_dir, node_window_limit) {
+            Ok(()) => STATUS_OK,
+            Err(err) => {
+                tracing::warn!(error = %err, "bistre_prewarm_boot_snapshot failed");
+                STATUS_ERR
+            }
+        }
+    }))
+    .unwrap_or(STATUS_ERR)
+}
+
 /// Initializes the local Rust engine or connects to `bistre-daemon` via a single `ipc_mux_boot`
 /// handshake, returning compact binary `BootSnapshotBytes` in one FFI call.
 ///
