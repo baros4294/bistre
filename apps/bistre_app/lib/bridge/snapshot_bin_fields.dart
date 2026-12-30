@@ -124,7 +124,6 @@ EngineSettings readSettingsBin(BinReader r, {bool tagEnums = true}) =>
       codeWrapMode: r.readString(),
       pricingAutoRefresh: r.readBool(),
       userDisplayName: r.readString(),
-      autoCompactAtPercent: r.readU8(),
       persistentMode: r.readBool(),
       userAvatarPath: r.readString(),
       androidKeepReady: r.readBool(),

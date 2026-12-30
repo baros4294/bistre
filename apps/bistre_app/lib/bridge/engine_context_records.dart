@@ -183,7 +183,6 @@ class EngineContextBreakdown {
     this.categories = const [],
     this.totalSent = 0,
     this.limitTokens,
-    this.reserveTokens = 0,
     this.mcp = const [],
     this.mcpTruncated = false,
     this.estimatedRequestCostMicros,
@@ -193,7 +192,7 @@ class EngineContextBreakdown {
   static const EngineContextBreakdown empty = EngineContextBreakdown();
 
   final List<EngineContextCategory> categories;
-  final int totalSent, reserveTokens;
+  final int totalSent;
   final int? limitTokens, promptCacheHitPct, estimatedRequestCostMicros;
   final List<EngineMcpServerUsage> mcp;
   final bool mcpTruncated;
@@ -209,7 +208,6 @@ class EngineContextBreakdown {
       other is EngineContextBreakdown &&
       other.totalSent == totalSent &&
       other.limitTokens == limitTokens &&
-      other.reserveTokens == reserveTokens &&
       other.mcpTruncated == mcpTruncated &&
       other.estimatedRequestCostMicros == estimatedRequestCostMicros &&
       other.promptCacheHitPct == promptCacheHitPct &&
@@ -220,7 +218,6 @@ class EngineContextBreakdown {
   int get hashCode => Object.hash(
     totalSent,
     limitTokens,
-    reserveTokens,
     mcpTruncated,
     estimatedRequestCostMicros,
     promptCacheHitPct,

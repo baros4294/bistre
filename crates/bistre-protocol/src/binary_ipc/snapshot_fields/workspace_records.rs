@@ -146,7 +146,6 @@ pub(crate) fn write_settings_wire(
     w.str(&s.code_wrap_mode)?;
     w.write_bool(s.pricing_auto_refresh);
     w.str(&s.user_display_name)?;
-    w.write_u8(s.auto_compact_at_percent);
     w.write_bool(s.persistent_mode);
     w.str(&s.user_avatar_path)?;
     w.write_bool(s.android_keep_ready);
@@ -231,7 +230,6 @@ pub(crate) fn read_settings_wire(
         code_wrap_mode: r.string()?,
         pricing_auto_refresh: r.bool()?,
         user_display_name: r.string()?,
-        auto_compact_at_percent: r.u8()?,
         persistent_mode: r.bool()?,
         user_avatar_path: r.string()?,
         android_keep_ready: r.bool()?,

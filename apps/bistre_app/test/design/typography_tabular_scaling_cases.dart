@@ -139,7 +139,6 @@ void registerTypographyTabularScalingTests() {
       const breakdown = EngineContextBreakdown(
         totalSent: 4200,
         limitTokens: 128000,
-        reserveTokens: 4000,
         estimatedRequestCostMicros: 12500,
         categories: [
           EngineContextCategory(kind: 'messages', tokens: 4200, count: 3),

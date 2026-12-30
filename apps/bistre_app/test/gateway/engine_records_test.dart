@@ -211,7 +211,6 @@ void main() {
       ..optU32(null)
       ..boolVal(false)
       ..optU64(4096)
-      ..u64(512)
       ..u32(1)
       ..str('srv1')
       ..str('FS')

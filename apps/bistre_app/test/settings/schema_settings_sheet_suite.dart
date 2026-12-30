@@ -861,48 +861,6 @@ void main() {
     expect(ctrl.nodes.single.content, 'Restored note');
   });
 
-  testWidgets(
-    'Auto-compact slider formats settingsDefaultModelsAutoCompactValue with numeric percent',
-    (tester) async {
-      final gw = RecordingStubGateway();
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(() async {
-        ctrl.dispose();
-        await gw.shutdown();
-      });
-      await ctrl.lifecycleController.bootstrap(
-        '/tmp/bistre_auto_compact_label',
-      );
-      await ctrl.refreshSettingsProjection();
-
-      final l10n = await pumpFresh(
-        tester,
-        SingleChildScrollView(
-          child: SchemaSettingsSheet(
-            controller: ctrl,
-            sectionIds: const ['default_models.behavior'],
-          ),
-        ),
-        size: const Size(1280, 960),
-        settle: true,
-      );
-
-      final row = find.byKey(
-        const ValueKey<String>('setting_row_auto_compact_at_percent'),
-      );
-      final slider = tester.widget<BistreSlider>(
-        find.descendant(of: row, matching: find.byType(BistreSlider)),
-      );
-      expect(
-        slider.valueLabel,
-        l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {'percent': 85}),
-      );
-      expect(slider.valueLabel, '85% full');
-      expect(slider.valueLabel, isNot(contains('{percent}')));
-      expect(tester.takeException(), isNull);
-    },
-  );
-
   test('filterDropdownOptions matches English, native, locale code, diacritics, fuzzy subsequences, and empty state', () {
     const options = <BistreDropdownOption<String>>[
       BistreDropdownOption(

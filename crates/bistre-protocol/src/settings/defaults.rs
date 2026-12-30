@@ -106,9 +106,6 @@ pub(crate) const fn default_wallet_ceiling() -> Option<MoneyMicros> {
 pub(crate) fn default_clock_format() -> String {
     "24h".to_owned()
 }
-pub(crate) const fn default_auto_compact_at_percent() -> u8 {
-    85
-}
 pub(crate) fn default_code_wrap_mode() -> String {
     "auto".to_owned()
 }
@@ -153,7 +150,6 @@ impl Default for AppSettings {
             code_wrap_mode: default_code_wrap_mode(),
             pricing_auto_refresh: true,
             user_display_name: String::new(),
-            auto_compact_at_percent: default_auto_compact_at_percent(),
             persistent_mode: true,
             user_avatar_path: String::new(),
             android_keep_ready: false,

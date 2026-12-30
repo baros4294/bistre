@@ -504,22 +504,8 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
       _sec(
         'default_models.behavior',
         'default_models',
-        'settings.default_models.auto_compact',
+        'settings.default_models.summary_heading',
         [
-          _sliderRow(
-            'auto_compact_at_percent',
-            'providers.auto_compact',
-            'default_models',
-            'default_models.behavior',
-            'settings.default_models.auto_compact',
-            s.autoCompactAtPercent.clamp(50, 95),
-            50,
-            95,
-            5,
-            85,
-            unitKey: 'settings.default_models.auto_compact_unit',
-            slashVerb: '/compact-at',
-          ),
           _choiceRow(
             'reasoning_effort',
             'providers.reasoning_effort',
@@ -878,8 +864,6 @@ EngineSettingMutationResult applyStubSettingMutation(
       s = s.copyWith(showTokenMetrics: raw! as bool);
     case 'reduce_motion_override':
       s = s.copyWith(reduceMotionOverride: raw == true || raw == 'reduced');
-    case 'auto_compact_at_percent':
-      s = s.copyWith(autoCompactAtPercent: raw! as int);
     case 'reasoning_effort':
       s = s.copyWith(reasoningEffort: (raw! as String).trim().toLowerCase());
     case 'wallet_unlimited':

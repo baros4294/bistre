@@ -21,7 +21,6 @@ const EngineContextBreakdown _kAuditBreakdown = EngineContextBreakdown(
     EngineContextCategory(kind: 'draft', tokens: 6000),
     EngineContextCategory(kind: 'built_in_tools', tokens: 8500),
   ],
-  reserveTokens: 8000,
 );
 
 List<BistreThemeData> _allBuiltInAndHighContrastThemes() => <BistreThemeData>[

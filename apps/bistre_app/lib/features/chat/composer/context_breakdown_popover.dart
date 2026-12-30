@@ -127,9 +127,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         : (limit == null || limit <= 0 ? 0.0 : (used / limit).clamp(0.0, 1.0));
     final level = contextFillLevelFor(fraction, overLimit: widget.overLimit);
     final sent = contextSentSegments(theme, b);
-    final reserve = limit == null ? 0 : math.min(b.reserveTokens, limit);
-    final free = limit == null ? 0 : math.max(0, limit - used - reserve);
-    final reserveColor = theme.contextSegmentColor('reserve');
+    final free = limit == null ? 0 : math.max(0, limit - used);
     final trackColor = theme.reducedEffects
         ? theme.borderControl
         : theme.contextRingTrack;
@@ -139,9 +137,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       sent: sent,
       notSent: b.categories.where((c) => !c.sent && c.tokens > 0).toList(),
       limit: limit,
-      reserve: reserve,
       free: free,
-      reserveColor: reserveColor,
       hasDrill: b.mcp.isNotEmpty,
       onOpenMcpDrilldown: () => _setPage(true),
     );
@@ -153,7 +149,6 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       ContextBudgetMeter(
         segments: [
           for (final s in sent) (tokens: s.tokens, color: s.color),
-          if (reserve > 0) (tokens: reserve, color: reserveColor),
           if (free > 0) (tokens: free, color: trackColor),
         ],
         trackColor: trackColor,
