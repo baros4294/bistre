@@ -13,11 +13,10 @@ use bistre_core::{EngineClient, InProcessEngine};
 #[cfg(test)]
 use bistre_protocol::EngineEvent;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SequencedEngineEvent};
+#[cfg(any(windows, target_os = "linux", test))]
+use tokio::sync::broadcast;
 use tokio::sync::{
-    broadcast::{
-        self,
-        error::{RecvError, TryRecvError},
-    },
+    broadcast::error::{RecvError, TryRecvError},
     watch,
 };
 
