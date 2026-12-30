@@ -228,6 +228,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             "dependabot/",
             "stitch/",
             "stitch/pr-assets",
+            "pr-previews",
             "assets",
             "PERMANENT_BRANCHES",
         ):
@@ -332,7 +333,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
                 "branches": [
                     {"name": "main", "protected": True, "commit": {"sha": "9" * 40}},
                     {"name": "assets", "protected": False, "commit": {"sha": "a" * 40}},
-                    {"name": "stitch/pr-assets", "protected": False, "commit": {"sha": "b" * 40}},
+                    {"name": "pr-previews", "protected": False, "commit": {"sha": "b" * 40}},
                     {"name": "feat/other-base", "protected": False, "commit": {"sha": "c" * 40}},
                     {"name": "feat/moved-tip", "protected": False, "commit": {"sha": "d" * 40}},
                     {"name": "feat/reopened", "protected": False, "commit": {"sha": "e" * 40}},
@@ -343,8 +344,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     {"name": "release/protected", "protected": True, "commit": {"sha": "8" * 40}},
                 ],
                 "branch_pulls": {
-                    "owner%3Astitch%2Fpr-assets": [
-                        {"state": "closed", "merged_at": None, "base": {"ref": "main"}, "head": {"ref": "stitch/pr-assets", "sha": "b" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    "owner%3Apr-previews": [
+                        {"state": "closed", "merged_at": None, "base": {"ref": "main"}, "head": {"ref": "pr-previews", "sha": "b" * 40, "repo": {"full_name": "owner/bistre"}}}
                     ],
                     "owner%3Afeat%2Fother-base": [
                         {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "release/v1"}, "head": {"ref": "feat/other-base", "sha": "c" * 40, "repo": {"full_name": "owner/bistre"}}}
@@ -386,7 +387,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             for preserved in (
                 "main",
                 "assets",
-                "stitch/pr-assets",
+                "pr-previews",
                 "feat/other-base",
                 "feat/moved-tip",
                 "feat/reopened",
@@ -583,8 +584,11 @@ class WorkflowBehaviorTests(unittest.TestCase):
         post_gate = {"ci-gate", "prune-caches", "trigger-release-tag", "trigger-automerge"}
         self.assertEqual(gate_needs, set(ci["jobs"]) - post_gate)
 
-        sync_wf = yaml.safe_load((WORKFLOWS_DIR / "sync-goldens.yml").read_text(encoding="utf-8"))
+        sync_text = (WORKFLOWS_DIR / "sync-goldens.yml").read_text(encoding="utf-8")
+        sync_wf = yaml.safe_load(sync_text)
         self.assertNotIn("push", sync_wf.get(True) or sync_wf.get("on") or {})
+        self.assertIn('"pr-previews"', sync_text)
+        self.assertNotIn("stitch/pr-assets", sync_text)
         release_text = (WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8")
         self.assertIn('.headBranch == "main"', release_text)
 
