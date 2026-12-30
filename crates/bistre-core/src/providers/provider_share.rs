@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn share_code_roundtrip_and_redacted_debug() -> TestResult {
+    fn share_code_roundtrip_redacted_debug() -> TestResult {
         let profile = sample_profile();
         let adv = ProviderAdvancedPrefs {
             custom_dialect: Some(ProviderDialect::OpenAi),

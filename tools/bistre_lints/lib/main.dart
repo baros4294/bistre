@@ -4,7 +4,7 @@ import 'package:bistre_lints/src/forbid_ai_slop_chrome.dart';
 import 'package:bistre_lints/src/forbid_deep_nesting.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
-import 'package:bistre_lints/src/forbid_hardcoded_presets_and_templates.dart';
+import 'package:bistre_lints/src/forbid_hardcoded_presets.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_horizontal_extensible_chips.dart';
 import 'package:bistre_lints/src/forbid_instant_transitions.dart';

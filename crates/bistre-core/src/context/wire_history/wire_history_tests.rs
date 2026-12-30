@@ -119,7 +119,7 @@ fn replayed_reasoning_items_carry_no_null_fields() {
 }
 
 #[test]
-fn replays_anthropic_thinking_signature_only_when_prefix_matches_and_drops_on_switch() {
+fn replays_anthropic_thinking_signature_only_prefix_matches() {
     let origin = TurnOriginMeta {
         dialect: ProviderDialect::Anthropic,
         provider_id: "p1".to_owned(),
@@ -210,7 +210,7 @@ fn replays_anthropic_thinking_signature_only_when_prefix_matches_and_drops_on_sw
 }
 
 #[test]
-fn orphan_tool_call_without_result_is_pruned_before_wire_serialization() {
+fn orphan_tool_call_without_result_pruned_before_wire_serialization() {
     let meta = json!({
         "tool_calls": [{ "call_id": "call_orphan", "name": "read", "arguments_json": "{}" }]
     })
@@ -480,7 +480,7 @@ fn transient_screenshots_attach_to_all_provider_dialects() {
 }
 
 #[test]
-fn gemini_interactions_function_call_omits_thought_signature_and_converts_to_step_list() {
+fn gemini_interactions_function_call_omits_thought_signature() {
     use crate::error_policy::{
         FailureKind, Http400Heal, apply_next_heal_for_dialect, classify_http_failure,
     };
@@ -608,7 +608,7 @@ async fn run_gemini_stream(
 }
 
 #[tokio::test]
-async fn gemini_interactions_sends_native_step_list_and_exits_on_keep_alive_terminal_frame()
+async fn gemini_interactions_sends_native_step_list_exits_keep_alive()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::test_support::{MockServer, Scripted, ScriptedBody};
     use std::time::{Duration, Instant};
@@ -650,7 +650,7 @@ async fn gemini_interactions_sends_native_step_list_and_exits_on_keep_alive_term
 }
 
 #[tokio::test]
-async fn gemini_step_list_400_never_silently_downgrades_while_404_falls_back_and_exits_cleanly()
+async fn gemini_step_list_400_never_silently_downgrades_while_404()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::test_support::{MockServer, Scripted, ScriptedBody};
     use std::time::{Duration, Instant};
@@ -707,7 +707,7 @@ async fn gemini_step_list_400_never_silently_downgrades_while_404_falls_back_and
 }
 
 #[test]
-fn structured_context_attachments_inject_into_wire_messages_without_polluting_node_content() {
+fn structured_context_attachments_inject_wire_messages_without() {
     let user = rec(
         "u1",
         NodeRole::User,
@@ -758,7 +758,7 @@ fn assert_strict_alternation(items: &[Value], user_role: &str, model_role: &str)
 }
 
 #[test]
-fn consecutive_user_turns_merge_in_gemini_gc_and_anthropic() {
+fn consecutive_user_turns_merge_in_gemini_gc_anthropic() {
     let fold = rec(
         "f0",
         NodeRole::System,
@@ -1007,7 +1007,7 @@ fn build_tool_result_meta_stores_media_only_under_tool_result()
 }
 
 #[test]
-fn tool_media_text_only_model_switch_omits_binary_payloads_across_all_five_dialects()
+fn tool_media_text_only_model_switch_omits_binary_payloads()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::registry::{Modality, ModalitySet};
     let dir = tempfile::tempdir()?;
@@ -1046,7 +1046,7 @@ fn tool_media_text_only_model_switch_omits_binary_payloads_across_all_five_diale
 }
 
 #[test]
-fn mixed_user_and_tool_image_cap_evicts_older_media_across_all_five_dialects()
+fn mixed_user_tool_image_cap_evicts_older_media_across_all_five()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::registry::{Modality, ModalitySet};
     let dir = tempfile::tempdir()?;
@@ -1121,7 +1121,7 @@ fn mixed_user_and_tool_image_cap_evicts_older_media_across_all_five_dialects()
 }
 
 #[test]
-fn openai_compat_tool_media_emits_omission_note_and_preserves_plain_fallback()
+fn openai_compat_tool_media_emits_omission_note_preserves_plain()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::registry::{Modality, ModalitySet};
     let dir = tempfile::tempdir()?;
@@ -1178,7 +1178,7 @@ fn openai_compat_tool_media_emits_omission_note_and_preserves_plain_fallback()
 }
 
 #[test]
-fn anthropic_reasoning_and_compaction_blocks_borrow_without_cloning() {
+fn anthropic_reasoning_compaction_blocks_borrow_without_cloning() {
     use super::anthropic::AnthropicBlock;
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
@@ -1250,7 +1250,7 @@ fn anthropic_reasoning_and_compaction_blocks_borrow_without_cloning() {
 }
 
 #[test]
-fn openai_responses_reasoning_borrows_clean_summary_and_strips_dirty_summary() {
+fn openai_responses_reasoning_borrows_clean_summary_strips_dirty() {
     use super::openai::OpenAiReasoningSummary;
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
@@ -1343,7 +1343,7 @@ fn openai_responses_reasoning_borrows_clean_summary_and_strips_dirty_summary() {
 }
 
 #[test]
-fn openai_compat_openrouter_reasoning_details_borrow_without_cloning() {
+fn openai_compat_openrouter_reasoning_details_borrow_without() {
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;
 
@@ -1467,7 +1467,7 @@ fn gemini_generate_content_reasoning_blocks_borrow_without_cloning() {
 }
 
 #[test]
-fn gemini_interactions_thought_and_uri_mime_borrow_without_cloning()
+fn gemini_interactions_thought_uri_mime_borrow_without_cloning()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::context::parsed_history::WireHistoryPrep;
     use crate::replay_policy::ReasoningBlock;

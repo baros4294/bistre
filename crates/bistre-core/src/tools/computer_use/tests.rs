@@ -64,7 +64,7 @@ fn parse_action_enforces_strict_bounds() -> TestResult {
 }
 
 #[test]
-fn display_bounds_validate_dimensions_scale_and_deterministic_projection() -> TestResult {
+fn display_bounds_validate_dimensions_scale_deterministic() -> TestResult {
     assert!(DisplayBounds::try_new(0, 1080, 1000).is_err());
     assert!(DisplayBounds::try_new(1920, 0, 1000).is_err());
     let over = u32::try_from(MAX_COORD)? + 1;
@@ -90,7 +90,7 @@ fn display_bounds_validate_dimensions_scale_and_deterministic_projection() -> Te
 }
 
 #[test]
-fn computer_use_is_off_by_default_and_fails_closed() -> TestResult {
+fn computer_use_is_off_by_default_fails_closed() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cu.sqlite"))?;
     assert!(!is_computer_use_enabled(&storage));
@@ -113,7 +113,7 @@ fn computer_use_is_off_by_default_and_fails_closed() -> TestResult {
 }
 
 #[tokio::test]
-async fn host_action_broker_delivers_response_and_keeps_screenshots_transient() -> TestResult {
+async fn host_action_broker_delivers_response_keeps_screenshots_transient() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
     let (tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel = Arc::new(AtomicStopSignal::new());
@@ -155,7 +155,7 @@ async fn host_action_broker_delivers_response_and_keeps_screenshots_transient() 
 }
 
 #[tokio::test]
-async fn host_action_broker_rejects_oversized_and_invalid_screenshots_fail_closed() -> TestResult {
+async fn host_action_broker_rejects_oversized_invalid_screenshots_fail() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
     let (tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel = Arc::new(AtomicStopSignal::new());
@@ -234,7 +234,7 @@ async fn host_action_broker_rejects_oversized_and_invalid_screenshots_fail_close
 }
 
 #[tokio::test]
-async fn send_host_action_rejects_pre_cancelled_timeout_and_overflow_without_leaks() -> TestResult {
+async fn send_host_action_rejects_pre_cancelled_timeout_overflow() -> TestResult {
     let broker = HostActionBroker::new();
     let (events_tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
 
@@ -289,7 +289,7 @@ async fn send_host_action_rejects_pre_cancelled_timeout_and_overflow_without_lea
 }
 
 #[tokio::test]
-async fn send_host_action_drop_cleans_pending_slots_after_repeated_cancellations() -> TestResult {
+async fn send_host_action_drop_cleans_pending_slots_after_repeated() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
     let (events_tx, _) = broadcast::channel::<crate::BroadcastEvent>(32);
     let mut last_cancelled_id = String::new();

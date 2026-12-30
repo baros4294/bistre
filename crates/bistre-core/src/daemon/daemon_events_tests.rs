@@ -345,7 +345,7 @@ async fn persisted_no_gap_paths_deliver_intact_content_with_zero_replays() -> Te
 }
 
 #[tokio::test]
-async fn cursor_gap_and_epoch_reset_replay_once_preserving_live_content() -> TestResult {
+async fn cursor_gap_epoch_reset_replay_once_preserving_live_content() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine =
         InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;

@@ -81,7 +81,7 @@ pub(crate) async fn local_chat(
 /// A stored custom header that is not a valid header stops the request with a
 /// diagnostic instead of being dropped silently.
 #[tokio::test]
-async fn an_invalid_stored_header_stops_the_request_instead_of_being_dropped() -> TestResult {
+async fn invalid_stored_header_stops_request_instead_being_dropped() -> TestResult {
     let server = MockServer::start(vec![chat_reply("hi")]).await?;
     let chat = local_chat(&server).await?;
     let headers = serde_json::json!({ "X-Team": "a\u{200b}b\nX-Injected: 1" }).to_string();
@@ -108,7 +108,7 @@ async fn an_invalid_stored_header_stops_the_request_instead_of_being_dropped() -
 
 /// Headers are validated when saved, and a new provider origin clears them.
 #[tokio::test]
-async fn headers_are_validated_on_save_and_cleared_when_the_origin_changes() -> TestResult {
+async fn headers_are_validated_on_save_cleared_when_the_origin_changes() -> TestResult {
     let server = MockServer::start(Vec::new()).await?;
     let chat = local_chat(&server).await?;
     let refused = chat
@@ -242,7 +242,7 @@ async fn shutdown_wakes_a_run_waiting_in_backoff() -> TestResult {
 /// Regenerate during a stream stops the old run completely before the new one starts,
 /// so the old run can never commit after (or over) the new reply.
 #[tokio::test]
-async fn regenerate_mid_stream_finishes_the_old_run_before_starting_the_new() -> TestResult {
+async fn regenerate_mid_stream_finishes_old_run_before_starting_new() -> TestResult {
     let sent = std::sync::Arc::new(tokio::sync::Notify::new());
     let first = Scripted::sse("data: {\"choices\":[{\"delta\":{\"content\":\"old \"}}]}\n\n")
         .then_hang()
@@ -303,7 +303,7 @@ async fn regenerate_mid_stream_finishes_the_old_run_before_starting_the_new() ->
 /// Web sources in a reply are stored with it, listed for the chat, and never sent back to
 /// a model when the history is replayed.
 #[tokio::test]
-async fn reply_sources_are_kept_for_the_chat_and_never_replayed() -> TestResult {
+async fn reply_sources_are_kept_for_the_chat_never_replayed() -> TestResult {
     let cited = serde_json::json!({
         "choices": [{
             "delta": {
@@ -551,7 +551,7 @@ async fn a_paused_anthropic_turn_preserves_paused_reply_across_retry() -> TestRe
 /// A paused Anthropic continuation that hits `ProviderContextOverflow` compacts the branch via
 /// `force_fold_active_branch` and still preserves the paused assistant turn on retry.
 #[tokio::test]
-async fn a_paused_anthropic_turn_preserves_paused_reply_across_overflow_compaction() -> TestResult {
+async fn paused_anthropic_turn_preserves_paused_reply_across_overflow() -> TestResult {
     let server = MockServer::start(vec![
         Scripted::sse(anthropic_frames("Paused work...", "pause_turn")),
         Scripted::json(
@@ -956,7 +956,7 @@ async fn provider_advanced_default_thinking_effort_reaches_the_wire() -> TestRes
 
 /// Fetching models honors Advanced > Authentication (and a Custom provider's API format).
 #[tokio::test]
-async fn provider_advanced_fetch_models_uses_auth_mode_and_custom_dialect() -> TestResult {
+async fn provider_advanced_fetch_models_uses_auth_mode_custom_dialect() -> TestResult {
     let server = MockServer::start(vec![Scripted::json(
         200,
         &serde_json::json!({ "data": [{ "id": "m1", "display_name": "Model One" }] }),
@@ -1002,8 +1002,7 @@ fn last_asst(ns: &[bistre_protocol::NodeRecord]) -> Option<&bistre_protocol::Nod
 }
 
 #[tokio::test]
-async fn incomplete_turn_when_persistent_off_marks_incomplete_and_continue_turn_resumes()
--> TestResult {
+async fn incomplete_turn_persistent_off_marks_incomplete_continue_turn() -> TestResult {
     let long_thought = format!(
         "{} Working through step 1 carefully.",
         "Detailed reasoning trace. ".repeat(70)
@@ -1070,7 +1069,7 @@ async fn persistent_mode_single_turn_qa_incurs_zero_extra_llm_calls() -> TestRes
 }
 
 #[test]
-fn thread_mode_parses_universal_act_and_plan_with_legacy_aliases() {
+fn thread_mode_parses_universal_act_plan_with_legacy_aliases() {
     assert_eq!(ThreadMode::try_parse("act"), Some(ThreadMode::Act));
     assert_eq!(ThreadMode::try_parse("chat"), Some(ThreadMode::Act));
     assert_eq!(ThreadMode::try_parse("code"), Some(ThreadMode::Act));
@@ -1162,7 +1161,7 @@ async fn openai_in_progress_early_eof_retries_automatically_to_completion() -> T
 }
 
 #[tokio::test]
-async fn gemini_in_progress_disconnect_retries_automatically_to_completion() -> TestResult {
+async fn gemini_progress_disconnect_retries_automatically_completion() -> TestResult {
     let dropped = "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_drop\",\"status\":\"in_progress\"}}\n\n";
     let completed = concat!(
         "data: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"int_ok\",\"status\":\"in_progress\"}}\n\n",

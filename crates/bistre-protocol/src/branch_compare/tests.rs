@@ -14,7 +14,7 @@ fn sibling(id: &str, model: &str, content: &str, turns: u32) -> BranchSiblingInp
 }
 
 #[test]
-fn projects_default_compare_index_and_ordered_diff_rows() {
+fn projects_default_compare_index_ordered_diff_rows() {
     let req = BranchCompareRequest {
         parent_key: "u1".to_owned(),
         active_index: 1,
@@ -61,7 +61,7 @@ fn projects_default_compare_index_and_ordered_diff_rows() {
 }
 
 #[test]
-fn ordered_diff_detects_reordered_lines_and_matches_counts_one_to_one() {
+fn ordered_diff_detects_reordered_lines_matches_counts_one_to_one() {
     let req = BranchCompareRequest {
         parent_key: "u-order".to_owned(),
         active_index: 0,
@@ -96,7 +96,7 @@ fn ordered_diff_detects_reordered_lines_and_matches_counts_one_to_one() {
 }
 
 #[test]
-fn respects_explicit_compare_index_and_truncates_unicode_preview() {
+fn respects_explicit_compare_index_truncates_unicode_preview() {
     let long_arabic = "مرحبا بالعالم ".repeat(20);
     let req = BranchCompareRequest {
         parent_key: "u2".to_owned(),

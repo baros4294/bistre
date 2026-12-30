@@ -10,7 +10,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// A daily or per-chat limit, or one that cannot be read, holds back the provider's
 /// tools.
 #[test]
-fn any_spending_limit_counts_and_an_unreadable_one_counts_too() -> TestResult {
+fn any_spending_limit_counts_an_unreadable_one_counts_too() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("cap.sqlite"))?;
     assert!(
@@ -220,7 +220,7 @@ fn seed_branching_export_thread(
 }
 
 #[test]
-fn export_thread_round_trips_multi_branch_dag_with_continuation_segments() -> TestResult {
+fn export_thread_round_trips_multi_branch_dag_continuation_segments() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_io.sqlite"))?;
     let (thread_id, b1_id, leaf_id) = seed_branching_export_thread(&storage)?;
@@ -549,7 +549,7 @@ fn role_alternation_merges_user_attachments_chips() -> TestResult {
 }
 
 #[test]
-fn context_exclusion_preserves_leading_user_and_strict_alternation() -> TestResult {
+fn context_exclusion_preserves_leading_user_strict_alternation() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("excl_alt.sqlite"))?;
     let thread = storage.create_thread(None, "Alt", ThreadMode::Act, None, None)?;
@@ -720,7 +720,7 @@ fn history_projection_retry_after_failed_turn_orphans_zero_rows() -> TestResult 
 }
 
 #[test]
-fn current_thread_reserve_paid_request_estimates_attachment_tokens_off_worker() -> TestResult {
+fn current_thread_reserve_paid_request_estimates_attachment() -> TestResult {
     use crate::off_worker::test_util::{
         assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };

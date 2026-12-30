@@ -171,7 +171,7 @@ async fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() -> Te
 }
 
 #[tokio::test]
-async fn prefetch_checks_effective_hook_roots_and_executes_partial_ready() -> TestResult {
+async fn prefetch_checks_effective_hook_roots_executes_partial_ready() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-hooks", "turn:test", false)?;
     let hook_root = env.dir.path().join("hooks_root");
     std::fs::create_dir_all(hook_root.join(".bistre"))?;
@@ -229,7 +229,7 @@ async fn prefetch_checks_effective_hook_roots_and_executes_partial_ready() -> Te
 }
 
 #[tokio::test]
-async fn execute_ready_prefetch_preserves_pre_dispatch_metadata_when_cancelled() -> TestResult {
+async fn execute_ready_prefetch_preserves_pre_dispatch_metadata_cancelled() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-cancel", "turn:cancel", false)?;
     let calls = vec![
         test_call("c1", "read", r#"{"path":"a.txt"}"#),
@@ -400,7 +400,7 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
 }
 
 #[test]
-fn prefetch_parallel_reads_runs_sqlite_checks_and_journaling_off_worker() -> TestResult {
+fn prefetch_parallel_reads_runs_sqlite_checks_journaling_off_worker() -> TestResult {
     use crate::off_worker::test_util::{
         assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
     };
@@ -495,7 +495,7 @@ async fn execute_ready_prefetch_loads_privacy_policy_off_worker() -> TestResult 
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn prefetch_bounds_concurrency_and_deduplicates_calls() -> TestResult {
+async fn prefetch_bounds_concurrency_deduplicates_calls() -> TestResult {
     let env = PrefetchTestEnv::open("prefetch-bounds", "turn:bounds", false)?;
     let ctx = env.ctx();
 

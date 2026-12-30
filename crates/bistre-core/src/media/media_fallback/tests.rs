@@ -74,7 +74,7 @@ fn apply_node_fallback_updates_preserves_exact_metadata_wire_format()
 }
 
 #[test]
-fn fallback_plan_classify_enforces_modality_and_privacy_routing() {
+fn fallback_plan_classify_enforces_modality_privacy_routing() {
     let image_only = ModalitySet::of(&[Modality::Text, Modality::Image]);
     let cfg = FallbackPlanCfg {
         dialect: ProviderDialect::Anthropic,
@@ -113,7 +113,7 @@ fn fallback_plan_classify_enforces_modality_and_privacy_routing() {
 }
 
 #[test]
-fn trim_and_cap_utf8_bytes_bounds_multibyte_output_within_byte_budget() {
+fn trim_cap_utf8_bytes_bounds_multibyte_output_within_byte_budget() {
     let multi = "  ".to_owned() + &"é".repeat(MAX_TRANSCRIPT_BYTES) + "  ";
     let capped = trim_and_cap_utf8_bytes(&multi, MAX_TRANSCRIPT_BYTES);
     assert!(capped.len() <= MAX_TRANSCRIPT_BYTES);
@@ -125,7 +125,7 @@ fn trim_and_cap_utf8_bytes_bounds_multibyte_output_within_byte_budget() {
 }
 
 #[tokio::test]
-async fn transcribe_ephemeral_wav_rejects_empty_model_and_empty_or_oversized_audio()
+async fn transcribe_ephemeral_wav_rejects_empty_model_empty_or()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = Arc::new(bistre_storage::StorageHandle::open(

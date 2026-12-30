@@ -15,8 +15,7 @@ use crate::test_support::{MockServer, Scripted};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn current_thread_drain_pending_remote_deletions_offloads_io_without_starving_worker() -> TestResult
-{
+fn current_thread_drain_pending_remote_deletions_offloads_io() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("drain.sqlite"))?;
@@ -91,7 +90,7 @@ fn current_thread_drain_pending_remote_deletions_offloads_io_without_starving_wo
 }
 
 #[test]
-fn spawn_bounded_delete_retry_enqueues_once_and_offloads_db_writes() -> TestResult {
+fn spawn_bounded_delete_retry_enqueues_once_offloads_db_writes() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("retry.sqlite"))?;

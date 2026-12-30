@@ -49,13 +49,9 @@ test: test-rust test-flutter test-tools
 test-rust:
     cargo test --workspace --exclude bistre-tool
 
-# Generate deterministic Flutter test shard files under apps/bistre_app/test/shards/.
-generate-flutter-shards: tool-build
-    ./target/release/bistre-tool generate-flutter-shards
-
-# Run Flutter unit and widget test shards (excludes native FFI tests).
-test-flutter: generate-flutter-shards
-    cd apps/bistre_app && flutter test --no-pub --exclude-tags ffi test/shards/
+# Run Flutter unit and UI guard tests (excludes native FFI tests).
+test-flutter:
+    cd apps/bistre_app && flutter test --no-pub --exclude-tags ffi
 
 # Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).
 test-tools:
@@ -80,10 +76,6 @@ demo-mp4 *flags:
 perf *flags: tool-build
     ./target/release/bistre-tool size-check
     ./target/release/bistre-tool perf {{flags}}
-
-# Run the 3-scenario deterministic UI frame-jank trace (widget test).
-perf-ui:
-    cd apps/bistre_app && flutter test --no-pub -P perf test/perf/ui_frame_jank_trace_test.dart
 
 # Validate localization catalogs and generated assets.
 i18n: i18n-check

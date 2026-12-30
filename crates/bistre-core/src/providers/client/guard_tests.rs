@@ -84,8 +84,8 @@ fn dead_gemini_hop_guard_plumbing_is_absent_from_core() -> std::io::Result<()> {
 }
 
 #[test]
-fn current_thread_stream_wire_prep_offloads_attachment_io_without_starving_worker()
--> Result<(), Box<dyn std::error::Error>> {
+fn current_thread_stream_wire_prep_offloads_attachment_io() -> Result<(), Box<dyn std::error::Error>>
+{
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};
@@ -290,7 +290,7 @@ async fn primary_dispatch_success_never_consumes_or_builds_lazy_fallback()
 }
 
 #[tokio::test]
-async fn lazy_fallback_dispatches_gemini_generate_content_with_heal_telemetry()
+async fn lazy_fallback_dispatches_gemini_generate_content_heal_telemetry()
 -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::{GenerationParams, ProviderDialect};
     use serde_json::json;
@@ -351,7 +351,7 @@ async fn lazy_fallback_dispatches_gemini_generate_content_with_heal_telemetry()
 }
 
 #[tokio::test]
-async fn lazy_fallback_dispatches_openai_custom_base_chat_completions_downgrade()
+async fn lazy_fallback_dispatches_openai_custom_base_chat_completions()
 -> Result<(), Box<dyn std::error::Error>> {
     use bistre_protocol::{GenerationParams, ProviderDialect};
     use serde_json::json;
@@ -413,7 +413,7 @@ async fn lazy_fallback_dispatches_openai_custom_base_chat_completions_downgrade(
 }
 
 #[test]
-fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_starving_worker()
+fn current_thread_lazy_fallback_builder_offloads_attachment_io()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
@@ -470,7 +470,7 @@ fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_starving_
 }
 
 #[test]
-fn hot_path_raw_exchange_and_token_count_never_reparse_wire_body_dom() -> std::io::Result<()> {
+fn hot_path_raw_exchange_token_count_never_reparse_wire_body_dom() -> std::io::Result<()> {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let guarded = [
         "src/providers/token_count.rs",
@@ -608,7 +608,7 @@ fn text_and_tool_history() -> Vec<bistre_protocol::NodeRecord> {
 }
 
 #[test]
-fn pure_text_and_tool_turns_build_wire_inline_with_identical_bytes()
+fn pure_text_tool_turns_build_wire_inline_with_identical_bytes()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
@@ -710,7 +710,7 @@ fn pure_text_and_tool_turns_build_wire_inline_with_identical_bytes()
 }
 
 #[test]
-fn attachment_tool_media_and_generated_image_turns_offload_to_blocking_pool()
+fn attachment_tool_media_generated_image_turns_offload_blocking()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::collections::HashMap;
 
@@ -849,8 +849,8 @@ fn attachment_tool_media_and_generated_image_turns_offload_to_blocking_pool()
 }
 
 #[test]
-fn chained_history_skip_runs_primary_inline_and_offloads_full_history_fallback()
--> Result<(), Box<dyn std::error::Error>> {
+fn chained_history_skip_runs_primary_inline_offloads_full() -> Result<(), Box<dyn std::error::Error>>
+{
     use std::collections::HashMap;
 
     use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};

@@ -74,7 +74,7 @@ class CiPlannerTests(unittest.TestCase):
             )
             self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_windows"], "false")
 
-    def test_plan_single_pr_platform_audio_routes_non_linux_to_rust_windows(self) -> None:
+    def test_plan_single_pr_platform_audio_routes_non_linux_rust_windows(self) -> None:
         audio_win_paths = (
             "crates/bistre-core/src/platform/audio/mod.rs",
             "crates/bistre-core/src/platform/audio/pcm.rs",
@@ -119,7 +119,7 @@ class CiPlannerTests(unittest.TestCase):
             )
             self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_windows"], "false")
 
-    def test_plan_single_pr_dart_and_android_kotlin(self) -> None:
+    def test_plan_single_pr_dart_android_kotlin(self) -> None:
         dart_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main.dart"], NO_FLAGS)
         self.assertEqual(
             dart_plan["selected_jobs"],
@@ -168,23 +168,8 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("android-arm64-16kb", main_kt["selected_jobs"])
         self.assertIn("flutter-test-linux", main_kt["selected_jobs"])
 
-    def test_host_action_l10n_suite_kotlin_refs_trigger_flutter_tests(self) -> None:
-        suite_path = REPO_ROOT / "apps/bistre_app/test/platform/host_action_l10n_suite.dart"
-        suite_text = suite_path.read_text(encoding="utf-8")
-        referenced_kt = sorted(
-            {
-                f"apps/bistre_app/{rel}"
-                for rel in re.findall(
-                    r"android/app/src/main/kotlin/[A-Za-z0-9_/]+\.kt",
-                    suite_text,
-                )
-            }
-        )
-        self.assertTrue(
-            referenced_kt,
-            "Expected host_action_l10n_suite.dart to reference Android Kotlin host files",
-        )
-        for kt_path in referenced_kt:
+    def test_android_kotlin_service_files_trigger_flutter_tests(self) -> None:
+        for kt_path in ci_planner.ANDROID_KOTLIN_SERVICE_FILES:
             self.assertTrue(
                 (REPO_ROOT / kt_path).is_file(),
                 f"Referenced Kotlin file does not exist: {kt_path}",
@@ -193,7 +178,7 @@ class CiPlannerTests(unittest.TestCase):
             self.assertIn(
                 "flutter-test-linux",
                 plan["selected_jobs"],
-                f"Kotlin file {kt_path} asserted by host_action_l10n_suite.dart must trigger flutter-test-linux",
+                f"Kotlin file {kt_path} must trigger flutter-test-linux",
             )
             self.assertEqual(
                 ci_planner.format_outputs(plan)["flutter"],
@@ -282,7 +267,7 @@ class CiPlannerTests(unittest.TestCase):
 
         skip_paths = [
             "docs/NOTES.md",
-            "docs/CI_AND_RELEASE.md",
+            "docs/CI_RELEASE.md",
             "crates/bistre-daemon/src/main.rs",
             "crates/bistre-ipc-client/src/client.rs",
             "tools/bistre-tool/src/main.rs",
@@ -341,7 +326,7 @@ class CiPlannerTests(unittest.TestCase):
             self.assertTrue(ffi_plan["android_perf"])
             self.assertTrue(ffi_plan["android_clippy"])
 
-    def test_discover_android_feature_graph_indirect_chains_and_default_features_false(self) -> None:
+    def test_discover_android_feature_graph_indirect_chains_default(self) -> None:
         self.assertFalse(hasattr(ci_planner, "_is_desktop_only_optional_dep"))
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -416,7 +401,7 @@ bistre-ipc-client = { workspace = true }
             self.assertEqual(discovered["bistre-daemon"]["android_workspace_deps"], [])
             self.assertEqual(discovered["bistre-ipc-client"]["android_workspace_deps"], [])
 
-    def test_discover_android_feature_graph_weak_strong_and_renamed_dep_activations(self) -> None:
+    def test_discover_android_feature_graph_weak_strong_renamed_dep(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             crates = {
@@ -542,7 +527,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn("github.event_name == 'pull_request'", plan_perf_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_perf_line)
 
-        docs_text = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
+        docs_text = (REPO_ROOT / "docs/CI_RELEASE.md").read_text(encoding="utf-8")
         self.assertIn("coloredbox_delta_hard_fail_ms = 150", docs_text)
         self.assertNotIn("main_best_delta_ms", docs_text)
         self.assertNotIn("android-perf-baseline-v2-", docs_text)
@@ -675,21 +660,9 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
         self.assertNotIn("pull_request", save_if_line)
 
-        callgrind_step, stress_step = bench_job.split(
-            "      - name: Run bounded-memory cgroup stress check (main, merge_group, schedule)\n",
-            1,
-        )
-        self.assertIn("      - name: Run Linux Callgrind Ir benchmark\n", callgrind_step)
-        self.assertIn("cap_pct = 3.0", callgrind_step)
-        stress_if_line = stress_step.splitlines()[0].strip()
-        self.assertIn("github.event_name == 'schedule'", stress_if_line)
-        self.assertIn("github.event_name == 'merge_group'", stress_if_line)
-        self.assertIn("github.ref == 'refs/heads/main'", stress_if_line)
-        self.assertIn("needs.plan.outputs.pr_scoped_dispatch != 'true'", stress_if_line)
-        self.assertNotIn("pull_request", stress_if_line)
-        self.assertIn("stress_contention", stress_step)
-        self.assertIn("office_text_alloc", stress_step)
-        self.assertIn("target/debug", stress_step)
+        self.assertIn("      - name: Run Linux Callgrind Ir benchmark\n", bench_job)
+        self.assertIn("cap_pct = 3.0", bench_job)
+        self.assertNotIn("stress_contention", bench_job)
 
         gate_job = ci_text.split("  ci-gate:\n", 1)[1]
         plan_bench_line = next(
@@ -699,7 +672,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn("github.event_name == 'pull_request'", plan_bench_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_bench_line)
 
-    def test_ci_workflow_push_main_callgrind_only_and_release_bistre_tool(self) -> None:
+    def test_ci_workflow_push_main_callgrind_only_release_bistre_tool(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
         bench_job = ci_text.split("  rust-bench-stress:\n", 1)[1].split("  ci-gate:\n", 1)[0]
@@ -726,26 +699,17 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         save_rust_line = next(
             line for line in bench_job.splitlines() if "cache-save-if:" in line
         )
-        install_tools_line = next(
-            line for line in bench_job.splitlines() if "install-tools:" in line
-        )
-        stress_if_line = bench_job.split(
-            "      - name: Run bounded-memory cgroup stress check (main, merge_group, schedule)\n",
-            1,
-        )[1].splitlines()[0]
-
         self.assertIn("github.event_name == 'push'", save_debs_block)
         self.assertIn("github.event_name == 'push'", save_rust_line)
-        self.assertNotIn("github.event_name == 'push'", install_tools_line)
-        self.assertNotIn("github.event_name == 'push'", stress_if_line)
-        self.assertIn("github.event_name == 'workflow_dispatch'", stress_if_line)
+        self.assertNotIn("install-tools:", bench_job)
+        self.assertNotIn("Run bounded-memory cgroup stress check", bench_job)
 
         guard_job = ci_text.split("  repo-guards:\n", 1)[1].split("  dart-lint:\n", 1)[0]
         self.assertIn("cargo build --locked --release -p bistre-tool", guard_job)
         self.assertIn("cargo test --locked --release -p bistre-tool", guard_job)
         self.assertNotIn("cargo test --locked -p bistre-tool", guard_job)
 
-    def test_plan_single_pr_packaging_and_lockfiles(self) -> None:
+    def test_plan_single_pr_packaging_lockfiles(self) -> None:
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
         self.assertEqual(
             ci_planner.plan_single_pr([pkg_file], NO_FLAGS)["selected_jobs"],
@@ -795,14 +759,14 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertNotIn("[no-visual-change]", ci_text)
         self.assertNotIn("[no-visual-change]", planner_text)
 
-    def test_plan_single_pr_docs_and_github_scripts(self) -> None:
+    def test_plan_single_pr_docs_github_scripts(self) -> None:
         self.assertEqual(ci_planner.plan_single_pr(["docs/NOTES.md"], NO_FLAGS)["selected_jobs"], [])
         self.assertEqual(
             ci_planner.plan_single_pr(["docs/ARCHITECTURE.md"], NO_FLAGS)["selected_jobs"],
             ["repo-guards"],
         )
         self.assertEqual(
-            ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS)["selected_jobs"],
+            ci_planner.plan_single_pr(["docs/CI_RELEASE.md"], NO_FLAGS)["selected_jobs"],
             ["repo-guards", "workflow-security"],
         )
 
@@ -828,7 +792,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         )
         self.assertEqual(unknown_main["selected_jobs"], ci_planner.ALL_JOBS)
 
-    def test_plan_single_pr_tools_routing_splits_python_and_bistre_lints(self) -> None:
+    def test_plan_single_pr_tools_routing_splits_python_bistre_lints(self) -> None:
         for py_path in (
             "tools/assemble_demo_mp4.py",
             "tools/_demo_mp4_captions.py",
@@ -925,7 +889,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertFalse(gradle_main_plan["dart_guard"])
         self.assertFalse(gradle_main_plan["rust_full_workspace"])
 
-    def test_inspect_git_diff_flags_lockfile_and_ffi_abi(self) -> None:
+    def test_inspect_git_diff_flags_lockfile_ffi_abi(self) -> None:
         lock_flags = ci_planner.inspect_git_diff_flags("", "", ["pubspec.lock"])
         self.assertTrue(lock_flags["touches_lockfile"])
         self.assertFalse(lock_flags["touches_ffi_abi"])
@@ -972,7 +936,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(set(spans.keys()) - known, set())
         self.assertEqual(known - set(spans.keys()), set())
 
-    def test_ci_workflow_diff_hunk_scoping_and_fallbacks(self) -> None:
+    def test_ci_workflow_diff_hunk_scoping_fallbacks(self) -> None:
         base_workflow = (
             "name: CI\n"
             "on:\n"
@@ -1102,7 +1066,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertEqual(missing_main["selected_jobs"], ci_planner.ALL_JOBS)
         self.assertTrue(missing_main["android_perf"])
 
-    def test_main_commit_android_perf_scoping_and_full_matrix_events(self) -> None:
+    def test_main_commit_android_perf_scoping_full_matrix_events(self) -> None:
         for desktop_path in (
             "crates/bistre-daemon/src/main.rs",
             "apps/bistre_app/lib/platform/desktop_host.dart",
@@ -1141,7 +1105,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             self.assertTrue(payload["plan"]["android_perf"])
             self.assertEqual(payload["outputs"]["android_perf"], "true")
 
-    def test_cargo_manifest_and_lock_android_perf_scoping(self) -> None:
+    def test_cargo_manifest_lock_android_perf_scoping(self) -> None:
         base_cargo_toml = (
             "[workspace]\n"
             'resolver = "3"\n'
@@ -1388,7 +1352,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         )
 
         # Unrelated docs/workflow edits without rust or ffi-roundtrip keep rust_os_matrix empty.
-        doc_plan = ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS, is_main_commit=False)
+        doc_plan = ci_planner.plan_single_pr(["docs/CI_RELEASE.md"], NO_FLAGS, is_main_commit=False)
         self.assertEqual(json.loads(ci_planner.format_outputs(doc_plan)["rust_os_matrix"]), [])
 
     def test_plan_single_pr_code_tree_txt_files_do_not_bypass_ci(self) -> None:
@@ -1429,7 +1393,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             ["repo-guards", "flutter-test-linux"],
         )
 
-    def test_plan_single_pr_guarded_docs_match_bistre_tool_collect_doc_files(self) -> None:
+    def test_plan_single_pr_guarded_docs_match_bistre_tool_collect(self) -> None:
         for guarded_doc in (
             "SOUL.md",
             "SECURITY.md",

@@ -132,7 +132,7 @@ fn seed_two_turn_edits(
 }
 
 #[test]
-fn records_node_id_and_previews_multi_turn_diffs_without_false_conflicts() -> TestResult {
+fn records_node_id_previews_multi_turn_diffs_without_false() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, a1_id) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let mut metas = storage.list_checkpoints_metadata(&tid, 50)?;
@@ -171,7 +171,7 @@ fn records_node_id_and_previews_multi_turn_diffs_without_false_conflicts() -> Te
 }
 
 #[test]
-fn executes_multi_turn_rewind_and_captures_undoable_safety_snapshots() -> TestResult {
+fn executes_multi_turn_rewind_captures_undoable_safety_snapshots() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let target = RewindTarget::Turn { node_id: u1_id };
@@ -209,7 +209,7 @@ fn executes_multi_turn_rewind_and_captures_undoable_safety_snapshots() -> TestRe
 }
 
 #[test]
-fn detects_external_conflicts_and_honors_skip_or_explicit_overwrite() -> TestResult {
+fn detects_external_conflicts_honors_skip_or_explicit_overwrite() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Edit")?;
     edit_file(
@@ -254,8 +254,7 @@ fn detects_external_conflicts_and_honors_skip_or_explicit_overwrite() -> TestRes
 }
 
 #[tokio::test]
-async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_modes() -> TestResult
-{
+async fn engine_execute_rewind_blocks_active_run_invalidates_ledger() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(tmp.path(), crate::http_clients::provider_client()?)?;
@@ -639,7 +638,7 @@ fn setup_multi_root_workspace() -> Result<MultiRootFixture, Box<dyn std::error::
 }
 
 #[test]
-fn multi_root_secondary_edit_create_delete_rewind_leaves_primary_untouched() -> TestResult {
+fn multi_root_secondary_edit_create_delete_rewind_leaves_primary() -> TestResult {
     let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
     let roots = vec![app.clone(), lib.clone()];
     let ledger = ReadLedger::default();
@@ -733,7 +732,7 @@ fn multi_root_secondary_edit_create_delete_rewind_leaves_primary_untouched() -> 
 }
 
 #[test]
-fn multi_root_same_filename_edits_in_one_turn_plan_and_restore_independently() -> TestResult {
+fn multi_root_same_filename_edits_one_turn_plan_restore() -> TestResult {
     let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
     let roots = vec![app.clone(), lib.clone()];
     let ledger = ReadLedger::default();
@@ -810,7 +809,7 @@ fn multi_root_same_filename_edits_in_one_turn_plan_and_restore_independently() -
 }
 
 #[tokio::test]
-async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_and_diffs() -> TestResult {
+async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_diffs() -> TestResult {
     let tmp = tempfile::tempdir()?;
     let engine =
         crate::InProcessEngine::open_for_test(tmp.path(), crate::http_clients::provider_client()?)?;
@@ -901,7 +900,7 @@ async fn engine_multi_root_rewind_invalidates_secondary_read_ledger_and_diffs() 
 }
 
 #[test]
-fn case_folded_multi_root_keys_preserve_display_paths_and_match_overrides() -> TestResult {
+fn case_folded_multi_root_keys_preserve_display_paths_match() -> TestResult {
     let (_tmp, storage, app, lib, tid) = setup_multi_root_workspace()?;
     let roots = vec![app.clone(), lib.clone()];
     assert_eq!(
@@ -1050,7 +1049,7 @@ fn preflight_blocks_symlinked_target_without_mutating_sibling_files() -> TestRes
 }
 
 #[test]
-fn preflight_rejects_corrupted_checkpoint_blob_without_mutating_workspace() -> TestResult {
+fn preflight_rejects_corrupted_checkpoint_blob_without_mutating() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, a1_id) = append_turn(&storage, &tid, None, "Turn 1", "Corrupt blob")?;
     let fake_before = crate::tools::bytes_blake3(b"expected-before\n");
@@ -1087,7 +1086,7 @@ fn preflight_rejects_corrupted_checkpoint_blob_without_mutating_workspace() -> T
 }
 
 #[test]
-fn partial_rollback_failure_still_recovers_remaining_files_and_reports_count() -> TestResult {
+fn partial_rollback_failure_still_recovers_remaining_files() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let target = RewindTarget::Turn { node_id: u1_id };
@@ -1122,7 +1121,7 @@ fn partial_rollback_failure_still_recovers_remaining_files_and_reports_count() -
 }
 
 #[test]
-fn safety_checkpoint_persistence_failure_rolls_back_all_applied_files() -> TestResult {
+fn safety_checkpoint_persistence_failure_rolls_back_all_applied() -> TestResult {
     let (_tmp, storage, ws, tid) = setup_workspace()?;
     let (u1_id, _) = seed_two_turn_edits(&storage, &ws, &tid)?;
     let target = RewindTarget::Turn { node_id: u1_id };

@@ -195,7 +195,7 @@ fn user_node(id: &str, content: &str, atts: &[StoredAttachment]) -> NodeRecord {
 }
 
 #[tokio::test]
-async fn cancelling_preupload_mid_batch_aborts_pending_and_keeps_completed_ephemeral_ids()
+async fn cancelling_preupload_mid_batch_aborts_pending_keeps_completed()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let mut atts = Vec::new();
@@ -312,7 +312,7 @@ fn build_audio_batch_fixture(dir: &Path) -> Result<Vec<NodeRecord>, Box<dyn std:
 }
 
 #[tokio::test]
-async fn media_fallback_runs_audio_concurrently_dedups_and_preserves_order()
+async fn media_fallback_runs_audio_concurrently_dedups_preserves_order()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = bistre_storage::StorageHandle::open(dir.path().join("bistre.db"))?;
@@ -455,7 +455,7 @@ async fn run_video_batch(
 
 #[cfg(unix)]
 #[tokio::test]
-async fn try_video_fallback_overlaps_keyframes_and_audio_extraction()
+async fn try_video_fallback_overlaps_keyframes_audio_extraction()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let solo = store_attachment_bytes(
@@ -480,7 +480,7 @@ async fn try_video_fallback_overlaps_keyframes_and_audio_extraction()
 
 #[cfg(unix)]
 #[tokio::test]
-async fn media_fallback_bounds_ffmpeg_concurrency_dedups_videos_and_preserves_order()
+async fn media_fallback_bounds_ffmpeg_concurrency_dedups_videos()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let mut vids = Vec::new();

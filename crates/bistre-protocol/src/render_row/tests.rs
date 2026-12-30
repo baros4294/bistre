@@ -320,7 +320,7 @@ fn user_rows_project_structured_context_chips_with_clean_prose() {
 }
 
 #[test]
-fn windowed_projection_tracks_cursor_and_suppresses_synthetic_root_pager() {
+fn windowed_projection_tracks_cursor_suppresses_synthetic_root() {
     let old_branch = make_node("a_old", Some("u0"), NodeRole::Assistant, "Old branch", None);
     let u_new = make_node("u2", Some("u0"), NodeRole::User, "Latest branch", None);
     let a_new = make_node("a2", Some("u2"), NodeRole::Assistant, "Reply", None);
@@ -536,7 +536,7 @@ fn message_rows_carry_complete_display_fields() {
 }
 
 #[test]
-fn passage_actions_gate_by_role_idle_and_non_empty_body() {
+fn passage_actions_gate_by_role_idle_non_empty_body() {
     let u_full = make_node("u1", None, NodeRole::User, "Hello", None);
     let a_full = make_node("a1", Some("u1"), NodeRole::Assistant, "Reply", None);
     let a_empty = make_node("a2", Some("a1"), NodeRole::Assistant, "   ", None);

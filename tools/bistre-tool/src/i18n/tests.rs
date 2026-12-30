@@ -106,7 +106,7 @@ fn unused_key_diagnostic_points_to_unused_keys_submodule() -> Result<(), String>
 }
 
 #[test]
-fn codegen_emits_sparse_dynamic_keys_english_list_and_compressed_assets() -> Result<(), String> {
+fn codegen_emits_sparse_dynamic_keys_english_list_compressed_assets() -> Result<(), String> {
     let mut en_entries = BTreeMap::new();
     en_entries.insert(
         "beta.label".to_owned(),

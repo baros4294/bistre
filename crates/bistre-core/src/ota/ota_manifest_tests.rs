@@ -3,7 +3,7 @@ use super::*;
 const Z: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[test]
-fn a_v2_manifest_round_trips_and_picks_each_platform() -> BistreResult<()> {
+fn a_v2_manifest_round_trips_picks_each_platform() -> BistreResult<()> {
     let raw = format!(
         r#"{{"format":2,"semver":"0.2.0","track":"track_b","release_notes":"","targets":{{"windows-x64":{{"url":"https://x.invalid/w.exe","sha256":"{Z}","size_bytes":5}}}}}}"#
     );
@@ -27,7 +27,7 @@ fn a_v2_manifest_round_trips_and_picks_each_platform() -> BistreResult<()> {
 }
 
 #[test]
-fn the_v1_shape_and_malformed_fields_are_refused() {
+fn the_v1_shape_malformed_fields_are_refused() {
     let v1 = br#"{"semver":"0.2.0","track":"track_b","assets":[]}"#;
     assert_eq!(
         OtaManifestV2::parse(v1)
@@ -81,7 +81,7 @@ fn the_v1_shape_and_malformed_fields_are_refused() {
 }
 
 #[test]
-fn manifest_and_assets_accept_unknown_optional_fields_while_guarding_format_and_expiry()
+fn manifest_assets_accept_unknown_optional_fields_while_guarding()
 -> Result<(), Box<dyn std::error::Error>> {
     let raw = format!(
         r#"{{"format":2,"semver":"1.4.0","track":"track_b","expires_at":"2030-06-15T12:00:00Z","future_flag":true,"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":42,"attestation_url":"https://x.invalid/a.sig"}}}}}}"#
@@ -116,7 +116,7 @@ fn manifest_and_assets_accept_unknown_optional_fields_while_guarding_format_and_
 }
 
 #[test]
-fn the_release_builder_lists_every_target_and_the_verifier_checks_each_file()
+fn release_builder_lists_every_target_verifier_checks_each_file()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     for target in OtaTarget::ALL {
@@ -192,7 +192,7 @@ fn a_target_this_build_does_not_know_is_skipped() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn manifest_parses_rfc3339_expiry_and_enforces_freshness_and_strict_semver()
+fn manifest_parses_rfc3339_expiry_enforces_freshness_strict_semver()
 -> Result<(), Box<dyn std::error::Error>> {
     let raw = format!(
         r#"{{"format":2,"semver":"1.2.3","track":"track_b","expires_at":"2030-06-15T12:00:00Z","targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
@@ -261,7 +261,7 @@ fn windows_install_in_requires_regular_uninstaller() -> Result<(), Box<dyn std::
 }
 
 #[test]
-fn expiry_value_visitor_handles_ints_borrowed_and_escaped_strings_and_rejects_invalid_types()
+fn expiry_value_visitor_handles_ints_borrowed_escaped_strings()
 -> Result<(), Box<dyn std::error::Error>> {
     let manifest_with = |expiry_field: &str| {
         format!(
@@ -306,7 +306,7 @@ fn expiry_value_visitor_handles_ints_borrowed_and_escaped_strings_and_rejects_in
 }
 
 #[test]
-fn truncated_empty_and_bad_schema_fields_report_explicit_errors() {
+fn truncated_empty_bad_schema_fields_report_explicit_errors() {
     for truncated in [
         b"" as &[u8],
         b"{",
@@ -368,8 +368,7 @@ fn malformed_sha256_checksums_are_rejected_with_explicit_detail() {
 }
 
 #[test]
-fn untrusted_download_urls_and_path_traversal_are_refused() -> Result<(), Box<dyn std::error::Error>>
-{
+fn untrusted_download_urls_path_traversal_are_refused() -> Result<(), Box<dyn std::error::Error>> {
     let bad_urls = [
         "",
         "http://github.com/baros4294/bistre/releases/download/v1.0.0/a.exe",
@@ -409,7 +408,7 @@ fn untrusted_download_urls_and_path_traversal_are_refused() -> Result<(), Box<dy
 }
 
 #[test]
-fn asset_url_host_allowlist_enforces_exact_and_subdomain_matching() {
+fn asset_url_host_allowlist_enforces_exact_subdomain_matching() {
     let allow = ["github.com", "githubusercontent.com"];
     assert!(
         validate_asset_url_with_hosts(
@@ -434,7 +433,7 @@ fn asset_url_host_allowlist_enforces_exact_and_subdomain_matching() {
 }
 
 #[test]
-fn downgrade_version_mismatch_and_signature_verification_fail_closed()
+fn downgrade_version_mismatch_signature_verification_fail_closed()
 -> Result<(), Box<dyn std::error::Error>> {
     let fixture = OtaManifestV2::parse_verified(
         crate::ota::updater::tests::FIXTURE_MANIFEST.as_bytes(),
@@ -492,8 +491,8 @@ fn downgrade_version_mismatch_and_signature_verification_fail_closed()
 }
 
 #[test]
-fn release_builder_rejects_malformed_and_traversal_repo_slugs()
--> Result<(), Box<dyn std::error::Error>> {
+fn release_builder_rejects_malformed_traversal_repo_slugs() -> Result<(), Box<dyn std::error::Error>>
+{
     let dir = tempfile::tempdir()?;
     for bad_repo in [
         "",

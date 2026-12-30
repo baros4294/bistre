@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::*;
 
 #[test]
-fn single_pass_node_projection_extracts_flags_attachments_and_strips_opaque_keys() {
+fn single_pass_node_projection_extracts_flags_attachments_strips() {
     let raw = json!({
         "model_id": "test-chat-model",
         "input_tokens": 12,
@@ -49,7 +49,7 @@ fn single_pass_node_projection_extracts_flags_attachments_and_strips_opaque_keys
 }
 
 #[test]
-fn single_pass_node_projection_handles_all_hidden_escaped_and_non_object_inputs() {
+fn single_pass_node_projection_handles_all_hidden_escaped_non() {
     let all_hidden =
         r#"{"reasoning_blocks":[],"server_state":{"a":1},"grounding":{"v":1},"origin":{"d":"x"}}"#;
     let projected_hidden = project_node_meta_single_pass(Some(all_hidden));

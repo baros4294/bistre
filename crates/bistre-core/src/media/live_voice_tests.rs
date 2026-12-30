@@ -233,8 +233,7 @@ async fn assert_reader_cancelled(log: &Arc<Mutex<MockTransportLog>>) -> TestResu
 /// Stopping a session with a full mic PCM queue delivers RFC 6455 Close (`0x8`), closes the TCP
 /// socket immediately (peer observes EOF), aborts the reader, and emits `"closed"`.
 #[tokio::test]
-async fn stop_session_sends_close_frame_closes_socket_and_emits_closed_with_full_queue()
--> TestResult {
+async fn stop_session_sends_close_frame_closes_socket_emits_closed() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let server = crate::task_spawn::spawn_erased_value(async move {
@@ -282,8 +281,7 @@ async fn stop_session_sends_close_frame_closes_socket_and_emits_closed_with_full
 /// Loopback `OpenAI` Realtime barge-in (`input_audio_buffer.speech_started`) transmits
 /// `{"type":"response.cancel"}` and `stop_all` delivers Close + EOF + `"closed"`.
 #[tokio::test]
-async fn loopback_openai_barge_in_sends_response_cancel_and_stop_all_closes_cleanly() -> TestResult
-{
+async fn loopback_openai_barge_sends_response_cancel_stop_all_closes() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let server = crate::task_spawn::spawn_erased_value(async move {
@@ -335,8 +333,7 @@ async fn loopback_openai_barge_in_sends_response_cancel_and_stop_all_closes_clea
 /// Unified `drive_live_protocol` dispatches `response.cancel`, Pong, and graceful Close through
 /// `LiveFrameTransport` (exercising the same path used by Windows `WinHttpWsSession`).
 #[tokio::test]
-async fn unified_driver_dispatches_barge_in_cancel_pong_and_close_on_mock_transport() -> TestResult
-{
+async fn unified_driver_dispatches_barge_cancel_pong_close_mock_transport() -> TestResult {
     let (transport, log, inbound_slot) = MockFrameTransport::new();
     let (tx, mut rx) = mpsc::channel(LIVE_VOICE_CHANNEL_CAP);
     let (close_tx, mut close_rx) = watch::channel(false);
@@ -626,7 +623,7 @@ impl LiveFrameTransport for HangingCloseTransport {
 /// A stalled `send_close` on local close must time out within `LIVE_CLOSE_FRAME_TIMEOUT` so
 /// `drive_live_protocol` returns cleanly and aborts the reader via RAII.
 #[tokio::test]
-async fn drive_live_protocol_bounds_stalled_close_frame_and_aborts_reader() -> TestResult {
+async fn drive_live_protocol_bounds_stalled_close_frame_aborts_reader() -> TestResult {
     let log = Arc::new(Mutex::new(MockTransportLog::default()));
     let transport = HangingCloseTransport {
         log: Arc::clone(&log),

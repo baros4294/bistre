@@ -831,7 +831,7 @@ fn seed_fold_side_tables(
 }
 
 #[test]
-fn persist_branch_fold_advances_head_before_commit_keeps_side_tables() -> TestResult {
+fn persist_branch_fold_advances_head_before_commit_keeps_side() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_fail_turn.sqlite"))?;
     let seed = seed_fold_side_tables(&storage)?;
@@ -1047,7 +1047,7 @@ fn set_thread_active_head(storage: &StorageHandle, thread_id: &str, head: &str) 
 }
 
 #[test]
-fn delete_node_single_hop_collision_preserves_child_and_side_tables() -> TestResult {
+fn delete_node_single_hop_collision_preserves_child_side_tables() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_collide_1hop.sqlite"))?;
     let thread = storage.create_thread(None, "Collide1", ThreadMode::Act, None, None)?;
@@ -1138,7 +1138,7 @@ fn delete_node_single_hop_collision_preserves_child_and_side_tables() -> TestRes
 }
 
 #[test]
-fn delete_node_multi_hop_collision_preserves_chain_and_fts() -> TestResult {
+fn delete_node_multi_hop_collision_preserves_chain_fts() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_collide_2hop.sqlite"))?;
     let thread = storage.create_thread(None, "Collide2", ThreadMode::Act, None, None)?;

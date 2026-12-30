@@ -152,7 +152,7 @@ pub(crate) fn check_prod_lit_str(rel: &str, node: &syn::LitStr, findings: &mut V
                 line,
                 "hardcoded-model",
                 "Hardcodes a model ID in production Rust code; read models from the provider registry.",
-                "Resolve model identifiers from the provider catalog/registry instead of string literals (see `AGENTS.md` invariant 4 and `docs/PROVIDERS_AND_AGENT.md`).",
+                "Resolve model identifiers from the provider catalog/registry instead of string literals (see `AGENTS.md` invariant 4 and `docs/PROVIDERS_AGENT.md`).",
             ));
         }
         if let Some(brand) = crate::checks::find_banned_brand(&val) {

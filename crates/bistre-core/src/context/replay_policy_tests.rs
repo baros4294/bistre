@@ -122,7 +122,7 @@ fn origin(dialect: ProviderDialect, model: &str, sys: &str, tools: &str) -> Turn
 /// Chaining happens when storing is on and the history is uncompacted, and then only
 /// the items after the chained reply are sent.
 #[test]
-fn chaining_needs_storing_and_sends_only_the_new_items() {
+fn chaining_needs_storing_sends_only_the_new_items() {
     let target = ctx(ProviderDialect::OpenAi, "m", "sys", "tools");
     let meta = serde_json::json!({
         "origin": origin(ProviderDialect::OpenAi, "m", "sys", "tools"),
@@ -163,7 +163,7 @@ fn chaining_needs_storing_and_sends_only_the_new_items() {
 }
 
 #[test]
-fn opaque_reasoning_replays_only_on_exact_same_origin_and_unchanged_prefix() {
+fn opaque_reasoning_replays_only_exact_same_origin_unchanged_prefix() {
     let target = ctx(ProviderDialect::Anthropic, "m-a", "sys-1", "tools-1");
     let meta = ParsedTurnWireMeta {
         origin: Some(origin(
@@ -217,7 +217,7 @@ fn opaque_reasoning_replays_only_on_exact_same_origin_and_unchanged_prefix() {
 }
 
 #[test]
-fn gemini_function_call_signature_falls_back_to_official_bypass_sentinel() {
+fn gemini_function_call_signature_falls_back_official_bypass() {
     let target = ctx(ProviderDialect::GoogleGemini, "g-1", "sys", "tools");
     let call = StoredToolCall {
         call_id: "call_1".to_owned(),
@@ -238,7 +238,7 @@ fn gemini_function_call_signature_falls_back_to_official_bypass_sentinel() {
 }
 
 #[test]
-fn cross_provider_handoff_activates_only_on_switch_and_bounds_length() {
+fn cross_provider_handoff_activates_only_on_switch_bounds_length() {
     let meta = ParsedTurnWireMeta {
         origin: Some(origin(ProviderDialect::Anthropic, "m-a", "sys", "tools")),
         thinking_text: Some("A".repeat(10_000)),
@@ -270,7 +270,7 @@ fn a_provider_switch_with_the_same_model_id_gets_the_handoff() {
 }
 
 #[test]
-fn streaming_bool_flag_matches_dom_for_valid_escaped_nested_and_malformed_json() {
+fn streaming_bool_flag_matches_dom_valid_escaped_nested() {
     let cases = [
         (r#"{"branch_fold": true}"#, true),
         (
@@ -300,7 +300,7 @@ fn streaming_bool_flag_matches_dom_for_valid_escaped_nested_and_malformed_json()
 }
 
 #[test]
-fn is_branch_fold_record_requires_system_role_and_top_level_true_flag() {
+fn is_branch_fold_record_requires_system_role_top_level_true_flag() {
     let rec = |role, meta: Option<&str>| NodeRecord {
         id: "n1".to_owned(),
         thread_id: "t".to_owned(),
@@ -333,7 +333,7 @@ fn is_branch_fold_record_requires_system_role_and_top_level_true_flag() {
 }
 
 #[test]
-fn without_null_fields_and_strip_null_fields_respect_depth_and_arrays() {
+fn without_null_fields_strip_null_fields_respect_depth_arrays() {
     use serde_json::json;
     let clean = json!({"a": 1, "b": ["x", null, {"c": 2}]});
     assert_eq!(without_null_fields(&clean), clean);

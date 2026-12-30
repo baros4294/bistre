@@ -65,7 +65,7 @@ async fn init_git_repo_with_file(root: &Path, rel: &str, initial: &[u8]) -> Test
 }
 
 #[tokio::test]
-async fn resolves_file_memory_and_thread_mentions_wrapped_as_untrusted() -> TestResult {
+async fn resolves_file_memory_thread_mentions_wrapped_as_untrusted() -> TestResult {
     let dir = tempfile::tempdir()?;
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
@@ -129,7 +129,7 @@ async fn resolves_file_memory_and_thread_mentions_wrapped_as_untrusted() -> Test
 }
 
 #[tokio::test]
-async fn resolves_files_and_diffs_across_secondary_roots_and_blocks_secrets() -> TestResult {
+async fn resolves_files_diffs_across_secondary_roots_blocks_secrets() -> TestResult {
     let dir = tempfile::tempdir()?;
     let root_a = dir.path().join("alpha");
     let root_b = dir.path().join("beta");

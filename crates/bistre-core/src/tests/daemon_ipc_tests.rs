@@ -200,7 +200,7 @@ async fn every_engine_method_has_a_daemon_route() -> TestResult {
 /// Binary-backed RPCs must never be registered in the JSON dispatch table so unused
 /// `RpcJsonFuture` / `to_payload` wrappers are never monomorphized for them.
 #[test]
-fn binary_and_json_rpc_dispatch_tables_are_strictly_disjoint() {
+fn binary_json_rpc_dispatch_tables_are_strictly_disjoint() {
     let bin_names = crate::engine::bin_rpc::binary_rpc_handler_names();
     let json_names = crate::engine::engine_rpc::json_rpc_handler_names();
 
@@ -226,7 +226,7 @@ fn binary_and_json_rpc_dispatch_tables_are_strictly_disjoint() {
 /// Calls through the pipe return the engine's values and its exact errors, and payloads
 /// larger than the old 8 MiB frame cross both ways.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn calls_cross_the_connection_with_their_values_and_errors() -> TestResult {
+async fn calls_cross_the_connection_with_their_values_errors() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
     let endpoint = test_endpoint(dir.path());
@@ -307,7 +307,7 @@ async fn an_app_is_attached_while_its_stream_is_open() -> TestResult {
 /// Live events arrive, and an event logged while the connection was down is replayed when
 /// the app reconnects.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn events_arrive_live_and_replay_after_a_reconnect() -> TestResult {
+async fn events_arrive_live_replay_after_a_reconnect() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
     let endpoint = test_endpoint(dir.path());
@@ -424,7 +424,7 @@ async fn a_running_daemon_is_used_instead_of_the_database() -> TestResult {
 /// `transcribe_dictation_audio` reads raw WAV bytes from `DaemonRpcRequest::binary_body`,
 /// rejects missing binary bodies with `rpc_params`, and rejects empty clips with `dictation_empty`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn transcribe_dictation_audio_reads_binary_body_and_rejects_missing_body() -> TestResult {
+async fn transcribe_dictation_audio_reads_binary_body_rejects_missing() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
 
@@ -591,7 +591,7 @@ async fn open_raw_event_stream(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn stream_events_skips_unlogged_replay_and_deduplicates_persisted_events() -> TestResult {
+async fn stream_events_skips_unlogged_replay_deduplicates_persisted() -> TestResult {
     use bistre_ipc_client::framing::read_ipc_frame;
     use bistre_protocol::{DaemonEventFrame, NodeRole, PowerGuardStatus};
 
@@ -831,7 +831,7 @@ async fn call_raw_daemon_rpc(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn daemon_ipc_dispatches_binary_projection_rpcs_without_json_roundtrip() -> TestResult {
+async fn daemon_ipc_dispatches_binary_projection_rpcs_without_json() -> TestResult {
     use std::collections::BTreeMap;
 
     use bistre_protocol::{
@@ -963,7 +963,7 @@ async fn daemon_ipc_dispatches_binary_projection_rpcs_without_json_roundtrip() -
 /// Fused `ipc_mux_boot` delivers `BootSnapshotBytes` and promotes the same connection to the
 /// persistent mux loop while `subscribe_events` attaches asynchronously from `snap.event_cursor`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ipc_mux_boot_uses_single_mux_connection_and_resumes_events_asynchronously() -> TestResult {
+async fn ipc_mux_boot_uses_single_mux_connection_resumes_events() -> TestResult {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let dir = tempfile::tempdir()?;
@@ -1106,7 +1106,7 @@ async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> Tes
 /// Verifies `get_checkpoint_blob` (`Some` and `None`), `_host_linux_play_wav` binary body
 /// validation, and `_host_linux_clipboard` `LinuxClipboardBytes` wire dispatch over daemon IPC.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn binary_blob_and_host_rpcs_roundtrip_over_daemon_ipc() -> TestResult {
+async fn binary_blob_host_rpcs_roundtrip_over_daemon_ipc() -> TestResult {
     use bistre_ipc_client::framing::{read_ipc_frame, write_ipc_frame};
     use bistre_protocol::{
         BinaryRpcPayload, DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION,
@@ -1217,7 +1217,7 @@ async fn binary_blob_and_host_rpcs_roundtrip_over_daemon_ipc() -> TestResult {
 /// `Pending { conn_open: false }`, keeps `AttachedApps::last_activity_ms` untouched, and lets the
 /// next write respawn the writer transparently.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn reclaim_idle_memory_evicts_daemon_writer_without_bumping_activity() -> TestResult {
+async fn reclaim_idle_memory_evicts_daemon_writer_without_bumping() -> TestResult {
     let dir = tempfile::tempdir()?;
     let engine = test_engine(dir.path())?;
     let endpoint = test_endpoint(dir.path());

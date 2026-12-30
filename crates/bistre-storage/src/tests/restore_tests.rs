@@ -550,7 +550,7 @@ fn wait_for_enqueued<T>(storage: &StorageHandle, target: u64, handle: &std::thre
 }
 
 #[test]
-fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
+fn queued_post_restore_writes_preserve_cursor_ring_fts_flags()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");

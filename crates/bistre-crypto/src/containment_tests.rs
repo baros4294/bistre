@@ -114,7 +114,7 @@ fn spawn_detached_daemon_rejects_missing_path() -> std::io::Result<()> {
 
 #[cfg(all(unix, not(target_os = "android")))]
 #[test]
-fn spawn_detached_daemon_detaches_pgroup_redirects_stdio_and_reaps_child() -> std::io::Result<()> {
+fn spawn_detached_daemon_detaches_pgroup_redirects_stdio_reaps() -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
@@ -184,8 +184,7 @@ fn spawn_detached_daemon_detaches_pgroup_redirects_stdio_and_reaps_child() -> st
 
 #[cfg(all(unix, not(target_os = "android")))]
 #[test]
-fn spawn_detached_daemon_with_readiness_reports_ready_early_exit_and_timeout() -> std::io::Result<()>
-{
+fn spawn_detached_daemon_readiness_reports_ready_early_exit_timeout() -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
@@ -239,7 +238,7 @@ fn spawn_detached_daemon_with_readiness_reports_ready_early_exit_and_timeout() -
 
 #[cfg(unix)]
 #[test]
-fn kill_process_group_rejects_reserved_and_overflow_pgids() {
+fn kill_process_group_rejects_reserved_overflow_pgids() {
     assert!(!super::kill_process_group(0));
     assert!(!super::kill_process_group(1));
     assert!(!super::kill_process_group(u32::MAX));
@@ -247,7 +246,7 @@ fn kill_process_group_rejects_reserved_and_overflow_pgids() {
 
 #[cfg(all(unix, not(target_os = "android")))]
 #[test]
-fn spawn_detached_daemon_rejects_relative_empty_and_traversal_paths() -> std::io::Result<()> {
+fn spawn_detached_daemon_rejects_relative_empty_traversal_paths() -> std::io::Result<()> {
     use std::path::Path;
 
     let dir = tempfile::tempdir()?;
@@ -281,7 +280,7 @@ fn spawn_detached_daemon_rejects_relative_empty_and_traversal_paths() -> std::io
 
 #[cfg(all(unix, not(target_os = "android")))]
 #[test]
-fn daemon_ready_notifier_rejects_stdio_negative_and_closed_fds() {
+fn daemon_ready_notifier_rejects_stdio_negative_closed_fds() {
     for invalid_fd in [None, Some(-1), Some(0), Some(1), Some(2), Some(999_999)] {
         let mut notifier = super::DaemonReadyNotifier::from_raw_fd(invalid_fd);
         assert!(format!("{notifier:?}").contains("None"));

@@ -31,7 +31,7 @@ frb.EventFrame _binFrame(Uint8List bytes) =>
     frb.EventFrame(kind: 4, threadId: '', nodeId: '', text: '', payload: bytes);
 
 void main() {
-  test('EventFrame kind=4 decodes all 9 hot opcodes and optional fields', () {
+  test('EventFrame kind=4 decodes all 9 hot opcodes, optional fields', () {
     // 1. RunStarted
     final w1 = BinWriter();
     _writeHeader(w1, 1, seq: 11, epoch: 7);
@@ -298,7 +298,7 @@ void main() {
     expect((restored.eventSeq, restored.daemonEpoch), (19, 8));
   });
 
-  test('EventFrame kind=4 rejects malformed, truncated, invalid-tag, and trailing-byte frames', () {
+  test('EventFrame kind=4 blocks malformed, truncated, invalid-tag', () {
     void expectMalformed(frb.EventFrame frame) {
       final decoded = BistreEvent.fromFrame(frame);
       expect(decoded, isA<UnknownEngineEvent>());

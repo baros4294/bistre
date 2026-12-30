@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn header_name_and_value_reject_injection_and_control_bytes() {
+fn header_name_value_reject_injection_control_bytes() {
     assert!(HeaderName::from_bytes(b"").is_err());
     assert!(HeaderName::from_bytes(b"Bad Name").is_err());
     assert!(HeaderName::from_bytes(b"X-Test\r\n").is_err());
@@ -28,7 +28,7 @@ fn header_name_and_value_reject_injection_and_control_bytes() {
 }
 
 #[test]
-fn header_map_case_insensitive_insert_append_get_all_and_remove() {
+fn header_map_case_insensitive_insert_append_get_all_remove() {
     let mut map = HeaderMap::new();
     assert!(map.is_empty());
 
@@ -74,7 +74,7 @@ fn header_map_case_insensitive_insert_append_get_all_and_remove() {
 }
 
 #[test]
-fn status_code_and_method_invariants() {
+fn status_code_method_invariants() {
     assert!(StatusCode::from_u16(99).is_err());
     assert!(StatusCode::from_u16(1000).is_err());
     assert!(StatusCode::from_u16(100).is_ok_and(StatusCode::is_informational));

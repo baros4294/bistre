@@ -123,8 +123,7 @@ async fn spawn_raw_http_server(
 }
 
 #[tokio::test]
-async fn http_429_and_500_record_real_status_redacted_headers_and_replay_identically() -> TestResult
-{
+async fn http_429_500_record_real_status_redacted_headers_replay() -> TestResult {
     for (status, reason, expected_key) in [
         (
             429_u16,
@@ -200,7 +199,7 @@ async fn http_429_and_500_record_real_status_redacted_headers_and_replay_identic
 }
 
 #[tokio::test]
-async fn pre_output_stream_io_records_and_replays_identically() -> TestResult {
+async fn pre_output_stream_io_records_replays_identically() -> TestResult {
     // Declare a non-empty Content-Length and close immediately after the 200 OK headers so
     // every OS-native HTTP stack (libcurl CURLE_PARTIAL_FILE on Linux, WinHTTP truncated-body
     // detection on Windows) delivers the 200 status + headers before failing body reads with
@@ -265,7 +264,7 @@ async fn pre_output_stream_io_records_and_replays_identically() -> TestResult {
 }
 
 #[tokio::test(start_paused = true)]
-async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult {
+async fn pre_output_idle_timeout_records_replays_identically() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
@@ -333,7 +332,7 @@ async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult
 }
 
 #[tokio::test]
-async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestResult {
+async fn pre_output_sse_parse_error_records_replays_identically() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let handle = crate::task_spawn::spawn_erased(async move {
@@ -404,7 +403,7 @@ async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestRes
 }
 
 #[tokio::test]
-async fn single_frame_sse_without_trailing_blank_line_records_is_plain_json_false() -> TestResult {
+async fn single_frame_sse_without_trailing_blank_line_records_plain() -> TestResult {
     let body = r#"data: {"candidates":[{"content":{"parts":[{"text":"Single frame SSE"}]},"finishReason":"STOP"}]}"#;
     let raw = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

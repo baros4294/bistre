@@ -665,7 +665,7 @@ fn rustc_blocks_bypass_flags() {
 }
 
 #[test]
-fn scoped_rg_and_fd_block_hidden_and_no_ignore_flags() {
+fn scoped_rg_fd_block_hidden_no_ignore_flags() {
     for blocked in [
         "rg -u pattern src",
         "rg -uu pattern src",
@@ -811,7 +811,7 @@ fn js_pkg_managers_enforce_fail_closed_flag_allowlist() {
 }
 
 #[test]
-fn pytest_binds_single_target_and_rejects_extra_positionals() {
+fn pytest_binds_single_target_rejects_extra_positionals() {
     for blocked in [
         "pytest tests/a.py tests/b.py",
         "pytest -q tests/a.py tests/b.py",
@@ -864,7 +864,7 @@ fn pytest_binds_single_target_and_rejects_extra_positionals() {
 }
 
 #[test]
-fn rg_typed_allowlist_blocks_exec_and_unknown_flags() {
+fn rg_typed_allowlist_blocks_exec_unknown_flags() {
     for blocked in [
         "rg --hyperlink-format=default --hostname-bin=id foo src",
         "rg --hostname-bin id foo src",
@@ -913,7 +913,7 @@ fn rg_typed_allowlist_blocks_exec_and_unknown_flags() {
 }
 
 #[test]
-fn cmake_and_rustc_reject_build_and_compile_positionals() {
+fn cmake_rustc_reject_build_compile_positionals() {
     for blocked in [
         "cmake .",
         "cmake build",
@@ -951,7 +951,7 @@ fn cmake_and_rustc_reject_build_and_compile_positionals() {
 }
 
 #[test]
-fn flutter_and_dart_pub_isolate_scopes_and_reject_upgrade() {
+fn flutter_dart_pub_isolate_scopes_reject_upgrade() {
     for blocked in [
         "flutter pub upgrade",
         "dart pub upgrade",

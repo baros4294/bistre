@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_steering_payload_handles_legacy_array_object_and_malformed_items()
+    fn parse_steering_payload_handles_legacy_array_object_malformed()
     -> Result<(), Box<dyn std::error::Error>> {
         let att = sample_att("att_1");
         let att_json = serde_json::to_string(&att)?;
@@ -431,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn steering_drain_prioritizes_steer_lane_preserves_fifo_and_excludes_cancelled()
+    fn steering_drain_prioritizes_steer_lane_preserves_fifo_excludes()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
@@ -510,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn steering_lane_drain_reports_remaining_and_skips_malformed_empty_payload()
+    fn steering_lane_drain_reports_remaining_skips_malformed_empty()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;

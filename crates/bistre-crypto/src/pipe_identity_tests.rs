@@ -18,7 +18,7 @@ fn owner_pipe_sddl_dacl_medium_sacl() {
 }
 
 #[test]
-fn checked_owner_pipe_sddl_rejects_malformed_sid_and_injection() {
+fn checked_owner_pipe_sddl_rejects_malformed_sid_injection() {
     assert!(is_valid_windows_sid("S-1-5-21-100-200-300-1001"));
     assert!(!is_valid_windows_sid("S-1-5-21)(A;;GA;;;WD"));
     assert!(!is_valid_windows_sid(""));
@@ -83,7 +83,7 @@ fn token_info_buffer_layout_checks_bounds() -> BistreResult<()> {
 
 #[cfg(unix)]
 #[test]
-fn restrict_path_owner_only_enforces_modes_and_rejects_symlinks() -> std::io::Result<()> {
+fn restrict_path_owner_only_enforces_modes_rejects_symlinks() -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::{PermissionsExt as _, symlink};
 
@@ -129,7 +129,7 @@ fn restrict_path_owner_only_enforces_modes_and_rejects_symlinks() -> std::io::Re
 
 #[cfg(target_os = "linux")]
 #[test]
-fn scm_rights_round_trip_transfers_fd_and_bounds_excess() -> std::io::Result<()> {
+fn scm_rights_round_trip_transfers_fd_bounds_excess() -> std::io::Result<()> {
     use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
     use std::os::fd::AsFd;
     use std::os::unix::net::UnixStream;

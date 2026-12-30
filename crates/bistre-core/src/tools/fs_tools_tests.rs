@@ -43,7 +43,7 @@ fn call(
 }
 
 #[test]
-fn list_dir_at_shows_folders_and_sizes_and_hides_secrets() -> TestResult {
+fn list_dir_at_shows_folders_sizes_hides_secrets() -> TestResult {
     let (_tmp, _storage, ws, _thread) = setup()?;
     let top = list_dir_at(&ws, "")?;
     assert_eq!(top.tool_name, "read");
@@ -96,7 +96,7 @@ fn fs_tools_refuse_files_past_the_read_cap() -> TestResult {
 }
 
 #[test]
-fn write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult {
+fn write_creates_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let made = call(
@@ -215,7 +215,7 @@ fn multi_edit_applies_all_edits_or_none() -> TestResult {
 }
 
 #[test]
-fn fs_move_never_replaces_and_fs_delete_rewinds() -> TestResult {
+fn fs_move_never_replaces_fs_delete_rewinds() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     bistre_protocol::atomic_write_bytes(&ws.join("src/b.txt"), b"keep")?;
@@ -346,7 +346,7 @@ fn fs_write_checkpoint_failure_leaves_existing_file_untouched() -> TestResult {
 }
 
 #[test]
-fn dead_legacy_tool_and_permission_aliases_fail_closed_and_stay_absent() -> TestResult {
+fn dead_legacy_tool_permission_aliases_fail_closed_stay_absent() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     for dead in ["fs_write", "fs_multi_edit", "fs_list"] {

@@ -52,7 +52,7 @@ pub(super) fn scan_stale_spec_refs(
             line_no,
             "doc-stale-spec-ref",
             format!("Deleted internal spec/ADR citation `{}`.", m.as_str()),
-            "Remove deleted Spec/ADR or `docs/specs` citations and link canonical docs (`docs/ARCHITECTURE.md`, `docs/UI_DESIGN.md`, `docs/PROVIDERS_AND_AGENT.md`, `docs/CI_AND_RELEASE.md`) instead.",
+            "Remove deleted Spec/ADR or `docs/specs` citations and link canonical docs (`docs/ARCHITECTURE.md`, `docs/UI_DESIGN.md`, `docs/PROVIDERS_AGENT.md`, `docs/CI_RELEASE.md`) instead.",
         ));
     }
 }
@@ -61,13 +61,13 @@ fn retired_ref_fix_hint(matched: &str) -> &'static str {
     let lower = matched.to_ascii_lowercase();
     match lower.as_str() {
         "frb" | "flutter_rust_bridge" => {
-            "Bistre uses a direct `dart:ffi` C ABI bridge (`crates/bistre-ffi/src/c_abi/`); update the reference (see `docs/ARCHITECTURE.md` and `docs/CI_AND_RELEASE.md`)."
+            "Bistre uses a direct `dart:ffi` C ABI bridge (`crates/bistre-ffi/src/c_abi/`); update the reference (see `docs/ARCHITECTURE.md` and `docs/CI_RELEASE.md`)."
         }
         "layout_mode" => {
             "Bistre uses the Living Folio reading stream without `layout_mode`; update or remove the reference (see `docs/UI_DESIGN.md`)."
         }
         "imara-diff" | "imara_diff" => {
-            "Bistre uses the built-in pure-Rust unified diff formatter (`crates/bistre-core/src/tools/diff.rs`) without `imara-diff`; update or remove the reference (see `docs/PROVIDERS_AND_AGENT.md`)."
+            "Bistre uses the built-in pure-Rust unified diff formatter (`crates/bistre-core/src/tools/diff.rs`) without `imara-diff`; update or remove the reference (see `docs/PROVIDERS_AGENT.md`)."
         }
         "tracing-subscriber" | "tracing_subscriber" => {
             "Bistre uses a direct `tracing` subscriber in `crates/bistre-daemon/src/log_init.rs` without `tracing-subscriber`; update or remove the reference (see `docs/ARCHITECTURE.md`)."
@@ -79,16 +79,16 @@ fn retired_ref_fix_hint(matched: &str) -> &'static str {
             "Search-snippet Markdown stripping is owned by Rust (`bistre_protocol::strip_markdown_snippet` via `build_search_snippet`); remove retired Dart `stripMarkdownSnippet` references (see `docs/ARCHITECTURE.md`)."
         }
         "wire_stream_blocks" | "wire_stream_gemini" => {
-            "Provider SSE decoding was consolidated into `crates/bistre-core/src/providers/wire_stream/` and `wire_decode_*.rs`; update or remove the reference (see `docs/PROVIDERS_AND_AGENT.md`)."
+            "Provider SSE decoding was consolidated into `crates/bistre-core/src/providers/wire_stream/` and `wire_decode_*.rs`; update or remove the reference (see `docs/PROVIDERS_AGENT.md`)."
         }
         "mutants.yml" | "nightly-fuzz.yml" => {
-            "Workflows `mutants.yml` and `nightly-fuzz.yml` were retired and removed; update or remove the stale workflow reference (see `docs/CI_AND_RELEASE.md`)."
+            "Workflows `mutants.yml` and `nightly-fuzz.yml` were retired and removed; update or remove the stale workflow reference (see `docs/CI_RELEASE.md`)."
         }
         "--max-bytes" => {
             "`tools/assemble_demo_mp4.py` always encodes at visually lossless `-crf 1` with no file-size cap and does not accept `--max-bytes`; remove the stale CLI flag reference."
         }
         _ => {
-            "AST and hygiene checks were consolidated into `tools/bistre-tool` (`just check`); update the reference (see `docs/CI_AND_RELEASE.md`)."
+            "AST and hygiene checks were consolidated into `tools/bistre-tool` (`just check`); update the reference (see `docs/CI_RELEASE.md`)."
         }
     }
 }

@@ -179,7 +179,7 @@ async fn render_projection_branch_fold_stream() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
-async fn render_projection_paginates_and_preserves_split_tool_turns()
+async fn render_projection_paginates_preserves_split_tool_turns()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
@@ -304,7 +304,7 @@ async fn render_projection_from_cursor_aligns_turn_boundary()
 }
 
 #[tokio::test]
-async fn boot_and_thread_snapshots_embed_render_projection_and_metadata()
+async fn boot_thread_snapshots_embed_render_projection_metadata()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
@@ -494,8 +494,7 @@ async fn unfold_branch_replays_nested_folds_in_order() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
-async fn unfold_branch_rejects_invalid_and_mismatched_ids() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn unfold_branch_rejects_invalid_mismatched_ids() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let engine = crate::InProcessEngine::open(dir.path(), None)?;
     let th = engine

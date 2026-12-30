@@ -316,7 +316,7 @@ mod local_stt_voice_tests {
     use super::*;
 
     #[tokio::test]
-    async fn local_stt_select_persists_and_dictation_guides_when_uninstalled()
+    async fn local_stt_select_persists_dictation_guides_when_uninstalled()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let engine =

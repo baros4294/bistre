@@ -236,7 +236,7 @@ fn insert_verified_enforces_parent_invariants() -> TestResult {
 }
 
 #[test]
-fn canonical_encoding_matches_serde_json_and_single_shot_node_id() -> TestResult {
+fn canonical_encoding_matches_serde_json_single_shot_node_id() -> TestResult {
     let mut tricky = String::from("line1\nline2\r\t\"quoted\"\\slash\x08\x0c日本語🚀");
     for code in 0_u8..0x20_u8 {
         tricky.push(char::from(code));
@@ -271,7 +271,7 @@ fn canonical_encoding_matches_serde_json_and_single_shot_node_id() -> TestResult
 }
 
 #[test]
-fn swar_json_escape_and_hex_match_reference_across_alignments() -> TestResult {
+fn swar_json_escape_hex_match_reference_across_alignments() -> TestResult {
     let parent = NodeId::parse(&"0123456789abcdef".repeat(4))?;
     assert_eq!(
         parent.to_hex().as_str(),
@@ -300,7 +300,7 @@ fn swar_json_escape_and_hex_match_reference_across_alignments() -> TestResult {
 }
 
 #[test]
-fn v2_payload_digest_and_dag_node_json_serde_round_trip() -> TestResult {
+fn v2_payload_digest_dag_node_json_serde_round_trip() -> TestResult {
     let p0 = compute_node_id(
         "t-v2",
         NodeKind::Message,

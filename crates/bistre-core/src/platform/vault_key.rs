@@ -118,7 +118,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn resolves_and_persists_local_key_file() -> Result<(), Box<dyn std::error::Error>> {
+    async fn resolves_persists_local_key_file() -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let first = resolve_vault_key_interactive(dir.path()).await?;
         let second = resolve_vault_key_interactive(dir.path()).await?;

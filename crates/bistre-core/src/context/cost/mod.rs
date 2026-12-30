@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn priced_and_unpriced_models_estimate_request_cost_micros()
+    fn priced_unpriced_models_estimate_request_cost_micros()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("cost.sqlite"))?;
@@ -227,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn request_cost_includes_paid_tool_and_service_tier_surcharges()
+    fn request_cost_includes_paid_tool_service_tier_surcharges()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("surcharge.sqlite"))?;

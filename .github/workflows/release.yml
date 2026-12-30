@@ -405,8 +405,10 @@ jobs:
           WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-          Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
+          if ((Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
+            $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+            Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
+          }
       - name: Install pinned Rust toolchain
         shell: bash
         run: |

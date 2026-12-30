@@ -372,7 +372,7 @@ fn wal_checkpointer_unsaved_bytes_drain_all() {
 }
 
 #[test]
-fn waiting_for_tasks_is_active_and_recovered_on_boot() -> TestResult {
+fn waiting_for_tasks_is_active_recovered_on_boot() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("waiting_tasks_recovery.sqlite"))?;
     let thread = storage.create_thread(None, "Waiting Tasks", ThreadMode::Act, None, None)?;

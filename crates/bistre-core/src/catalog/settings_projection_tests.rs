@@ -59,7 +59,7 @@ async fn invalid_mutation_fails_closed_preserves_storage() -> TestResult {
 }
 
 #[tokio::test]
-async fn canonical_ui_prefs_project_and_preserve_unknown_keys() -> TestResult {
+async fn canonical_ui_prefs_project_preserve_unknown_keys() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     engine.storage.set_kv_meta(
         KV_UI_PREFS_KEY.to_owned(),
@@ -164,7 +164,7 @@ async fn extended_app_settings_mutations_persist_atomically() -> TestResult {
 }
 
 #[tokio::test]
-async fn extended_ui_pref_mutations_persist_and_fail_closed() -> TestResult {
+async fn extended_ui_pref_mutations_persist_fail_closed() -> TestResult {
     let (_dir, engine) = open_test_engine()?;
     engine
         .apply_setting_mutation(SettingMutation {

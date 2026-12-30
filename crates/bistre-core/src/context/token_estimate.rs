@@ -23,7 +23,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn heuristic_counts_empty_ascii_and_multibyte_deterministically() {
+    fn heuristic_counts_empty_ascii_multibyte_deterministically() {
         assert_eq!(count_tokens(""), 0);
         assert!(count_tokens("hello world") >= 2);
         assert!(count_tokens("hello world") <= 6);

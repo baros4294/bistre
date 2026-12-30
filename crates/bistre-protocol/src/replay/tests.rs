@@ -296,7 +296,7 @@ fn legacy_dom_bundle_hash(bundle: &ReplayBundle) -> Result<String, Box<dyn std::
 }
 
 #[test]
-fn direct_canonical_serializer_matches_dom_for_maps_arrays_and_unicode() -> TestResult {
+fn direct_canonical_serializer_matches_dom_for_maps_arrays_unicode() -> TestResult {
     use std::collections::HashMap;
 
     #[derive(serde::Serialize)]
@@ -330,7 +330,7 @@ fn direct_canonical_serializer_matches_dom_for_maps_arrays_and_unicode() -> Test
 }
 
 #[test]
-fn compute_bundle_content_hash_matches_dom_canonicalizer_byte_for_byte() -> TestResult {
+fn compute_bundle_content_hash_matches_dom_canonicalizer_byte_byte() -> TestResult {
     let mut bundle = sample_bundle()?;
     assert_eq!(
         super::compute_bundle_content_hash(&bundle)?,
@@ -389,7 +389,7 @@ fn compute_bundle_content_hash_matches_dom_canonicalizer_byte_for_byte() -> Test
 }
 
 #[test]
-fn canonical_serializer_determinism_and_invalid_map_key_rejection() -> TestResult {
+fn canonical_serializer_determinism_invalid_map_key_rejection() -> TestResult {
     use std::collections::BTreeMap;
 
     struct PairMap<'a, K, V>(&'a [(K, V)]);

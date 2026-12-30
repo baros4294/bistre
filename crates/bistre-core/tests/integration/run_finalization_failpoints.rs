@@ -45,7 +45,7 @@ impl ProviderStreamTransport for ScriptedTransport {
 }
 
 #[tokio::test]
-async fn commit_failure_settles_wallet_and_records_cost_delta() -> TestResult {
+async fn commit_failure_settles_wallet_records_cost_delta() -> TestResult {
     let dir = tempdir()?;
     let mut turn = StreamOutcome::default();
     turn.full_text = "Billed reply whose commit fails.".to_owned();

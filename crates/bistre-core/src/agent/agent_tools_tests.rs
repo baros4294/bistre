@@ -88,7 +88,7 @@ fn test_http_mcp(id: &str, name: &str, url: String) -> McpServerConfig {
 }
 
 #[tokio::test]
-async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
+async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::test_support::{MockServer, Scripted};
 
@@ -186,7 +186,7 @@ async fn mcp_call_dispatches_deferred_tool_without_mutating_canonical_schemas()
 }
 
 #[test]
-fn mcp_catalog_sanitizes_input_schema_and_avoids_uuidv7_id_collisions()
+fn mcp_catalog_sanitizes_input_schema_avoids_uuidv7_id_collisions()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("t.sqlite"))?;
@@ -298,7 +298,7 @@ fn wire_tool_formatting_matches_all_four_dialects() -> Result<(), serde_json::Er
     reason = "Full 3-turn mock-HTTP integration test covering Tier-0 auto-read, Tier-1 pause, and Deny."
 )]
 #[tokio::test]
-async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
+async fn end_to_end_agentic_tool_loop_reads_file_handles_approval_deny()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrd};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -307,7 +307,7 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
     let dir = tempdir()?;
     let ws = dir.path().join("workspace");
     std::fs::create_dir_all(&ws)?;
-    bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"hello wave2 tool loop\n")?;
+    bistre_protocol::atomic_write_bytes(&ws.join("note.txt"), b"hello agent tool loop\n")?;
 
     let turn_counter = Arc::new(AtomicUsize::new(0));
     let counter_clone = Arc::clone(&turn_counter);
@@ -359,7 +359,7 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
                 .to_owned(),
                 1 => {
                     assert!(
-                        req_text.contains("hello wave2 tool loop"),
+                        req_text.contains("hello agent tool loop"),
                         "Turn 2 wire payload must include paired tool_result output: {req_text}"
                     );
                     concat!(
@@ -474,7 +474,7 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
     assert!(saw_final_reply, "Loop must complete cleanly after denial");
     assert_eq!(
         std::fs::read_to_string(ws.join("note.txt"))?,
-        "hello wave2 tool loop\n"
+        "hello agent tool loop\n"
     );
     server.abort();
     Ok(())
@@ -517,7 +517,7 @@ fn test_mcp_tool(server_id: &str, name: &str) -> McpDiscoveredTool {
 }
 
 #[test]
-fn mcp_three_tier_permission_precedence_and_zero_token_breakdown()
+fn mcp_three_tier_permission_precedence_zero_token_breakdown()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::context_breakdown::{ContextCategoryKind, branch_context_breakdown};
     let dir = tempdir()?;
@@ -596,7 +596,7 @@ fn mcp_three_tier_permission_precedence_and_zero_token_breakdown()
 }
 
 #[tokio::test]
-async fn deferred_mcp_call_enforces_three_tier_permissions_and_invalidates_permits()
+async fn deferred_mcp_call_enforces_three_tier_permissions_invalidates()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let engine =
@@ -684,7 +684,7 @@ async fn deferred_mcp_call_enforces_three_tier_permissions_and_invalidates_permi
 }
 
 #[test]
-fn speculative_edit_compound_policy_and_advertised_schema_gate_fail_closed()
+fn speculative_edit_compound_policy_advertised_schema_gate_fail()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("policy.sqlite3"))?;
@@ -781,7 +781,7 @@ fn speculative_edit_compound_policy_and_advertised_schema_gate_fail_closed()
 }
 
 #[test]
-fn speculative_edit_prompts_on_ask_interpreter_verify_and_delete_ops()
+fn speculative_edit_prompts_on_ask_interpreter_verify_delete_ops()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("approve.sqlite3"))?;
@@ -878,7 +878,7 @@ fn speculative_edit_prompts_on_ask_interpreter_verify_and_delete_ops()
 }
 
 #[tokio::test]
-async fn speculative_edit_dispatch_enforces_verified_workspace_roots_not_catalog_roots()
+async fn speculative_edit_dispatch_enforces_verified_workspace_roots()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let ws_verified = dir.path().join("verified_ws");
@@ -967,7 +967,7 @@ async fn speculative_edit_dispatch_enforces_verified_workspace_roots_not_catalog
 }
 
 #[test]
-fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
+fn dispatch_single_tool_never_passes_unverified_catalog() {
     let dispatch_src = format!(
         "{}\n{}",
         include_str!("agent_tools/dispatch/mod.rs"),
@@ -1007,8 +1007,8 @@ fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
 }
 
 #[test]
-fn dispatch_single_tool_offloads_storage_and_skill_handlers()
--> Result<(), Box<dyn std::error::Error>> {
+fn dispatch_single_tool_offloads_storage_skill_handlers() -> Result<(), Box<dyn std::error::Error>>
+{
     use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let dir = tempdir()?;
@@ -1090,8 +1090,8 @@ fn dispatch_single_tool_offloads_storage_and_skill_handlers()
 }
 
 #[test]
-fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
--> Result<(), Box<dyn std::error::Error>> {
+fn dispatch_with_progress_android_shell_offload_sqlite_io() -> Result<(), Box<dyn std::error::Error>>
+{
     use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let dir = tempdir()?;
@@ -1254,7 +1254,7 @@ async fn test_shell_provider(
 
 #[cfg(feature = "desktop-host")]
 #[tokio::test]
-async fn dispatch_with_progress_shell_uses_verified_narrowed_root_and_fails_closed_when_empty()
+async fn dispatch_progress_shell_uses_verified_narrowed_root_fails()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let parent_ws = dir.path().join("parent_ws");
@@ -1378,7 +1378,7 @@ async fn dispatch_with_progress_shell_uses_verified_narrowed_root_and_fails_clos
 }
 
 #[tokio::test]
-async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_when_empty()
+async fn dispatch_android_shell_uses_verified_narrowed_root_fails()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let parent_ws = dir.path().join("parent_android");
@@ -1517,7 +1517,7 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_whe
 }
 
 #[test]
-fn load_tool_permissions_skips_non_strings_and_fails_closed_on_non_objects()
+fn load_tool_permissions_skips_non_strings_fails_closed_non_objects()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("perms.sqlite"))?;

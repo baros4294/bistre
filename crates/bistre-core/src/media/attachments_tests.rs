@@ -6,7 +6,7 @@ use serde_json::json;
 use std::io::Write as _;
 
 #[test]
-fn extracts_docx_and_xlsx_text_without_mcp() -> Result<(), Box<dyn std::error::Error>> {
+fn extracts_docx_xlsx_text_without_mcp() -> Result<(), Box<dyn std::error::Error>> {
     let mut docx_buf = Vec::new();
     {
         let mut zw =
@@ -99,7 +99,7 @@ fn encodes_multimodal_attachments_across_big_3() -> Result<(), Box<dyn std::erro
 }
 
 #[test]
-fn multi_key_remote_cache_is_isolated_and_evictable() -> Result<(), Box<dyn std::error::Error>> {
+fn multi_key_remote_cache_is_isolated_evictable() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let k_a = remote_file_cache_key(
         ProviderDialect::GoogleGemini,
@@ -141,7 +141,7 @@ fn multi_key_remote_cache_is_isolated_and_evictable() -> Result<(), Box<dyn std:
 }
 
 #[tokio::test]
-async fn gemini_upload_polls_processing_until_active_and_openai_uploads_file_id()
+async fn gemini_upload_polls_processing_until_active_openai_uploads()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -326,7 +326,7 @@ async fn read_http_request_head(
 }
 
 #[test]
-fn extracts_pdf_literal_tj_hex_and_tounicode_cmap() -> Result<(), Box<dyn std::error::Error>> {
+fn extracts_pdf_literal_tj_hex_tounicode_cmap() -> Result<(), Box<dyn std::error::Error>> {
     let cmap =
         b"/CIDInit begincmap\n2 beginbfchar\n<0001> <005A>\n<0002> <65E5>\nendbfchar\nendcmap";
     let content = b"BT /F1 12 Tf 72 720 Td (Hello \\(PDF\\) \\101) Tj \
@@ -341,8 +341,7 @@ fn extracts_pdf_literal_tj_hex_and_tounicode_cmap() -> Result<(), Box<dyn std::e
 }
 
 #[test]
-fn extracts_flate_compressed_pdf_and_wires_text_fallback() -> Result<(), Box<dyn std::error::Error>>
-{
+fn extracts_flate_compressed_pdf_wires_text_fallback() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let stream = b"BT /F1 12 Tf (Flate stream OK) Tj 0 -14 Td [(Item) -200 (One)] TJ ET";
     let compressed = zlib_compress_via_zip(stream)?;
@@ -388,7 +387,7 @@ fn extracts_flate_compressed_pdf_and_wires_text_fallback() -> Result<(), Box<dyn
 }
 
 #[test]
-fn rejects_encrypted_corrupt_and_truncated_pdfs_with_typed_errors()
+fn rejects_encrypted_corrupt_truncated_pdfs_with_typed_errors()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let bad_hdr = extract_pdf_text(b"not a pdf")
@@ -433,7 +432,7 @@ fn rejects_encrypted_corrupt_and_truncated_pdfs_with_typed_errors()
 }
 
 #[test]
-fn anthropic_inline_image_cap_enforces_5mb_base64_and_raw_ceilings()
+fn anthropic_inline_image_cap_enforces_5mb_base64_raw_ceilings()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     assert_eq!(ANTHROPIC_MAX_INLINE_IMAGE_BASE64_BYTES, 5 * 1024 * 1024);
@@ -610,7 +609,7 @@ async fn preupload_routes_oversized_anthropic_image_to_files_api()
 }
 
 #[tokio::test]
-async fn prepare_anthropic_image_delivery_enforces_zdr_and_fail_closed()
+async fn prepare_anthropic_image_delivery_enforces_zdr_fail_closed()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::Ordering;
 
@@ -686,7 +685,7 @@ async fn prepare_anthropic_image_delivery_enforces_zdr_and_fail_closed()
 }
 
 #[tokio::test]
-async fn preupload_runs_concurrently_deduplicates_and_preserves_ephemeral_order()
+async fn preupload_runs_concurrently_deduplicates_preserves_ephemeral()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
@@ -723,7 +722,7 @@ async fn preupload_runs_concurrently_deduplicates_and_preserves_ephemeral_order(
 }
 
 #[test]
-fn current_thread_remote_cache_read_write_and_evict_offload_without_starving_worker()
+fn current_thread_remote_cache_read_write_evict_offload_without()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::off_worker::test_util::{
         assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
@@ -766,7 +765,7 @@ fn current_thread_remote_cache_read_write_and_evict_offload_without_starving_wor
 }
 
 #[test]
-fn office_text_rejects_corrupt_zip_and_oversized_part() -> Result<(), Box<dyn std::error::Error>> {
+fn office_text_rejects_corrupt_zip_oversized_part() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(extract_office_text(b"not a zip archive", "docx"), None);
     assert_eq!(extract_office_text(b"", "xlsx"), None);
     assert_eq!(extract_office_text(b"PK\x03\x04truncated", "pptx"), None);
@@ -785,7 +784,7 @@ fn office_text_rejects_corrupt_zip_and_oversized_part() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn pdf_text_bounds_oversized_literal_and_ignores_oversized_cmap_entries()
+fn pdf_text_bounds_oversized_literal_ignores_oversized_cmap_entries()
 -> Result<(), Box<dyn std::error::Error>> {
     let huge_src = "AA".repeat(32);
     let huge_dst = "0041".repeat(40);

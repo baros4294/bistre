@@ -131,7 +131,7 @@ fn verify_apk_archive_passes_for_valid_apk() -> Result<(), String> {
 }
 
 #[test]
-fn verify_apk_rejects_oversized_apk_and_oversized_so() -> Result<(), String> {
+fn verify_apk_rejects_oversized_apk_oversized_so() -> Result<(), String> {
     let dir = create_scratch_dir("bistre_verify_apk_oversized")?;
     let apk = dir.join("oversized.apk");
     let good_elf = make_elf64(0x4000);
@@ -158,7 +158,7 @@ fn verify_apk_rejects_oversized_apk_and_oversized_so() -> Result<(), String> {
 }
 
 #[test]
-fn verify_apk_rejects_unstripped_flutter_assets_and_bad_elf_alignment() -> Result<(), String> {
+fn verify_apk_rejects_unstripped_flutter_assets_bad_elf_alignment() -> Result<(), String> {
     let dir = create_scratch_dir("bistre_verify_apk_bad_assets")?;
     let apk = dir.join("bad.apk");
     let bad_elf = make_elf64(0x1000);
@@ -188,7 +188,7 @@ fn verify_apk_rejects_unstripped_flutter_assets_and_bad_elf_alignment() -> Resul
 
 #[cfg(unix)]
 #[test]
-fn verify_apk_runs_zipalign_and_aapt2_checks() -> Result<(), String> {
+fn verify_apk_runs_zipalign_aapt2_checks() -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = create_scratch_dir("bistre_verify_apk_tools")?;

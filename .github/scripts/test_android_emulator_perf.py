@@ -16,7 +16,7 @@ from _ci_test_helpers import REPO_ROOT, SCRIPTS_DIR
 
 
 class AndroidEmulatorPerfTests(unittest.TestCase):
-    def test_emulator_perf_dumps_crash_and_main_logcat_on_missing_process(self) -> None:
+    def test_emulator_perf_dumps_crash_main_logcat_on_missing_process(self) -> None:
         import zipfile
 
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
@@ -110,7 +110,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn(["logcat", "-b", "crash", "-d", "-t", "80"], adb_calls)
             self.assertIn(["logcat", "-d", "-t", "120"], adb_calls)
 
-    def test_emulator_perf_prepare_only_skips_emulator_boot_and_adb(self) -> None:
+    def test_emulator_perf_prepare_only_skips_emulator_boot_adb(self) -> None:
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -170,7 +170,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertTrue((avd_home / "bistre_ci_perf.ini").is_file())
             self.assertEqual(calls_log.read_text(encoding="utf-8").splitlines(), ["avdmanager"])
 
-    def test_emulator_perf_boot_only_and_reuse_running_emulator_handoff(self) -> None:
+    def test_emulator_perf_boot_only_reuse_running_emulator_handoff(self) -> None:
         import signal
         import zipfile
 
@@ -325,7 +325,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                     except ProcessLookupError:
                         pass
 
-    def test_build_android_ffi_uses_thin_lto_for_x86_64_and_fat_lto_for_arm64(self) -> None:
+    def test_build_android_ffi_uses_thin_lto_x86_64_fat_lto_arm64(self) -> None:
         script_text = (SCRIPTS_DIR / "build-android-ffi.sh").read_text(encoding="utf-8")
         self.assertIn('if [ "$abi" = "x86_64" ]; then', script_text)
         self.assertIn('export CARGO_PROFILE_RELEASE_LTO="thin"', script_text)
@@ -333,7 +333,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
         self.assertIn('export CARGO_PROFILE_RELEASE_LTO="fat"', script_text)
         self.assertIn('export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"', script_text)
 
-    def test_emulator_perf_reports_startup_trace_and_enforces_thresholds(self) -> None:
+    def test_emulator_perf_reports_startup_trace_enforces_thresholds(self) -> None:
         import zipfile
 
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
@@ -483,7 +483,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertNotEqual(high_pss.returncode, 0)
             self.assertIn("idle_total_pss 88064KB (86MiB) exceeds hard-fail threshold 80MiB", high_pss.stderr)
 
-    def test_emulator_perf_speed_profile_phase_telemetry_and_stable_ceiling(self) -> None:
+    def test_emulator_perf_speed_profile_phase_telemetry_stable_ceiling(self) -> None:
         import zipfile
 
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
@@ -724,7 +724,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("telemetry/diagnostic; not hard-failed on SwiftShader", summary_text)
             self.assertIn("`dart_isolate_ready->first_frame` (`220 ms`)", summary_text)
 
-            ci_doc = (REPO_ROOT / "docs/CI_AND_RELEASE.md").read_text(encoding="utf-8")
+            ci_doc = (REPO_ROOT / "docs/CI_RELEASE.md").read_text(encoding="utf-8")
             self.assertIn("coloredbox_delta_hard_fail_ms = 150", ci_doc)
             self.assertNotIn("max(ceil(main_best_delta_ms * 1.05), 75 ms)", ci_doc)
             self.assertIn("<= 900 ms", ci_doc)
@@ -791,7 +791,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertIn("ANDROID_COLOREDBOX_DELTA_HARD_FAIL_MS must be a non-negative integer", proc_invalid_cap.stderr)
             self.assertEqual(adb_invalid_cap, [])
 
-    def test_emulator_perf_parses_meminfo_categories_and_coloredbox_idle_pss_delta(self) -> None:
+    def test_emulator_perf_parses_meminfo_categories_coloredbox_idle(self) -> None:
         import zipfile
 
         script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
@@ -937,7 +937,7 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
                 "ColoredBox idle PSS floor (median of 3):** `52000 KB` / `51 MiB`", summary_text
             )
 
-    def test_android_meminfo_parser_extracts_categories_and_medians(self) -> None:
+    def test_android_meminfo_parser_extracts_categories_medians(self) -> None:
         if str(SCRIPTS_DIR) not in sys.path:
             sys.path.insert(0, str(SCRIPTS_DIR))
         import android_meminfo_parser as parser
@@ -1157,7 +1157,7 @@ Uptime: 123456 Realtime: 123456
             self.assertIn("| `.dex/.oat mmap` | `4000` | `3.9` |", summary_text)
             self.assertIn("| `Total PSS` | `56968` | `55.6` |", summary_text)
 
-    def test_android_proguard_rules_preserve_jni_and_flutter_entrypoints(self) -> None:
+    def test_android_proguard_rules_preserve_jni_flutter_entrypoints(self) -> None:
         rules = (
             REPO_ROOT / "apps/bistre_app/android/app/proguard-rules.pro"
         ).read_text(encoding="utf-8")

@@ -359,7 +359,7 @@ async fn prepare_ready(
 }
 
 #[tokio::test]
-async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn std::error::Error>> {
+async fn multi_step_prepare_step_benchmark_counts() -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(40, 12)?;
     let mut run = harness.durable_run();
     let _warmup = crate::compaction::estimate_tokens_for_text("warmup");
@@ -385,7 +385,7 @@ async fn multi_step_prepare_step_benchmark_and_counts() -> Result<(), Box<dyn st
 }
 
 #[tokio::test]
-async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
+async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
 -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(4, 2)?;
     let mut run = harness.durable_run();
@@ -432,7 +432,7 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_and_base_tokens()
 }
 
 #[tokio::test]
-async fn history_open_available_matches_compacted_non_compacted_and_disabled_permission()
+async fn history_open_available_matches_compacted_non_compacted()
 -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(1, 0)?;
     let append_masked =
@@ -696,7 +696,7 @@ async fn folded_thread_paginated_keeps_banner_only() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fee()
+async fn reserve_step_budget_enforces_thread_cap_priority_multiplier()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::provider_prefs::ProviderAdvancedPrefs;
     use crate::registry::ModelRates;
@@ -779,7 +779,7 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fe
 }
 
 #[tokio::test]
-async fn ensure_turn_snapshot_rebuilds_base_catalog_after_policy_invalidation()
+async fn ensure_turn_snapshot_rebuilds_base_catalog_after_policy()
 -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(2, 0)?;
     harness.storage.save_settings(AppSettings {
@@ -934,7 +934,7 @@ async fn update_thread_mode_change_revokes_inflight_act_tokens()
 }
 
 #[tokio::test]
-async fn resume_paused_survives_prepare_step_and_clears_on_end_turn_or_terminal_error()
+async fn resume_paused_survives_prepare_step_clears_end_turn_or()
 -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(2, 0)?;
     let mut run = harness.durable_run();

@@ -6,8 +6,8 @@ use super::run_guard::ActiveRunGuard;
 use super::*;
 
 #[tokio::test]
-async fn discover_and_load_skill_body_confines_thread_roots()
--> Result<(), Box<dyn std::error::Error>> {
+async fn discover_load_skill_body_confines_thread_roots() -> Result<(), Box<dyn std::error::Error>>
+{
     let data = tempfile::tempdir()?;
     let ws1 = tempfile::tempdir()?;
     let ws2 = tempfile::tempdir()?;
@@ -342,7 +342,7 @@ async fn active_run_guard_finish_reconciles_running_error_to_failed()
 }
 
 #[tokio::test]
-async fn active_run_guard_finish_preserves_terminal_and_parked_statuses()
+async fn active_run_guard_finish_preserves_terminal_parked_statuses()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine =
@@ -700,7 +700,7 @@ async fn cancel_flag_drop_records_cancelled() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn abnormal_drop_runs_off_tokio_worker_and_signals_after_commit()
+async fn abnormal_drop_runs_off_tokio_worker_signals_after_commit()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine =
@@ -1173,7 +1173,7 @@ fn agent_production_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn s
 }
 
 #[tokio::test]
-async fn stop_previous_run_cancels_parked_runs_and_fails_unfinished_intents()
+async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine =
@@ -1272,7 +1272,7 @@ async fn stop_previous_run_cancels_parked_runs_and_fails_unfinished_intents()
 }
 
 #[tokio::test]
-async fn network_restored_skips_live_worker_threads_for_backoff_and_sleep_paused()
+async fn network_restored_skips_live_worker_threads_backoff_sleep_paused()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine =
@@ -1428,7 +1428,7 @@ async fn memory_rpc_boundaries_reject_invalid_scope_strings()
 }
 
 #[tokio::test]
-async fn cancel_active_run_racing_with_teardown_never_leaves_waiting_approval_parked()
+async fn cancel_active_run_racing_teardown_never_leaves_waiting()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine =
@@ -1477,7 +1477,7 @@ async fn cancel_active_run_racing_with_teardown_never_leaves_waiting_approval_pa
 }
 
 #[tokio::test]
-async fn cancel_parked_runs_cancels_waiting_approval_and_fails_pending_intents()
+async fn cancel_parked_runs_cancels_waiting_approval_fails_pending()
 -> Result<(), Box<dyn std::error::Error>> {
     let data = tempfile::tempdir()?;
     let engine =

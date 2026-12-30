@@ -22,11 +22,11 @@ pub mod i18n;
 pub mod io_util;
 mod json_dom_checks;
 pub mod lints_registry_checks;
+pub mod naming_checks;
 pub mod orphan_checks;
 pub mod perf;
 pub mod release_prepare;
 pub mod settings_checks;
-mod shard_checks;
 pub mod size_check;
 mod slop_blockquote;
 pub mod slop_checks;
@@ -84,15 +84,10 @@ pub(crate) use allowlist_checks::{
     check_allowlist_dirs, check_allowlist_paths, check_dart_lint_allowlists,
 };
 pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
-pub use shard_checks::{
-    DEFAULT_FLUTTER_SHARDS, GeneratedShardsReport, check_flutter_test_shards,
-    generate_flutter_shards,
-};
 
 /// Live `bistre-tool` CLI subcommands handled by `tools/bistre-tool/src/main.rs`.
 pub const CLI_SUBCOMMANDS: &[&str] = &[
     "check",
-    "generate-flutter-shards",
     "i18n-check",
     "i18n-gen",
     "verify-apk",
@@ -145,24 +140,30 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
     let mut findings = Vec::new();
     let mut rust_sources = BTreeMap::new();
 
+    let mut tracked_paths = Vec::new();
     if staged {
         for (rel, text) in list_staged_blobs(repo_root)? {
             text_checks::scan_text_file(&rel, &text, &mut findings);
+            naming_checks::scan_history_noise_and_test_names(&rel, &text, &mut findings);
             if is_rust_crate_file(&rel) {
-                rust_sources.insert(rel, text);
+                rust_sources.insert(rel.clone(), text);
             }
+            tracked_paths.push(rel);
         }
     } else {
         for rel in list_workspace_files(repo_root)? {
+            tracked_paths.push(rel.clone());
             let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
                 continue;
             };
             text_checks::scan_text_file(&rel, &text, &mut findings);
+            naming_checks::scan_history_noise_and_test_names(&rel, &text, &mut findings);
             if is_rust_crate_file(&rel) {
                 rust_sources.insert(rel, text);
             }
         }
     }
+    naming_checks::check_repo_file_names(&tracked_paths, &mut findings);
 
     if !rust_sources.is_empty() {
         findings.extend(lint_source_map(&rust_sources));
@@ -185,7 +186,6 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         workflow_checks::check_desktop_self_test_gate_sync(repo_root, &mut findings);
         color_checks::check_bistre_palette_colors(repo_root, &mut findings);
         asset_checks::check_flutter_assets(repo_root, &mut findings);
-        check_flutter_test_shards(repo_root, &mut findings);
         orphan_checks::check_orphaned_rust_files(repo_root, &mut findings);
         orphan_checks::check_dead_c_abi_exports(repo_root, &mut findings);
         settings_checks::check_dead_app_settings_fields(repo_root, &mut findings);

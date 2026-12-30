@@ -716,7 +716,7 @@ fn concurrent_agent_run_reads_never_see_torn_streamed_chunks() -> TestResult {
 }
 
 #[test]
-fn update_agent_run_rejects_illegal_terminal_transitions_under_contention() -> TestResult {
+fn update_agent_run_rejects_illegal_terminal_transitions_under() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("atomic_transitions.sqlite"))?;
     let thread = storage.create_thread(None, "AtomicRace", ThreadMode::Act, None, None)?;

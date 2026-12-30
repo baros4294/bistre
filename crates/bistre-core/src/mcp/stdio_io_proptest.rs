@@ -90,7 +90,7 @@ async fn read_bounded_line_rejects_oversized_eof_without_newline()
 }
 
 #[tokio::test]
-async fn handle_stdout_line_quarantines_malformed_method_and_invalid_request_id()
+async fn handle_stdout_line_quarantines_malformed_method_invalid()
 -> Result<(), Box<dyn std::error::Error>> {
     let shared = test_shared_transport();
     let (tx, mut rx) = mpsc::channel(8);

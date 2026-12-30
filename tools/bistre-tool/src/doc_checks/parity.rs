@@ -129,7 +129,7 @@ fn is_code_architecture_mandate_doc(rel: &str) -> bool {
         "SOUL.md"
             | "AGENTS.md"
             | "docs/ARCHITECTURE.md"
-            | "docs/PROVIDERS_AND_AGENT.md"
+            | "docs/PROVIDERS_AGENT.md"
             | ".agents/skills/fullstack-architect/SKILL.md"
             | ".agents/skills/plan/SKILL.md"
             | ".agents/skills/verify-test/SKILL.md"
@@ -181,7 +181,7 @@ fn is_ui_verification_mandate_doc(rel: &str) -> bool {
         "SOUL.md"
             | "AGENTS.md"
             | "docs/UI_DESIGN.md"
-            | "docs/CI_AND_RELEASE.md"
+            | "docs/CI_RELEASE.md"
             | ".agents/skills/fullstack-architect/SKILL.md"
             | ".agents/skills/plan/SKILL.md"
             | ".agents/skills/verify-test/SKILL.md"
@@ -201,7 +201,7 @@ fn is_technical_writing_mandate_doc(rel: &str) -> bool {
         rel,
         "SOUL.md"
             | "AGENTS.md"
-            | "docs/CI_AND_RELEASE.md"
+            | "docs/CI_RELEASE.md"
             | ".agents/skills/fullstack-architect/SKILL.md"
             | ".agents/skills/verify-test/SKILL.md"
     )

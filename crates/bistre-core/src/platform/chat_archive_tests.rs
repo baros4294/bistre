@@ -6,7 +6,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn export_wire_format_and_single_pass_blob_dedup_preserve_order() -> TestResult {
+fn export_wire_format_single_pass_blob_dedup_preserve_order() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
     let att_a = store_attachment_bytes(
@@ -116,7 +116,7 @@ fn import_accepts_all_three_supported_formats() -> TestResult {
 }
 
 #[test]
-fn prepare_chat_import_enforces_version_and_count_caps() -> TestResult {
+fn prepare_chat_import_enforces_version_count_caps() -> TestResult {
     let v0 = r#"{"format_version":0,"exported_at_ms":1,"threads":[]}"#;
     let err_v0 = prepare_chat_import(v0, None)
         .err()
@@ -179,7 +179,7 @@ fn prepare_chat_import_enforces_version_and_count_caps() -> TestResult {
 }
 
 #[test]
-fn prepare_chat_import_collects_valid_blobs_and_rejects_escape_paths() -> TestResult {
+fn prepare_chat_import_collects_valid_blobs_rejects_escape_paths() -> TestResult {
     let dir = tempdir()?;
     let valid_json = serde_json::json!({
         "format_version": 2,

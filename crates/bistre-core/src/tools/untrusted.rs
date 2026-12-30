@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn wrap_untrusted_bounded_leaves_short_content_unmarked_and_handles_zero_cap() {
+    fn wrap_untrusted_bounded_leaves_short_content_unmarked_handles() {
         let short = wrap_untrusted_bounded("blob:a.txt", "ok", 1024);
         assert!(short.contains("\nok\n</untrusted_data_"));
         assert!(!short.contains("[...truncated...]"));

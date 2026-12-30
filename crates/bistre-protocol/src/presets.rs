@@ -92,7 +92,7 @@ mod tests {
     use crate::dialect::is_loopback_url;
 
     #[test]
-    fn curated_presets_cover_big_four_and_custom_only() {
+    fn curated_presets_cover_big_four_custom_only() {
         let names: Vec<&str> = PROVIDER_PRESETS.iter().map(|p| p.name).collect();
         assert_eq!(
             names,
@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn requires_api_key_for_endpoint_enforces_big_four_and_allows_keyless_custom() {
+    fn requires_api_key_endpoint_enforces_big_four_allows_keyless() {
         for cloud_url in [
             "https://openrouter.ai/api/v1",
             "https://eu.openrouter.ai/api/v1",

@@ -1,4 +1,4 @@
-//! Deterministic check ensuring `docs/CI_AND_RELEASE.md` documents every workflow
+//! Deterministic check ensuring `docs/CI_RELEASE.md` documents every workflow
 //! under `.github/workflows/` and never lists `main`-only or nightly-only workflow
 //! jobs as `pull_request` checks.
 
@@ -16,14 +16,11 @@ use crate::io_util::read_string_opt;
 pub(crate) use expr::expr_allows_pull_request;
 pub use release_gates::{check_desktop_self_test_gate_sync, check_no_scheduled_auto_release};
 
-pub(super) const CI_DOC_REL: &str = "docs/CI_AND_RELEASE.md";
+pub(super) const CI_DOC_REL: &str = "docs/CI_RELEASE.md";
 const PUBLISH_DEMO_WORKFLOW_REL: &str = ".github/workflows/publish-demo-assets.yml";
 const SHOWCASE_FRESHNESS_RULE: &str = "showcase-asset-freshness";
-const SHOWCASE_REQUIRED_DOCS: &[&str] = &[
-    "docs/UI_DESIGN.md",
-    "docs/CI_AND_RELEASE.md",
-    "CONTRIBUTING.md",
-];
+const SHOWCASE_REQUIRED_DOCS: &[&str] =
+    &["docs/UI_DESIGN.md", "docs/CI_RELEASE.md", "CONTRIBUTING.md"];
 const FALLBACK_NON_PR_CHECKS: &[&str] = &["codeql", "mutation testing", "cargo-mutants"];
 
 #[derive(Default)]
@@ -35,7 +32,7 @@ struct WorkflowInventory {
     non_pr_display_names: BTreeSet<String>,
 }
 
-/// Verifies `docs/CI_AND_RELEASE.md` documents every workflow under
+/// Verifies `docs/CI_RELEASE.md` documents every workflow under
 /// `.github/workflows/` and does not list `main`-only, nightly-only,
 /// release-only, or absent security/mutation jobs in its `pull_request` sections.
 pub fn check_workflow_doc_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
@@ -80,7 +77,7 @@ pub fn check_workflow_doc_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
 
 /// Verifies `.github/workflows/publish-demo-assets.yml` stays wired to refresh
 /// showcase hero PNGs and 60 fps MP4 walkthroughs on `main` and stays referenced
-/// cleanly in `docs/UI_DESIGN.md`, `docs/CI_AND_RELEASE.md`, and `CONTRIBUTING.md`.
+/// cleanly in `docs/UI_DESIGN.md`, `docs/CI_RELEASE.md`, and `CONTRIBUTING.md`.
 pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Finding>) {
     let Some(wf_text) = read_string_opt(&repo_root.join(PUBLISH_DEMO_WORKFLOW_REL)) else {
         findings.push(Finding::error(
@@ -88,22 +85,14 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
             1,
             SHOWCASE_FRESHNESS_RULE,
             "Missing `.github/workflows/publish-demo-assets.yml` required to keep showcase hero PNGs and 60 fps MP4 walkthroughs fresh on `main`.",
-            "Restore `.github/workflows/publish-demo-assets.yml` (see `docs/UI_DESIGN.md` and `docs/CI_AND_RELEASE.md`).",
+            "Restore `.github/workflows/publish-demo-assets.yml` (see `docs/UI_DESIGN.md` and `docs/CI_RELEASE.md`).",
         ));
         return;
     };
 
     let required_workflow_markers: &[(&str, &str)] = &[
-        ("push:", "`push` trigger"),
+        ("workflow_dispatch:", "`workflow_dispatch` trigger"),
         ("main", "`main` branch target"),
-        (
-            "apps/bistre_app/lib/**",
-            "`apps/bistre_app/lib/**` UI path filter",
-        ),
-        (
-            "tools/_demo_mp4_*.py",
-            "`tools/_demo_mp4_*.py` demo assembly helper path filter",
-        ),
         (
             "test/demo_capture.dart",
             "`test/demo_capture.dart` frame capture step",
@@ -130,6 +119,16 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
         ),
     ];
 
+    if wf_text.lines().any(|l| l.trim() == "push:") {
+        findings.push(Finding::error(
+            PUBLISH_DEMO_WORKFLOW_REL,
+            1,
+            SHOWCASE_FRESHNESS_RULE,
+            "Showcase asset workflow must not auto-trigger on every `main` push.",
+            "Trigger `.github/workflows/publish-demo-assets.yml` via `workflow_dispatch` so `main` CI and caches are not thrashed.",
+        ));
+    }
+
     for &(needle, label) in required_workflow_markers {
         if !wf_text.contains(needle) {
             findings.push(Finding::error(
@@ -137,7 +136,7 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
                 1,
                 SHOWCASE_FRESHNESS_RULE,
                 format!("Showcase asset workflow is missing {label}."),
-                "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs on `main` pushes (see `docs/CI_AND_RELEASE.md`).",
+                "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs on `main` pushes (see `docs/CI_RELEASE.md`).",
             ));
         }
     }
@@ -152,7 +151,7 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
             1,
             SHOWCASE_FRESHNESS_RULE,
             "Showcase asset workflow is missing `tools/assemble_demo_mp4.py --all` or preset-split `--preset` (desktop + mobile) assembly/audit step.",
-            "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs on `main` pushes (see `docs/CI_AND_RELEASE.md`).",
+            "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs on `main` pushes (see `docs/CI_RELEASE.md`).",
         ));
     }
 

@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn classify_tool_replay_safety_distinguishes_reads_from_side_effects() {
+    fn classify_tool_replay_safety_distinguishes_reads_side_effects() {
         for safe in ["read", "grep", "glob"] {
             assert_eq!(
                 classify_tool_replay_safety(safe),
@@ -336,7 +336,7 @@ mod tests {
     /// halted, or mid-tool) is failed as interrupted, and a side-effecting tool step that was
     /// in flight is marked interrupted so it never runs again. A second scan finds nothing.
     #[test]
-    fn a_restart_leaves_no_run_running_and_never_replays_side_effects()
+    fn a_restart_leaves_no_run_running_never_replays_side_effects()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("durable.sqlite"))?;
@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_after_compaction_keeps_the_summary_and_interrupts_the_run()
+    fn a_restart_after_compaction_keeps_the_summary_interrupts_the_run()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let db_path = dir.path().join("compact_resume.sqlite");

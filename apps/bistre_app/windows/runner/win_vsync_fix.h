@@ -2,7 +2,7 @@
 #define RUNNER_WIN_VSYNC_FIX_H_
 
 // Stabilizes Flutter Windows' vsync clock on Flutter 3.50.x:
-// 1. Upstream Flutter (flutter/flutter#97334, #190289) calls
+// 1. Upstream Flutter calls
 //    `DwmGetCompositionTimingInfo` on every vsync and snaps system uptime from
 //    clock zero (`SnapToNextTick(now, 0, interval)`). When DWM's `rateRefresh`
 //    oscillates by 100 ns on multi-day uptimes, the frame grid jumps phase

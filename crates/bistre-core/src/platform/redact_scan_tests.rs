@@ -7,7 +7,7 @@ use std::time::Instant;
 use super::*;
 
 #[test]
-fn redacts_all_prefix_token_classes_and_respects_bounds() {
+fn redacts_all_prefix_token_classes_respects_bounds() {
     let jwt =
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
     let tokens = [
@@ -38,7 +38,7 @@ fn redacts_all_prefix_token_classes_and_respects_bounds() {
 }
 
 #[test]
-fn redacts_schemes_headers_queries_and_kv_secrets() {
+fn redacts_schemes_headers_queries_kv_secrets() {
     assert_eq!(
         redact_preserving_layout("Bearer tok_12345678"),
         "Bearer [REDACTED]"
@@ -74,7 +74,7 @@ fn redacts_schemes_headers_queries_and_kv_secrets() {
 }
 
 #[test]
-fn redacts_home_paths_and_emails_and_borrows_clean_input() {
+fn redacts_home_paths_emails_borrows_clean_input() {
     assert_eq!(
         redact_preserving_layout(r"C:\Users\alice\repo\a.rs"),
         r"~\repo\a.rs"

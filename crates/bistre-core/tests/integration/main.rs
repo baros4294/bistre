@@ -9,4 +9,4 @@ mod sandbox_confinement_redteam;
 mod shell_argument_confinement;
 mod vault_lifecycle;
 mod wire_replay_harness;
-mod wire_tap_and_replay_fidelity;
+mod wire_tap_replay;

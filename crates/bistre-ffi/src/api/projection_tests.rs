@@ -68,7 +68,7 @@ fn sample_agent_run(id: &str, text: String, thinking: String) -> AgentRunRecord 
 }
 
 #[test]
-fn provider_presets_bin_and_provider_projection_expose_curated_policy()
+fn provider_presets_bin_provider_projection_expose_curated_policy()
 -> Result<(), Box<dyn std::error::Error>> {
     let raw = provider_presets_bin();
     let mut r = bistre_protocol::binary_ipc::BinReader::new(&raw);
@@ -134,7 +134,7 @@ fn provider_presets_bin_and_provider_projection_expose_curated_policy()
 }
 
 #[test]
-fn ffi_err_preserves_key_and_detail() {
+fn ffi_err_preserves_key_detail() {
     assert_eq!(
         ffi_err(BistreError::new(DiagnosticKey::StorageNotFound)),
         "diag.storage.not_found"
@@ -149,7 +149,7 @@ fn ffi_err_preserves_key_and_detail() {
 }
 
 #[test]
-fn binary_node_projection_preserves_fields_without_leaking_hidden_keys()
+fn binary_node_projection_preserves_fields_without_leaking()
 -> Result<(), Box<dyn std::error::Error>> {
     let raw_meta = json!({
         "model_id": "test-chat-model",
@@ -206,7 +206,7 @@ fn binary_node_projection_preserves_fields_without_leaking_hidden_keys()
 }
 
 #[test]
-fn delta_batch_delivers_all_chunks_for_same_node_and_mixed_nodes() {
+fn delta_batch_delivers_all_chunks_for_same_node_mixed_nodes() {
     let mut pending = None;
     let mut out: Vec<EventFrame> = Vec::new();
     let same_chunks = vec![
@@ -281,7 +281,7 @@ fn delta_batch_delivers_all_chunks_for_same_node_and_mixed_nodes() {
 }
 
 #[test]
-fn pre_attached_event_receiver_buffers_early_events_and_signals_lag_on_overflow() {
+fn pre_attached_event_receiver_buffers_early_events_signals_lag() {
     let (tx, mut rx) = tokio::sync::broadcast::channel::<EngineEvent>(4);
     for idx in 0..3_u32 {
         assert!(
@@ -314,7 +314,7 @@ fn pre_attached_event_receiver_buffers_early_events_and_signals_lag_on_overflow(
 }
 
 #[test]
-fn encode_event_frame_emits_envelope_fields_distinct_from_subagent_mailbox_seq()
+fn encode_event_frame_emits_envelope_fields_distinct_subagent()
 -> Result<(), Box<dyn std::error::Error>> {
     let frame = crate::api::encode_event_frame(SequencedEngineEvent {
         daemon_epoch: Some(99),
@@ -346,7 +346,7 @@ fn encode_event_frame_emits_envelope_fields_distinct_from_subagent_mailbox_seq()
 }
 
 #[test]
-fn projected_agent_run_binary_codec_clips_buffers_on_utf8_boundaries()
+fn projected_agent_run_binary_codec_clips_buffers_utf8_boundaries()
 -> Result<(), Box<dyn std::error::Error>> {
     let long_text = "é".repeat(AGENT_RUN_PARTIAL_TEXT_MAX_CHARS + 50);
     let long_thinking = "日".repeat(AGENT_RUN_PARTIAL_THINKING_MAX_CHARS + 40);
@@ -381,7 +381,7 @@ fn projected_agent_run_binary_codec_clips_buffers_on_utf8_boundaries()
 }
 
 #[test]
-fn thinking_deltas_coalesce_and_flush_on_kind_switch() {
+fn thinking_deltas_coalesce_flush_on_kind_switch() {
     let mut pending = None;
     let mut out: Vec<EventFrame> = Vec::new();
     assert!(buffer_thinking_with(
@@ -431,7 +431,7 @@ fn thinking_deltas_coalesce_and_flush_on_kind_switch() {
 }
 
 #[test]
-fn encode_event_frame_clips_run_state_changed_buffers_without_value_dom()
+fn encode_event_frame_clips_run_state_changed_buffers_without()
 -> Result<(), Box<dyn std::error::Error>> {
     let run = sample_agent_run(
         "run-evt",

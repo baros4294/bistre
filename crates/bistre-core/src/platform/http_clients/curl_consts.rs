@@ -155,7 +155,7 @@ mod tests {
     use super::{CURL_CSELECT_IN, CURL_CSELECT_OUT, decode_poll_revents};
 
     #[test]
-    fn decode_poll_revents_respects_interest_and_error_flags() {
+    fn decode_poll_revents_respects_interest_error_flags() {
         assert_eq!(
             decode_poll_revents(libc::POLLIN, true, false),
             CURL_CSELECT_IN

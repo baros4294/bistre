@@ -353,7 +353,7 @@ fn mk_memory(
 }
 
 #[test]
-fn memory_cjk_corrupt_index_falls_back_rebuilds_and_keeps_secure_delete() -> BistreResult<()> {
+fn memory_cjk_corrupt_index_falls_back_rebuilds_keeps_secure_delete() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("mem_cjk_corrupt.sqlite");
     let store = StorageHandle::open(&db_path)?;
@@ -448,7 +448,7 @@ fn upsert_mem(
 }
 
 #[test]
-fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
+fn memory_cjk_corrupt_read_allows_mutations_rebuilds() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("mem_cjk_corrupt_writes.db");
     let store = StorageHandle::open(&db_path)?;
@@ -562,7 +562,7 @@ fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
 }
 
 #[test]
-fn memory_cjk_corrupt_read_allows_factory_reset_and_rebuilds() -> BistreResult<()> {
+fn memory_cjk_corrupt_read_allows_factory_reset_rebuilds() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("mem_cjk_corrupt_reset.db");
     let store = StorageHandle::open(&db_path)?;
@@ -603,7 +603,7 @@ fn memory_cjk_corrupt_read_allows_factory_reset_and_rebuilds() -> BistreResult<(
 }
 
 #[test]
-fn memory_cjk_enforces_strict_workspace_and_scope_isolation() -> BistreResult<()> {
+fn memory_cjk_enforces_strict_workspace_scope_isolation() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("mem_cjk_iso.db")?;
     let a1 = store.create_thread(Some("ws-a".into()), "A1", ThreadMode::Act, None, None)?;
     let b1 = store.create_thread(Some("ws-b".into()), "B1", ThreadMode::Act, None, None)?;

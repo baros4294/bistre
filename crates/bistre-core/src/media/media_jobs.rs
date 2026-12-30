@@ -227,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn video_job_serde_preserves_wire_shape_and_defaults_booked()
+    fn video_job_serde_preserves_wire_shape_defaults_booked()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut tasks_job = job("u3", 42);
         tasks_job.api = VideoApi::Tasks;

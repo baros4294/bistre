@@ -28,6 +28,6 @@ Load at most 1-2 matching `SKILL.md` files on demand.
 ## Subsystem Pointers & Tooling
 
 - Rust core, daemon/FFI, SQLite, vault, security (`docs/ARCHITECTURE.md`): `cargo check -p <crate>`, `just lint-rust`, `bistre-tool ffi-isolation`.
-- Providers, replay, agent loop, tools, MCP, skills (`docs/PROVIDERS_AND_AGENT.md`): `cargo nextest run -p <crate> <name>`, `just test-rust`.
+- Providers, replay, agent loop, tools, MCP, skills (`docs/PROVIDERS_AGENT.md`): `cargo nextest run -p <crate> <name>`, `just test-rust`.
 - UI Design Spec, Ink Primitives, a11y, l10n (`docs/UI_DESIGN.md`): `just lint-dart`, `just test-flutter`, `just test-goldens`, `bistre-tool i18n-check` / `i18n-gen`.
-- Local gates, CI tiers, release/OTA (`docs/CI_AND_RELEASE.md`): `just check`, `just check-all`, `just check-full`, `tools/bistre-tool`.
+- Local gates, CI tiers, release/OTA (`docs/CI_RELEASE.md`): `just check`, `just check-all`, `just check-full`, `tools/bistre-tool`.

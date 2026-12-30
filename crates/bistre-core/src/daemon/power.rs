@@ -327,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_inhibitor_reports_unavailable_and_retries_only_after_backoff() {
+    fn failed_inhibitor_reports_unavailable_retries_only_after_backoff() {
         let backend = Arc::new(FlakyBackend {
             attempts: Counter::new(0),
             fail_first: 1,
@@ -365,7 +365,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn did_resume_evicts_http_pools_and_wakes_cron_scheduler() {
+    async fn did_resume_evicts_http_pools_wakes_cron_scheduler() {
         let coord = PowerCoordinator::new(Arc::new(NoopPowerGuardBackend));
         let wake = crate::cron::cron_wake_notify();
         let notified = wake.notified();
@@ -396,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn pause_without_active_lease_does_not_leak_and_policy_toggles_cleanly() {
+    fn pause_without_active_lease_does_not_leak_policy_toggles_cleanly() {
         let coord = PowerCoordinator::new(Arc::new(NoopPowerGuardBackend));
         let idle_pause = coord.pause_for_user();
         drop(idle_pause);

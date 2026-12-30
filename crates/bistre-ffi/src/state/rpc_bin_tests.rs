@@ -26,7 +26,7 @@ fn rpc_bin_method_table_is_strictly_sorted_for_binary_search() {
 }
 
 #[test]
-fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
+fn passes_through_matching_projection_bytes_fails_closed_otherwise() {
     let render_bytes = vec![1_u8, 2, 3, 4];
     let unfold_bytes = vec![4_u8, 3, 2, 1];
     let settings_bytes = vec![5_u8, 6, 7];
@@ -147,7 +147,7 @@ fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
 }
 
 #[test]
-fn passes_through_history_payload_bytes_and_rejects_mismatches()
+fn passes_through_history_payload_bytes_rejects_mismatches()
 -> Result<(), Box<dyn std::error::Error>> {
     let threads = vec![ThreadSummary {
         id: "t1".into(),

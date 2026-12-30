@@ -310,7 +310,7 @@ mod tests {
     }
 
     #[test]
-    fn cow_str_borrows_unescaped_and_owns_escaped() -> Result<(), serde_json::Error> {
+    fn cow_str_borrows_unescaped_owns_escaped() -> Result<(), serde_json::Error> {
         let borrowed: CowStr<'_> = serde_json::from_str("\"thread_id\"")?;
         assert!(matches!(borrowed.0, Cow::Borrowed("thread_id")));
         assert_eq!(borrowed.as_str(), "thread_id");
@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn content_buffering_scanner_catches_tag_untagged_and_flatten() {
+    fn content_buffering_scanner_catches_tag_untagged_flatten() {
         let bad = r#"
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind")]
@@ -538,7 +538,7 @@ enum OkSerializeOnly { A { x: u8 } }
     }
 
     #[test]
-    fn thin_deserialize_rename_alias_default_and_escaped_keys() -> Result<(), serde_json::Error> {
+    fn thin_deserialize_rename_alias_default_escaped_keys() -> Result<(), serde_json::Error> {
         #[derive(Debug, PartialEq, Eq, crate::ThinDeserialize)]
         #[thin_serde(rename_all = "camelCase")]
         struct CamelWire {
@@ -583,7 +583,7 @@ enum OkSerializeOnly { A { x: u8 } }
     }
 
     #[test]
-    fn thin_deserialize_borrow_bound_and_snake_case() -> Result<(), serde_json::Error> {
+    fn thin_deserialize_borrow_bound_snake_case() -> Result<(), serde_json::Error> {
         #[derive(Debug, Default, crate::ThinDeserialize)]
         #[thin_serde(default, rename_all = "snake_case", bound(deserialize = "'de: 'a"))]
         struct BorrowedWire<'a> {
@@ -607,7 +607,7 @@ enum OkSerializeOnly { A { x: u8 } }
     }
 
     #[test]
-    fn thin_deserialize_errors_missing_unknown_and_duplicate() {
+    fn thin_deserialize_errors_missing_unknown_duplicate() {
         #[derive(Debug, crate::ThinDeserialize)]
         #[thin_serde(deny_unknown_fields)]
         struct StrictWire {

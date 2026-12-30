@@ -385,7 +385,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn streaming_blake3_matches_direct_hash_and_rejects_oversized_or_empty()
+    fn streaming_blake3_matches_direct_hash_rejects_oversized_or_empty()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let payload: Vec<u8> = (0..(HASH_STREAM_BUF_BYTES + 123))

@@ -129,7 +129,7 @@ fn servers_that_need_input_or_look_unsafe_are_left_out() -> TestResult {
 }
 
 #[test]
-fn registry_rejects_loopback_private_remotes_and_traversal_package_tokens() -> TestResult {
+fn registry_rejects_loopback_private_remotes_traversal_package() -> TestResult {
     let body = page(&serde_json::json!([
         { "server": { "name": "x/loop1", "remotes": [
             { "type": "streamable-http", "url": "https://127.0.0.1:8443/mcp" }
@@ -169,7 +169,7 @@ fn registry_rejects_loopback_private_remotes_and_traversal_package_tokens() -> T
 }
 
 #[test]
-fn malformed_shapes_escaped_strings_and_page_cap() -> TestResult {
+fn malformed_shapes_escaped_strings_page_cap() -> TestResult {
     assert!(parse_registry_page(b"{\"servers\": \"not-an-array\"}").is_err());
     assert!(parse_registry_page(b"{\"servers\": null}").is_err());
     assert!(parse_registry_page(b"{\"servers\": {}}").is_err());
@@ -209,7 +209,7 @@ fn malformed_shapes_escaped_strings_and_page_cap() -> TestResult {
 }
 
 #[test]
-fn package_and_version_byte_validators_match_exact_grammars() {
+fn package_version_byte_validators_match_exact_grammars() {
     assert!(is_safe_npm_package("~pkg_1.2-beta@1.0.0-RC.1+build"));
     assert!(is_safe_npm_package("@~scope/pkg@1.2.3"));
     assert!(!is_safe_npm_package(""));

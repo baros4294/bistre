@@ -708,7 +708,7 @@ proptest::proptest! {
 }
 
 #[test]
-fn shell_secret_parser_blocks_colon_revisions_fd_redirects_and_short_dot_globs() {
+fn shell_secret_parser_blocks_colon_revisions_fd_redirects_short() {
     for blocked in [
         "git show HEAD:.env",
         "git show :.env",
@@ -747,7 +747,7 @@ fn shell_secret_parser_blocks_colon_revisions_fd_redirects_and_short_dot_globs()
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_js_pkg_manager_and_pytest_bypasses() {
+fn direct_shell_allowlist_blocks_js_pkg_manager_pytest_bypasses() {
     for blocked in [
         "npm ls --onload-script=evil.js",
         "npm ls --onload-script evil.js",
@@ -793,7 +793,7 @@ fn direct_shell_allowlist_blocks_js_pkg_manager_and_pytest_bypasses() {
 }
 
 #[test]
-fn direct_shell_allowlist_blocks_rg_cmake_rustc_and_pub_upgrade_bypasses() {
+fn direct_shell_allowlist_blocks_rg_cmake_rustc_pub_upgrade() {
     for blocked in [
         "rg --hyperlink-format=default --hostname-bin=id foo src",
         "rg --hostname-bin id foo src",

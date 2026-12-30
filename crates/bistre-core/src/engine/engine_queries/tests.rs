@@ -22,7 +22,7 @@ fn open_test_engine() -> BistreResult<(tempfile::TempDir, Arc<InProcessEngine>)>
 }
 
 #[test]
-fn background_integrity_reclaims_memory_on_success_and_error() -> BistreResult<()> {
+fn background_integrity_reclaims_memory_on_success_error() -> BistreResult<()> {
     let dir = tempfile::tempdir().map_err(|_| BistreError::new(DiagnosticKey::StorageIoError))?;
     let db_path = dir.path().join("reclaim_check.sqlite");
     {
@@ -83,7 +83,7 @@ async fn empty_db_queries_return_clean_empty_results() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn query_methods_reject_empty_and_malformed_ids() -> BistreResult<()> {
+async fn query_methods_reject_empty_malformed_ids() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     let oversize = "a".repeat(300);
     for bad_id in ["", "   ", " id ", "bad\0id", "line\nbreak", &oversize] {
@@ -142,7 +142,7 @@ async fn query_methods_reject_empty_and_malformed_ids() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn missing_conversation_and_anchor_fail_closed() -> BistreResult<()> {
+async fn missing_conversation_anchor_fail_closed() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     assert_eq!(
         load_thread_context(&engine.storage, "missing-thread")
@@ -184,7 +184,7 @@ async fn missing_conversation_and_anchor_fail_closed() -> BistreResult<()> {
 }
 
 #[tokio::test]
-async fn boundary_limits_and_malformed_filters_are_enforced() -> BistreResult<()> {
+async fn boundary_limits_malformed_filters_are_enforced() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     let zero_window = engine.boot_snapshot(0).await?;
     assert_eq!(zero_window.active_nodes.len(), 0);
@@ -264,8 +264,7 @@ async fn boundary_limits_and_malformed_filters_are_enforced() -> BistreResult<()
 }
 
 #[tokio::test]
-async fn window_and_outline_projections_succeed_on_real_branch_and_enforce_invariants()
--> BistreResult<()> {
+async fn window_outline_projections_succeed_real_branch_enforce() -> BistreResult<()> {
     let (_dir, engine) = open_test_engine()?;
     let thread = engine
         .storage

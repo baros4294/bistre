@@ -53,7 +53,7 @@ fn openrouter_only_fields_go_to_openrouter_only() {
 /// Under default stateless settings (`store: false`, `ReasoningEffort::ModelDefault`),
 /// `OpenAI` Responses requests `reasoning.encrypted_content` so multi-turn reasoning stays intact.
 #[test]
-fn openai_responses_requests_encrypted_reasoning_under_model_default_when_stateless() {
+fn openai_responses_requests_encrypted_reasoning_under_model() {
     let oai = body(ProviderDialect::OpenAi, "https://api.openai.com/v1");
     assert_eq!(
         at(&oai, "/include"),
@@ -80,7 +80,7 @@ fn openai_responses_requests_encrypted_reasoning_under_model_default_when_statel
 /// Anthropic `Off` omits `thinking` instead of sending `{"type":"disabled"}` (which 400s on
 /// newer Claude models), and omits `temperature`/`top_p` proactively when thinking is enabled.
 #[test]
-fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
+fn anthropic_off_omits_thinking_active_thinking_omits_sampling() {
     let history = crate::test_support::user_turn("hi");
     let off = build_stream_request(
         ProviderDialect::Anthropic,
@@ -125,7 +125,7 @@ fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
 
 /// Gemini `generateContent` keeps `XHIGH` and `MAX` verbatim and supports custom token budgets.
 #[test]
-fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
+fn gemini_anthropic_support_custom_thinking_levels_numeric_budgets() {
     let history = crate::test_support::user_turn("hi");
     let xhigh_params = GenerationParams {
         reasoning_effort: ReasoningEffort::ExtraHigh,
@@ -223,7 +223,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
 
 /// Service tiers and opt-in `background: true` wire cleanly and respect `store: false`.
 #[test]
-fn service_tiers_and_background_mode_wire_by_dialect() {
+fn service_tiers_background_mode_wire_by_dialect() {
     let history = crate::test_support::user_turn("hi");
     let mut opts = StreamRequestOptions {
         service_tier: ServiceTier::Priority,
@@ -376,7 +376,7 @@ fn tool_ids(body: &Value) -> Vec<String> {
 }
 
 #[test]
-fn provider_tools_join_bistre_tools_only_where_free_and_turned_on() {
+fn provider_tools_join_bistre_tools_only_where_free_turned_on() {
     let gemini = tool_body(ProviderDialect::GoogleGemini, true);
     let ids = tool_ids(&gemini);
     assert!(ids.contains(&"\"url_context\"".to_owned()), "{ids:?}");
@@ -406,7 +406,7 @@ fn provider_tools_join_bistre_tools_only_where_free_and_turned_on() {
 }
 
 #[test]
-fn the_400_heal_strips_provider_tools_and_keeps_bistres() {
+fn the_400_heal_strips_provider_tools_keeps_bistres() {
     for dialect in [ProviderDialect::GoogleGemini, ProviderDialect::Anthropic] {
         let mut body = tool_body(dialect, true);
         assert!(crate::error_policy::Http400Heal::StripBuiltinTools.apply(&mut body));
@@ -520,7 +520,7 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
 }
 
 #[test]
-fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() {
+fn prompt_caching_openrouter_sticky_session_utility_optout() {
     let history = crate::test_support::user_turn("hi");
     let ctx = crate::replay_policy::ReplayContext::new(
         ProviderDialect::CustomOpenAi,
@@ -646,7 +646,7 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
 }
 
 #[test]
-fn mid_chat_a_b_a_switch_modality_gate_tool_flatten_and_gemini_step_start() {
+fn mid_chat_b_switch_modality_gate_tool_flatten_gemini_step_start() {
     use bistre_protocol::{NodeRole, StoredAttachment};
     let node = |id: &str, role, content: &str, meta: Option<Value>| NodeRecord {
         id: id.to_owned(),
@@ -734,7 +734,7 @@ fn mid_chat_a_b_a_switch_modality_gate_tool_flatten_and_gemini_step_start() {
 }
 
 #[test]
-fn gemini_step_start_openai_cache_write_usage_and_break_even_math() {
+fn gemini_step_start_openai_cache_write_usage_break_even_math() {
     // Gemini Interactions `step.start` initial text and thought summary are extracted.
     let start_text = json!({
         "event_type": "step.start",
@@ -780,7 +780,7 @@ fn gemini_step_start_openai_cache_write_usage_and_break_even_math() {
 }
 
 #[test]
-fn lazy_fallback_eligibility_matches_dialect_base_and_options() {
+fn lazy_fallback_eligibility_matches_dialect_base_options() {
     let history = crate::test_support::user_turn("hi");
     let params = GenerationParams::default();
     let empty = HashMap::<String, String>::new();
@@ -860,7 +860,7 @@ fn lazy_fallback_eligibility_matches_dialect_base_and_options() {
 }
 
 #[test]
-fn cached_caps_openai_and_compat_stay_zero_dom_json_bytes() {
+fn cached_caps_openai_compat_stay_zero_dom_json_bytes() {
     let history = crate::test_support::user_turn("hi");
     let params = GenerationParams {
         temperature_milli: Some(700),
@@ -1046,7 +1046,7 @@ fn cached_caps_anthropic_stay_zero_dom_json_bytes() {
 }
 
 #[test]
-fn cached_caps_gemini_interactions_and_gc_stay_zero_dom_json_bytes() {
+fn cached_caps_gemini_interactions_gc_stay_zero_dom_json_bytes() {
     let history = crate::test_support::user_turn("hi");
     let params = GenerationParams {
         temperature_milli: Some(600),
@@ -1211,7 +1211,7 @@ fn extra_body_fields_merge_promotes_json_bytes_across_all_dialects() {
 }
 
 #[test]
-fn verified_protocol_date_enforces_real_calendar_and_leap_years() {
+fn verified_protocol_date_enforces_real_calendar_leap_years() {
     assert!(is_verified_protocol_date("2024-02-29"));
     assert!(is_verified_protocol_date("2023-06-01"));
     assert!(!is_verified_protocol_date("2025-02-29"));
@@ -1223,7 +1223,7 @@ fn verified_protocol_date_enforces_real_calendar_and_leap_years() {
 }
 
 #[test]
-fn endpoint_path_joining_normalizes_slashes_and_unknown_dialect_has_no_fallback() {
+fn endpoint_path_joining_normalizes_slashes_unknown_dialect_has() {
     let history = crate::test_support::user_turn("hi");
     let opts = StreamRequestOptions {
         endpoint_path: Some("responses"),

@@ -342,7 +342,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn goal_complete_schema_is_cached_and_well_formed() -> Result<(), serde_json::Error> {
+    fn goal_complete_schema_is_cached_well_formed() -> Result<(), serde_json::Error> {
         let first = schema();
         let second = schema();
         assert_eq!(first, second);

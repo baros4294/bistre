@@ -1,7 +1,7 @@
 //! CWD-safe shell chat-grant scoping, direct-argv binary launcher, and Tier-3 shell-interpreter
 //! gating (`3D-P0-2`/`D1-02`, `D1-05`).
 
-mod build_and_vcs;
+mod build_vcs;
 mod validators;
 
 use std::path::{Path, PathBuf};
@@ -196,10 +196,8 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
         "go" => validators::validate_go_args(argv),
         "npm" | "pnpm" | "yarn" => validators::validate_js_pkg_manager_args(exe, argv),
         "pytest" => validators::validate_pytest_args(argv),
-        "make" | "just" | "gradle" | "gradlew" => {
-            build_and_vcs::validate_build_runner_args(exe, argv)
-        }
-        _ => build_and_vcs::validate_other_scoped_tool(exe, argv),
+        "make" | "just" | "gradle" | "gradlew" => build_vcs::validate_build_runner_args(exe, argv),
+        _ => build_vcs::validate_other_scoped_tool(exe, argv),
     }
 }
 

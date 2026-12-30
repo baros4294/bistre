@@ -14,7 +14,7 @@ use super::{
 use crate::providers::AtomicStopSignal;
 
 #[test]
-fn html_to_markdown_strips_chrome_preserves_structure_and_resolves_links() {
+fn html_markdown_strips_chrome_preserves_structure_resolves_links() {
     let html = r#"
         <html><head><title>Doc</title></head><body>
         <nav>Home | Pricing | Login</nav>
@@ -40,7 +40,7 @@ fn html_to_markdown_strips_chrome_preserves_structure_and_resolves_links() {
 }
 
 #[test]
-fn format_fetched_body_passes_markdown_and_rejects_binary_and_pdf() {
+fn format_fetched_body_passes_markdown_rejects_binary_pdf() {
     let md = format_fetched_body("text/markdown", "https://ex.com", b"# Hi\n\nBody", false);
     assert_eq!(md, "# Hi\n\nBody");
     let img = format_fetched_body("image/png", "https://ex.com/a.png", b"\x89PNG", false);
@@ -55,7 +55,7 @@ fn format_fetched_body_passes_markdown_and_rejects_binary_and_pdf() {
 }
 
 #[test]
-fn response_media_class_sniffs_mislabeled_binary_payloads_fail_closed() {
+fn response_media_class_sniffs_mislabeled_binary_payloads_fail() {
     assert!(matches!(
         ResponseMediaClass::classify("text/plain", b"\x89PNG\r\n\x1a\nrest"),
         ResponseMediaClass::Binary { .. }
@@ -93,7 +93,7 @@ fn response_media_class_sniffs_mislabeled_binary_payloads_fail_closed() {
 }
 
 #[test]
-fn truncate_head_tail_preserves_both_ends_and_network_cap_notice() {
+fn truncate_head_tail_preserves_both_ends_network_cap_notice() {
     let text = format!("START_{}_END", "x".repeat(40_000));
     let clipped = truncate_head_tail(text, 2_000, false);
     assert!(clipped.starts_with("START_"), "{clipped}");
@@ -114,7 +114,7 @@ fn truncate_head_tail_preserves_both_ends_and_network_cap_notice() {
 }
 
 #[test]
-fn validated_fetch_url_rejects_malformed_ssrf_and_out_of_scope_hosts() {
+fn validated_fetch_url_rejects_malformed_ssrf_out_of_scope_hosts() {
     let any = NetworkHostScope::AnyPublic;
     assert_eq!(
         ValidatedFetchUrl::parse("   ", &any).err().map(|e| e.key),
@@ -228,7 +228,7 @@ async fn tool_web_fetch_cancellable_stops_immediately_when_cancelled() {
 }
 
 #[test]
-fn strip_html_handles_unclosed_scripts_quoted_gt_comments_and_entities() {
+fn strip_html_handles_unclosed_scripts_quoted_gt_comments_entities() {
     let messy = concat!(
         r#"<p title="a > b">Hello<!-- x -> y --> 1 < 2 &rsquo;ok&rsquo;</p>"#,
         r#"<script>steal();<div class="cut"#
@@ -242,7 +242,7 @@ fn strip_html_handles_unclosed_scripts_quoted_gt_comments_and_entities() {
 }
 
 #[test]
-fn nested_article_and_nested_boilerplate_preserve_outer_content() {
+fn nested_article_nested_boilerplate_preserve_outer_content() {
     let filler = "Primary article body text. ".repeat(10);
     let html = format!(
         concat!(
@@ -292,7 +292,7 @@ fn pre_code_preserves_html_markup_verbatim_without_transforms() {
 }
 
 #[test]
-fn quoted_gt_diverse_href_forms_and_malformed_tags_handled_safely() {
+fn quoted_gt_diverse_href_forms_malformed_tags_handled_safely() {
     let html = concat!(
         r#"<p title="a > b" data-x='1 > 0'>Intro</p>"#,
         r#"<p><a data-href="/wrong" href='/single?a=1&amp;b=2'>Single</a></p>"#,

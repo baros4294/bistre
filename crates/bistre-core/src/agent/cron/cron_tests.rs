@@ -37,7 +37,7 @@ fn sample_job(name: &str, schedule_expr: &str, prompt: &str, next_run_ms: i64) -
 }
 
 #[test]
-fn all_five_cron_fields_and_slash_one_dom_dow_semantics_are_honoured() -> TestResult {
+fn all_five_cron_fields_slash_one_dom_dow_semantics_are_honoured() -> TestResult {
     // Saturday 2026-11-28 10:00 UTC.
     let sat = utc(2026, 11, 28, 10, 0);
     assert_eq!(
@@ -84,7 +84,7 @@ fn all_five_cron_fields_and_slash_one_dom_dow_semantics_are_honoured() -> TestRe
 }
 
 #[test]
-fn cron_timezone_handles_iana_offsets_spring_forward_and_fall_back_dst() -> TestResult {
+fn cron_timezone_handles_iana_offsets_spring_forward_fall_back_dst() -> TestResult {
     // Winter vs summer in Europe/Berlin (+01:00 in Jan, +02:00 in Jul).
     let jan = utc(2026, 1, 10, 7, 0);
     assert_eq!(
@@ -125,7 +125,7 @@ fn cron_timezone_handles_iana_offsets_spring_forward_and_fall_back_dst() -> Test
 }
 
 #[test]
-fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResult {
+fn non_overlap_claim_blocks_duplicate_launch_misfires_coalesce() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let t0 = utc(2026, 6, 1, 8, 0);
@@ -210,7 +210,7 @@ fn a_bad_schedule_turns_its_job_off() -> TestResult {
 }
 
 #[tokio::test]
-async fn positive_cron_worktree_pruning_never_touches_manual_or_active_worktrees() -> TestResult {
+async fn positive_cron_worktree_pruning_never_touches_manual_or_active() -> TestResult {
     let data = tempdir()?;
     let src = tempdir()?;
     bistre_protocol::atomic_write_bytes(&src.path().join("file.txt"), b"hello")?;
@@ -281,8 +281,7 @@ async fn positive_cron_worktree_pruning_never_touches_manual_or_active_worktrees
 }
 
 #[tokio::test]
-async fn cron_worktree_creation_fails_closed_and_transitions_async_failure_out_of_started()
--> TestResult {
+async fn cron_worktree_creation_fails_closed_transitions_async_failure() -> TestResult {
     let dir = tempdir()?;
     // 1. Fail-closed worktree creation when no workspace root is configured.
     let engine =
@@ -377,7 +376,7 @@ async fn notify_cron_scheduler_wakes_waiter_immediately() {
 }
 
 #[test]
-fn poll_due_cron_jobs_with_next_due_returns_earliest_enabled_deadline() -> TestResult {
+fn poll_due_cron_jobs_next_due_returns_earliest_enabled_deadline() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let now = utc(2026, 6, 1, 10, 0);
@@ -394,8 +393,7 @@ fn poll_due_cron_jobs_with_next_due_returns_earliest_enabled_deadline() -> TestR
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn prune_completed_cron_worktrees_runs_off_worker_and_skips_write_when_unchanged()
--> TestResult {
+async fn prune_completed_cron_worktrees_runs_off_worker_skips_write() -> TestResult {
     let data = tempdir()?;
     let src = tempdir()?;
     bistre_protocol::atomic_write_bytes(&src.path().join("file.txt"), b"hello")?;
@@ -429,8 +427,7 @@ async fn prune_completed_cron_worktrees_runs_off_worker_and_skips_write_when_unc
 }
 
 #[test]
-fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconciliation() -> TestResult
-{
+fn recurring_second_fire_clears_last_run_id_preserves_claim() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let t0 = utc(2026, 6, 1, 9, 0);
@@ -495,7 +492,7 @@ fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconcili
 }
 
 #[test]
-fn terminal_settlement_releases_claim_atomically_and_prunes_stale_claims() -> TestResult {
+fn terminal_settlement_releases_claim_atomically_prunes_stale() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
     let t0 = utc(2026, 6, 1, 11, 0);
@@ -677,7 +674,7 @@ const UNWEDGED_STATUS_CASES: [(RunStatus, Option<&str>, &str); 5] = [
 ];
 
 #[test]
-fn settle_if_terminal_unwedges_non_active_statuses_and_allows_next_tick() -> TestResult {
+fn settle_if_terminal_unwedges_non_active_statuses_allows_next_tick() -> TestResult {
     let t0 = utc(2026, 6, 1, 12, 0);
     for (status, error_key, expected) in UNWEDGED_STATUS_CASES {
         let dir = tempdir()?;
@@ -722,7 +719,7 @@ fn settle_if_terminal_unwedges_non_active_statuses_and_allows_next_tick() -> Tes
 }
 
 #[test]
-fn poll_reconciliation_unwedges_non_active_statuses_and_allows_next_tick() -> TestResult {
+fn poll_reconciliation_unwedges_non_active_statuses_allows_next() -> TestResult {
     let t0 = utc(2026, 6, 1, 13, 0);
     for (status, error_key, expected) in UNWEDGED_STATUS_CASES {
         let dir = tempdir()?;
@@ -769,7 +766,7 @@ fn poll_reconciliation_unwedges_non_active_statuses_and_allows_next_tick() -> Te
 }
 
 #[test]
-fn cron_schedule_fails_closed_on_interval_overflow_extreme_timestamps_and_bad_tz() {
+fn cron_schedule_fails_closed_interval_overflow_extreme() {
     assert!(compute_next_run_unix_ms("every 999999999999999d", 1_000).is_err());
     assert!(compute_next_run_unix_ms("every 10s", i64::MAX - 1_000).is_err());
     assert!(compute_next_run_unix_ms("* * * * *", i64::MAX).is_err());

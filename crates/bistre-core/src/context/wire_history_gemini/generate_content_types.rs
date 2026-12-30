@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn generate_contents_handles_malformed_args_orphan_results_and_empty_turns() {
+    fn generate_contents_handles_malformed_args_orphan_results_empty() {
         let uris: HashMap<String, String> = HashMap::new();
         let history = vec![
             node("u1", NodeRole::User, "hi", None),

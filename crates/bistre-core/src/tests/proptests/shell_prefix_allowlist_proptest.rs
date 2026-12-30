@@ -146,7 +146,7 @@ proptest! {
 }
 
 #[test]
-fn load_allowlist_fails_closed_on_wrong_json_types_and_enforces_caps()
+fn load_allowlist_fails_closed_on_wrong_json_types_enforces_caps()
 -> bistre_protocol::BistreResult<()> {
     let dir = tempdir().map_err(|e| {
         bistre_protocol::BistreError::with_detail(

@@ -313,7 +313,7 @@ async fn backup_gc_serialize_on_engine() -> TestResult {
 }
 
 #[tokio::test]
-async fn live_restore_database_reconciles_runs_intents_tasks_and_crons() -> TestResult {
+async fn live_restore_database_reconciles_runs_intents_tasks_crons() -> TestResult {
     use bistre_protocol::{
         BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, ThreadMode, UnattendedPolicy,
     };

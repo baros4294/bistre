@@ -3,7 +3,7 @@ use serde_json::json;
 use super::*;
 
 #[test]
-fn context_prune_is_absent_below_threshold_and_offered_at_30_percent() {
+fn context_prune_is_absent_below_threshold_offered_at_30_percent() {
     let mut cat = ActiveToolCatalog {
         trust_preset: TrustPreset::GuidedCraft,
         ..ActiveToolCatalog::default()
@@ -32,7 +32,7 @@ fn context_prune_is_absent_below_threshold_and_offered_at_30_percent() {
 }
 
 #[test]
-fn schema_is_cached_and_matches_expected_tool_definition() -> Result<(), serde_json::Error> {
+fn schema_is_cached_matches_expected_tool_definition() -> Result<(), serde_json::Error> {
     let first = schema();
     let second = schema();
     assert_eq!(first, second);
@@ -104,7 +104,7 @@ fn seed_tool_mask_thread(
 }
 
 #[test]
-fn mask_supports_tool_nodes_preserving_call_id_and_reports_rejected()
+fn mask_supports_tool_nodes_preserving_call_id_reports_rejected()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("mask.sqlite"))?;
@@ -209,7 +209,7 @@ fn append_tool_turn(
 }
 
 #[test]
-fn single_shot_prune_preserves_tool_pairing_and_stops_at_target_budget()
+fn single_shot_prune_preserves_tool_pairing_stops_at_target_budget()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prune_budget.sqlite"))?;
@@ -263,7 +263,7 @@ fn single_shot_prune_preserves_tool_pairing_and_stops_at_target_budget()
 }
 
 #[test]
-fn single_shot_prune_excludes_older_turns_and_returns_handoff_when_over_budget()
+fn single_shot_prune_excludes_older_turns_returns_handoff_budget()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prune_handoff.sqlite"))?;
@@ -314,7 +314,7 @@ fn single_shot_prune_excludes_older_turns_and_returns_handoff_when_over_budget()
 }
 
 #[test]
-fn prune_pass2_avoids_double_subtracting_masked_tools_and_ignores_failed_assistant_exclusions()
+fn prune_pass2_avoids_double_subtracting_masked_tools_ignores()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("prune_pass2_accounting.sqlite"))?;
@@ -386,7 +386,7 @@ fn prune_pass2_avoids_double_subtracting_masked_tools_and_ignores_failed_assista
 }
 
 #[test]
-fn resolve_target_tokens_keeps_internal_headroom_without_user_setting() {
+fn resolve_target_tokens_keeps_internal_headroom_without_user() {
     assert_eq!(
         recovery::resolve_target_tokens(95_000, Some(100_000), None),
         85_000

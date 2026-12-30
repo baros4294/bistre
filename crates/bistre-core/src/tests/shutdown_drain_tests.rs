@@ -42,7 +42,7 @@ fn mock_stdio_server(id: &str, notes: &std::path::Path) -> TestResult<McpServerC
 }
 
 #[tokio::test]
-async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> TestResult {
+async fn shutdown_inner_persists_promoted_bg_task_marks_storage_clean() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let engine = open_test_engine(dir.path())?;
@@ -91,7 +91,7 @@ async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> T
 }
 
 #[tokio::test]
-async fn shutdown_inner_with_hung_run_aborts_and_marks_storage_unclean() -> TestResult {
+async fn shutdown_inner_with_hung_run_aborts_marks_storage_unclean() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     {
@@ -179,7 +179,7 @@ async fn shutdown_inner_awaits_stdio_mcp_graceful_exit_before_returning() -> Tes
 }
 
 #[tokio::test]
-async fn shutdown_drains_inflight_cron_completion_watcher_before_closing_storage() -> TestResult {
+async fn shutdown_drains_inflight_cron_completion_watcher_before() -> TestResult {
     let dir = tempfile::tempdir()?;
     let db_path = dir.path().join("bistre.sqlite");
     let ready = Arc::new(tokio::sync::Notify::new());

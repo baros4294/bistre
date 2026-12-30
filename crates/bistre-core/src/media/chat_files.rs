@@ -135,7 +135,7 @@ mod tests {
     /// Files from every branch are listed newest first, a re-sent file once, and messages
     /// without files are skipped.
     #[test]
-    fn the_chat_lists_sent_and_made_files_once_newest_first() -> TestResult {
+    fn the_chat_lists_sent_made_files_once_newest_first() -> TestResult {
         let dir = tempdir()?;
         let storage = StorageHandle::open(dir.path().join("f.sqlite"))?;
         let t =

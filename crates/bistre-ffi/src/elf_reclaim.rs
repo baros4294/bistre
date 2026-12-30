@@ -81,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_target_libraries_across_filesystem_and_apk_paths() {
+    fn matches_target_libraries_across_filesystem_apk_paths() {
         assert!(is_target_library_name("libbistre_ffi.so"));
         assert!(is_target_library_name("libapp.so"));
         assert!(is_target_library_name(
@@ -106,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn aligns_interior_ranges_for_4kib_and_16kib_pages() {
+    fn aligns_interior_ranges_for_4kib_16kib_pages() {
         // 4 KiB exact alignment.
         assert_eq!(
             interior_page_aligned_range(0x10_000, 0x3_000, 4096),

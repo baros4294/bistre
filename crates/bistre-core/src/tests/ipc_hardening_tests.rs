@@ -342,7 +342,7 @@ fn canonical_ipc_endpoint_matches_across_path_variants() -> TestResult {
 /// Req #8 (`D5-6`): Concurrent callers trigger a single-flight daemon spawn (not a
 /// thundering herd) across repeated crash/relaunch rounds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn single_flight_relaunch_spawns_daemon_once_across_concurrent_callers() -> TestResult {
+async fn single_flight_relaunch_spawns_daemon_once_across_concurrent() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
@@ -444,7 +444,7 @@ async fn mutating_rpc_is_never_replayed_on_dropped_transport() -> TestResult {
 // &: Mismatched wire `protocol_version` is rejected fail-fast and unary RPCs
 /// refresh `AttachedApps::last_activity_ms()` while waking all concurrent waiters.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiters() -> TestResult {
+async fn protocol_version_mismatch_fails_fast_attached_apps_wakes_all() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
@@ -533,7 +533,7 @@ async fn linux_pdeathsig_installs_from_non_main_thread() -> TestResult {
 /// While an app event stream is attached (`apps.any() == true`), bursts of non-health unary RPCs
 /// advance `last_activity_ms()` without waking `apps.changed()` waiters.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> TestResult {
+async fn attached_unary_rpc_burst_advances_activity_without_waking() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());
@@ -614,7 +614,7 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> 
 /// Protocol-agnostic `daemon_version_probe` answers across protocol skew without resetting the
 /// daemon's idle activity timer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn version_probe_answers_across_protocol_skew_without_touching_idle_timer() -> TestResult {
+async fn version_probe_answers_across_protocol_skew_without_touching() -> TestResult {
     let dir = tempdir()?;
     let engine = test_engine(dir.path())?;
     let apps = Arc::new(AttachedApps::default());

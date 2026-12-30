@@ -10,7 +10,7 @@ use tokio::net::TcpListener;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn mcp_server_config_serde_preserves_wire_shape_and_fails_closed() -> TestResult {
+fn mcp_server_config_serde_preserves_wire_shape_fails_closed() -> TestResult {
     let minimal = McpServerConfig {
         id: "srv-1".to_owned(),
         name: "Server".to_owned(),
@@ -52,7 +52,7 @@ fn mcp_server_config_serde_preserves_wire_shape_and_fails_closed() -> TestResult
 }
 
 #[test]
-fn tools_sort_deterministically_and_skip_nameless_entries() {
+fn tools_sort_deterministically_skip_nameless_entries() {
     let sorted = canonicalize_tools(
         "srv1",
         &[
@@ -99,7 +99,7 @@ fn the_list_cache_fields_come_from_every_page() -> TestResult {
 }
 
 #[tokio::test]
-async fn mcp_dual_negotiation_supports_2026_discover_and_2025_fallback() -> TestResult {
+async fn mcp_dual_negotiation_supports_2026_discover_2025_fallback() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let Ok(addr) = listener.local_addr() else {
         return Ok(());
@@ -163,7 +163,7 @@ async fn mcp_dual_negotiation_supports_2026_discover_and_2025_fallback() -> Test
 }
 
 #[test]
-fn loopback_detection_and_public_routing() {
+fn loopback_detection_public_routing() {
     assert!(crate::net::is_loopback_url("http://127.0.0.1:3000/mcp"));
     assert!(crate::net::is_loopback_url("http://localhost:8931/mcp"));
     assert!(crate::net::is_loopback_url("http://[::1]:9000/"));
@@ -200,8 +200,7 @@ async fn private_lan_mcp_hosts_are_refused() {
 use crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK;
 
 #[tokio::test]
-async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_http() -> TestResult
-{
+async fn streamable_http_sse_response_decodes_bearer_fails_closed() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
     // 1. Bearer token on non-loopback plain HTTP MUST fail closed before any socket opens.
     let transport = McpHttpTransport::new();
@@ -287,7 +286,7 @@ async fn streamable_http_sse_response_decodes_and_bearer_fails_closed_on_remote_
 /// `tools/call` is sent exactly once: the protocol is negotiated first, a 400 is an
 /// error (never a resend that could run the tool twice), and the session is closed.
 #[tokio::test]
-async fn a_failed_tool_call_is_never_resent_and_the_session_is_closed() -> TestResult {
+async fn a_failed_tool_call_is_never_resent_the_session_is_closed() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
     let server = MockServer::start(vec![
         Scripted::status(404),
@@ -472,7 +471,7 @@ async fn a_modern_http_server_is_discovered_without_initialize() -> TestResult {
 /// `tools/list` pages are read until `nextCursor` ends, each request carrying the cursor
 /// the page before it gave; a cursor the server repeats ends the walk.
 #[tokio::test]
-async fn http_discovery_follows_next_cursor_and_stops_on_a_repeat() -> TestResult {
+async fn http_discovery_follows_next_cursor_stops_on_a_repeat() -> TestResult {
     use crate::test_support::{MockServer, Scripted};
     let _shared = HTTP_ERAS_TEST_LOCK.read().await;
     let page = |id: u64, name: &str, next: &str| {
@@ -582,7 +581,7 @@ async fn an_http_input_required_result_fails_closed() -> TestResult {
 
 /// `McpSession`'s manual `Debug` redacts bearer token and session id.
 #[test]
-fn mcp_session_debug_redacts_bearer_token_and_session_id() {
+fn mcp_session_debug_redacts_bearer_token_session_id() {
     let canary = "BISTRE_MCP_SECRET_CANARY_42";
     let transport = McpHttpTransport::new();
     let session = McpSession {

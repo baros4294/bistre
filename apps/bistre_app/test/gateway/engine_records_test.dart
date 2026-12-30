@@ -89,230 +89,239 @@ class _BinWriter {
 }
 
 void main() {
-  test('binary decoders parse storage files, hooks, dialects, presets, and endpoints', () {
-    final wFiles = _BinWriter()
-      ..u32(7)
-      ..str('bistre.sqlite')
-      ..str('database')
-      ..u64(4096)
-      ..i64(1000)
-      ..boolVal(false)
-      ..str('attachments/a.png')
-      ..str('attachments')
-      ..u64(2048)
-      ..i64(1234)
-      ..boolVal(true)
-      ..str('media/b.jpg')
-      ..str('media')
-      ..u64(512)
-      ..i64(1235)
-      ..boolVal(true)
-      ..str('updates/v2.pkg')
-      ..str('updates')
-      ..u64(8192)
-      ..i64(1236)
-      ..boolVal(true)
-      ..str('cache/idx.json')
-      ..str('cache')
-      ..u64(256)
-      ..i64(1237)
-      ..boolVal(true)
-      ..str('notes/a.txt')
-      ..str('other')
-      ..u64(128)
-      ..i64(1238)
-      ..boolVal(true)
-      ..str('future/x.bin')
-      ..str('future_category')
-      ..u64(64)
-      ..i64(1239)
-      ..boolVal(true);
-    final files = decodeStorageFilesBin(wFiles.takeBytes());
-    expect(
-      (files[1].relPath, files[1].sizeBytes, files[1].deletable),
-      ('attachments/a.png', 2048, true),
-    );
-    expect(
-      files.map((f) => f.category).toList(),
-      const <EngineStorageFileCategory>[
-        EngineStorageFileCategory.database,
-        EngineStorageFileCategory.attachments,
-        EngineStorageFileCategory.media,
-        EngineStorageFileCategory.updates,
-        EngineStorageFileCategory.cache,
-        EngineStorageFileCategory.other,
-        EngineStorageFileCategory.other,
-      ],
-    );
+  test(
+    'binary decoders parse storage files, hooks, dialects, presets, endpoints',
+    () {
+      final wFiles = _BinWriter()
+        ..u32(7)
+        ..str('bistre.sqlite')
+        ..str('database')
+        ..u64(4096)
+        ..i64(1000)
+        ..boolVal(false)
+        ..str('attachments/a.png')
+        ..str('attachments')
+        ..u64(2048)
+        ..i64(1234)
+        ..boolVal(true)
+        ..str('media/b.jpg')
+        ..str('media')
+        ..u64(512)
+        ..i64(1235)
+        ..boolVal(true)
+        ..str('updates/v2.pkg')
+        ..str('updates')
+        ..u64(8192)
+        ..i64(1236)
+        ..boolVal(true)
+        ..str('cache/idx.json')
+        ..str('cache')
+        ..u64(256)
+        ..i64(1237)
+        ..boolVal(true)
+        ..str('notes/a.txt')
+        ..str('other')
+        ..u64(128)
+        ..i64(1238)
+        ..boolVal(true)
+        ..str('future/x.bin')
+        ..str('future_category')
+        ..u64(64)
+        ..i64(1239)
+        ..boolVal(true);
+      final files = decodeStorageFilesBin(wFiles.takeBytes());
+      expect(
+        (files[1].relPath, files[1].sizeBytes, files[1].deletable),
+        ('attachments/a.png', 2048, true),
+      );
+      expect(
+        files.map((f) => f.category).toList(),
+        const <EngineStorageFileCategory>[
+          EngineStorageFileCategory.database,
+          EngineStorageFileCategory.attachments,
+          EngineStorageFileCategory.media,
+          EngineStorageFileCategory.updates,
+          EngineStorageFileCategory.cache,
+          EngineStorageFileCategory.other,
+          EngineStorageFileCategory.other,
+        ],
+      );
 
-    final wHooks = _BinWriter()
-      ..u8(1)
-      ..u32(1)
-      ..str('pre_tool_use')
-      ..str('echo ok')
-      ..optStr('shell')
-      ..u64(30)
-      ..str('abc')
-      ..boolVal(true);
-    final hooks = decodeOptWorkspaceHooksStatusBin(wHooks.takeBytes())!;
-    expect(
-      (hooks.digest, hooks.approved, hooks.hooks.first.toolFilter),
-      ('abc', true, 'shell'),
-    );
+      final wHooks = _BinWriter()
+        ..u8(1)
+        ..u32(1)
+        ..str('pre_tool_use')
+        ..str('echo ok')
+        ..optStr('shell')
+        ..u64(30)
+        ..str('abc')
+        ..boolVal(true);
+      final hooks = decodeOptWorkspaceHooksStatusBin(wHooks.takeBytes())!;
+      expect(
+        (hooks.digest, hooks.approved, hooks.hooks.first.toolFilter),
+        ('abc', true, 'shell'),
+      );
 
-    const src = EngineGroundingSource(
-      nodeId: 'n1',
-      url: 'https://docs.example.com/guide',
-      title: 'Guide',
-    );
-    expect(src.host, 'docs.example.com');
+      const src = EngineGroundingSource(
+        nodeId: 'n1',
+        url: 'https://docs.example.com/guide',
+        title: 'Guide',
+      );
+      expect(src.host, 'docs.example.com');
 
-    final wDialects = _BinWriter()
-      ..u32(1)
-      ..str('openai')
-      ..str('https://api.openai.com/v1')
-      ..str('/responses')
-      ..boolVal(true);
-    final dialects = decodeDialectDescriptorsBin(wDialects.takeBytes());
-    expect(
-      (dialects.first.id, dialects.first.requiresApiKey),
-      ('openai', true),
-    );
+      final wDialects = _BinWriter()
+        ..u32(1)
+        ..str('openai')
+        ..str('https://api.openai.com/v1')
+        ..str('/responses')
+        ..boolVal(true);
+      final dialects = decodeDialectDescriptorsBin(wDialects.takeBytes());
+      expect(
+        (dialects.first.id, dialects.first.requiresApiKey),
+        ('openai', true),
+      );
 
-    final wPresets = _BinWriter()
-      ..u32(1)
-      ..str('Ollama')
-      ..str('custom_openai')
-      ..str('http://127.0.0.1:11434/v1')
-      ..boolVal(false)
-      ..str('ollama');
-    final presets = decodeProviderPresetsBin(wPresets.takeBytes());
-    expect(
-      (presets.first.name, presets.first.requiresApiKey),
-      ('Ollama', false),
-    );
+      final wPresets = _BinWriter()
+        ..u32(1)
+        ..str('Ollama')
+        ..str('custom_openai')
+        ..str('http://127.0.0.1:11434/v1')
+        ..boolVal(false)
+        ..str('ollama');
+      final presets = decodeProviderPresetsBin(wPresets.takeBytes());
+      expect(
+        (presets.first.name, presets.first.requiresApiKey),
+        ('Ollama', false),
+      );
 
-    final wEndpoint = _BinWriter()
-      ..str('https://api.example.com/chat')
-      ..str('https://api.example.com/models');
-    final endpoint = decodeResolvedEndpointBin(wEndpoint.takeBytes());
-    expect(endpoint.modelsUrl, 'https://api.example.com/models');
-  });
+      final wEndpoint = _BinWriter()
+        ..str('https://api.example.com/chat')
+        ..str('https://api.example.com/models');
+      final endpoint = decodeResolvedEndpointBin(wEndpoint.takeBytes());
+      expect(endpoint.modelsUrl, 'https://api.example.com/models');
+    },
+  );
 
-  test('binary decoders parse context breakdown, request inspector, and search hits', () {
-    final wBreakdown = _BinWriter()
-      ..u32(2)
-      ..str('messages')
-      ..u64(120)
-      ..optU32(4)
-      ..boolVal(true)
-      ..str('excluded')
-      ..u64(50)
-      ..optU32(null)
-      ..boolVal(false)
-      ..optU64(4096)
-      ..u32(1)
-      ..str('srv1')
-      ..str('FS')
-      ..u32(1)
-      ..str('read')
-      ..u64(40)
-      ..boolVal(false)
-      ..boolVal(false)
-      ..boolVal(true)
-      ..optI64(1500)
-      ..optU32(60)
-      ..boolVal(true);
-    final breakdown = decodeContextBreakdownBin(wBreakdown.takeBytes());
-    expect(
-      (
-        breakdown.totalSent,
-        breakdown.tokensOf('messages'),
-        breakdown.countOf('messages'),
-      ),
-      (120, 120, 4),
-    );
-    expect((breakdown.mcp.first.tokens, breakdown.mcpTruncated), (40, true));
+  test(
+    'binary decoders parse context breakdown, request inspector, search hits',
+    () {
+      final wBreakdown = _BinWriter()
+        ..u32(2)
+        ..str('messages')
+        ..u64(120)
+        ..optU32(4)
+        ..boolVal(true)
+        ..str('excluded')
+        ..u64(50)
+        ..optU32(null)
+        ..boolVal(false)
+        ..optU64(4096)
+        ..u32(1)
+        ..str('srv1')
+        ..str('FS')
+        ..u32(1)
+        ..str('read')
+        ..u64(40)
+        ..boolVal(false)
+        ..boolVal(false)
+        ..boolVal(true)
+        ..optI64(1500)
+        ..optU32(60)
+        ..boolVal(true);
+      final breakdown = decodeContextBreakdownBin(wBreakdown.takeBytes());
+      expect(
+        (
+          breakdown.totalSent,
+          breakdown.tokensOf('messages'),
+          breakdown.countOf('messages'),
+        ),
+        (120, 120, 4),
+      );
+      expect((breakdown.mcp.first.tokens, breakdown.mcpTruncated), (40, true));
 
-    final wInspected = _BinWriter()
-      ..str('POST')
-      ..str('https://api.example.com/v1')
-      ..str('openai')
-      ..str('test-chat-model')
-      ..u32(1)
-      ..str('content-type')
-      ..str('application/json')
-      ..str('{}');
-    final inspected = decodeInspectedRequestBin(wInspected.takeBytes());
-    expect(
-      (inspected.method, inspected.headers.first.$1),
-      ('POST', 'content-type'),
-    );
+      final wInspected = _BinWriter()
+        ..str('POST')
+        ..str('https://api.example.com/v1')
+        ..str('openai')
+        ..str('test-chat-model')
+        ..u32(1)
+        ..str('content-type')
+        ..str('application/json')
+        ..str('{}');
+      final inspected = decodeInspectedRequestBin(wInspected.takeBytes());
+      expect(
+        (inspected.method, inspected.headers.first.$1),
+        ('POST', 'content-type'),
+      );
 
-    final wSearch = _BinWriter()
-      ..u32(1)
-      ..str('n1')
-      ..str('t1')
-      ..str('Title')
-      ..str('w1')
-      ..str('user')
-      ..str('hello world')
-      ..u32(1)
-      ..u32(0)
-      ..u32(5)
-      ..i64(999);
-    final hits = decodeSearchHitsBin(wSearch.takeBytes());
-    expect(hits.first.highlightRanges, [(start: 0, end: 5)]);
-  });
+      final wSearch = _BinWriter()
+        ..u32(1)
+        ..str('n1')
+        ..str('t1')
+        ..str('Title')
+        ..str('w1')
+        ..str('user')
+        ..str('hello world')
+        ..u32(1)
+        ..u32(0)
+        ..u32(5)
+        ..i64(999);
+      final hits = decodeSearchHitsBin(wSearch.takeBytes());
+      expect(hits.first.highlightRanges, [(start: 0, end: 5)]);
+    },
+  );
 
-  test('binary decoders parse harness, rewind, subagent, power, and restore records', () {
-    final cfg = EngineMcpServerConfig.fromWireMap({
-      'id': 's1',
-      'name': 'GitHub',
-      'transport': 'http',
-      'url': 'https://mcp.example.com',
-      'env': {'TOKEN': 'secret'},
-    });
-    expect(cfg.withoutPlaintextEnv().envSecretKeys, ['TOKEN']);
+  test(
+    'binary decoders parse harness, rewind, subagent, power, restore records',
+    () {
+      final cfg = EngineMcpServerConfig.fromWireMap({
+        'id': 's1',
+        'name': 'GitHub',
+        'transport': 'http',
+        'url': 'https://mcp.example.com',
+        'env': {'TOKEN': 'secret'},
+      });
+      expect(cfg.withoutPlaintextEnv().envSecretKeys, ['TOKEN']);
 
-    final wPower = _BinWriter()
-      ..str('linux')
-      ..boolVal(true)
-      ..boolVal(false)
-      ..boolVal(true)
-      ..boolVal(true)
-      ..str('active_run')
-      ..boolVal(false)
-      ..boolVal(false)
-      ..u32(2);
-    final power = decodePowerGuardStatusBin(wPower.takeBytes());
-    expect(
-      (power.platform, power.keepAwakeActive, power.activeRunCount),
-      ('linux', true, 2),
-    );
+      final wPower = _BinWriter()
+        ..str('linux')
+        ..boolVal(true)
+        ..boolVal(false)
+        ..boolVal(true)
+        ..boolVal(true)
+        ..str('active_run')
+        ..boolVal(false)
+        ..boolVal(false)
+        ..u32(2);
+      final power = decodePowerGuardStatusBin(wPower.takeBytes());
+      expect(
+        (power.platform, power.keepAwakeActive, power.activeRunCount),
+        ('linux', true, 2),
+      );
 
-    final wRestore = _BinWriter()
-      ..str('/tmp/backup.db')
-      ..u32(12)
-      ..u64(4)
-      ..u64(40)
-      ..u32(2)
-      ..u32(1);
-    final restore = decodeRestoreDatabaseResultBin(wRestore.takeBytes());
-    expect((restore.schemaVersion, restore.threadCount), (12, 4));
+      final wRestore = _BinWriter()
+        ..str('/tmp/backup.db')
+        ..u32(12)
+        ..u64(4)
+        ..u64(40)
+        ..u32(2)
+        ..u32(1);
+      final restore = decodeRestoreDatabaseResultBin(wRestore.takeBytes());
+      expect((restore.schemaVersion, restore.threadCount), (12, 4));
 
-    expect(const EngineRewindTarget.checkpoint('cp1').toWireMap(), {
-      'kind': 'checkpoint',
-      'checkpoint_id': 'cp1',
-    });
-    expect(
-      const EngineSubagentControlRequest(
-        subRunId: 'sub1',
-        action: 'pause',
-      ).toWireMap()['action'],
-      'pause',
-    );
-  });
+      expect(const EngineRewindTarget.checkpoint('cp1').toWireMap(), {
+        'kind': 'checkpoint',
+        'checkpoint_id': 'cp1',
+      });
+      expect(
+        const EngineSubagentControlRequest(
+          subRunId: 'sub1',
+          action: 'pause',
+        ).toWireMap()['action'],
+        'pause',
+      );
+    },
+  );
 
   test('binary event decoder decodes extended event opcodes 11..22', () {
     final wApproval = _BinWriter()

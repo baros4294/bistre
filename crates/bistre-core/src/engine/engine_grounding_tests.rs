@@ -277,7 +277,7 @@ fn seed_multi_branch_grounding_thread(
 }
 
 #[test]
-fn differential_grounding_matches_baseline_across_branches_tools_and_boundaries() -> TestResult {
+fn differential_grounding_matches_baseline_across_branches_tools() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("diff.sqlite"))?;
     let tid = seed_multi_branch_grounding_thread(&storage)?;
@@ -292,7 +292,7 @@ fn differential_grounding_matches_baseline_across_branches_tools_and_boundaries(
 }
 
 #[test]
-fn grounding_skips_ungrounded_rows_and_parses_grounded_rows_once() -> TestResult {
+fn grounding_skips_ungrounded_rows_parses_grounded_rows_once() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("parse_count.sqlite"))?;
     let thread = storage.create_thread(None, "Parse Count", ThreadMode::Act, None, None)?;
@@ -373,7 +373,7 @@ fn ungrounded_thread_returns_empty_without_parsing() -> TestResult {
 }
 
 #[test]
-fn streaming_parser_skips_unrelated_json_and_handles_lenient_grounding_shapes() {
+fn streaming_parser_skips_unrelated_json_handles_lenient() {
     let mut parses = 0_usize;
     let skipped = parse_grounding_node_meta_with_hook(
         Some(r#"{"usage":{"input_tokens":10},"thinking_text":"hi"}"#),

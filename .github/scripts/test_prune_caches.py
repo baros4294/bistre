@@ -70,7 +70,7 @@ class TestPruneCaches(unittest.TestCase):
             "android-sdk-v3-Linux-api36-bt36.1.0-ndk30.0.14904198",
         )
 
-    def test_dedup_keeps_newest_and_deletes_stale_generations(self) -> None:
+    def test_dedup_keeps_newest_deletes_stale_generations(self) -> None:
         caches = [
             make_cache(
                 10,
@@ -102,7 +102,7 @@ class TestPruneCaches(unittest.TestCase):
         self.assertEqual(plan["deleted_count"], 2)
         self.assertEqual(plan["total_after"], (920 + 260) * MIB)
 
-    def test_target_trimming_evicts_oldest_non_protected_and_keeps_sdk(self) -> None:
+    def test_target_trimming_evicts_oldest_non_protected_keeps_sdk(self) -> None:
         caches = [
             make_cache(
                 1,
@@ -180,7 +180,7 @@ class TestPruneCaches(unittest.TestCase):
         self.assertEqual(plan["delete_ids"], [1, 4])
         self.assertLessEqual(plan["total_after"], prune_caches.HARD_CAP_BYTES)
 
-    def test_sdk_protected_between_target_and_hard_cap(self) -> None:
+    def test_sdk_protected_between_target_hard_cap(self) -> None:
         caches = [
             make_cache(
                 1,
@@ -421,7 +421,7 @@ class TestPruneCaches(unittest.TestCase):
         self.assertEqual(plan["delete_ids"], [303])
         self.assertLessEqual(plan["total_after"], prune_caches.TARGET_BYTES)
 
-    def test_protected_tool_caches_survive_target_trimming_until_hard_cap(self) -> None:
+    def test_protected_tool_caches_survive_target_trimming_until_hard(self) -> None:
         protected_keys = (
             "mold-valgrind-debs-v1-Linux-ubuntu-24.04",
             "mold-debs-v1-Linux-ubuntu-24.04",

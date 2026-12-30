@@ -450,8 +450,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_tool_batch_signature_matches_serde_dom_for_objects_arrays_escapes_and_numbers()
-    -> Result<(), serde_json::Error> {
+    fn canonical_tool_batch_signature_matches_serde_dom_objects() -> Result<(), serde_json::Error> {
         let raw =
             r#" { "b": [ { "y": 1e2, "x": "\u0041\/b" }, true, null ], "a\"k": "v\n1", "a": -0 } "#;
         let dom_val: serde_json::Value = serde_json::from_str(raw)?;

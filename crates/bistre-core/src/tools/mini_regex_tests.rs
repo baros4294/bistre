@@ -3,7 +3,7 @@
 use super::{MiniRegex, MiniRegexScratch};
 
 #[test]
-fn matches_core_constructs_and_flags() -> Result<(), ()> {
+fn matches_core_constructs_flags() -> Result<(), ()> {
     assert!(MiniRegex::new("needle")?.is_match("beta needle"));
     assert!(!MiniRegex::new("^needle$")?.is_match("beta needle"));
     assert!(MiniRegex::new("^beta.*needle$")?.is_match("beta 123 needle"));
@@ -23,7 +23,7 @@ fn matches_core_constructs_and_flags() -> Result<(), ()> {
 }
 
 #[test]
-fn matches_bounded_repetitions_and_word_boundaries() -> Result<(), ()> {
+fn matches_bounded_repetitions_word_boundaries() -> Result<(), ()> {
     assert!(MiniRegex::new("^a{3}$")?.is_match("aaa"));
     assert!(!MiniRegex::new("^a{3}$")?.is_match("aa"));
     assert!(MiniRegex::new("^a{2,4}$")?.is_match("aaa"));
@@ -44,7 +44,7 @@ fn matches_bounded_repetitions_and_word_boundaries() -> Result<(), ()> {
 }
 
 #[test]
-fn rejects_malformed_syntax_and_excessive_bounds() {
+fn rejects_malformed_syntax_excessive_bounds() {
     let bad_patterns = [
         "(",
         ")",

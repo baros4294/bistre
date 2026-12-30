@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn inspect_and_exact_token_count_keep_current_thread_worker_responsive() -> TestResult {
+    fn inspect_exact_token_count_keep_current_thread_worker_responsive() -> TestResult {
         use bistre_protocol::{NodeRole, ProviderDialect, ThreadMode};
         use std::io::Write as _;
 
@@ -430,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn blocking_panic_maps_to_internal_error_and_drop_cancels_queued_job() -> TestResult {
+    fn blocking_panic_maps_to_internal_error_drop_cancels_queued_job() -> TestResult {
         use std::sync::atomic::{AtomicBool, Ordering};
 
         run_with_single_blocking_thread(|| async {

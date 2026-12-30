@@ -369,7 +369,7 @@ mod tests {
 
     #[cfg(feature = "desktop-host")]
     #[test]
-    fn sanitize_terminal_output_strips_ansi_and_collapses_carriage_returns() {
+    fn sanitize_terminal_output_strips_ansi_collapses_carriage_returns() {
         assert_eq!(sanitize_terminal_output("plain line\n"), "plain line\n");
         assert_eq!(
             sanitize_terminal_output("\x1b[31mred\x1b[0m\r\nnext\r"),

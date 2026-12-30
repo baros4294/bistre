@@ -24,7 +24,7 @@ fn dir_string(dir: &tempfile::TempDir) -> Result<String, Box<dyn std::error::Err
 }
 
 #[test]
-fn secret_path_ffi_blocks_secrets_traversal_and_allows_normal_workspace_files() {
+fn secret_path_ffi_blocks_secrets_traversal_allows_normal() {
     for forbidden in [
         ".env",
         ".env.local",
@@ -74,7 +74,7 @@ fn secret_path_ffi_blocks_secrets_traversal_and_allows_normal_workspace_files() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn flush_wal_checkpoint_fails_closed_when_uninitialized_or_zero_budget() -> TestResult {
+async fn flush_wal_checkpoint_fails_closed_uninitialized_or_zero_budget() -> TestResult {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     shutdown_runtime().await?;
     assert!(!flush_wal_checkpoint_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS));
@@ -85,7 +85,7 @@ async fn flush_wal_checkpoint_fails_closed_when_uninitialized_or_zero_budget() -
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -> TestResult {
+async fn flush_wal_checkpoint_truncates_wal_persists_nodes_across_reopen() -> TestResult {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     let dir = tempfile::tempdir()?;
     let data_dir = dir_string(&dir)?;
@@ -143,7 +143,7 @@ async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -
 }
 
 #[test]
-fn cancel_runtime_enables_tokio_io_and_time_drivers() -> TestResult {
+fn cancel_runtime_enables_tokio_io_time_drivers() -> TestResult {
     let runtime = build_cancel_runtime()?;
     let bound_port = runtime.block_on(async {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -156,7 +156,7 @@ fn cancel_runtime_enables_tokio_io_and_time_drivers() -> TestResult {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn reclaim_idle_memory_succeeds_uninitialized_and_with_live_engine() -> TestResult {
+async fn reclaim_idle_memory_succeeds_uninitialized_with_live_engine() -> TestResult {
     let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
     shutdown_runtime().await?;
     reclaim_idle_memory().await?;

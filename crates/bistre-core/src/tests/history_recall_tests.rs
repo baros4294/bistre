@@ -232,7 +232,7 @@ fn history_search_cross_thread_isolation() -> TestResult {
 }
 
 #[test]
-fn history_search_unifies_dag_and_memory_with_untrusted_framing_and_cjk() -> TestResult {
+fn history_search_unifies_dag_memory_with_untrusted_framing_cjk() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("hybrid_recall.db"))?;
     let t = storage.create_thread(Some("ws-hr".into()), "HR", ThreadMode::Act, None, None)?;

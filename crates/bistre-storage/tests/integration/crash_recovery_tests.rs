@@ -15,7 +15,7 @@ use tempfile::tempdir;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn unclean_drop_recovers_wal_preserves_fts_pgsz_and_hydrates_chunks() -> TestResult {
+fn unclean_drop_recovers_wal_preserves_fts_pgsz_hydrates_chunks() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("crash_recovery.sqlite");
 
@@ -128,7 +128,7 @@ fn tampered_clean_sentinel_forces_full_integrity_check() -> TestResult {
 }
 
 #[test]
-fn dag_delete_and_truncate_leave_zero_orphans() -> TestResult {
+fn dag_delete_truncate_leave_zero_orphans() -> TestResult {
     let dir = tempdir()?;
     let db_path = dir.path().join("dag_orphans.sqlite");
     let storage = StorageHandle::open(&db_path)?;

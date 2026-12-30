@@ -312,6 +312,16 @@ pub fn evaluate_release_metrics(
     if platform == TargetPlatform::Linux {
         append_linux_memory_telemetry(&mut metrics, app_mem);
     }
+    if let Ok(combined) =
+        super::interactive::CombinedMemoryFootprint::from_pair(app_mem, daemon_mem)
+    {
+        super::interactive::append_combined_footprint_metrics(
+            &mut metrics,
+            "release",
+            "combined_idle",
+            combined,
+        );
+    }
 
     Ok(metrics)
 }

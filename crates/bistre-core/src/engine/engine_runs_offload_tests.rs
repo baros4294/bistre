@@ -176,7 +176,7 @@ fn ensure_turn_snapshot_offloads_to_blocking_pool_on_current_thread() -> TestRes
 }
 
 #[test]
-fn handle_effect_and_sync_ui_step_offload_persistence_on_current_thread() -> TestResult {
+fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         let mut run = harness.durable_run();
@@ -287,7 +287,7 @@ fn execute_durable_stream_loop_startup_offloads_on_current_thread() -> TestResul
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn build_stream_options_uses_precomputed_prefs_with_zero_sqlite_reads() -> TestResult {
+async fn build_stream_options_uses_precomputed_prefs_zero_sqlite_reads() -> TestResult {
     let harness = OffloadHarness::new()?;
     harness.storage.set_kv_meta(
         format!("thread_reply_prefill:{}", harness.thread_id),

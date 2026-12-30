@@ -67,7 +67,7 @@ fn unmasked_server_frame(fin: bool, opcode: u8, payload: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn perf_mode_and_report_formatting_cover_all_statuses() -> Result<(), String> {
+fn perf_mode_report_formatting_cover_all_statuses() -> Result<(), String> {
     assert_eq!(PerfMode::parse("ALL")?, PerfMode::All);
     assert_eq!(PerfMode::parse("release")?, PerfMode::Release);
     assert_eq!(PerfMode::parse("Profile")?, PerfMode::Profile);
@@ -100,7 +100,7 @@ fn perf_mode_and_report_formatting_cover_all_statuses() -> Result<(), String> {
 }
 
 #[test]
-fn metric_evaluation_handles_boundary_thresholds_and_markers() {
+fn metric_evaluation_handles_boundary_thresholds_markers() {
     let at_budget = evaluate_metric("m", "release", 100, "ms", Some(100), Some(200));
     assert_eq!(at_budget.status, MetricStatus::Ok);
 
@@ -120,7 +120,7 @@ fn metric_evaluation_handles_boundary_thresholds_and_markers() {
 }
 
 #[test]
-fn desktop_cold_start_and_idle_memory_thresholds_match_recalibrated_gates() {
+fn desktop_cold_start_idle_memory_thresholds_match_recalibrated() {
     assert_eq!(DESKTOP_FIRST_FRAME_BUDGET_MS, 30);
     assert_eq!(DESKTOP_FIRST_FRAME_HARD_FAIL_MS, 60);
     assert_eq!(DESKTOP_CHAT_READY_BUDGET_MS, 30);
@@ -208,7 +208,7 @@ fn desktop_cold_start_and_idle_memory_thresholds_match_recalibrated_gates() {
 }
 
 #[test]
-fn process_stat_parsers_handle_malformed_and_fallback_inputs() {
+fn process_stat_parsers_handle_malformed_fallback_inputs() {
     assert_eq!(parse_linux_proc_status("Name:\tbistre_app\n"), None);
     let minimal = parse_linux_proc_status("VmRSS:\t  1024 kB\n");
     assert!(minimal.is_some());
@@ -239,7 +239,7 @@ fn process_stat_parsers_handle_malformed_and_fallback_inputs() {
 }
 
 #[test]
-fn vm_service_uri_and_memory_usage_parsing_edge_cases() -> Result<(), String> {
+fn vm_service_uri_memory_usage_parsing_edge_cases() -> Result<(), String> {
     assert_eq!(
         parse_http_host_port_path("ws://127.0.0.1:9999/tok")?,
         ("127.0.0.1".to_owned(), 9999, "/tok/".to_owned())
@@ -275,8 +275,7 @@ fn vm_service_uri_and_memory_usage_parsing_edge_cases() -> Result<(), String> {
 }
 
 #[test]
-fn vm_service_ws_framing_handles_masking_extended_len_fragments_and_control() -> Result<(), String>
-{
+fn vm_service_ws_framing_handles_masking_extended_len_fragments() -> Result<(), String> {
     let long_payload = "x".repeat(200);
     let encoded = encode_masked_ws_frame(0x01, [0xaa, 0xbb, 0xcc, 0xdd], long_payload.as_bytes())?;
     let (fin, opcode, decoded) = ws_read_frame(&mut Cursor::new(encoded))?;
@@ -304,5 +303,56 @@ fn vm_service_ws_framing_handles_masking_extended_len_fragments_and_control() ->
 
     let mut binary_stream = MockWsStream::new(unmasked_server_frame(true, 0x02, b"bin"));
     assert!(ws_read_text(&mut binary_stream).is_err());
+    Ok(())
+}
+
+#[test]
+fn interactive_perf_mode_computes_combined_footprint() -> Result<(), String> {
+    use super::interactive::{CombinedMemoryFootprint, evaluate_interactive_metrics};
+    use super::process::ProcessMemory;
+
+    const MIB: u64 = 1024 * 1024;
+    assert_eq!(PerfMode::parse("interactive")?, PerfMode::Interactive);
+    let app = ProcessMemory {
+        working_set_bytes: 60 * MIB,
+        private_bytes: Some(40 * MIB),
+        private_dirty_bytes: Some(32 * MIB),
+        rss_anon_bytes: Some(35 * MIB),
+        pss_bytes: Some(45 * MIB),
+        ..ProcessMemory::default()
+    };
+    let daemon = ProcessMemory {
+        working_set_bytes: 16 * MIB,
+        private_bytes: Some(10 * MIB),
+        private_dirty_bytes: Some(8 * MIB),
+        rss_anon_bytes: Some(9 * MIB),
+        pss_bytes: Some(12 * MIB),
+        ..ProcessMemory::default()
+    };
+
+    let combined = CombinedMemoryFootprint::from_pair(app, daemon)?;
+    assert_eq!(combined.working_set_bytes, 76 * MIB);
+    assert_eq!(combined.private_bytes, 50 * MIB);
+    assert_eq!(combined.private_dirty_bytes, Some(40 * MIB));
+    assert_eq!(combined.rss_anon_bytes, Some(44 * MIB));
+    assert_eq!(combined.pss_bytes, Some(57 * MIB));
+
+    let metrics = evaluate_interactive_metrics(Some(app), Some(daemon))?;
+    assert!(
+        metrics
+            .iter()
+            .any(|m| m.name == "combined_steady_private_dirty_mib" && m.value == 40)
+    );
+    assert!(
+        metrics
+            .iter()
+            .any(|m| m.name == "combined_steady_rss_anon_mib" && m.value == 44)
+    );
+    assert!(
+        metrics
+            .iter()
+            .any(|m| m.name == "combined_steady_pss_mib" && m.value == 57)
+    );
+    assert!(evaluate_interactive_metrics(Some(app), None).is_err());
     Ok(())
 }

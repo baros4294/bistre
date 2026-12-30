@@ -34,7 +34,7 @@ fn assert_tokens_in_order(haystack: &str, tokens: &[&str]) -> TestResult {
 }
 
 #[test]
-fn static_precedence_and_trust_off_load_layered_rules() -> TestResult {
+fn static_precedence_trust_off_load_layered_rules() -> TestResult {
     let tmp = tempdir()?;
     let data_dir = tmp.path().join("data");
     let home = tmp.path().join("home");
@@ -115,7 +115,7 @@ fn static_precedence_and_trust_off_load_layered_rules() -> TestResult {
 }
 
 #[test]
-fn lazy_nested_rules_inject_once_per_thread_and_preserve_system_hash() -> TestResult {
+fn lazy_nested_rules_inject_once_per_thread_preserve_system_hash() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     write_file(&ws.join("AGENTS.md"), "ROOT_RULE")?;
@@ -203,7 +203,7 @@ fn lazy_nested_rules_inject_once_per_thread_and_preserve_system_hash() -> TestRe
 }
 
 #[test]
-fn lazy_rules_trigger_on_write_grep_and_glob() -> TestResult {
+fn lazy_rules_trigger_on_write_grep_glob() -> TestResult {
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");
     write_file(&ws.join("pkg/a/AGENTS.override.md"), "PKG_A_OVERRIDE")?;
@@ -281,7 +281,7 @@ fn budget_deferred_nested_rule_injects_on_later_read() -> TestResult {
 }
 
 #[test]
-fn layered_rules_and_cross_harness_skills_refuse_hardlinks_and_symlinks() -> TestResult {
+fn layered_rules_cross_harness_skills_refuse_hardlinks_symlinks() -> TestResult {
     const CANARY: &str = "CANARY_OUTSIDE_SECRET";
     let tmp = tempdir()?;
     let ws = tmp.path().join("ws");

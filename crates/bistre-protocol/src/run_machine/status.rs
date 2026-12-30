@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn parked_and_unread_classifications_cover_waiting_states() {
+    fn parked_unread_classifications_cover_waiting_states() {
         assert!(RunStatus::WaitingApproval.is_parked_cancellable());
         assert!(RunStatus::WaitingForTasks.is_unread_done_excluded());
         assert!(RunStatus::WaitingForTasks.is_active());

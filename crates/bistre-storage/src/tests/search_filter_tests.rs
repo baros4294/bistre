@@ -366,7 +366,7 @@ fn cjk_unigram_bigram_lifecycle_uses_index() -> BistreResult<()> {
 }
 
 #[test]
-fn cjk_corrupt_index_falls_back_and_rebuilds() -> BistreResult<()> {
+fn cjk_corrupt_index_falls_back_rebuilds() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
     let db_path = dir.path().join("cjk_rebuild.sqlite");
     let store = StorageHandle::open(&db_path)?;
@@ -685,7 +685,7 @@ fn scoped_search_routes_cjk_mixed_queries() -> BistreResult<()> {
 }
 
 #[test]
-fn multi_term_fts_and_scan_center_and_emit_highlight_ranges_without_brackets() -> BistreResult<()> {
+fn multi_term_fts_scan_center_emit_highlight_ranges_without() -> BistreResult<()> {
     let (_dir, store) = open_temp_store("multi_term_snippets.db")?;
     let t = seed_project_thread(&store, "proj-wal", "WAL", "Benchmark Report")?;
     let body = format!(

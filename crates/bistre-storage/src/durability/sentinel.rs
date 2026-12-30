@@ -324,7 +324,7 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     #[test]
-    fn sentinel_rejects_oversized_legacy_and_truncated_files() -> TestResult {
+    fn sentinel_rejects_oversized_legacy_truncated_files() -> TestResult {
         let dir = tempdir()?;
         let db_path = dir.path().join("sentinel_unit.sqlite");
         let sentinel = clean_shutdown_sentinel_path(&db_path);

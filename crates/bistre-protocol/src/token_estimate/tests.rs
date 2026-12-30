@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn empty_and_minimal_inputs_are_deterministic() {
+fn empty_minimal_inputs_are_deterministic() {
     assert!(is_initialized());
     assert_eq!(count_tokens(""), 0);
     assert_eq!(count_tokens_for_model("", Some("test-chat-model")), 0);
@@ -24,7 +24,7 @@ fn english_prose_is_calibrated_to_bpe_range() {
 }
 
 #[test]
-fn rust_js_and_json_tool_schemas_weight_syntax_accurately() {
+fn rust_js_json_tool_schemas_weight_syntax_accurately() {
     // Real BPE (cl100k ~20, o200k ~18).
     let json = r#"{"name":"read_file","arguments":{"path":"src/main.rs","limit":100}}"#;
     let json_toks = count_tokens(json);
@@ -47,7 +47,7 @@ fn rust_js_and_json_tool_schemas_weight_syntax_accurately() {
 }
 
 #[test]
-fn uuids_and_dense_numbers_cost_more_than_prose_of_same_length() {
+fn uuids_dense_numbers_cost_more_than_prose_of_same_length() {
     // Real BPE (cl100k / o200k): 19-21 tokens for a 36-char UUID.
     let uuid = "550e8400-e29b-41d4-a716-446655440000";
     let prose = "this sentence has thirty six letters";
@@ -69,7 +69,7 @@ fn uuids_and_dense_numbers_cost_more_than_prose_of_same_length() {
 }
 
 #[test]
-fn whitespace_and_indentation_runs_are_weighted_distinctly() {
+fn whitespace_indentation_runs_are_weighted_distinctly() {
     let compact = "let x = 1;\nlet y = 2;";
     let indented = "        let x = 1;\n        let y = 2;";
     let compact_toks = count_tokens(compact);
@@ -91,7 +91,7 @@ fn vietnamese_latin_extended_diacritics_are_calibrated() {
 }
 
 #[test]
-fn cjk_chinese_japanese_and_korean_scripts_are_calibrated() {
+fn cjk_chinese_japanese_korean_scripts_are_calibrated() {
     // 6 Han chars -> ~5-7 tokens in BPE.
     let zh = "你好世界测试";
     let zh_toks = count_tokens(zh);
@@ -109,7 +109,7 @@ fn cjk_chinese_japanese_and_korean_scripts_are_calibrated() {
 }
 
 #[test]
-fn arabic_cyrillic_devanagari_thai_and_hebrew_are_calibrated() {
+fn arabic_cyrillic_devanagari_thai_hebrew_are_calibrated() {
     // Real BPE for 55-char Arabic sentence: o200k ~18, cl100k ~28.
     let ar = "مرحبا بالعالم، هذا اختبار لتقدير الرموز باللغة العربية.";
     let ar_toks = count_tokens(ar);
@@ -133,7 +133,7 @@ fn arabic_cyrillic_devanagari_thai_and_hebrew_are_calibrated() {
 }
 
 #[test]
-fn emoji_single_modifiers_and_zwj_clusters_are_calibrated() {
+fn emoji_single_modifiers_zwj_clusters_are_calibrated() {
     let single = count_tokens("😀");
     assert!((1..=3).contains(&single), "got {single}");
 
@@ -150,7 +150,7 @@ fn emoji_single_modifiers_and_zwj_clusters_are_calibrated() {
 }
 
 #[test]
-fn model_family_multipliers_and_unknown_fallback_work() {
+fn model_family_multipliers_unknown_fallback_work() {
     let o200k_id = ["openai/gpt-", "4o"].concat();
     let cl100k_id = ["openai/gpt-", "3.5-turbo"].concat();
     let claude_id = ["anthropic/claude-", "sonnet"].concat();

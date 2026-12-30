@@ -133,7 +133,7 @@ async fn deny_with_feedback_forwards_user_steering_to_model() -> TestResult {
 }
 
 #[tokio::test]
-async fn shell_prefix_allowlist_saves_auto_approves_and_resets_on_removal() -> TestResult {
+async fn shell_prefix_allowlist_saves_auto_approves_resets_on_removal() -> TestResult {
     let server = MockServer::start(vec![
         shell_call("c1", "cargo test --help"),
         text_turn("t1"),
@@ -195,7 +195,7 @@ async fn shell_prefix_allowlist_saves_auto_approves_and_resets_on_removal() -> T
 }
 
 #[tokio::test]
-async fn piped_shell_command_omits_allowlist_prefix_and_requires_approval() -> TestResult {
+async fn piped_shell_command_omits_allowlist_prefix_requires_approval() -> TestResult {
     let server = MockServer::start(vec![
         shell_call("cp", "echo hello | cat"),
         text_turn("done"),
@@ -227,7 +227,7 @@ async fn piped_shell_command_omits_allowlist_prefix_and_requires_approval() -> T
 }
 
 #[test]
-fn is_policy_meta_key_matches_known_keys_and_assistant_tool_prefixes() {
+fn is_policy_meta_key_matches_known_keys_assistant_tool_prefixes() {
     for key in [
         "agent.workspace_root",
         "agent.workspace_folders",
@@ -280,7 +280,7 @@ fn scoped_shell_test_commands(out: &str) -> (Vec<String>, usize) {
 }
 
 #[tokio::test]
-async fn scoped_shell_grants_block_outside_paths_and_secret_files_end_to_end() -> TestResult {
+async fn scoped_shell_grants_block_outside_paths_secret_files_end_to_end() -> TestResult {
     const OUT_VAL: &str = "OUTSIDE_SECRET_VAL_9a4e7b";
     const ENV_VAL: &str = "DOTENV_SECRET_VAL_8f31c2";
 

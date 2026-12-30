@@ -20,7 +20,7 @@ fn rust_toolchain_sync_passes_when_files_match() -> Result<(), String> {
 }
 
 #[test]
-fn rust_toolchain_sync_catches_drift_and_missing_files() -> Result<(), String> {
+fn rust_toolchain_sync_catches_drift_missing_files() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_toolchain_sync_drift")?;
     let root_toml = "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\", \"rust-src\"]\n";
     let drifted_toml =
@@ -69,8 +69,7 @@ fn rust_toolchain_sync_catches_drift_and_missing_files() -> Result<(), String> {
 }
 
 #[test]
-fn analysis_options_guard_catches_stale_concrete_excludes_and_allows_globs_and_existing()
--> Result<(), String> {
+fn analysis_options_guard_catches_stale_concrete_excludes_allows() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_analysis_options_exclude_test")?;
     crate::io_util::write_string(
         &root.join("apps/bistre_app/lib/l10n/l10n_keys.g.dart"),
@@ -181,7 +180,7 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
 
     // Negative case: main-only and nightly-only jobs listed under Pull requests.
     crate::io_util::write_string(
-        &root.join("docs/CI_AND_RELEASE.md"),
+        &root.join("docs/CI_RELEASE.md"),
         concat!(
             "# CI\n\n",
             "## CI Tiers\n\n",
@@ -219,7 +218,7 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
 
     // Positive case: PR tier lists only PR jobs; main/nightly tiers list non-PR jobs.
     crate::io_util::write_string(
-        &root.join("docs/CI_AND_RELEASE.md"),
+        &root.join("docs/CI_RELEASE.md"),
         concat!(
             "# CI\n\n",
             "## CI Tiers\n\n",
@@ -234,7 +233,7 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
     let _cleanup = std::fs::remove_dir_all(&root);
     assert!(
         ok_findings.is_empty(),
-        "expected clean docs/CI_AND_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
+        "expected clean docs/CI_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
     );
     assert!(!crate::workflow_checks::expr_allows_pull_request(
         "${{ github.event_name == 'push' }}"
@@ -271,7 +270,7 @@ fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
 
     // Negative case: publish-demo-assets.yml missing and my-ci.yml must not satisfy ci.yml.
     crate::io_util::write_string(
-        &root.join("docs/CI_AND_RELEASE.md"),
+        &root.join("docs/CI_RELEASE.md"),
         "# CI\n\n## CI Tiers\n\n1. Automation: `my-ci.yml` only.\n",
     )?;
     let mut bad_findings = Vec::new();
@@ -285,9 +284,9 @@ fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
             .any(|f| f.message.contains("publish-demo-assets.yml"))
     );
 
-    // Positive case: both workflows documented in docs/CI_AND_RELEASE.md.
+    // Positive case: both workflows documented in docs/CI_RELEASE.md.
     crate::io_util::write_string(
-        &root.join("docs/CI_AND_RELEASE.md"),
+        &root.join("docs/CI_RELEASE.md"),
         "# CI\n\n## CI Tiers\n\n1. Automation: `.github/workflows/ci.yml` and `publish-demo-assets.yml`.\n",
     )?;
     let mut ok_findings = Vec::new();
@@ -392,7 +391,7 @@ fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
 }
 
 #[test]
-fn readme_toolchain_parity_flags_mismatched_rust_flutter_and_ndk() -> Result<(), String> {
+fn readme_toolchain_parity_flags_mismatched_rust_flutter_ndk() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_readme_toolchain_parity")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
     crate::io_util::write_string(
@@ -438,7 +437,7 @@ fn readme_toolchain_parity_flags_mismatched_rust_flutter_and_ndk() -> Result<(),
 }
 
 #[test]
-fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Result<(), String> {
+fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_showcase_freshness_test")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
@@ -446,15 +445,11 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
     let good_wf = concat!(
         "name: Publish Demo Assets\n",
         "on:\n",
-        "  push:\n",
-        "    branches: [\"main\"]\n",
-        "    paths:\n",
-        "      - \"apps/bistre_app/lib/**\"\n",
-        "      - \"tools/assemble_demo_mp4.py\"\n",
-        "      - \"tools/_demo_mp4_*.py\"\n",
+        "  workflow_dispatch:\n",
         "jobs:\n",
         "  publish:\n",
         "    steps:\n",
+        "      - run: echo refs/heads/main\n",
         "      - run: flutter test test/demo_capture.dart\n",
         "      - run: python3 tools/assemble_demo_mp4.py --all\n",
         "      - run: echo bistre-demo-desktop.png bistre-demo-mobile.png bistre-demo-60fps.mp4 bistre-demo-mobile-60fps.mp4 refs/heads/assets\n",
@@ -468,7 +463,7 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
         "Refreshed on main by `.github/workflows/publish-demo-assets.yml`.\n",
     )?;
     crate::io_util::write_string(
-        &root.join("docs/CI_AND_RELEASE.md"),
+        &root.join("docs/CI_RELEASE.md"),
         "Automation: `publish-demo-assets.yml` refreshes showcase assets.\n",
     )?;
     crate::io_util::write_string(
@@ -485,7 +480,7 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
 
     crate::io_util::write_string(
         &root.join(".github/workflows/publish-demo-assets.yml"),
-        "name: Publish Demo Assets\non:\n  workflow_dispatch:\n",
+        "name: Publish Demo Assets\non:\n  push:\n    branches: [\"main\"]\n",
     )?;
     crate::io_util::write_string(&root.join("docs/UI_DESIGN.md"), "# UI Design\nNo ref.\n")?;
     let mut bad = Vec::new();
@@ -496,17 +491,17 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
         bad.iter().any(|f| {
             f.rule == "showcase-asset-freshness"
                 && f.file == ".github/workflows/publish-demo-assets.yml"
-                && f.message.contains("`push` trigger")
+                && f.message.contains("auto-trigger")
         }),
-        "expected missing push trigger finding: {bad:?}"
+        "expected push auto-trigger finding: {bad:?}"
     );
     assert!(
         bad.iter().any(|f| {
             f.rule == "showcase-asset-freshness"
                 && f.file == ".github/workflows/publish-demo-assets.yml"
-                && f.message.contains("tools/_demo_mp4_*.py")
+                && f.message.contains("workflow_dispatch")
         }),
-        "expected missing tools/_demo_mp4_*.py path filter finding: {bad:?}"
+        "expected missing workflow_dispatch finding: {bad:?}"
     );
     assert!(
         bad.iter().any(|f| {
@@ -520,7 +515,7 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
 }
 
 #[test]
-fn bistre_lints_registry_sync_passes_on_current_repo_and_catches_drift() -> Result<(), String> {
+fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut repo_findings = Vec::new();
     crate::lints_registry_checks::check_bistre_lints_registry_sync(&repo_root, &mut repo_findings);
@@ -589,8 +584,7 @@ fn bistre_lints_registry_sync_passes_on_current_repo_and_catches_drift() -> Resu
 }
 
 #[test]
-fn no_scheduled_auto_release_passes_on_current_repo_and_rejects_schedule_block()
--> Result<(), String> {
+fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut repo_findings = Vec::new();
     crate::workflow_checks::check_no_scheduled_auto_release(&repo_root, &mut repo_findings);
@@ -624,9 +618,10 @@ fn no_scheduled_auto_release_passes_on_current_repo_and_rejects_schedule_block()
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(
-        bad.iter().all(|f| f.rule == "no-scheduled-auto-release"
-            && f.fix_hint.contains("docs/CI_AND_RELEASE.md")),
-        "expected actionable docs/CI_AND_RELEASE.md error: {bad:?}"
+        bad.iter()
+            .all(|f| f.rule == "no-scheduled-auto-release"
+                && f.fix_hint.contains("docs/CI_RELEASE.md")),
+        "expected actionable docs/CI_RELEASE.md error: {bad:?}"
     );
     assert!(
         !bad.iter()
@@ -645,8 +640,7 @@ fn no_scheduled_auto_release_passes_on_current_repo_and_rejects_schedule_block()
 }
 
 #[test]
-fn desktop_self_test_gate_sync_passes_on_current_repo_and_catches_missing_gates()
--> Result<(), String> {
+fn desktop_self_test_gate_sync_passes_current_repo_catches() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut repo_findings = Vec::new();
     crate::workflow_checks::check_desktop_self_test_gate_sync(&repo_root, &mut repo_findings);
@@ -691,8 +685,10 @@ fn desktop_self_test_gate_sync_passes_on_current_repo_and_catches_missing_gates(
         3,
         "expected missing Linux CI, Windows CI, and Linux release self-test gates: {bad:?}"
     );
-    assert!(bad.iter().all(|f| f.rule == "desktop-self-test-gate-sync"
-        && f.fix_hint.contains("docs/CI_AND_RELEASE.md")));
+    assert!(
+        bad.iter().all(|f| f.rule == "desktop-self-test-gate-sync"
+            && f.fix_hint.contains("docs/CI_RELEASE.md"))
+    );
     assert!(
         bad.iter()
             .any(|f| f.file == ".github/workflows/ci.yml" && f.message.contains("Linux"))

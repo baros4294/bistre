@@ -140,7 +140,7 @@ fn cli_rejects_invalid_or_removed_arguments() {
 }
 
 #[test]
-fn render_notes_classifies_artifacts_and_formats_sizes() -> TestResult {
+fn render_notes_classifies_artifacts_formats_sizes() -> TestResult {
     let win = classify_artifact("bistre-v2.8.0-windows-x64-setup.exe").ok_or("win meta")?;
     assert_eq!(win.order, 10);
     assert_eq!(win.platform, "Windows");
@@ -170,7 +170,7 @@ fn render_notes_classifies_artifacts_and_formats_sizes() -> TestResult {
 }
 
 #[test]
-fn render_notes_parses_checksums_and_extracts_changelog() -> TestResult {
+fn render_notes_parses_checksums_extracts_changelog() -> TestResult {
     let dir = tempfile::tempdir()?;
     let sums = format!(
         "{}  *dist/bistre-v2.8.0-linux-x64.AppImage\n{}  bistre-v2.8.0-linux-x64.deb\nmalformed line\n",
@@ -210,7 +210,7 @@ fn render_notes_parses_checksums_and_extracts_changelog() -> TestResult {
 }
 
 #[test]
-fn render_notes_curated_precedence_prerelease_and_cli_output() -> TestResult {
+fn render_notes_curated_precedence_prerelease_cli_output() -> TestResult {
     let dir = tempfile::tempdir()?;
     let dist = dir.path().join("dist");
     std::fs::create_dir_all(&dist)?;
@@ -277,7 +277,7 @@ fn render_notes_curated_precedence_prerelease_and_cli_output() -> TestResult {
 }
 
 #[test]
-fn verify_pre_sign_accepts_valid_and_rejects_tampered_manifests() -> TestResult {
+fn verify_pre_sign_accepts_valid_rejects_tampered_manifests() -> TestResult {
     let dir = tempfile::tempdir()?;
     let dist = dir.path().join("dist");
     std::fs::create_dir_all(&dist)?;
@@ -373,7 +373,7 @@ fn verify_pre_sign_rejects_missing_or_tampered_sboms() -> TestResult {
 }
 
 #[test]
-fn verify_post_sign_verifies_ed25519_and_rejects_tampered_payload() -> TestResult {
+fn verify_post_sign_verifies_ed25519_rejects_tampered_payload() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mpath = dir.path().join("manifest.json");
     let sig_path = dir.path().join("manifest.json.minisig");

@@ -58,7 +58,7 @@ fn stt_reservation_drop_releases_synchronously_outside_tokio() -> TestResult {
 }
 
 #[test]
-fn stt_reservation_async_settle_and_offloaded_drop_release() -> TestResult {
+fn stt_reservation_async_settle_offloaded_drop_release() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("stt_async.sqlite"))?;
@@ -113,7 +113,7 @@ fn stt_reservation_async_settle_and_offloaded_drop_release() -> TestResult {
 }
 
 #[test]
-fn dictation_and_media_fallback_stay_responsive_on_current_thread() -> TestResult {
+fn dictation_media_fallback_stay_responsive_on_current_thread() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let server = MockServer::start(vec![
             Scripted::json(

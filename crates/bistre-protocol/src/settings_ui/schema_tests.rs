@@ -30,8 +30,7 @@ fn projection_covers_every_setting_id_uniquely() {
 }
 
 #[test]
-fn general_profile_projects_and_toggles_show_user_avatar() -> Result<(), Box<dyn std::error::Error>>
-{
+fn general_profile_projects_toggles_show_user_avatar() -> Result<(), Box<dyn std::error::Error>> {
     let mut settings = AppSettings::default();
     let mut prefs = UiPrefsRecord::default();
     let proj = project_settings(&settings, &prefs);
@@ -68,7 +67,7 @@ fn general_profile_projects_and_toggles_show_user_avatar() -> Result<(), Box<dyn
 }
 
 #[test]
-fn setting_id_as_str_and_from_str_key_match_serde_json() -> Result<(), Box<dyn std::error::Error>> {
+fn setting_id_as_str_from_str_key_match_serde_json() -> Result<(), Box<dyn std::error::Error>> {
     let mut seen_keys = HashSet::new();
     for &id in SettingId::ALL
         .iter()
@@ -214,7 +213,7 @@ fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
+fn ui_prefs_from_json_uses_canonical_fields_preserves_unknown_keys() {
     let raw = r##"{
         "chatDensity": "compact",
         "sidebarTab": "assistant",
@@ -270,7 +269,7 @@ fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
 }
 
 #[test]
-fn custom_theme_overrides_json_and_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+fn custom_theme_overrides_json_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let default_theme = CustomThemeOverrides::default();
     assert!(default_theme.is_empty());
     assert!(default_theme.is_default());
@@ -453,7 +452,7 @@ fn slash_verbs_match_ui_mutations_identically() -> Result<(), Box<dyn std::error
 }
 
 #[test]
-fn reasoning_effort_uses_localized_keys_and_locale_keeps_autonyms()
+fn reasoning_effort_uses_localized_keys_locale_keeps_autonyms()
 -> Result<(), Box<dyn std::error::Error>> {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let find_choices = |id: SettingId| {
@@ -635,7 +634,7 @@ fn projected_choices_ota_slugs_roundtrip() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
-fn slider_unit_keys_use_plain_unit_suffix_not_interpolation_template() {
+fn slider_unit_keys_use_plain_unit_suffix_not_interpolation() {
     let proj = project_settings(&AppSettings::default(), &UiPrefsRecord::default());
     let mut saw_px = 0usize;
     for sec in &proj.sections {
@@ -660,7 +659,7 @@ fn slider_unit_keys_use_plain_unit_suffix_not_interpolation_template() {
 }
 
 #[test]
-fn clock_format_projection_mutations_and_slash_verb() -> Result<(), Box<dyn std::error::Error>> {
+fn clock_format_projection_mutations_slash_verb() -> Result<(), Box<dyn std::error::Error>> {
     let defaults = AppSettings::default();
     assert_eq!(defaults.clock_format, "24h");
     let from_empty: AppSettings = serde_json::from_str("{}")?;
@@ -724,7 +723,7 @@ fn clock_format_projection_mutations_and_slash_verb() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn projection_clamps_sliders_and_reflects_enter_hint_motion_and_platform_tags()
+fn projection_clamps_sliders_reflects_enter_hint_motion_platform()
 -> Result<(), Box<dyn std::error::Error>> {
     let settings = AppSettings {
         send_on_enter: false,

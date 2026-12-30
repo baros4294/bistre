@@ -352,116 +352,100 @@ Uint8List _sampleThreadSnapshotBin() {
 }
 
 void main() {
-  test(
-    'decodeBootSnapshotBin decodes projected providers, nodes, and goal',
-    () {
-      final boot = decodeBootSnapshotBin(_sampleBootSnapshotBin());
-      expect(boot.health.coreVersion, '2.8.0');
-      expect(boot.health.vaultState, 'unlocked');
-      expect(boot.settings.theme, 'night');
-      expect(boot.settings.trustPreset, 'guided_craft');
-      expect(boot.settings.localSttModelId, 'whisper-base');
-      expect(boot.providers.single.dialect, 'custom_openai');
-      expect(boot.providers.single.isLocal, isTrue);
-      expect(boot.providers.single.requiresApiKey, isFalse);
-      expect(boot.assistants.single.defaultMode, 'plan');
-      expect(boot.threads.single.id, 't-1');
-      expect(kSnapshotBinVersion, 4);
-      expect(boot.activeThreadId, 't-1');
-      expect(boot.activeNodes, isEmpty);
-      expect(boot.activeRenderProjection?.threadId, 't-1');
-      expect(boot.activePersistentOverride, isTrue);
-      expect(boot.activeGoal?.objective, 'Goal');
-      expect(boot.activeGoal?.status, 'active');
-      expect(boot.activeGoal?.maxChecks, 4);
-      expect(boot.eventCursor, 42);
-    },
-  );
-
-  test('decodeBootSnapshotBin decodes typed uiPrefs, sidebarTab, and defaultModels', () {
+  test('decodeBootSnapshotBin decodes projected providers, nodes, goal', () {
     final boot = decodeBootSnapshotBin(_sampleBootSnapshotBin());
-    expect(boot.uiPrefs.chatDensity, ChatDensity.compact);
-    expect(boot.uiPrefs.messageNavVisibility, 'always');
-    expect(boot.uiPrefs.showUserAvatar, isFalse);
-    expect(boot.uiPrefs.codeSyntaxThemeLight, 'sepia_light');
-    expect(boot.uiPrefs.codeSyntaxThemeDark, 'sepia_dark');
-    expect(boot.uiPrefs.newChatOnLaunch, isTrue);
-    expect(boot.uiPrefs.customTheme.bgCanvas, '#1A2B3C');
-    expect(boot.uiPrefs.customTheme.autoContrast, isFalse);
-    expect(boot.uiSidebarTab, 'assistant');
-    expect(boot.defaultModels.globalProviderId, 'openai');
-    expect(boot.defaultModels.globalModelId, 'test-chat-model');
-    expect(boot.defaultModels.titleFollowGlobal, isFalse);
-    expect(boot.defaultModels.titleProviderId, 'anthropic');
-    expect(boot.defaultModels.titleModelId, 'test-title-model');
-    expect(boot.defaultModels.titlePromptTemplate, 'Short title');
-    expect(boot.defaultModels.translationTargetLanguage, 'French');
-    expect(boot.defaultModels.speechModelId, 'test-tts-model');
-    expect(boot.defaultModels.sttModelId, 'test-stt-model');
+    expect(boot.health.coreVersion, '2.8.0');
+    expect(boot.health.vaultState, 'unlocked');
+    expect(boot.settings.theme, 'night');
+    expect(boot.settings.trustPreset, 'guided_craft');
+    expect(boot.settings.localSttModelId, 'whisper-base');
+    expect(boot.providers.single.dialect, 'custom_openai');
+    expect(boot.providers.single.isLocal, isTrue);
+    expect(boot.providers.single.requiresApiKey, isFalse);
+    expect(boot.assistants.single.defaultMode, 'plan');
+    expect(boot.threads.single.id, 't-1');
+    expect(kSnapshotBinVersion, 4);
+    expect(boot.activeThreadId, 't-1');
+    expect(boot.activeNodes, isEmpty);
+    expect(boot.activeRenderProjection?.threadId, 't-1');
+    expect(boot.activePersistentOverride, isTrue);
+    expect(boot.activeGoal?.objective, 'Goal');
+    expect(boot.activeGoal?.status, 'active');
+    expect(boot.activeGoal?.maxChecks, 4);
+    expect(boot.eventCursor, 42);
   });
 
   test(
-    'decodeThreadSnapshotBin decodes grounding, goal, outline, and hits',
+    'decodeBootSnapshotBin decodes typed uiPrefs, sidebarTab, defaultModels',
     () {
-      final snap = decodeThreadSnapshotBin(_sampleThreadSnapshotBin());
-      expect(snap.threadId, 't-1');
-      expect(snap.nodes, isEmpty);
-      expect(snap.pendingSteering.single.lane, 'steer');
-      expect(snap.goal?.status, 'waiting_tasks');
-      expect(snap.persistentOverride, isFalse);
-      expect(snap.grounding.single.nodeId, 'n-1');
-      expect(snap.grounding.single.title, 'Example');
-      expect(snap.todos.single.proofLinks.single.kind, 'command');
-      expect(snap.chatFiles.single.name, 'notes.md');
-      expect(snap.renderProjection.threadId, 't-1');
-      expect(snap.threadSummary?.totalNodes, 1);
-      expect(snap.treeOutline?.single.id, 'n-1');
-      expect(snap.searchHits?.single.threadTitle, 'Boot Chat');
-      expect(snap.searchHits?.single.highlightRanges, const [
-        (start: 0, end: 5),
-      ]);
+      final boot = decodeBootSnapshotBin(_sampleBootSnapshotBin());
+      expect(boot.uiPrefs.chatDensity, ChatDensity.compact);
+      expect(boot.uiPrefs.messageNavVisibility, 'always');
+      expect(boot.uiPrefs.showUserAvatar, isFalse);
+      expect(boot.uiPrefs.codeSyntaxThemeLight, 'sepia_light');
+      expect(boot.uiPrefs.codeSyntaxThemeDark, 'sepia_dark');
+      expect(boot.uiPrefs.newChatOnLaunch, isTrue);
+      expect(boot.uiPrefs.customTheme.bgCanvas, '#1A2B3C');
+      expect(boot.uiPrefs.customTheme.autoContrast, isFalse);
+      expect(boot.uiSidebarTab, 'assistant');
+      expect(boot.defaultModels.globalProviderId, 'openai');
+      expect(boot.defaultModels.globalModelId, 'test-chat-model');
+      expect(boot.defaultModels.titleFollowGlobal, isFalse);
+      expect(boot.defaultModels.titleProviderId, 'anthropic');
+      expect(boot.defaultModels.titleModelId, 'test-title-model');
+      expect(boot.defaultModels.titlePromptTemplate, 'Short title');
+      expect(boot.defaultModels.translationTargetLanguage, 'French');
+      expect(boot.defaultModels.speechModelId, 'test-tts-model');
+      expect(boot.defaultModels.sttModelId, 'test-stt-model');
     },
   );
 
-  test(
-    'snapshot decoders reject wrong version, truncated, and trailing bytes',
-    () {
-      final boot = _sampleBootSnapshotBin();
-      final thread = _sampleThreadSnapshotBin();
+  test('decodeThreadSnapshotBin decodes grounding, goal, outline, hits', () {
+    final snap = decodeThreadSnapshotBin(_sampleThreadSnapshotBin());
+    expect(snap.threadId, 't-1');
+    expect(snap.nodes, isEmpty);
+    expect(snap.pendingSteering.single.lane, 'steer');
+    expect(snap.goal?.status, 'waiting_tasks');
+    expect(snap.persistentOverride, isFalse);
+    expect(snap.grounding.single.nodeId, 'n-1');
+    expect(snap.grounding.single.title, 'Example');
+    expect(snap.todos.single.proofLinks.single.kind, 'command');
+    expect(snap.chatFiles.single.name, 'notes.md');
+    expect(snap.renderProjection.threadId, 't-1');
+    expect(snap.threadSummary?.totalNodes, 1);
+    expect(snap.treeOutline?.single.id, 'n-1');
+    expect(snap.searchHits?.single.threadTitle, 'Boot Chat');
+    expect(snap.searchHits?.single.highlightRanges, const [(start: 0, end: 5)]);
+  });
 
-      expect(() => decodeBootSnapshotBin(Uint8List(0)), throwsFormatException);
-      expect(
-        () => decodeThreadSnapshotBin(Uint8List(0)),
-        throwsFormatException,
-      );
+  test('snapshot decoders reject wrong version, truncated, trailing bytes', () {
+    final boot = _sampleBootSnapshotBin();
+    final thread = _sampleThreadSnapshotBin();
 
-      final badBootVer = Uint8List.fromList(boot)
-        ..[0] = kSnapshotBinVersion + 1;
-      final badThreadVer = Uint8List.fromList(thread)
-        ..[0] = kSnapshotBinVersion + 1;
-      expect(() => decodeBootSnapshotBin(badBootVer), throwsFormatException);
-      expect(
-        () => decodeThreadSnapshotBin(badThreadVer),
-        throwsFormatException,
-      );
+    expect(() => decodeBootSnapshotBin(Uint8List(0)), throwsFormatException);
+    expect(() => decodeThreadSnapshotBin(Uint8List(0)), throwsFormatException);
 
-      expect(
-        () => decodeBootSnapshotBin(boot.sublist(0, boot.length - 1)),
-        throwsFormatException,
-      );
-      expect(
-        () => decodeThreadSnapshotBin(thread.sublist(0, thread.length - 1)),
-        throwsFormatException,
-      );
-      expect(
-        () => decodeBootSnapshotBin(Uint8List.fromList(<int>[...boot, 0xFF])),
-        throwsFormatException,
-      );
-      expect(
-        () =>
-            decodeThreadSnapshotBin(Uint8List.fromList(<int>[...thread, 0xFF])),
-        throwsFormatException,
-      );
-    },
-  );
+    final badBootVer = Uint8List.fromList(boot)..[0] = kSnapshotBinVersion + 1;
+    final badThreadVer = Uint8List.fromList(thread)
+      ..[0] = kSnapshotBinVersion + 1;
+    expect(() => decodeBootSnapshotBin(badBootVer), throwsFormatException);
+    expect(() => decodeThreadSnapshotBin(badThreadVer), throwsFormatException);
+
+    expect(
+      () => decodeBootSnapshotBin(boot.sublist(0, boot.length - 1)),
+      throwsFormatException,
+    );
+    expect(
+      () => decodeThreadSnapshotBin(thread.sublist(0, thread.length - 1)),
+      throwsFormatException,
+    );
+    expect(
+      () => decodeBootSnapshotBin(Uint8List.fromList(<int>[...boot, 0xFF])),
+      throwsFormatException,
+    );
+    expect(
+      () => decodeThreadSnapshotBin(Uint8List.fromList(<int>[...thread, 0xFF])),
+      throwsFormatException,
+    );
+  });
 }

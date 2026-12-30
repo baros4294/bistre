@@ -58,7 +58,7 @@ List<(String, bool, String)> _parseRustProviderPresets(String source) {
 
 void main() {
   testWidgets(
-    'Guard 1: action bar siblings share horizontal center alignment within 1.5 dp',
+    'Guard 1: action bar siblings share horizontal center alignment',
     (tester) async {
       await pumpFresh(
         tester,
@@ -103,69 +103,62 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Guard 2: stacked column dropdown controls share <= 0.5 dp width/right-edge delta and trailing chevrons',
-    (tester) async {
-      const options = <BistreDropdownOption<String>>[
-        BistreDropdownOption<String>(value: 'a', label: 'Alpha'),
-        BistreDropdownOption<String>(value: 'b', label: 'Beta'),
-      ];
-      await pumpFresh(
-        tester,
-        Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s8,
-              children: <Widget>[
-                BistreDropdown<String>(
-                  key: const Key('guard2_dd_1'),
-                  selected: 'a',
-                  options: options,
-                  expand: true,
-                  semanticsLabel: 'First selector',
-                  onSelected: (_) {},
-                ),
-                BistreDropdown<String>(
-                  key: const Key('guard2_dd_2'),
-                  selected: 'b',
-                  options: options,
-                  expand: true,
-                  semanticsLabel: 'Second selector',
-                  onSelected: (_) {},
-                ),
-              ],
-            ),
+  testWidgets('Guard 2: stacked column dropdown controls share <= 0.5 dp', (
+    tester,
+  ) async {
+    const options = <BistreDropdownOption<String>>[
+      BistreDropdownOption<String>(value: 'a', label: 'Alpha'),
+      BistreDropdownOption<String>(value: 'b', label: 'Beta'),
+    ];
+    await pumpFresh(
+      tester,
+      Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: BistreSpacing.s8,
+            children: <Widget>[
+              BistreDropdown<String>(
+                key: const Key('guard2_dd_1'),
+                selected: 'a',
+                options: options,
+                expand: true,
+                semanticsLabel: 'First selector',
+                onSelected: (_) {},
+              ),
+              BistreDropdown<String>(
+                key: const Key('guard2_dd_2'),
+                selected: 'b',
+                options: options,
+                expand: true,
+                semanticsLabel: 'Second selector',
+                onSelected: (_) {},
+              ),
+            ],
           ),
         ),
-        size: const Size(800, 320),
-        settle: true,
-      );
+      ),
+      size: const Size(800, 320),
+      settle: true,
+    );
 
-      final dd1 = find.byKey(const Key('guard2_dd_1'));
-      final dd2 = find.byKey(const Key('guard2_dd_2'));
-      expectUniformColumnControls(
-        tester,
-        <Finder>[dd1, dd2],
-        chevrons: <Finder>[
-          find.descendant(
-            of: dd1,
-            matching: find.byType(VSyncDisclosureChevron),
-          ),
-          find.descendant(
-            of: dd2,
-            matching: find.byType(VSyncDisclosureChevron),
-          ),
-        ],
-      );
-    },
-  );
+    final dd1 = find.byKey(const Key('guard2_dd_1'));
+    final dd2 = find.byKey(const Key('guard2_dd_2'));
+    expectUniformColumnControls(
+      tester,
+      <Finder>[dd1, dd2],
+      chevrons: <Finder>[
+        find.descendant(of: dd1, matching: find.byType(VSyncDisclosureChevron)),
+        find.descendant(of: dd2, matching: find.byType(VSyncDisclosureChevron)),
+      ],
+    );
+  });
 
   testWidgets(
-    'Guard 3: idle sidebar row has zero invisible hover-only trailing gap for 80-char titles',
+    'Guard 3: idle sidebar row has zero invisible hover-only trailing gap',
     (tester) async {
       const longTitle =
           'Refactor SQLite WAL actor checkpointing for deterministic zero-blocking reads 01';
@@ -215,7 +208,7 @@ void main() {
   );
 
   testWidgets(
-    'Guard 4: prose_column <= 720 dp at 1440x900 and interactive touch targets >= 44x44 at 390x844',
+    'Guard 4: prose_column <= 720 dp at 1440x900, interactive touch',
     (tester) async {
       await pumpFresh(
         tester,
@@ -265,7 +258,7 @@ void main() {
     },
   );
 
-  test('Guard 5: static APCA Lc floors across all surfaces and critical-red hue/chroma ban hold across Light, Sepia, and Dark presets', () {
+  test('Guard 5: static APCA Lc floors across all surfaces, critical-red', () {
     var minPrimaryLc = 108.0;
     var minSecondaryLc = 108.0;
     var minMutedLc = 108.0;
@@ -339,118 +332,117 @@ void main() {
     expect(nonCriticalRedCount, 0);
   });
 
-  testWidgets(
-    'Guard 6: allows colorized left-border blockquotes paired with rounded-rectangle corners while rejecting standalone colorized left-border bars',
-    (tester) async {
-      final theme = BistreThemePreset.presets.first.theme;
-      await pumpFresh(
-        tester,
-        Column(
-          key: const Key('guard6_bad_tree'),
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ClipRRect(
-              borderRadius: BistreRadius.card,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: theme.accentBrass, width: 3),
-                      ),
+  testWidgets('Guard 6: allows colorized left-border blockquotes paired with', (
+    tester,
+  ) async {
+    final theme = BistreThemePreset.presets.first.theme;
+    await pumpFresh(
+      tester,
+      Column(
+        key: const Key('guard6_bad_tree'),
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BistreRadius.card,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: theme.accentBrass, width: 3),
                     ),
-                    child: const SizedBox(width: 120, height: 24),
                   ),
-                ],
-              ),
-            ),
-            ClipRRect(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(color: theme.statusWarn, width: 2.5),
-                  ),
+                  child: const SizedBox(width: 120, height: 24),
                 ),
-                child: const SizedBox(width: 120, height: 24),
-              ),
+              ],
             ),
-            DecoratedBox(
+          ),
+          ClipRRect(
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 border: BorderDirectional(
-                  start: BorderSide(color: theme.accentWax, width: 1.5),
+                  start: BorderSide(color: theme.statusWarn, width: 2.5),
                 ),
               ),
               child: const SizedBox(width: 120, height: 24),
             ),
-          ],
-        ),
-        size: const Size(400, 300),
-        settle: true,
-      );
-
-      final badViolations = findStandaloneColorizedBlockquoteViolations(
-        tester,
-        find.byKey(const Key('guard6_bad_tree')),
-      );
-      expect(badViolations, hasLength(3));
-
-      await pumpFresh(
-        tester,
-        Column(
-          key: const Key('guard6_good_tree'),
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ClipRRect(
-              borderRadius: BistreRadius.card,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.bgSurface,
-                  border: Border(
-                    left: BorderSide(color: theme.accentBrass, width: 3),
-                  ),
-                ),
-                child: const SizedBox(width: 120, height: 24),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(color: theme.accentWax, width: 1.5),
               ),
             ),
-            DecoratedBox(
+            child: const SizedBox(width: 120, height: 24),
+          ),
+        ],
+      ),
+      size: const Size(400, 300),
+      settle: true,
+    );
+
+    final badViolations = findStandaloneColorizedBlockquoteViolations(
+      tester,
+      find.byKey(const Key('guard6_bad_tree')),
+    );
+    expect(badViolations, hasLength(3));
+
+    await pumpFresh(
+      tester,
+      Column(
+        key: const Key('guard6_good_tree'),
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BistreRadius.card,
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 color: theme.bgSurface,
-                borderRadius: BistreRadius.card,
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(color: theme.statusWarn, width: 2.5),
-                  ),
-                ),
-                child: const SizedBox(width: 120, height: 24),
-              ),
-            ),
-            const FolioSurface.callout(child: SizedBox(width: 120, height: 24)),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: BorderDirectional(
-                  start: BorderSide(color: theme.borderHairline, width: 1.5),
+                border: Border(
+                  left: BorderSide(color: theme.accentBrass, width: 3),
                 ),
               ),
               child: const SizedBox(width: 120, height: 24),
             ),
-          ],
-        ),
-        size: const Size(400, 300),
-        settle: true,
-      );
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.bgSurface,
+              borderRadius: BistreRadius.card,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.statusWarn, width: 2.5),
+                ),
+              ),
+              child: const SizedBox(width: 120, height: 24),
+            ),
+          ),
+          const FolioSurface.callout(child: SizedBox(width: 120, height: 24)),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(color: theme.borderHairline, width: 1.5),
+              ),
+            ),
+            child: const SizedBox(width: 120, height: 24),
+          ),
+        ],
+      ),
+      size: const Size(400, 300),
+      settle: true,
+    );
 
-      expectNoStandaloneColorizedBlockquoteBars(
-        tester,
-        find.byKey(const Key('guard6_good_tree')),
-      );
-    },
-  );
+    expectNoStandaloneColorizedBlockquoteBars(
+      tester,
+      find.byKey(const Key('guard6_good_tree')),
+    );
+  });
 
   testWidgets(
-    'Guard 7: motion springs are critically damped and DisclosureReveal animates smoothly with 0 ms reduced-motion snap',
+    'Guard 7: motion springs are critically damped, DisclosureReveal',
     (tester) async {
       for (final spring in <SpringDescription>[
         BistreMotion.pressScaleSpring,
@@ -582,37 +574,36 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Guard 8: BistreScrollBehavior is active and resolves zero-bounce ScrollPhysics',
-    (tester) async {
-      late ScrollBehavior activeBehavior;
-      late ScrollPhysics activePhysics;
+  testWidgets('Guard 8: BistreScrollBehavior is active, resolves zero-bounce', (
+    tester,
+  ) async {
+    late ScrollBehavior activeBehavior;
+    late ScrollPhysics activePhysics;
 
-      await pumpFresh(
-        tester,
-        ScrollConfiguration(
-          behavior: const BistreScrollBehavior(),
-          child: Builder(
-            builder: (context) {
-              activeBehavior = ScrollConfiguration.of(context);
-              activePhysics = activeBehavior.getScrollPhysics(context);
-              return ListView(children: const <Widget>[SizedBox(height: 800)]);
-            },
-          ),
+    await pumpFresh(
+      tester,
+      ScrollConfiguration(
+        behavior: const BistreScrollBehavior(),
+        child: Builder(
+          builder: (context) {
+            activeBehavior = ScrollConfiguration.of(context);
+            activePhysics = activeBehavior.getScrollPhysics(context);
+            return ListView(children: const <Widget>[SizedBox(height: 800)]);
+          },
         ),
-        size: const Size(800, 400),
-        settle: true,
-      );
+      ),
+      size: const Size(800, 400),
+      settle: true,
+    );
 
-      expect(activeBehavior, isA<BistreScrollBehavior>());
-      expect(activePhysics, isA<BistreSmoothScrollPhysics>());
-      expect(activePhysics, isNot(isA<BouncingScrollPhysics>()));
-      expect(activePhysics.parent, isNot(isA<BouncingScrollPhysics>()));
-    },
-  );
+    expect(activeBehavior, isA<BistreScrollBehavior>());
+    expect(activePhysics, isA<BistreSmoothScrollPhysics>());
+    expect(activePhysics, isNot(isA<BouncingScrollPhysics>()));
+    expect(activePhysics.parent, isNot(isA<BouncingScrollPhysics>()));
+  });
 
   testWidgets(
-    'Guard 9: canonical provider preset catalog and picker allow exactly 4 cloud providers plus Custom',
+    'Guard 9: canonical provider preset catalog, picker allow exactly 4',
     (tester) async {
       final repoRoot = _resolveRepoRoot();
       final rustSource = File(

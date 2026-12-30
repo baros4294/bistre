@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_json_archive_round_trip_and_optional_field_omission() -> TestResult {
+    fn v2_json_archive_round_trip_optional_field_omission() -> TestResult {
         let nodes = vec![
             NodeRecord {
                 id: "n1".to_owned(),
@@ -383,8 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_and_filter_meta_handles_nested_segments_tool_calls_escaped_keys_and_non_objects()
-    -> TestResult {
+    fn sanitize_filter_meta_handles_nested_segments_tool_calls() -> TestResult {
         use super::{
             VOLATILE_PORTABLE_META_KEYS, sanitize_portable_meta, scrub_portable_meta_json,
         };

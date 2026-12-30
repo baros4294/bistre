@@ -54,7 +54,7 @@ fn seed_full_source_storage(
 }
 
 #[test]
-fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
+fn v2_bundle_round_trips_all_non_provider_settings_excludes()
 -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
@@ -154,7 +154,7 @@ fn import_rejects_assistant_override_loosening_without_confirmation()
 }
 
 #[test]
-fn v2_export_omits_web_tools_enabled_and_import_strips_legacy_key()
+fn v2_export_omits_web_tools_enabled_import_strips_legacy_key()
 -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
@@ -195,7 +195,7 @@ fn v2_export_omits_web_tools_enabled_and_import_strips_legacy_key()
 }
 
 #[test]
-fn v2_import_accepts_unknown_fields_while_guarding_version_and_safety()
+fn v2_import_accepts_unknown_fields_while_guarding_version_safety()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
@@ -629,8 +629,7 @@ fn import_guards_external_user_dirs_enabling() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn export_and_import_scrub_unc_paths_including_user_avatar()
--> Result<(), Box<dyn std::error::Error>> {
+fn export_import_scrub_unc_paths_including_user_avatar() -> Result<(), Box<dyn std::error::Error>> {
     let src_dir = tempfile::tempdir()?;
     let src = StorageHandle::open(src_dir.path().join("bistre.sqlite"))?;
     let mut s = src.load_settings()?;
@@ -689,7 +688,7 @@ fn export_and_import_scrub_unc_paths_including_user_avatar()
 }
 
 #[test]
-fn v2_export_omits_app_skills_and_import_accepts_null_optional_values()
+fn v2_export_omits_app_skills_import_accepts_null_optional_values()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;

@@ -240,7 +240,7 @@ fn disposition_maps_incomplete_to_resumable_interrupted() {
 }
 
 #[test]
-fn commit_failure_preserves_cost_delta_and_finalizes_failed() {
+fn commit_failure_preserves_cost_delta_finalizes_failed() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 10, 2));
     state.total_cost = MoneyMicros::from_micros(1_000);
     let (s1, _) = AgentRunMachine::step(state, RunEvent::StartStep);
@@ -266,7 +266,7 @@ fn commit_failure_preserves_cost_delta_and_finalizes_failed() {
 }
 
 #[test]
-fn sleep_paused_allows_live_worker_completion_and_parking() {
+fn sleep_paused_allows_live_worker_completion_parking() {
     for target in [
         RunStatus::Completed,
         RunStatus::Incomplete,
@@ -393,7 +393,7 @@ fn hydrated_tool_batch_dispatches_execute_before_invoke_llm() {
 }
 
 #[test]
-fn hydrated_backoff_wait_dispatches_wait_and_transitions_to_preparing() {
+fn hydrated_backoff_wait_dispatches_wait_transitions_to_preparing() {
     let mut state = RunMachineState::new(test_config(RunKind::Primary, 8, 2));
     state.hydrate_backoff_wait(1_700_060_000);
     assert_eq!(state.phase, RunPhase::BackoffWait);

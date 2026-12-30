@@ -119,7 +119,7 @@ fn check_schema_invariants(val: &Value, depth: usize, nodes: &mut usize) -> Resu
 }
 
 #[test]
-fn schema_sanitization_strips_unsupported_keywords_and_normalizes_nullable_types() {
+fn schema_sanitization_strips_unsupported_keywords_normalizes() {
     let raw = json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$defs": { "x": { "type": "string" } },
@@ -157,7 +157,7 @@ fn schema_sanitization_strips_unsupported_keywords_and_normalizes_nullable_types
 }
 
 #[test]
-fn exposed_tool_names_avoid_uuidv7_and_long_prefix_collisions() {
+fn exposed_tool_names_avoid_uuidv7_long_prefix_collisions() {
     let srv_a = "mcp_0195a000000070008000000000000001";
     let srv_b = "mcp_0195a000000070008000000000000002";
     let name_a = exposed_mcp_tool_name(srv_a, "search_issues");
@@ -177,8 +177,7 @@ fn exposed_tool_names_avoid_uuidv7_and_long_prefix_collisions() {
 }
 
 #[test]
-fn mcp_media_sniffs_magic_bytes_and_caps_attachment_count() -> Result<(), Box<dyn std::error::Error>>
-{
+fn mcp_media_sniffs_magic_bytes_caps_attachment_count() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
     let svg_b64 = base64::engine::general_purpose::STANDARD.encode(b"<svg onload=alert(1)>");
     let wav_b64 = base64::engine::general_purpose::STANDARD.encode(b"RIFF\x24\x00\x00\x00WAVEfmt ");
@@ -204,7 +203,7 @@ fn mcp_media_sniffs_magic_bytes_and_caps_attachment_count() -> Result<(), Box<dy
 }
 
 #[test]
-fn parse_mcp_call_result_raw_handles_resources_errors_fallbacks_and_truncation()
+fn parse_mcp_call_result_raw_handles_resources_errors_fallbacks()
 -> Result<(), Box<dyn std::error::Error>> {
     let rich = serde_json::value::RawValue::from_string(
         r#"{
@@ -244,7 +243,7 @@ fn parse_mcp_call_result_raw_handles_resources_errors_fallbacks_and_truncation()
 }
 
 #[test]
-fn extreme_depth_width_and_serialized_size_are_capped() {
+fn extreme_depth_width_serialized_size_are_capped() {
     // 1. Deeply nested schema (> MAX_MCP_SCHEMA_DEPTH)
     let mut deep = json!({ "type": "string", "$ref": "#/defs/x" });
     for _ in 0..24 {

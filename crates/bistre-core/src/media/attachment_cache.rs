@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_cache_roundtrips_and_skips_malformed_or_expired_entries()
+    fn remote_cache_roundtrips_skips_malformed_or_expired_entries()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let mut entries = HashMap::new();

@@ -6,7 +6,7 @@ use super::*;
 use crate::http_types::{AUTHORIZATION, COOKIE};
 
 #[test]
-fn url_validation_rejects_local_credential_and_scoped_targets() {
+fn url_validation_rejects_local_credential_scoped_targets() {
     assert!(validate_public_url("https://example.com/page").is_ok());
     for bad in [
         "file:///etc/passwd",
@@ -32,7 +32,7 @@ fn url_validation_rejects_local_credential_and_scoped_targets() {
 }
 
 #[test]
-fn ipv6_special_ranges_mapped_siit_nat64_and_unassigned_are_classified_correctly() {
+fn ipv6_special_ranges_mapped_siit_nat64_unassigned_classified() {
     // Public global unicast and NAT64 wrapping public IPv4.
     for good in [
         "93.184.216.34",
@@ -80,7 +80,7 @@ fn ipv6_special_ranges_mapped_siit_nat64_and_unassigned_are_classified_correctly
 }
 
 #[test]
-fn cross_origin_redirect_strips_credentials_and_keeps_safe_allowlist() {
+fn cross_origin_redirect_strips_credentials_keeps_safe_allowlist() {
     let mut headers = HeaderMap::new();
     headers.insert(AUTHORIZATION, HeaderValue::from_static("Bearer secret"));
     headers.insert(COOKIE, HeaderValue::from_static("sid=1"));
@@ -123,7 +123,7 @@ impl DnsResolver for FixedTestDns {
 }
 
 #[tokio::test]
-async fn get_with_headers_blocks_redirect_to_disallowed_network_host_scope()
+async fn get_with_headers_blocks_redirect_disallowed_network_host_scope()
 -> Result<(), Box<dyn std::error::Error>> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

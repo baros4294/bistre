@@ -174,7 +174,7 @@ mod tests {
     use super::{convert_gemini_step_list_to_turn_list, convert_gemini_turn_list_to_step_list};
 
     #[test]
-    fn turn_list_converter_preserves_string_content_and_skips_empty_turns() {
+    fn turn_list_converter_preserves_string_content_skips_empty_turns() {
         let mut items = vec![
             json!({"role": "user", "content": "hello"}),
             json!({"role": "model", "content": ""}),
@@ -195,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn step_list_converter_handles_empty_and_malformed_steps_cleanly() {
+    fn step_list_converter_handles_empty_malformed_steps_cleanly() {
         let mut empty: Vec<serde_json::Value> = Vec::new();
         assert!(!convert_gemini_step_list_to_turn_list(&mut empty));
 

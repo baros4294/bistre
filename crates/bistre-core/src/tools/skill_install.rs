@@ -445,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_and_zip_install_and_reinstall_replaces() -> TestResult {
+    fn folder_zip_install_reinstall_replaces() -> TestResult {
         let data = tempdir()?;
         let src = tempdir()?;
         let skill = src.path().join("review");
@@ -481,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn zip_rejects_traversal_and_missing_skill_file() -> TestResult {
+    fn zip_rejects_traversal_missing_skill_file() -> TestResult {
         let bytes = zip_of(&[
             ("s/SKILL.md", "---\nname: s\n---\nb"),
             ("s/../../evil.txt", "x"),
@@ -492,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn github_links_map_to_archive_and_subdir() -> TestResult {
+    fn github_links_map_to_archive_subdir() -> TestResult {
         let (url, sub) = github_archive("https://github.com/o/r")?;
         assert_eq!(url, "https://github.com/o/r/archive/HEAD.zip");
         assert_eq!(sub, PathBuf::new());

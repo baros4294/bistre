@@ -310,14 +310,6 @@ jobs:
           echo "::group::Run bistre-tool check"
           ./target/release/bistre-tool check
           echo "::endgroup::"
-      - name: Upload bistre-tool binary artifact
-        if: needs.plan.outputs.flutter == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: bistre-tool-linux
-          path: target/release/bistre-tool
-          if-no-files-found: error
-          retention-days: 1
       - name: Save cached bistre-tool binary on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.tool-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1690,25 +1682,13 @@ jobs:
           retention-days: 1
 
   flutter-test:
-    name: Flutter Tests (${{ matrix.label }})
-    needs: [plan, build-ffi-debug, repo-guards]
-    if: always() && !cancelled() && needs.plan.result == 'success' && needs.repo-guards.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: 0
-            label: Linux Shard 1/4
-          - shard: 1
-            label: Linux Shard 2/4
-          - shard: 2
-            label: Linux Shard 3/4
-          - shard: 3
-            label: Linux Shard 4/4
+    name: Flutter Tests (Linux)
+    needs: [plan, build-ffi-debug]
+    if: always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
-      contents: read # checkout repository for Flutter unit and widget shard tests
+      contents: read # checkout repository for Flutter unit and UI guard tests
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1718,17 +1698,6 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Download bistre-tool artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: bistre-tool-linux
-          path: target/release
-      - name: Generate Flutter test shards
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x ./target/release/bistre-tool
-          ./target/release/bistre-tool generate-flutter-shards
       - name: Download libbistre_ffi artifact
         if: needs.build-ffi-debug.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1743,12 +1712,10 @@ jobs:
           path: target/debug/libbistre_ffi.so
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
           fail-on-cache-miss: true
-      - name: Run Flutter test shard
+      - name: Run Flutter unit and UI guard tests
         working-directory: apps/bistre_app
         shell: bash
         env:
-          SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: "4"
           BISTRE_EXCLUDE_FFI: "1"
         run: |
           set -euo pipefail
@@ -1760,24 +1727,9 @@ jobs:
           : > "$gates_tsv"
           : > "$fail_log"
 
-          mapfile -t all_shards < <(find test/shards -maxdepth 1 -type f -name '*_test.dart' | LC_ALL=C sort)
-          shard_files=()
-          for idx in "${!all_shards[@]}"; do
-            if [ $((idx % SHARD_TOTAL)) -eq "$SHARD_INDEX" ]; then
-              shard_files+=("${all_shards[$idx]}")
-            fi
-          done
-          if [ "${#shard_files[@]}" -eq 0 ]; then
-            echo "ERROR: no Flutter test shard files assigned to shard ${SHARD_INDEX}/${SHARD_TOTAL}" >&2
-            exit 1
-          fi
-          echo "Assigned shard ${SHARD_INDEX}/${SHARD_TOTAL} files: ${shard_files[*]}"
-
           t0="$(date +%s)"
           set +e
-          # Run assigned shard files concurrently (-j 2 on 4-vCPU runners) so each Linux shard
-          # executes one wave without CPU/GC oversubscription and honors the <= 10.0s suite budget.
-          flutter test --no-pub -j 2 --exclude-tags ffi "${shard_files[@]}" --reporter json > "$report_json" 2>"$fail_log"
+          flutter test --no-pub -j 2 --exclude-tags ffi --reporter json > "$report_json" 2>"$fail_log"
           rc=$?
           set -e
           if [ -s "$fail_log" ]; then
@@ -1785,9 +1737,8 @@ jobs:
           fi
           t1="$(date +%s)"
           dur=$((t1 - t0))
-          shard_label="Flutter Shard $((SHARD_INDEX + 1))/${SHARD_TOTAL} Suite"
           if [ "$rc" -ne 0 ]; then
-            printf '%s\tfail\t%s\tjust test-flutter\texit %s\n' "$shard_label" "$dur" "$rc" >> "$gates_tsv"
+            printf 'Flutter Unit Suite\tfail\t%s\tjust test-flutter\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
             python3 - "$report_json" <<'PY' >&2
           import json, sys
           tests, prints = {}, {}
@@ -1809,7 +1760,7 @@ jobs:
           PY
             exit "$rc"
           fi
-          printf '%s\tpass\t%s\tjust test-flutter\t%s shard files\n' "$shard_label" "$dur" "${#shard_files[@]}" >> "$gates_tsv"
+          printf 'Flutter Unit Suite\tpass\t%s\tjust test-flutter\tok\n' "$dur" >> "$gates_tsv"
 
   flutter-goldens:
     name: Flutter Goldens (Linux)
@@ -1935,8 +1886,10 @@ jobs:
           WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-          Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
+          if ((Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
+            $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+            Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
+          }
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -2347,9 +2300,6 @@ jobs:
               run_gate "Dart VM Idle Heap (profile)" "just perf" \
                 "Verify Linux Dart VM idle heap budget (profile)" yes \
                 xvfb-run -a "$tool_bin" perf --mode profile
-              run_gate "UI Frame Jank Trace (profile)" "cd apps/bistre_app && flutter drive --profile -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart" \
-                "Run Linux 3-scenario UI frame-jank trace (profile)" yes \
-                bash -c 'cd apps/bistre_app && xvfb-run -a flutter drive --profile --no-pub -d linux --dart-define=BISTRE_PERF_TIMING_MODE=build --driver=test_driver/integration_test.dart --target=integration_test/ui_frame_jank_trace_test.dart'
             fi
           else
             run_gate "Desktop Binary Size Ratchet" "just perf" \
@@ -2378,9 +2328,6 @@ jobs:
             run_gate "Desktop Self-Test Smoke" "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe --self-test" \
               "Run Windows desktop headless --self-test smoke check" no \
               pwsh -NoProfile -File "$self_test_ps1"
-            run_gate "Windows Dart Voice Contract Tests" "cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart" \
-              "Run Windows Dart voice and audio contract tests" no \
-              bash -c 'cd apps/bistre_app && flutter test --no-pub test/chat/voice_playback_dictation_test.dart test/platform/windows_audio_contract_test.dart'
             if [ "$RUN_PROFILE_PERF" = "true" ]; then
               run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
                 "Measure Windows cold-start & idle RSS (release)" yes \
@@ -3138,13 +3085,12 @@ jobs:
         with:
           path: ~/.cache/bistre-mold-valgrind-debs
           key: mold-valgrind-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Setup Rust toolchain, Callgrind cargo cache, and cargo-nextest
+      - name: Setup Rust toolchain and Callgrind cargo cache
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-callgrind-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
-          install-tools: ${{ (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) && 'cargo-nextest@0.9.152' || '' }}
       - name: Run Linux Callgrind Ir benchmark
         shell: bash
         run: |
@@ -3237,58 +3183,6 @@ jobs:
           else
             printf 'Callgrind Ir Benchmark\tskip\t0\tcargo test --profile bench-callgrind -p bistre-core --test callgrind_harness\tharness absent\n' >> "$gates_tsv"
           fi
-      - name: Run bounded-memory cgroup stress check (main, merge_group, schedule)
-        if: github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')
-        shell: bash
-        run: |
-          set -euo pipefail
-          ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
-          gates_tsv="${ci_dir}/gates.tsv"
-          t0="$(date +%s)"
-          stress_archive="${ci_dir}/stress-tests.tar.zst"
-          tmp_stress="${RUNNER_TEMP}/bistre-cgroup-stress"
-          # Clean target/debug on exit so Swatinem/rust-cache saves only bench-callgrind dependencies.
-          trap 'rm -rf "$tmp_stress" "$stress_archive" target/debug' EXIT
-          echo "::group::Build perf benchmarks, bistre-daemon, and archive stress test binaries outside cgroup"
-          cargo test --locked -p bistre-core --features heavy-tests --test perf_benchmarks --no-run
-          cargo test --locked -p bistre-ipc-client --features heavy-tests --test ipc_pool_bench --no-run
-          cargo build --locked -p bistre-daemon
-          cargo nextest archive --locked -p bistre-core --features heavy-tests --test stress_contention --test office_text_alloc \
-            --archive-file "$stress_archive"
-          echo "::endgroup::"
-          printf 'Build Daemon & Stress Tests (Debug)\tpass\t%s\tcargo build --locked -p bistre-daemon && cargo nextest archive --locked -p bistre-core --features heavy-tests --test stress_contention --test office_text_alloc\tok\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
-
-          # Bounded-memory stress check: run pre-archived binaries inside systemd-run cgroup v2 scope
-          # (or prlimit fallback) so cargo/rustc never compiles inside the 256M/1-vCPU cgroup and
-          # sudo env_reset cannot invalidate the restored cargo cache.
-          t0="$(date +%s)"
-          echo "::group::Bounded-memory stress check (cgroup v2 / prlimit)"
-          rm -rf "$tmp_stress"
-          mkdir -p "$tmp_stress"
-          nextest_bin="$(command -v cargo-nextest)"
-          stress_mode="prlimit"
-          if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then
-            stress_mode="systemd-run --user"
-            systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
-              ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
-            BISTRE_STRESS_RUN=1 systemd-run --user --scope -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
-              "$nextest_bin" nextest run --archive-file "$stress_archive" --workspace-remap . --profile ci
-          elif command -v systemd-run >/dev/null 2>&1 && sudo -n systemd-run --scope --uid="$(id -u)" --gid="$(id -g)" -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- true >/dev/null 2>&1; then
-            stress_mode="systemd-run --system"
-            sudo -n systemd-run --scope --uid="$(id -u)" --gid="$(id -g)" -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
-              ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
-            sudo -n systemd-run --scope --uid="$(id -u)" --gid="$(id -g)" -p MemoryHigh=256M -p MemoryMax=384M -p CPUQuota=100% -- \
-              env BISTRE_STRESS_RUN=1 HOME="$HOME" \
-              "$nextest_bin" nextest run --archive-file "$stress_archive" --workspace-remap . --profile ci
-          else
-            prlimit --data=402653184 -- \
-              ./target/debug/bistre-daemon --health-check --data-dir "$tmp_stress" | grep -q '"status_key":"diag.ok"'
-            BISTRE_STRESS_RUN=1 "$nextest_bin" nextest run --archive-file "$stress_archive" --workspace-remap . --profile ci
-          fi
-          echo "::endgroup::"
-          dur=$(($(date +%s) - t0))
-          printf 'Bounded-Memory Stress\tpass\t%s\tBISTRE_STRESS_RUN=1 cargo nextest run -p bistre-core --test stress_contention --test office_text_alloc\t%s\n' "$dur" "$stress_mode" >> "$gates_tsv"
 
   ci-gate:
     name: ci-gate

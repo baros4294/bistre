@@ -60,7 +60,7 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
             1,
             RULE_NAME,
             "Root `analysis_options.yaml` is missing while `tools/bistre_lints/lib/` exists.",
-            "Restore root `analysis_options.yaml` with `plugins.bistre_lints.diagnostics` (see `docs/CI_AND_RELEASE.md`).",
+            "Restore root `analysis_options.yaml` with `plugins.bistre_lints.diagnostics` (see `docs/CI_RELEASE.md`).",
         ));
         return;
     };
@@ -84,7 +84,7 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
             1,
             RULE_NAME,
             "Root `analysis_options.yaml` is missing `plugins.bistre_lints.diagnostics`.",
-            "Add `plugins.bistre_lints.diagnostics` with every registered `bistre_*` rule set to `true` (see `docs/CI_AND_RELEASE.md`).",
+            "Add `plugins.bistre_lints.diagnostics` with every registered `bistre_*` rule set to `true` (see `docs/CI_RELEASE.md`).",
         ));
         return;
     };
@@ -265,7 +265,7 @@ fn compare_registry_and_diagnostics(
                         "Registered lint rule `{code}` is missing from `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}`."
                     ),
                     format!(
-                        "Add `{code}: true` under `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}` (see `docs/CI_AND_RELEASE.md`)."
+                        "Add `{code}: true` under `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}` (see `docs/CI_RELEASE.md`)."
                     ),
                 ));
             }
@@ -278,7 +278,7 @@ fn compare_registry_and_diagnostics(
                         "Registered lint rule `{code}` is set to `{val}` instead of `true` in `{ANALYSIS_OPTIONS_REL}`."
                     ),
                     format!(
-                        "Set `{code}: true` under `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}` (see `docs/CI_AND_RELEASE.md`)."
+                        "Set `{code}: true` under `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}` (see `docs/CI_RELEASE.md`)."
                     ),
                 ));
             }
@@ -296,7 +296,7 @@ fn compare_registry_and_diagnostics(
                     "`{ANALYSIS_OPTIONS_REL}` references unknown or unregistered lint rule `{name}` under `plugins.bistre_lints.diagnostics`."
                 ),
                 format!(
-                    "Remove stale rule `{name}` from `{ANALYSIS_OPTIONS_REL}` or register it in `{LINTS_MAIN_REL}` (see `docs/CI_AND_RELEASE.md`)."
+                    "Remove stale rule `{name}` from `{ANALYSIS_OPTIONS_REL}` or register it in `{LINTS_MAIN_REL}` (see `docs/CI_RELEASE.md`)."
                 ),
             ));
         }

@@ -14,7 +14,7 @@ fn scrubbed_env_vars_composes_passphrase_with_canonical_crypto_list() {
 }
 
 #[test]
-fn child_env_key_scrubbing_matches_prefix_passphrase_and_secret_suffixes() {
+fn child_env_key_scrubbing_matches_prefix_passphrase_secret() {
     assert!(should_scrub_child_env_key(OsStr::new("BISTRE_CUSTOM_MODE")));
     assert!(should_scrub_child_env_key(OsStr::new("bistre_data_dir")));
     assert!(should_scrub_child_env_key(OsStr::new("CUSTOM_PASSPHRASE")));
@@ -51,7 +51,7 @@ fn clixml_error_stream_decodes_to_plain_text() {
 }
 
 #[test]
-fn blocked_open_paths_reject_dangerous_extensions_and_ads() {
+fn blocked_open_paths_reject_dangerous_extensions_ads() {
     assert!(is_blocked_open_path("C:/Users/me/Downloads/setup.EXE"));
     assert!(is_blocked_open_path("notes/run.ps1"));
     assert!(is_blocked_open_path("notes/run.py"));
@@ -69,7 +69,7 @@ fn blocked_open_paths_reject_dangerous_extensions_and_ads() {
 }
 
 #[test]
-fn validate_web_link_accepts_http_and_rejects_dangerous_schemes() {
+fn validate_web_link_accepts_http_rejects_dangerous_schemes() {
     assert!(validate_web_link("https://example.com/a").is_ok());
     assert!(validate_web_link(" HTTP://example.com ").is_ok());
     assert!(validate_web_link("file:///etc/passwd").is_err());
@@ -121,8 +121,7 @@ async fn output_arrives_while_the_command_still_runs() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
-async fn bounded_run_captures_output_and_kills_on_timeout() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn bounded_run_captures_output_kills_on_timeout() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let shell = preferred_shell();
     let cmd = shell_command(shell, "echo bistre", dir.path());
@@ -155,7 +154,7 @@ fn windows_app_exec_alias_detection_rejects_store_shims() {
 }
 
 #[test]
-fn shell_kind_metadata_matches_powershell_and_display_names() {
+fn shell_kind_metadata_matches_powershell_display_names() {
     assert_eq!(ShellKind::Pwsh.display_name(), "pwsh");
     assert_eq!(ShellKind::PowerShell.display_name(), "powershell");
     assert_eq!(ShellKind::Cmd.display_name(), "cmd");
@@ -168,7 +167,7 @@ fn shell_kind_metadata_matches_powershell_and_display_names() {
 
 #[cfg(windows)]
 #[test]
-fn preferred_shell_on_windows_prefers_containable_powershell_over_cmd() {
+fn preferred_shell_windows_prefers_containable_powershell_over_cmd() {
     let shell = preferred_shell();
     assert!(
         shell.is_powershell(),
@@ -278,7 +277,7 @@ async fn unix_try_wait_reap_disarms_child_containment_drop()
 }
 
 #[tokio::test]
-async fn capture_pipe_enforces_byte_cap_and_drains_remaining_stream()
+async fn capture_pipe_enforces_byte_cap_drains_remaining_stream()
 -> Result<(), Box<dyn std::error::Error>> {
     use tokio::io::AsyncReadExt as _;
 
@@ -295,7 +294,7 @@ async fn capture_pipe_enforces_byte_cap_and_drains_remaining_stream()
 
 #[cfg(unix)]
 #[tokio::test]
-async fn contained_child_reports_real_pid_and_supports_start_kill_and_kill()
+async fn contained_child_reports_real_pid_supports_start_kill_kill()
 -> Result<(), Box<dyn std::error::Error>> {
     use tokio::io::AsyncReadExt as _;
 

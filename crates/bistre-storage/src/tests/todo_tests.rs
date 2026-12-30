@@ -9,7 +9,7 @@ use crate::StorageHandle;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
-fn todo_crud_and_branch_rewind_resolution() -> TestResult {
+fn todo_crud_branch_rewind_resolution() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_crud.sqlite"))?;
     let thread = storage.create_thread(None, "Todo Ledger Thread", ThreadMode::Act, None, None)?;
@@ -142,7 +142,7 @@ fn todo_rejects_cross_thread_anchor() -> TestResult {
 }
 
 #[test]
-fn list_todos_for_branch_short_circuits_unanchored_and_matches_branch_ids() -> TestResult {
+fn list_todos_branch_short_circuits_unanchored_matches_branch_ids() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("todo_short.sqlite"))?;
     let thread = storage.create_thread(None, "Short", ThreadMode::Act, None, None)?;

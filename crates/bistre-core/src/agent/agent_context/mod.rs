@@ -342,8 +342,8 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn load_workspace_roots_deduplicates_and_handles_bad_json()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn load_workspace_roots_deduplicates_handles_bad_json() -> Result<(), Box<dyn std::error::Error>>
+    {
         let dir = tempfile::tempdir()?;
         let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
         storage.set_kv_meta("agent.workspace_root".to_owned(), "/ws/primary".to_owned())?;
@@ -372,8 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn skill_load_and_agent_memory_schemas_are_cached_and_well_formed()
-    -> Result<(), serde_json::Error> {
+    fn skill_load_agent_memory_schemas_are_cached_well_formed() -> Result<(), serde_json::Error> {
         #[cfg(feature = "desktop-host")]
         {
             let skill_first = skill_load_schema();

@@ -153,7 +153,7 @@ mod tests {
     };
 
     #[test]
-    fn compute_fold_budget_clamps_underflow_and_switches_on_branch_depth() {
+    fn compute_fold_budget_clamps_underflow_switches_on_branch_depth() {
         let default_budget = compute_fold_budget(None, 0, 10);
         assert_eq!(
             default_budget.max_context_tokens,

@@ -50,7 +50,7 @@ mod tests {
     };
 
     #[test]
-    fn parse_http_url_rejects_bad_scheme_and_partial_or_full_credentials() -> BistreResult<()> {
+    fn parse_http_url_rejects_bad_scheme_partial_or_full_credentials() -> BistreResult<()> {
         let parsed = parse_http_url_without_credentials(
             "  https://example.com/v1  ",
             "bad_url",

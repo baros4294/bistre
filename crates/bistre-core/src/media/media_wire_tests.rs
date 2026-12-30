@@ -33,7 +33,7 @@ fn from_val<T: for<'de> Deserialize<'de> + Default>(v: &Value) -> T {
 }
 
 #[test]
-fn chat_frames_yield_images_and_spoken_audio_with_its_transcript() {
+fn chat_frames_yield_images_spoken_audio_with_its_transcript() {
     let mut media = MediaCollector::default();
     let image = json!({"choices": [{"delta": {"images": [{"type": "image_url", "image_url": {"url": png_data_url()}}]}}]}).to_string();
     assert_eq!(media.absorb(ProviderDialect::CustomOpenAi, &image), None);
@@ -64,7 +64,7 @@ fn chat_frames_yield_images_and_spoken_audio_with_its_transcript() {
 }
 
 #[test]
-fn gemini_media_parts_are_kept_and_thought_parts_never() {
+fn gemini_media_parts_are_kept_thought_parts_never() {
     let mut media = MediaCollector::default();
     let frame = json!({"candidates": [{"content": {"parts": [
         {"text": "Here it is"},
@@ -116,7 +116,7 @@ fn chat_requests_ask_for_the_extra_output_kinds_only() {
 }
 
 #[test]
-fn image_requests_and_replies_cover_both_shapes() {
+fn image_requests_replies_cover_both_shapes() {
     let refs = [png_data_url()];
     let (path, req) = image_request(ImageApi::OpenRouter, "m", "a fox", &refs, None, None);
     let body = to_val(&req);
@@ -327,7 +327,7 @@ fn names(n: &NodeRecord) -> Vec<String> {
 }
 
 #[test]
-fn generated_files_go_back_with_the_next_message_for_kinds_the_model_reads() {
+fn generated_files_go_back_with_next_message_kinds_model_reads() {
     let history = vec![
         node("u1", NodeRole::User, "a fox", &[]),
         node(
@@ -409,7 +409,7 @@ fn sample_scoped_pick() -> MediaPick {
 }
 
 #[test]
-fn media_pick_applies_image_wires_and_edits_multipart() {
+fn media_pick_applies_image_wires_edits_multipart() {
     let pick = sample_scoped_pick();
     let oai = to_val(&pick.image_wire_fields(PickWire::OpenAiImages));
     assert_eq!(oai.get("size"), Some(&json!("2K")));
@@ -444,8 +444,7 @@ fn media_pick_applies_image_wires_and_edits_multipart() {
 }
 
 #[test]
-fn media_pick_applies_video_wires_and_ignores_flat_keys() -> Result<(), Box<dyn std::error::Error>>
-{
+fn media_pick_applies_video_wires_ignores_flat_keys() -> Result<(), Box<dyn std::error::Error>> {
     let flat: MediaPick =
         serde_json::from_str(r#"{"aspect_ratio":"9:19.5","resolution":"2K","duration_s":8}"#)?;
     assert_eq!(flat, MediaPick::default());
