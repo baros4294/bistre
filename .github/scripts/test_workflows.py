@@ -1591,8 +1591,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
         checked_jobs = 0
         violations: list[str] = []
-        matrix_expr_re = re.compile(r"\$\{\{([^}]*)\}\}")
-        simple_matrix_ref_re = re.compile(r"^matrix\.[A-Za-z0-9_]+$")
+        expr_re = re.compile(r"\$\{\{([^}]*)\}\}")
+        allowed_matrix_ref_re = re.compile(r"^matrix\.label$")
 
         for wf in workflow_files:
             in_jobs = False
@@ -1626,9 +1626,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                     in_matrix = False
                     jobs[current_job] = {
                         "name_lines": [],
-                        "has_if": False,
                         "has_matrix": False,
-                        "has_static_matrix_include": False,
                     }
                     continue
                 if current_job is None:
@@ -1637,9 +1635,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 if indent == 4:
                     in_strategy = stripped == "strategy:" or stripped.startswith("strategy: #")
                     in_matrix = False
-                    if stripped.startswith("if:"):
-                        job_info["has_if"] = True
-                    elif stripped.startswith("name:"):
+                    if stripped.startswith("name:"):
                         checked_jobs += 1
                         val = stripped[len("name:") :].strip()
                         if val in {">", ">-", "|", "|-"}:
@@ -1650,64 +1646,77 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                     in_matrix = stripped == "matrix:" or stripped.startswith("matrix: #")
                     if in_matrix:
                         job_info["has_matrix"] = True
-                elif in_matrix and indent == 8 and stripped == "include:":
-                    job_info["has_static_matrix_include"] = True
 
             for job_id, info in jobs.items():
                 name_lines: list[tuple[int, str]] = info["name_lines"]  # type: ignore[assignment]
-                has_if = bool(info["has_if"])
                 has_matrix = bool(info["has_matrix"])
-                has_static_include = bool(info["has_static_matrix_include"])
-                has_matrix_expr = False
+                has_matrix_label = False
                 for lineno, text in name_lines:
                     if "${{" not in text:
                         continue
-                    if has_if or not has_matrix:
+                    if not has_matrix:
                         violations.append(
-                            f"{wf.name}:{lineno} ({job_id}): expression in conditional/non-matrix job name: {text}"
+                            f"{wf.name}:{lineno} ({job_id}): expression in non-matrix job name: {text}"
                         )
                         continue
-                    exprs = matrix_expr_re.findall(text)
+                    exprs = expr_re.findall(text)
                     if not exprs:
                         violations.append(f"{wf.name}:{lineno} ({job_id}): malformed expression in job name: {text}")
                         continue
                     for expr in exprs:
-                        if not simple_matrix_ref_re.fullmatch(expr.strip()):
+                        if not allowed_matrix_ref_re.fullmatch(expr.strip()):
                             violations.append(
-                                f"{wf.name}:{lineno} ({job_id}): non-matrix expression in job name: {text}"
+                                f"{wf.name}:{lineno} ({job_id}): matrix job name must interpolate matrix.label, got: {text}"
                             )
                         else:
-                            has_matrix_expr = True
-                if has_static_include and not has_matrix_expr:
+                            has_matrix_label = True
+                if has_matrix and not has_matrix_label:
                     violations.append(
-                        f"{wf.name} ({job_id}): static matrix.include job must interpolate ${{{{ matrix.* }}}} in name to avoid verbose auto-generated job titles"
+                        f"{wf.name} ({job_id}): matrix job must interpolate ${{{{ matrix.label }}}} in name to avoid raw auto-appended suffixes"
                     )
 
         self.assertGreater(checked_jobs, 0, "Expected to inspect at least one workflow job name")
         self.assertEqual(
             violations,
             [],
-            "Workflow job names must avoid unexpanded expressions when skipped and verbose auto-generated matrix titles:\n"
+            "Workflow job names must keep non-matrix names static and give matrix jobs clean matrix.label templates:\n"
             + "\n".join(violations),
         )
 
         plan_outputs = ci_planner.format_outputs(
-            {"selected_jobs": ["rust-linux", "rust-windows"], "rust_full_workspace": True}
+            {
+                "selected_jobs": [
+                    "rust-linux",
+                    "rust-windows",
+                    "flutter-desktop-linux",
+                    "flutter-desktop-windows",
+                ],
+                "rust_full_workspace": True,
+            }
         )
         rust_test_matrix = json.loads(plan_outputs["rust_test_matrix"])
         self.assertEqual(
             [entry for entry in rust_test_matrix if entry["os"] == "ubuntu-24.04"],
-            [{"os": "ubuntu-24.04", "shard": 1, "shards": 1}],
+            [{"os": "ubuntu-24.04", "shard": 1, "shards": 1, "label": "Linux"}],
         )
         self.assertEqual(
             [entry for entry in rust_test_matrix if entry["os"] == "windows-2025"],
             [
-                {"os": "windows-2025", "shard": shard, "shards": 4}
+                {
+                    "os": "windows-2025",
+                    "shard": shard,
+                    "shards": 4,
+                    "label": f"Windows Shard {shard}/4",
+                }
                 for shard in (1, 2, 3, 4)
             ],
         )
-        for entry in rust_test_matrix:
-            self.assertNotIn("label", entry, f"Unused matrix label key in {entry!r}")
+        expected_os_entries = [
+            {"os": "ubuntu-24.04", "label": "Linux"},
+            {"os": "windows-2025", "label": "Windows"},
+        ]
+        self.assertEqual(json.loads(plan_outputs["rust_os_matrix"]), expected_os_entries)
+        self.assertEqual(json.loads(plan_outputs["desktop_os_matrix"]), expected_os_entries)
 
     def test_publish_demo_assets_watches_demo_mp4_helper_modules(self) -> None:
         wf_text = (REPO_ROOT / ".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8")
@@ -1847,15 +1856,34 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
         compound_word_re = re.compile(r"(?:^|[^A-Za-z0-9_])and(?:[^A-Za-z0-9_]|$)", re.IGNORECASE)
         compound_id_re = re.compile(r"(?:^|-)and(?:-|$)", re.IGNORECASE)
+        runner_slug_re = re.compile(
+            r"\b(?:ubuntu-(?:latest|\d+\.\d+)|windows-(?:latest|\d{4})|macos-(?:latest|\d+))\b",
+            re.IGNORECASE,
+        )
+        matrix_label_expr_re = re.compile(r"\$\{\{\s*matrix\.label\s*\}\}")
         checked_workflows = 0
         checked_jobs = 0
+        checked_matrix_jobs = 0
         saw_ci_gate = False
         violations: list[str] = []
+
+        def check_display_label(context: str, label: str) -> None:
+            if "&" in label or compound_word_re.search(label) or "\u2014" in label:
+                violations.append(f"{context}: compound or em-dash label: {label!r}")
+            if runner_slug_re.search(label):
+                violations.append(f"{context}: raw runner slug in label: {label!r}")
+            if not label or not label[0].isupper():
+                violations.append(f"{context}: label must start uppercase: {label!r}")
 
         for wf in workflow_files:
             top_name: str | None = None
             in_jobs = False
             current_job: str | None = None
+            in_strategy = False
+            in_matrix = False
+            in_static_include = False
+            jobs: dict[str, dict[str, object]] = {}
+
             for lineno, raw in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
                 stripped = raw.strip()
                 if not stripped or stripped.startswith("#"):
@@ -1867,38 +1895,127 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                         checked_workflows += 1
                         if wf.name == "ci.yml" and top_name != "CI":
                             violations.append(f"{wf.name}:{lineno}: top-level name must stay 'CI', got {top_name!r}")
-                        if "&" in top_name or compound_word_re.search(top_name) or "\u2014" in top_name:
-                            violations.append(f"{wf.name}:{lineno}: compound or em-dash workflow name: {top_name!r}")
-                        if not top_name or not top_name[0].isupper():
-                            violations.append(f"{wf.name}:{lineno}: workflow name must start uppercase: {top_name!r}")
+                        check_display_label(f"{wf.name}:{lineno}", top_name)
                     in_jobs = stripped == "jobs:" or stripped.startswith("jobs: #")
                     current_job = None
+                    in_strategy = False
+                    in_matrix = False
+                    in_static_include = False
                     continue
                 if not in_jobs:
                     continue
                 if indent == 2 and stripped.endswith(":"):
                     current_job = stripped[:-1]
+                    in_strategy = False
+                    in_matrix = False
+                    in_static_include = False
+                    jobs[current_job] = {
+                        "name": None,
+                        "name_lineno": lineno,
+                        "has_matrix": False,
+                        "has_static_include": False,
+                        "static_entries": 0,
+                        "static_labels": [],
+                    }
                     if current_job != "ci-gate" and compound_id_re.search(current_job):
                         violations.append(f"{wf.name}:{lineno}: compound job ID: {current_job!r}")
                     continue
-                if current_job is not None and indent == 4 and stripped.startswith("name:"):
-                    job_name = stripped[len("name:") :].strip().strip("\"'")
-                    checked_jobs += 1
-                    if wf.name == "ci.yml" and current_job == "ci-gate":
-                        saw_ci_gate = True
-                        if job_name != "ci-gate":
-                            violations.append(f"{wf.name}:{lineno}: ci-gate name must stay 'ci-gate', got {job_name!r}")
-                        continue
-                    if "&" in job_name or compound_word_re.search(job_name) or "\u2014" in job_name:
-                        violations.append(f"{wf.name}:{lineno} ({current_job}): compound or em-dash job name: {job_name!r}")
-                    if not job_name or not job_name[0].isupper():
-                        violations.append(f"{wf.name}:{lineno} ({current_job}): job name must start uppercase: {job_name!r}")
+                if current_job is None:
+                    continue
+                job_info = jobs[current_job]
+                if indent == 4:
+                    in_strategy = stripped == "strategy:" or stripped.startswith("strategy: #")
+                    in_matrix = False
+                    in_static_include = False
+                    if stripped.startswith("name:"):
+                        job_name = stripped[len("name:") :].strip().strip("\"'")
+                        checked_jobs += 1
+                        job_info["name"] = job_name
+                        job_info["name_lineno"] = lineno
+                        if wf.name == "ci.yml" and current_job == "ci-gate":
+                            saw_ci_gate = True
+                            if job_name != "ci-gate":
+                                violations.append(f"{wf.name}:{lineno}: ci-gate name must stay 'ci-gate', got {job_name!r}")
+                            continue
+                        check_display_label(f"{wf.name}:{lineno} ({current_job})", job_name)
+                elif in_strategy and indent == 6:
+                    in_matrix = stripped == "matrix:" or stripped.startswith("matrix: #")
+                    in_static_include = False
+                    if in_matrix:
+                        job_info["has_matrix"] = True
+                elif in_matrix and indent == 8:
+                    in_static_include = stripped == "include:"
+                    if in_static_include:
+                        job_info["has_static_include"] = True
+                elif in_static_include and indent >= 10:
+                    if indent == 10 and stripped.startswith("- "):
+                        job_info["static_entries"] = int(job_info["static_entries"]) + 1  # type: ignore[arg-type]
+                        rest = stripped[2:].strip()
+                        if rest.startswith("label:"):
+                            label_val = rest[len("label:") :].strip().strip("\"'")
+                            job_info["static_labels"].append((lineno, label_val))  # type: ignore[attr-defined]
+                    elif stripped.startswith("label:"):
+                        label_val = stripped[len("label:") :].strip().strip("\"'")
+                        job_info["static_labels"].append((lineno, label_val))  # type: ignore[attr-defined]
+
             if top_name is None:
                 violations.append(f"{wf.name}: missing top-level name:")
+
+            for job_id, info in jobs.items():
+                if not info["has_matrix"]:
+                    continue
+                checked_matrix_jobs += 1
+                job_name = info["name"]
+                lineno = int(info["name_lineno"])  # type: ignore[arg-type]
+                if not isinstance(job_name, str) or not matrix_label_expr_re.search(job_name):
+                    violations.append(
+                        f"{wf.name}:{lineno} ({job_id}): matrix job name must interpolate ${{{{ matrix.label }}}}, got {job_name!r}"
+                    )
+                if info["has_static_include"]:
+                    static_entries = int(info["static_entries"])  # type: ignore[arg-type]
+                    static_labels: list[tuple[int, str]] = info["static_labels"]  # type: ignore[assignment]
+                    if len(static_labels) != static_entries or static_entries == 0:
+                        violations.append(
+                            f"{wf.name} ({job_id}): every static matrix.include entry must define a label ({len(static_labels)}/{static_entries})"
+                        )
+                    for lbl_line, lbl in static_labels:
+                        check_display_label(f"{wf.name}:{lbl_line} ({job_id} matrix.label)", lbl)
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        fallback_matches = re.findall(
+            r"(?:rust_os_matrix|rust_test_matrix|desktop_os_matrix)='?(\[[^\n']*\])'",
+            ci_text,
+        )
+        self.assertGreaterEqual(len(fallback_matches), 5, "Expected ci.yml fallback matrices")
+        for idx, raw_json in enumerate(fallback_matches):
+            entries = json.loads(raw_json)
+            for entry in entries:
+                self.assertIsInstance(entry, dict, f"ci.yml fallback matrix #{idx} must contain objects")
+                label = entry.get("label", "")
+                check_display_label(f"ci.yml fallback matrix #{idx}", str(label))
+
+        plan_outputs = ci_planner.format_outputs(
+            {
+                "selected_jobs": [
+                    "rust-linux",
+                    "rust-windows",
+                    "flutter-desktop-linux",
+                    "flutter-desktop-windows",
+                ],
+                "rust_full_workspace": True,
+            }
+        )
+        for key in ("rust_test_matrix", "rust_os_matrix", "desktop_os_matrix"):
+            entries = json.loads(plan_outputs[key])
+            self.assertTrue(entries, f"Expected non-empty {key}")
+            for entry in entries:
+                self.assertIsInstance(entry, dict, f"{key} entries must be objects with label")
+                check_display_label(f"ci_planner {key}", str(entry.get("label", "")))
 
         self.assertTrue(saw_ci_gate, "Expected ci-gate job in .github/workflows/ci.yml")
         self.assertGreater(checked_workflows, 0)
         self.assertGreater(checked_jobs, 0)
+        self.assertGreaterEqual(checked_matrix_jobs, 5)
         self.assertEqual(violations, [], "\n".join(violations))
 
 

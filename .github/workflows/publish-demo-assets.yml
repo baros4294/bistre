@@ -211,7 +211,7 @@ jobs:
           retention-days: 1
 
   capture-demo:
-    name: Capture Demo
+    name: Capture Demo (${{ matrix.label }})
     needs: [prepare-ffi]
     if: needs.prepare-ffi.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
@@ -221,7 +221,11 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        preset: [desktop, mobile]
+        include:
+          - preset: desktop
+            label: Desktop
+          - preset: mobile
+            label: Mobile
     steps:
       - name: Verify refs/heads/main target
         shell: bash

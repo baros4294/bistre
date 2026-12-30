@@ -153,8 +153,8 @@ jobs:
                 echo "rust_linux=true"
                 echo "rust_windows=false"
                 echo "rust_test=true"
-                echo 'rust_os_matrix=["ubuntu-24.04"]'
-                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":1}]'
+                echo 'rust_os_matrix=[{"os":"ubuntu-24.04","label":"Linux"}]'
+                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":1,"label":"Linux"}]'
                 echo "ffi_roundtrip=false"
                 echo "flutter=true"
                 echo "desktop_linux=false"
@@ -172,20 +172,20 @@ jobs:
               printf '{"plan":{"selected_jobs":["repo-guards","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
-            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":1},{"os":"windows-2025","shard":1,"shards":4},{"os":"windows-2025","shard":2,"shards":4},{"os":"windows-2025","shard":3,"shards":4},{"os":"windows-2025","shard":4,"shards":4}]'
+            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":1,"label":"Linux"},{"os":"windows-2025","shard":1,"shards":4,"label":"Windows Shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"Windows Shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"Windows Shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"Windows Shard 4/4"}]'
             {
               echo "security=true"
               echo "packaging=true"
               echo "rust_linux=true"
               echo "rust_windows=true"
               echo "rust_test=true"
-              echo 'rust_os_matrix=["ubuntu-24.04","windows-2025"]'
+              echo 'rust_os_matrix=[{"os":"ubuntu-24.04","label":"Linux"},{"os":"windows-2025","label":"Windows"}]'
               echo "rust_test_matrix=${fallback_rust_test_matrix}"
               echo "ffi_roundtrip=true"
               echo "flutter=true"
               echo "desktop_linux=true"
               echo "desktop_windows=true"
-              echo 'desktop_os_matrix=["ubuntu-24.04","windows-2025"]'
+              echo 'desktop_os_matrix=[{"os":"ubuntu-24.04","label":"Linux"},{"os":"windows-2025","label":"Windows"}]'
               echo "android=true"
               echo "android_clippy=true"
               echo "android_perf=true"
@@ -1207,7 +1207,7 @@ jobs:
           fi
 
   rust-test:
-    name: Rust Tests
+    name: Rust Tests (${{ matrix.label }})
     needs: [plan]
     if: needs.plan.outputs.rust_test == 'true'
     strategy:
@@ -1457,13 +1457,13 @@ jobs:
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
 
   ffi-roundtrip:
-    name: FFI Round-Trip
+    name: FFI Round-Trip (${{ matrix.label }})
     needs: [plan]
     if: needs.plan.outputs.ffi_roundtrip == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -1690,13 +1690,21 @@ jobs:
           retention-days: 1
 
   flutter-test:
-    name: Flutter Tests (Linux)
+    name: Flutter Tests (${{ matrix.label }})
     needs: [plan, build-ffi-debug, repo-guards]
     if: always() && !cancelled() && needs.plan.result == 'success' && needs.repo-guards.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        include:
+          - shard: 0
+            label: Linux Shard 1/4
+          - shard: 1
+            label: Linux Shard 2/4
+          - shard: 2
+            label: Linux Shard 3/4
+          - shard: 3
+            label: Linux Shard 4/4
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -1903,13 +1911,13 @@ jobs:
           retention-days: 14
 
   flutter-desktop:
-    name: Desktop Release
+    name: Desktop Release (${{ matrix.label }})
     needs: [plan]
     if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(needs.plan.outputs.desktop_os_matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.desktop_os_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
