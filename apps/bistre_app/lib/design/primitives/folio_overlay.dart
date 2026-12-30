@@ -42,15 +42,27 @@ class FolioOverlay extends StatelessWidget {
 /// removing it (DESIGN §6: overlays never snap shut). [toggle] and Escape go through [hide];
 /// [hideNow] removes it at once. Reduce motion removes it at once too.
 class FolioOverlayController extends OverlayPortalController {
+  FolioOverlayController({this.onHidden});
+
+  /// Invoked after the overlay finishes fading out and is removed (or immediately
+  /// under reduced motion / [hideNow]).
+  final VoidCallback? onHidden;
+
   _FolioOverlayFadeState? _fade;
   final ValueNotifier<bool> _openNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _mountedNotifier = ValueNotifier<bool>(false);
 
-  /// Emits whether this overlay is currently open (false as soon as [hide] starts).
+  /// Emits whether this overlay is logically open (false as soon as [hide] starts).
   ValueListenable<bool> get openListenable => _openNotifier;
+
+  /// Emits whether this overlay is mounted in the overlay tree (stays true during fade-out
+  /// until the portal child is actually removed, so anchors never collapse mid-dismissal).
+  ValueListenable<bool> get mountedListenable => _mountedNotifier;
 
   @override
   void show() {
     _fade?._resetVisible();
+    _mountedNotifier.value = true;
     _openNotifier.value = true;
     super.show();
   }
@@ -61,10 +73,14 @@ class FolioOverlayController extends OverlayPortalController {
     final fade = _fade;
     if (fade == null || !isShowing) {
       super.hide();
+      _mountedNotifier.value = false;
+      onHidden?.call();
       return;
     }
     fade._fadeOut(() {
       if (isShowing) super.hide();
+      _mountedNotifier.value = false;
+      onHidden?.call();
     });
   }
 
@@ -74,20 +90,24 @@ class FolioOverlayController extends OverlayPortalController {
   void hideNow() {
     _openNotifier.value = false;
     super.hide();
+    _mountedNotifier.value = false;
+    onHidden?.call();
   }
 }
 
 class _FolioOverlayMotionScope extends InheritedWidget {
   const _FolioOverlayMotionScope({
     required this.animation,
+    required this.closing,
     required super.child,
   });
 
   final Animation<double> animation;
+  final bool closing;
 
   @override
   bool updateShouldNotify(_FolioOverlayMotionScope oldWidget) =>
-      oldWidget.animation != animation;
+      oldWidget.animation != animation || oldWidget.closing != closing;
 }
 
 class FolioOverlayFade extends StatefulWidget {
@@ -110,6 +130,13 @@ class FolioOverlayFade extends StatefulWidget {
   static Animation<double>? maybeAnimationOf(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<_FolioOverlayMotionScope>()
       ?.animation;
+
+  /// Whether the enclosing [FolioOverlayFade] is currently running its reverse fade-out.
+  static bool isClosingOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_FolioOverlayMotionScope>()
+          ?.closing ??
+      false;
 
   @override
   State<FolioOverlayFade> createState() => _FolioOverlayFadeState();
@@ -173,8 +200,14 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   @override
   void dispose() {
     _pendingHideDone = null;
-    if (identical(widget.controller._fade, this)) {
-      widget.controller._fade = null;
+    final ctrl = widget.controller;
+    if (identical(ctrl._fade, this)) {
+      ctrl._fade = null;
+    }
+    if (ctrl._mountedNotifier.value && !ctrl.isShowing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!ctrl.isShowing) ctrl._mountedNotifier.value = false;
+      });
     }
     _endOverlay();
     _curved.dispose();
@@ -234,13 +267,20 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     }
     return IgnorePointer(
       ignoring: _closing,
-      child: HoverHint.overlayScope(
-        depth: _overlayDepth,
-        child: _FolioOverlayMotionScope(
-          animation: progress,
-          child: _reduce
-              ? content
-              : FadeTransition(opacity: progress, child: content),
+      child: ExcludeFocus(
+        excluding: _closing,
+        child: ExcludeSemantics(
+          excluding: _closing,
+          child: HoverHint.overlayScope(
+            depth: _overlayDepth,
+            child: _FolioOverlayMotionScope(
+              animation: progress,
+              closing: _closing,
+              child: _reduce
+                  ? content
+                  : FadeTransition(opacity: progress, child: content),
+            ),
+          ),
         ),
       ),
     );
@@ -254,25 +294,54 @@ Widget _buildFolioOverlayChild(
   WidgetBuilder overlayBuilder, {
   bool reduceMotionOverride = false,
   bool scaleChild = true,
-}) => Focus(
-  autofocus: true,
-  onKeyEvent: (_, event) {
-    if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape &&
-        !isPrimaryFocusImeComposing()) {
-      if (HoverHint.dismissActive()) return KeyEventResult.handled;
-      controller.hide();
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
-  },
-  child: switch (controller) {
+}) {
+  final guarded = Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, event) {
+      if (event is KeyDownEvent &&
+          event.logicalKey == LogicalKeyboardKey.escape &&
+          !isPrimaryFocusImeComposing()) {
+        if (HoverHint.dismissActive()) return KeyEventResult.handled;
+        controller.hide();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: overlayBuilder(ctx),
+  );
+  return switch (controller) {
     final FolioOverlayController c => FolioOverlayFade(
       controller: c,
       reduceMotionOverride: reduceMotionOverride,
       scaleChild: scaleChild,
-      child: overlayBuilder(ctx),
+      child: guarded,
     ),
-    _ => overlayBuilder(ctx),
-  },
+    _ => guarded,
+  };
+}
+
+/// Anchors a [FolioOverlay] trigger with [CompositedTransformTarget] and exposes live open state.
+Widget anchoredPopoverTrigger({
+  Key? key,
+  Key? targetKey,
+  required FolioOverlayController controller,
+  required LayerLink link,
+  required WidgetBuilder overlayBuilder,
+  required Widget Function(BuildContext context, bool isOpen) builder,
+  bool reduceMotionOverride = false,
+}) => FolioOverlay(
+  key: key,
+  controller: controller,
+  overlayBuilder: overlayBuilder,
+  reduceMotionOverride: reduceMotionOverride,
+  scaleChild: false,
+  child: CompositedTransformTarget(
+    key: targetKey,
+    link: link,
+    child: ValueListenableBuilder(
+      valueListenable: controller.openListenable,
+      builder: (context, isOpen, _) => builder(context, isOpen),
+    ),
+  ),
 );

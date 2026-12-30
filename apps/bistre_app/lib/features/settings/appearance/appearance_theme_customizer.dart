@@ -10,6 +10,7 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -172,13 +173,19 @@ class AppearanceThemeCustomizer extends StatelessWidget {
   ).exp;
 
   Widget _buildSpecimenStrip(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
     final rule = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final vSep = SizedBox(width: 1, child: ColoredBox(color: rule));
+    final wellHeight = 36.0 + 18.0 * textScaleOf(context);
+    final vSep = SizedBox(
+      width: 1,
+      height: wellHeight,
+      child: ColoredBox(color: rule),
+    );
     return KeyedSubtree(
       key: const ValueKey<String>('color_studio_live_specimen'),
       child: bistreColumn([
@@ -219,7 +226,8 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                     borderRadius: BistreRadius.control,
                     border: Border.all(color: rule),
                   ),
-                  child: IntrinsicHeight(
+                  child: SizedBox(
+                    height: wellHeight,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -264,7 +272,7 @@ class AppearanceThemeCustomizer extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     final overrides = controller.uiPrefs.customTheme;
     return bistreColumn([
-      _buildSpecimenStrip(theme, l10n),
+      _buildSpecimenStrip(context, theme, l10n),
       BistreSettingsSection(
         children: [
           settingsToggleRow(

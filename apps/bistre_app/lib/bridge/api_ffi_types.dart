@@ -292,10 +292,10 @@ DynamicLibrary _openNativeLibrary({String? libraryPath}) {
   if (!Platform.isAndroid) {
     final sep = Platform.pathSeparator;
     final exeDir = File(Platform.resolvedExecutable).parent.path;
-    for (final candidate in <String>[
-      '$exeDir$sep$libName',
-      '$exeDir${sep}lib$sep$libName',
-    ]) {
+    final candidates = Platform.isLinux
+        ? <String>['$exeDir${sep}lib$sep$libName', '$exeDir$sep$libName']
+        : <String>['$exeDir$sep$libName', '$exeDir${sep}lib$sep$libName'];
+    for (final candidate in candidates) {
       final opened = _tryOpenLibrary(candidate);
       if (opened != null) return opened;
     }

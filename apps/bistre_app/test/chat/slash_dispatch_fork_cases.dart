@@ -144,7 +144,7 @@ void registerSlashDispatchAndForkTests() {
         await t.enterText(_composerEditable(), '/compare');
         await t.pump();
         await t.tap(sendBtn);
-        await pumpFrames(t, 4);
+        await pumpFrames(t, 14);
 
         expect(find.byType(BranchCompareCanvas), findsOneWidget);
         expect(s.controller.isComparingBranch(u.id), isTrue);

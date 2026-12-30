@@ -4,9 +4,9 @@ import android.content.Context
 import android.os.Looper
 import android.os.MessageQueue
 import android.util.Log
-import android.view.Choreographer
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -29,10 +29,11 @@ internal class AndroidStartupCoordinator(
     private var deferredMaintenanceIdleHandler: MessageQueue.IdleHandler? = null
     private var deferredMaintenanceCompleted: Boolean = false
     private val pendingDeferredMaintenanceResults = mutableListOf<MethodChannel.Result>()
+    private val pendingTrimDrainCleanups = mutableListOf<() -> Unit>()
 
     internal val hostMemoryTrimCountForTest = AtomicInteger(0)
     internal var lowMemoryWarningHookForTest: (() -> Unit)? = null
-    internal var postTrimDrainHookForTest: ((Runnable) -> Unit)? = null
+    internal var gcHookForTest: (() -> Unit)? = null
 
     fun onFlutterUiDisplayed(appContext: Context, onFirstFrame: () -> Unit) {
         if (firstFrameDrawCompleted) return
@@ -75,23 +76,72 @@ internal class AndroidStartupCoordinator(
                 onRejected = { lifecycleCoordinator.deliverSuccess(result, true) },
             ) {
                 try {
-                    runCatching { Runtime.getRuntime().gc() }
+                    runCatching {
+                        val gcHook = gcHookForTest
+                        if (gcHook != null) {
+                            gcHook()
+                        } else {
+                            Runtime.getRuntime().gc()
+                        }
+                    }
                 } finally {
                     lifecycleCoordinator.postSuccess(result, true)
                 }
             }
         }
-        val drainHook = postTrimDrainHookForTest
-        if (drainHook != null) {
-            drainHook(runGcAndReply)
-            return
+        schedulePostTrimIdleDrain(runGcAndReply)
+    }
+
+    private fun schedulePostTrimIdleDrain(runGcAndReply: Runnable) {
+        val dispatched = AtomicBoolean(false)
+        lateinit var idleHandler: MessageQueue.IdleHandler
+        lateinit var timeoutFallback: Runnable
+        lateinit var cleanup: () -> Unit
+
+        fun dispatchOnce() {
+            if (!dispatched.compareAndSet(false, true)) return
+            cleanup()
+            if (!lifecycleCoordinator.isDestroyed) {
+                runGcAndReply.run()
+            }
         }
-        val scheduledFrame = runCatching {
-            Choreographer.getInstance().postFrameCallback { runGcAndReply.run() }
+
+        timeoutFallback = Runnable { dispatchOnce() }
+        idleHandler = MessageQueue.IdleHandler {
+            dispatchOnce()
+            false
+        }
+        cleanup = {
+            lifecycleCoordinator.handler.removeCallbacks(timeoutFallback)
+            runCatching { Looper.getMainLooper().queue.removeIdleHandler(idleHandler) }
+            synchronized(pendingTrimDrainCleanups) {
+                pendingTrimDrainCleanups.remove(cleanup)
+            }
+        }
+
+        synchronized(pendingTrimDrainCleanups) {
+            pendingTrimDrainCleanups.add(cleanup)
+        }
+        val registered = runCatching {
+            lifecycleCoordinator.handler.postDelayed(
+                timeoutFallback,
+                POST_TRIM_IDLE_DRAIN_TIMEOUT_MS,
+            )
+            lifecycleCoordinator.postMain {
+                if (dispatched.get() || lifecycleCoordinator.isDestroyed) return@postMain
+                val added = runCatching {
+                    Looper.myQueue().addIdleHandler(idleHandler)
+                    true
+                }.getOrDefault(false)
+                if (!added) {
+                    dispatchOnce()
+                }
+            }
             true
         }.getOrDefault(false)
-        if (!scheduledFrame) {
-            lifecycleCoordinator.postMain { runGcAndReply.run() }
+        if (!registered) {
+            cleanup()
+            lifecycleCoordinator.postMain { dispatchOnce() }
         }
     }
 
@@ -140,6 +190,12 @@ internal class AndroidStartupCoordinator(
             runCatching { Looper.getMainLooper().queue.removeIdleHandler(it) }
         }
         deferredMaintenanceIdleHandler = null
+        val trimCleanups = synchronized(pendingTrimDrainCleanups) {
+            ArrayList(pendingTrimDrainCleanups).also { pendingTrimDrainCleanups.clear() }
+        }
+        for (cleanup in trimCleanups) {
+            cleanup()
+        }
     }
 
     private fun dispatchBootstrapReady(appContext: Context) {
@@ -272,5 +328,9 @@ internal class AndroidStartupCoordinator(
                 runCatching { f.delete() }
             }
         }
+    }
+
+    companion object {
+        internal const val POST_TRIM_IDLE_DRAIN_TIMEOUT_MS = 100L
     }
 }

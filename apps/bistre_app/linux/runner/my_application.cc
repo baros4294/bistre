@@ -1,8 +1,12 @@
 #include "my_application.h"
 
+#include <climits>
 #include <cstdint>
 #include <cstring>
 #include <dlfcn.h>
+#include <memory>
+#include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -235,7 +239,141 @@ void my_application_configure_renderer() {
   disable_epoxy_egl_probe();
 }
 
+static std::string trim_ascii(const char* raw) {
+  if (raw == nullptr) return std::string();
+  const char* start = raw;
+  while (*start == ' ' || *start == '\t' || *start == '\r' || *start == '\n') {
+    ++start;
+  }
+  const char* end = start + std::strlen(start);
+  while (end > start &&
+         (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' ||
+          end[-1] == '\n')) {
+    --end;
+  }
+  return std::string(start, static_cast<size_t>(end - start));
+}
+
+#ifndef NDEBUG
+static bool file_exists_at(const std::string& path) {
+  struct stat st {};
+  return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+#endif
+
+static std::string resolve_exe_dir() {
+  char buf[PATH_MAX];
+  const ssize_t len = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+  if (len <= 0) return std::string();
+  buf[len] = '\0';
+  std::string path(buf, static_cast<size_t>(len));
+  const size_t slash = path.find_last_of('/');
+  return slash == std::string::npos ? std::string() : path.substr(0, slash);
+}
+
+#ifndef NDEBUG
+static std::string find_repo_root(std::string dir) {
+  for (int depth = 0; depth < 12 && !dir.empty(); ++depth) {
+    if (file_exists_at(dir + "/AGENTS.md") &&
+        file_exists_at(dir + "/Cargo.toml")) {
+      return dir;
+    }
+    const size_t slash = dir.find_last_of('/');
+    if (slash == std::string::npos || slash == 0) break;
+    dir.resize(slash);
+  }
+  return std::string();
+}
+#endif
+
+// Mirrors Dart `resolveBistreDataDir` (`bistre_app_bootstrap.dart`) so native
+// prewarm targets the exact same data directory and daemon socket.
+static std::string resolve_bistre_data_dir_native() {
+  const std::string env_override = trim_ascii(g_getenv("BISTRE_DATA_DIR"));
+  if (!env_override.empty()) {
+    return env_override;
+  }
+#ifndef NDEBUG
+  char cwd_buf[PATH_MAX];
+  if (::getcwd(cwd_buf, sizeof(cwd_buf)) != nullptr) {
+    const std::string from_cwd = find_repo_root(cwd_buf);
+    if (!from_cwd.empty()) return from_cwd + "/.bistre-dev";
+  }
+  const std::string exe_dir = resolve_exe_dir();
+  if (!exe_dir.empty()) {
+    const std::string from_exe = find_repo_root(exe_dir);
+    if (!from_exe.empty()) return from_exe + "/.bistre-dev";
+  }
+#endif
+  const std::string xdg = trim_ascii(g_getenv("XDG_DATA_HOME"));
+  const std::string home = trim_ascii(g_getenv("HOME"));
+  std::string base;
+  if (!xdg.empty()) {
+    base = xdg;
+  } else if (!home.empty()) {
+    base = home + "/.local/share";
+  } else {
+    base = "/tmp";
+  }
+#ifndef NDEBUG
+  return base + "/bistre-dev";
+#else
+  return base + "/bistre";
+#endif
+}
+
+static gpointer prewarm_ffi_thread(gpointer user_data) {
+  std::unique_ptr<std::string> data_dir(static_cast<std::string*>(user_data));
+  if (!data_dir || data_dir->empty()) return nullptr;
+
+  constexpr size_t kDefaultBootNodeWindowLimit = 24;
+  void* handle = nullptr;
+  const std::string env_lib = trim_ascii(g_getenv("BISTRE_FFI_LIB"));
+  if (!env_lib.empty()) {
+    handle = dlopen(env_lib.c_str(), RTLD_NOW | RTLD_LOCAL);
+  }
+  if (handle == nullptr) {
+    const std::string exe_dir = resolve_exe_dir();
+    if (!exe_dir.empty()) {
+      const std::string lib_dir_candidate = exe_dir + "/lib/libbistre_ffi.so";
+      handle = dlopen(lib_dir_candidate.c_str(), RTLD_NOW | RTLD_LOCAL);
+      if (handle == nullptr) {
+        const std::string exe_dir_candidate = exe_dir + "/libbistre_ffi.so";
+        handle = dlopen(exe_dir_candidate.c_str(), RTLD_NOW | RTLD_LOCAL);
+      }
+    }
+  }
+  if (handle == nullptr) {
+    return nullptr;
+  }
+
+  using PrewarmFn = int32_t (*)(const uint8_t*, size_t, size_t);
+  auto* prewarm =
+      reinterpret_cast<PrewarmFn>(dlsym(handle, "bistre_prewarm_boot_snapshot"));
+  if (prewarm != nullptr) {
+    prewarm(reinterpret_cast<const uint8_t*>(data_dir->data()),
+            data_dir->size(), kDefaultBootNodeWindowLimit);
+  }
+  // Keep `handle` loaded so Dart `DynamicLibrary.open` hits the mapped object.
+  return nullptr;
+}
+
+static void start_native_ffi_prewarm() {
+  std::string data_dir = resolve_bistre_data_dir_native();
+  if (data_dir.empty()) return;
+  auto* owned = new std::string(std::move(data_dir));
+  GThread* thread = g_thread_new("bistre-prewarm", prewarm_ffi_thread, owned);
+  if (thread != nullptr) {
+    g_thread_unref(thread);
+  } else {
+    delete owned;
+  }
+}
+
 static void create_main_window(MyApplication* self) {
+  if (self != nullptr && !self->self_test_mode) {
+    start_native_ffi_prewarm();
+  }
   GtkApplication* application = GTK_APPLICATION(self);
   GtkWindow* window = GTK_WINDOW(gtk_application_window_new(application));
   self->window = window;

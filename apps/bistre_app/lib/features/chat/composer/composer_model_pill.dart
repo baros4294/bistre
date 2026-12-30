@@ -91,8 +91,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         preferBelow: false,
         onDismiss: _popoverCtrl.hide,
       ),
-      builder: (_, open) => TapTargetExpander(
-        minSize: minTapTarget,
+      builder: (_, open) => AdaptiveTapTarget(
         child: HoverHint(
           message: tooltip,
           child: BistreInteractive(

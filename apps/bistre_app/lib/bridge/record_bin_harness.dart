@@ -59,31 +59,6 @@ EngineSubagentControlResult _readSubagentControlResult(BinReader r) =>
 EngineSubagentControlResult decodeSubagentControlResultBin(Uint8List bytes) =>
     decodeBinFull(bytes, _readSubagentControlResult);
 
-EngineWorktreePreviewResult _readWorktreePreviewResult(BinReader r) =>
-    EngineWorktreePreviewResult(
-      subRunId: r.readString(),
-      status: r.readString(),
-      unifiedDiff: r.readString(),
-      filesChanged: r.readStrings(),
-      worktreePath: r.readOptString(),
-    );
-
-EngineWorktreePreviewResult decodeWorktreePreviewResultBin(Uint8List bytes) =>
-    decodeBinFull(bytes, _readWorktreePreviewResult);
-
-EngineWorktreeConflictResult _readWorktreeConflictResult(BinReader r) =>
-    EngineWorktreeConflictResult(
-      subRunId: r.readString(),
-      status: r.readString(),
-      applied: r.readBool(),
-      discarded: r.readBool(),
-      unifiedDiff: r.readOptString(),
-      message: r.readString(),
-    );
-
-EngineWorktreeConflictResult decodeWorktreeConflictResultBin(Uint8List bytes) =>
-    decodeBinFull(bytes, _readWorktreeConflictResult);
-
 EngineSkillStateEntry _readSkillStateEntry(BinReader r) =>
     EngineSkillStateEntry(
       slug: r.readString(),

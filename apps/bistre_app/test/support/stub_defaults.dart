@@ -38,6 +38,15 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listSkillsState': _empty<EngineSkillStateEntry>,
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
+  'upsertMemoryEntry': _c(
+    const EngineMemoryEntry(
+      id: 'mem_stub_1',
+      scope: 'global',
+      scopeId: 'default',
+      key: 'note_stub',
+      content: 'Stub memory',
+    ),
+  ),
   'listCronJobs': _empty<EngineCronJob>,
   'startScheduledRun': _c('scheduled_thread_stub'),
   'pendingToolApprovals': _empty<BistreEvent>,
@@ -62,7 +71,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'cancelDataWipe': _c(false),
   'respondToolApproval': _c(true),
   'respondToolApprovalScoped': _c(true),
-  'gcSubagentWorktrees': _c(0),
   'respondHostAction': _c(true),
   'deleteStorageFile': _c(true),
   'exportSettingsJson': _c('{}'),
@@ -238,7 +246,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'createThread' => g(() => _createThread(gw, c)),
     'updateThread' => g(() => _updateThread(gw, c)),
     'deleteThread' => g<void>(() => _deleteThread(gw, s(0))),
-    'moveThreadsToProjectBatch' => g(() => _moveBatch(gw, c)),
     'setThreadsPinnedBatch' => g(() => _pinBatch(gw, c)),
     'deleteThreadsBatch' => g(() => _deleteBatch(gw, c)),
     'listNodes' => g(() => gw.nodesOf(s(0))),
@@ -527,15 +534,6 @@ void _deleteAssistant(_Gw gw, String id) {
     );
   }
   gw.assistants.removeWhere((a) => a.id == id);
-}
-
-int _moveBatch(_Gw gw, StubCall c) {
-  final raw = (c.arg(1) as String? ?? '').trim();
-  return _mapThreads(
-    gw,
-    c,
-    (t) => t.withWorkspace(raw.isEmpty ? 'ws-default' : raw),
-  );
 }
 
 int _pinBatch(_Gw gw, StubCall c) => _mapThreads(

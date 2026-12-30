@@ -3971,6 +3971,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "composer.slash.busy_streaming": {
+      "message": "انتظر حتى ينتهي الرد الحالي.",
+      "context": "Inline notice when a bare slash command cannot run while a reply is streaming",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "composer.slash.clear_desc": {
       "message": "بدء محادثة جديدة مع إبقاء الحالية",
       "context": "Description for /clear slash command: opens a new chat without deleting the current one",
@@ -3992,6 +3999,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "composer.slash.continue_empty": {
+      "message": "أرسل رسالة قبل المتابعة.",
+      "context": "Inline notice when /continue is invoked on an empty thread",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "composer.slash.diff_desc": {
       "message": "فحص ملفات مساحة العمل المعدّلة والفروقات",
       "context": "Description for /diff slash command: opens Studio Files filtered to edited files",
@@ -4004,6 +4018,13 @@
       "context": "Slash command menu: /draft writes your next message into the field; words after it shape the draft",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.slash.fork_empty": {
+      "message": "أرسل رسالة قبل تفريع هذه المحادثة.",
+      "context": "Inline notice when /fork is invoked on an empty thread",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "composer.slash.guide_desc": {
@@ -4661,6 +4682,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "memory.content_required": {
+      "message": "أدخل معلومة أو تفضيلاً لتذكره.",
+      "context": "Inline validation error when the add-memory dialog input is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "memory.delete": {
       "message": "حذف الذاكرة: {content}",
       "context": "Accessible label for deleting a specific saved memory row in Settings > Agent",
@@ -5280,6 +5308,62 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "provider.import_action": {
+      "message": "إضافة",
+      "context": "Button that adds the provider from the pasted share code",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "provider.import_confirm_key": {
+      "message": "استيراد مع مفتاح API",
+      "context": "Confirm button label when importing a provider share code that contains an API key",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "provider.import_invalid": {
+      "message": "تعذّرت قراءة هذا الرمز. انسخه مرة أخرى والصق الرمز كاملاً.",
+      "context": "Inline error under the share code field when core rejects the code; says what to do next",
+      "tone": "calm_editorial",
+      "max_chars": 90,
+      "placeholders": {}
+    },
+    "provider.import_key_warning": {
+      "message": "يتضمن هذا الرمز مفتاح API. استورده فقط من شخص تثق به.",
+      "context": "Security warning shown when pasting a provider share code that embeds an API key",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.import_placeholder": {
+      "message": "الصق رمز المشاركة",
+      "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "provider.import_security_note": {
+      "message": "لا تُضمَّن الترويسات المخصصة أبدًا. استورد الرموز من مصادر موثوقة فقط.",
+      "context": "Security note on the provider share code import card",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.import_share_code": {
+      "message": "استيراد رمز المشاركة",
+      "context": "Button in Providers & Keys that opens the share code import card",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.import_title": {
+      "message": "إضافة من رمز مشاركة",
+      "context": "Section title in Add provider: paste a code copied from another device to add that provider",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "provider.key.add_action": {
       "message": "إضافة مفتاح",
       "context": "Button adding another API key to a provider key ring",
@@ -5536,6 +5620,34 @@
     "provider.setup.verifying": {
       "message": "جارٍ التحقق...",
       "context": "Loading label on primary onboarding button while verifying provider credentials",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.share_config": {
+      "message": "نسخ رمز المشاركة",
+      "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.share_key_warning": {
+      "message": "يحتوي رمز المشاركة هذا على مفتاح API غير مشفر. أي شخص لديه الرمز يمكنه الإنفاق من حسابك.",
+      "context": "Security warning shown when Include the API key is turned on before copying a share code",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "provider.share_strip_note": {
+      "message": "تُستبعد مفاتيح API والترويسات المخصصة ما لم تفعّل خيار تضمين مفتاح API.",
+      "context": "Security note explaining what provider share codes exclude by default",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.share_with_key": {
+      "message": "تضمين مفتاح API",
+      "context": "Switch beside Copy share code: also puts the provider's API key in the copied code",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -11532,13 +11644,6 @@
       "context": "Button to open the 3-way diff and conflict preview sheet",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.resolve_prompt": {
-      "message": "حل تعارض الدمج في مجلد الفرع المحفوظ.",
-      "context": "Prompt sent when continuing a subagent to resolve a merge conflict in its preserved worktree",
-      "tone": "concise_action",
-      "max_chars": 96,
       "placeholders": {}
     },
     "subagent.conflict.test_status": {

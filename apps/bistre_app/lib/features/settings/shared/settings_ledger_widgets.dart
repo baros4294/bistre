@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/press_feedback.dart';
@@ -262,19 +264,21 @@ class SettingsQuietActionButton extends StatefulWidget {
 
 class _SettingsQuietActionButtonState extends State<SettingsQuietActionButton>
     with SingleTickerProviderStateMixin {
+  static const Duration _kConfirmHoldDuration = Duration(milliseconds: 1100);
+
   late final AnimationController _confirmCtrl =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1100),
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() => _confirmed = false);
-        }
-      });
+      AnimationController(vsync: this, duration: _kConfirmHoldDuration)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() => _confirmed = false);
+          }
+        });
+  Timer? _reducedResetTimer;
   bool _confirmed = false;
 
   @override
   void dispose() {
+    _reducedResetTimer?.cancel();
     _confirmCtrl.dispose();
     super.dispose();
   }
@@ -288,9 +292,13 @@ class _SettingsQuietActionButtonState extends State<SettingsQuietActionButton>
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
+    _reducedResetTimer?.cancel();
     setState(() => _confirmed = true);
     if (reduced) {
-      _confirmCtrl.value = 1.0;
+      _confirmCtrl.stop();
+      _reducedResetTimer = Timer(_kConfirmHoldDuration, () {
+        if (mounted) setState(() => _confirmed = false);
+      });
     } else {
       await _confirmCtrl.forward(from: 0.0);
     }

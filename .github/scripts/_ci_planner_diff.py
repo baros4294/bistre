@@ -33,6 +33,8 @@ _TOML_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*=")
 _PROFILE_PKG_SECTION_RE = re.compile(
     r'^profile\.(?:dev|release|test|bench)\.package\.(?:"([^"]+)"|([A-Za-z0-9_-]+))$'
 )
+_CARGO_TOML_VERSION_LINE_RE = re.compile(r'^version\s*=\s*"[^"]+"(?:\s*#.*)?$')
+_CARGO_LOCK_VERSION_LINE_RE = re.compile(r'^version\s*=\s*"[^"]+"$')
 
 
 def parse_ci_workflow_job_spans(workflow_text: str) -> Dict[str, tuple[int, int]] | None:
@@ -93,7 +95,7 @@ def _map_line_to_span(lineno: int, spans: Dict[str, tuple[int, int]]) -> str | N
     return None
 
 
-def _cargo_toml_line_is_desktop_only(
+def _cargo_toml_line_skips_android_perf(
     lines: List[str],
     lineno: int,
     desktop_only_crates: Set[str],
@@ -138,6 +140,8 @@ def _cargo_toml_line_is_desktop_only(
         if target_stripped.startswith("["):
             return False
         return active_key in desktop_only_crates or active_key == "windows-sys"
+    if section == "workspace.package" and active_key == "version":
+        return bracket_depth == 0 and bool(_CARGO_TOML_VERSION_LINE_RE.fullmatch(target_stripped))
     if section == "workspace" and active_key == "members":
         member_match = re.fullmatch(r'"([^"]+)"\s*,?(?:\s*#.*)?', target_stripped)
         if member_match:
@@ -147,7 +151,7 @@ def _cargo_toml_line_is_desktop_only(
 
 def _parse_cargo_lock_blocks(
     lock_text: str,
-) -> tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None:
+) -> tuple[List[tuple[int, int, str]], Dict[str, Set[str]], Set[str]] | None:
     if tomllib is None:
         return None
     try:
@@ -159,18 +163,22 @@ def _parse_cargo_lock_blocks(
         return None
 
     dep_graph: Dict[str, Set[str]] = {}
+    sourced_packages: Set[str] = set()
     for pkg in raw_packages:
         if not isinstance(pkg, dict):
             continue
         name = pkg.get("name")
         if not isinstance(name, str) or not name:
             continue
+        if pkg.get("source") is not None:
+            sourced_packages.add(name)
         bucket = dep_graph.setdefault(name, set())
         deps = pkg.get("dependencies")
         if isinstance(deps, list):
             for dep_entry in deps:
                 if isinstance(dep_entry, str) and dep_entry.strip():
                     bucket.add(dep_entry.split()[0])
+    local_packages = {name for name in dep_graph if name not in sourced_packages}
 
     lines = lock_text.splitlines()
     block_starts: List[int] = [
@@ -191,7 +199,7 @@ def _parse_cargo_lock_blocks(
         if pkg_name is None:
             return None
         blocks.append((start_line, end_line, pkg_name))
-    return blocks, dep_graph
+    return blocks, dep_graph, local_packages
 
 
 def _lock_reachable_packages(
@@ -350,18 +358,41 @@ def _inspect_cargo_toml_android_perf(
         if old_count > 0:
             assert old_lines is not None
             for lineno in range(old_start, old_start + old_count):
-                if not _cargo_toml_line_is_desktop_only(
+                if not _cargo_toml_line_skips_android_perf(
                     old_lines, lineno, desktop_only_crates, desktop_only_dirs
                 ):
                     return True
         if new_count > 0:
             assert new_lines is not None
             for lineno in range(new_start, new_start + new_count):
-                if not _cargo_toml_line_is_desktop_only(
+                if not _cargo_toml_line_skips_android_perf(
                     new_lines, lineno, desktop_only_crates, desktop_only_dirs
                 ):
                     return True
     return False
+
+
+def _is_workspace_lock_version_replacement(
+    old_lines: List[str],
+    new_lines: List[str],
+    old_lineno: int,
+    new_lineno: int,
+    old_pkg: str,
+    new_pkg: str,
+    workspace_crates: Set[str],
+    old_local_packages: Set[str],
+    new_local_packages: Set[str],
+) -> bool:
+    if old_pkg != new_pkg or old_pkg not in workspace_crates:
+        return False
+    if old_pkg not in old_local_packages or new_pkg not in new_local_packages:
+        return False
+    if not (1 <= old_lineno <= len(old_lines) and 1 <= new_lineno <= len(new_lines)):
+        return False
+    return bool(
+        _CARGO_LOCK_VERSION_LINE_RE.fullmatch(old_lines[old_lineno - 1].strip())
+        and _CARGO_LOCK_VERSION_LINE_RE.fullmatch(new_lines[new_lineno - 1].strip())
+    )
 
 
 def _inspect_cargo_lock_android_perf(
@@ -380,19 +411,21 @@ def _inspect_cargo_lock_android_perf(
     if not hunks:
         return True
 
-    old_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None = None
-    new_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None = None
+    old_lines: List[str] | None = None
+    new_lines: List[str] | None = None
+    old_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]], Set[str]] | None = None
+    new_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]], Set[str]] | None = None
     try:
         if any(old_count > 0 for _, old_count, _, _ in hunks):
-            old_parsed = _parse_cargo_lock_blocks(
-                _git_output(["show", f"{old_ref}:Cargo.lock"], repo_root)
-            )
+            old_text = _git_output(["show", f"{old_ref}:Cargo.lock"], repo_root)
+            old_lines = old_text.splitlines()
+            old_parsed = _parse_cargo_lock_blocks(old_text)
             if old_parsed is None:
                 return True
         if any(new_count > 0 for _, _, _, new_count in hunks):
-            new_parsed = _parse_cargo_lock_blocks(
-                _git_output(["show", f"{head_sha}:Cargo.lock"], repo_root)
-            )
+            new_text = _git_output(["show", f"{head_sha}:Cargo.lock"], repo_root)
+            new_lines = new_text.splitlines()
+            new_parsed = _parse_cargo_lock_blocks(new_text)
             if new_parsed is None:
                 return True
     except subprocess.SubprocessError:
@@ -403,19 +436,49 @@ def _inspect_cargo_lock_android_perf(
     for parsed in (old_parsed, new_parsed):
         if parsed is None:
             continue
-        _, dep_graph = parsed
+        _, dep_graph, _ = parsed
         android_reachable.update(
             _lock_reachable_packages(android_crates, dep_graph, blocked=desktop_only_crates)
         )
         desktop_reachable.update(_lock_reachable_packages(desktop_only_crates, dep_graph))
 
+    workspace_crates = android_crates | desktop_only_crates
     touched_packages: Set[str] = set()
+    skipped_workspace_version = False
     for old_start, old_count, new_start, new_count in hunks:
         if old_count == 0 and new_count == 0:
             return True
+        if old_count == new_count and old_count > 0:
+            assert old_parsed is not None and new_parsed is not None
+            assert old_lines is not None and new_lines is not None
+            old_blocks, _, old_local = old_parsed
+            new_blocks, _, new_local = new_parsed
+            for offset in range(old_count):
+                old_lineno = old_start + offset
+                new_lineno = new_start + offset
+                old_pkg = _map_line_to_lock_pkg(old_lineno, old_blocks)
+                new_pkg = _map_line_to_lock_pkg(new_lineno, new_blocks)
+                if old_pkg is None or new_pkg is None:
+                    return True
+                if _is_workspace_lock_version_replacement(
+                    old_lines,
+                    new_lines,
+                    old_lineno,
+                    new_lineno,
+                    old_pkg,
+                    new_pkg,
+                    workspace_crates,
+                    old_local,
+                    new_local,
+                ):
+                    skipped_workspace_version = True
+                    continue
+                touched_packages.add(old_pkg)
+                touched_packages.add(new_pkg)
+            continue
         if old_count > 0:
             assert old_parsed is not None
-            old_blocks, _ = old_parsed
+            old_blocks, _, _ = old_parsed
             for lineno in range(old_start, old_start + old_count):
                 pkg = _map_line_to_lock_pkg(lineno, old_blocks)
                 if pkg is None:
@@ -423,14 +486,14 @@ def _inspect_cargo_lock_android_perf(
                 touched_packages.add(pkg)
         if new_count > 0:
             assert new_parsed is not None
-            new_blocks, _ = new_parsed
+            new_blocks, _, _ = new_parsed
             for lineno in range(new_start, new_start + new_count):
                 pkg = _map_line_to_lock_pkg(lineno, new_blocks)
                 if pkg is None:
                     return True
                 touched_packages.add(pkg)
 
-    if not touched_packages:
+    if not touched_packages and not skipped_workspace_version:
         return True
     for pkg in touched_packages:
         if pkg in android_reachable or pkg not in desktop_reachable:

@@ -22,6 +22,7 @@ mod search;
 pub mod secret_paths;
 #[cfg(feature = "desktop-host")]
 pub(crate) mod shell_progress;
+pub(crate) mod skill_install;
 pub mod skills;
 #[cfg(feature = "desktop-host")]
 pub(crate) mod speculative_edit;

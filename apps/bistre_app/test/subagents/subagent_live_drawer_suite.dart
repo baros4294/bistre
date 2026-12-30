@@ -450,7 +450,7 @@ void registerSubagentLiveDrawerTests() {
         size: const Size(760, 760),
       );
       await pumpFrames(t, 4);
-      expect(find.byType(FolioOverlay), findsNWidgets(2));
+      expect(find.byType(FolioOverlay), findsOneWidget);
 
       await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
       await pumpFrames(t, 4);
@@ -474,8 +474,32 @@ void registerSubagentLiveDrawerTests() {
       await pumpFrames(t, 4);
       expect(find.byType(SubagentLiveDrawer), findsNothing);
 
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
-      await pumpFrames(t, 6);
+      await t.pumpWidget(const SizedBox.shrink());
+      await pumpThemed(
+        t,
+        SubagentConflictSheet(
+          details: const SubagentConflictDetails(
+            subRunId: 'sub-overlay',
+            unifiedDiff: '+++ b/lib/ov.dart\n@@ -1 +1 @@\n-a\n+b\n',
+            filesChanged: <String>['lib/ov.dart'],
+            testStatus: 'failed',
+            worktreePath: '/tmp/wt-ov',
+          ),
+          onApply: () async => const EngineWorktreeConflictResult(
+            subRunId: 'sub-overlay',
+            status: 'applied',
+            applied: true,
+            discarded: false,
+            message: 'ok',
+          ),
+          onInspect: () {},
+          onContinueToResolve: () async {},
+          onDiscardAndGc: () async {},
+          onClose: () {},
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
       expect(
         find.descendant(
           of: find.byType(SubagentConflictSheet),
@@ -538,100 +562,6 @@ void registerSubagentLiveDrawerTests() {
   );
 
   testWidgets(
-    'SubagentLiveDrawer reveals Review and Conflict actions live and opens SubagentConflictSheet with live run state',
-    (t) async {
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final thread = gw.seedThread(title: 'LiveConflict', updatedAtMs: 2000);
-      final run = _drawerSubRun(id: 'sub-live-wt', threadId: thread.id);
-      gw.on<EngineWorktreePreviewResult>(
-        'previewSubagentWorktree',
-        (_) => const EngineWorktreePreviewResult(
-          subRunId: 'sub-live-wt',
-          status: 'review_pending',
-          unifiedDiff:
-              '--- a/lib/x.dart\n+++ b/lib/x.dart\n@@ -1 +1 @@\n-a\n+b\n',
-          filesChanged: <String>['lib/x.dart'],
-          worktreePath: '/tmp/wt-live',
-        ),
-      );
-      gw.on<String>(
-        'getSubagentConflictDiff',
-        (_) => '--- a/lib/y.dart\n+++ b/lib/y.dart\n@@ -1 +1 @@\n-c\n+d\n',
-      );
-      final ctrl = await _bootDrawerController(gw, [run]);
-      addTearDown(ctrl.dispose);
-      await ctrl.agentRunController.ensureAgentRunsLoaded();
-
-      final l10n = await pumpThemed(
-        t,
-        ListenableBuilder(
-          listenable: ctrl,
-          builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
-        ),
-        size: const Size(800, 760),
-      );
-      await pumpFrames(t, 4);
-
-      await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
-      await pumpFrames(t, 4);
-      final drawer = find.byType(SubagentLiveDrawer);
-      expect(
-        find.descendant(
-          of: drawer,
-          matching: find.text(l10n.t(L10nKey.subagentReviewOpen)),
-        ),
-        findsNothing,
-      );
-
-      ctrl.session.agentRuns = [
-        _drawerSubRun(
-          id: 'sub-live-wt',
-          threadId: thread.id,
-          status: EngineRunStatus.reviewPending,
-          worktreePath: '/tmp/wt-live',
-        ),
-      ];
-      ctrl.notify(StoreMask.session);
-      await pumpFrames(t, 4);
-
-      final reviewBtn = find.descendant(
-        of: drawer,
-        matching: find.text(l10n.t(L10nKey.subagentReviewOpen)),
-      );
-      expect(reviewBtn, findsOneWidget);
-      await t.tap(reviewBtn);
-      await pumpFrames(t, 6);
-      expect(find.byType(SubagentConflictSheet), findsOneWidget);
-      expect(find.text(l10n.t(L10nKey.subagentReviewTitle)), findsOneWidget);
-      expect(gw.callsTo('previewSubagentWorktree').length, 1);
-
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 4);
-
-      ctrl.session.agentRuns = [
-        _drawerSubRun(
-          id: 'sub-live-wt',
-          threadId: thread.id,
-          status: EngineRunStatus.conflictPreserved,
-          worktreePath: '/tmp/wt-live',
-        ),
-      ];
-      ctrl.notify(StoreMask.session);
-      await pumpFrames(t, 4);
-
-      final conflictBtn = find.descendant(
-        of: drawer,
-        matching: find.text(l10n.t(L10nKey.subagentConflictOpen)),
-      );
-      expect(conflictBtn, findsOneWidget);
-      await t.tap(conflictBtn);
-      await pumpFrames(t, 6);
-      expect(find.byType(SubagentConflictSheet), findsOneWidget);
-      expect(gw.callsTo('getSubagentConflictDiff').length, 1);
-    },
-  );
-
-  testWidgets(
     'SubagentLiveDrawer scrolls long streaming thinking and text buffers without overflow',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -684,10 +614,6 @@ void registerSubagentLiveDrawerTests() {
         status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-motion',
       );
-      gw.on<String>(
-        'getSubagentConflictDiff',
-        (_) => '+++ b/lib/m.dart\n@@ -1 +1 @@\n-a\n+b\n',
-      );
       final ctrl = await _bootDrawerController(gw, [run]);
       addTearDown(ctrl.dispose);
       ctrl.prefs.settings = ctrl.prefs.settings.copyWith(
@@ -714,8 +640,33 @@ void registerSubagentLiveDrawerTests() {
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await pumpFrames(t, 4);
 
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
-      await pumpFrames(t, 6);
+      await t.pumpWidget(const SizedBox.shrink());
+      await pumpThemed(
+        t,
+        SubagentConflictSheet(
+          details: const SubagentConflictDetails(
+            subRunId: 'sub-motion',
+            unifiedDiff: '+++ b/lib/m.dart\n@@ -1 +1 @@\n-a\n+b\n',
+            filesChanged: <String>['lib/m.dart'],
+            testStatus: 'failed',
+            worktreePath: '/tmp/wt-motion',
+          ),
+          reduceMotionOverride: true,
+          onApply: () async => const EngineWorktreeConflictResult(
+            subRunId: 'sub-motion',
+            status: 'applied',
+            applied: true,
+            discarded: false,
+            message: 'ok',
+          ),
+          onInspect: () {},
+          onContinueToResolve: () async {},
+          onDiscardAndGc: () async {},
+          onClose: () {},
+        ),
+        size: const Size(760, 760),
+      );
+      await pumpFrames(t, 4);
       final conflictWorkbench = t.widget<DiffReviewWorkbench>(
         find.descendant(
           of: find.byType(SubagentConflictSheet),

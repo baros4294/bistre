@@ -1,7 +1,7 @@
 //! Flat table-driven binary RPC dispatch shared by desktop daemon IPC (`daemon_serve`)
 //! and in-process FFI (`bistre-ffi` `dispatch_in_process_rpc_bin`).
 //!
-//! Each of the 53 core typed binary methods (`BINARY_RPC_HANDLERS`) and 38 secondary DTO
+//! Each of the 54 core typed binary methods (`BINARY_RPC_HANDLERS`) and 39 secondary DTO
 //! methods (`bin_rpc_extra::EXTRA_BINARY_RPC_HANDLERS`) maps to a non-generic function
 //! pointer returning a boxed future, avoiding fused multi-arm async state machines and
 //! sharing per-argument deserialization with `engine_rpc`.
@@ -368,6 +368,7 @@ const BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     bin_entry!(update_provider(id: String, patch: ProviderPatch) => enc_provider),
     bin_entry!(set_provider_api_key(id: String, key: String) => enc_provider),
     bin_entry!(clear_provider_api_key(id: String) => enc_provider),
+    bin_entry!(import_provider_share_code(code: String) => enc_provider),
     bin_entry!(slice list_assistants() => enc_assistants),
     bin_entry!(create_assistant(name: String, sub: String, prompt: String, mode: ThreadMode, badge: String) => enc_assistant),
     bin_entry!(update_assistant(id: String, patch: AssistantPatch) => enc_assistant),

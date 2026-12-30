@@ -1,4 +1,4 @@
-//! Atomic batch thread mutations (`impl StorageHandle`): bulk project move, pin/unpin,
+//! Atomic batch thread mutations (`impl StorageHandle`): bulk pin/unpin
 //! and forensic bulk delete in one SQLite transaction.
 
 use std::collections::HashSet;
@@ -6,9 +6,7 @@ use std::collections::HashSet;
 use super::boot_snapshot::delete_thread_kv_meta_batched;
 use super::durability::query_exists;
 use super::thread_repo::exec_cached;
-use super::{
-    BistreResult, DEFAULT_WORKSPACE_ID, StorageHandle, map_sqlite_err, now_unix_ms, params,
-};
+use super::{BistreResult, StorageHandle, map_sqlite_err, now_unix_ms, params};
 
 fn dedup_thread_ids(thread_ids: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::with_capacity(thread_ids.len());
@@ -72,29 +70,6 @@ fn exec_batch(
 }
 
 impl StorageHandle {
-    /// Moves every thread in `thread_ids` into `project_id` (or the default workspace when `None`)
-    /// inside a single immediate transaction. Validates the target workspace once before mutating
-    /// any thread and returns `StorageNotFound` if the workspace does not exist.
-    pub fn move_threads_to_project_batch(
-        &self,
-        thread_ids: Vec<String>,
-        project_id: Option<String>,
-    ) -> BistreResult<u32> {
-        let ids = dedup_thread_ids(thread_ids);
-        let target = project_id
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| DEFAULT_WORKSPACE_ID.to_owned());
-        self.write_tx(move |tx| {
-            exec_batch(
-                tx,
-                "UPDATE threads SET workspace_id = ?1 WHERE id = ?2",
-                &ids,
-                |s, id| s.execute(params![target, id]),
-            )
-        })
-    }
-
     /// Sets `is_pinned` for every thread in `thread_ids` inside a single immediate transaction.
     pub fn set_threads_pinned_batch(
         &self,

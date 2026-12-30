@@ -220,26 +220,45 @@ class FencedDiffBody extends StatelessWidget {
       (acc, r) => math.max(acc, r.lineNumber ?? 1),
     );
     final numWidth = math.max(24.0, maxLine.toString().length * 8.5 + 8.0);
+    Widget buildRows(double minW) => Column(
+      crossAxisAlignment: wrap
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < rows.length; i++)
+          wrap
+              ? _FencedDiffLineRow(
+                  key: ValueKey<String>('fenced_diff_row_$i'),
+                  row: rows[i],
+                  theme: theme,
+                  surface: surface,
+                  wrap: wrap,
+                  numWidth: numWidth,
+                )
+              : ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: minW),
+                  child: _FencedDiffLineRow(
+                    key: ValueKey<String>('fenced_diff_row_$i'),
+                    row: rows[i],
+                    theme: theme,
+                    surface: surface,
+                    wrap: wrap,
+                    numWidth: numWidth,
+                  ),
+                ),
+      ],
+    );
     return buildLtrHorizontalScroller(
       key: const ValueKey<String>('fenced_diff_body'),
       wrap: wrap,
       fadeColor: surface,
       padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < rows.length; i++)
-            _FencedDiffLineRow(
-              key: ValueKey<String>('fenced_diff_row_$i'),
-              row: rows[i],
-              theme: theme,
-              surface: surface,
-              wrap: wrap,
-              numWidth: numWidth,
+      child: wrap
+          ? buildRows(0.0)
+          : LayoutBuilder(
+              builder: (_, constraints) => buildRows(constraints.minWidth),
             ),
-        ],
-      ),
     );
   }
 }
@@ -260,7 +279,9 @@ class _FencedDiffLineRow extends StatelessWidget {
   final bool wrap;
   final double numWidth;
 
-  Widget _buildGutter(DiffLinePalette pal, TextStyle codeStyle) {
+  static const double _kWrappedGutterWidth = 30.0;
+
+  Widget _buildGutterCells(DiffLinePalette pal, TextStyle codeStyle) {
     Widget cell(double width, String text, TextAlign align, TextStyle style) =>
         SizedBox(
           width: width,
@@ -272,44 +293,46 @@ class _FencedDiffLineRow extends StatelessWidget {
             style: style,
           ),
         );
-    return DecoratedBox(
-      key: ValueKey<String>('fenced_diff_gutter_${row.kind.name}'),
-      decoration: BoxDecoration(
-        color: pal.gutterBg,
-        border: BorderDirectional(end: BorderSide(color: pal.dividerColor)),
-      ),
-      child: SelectionContainer.disabled(
-        child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(8, 2, 7, 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!wrap)
-                cell(
-                  numWidth,
-                  row.lineNumber?.toString() ?? '',
-                  TextAlign.end,
-                  codeStyle.copyWith(
-                    color: pal.signColor,
-                    fontSize: (codeStyle.fontSize ?? 13.0) - 1.0,
-                  ),
-                ),
+    return SelectionContainer.disabled(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(8, 2, 7, 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!wrap)
               cell(
-                14,
-                row.sign,
-                TextAlign.center,
+                numWidth,
+                row.lineNumber?.toString() ?? '',
+                TextAlign.end,
                 codeStyle.copyWith(
                   color: pal.signColor,
-                  fontWeight: FontWeight.w700,
+                  fontSize: (codeStyle.fontSize ?? 13.0) - 1.0,
                 ),
               ),
-            ],
-          ),
+            cell(
+              14,
+              row.sign,
+              TextAlign.center,
+              codeStyle.copyWith(
+                color: pal.signColor,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _buildGutter(DiffLinePalette pal, TextStyle codeStyle) => DecoratedBox(
+    key: ValueKey<String>('fenced_diff_gutter_${row.kind.name}'),
+    decoration: BoxDecoration(
+      color: pal.gutterBg,
+      border: BorderDirectional(end: BorderSide(color: pal.dividerColor)),
+    ),
+    child: _buildGutterCells(pal, codeStyle),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -337,16 +360,47 @@ class _FencedDiffLineRow extends StatelessWidget {
             : codeStyle,
       ),
     );
-    final rowContent = Row(
-      crossAxisAlignment: wrap && showGutter
-          ? CrossAxisAlignment.stretch
-          : CrossAxisAlignment.start,
-      mainAxisSize: wrap ? MainAxisSize.max : MainAxisSize.min,
-      children: [
-        if (showGutter) _buildGutter(pal, codeStyle),
-        if (wrap) Expanded(child: bodyPad) else bodyPad,
-      ],
-    );
+    final Widget rowContent;
+    if (wrap && showGutter) {
+      rowContent = Stack(
+        children: [
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: _kWrappedGutterWidth,
+            child: DecoratedBox(
+              key: ValueKey<String>('fenced_diff_gutter_${row.kind.name}'),
+              decoration: BoxDecoration(
+                color: pal.gutterBg,
+                border: BorderDirectional(
+                  end: BorderSide(color: pal.dividerColor),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: _kWrappedGutterWidth,
+                child: _buildGutterCells(pal, codeStyle),
+              ),
+              Expanded(child: bodyPad),
+            ],
+          ),
+        ],
+      );
+    } else {
+      rowContent = Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: wrap ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          if (showGutter) _buildGutter(pal, codeStyle),
+          if (wrap) Expanded(child: bodyPad) else bodyPad,
+        ],
+      );
+    }
     final stripeSide = pal.stripe != null
         ? BorderSide(color: pal.stripe!, width: pal.stripeWidth)
         : BorderSide.none;
@@ -368,7 +422,7 @@ class _FencedDiffLineRow extends StatelessWidget {
         : rowContent;
     return DecoratedBox(
       decoration: BoxDecoration(color: pal.bg, border: border),
-      child: wrap && showGutter ? IntrinsicHeight(child: content) : content,
+      child: content,
     );
   }
 }

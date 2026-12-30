@@ -14,6 +14,8 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_layout_surface.dart'
     show SettingsStatusIndicator, SettingsStatusTone;
+import '../shared/settings_rows.dart'
+    show kSettingsTrailingDropdownWidth, settingsClampedTrailingWidth;
 
 /// An HTTP MCP server's token: whether one is saved, and a field to add, change, or remove
 /// it. The token goes to the vault and is never shown again.
@@ -112,34 +114,6 @@ class _McpTokenRowState extends State<McpTokenRow> {
         ),
         control: bistreWrap(
           [
-            if (onModeChanged != null)
-              Semantics(
-                tooltip: l10n.t(
-                  isOauth
-                      ? L10nKey.settingsAgentMcpAuthOauthHint
-                      : L10nKey.settingsAgentMcpAuthBearerHint,
-                ),
-                child: BistreDropdown<String>(
-                  key: ValueKey<String>('mcp_auth_mode_${widget.serverId}'),
-                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
-                  selected: isOauth ? 'oauth' : 'bearer',
-                  searchable: true,
-                  reduceMotionOverride: reduceMotion,
-                  onSelected: (next) {
-                    if (next != widget.authMode) onModeChanged(next);
-                  },
-                  options: [
-                    BistreDropdownOption(
-                      value: 'bearer',
-                      label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
-                    ),
-                    BistreDropdownOption(
-                      value: 'oauth',
-                      label: l10n.t(L10nKey.settingsAgentMcpAuthOauth),
-                    ),
-                  ],
-                ),
-              ),
             if (!_editing)
               AdaptiveTapTarget(
                 compact: true,
@@ -158,6 +132,39 @@ class _McpTokenRowState extends State<McpTokenRow> {
                       if (mounted) _focus.requestFocus();
                     });
                   },
+                ),
+              ),
+            if (onModeChanged != null)
+              SizedBox(
+                width: settingsClampedTrailingWidth(context),
+                child: Semantics(
+                  tooltip: l10n.t(
+                    isOauth
+                        ? L10nKey.settingsAgentMcpAuthOauthHint
+                        : L10nKey.settingsAgentMcpAuthBearerHint,
+                  ),
+                  child: BistreDropdown<String>(
+                    key: ValueKey<String>('mcp_auth_mode_${widget.serverId}'),
+                    semanticsLabel: l10n.t(L10nKey.settingsAgentMcpToken),
+                    minTriggerWidth: kSettingsTrailingDropdownWidth,
+                    selected: isOauth ? 'oauth' : 'bearer',
+                    expand: true,
+                    searchable: true,
+                    reduceMotionOverride: reduceMotion,
+                    onSelected: (next) {
+                      if (next != widget.authMode) onModeChanged(next);
+                    },
+                    options: [
+                      BistreDropdownOption(
+                        value: 'bearer',
+                        label: l10n.t(L10nKey.settingsAgentMcpAuthBearer),
+                      ),
+                      BistreDropdownOption(
+                        value: 'oauth',
+                        label: l10n.t(L10nKey.settingsAgentMcpAuthOauth),
+                      ),
+                    ],
+                  ),
                 ),
               ),
           ],

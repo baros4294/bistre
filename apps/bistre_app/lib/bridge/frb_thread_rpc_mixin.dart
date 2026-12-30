@@ -28,9 +28,6 @@ mixin FrbThreadRpcMixin {
     assistantId,
   ]);
 
-  Future<int> moveThreadsToProjectBatch(List<String> ts, String? p) =>
-      frbRpcInt('move_threads_to_project_batch', [ts, p]);
-
   Future<EngineThread> updateThread({
     required String threadId,
     String? title,

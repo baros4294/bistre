@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../app/listenable_selector.dart';
 import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/target_platform.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../studio/runs_dock_panel.dart';
@@ -25,8 +29,10 @@ import 'shell_layout_state.dart';
 export '../../../app/listenable_selector.dart' show ListenableSelector;
 export 'folio_toast_overlay_host.dart' show buildFolioToastOverlay;
 
-/// Shared boot-state gate for the main shell and Quick Ask: renders a blank
-/// canvas while loading, [BootFailedPage] on failure, and [readyBuilder] when ready.
+/// Shared boot-state gate for the main shell and Quick Ask: mounts the lightweight
+/// [DesktopBootShellScaffold] on desktop (warming Inter text and Skia caches on
+/// Frame 1), a flat canvas on mobile, [BootFailedPage] on failure, and [readyBuilder]
+/// when ready.
 Widget buildBootStateGate(
   FolioController ctrl, {
   required WidgetBuilder readyBuilder,
@@ -38,7 +44,10 @@ Widget buildBootStateGate(
       ? (BootState.failed, ctrl.lastDiagnosticKey, ctrl.lastDiagnosticDetail)
       : (ctrl.bootState, null, null),
   builder: (context, boot, _) => switch (boot.$1) {
-    BootState.loading => ColoredBox(color: BistreTheme.of(context).bgCanvas),
+    BootState.loading =>
+      kTargetIsDesktop
+          ? const DesktopBootShellScaffold()
+          : ColoredBox(color: BistreTheme.of(context).bgCanvas),
     BootState.failed => BootFailedPage(
       diagnosticKey: boot.$2,
       diagnosticDetail: boot.$3,
@@ -54,6 +63,138 @@ Widget buildBootStateGate(
     BootState.ready => readyBuilder(context),
   },
 );
+
+/// Lightweight `const` desktop shell scaffold rendered on Frame 1 while
+/// `BootState.loading` so `assets/fonts/inter-variable.ttf` and Skia text
+/// caches warm before `BootSnapshot` arrives with zero layout shift.
+class DesktopBootShellScaffold extends StatelessWidget {
+  const DesktopBootShellScaffold({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = context
+        .getInheritedWidgetOfExactType<BistreLocalizations>()
+        ?.notifier;
+    final appTitle = l10n?.t(L10nKey.appTitle) ?? 'Bistre';
+    final threadTitle = l10n?.t(L10nKey.shellThreadDefaultTitle) ?? 'New chat';
+    final composerHint =
+        l10n?.t(L10nKey.composerPlaceholderAssistant, {'name': appTitle}) ??
+        'Message Bistre...';
+
+    final body = ColoredBox(
+      color: theme.bgCanvas,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final showSidebar = constraints.maxWidth >= 840.0;
+          final showComposer = constraints.maxHeight >= 200;
+          final sidebarW = math.min(
+            textScaledWidth(context, BistreSpacing.sidebarWidth),
+            BistreSpacing.sidebarMaxWidth,
+          );
+          final mainArea = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: BistreSpacing.topBarHeight,
+                ),
+                child: Padding(
+                  padding: BistreSpacing.xy(16, 8),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: InkText(
+                      threadTitle,
+                      role: InkTextRole.titleMedium,
+                      singleLine: true,
+                      softWrap: false,
+                    ),
+                  ),
+                ),
+              ),
+              const FolioDivider(),
+              const Expanded(child: SizedBox.shrink()),
+              if (showComposer)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(24, 6, 24, 12),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: DecoratedBox(
+                        decoration: bistreBox(
+                          color: theme.bgElevated,
+                          borderColor: theme.borderHairline,
+                          radius: BistreRadius.sheet,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            16,
+                            13,
+                            16,
+                            46,
+                          ),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: InkText(
+                              composerHint,
+                              color: theme.inkMuted,
+                              singleLine: true,
+                              softWrap: false,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+          if (!showSidebar) return mainArea;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: sidebarW,
+                child: ColoredBox(
+                  color: theme.bgSurface,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: BistreSpacing.topBarHeight,
+                        ),
+                        child: Padding(
+                          padding: BistreSpacing.xy(16, 8),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: InkText(
+                              appTitle,
+                              role: InkTextRole.titleMedium,
+                              singleLine: true,
+                              softWrap: false,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 1,
+                child: ColoredBox(color: theme.borderHairline),
+              ),
+              Expanded(child: mainArea),
+            ],
+          );
+        },
+      ),
+    );
+    if (Directionality.maybeOf(context) != null) return body;
+    return Directionality(textDirection: TextDirection.ltr, child: body);
+  }
+}
 
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
 Widget buildFolioModalOverlays({
@@ -158,9 +299,6 @@ List<Widget> _buildNavigationOverlays(
         controller: ctrl,
         run: run,
         onClose: ctrl.closeSubagentDrawer,
-        onOpenConflict: (liveRun) => unawaited(
-          SubagentOverlayCoordinator.openConflictSheet(context, liveRun),
-        ),
       ),
     CommandPaletteHost(
       controller: ctrl,

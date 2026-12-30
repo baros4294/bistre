@@ -164,6 +164,25 @@ final class BoundedByteLruCache<K, V> implements ManagedMemoryCache {
     return true;
   }
 
+  /// Removes all entries matching [test], updating byte accounting and
+  /// invoking [_onEvict] for each removed value.
+  int removeWhere(bool Function(K key) test) {
+    if (_entries.isEmpty) return 0;
+    final doomedKeys = <K>[
+      for (final key in _entries.keys)
+        if (test(key)) key,
+    ];
+    if (doomedKeys.isEmpty) return 0;
+    final onEvict = _onEvict;
+    for (final key in doomedKeys) {
+      final removed = _entries.remove(key);
+      if (removed == null) continue;
+      _currentBytes -= removed.bytes;
+      onEvict?.call(removed.value);
+    }
+    return doomedKeys.length;
+  }
+
   @override
   void clear() {
     if (_entries.isNotEmpty) {
@@ -187,12 +206,16 @@ final class BoundedByteLruCache<K, V> implements ManagedMemoryCache {
 const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
 
 /// Caps Flutter's Skia GPU resource cache (`SystemChannels.skia`,
-/// `Skia.setResourceCacheMaxBytes`) across desktop and Android hosts
-/// (no-op under Impeller; bounds Skia/SwiftShader fallback caches).
+/// `Skia.setResourceCacheMaxBytes`) on desktop hosts.
+/// Skipped on Android because Android runs Impeller OpenGLES and ignores Skia cache caps.
 Future<void> configureGpuResourceCacheCap({
   required bool lowMemory,
   bool idle = false,
+  bool? isAndroidOverride,
 }) async {
+  final isAndroid =
+      !kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid);
+  if (isAndroid) return;
   final bytes = idle
       ? kGpuResourceCacheIdleBytes
       : (lowMemory
@@ -239,12 +262,10 @@ class IdleMemoryManager {
   bool? isAndroidOverride;
 
   @visibleForTesting
-  Future<void> Function()? waitForEngineDrainOverride;
-
-  @visibleForTesting
   int? transientPoolMaxBytesOverride;
 
-  bool get isAndroid => isAndroidOverride ?? kTargetIsAndroid;
+  bool get isAndroid =>
+      !kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid);
   bool get isGpuIdleTrimmed => _gpuIdleTrimmed;
   bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
   int get effectiveTransientPoolMaxBytes =>
@@ -321,11 +342,15 @@ class IdleMemoryManager {
   void notifyUserInteraction() {
     if (!_gpuIdleTrimmed) return;
     _gpuIdleTrimmed = false;
+    if (isAndroid) return;
     final fn = configureGpuCacheOverride;
     unawaited(
       fn != null
           ? fn(lowMemory: _lowMemoryHost, idle: false)
-          : configureGpuResourceCacheCap(lowMemory: _lowMemoryHost),
+          : configureGpuResourceCacheCap(
+              lowMemory: _lowMemoryHost,
+              isAndroidOverride: isAndroid,
+            ),
     );
   }
 
@@ -390,7 +415,7 @@ class IdleMemoryManager {
       _notifyFlutterMemoryPressure();
     }
 
-    if (trimGpuCache) {
+    if (trimGpuCache && !isAndroid) {
       _gpuIdleTrimmed = true;
       final gpuFn = configureGpuCacheOverride;
       await (gpuFn != null
@@ -398,6 +423,7 @@ class IdleMemoryManager {
           : configureGpuResourceCacheCap(
               lowMemory: _lowMemoryHost,
               idle: true,
+              isAndroidOverride: isAndroid,
             ));
       if (!isActive()) return;
     }
@@ -413,28 +439,16 @@ class IdleMemoryManager {
     }
     if (!isActive()) return;
 
-    // On Android, trimHostMemory invokes notifyLowMemoryWarning + ART GC in-process;
-    // wait for UI and Raster thread drain before running the final native allocator purge.
-    if (isAndroid) {
-      await _waitForEngineLowMemoryDrain();
-      if (!isActive()) return;
-      await reclaimEngineMemory();
-    }
+    // After trimHostMemory completes (on Android, draining the main looper and
+    // running ART GC after notifyLowMemoryWarning without scheduling a repaint
+    // frame), run one final reclaim pass so SQLite caches, display-frame buffers,
+    // clean ELF segments, and native allocator arenas purge together.
+    await reclaimEngineMemory();
     if (awaitAndroidMaintenance) {
       debugPrint(
         '[BISTRE_PERF] phase=idle_compaction_done rss_bytes=${ProcessInfo.currentRss}',
       );
     }
-  }
-
-  Future<void> _waitForEngineLowMemoryDrain() async {
-    final override = waitForEngineDrainOverride;
-    if (override != null) {
-      await override();
-      return;
-    }
-    SchedulerBinding.instance.scheduleFrame();
-    await SchedulerBinding.instance.endOfFrame;
   }
 
   void _notifyFlutterMemoryPressure() {
@@ -464,7 +478,6 @@ class IdleMemoryManager {
     configureGpuCacheOverride = null;
     notifyMemoryPressureOverride = null;
     isAndroidOverride = null;
-    waitForEngineDrainOverride = null;
     transientPoolMaxBytesOverride = null;
   }
 }

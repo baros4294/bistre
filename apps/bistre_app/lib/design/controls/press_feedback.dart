@@ -62,11 +62,14 @@ class PressFeedback extends StatefulWidget {
     this.enabled = true,
     this.pressScale = 0.96,
     this.hoverScale = 1.012,
+    this.hovered,
+    this.pressed,
   });
 
   final Widget child;
   final bool enabled;
   final double pressScale, hoverScale;
+  final bool? hovered, pressed;
 
   @override
   State<PressFeedback> createState() => _PressFeedbackState();
@@ -78,6 +81,10 @@ class _PressFeedbackState extends State<PressFeedback>
     with SingleTickerProviderStateMixin {
   AnimationController? _hoverCtrl;
   bool _hovered = false, _pressed = false;
+
+  bool get _external => widget.hovered != null || widget.pressed != null;
+  bool get _effectiveHovered => widget.hovered ?? _hovered;
+  bool get _effectivePressed => widget.pressed ?? _pressed;
 
   void _tick() {
     if (mounted) setState(() {});
@@ -103,6 +110,16 @@ class _PressFeedbackState extends State<PressFeedback>
     if (oldWidget.enabled && !widget.enabled) {
       _hovered = _pressed = false;
       if (_hoverCtrl != null) _sync(isPressChange: true);
+      return;
+    }
+    if (_external) {
+      final pressChanged = oldWidget.pressed != widget.pressed;
+      final hoverChanged = oldWidget.hovered != widget.hovered;
+      if (pressChanged) {
+        _sync(isPressChange: true);
+      } else if (hoverChanged) {
+        _sync(isPressChange: false);
+      }
     }
   }
 
@@ -115,19 +132,21 @@ class _PressFeedbackState extends State<PressFeedback>
   void _sync({required bool isPressChange}) {
     if (BistreMotion.shouldReduceMotion(context)) {
       _resetHover();
-      if (mounted) setState(() {});
+      if (mounted && !_external) setState(() {});
       return;
     }
     if (!widget.enabled) {
       _resetHover();
-      if (mounted) setState(() {});
+      if (mounted && !_external) setState(() {});
       return;
     }
+    final hovered = _effectiveHovered;
+    final pressed = _effectivePressed;
     if (isPressChange) {
       // Press/active feedback is instant (`0 ms`, zero bounce/overshoot).
-      if (_pressed) {
+      if (pressed) {
         _resetHover();
-      } else if (_hovered) {
+      } else if (hovered) {
         (_hoverCtrl ??= AnimationController(
             vsync: this,
             duration: BistreMotion.hover,
@@ -137,17 +156,17 @@ class _PressFeedbackState extends State<PressFeedback>
       } else {
         _resetHover();
       }
-      if (mounted) setState(() {});
+      if (mounted && !_external) setState(() {});
       return;
     }
-    if (_pressed) return;
-    if (_hoverCtrl == null && !_hovered) return;
+    if (pressed) return;
+    if (_hoverCtrl == null && !hovered) return;
     final ctrl = _hoverCtrl ??= AnimationController(
       vsync: this,
       duration: BistreMotion.hover,
     )..addListener(_tick);
     ctrl.duration = BistreMotion.hover;
-    if (_hovered) {
+    if (hovered) {
       ctrl.forward().ignore();
     } else {
       ctrl.reverse().ignore();
@@ -167,7 +186,7 @@ class _PressFeedbackState extends State<PressFeedback>
     if (reduced || !widget.enabled) {
       s = 1.0;
       y = 0.0;
-    } else if (_pressed) {
+    } else if (_effectivePressed) {
       s = widget.pressScale;
       y = 0.0;
     } else {
@@ -175,6 +194,14 @@ class _PressFeedbackState extends State<PressFeedback>
       s = 1.0 + (widget.hoverScale - 1.0) * t;
       y = -0.75 * t;
     }
+    final transformed = Transform(
+      alignment: Alignment.center,
+      transform: s == 1.0 && y == 0.0
+          ? _kIdentityMatrix
+          : (Matrix4.translationValues(0, y, 0)..scaleByDouble(s, s, 1, 1)),
+      child: widget.child,
+    );
+    if (_external) return transformed;
     return MouseRegion(
       opaque: false,
       onEnter: (_) => _set(true, true),
@@ -183,13 +210,7 @@ class _PressFeedbackState extends State<PressFeedback>
         onPointerDown: (_) => _set(false, true),
         onPointerUp: (_) => _set(false, false),
         onPointerCancel: (_) => _set(false, false),
-        child: Transform(
-          alignment: Alignment.center,
-          transform: s == 1.0 && y == 0.0
-              ? _kIdentityMatrix
-              : (Matrix4.translationValues(0, y, 0)..scaleByDouble(s, s, 1, 1)),
-          child: widget.child,
-        ),
+        child: transformed,
       ),
     );
   }
@@ -197,18 +218,20 @@ class _PressFeedbackState extends State<PressFeedback>
 
 /// A [DecoratedBox] whose colour and border cross-fade over `BistreMotion.micro` when the
 /// decoration changes (DESIGN §6: selection, toggle, chip, and hover colours never snap).
-/// Instant under Reduce motion; allocates zero animation controllers while idle.
+/// Instant under Reduce motion or when [snap] is active; allocates zero animation controllers while idle.
 class EaseDecoration extends StatefulWidget {
   const EaseDecoration({
     super.key,
     required this.decoration,
     required this.child,
     this.position = DecorationPosition.background,
+    this.snap = false,
   });
 
   final Decoration decoration;
   final Widget child;
   final DecorationPosition position;
+  final bool snap;
 
   @override
   State<EaseDecoration> createState() => _EaseDecorationState();
@@ -244,7 +267,9 @@ class _EaseDecorationState extends State<EaseDecoration>
   void didUpdateWidget(EaseDecoration oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.decoration == widget.decoration) return;
-    if (BistreMotion.shouldReduceMotion(context) ||
+    if (widget.snap ||
+        oldWidget.snap ||
+        BistreMotion.shouldReduceMotion(context) ||
         !TickerMode.valuesOf(context).enabled) {
       _controller?.stop();
       _tween = null;

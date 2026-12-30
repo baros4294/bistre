@@ -6,12 +6,12 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_overlays.dart';
+import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart'
+    show BootFailedPage;
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main_android.dart' show BistreAndroidBootGate;
-import 'package:bistre_app/main_desktop.dart'
-    show scheduleDesktopBootstrapAfterRunApp;
 import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:bistre_app/platform/vault_key_contract.dart';
 import 'package:flutter/services.dart';
@@ -336,22 +336,34 @@ void registerColdStartHandoffsCases() {
   );
 
   testWidgets(
-    'buildBootStateGate renders a flat ColoredBox without spinner or vector icon while loading',
+    'buildBootStateGate renders DesktopBootShellScaffold with Inter text while loading and transitions to ready and failed',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final l10n = loadShellCatalogs();
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      addTearDown(ctrl.dispose);
+      addTearDown(() {
+        ctrl.dispose();
+        l10n.dispose();
+      });
       await tester.pumpWidget(
-        BistreTheme(
-          data: BistreThemeData.warmSepia,
-          child: buildBootStateGate(
-            ctrl,
-            readyBuilder: (_) => const SizedBox.shrink(),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreLocalizations(
+            controller: l10n,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: buildBootStateGate(
+                ctrl,
+                readyBuilder: (_) =>
+                    const Text('ready-shell', textDirection: TextDirection.ltr),
+              ),
+            ),
           ),
         ),
       );
       expect(ctrl.bootState, BootState.loading);
-      expect(find.byType(ColoredBox), findsOneWidget);
+      expect(find.byType(DesktopBootShellScaffold), findsOneWidget);
+      expect(find.text('New chat'), findsOneWidget);
       expect(
         find.byWidgetPredicate(
           (w) =>
@@ -360,6 +372,17 @@ void registerColdStartHandoffsCases() {
         ),
         findsNothing,
       );
+
+      ctrl.session.bootState = BootState.ready;
+      ctrl.notify(StoreMask.session);
+      await tester.pump();
+      expect(find.text('ready-shell'), findsOneWidget);
+      expect(find.byType(DesktopBootShellScaffold), findsNothing);
+
+      ctrl.session.bootState = BootState.failed;
+      ctrl.notify(StoreMask.session);
+      await tester.pump();
+      expect(find.byType(BootFailedPage), findsOneWidget);
     },
   );
 
@@ -482,13 +505,7 @@ void registerColdStartHandoffsCases() {
     },
   );
 
-  test('scheduleDesktopBootstrapAfterRunApp defers past synchronous turn and VaultKeyHooks unlocks lazily', () async {
-    var ranSync = false;
-    scheduleDesktopBootstrapAfterRunApp(() => ranSync = true);
-    expect(ranSync, isFalse);
-    await Future<void>.microtask(() {});
-    expect(ranSync, isTrue);
-
+  test('VaultKeyHooks unlocks lazily once per deferred session', () async {
     var obtainCalls = 0;
     final unlockedKeys = <String>[];
     VaultKeyHooks.register(

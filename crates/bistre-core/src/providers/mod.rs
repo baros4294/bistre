@@ -9,6 +9,7 @@ pub(crate) mod idle_timeout;
 pub mod privacy_policy;
 pub(crate) mod provider_backoff;
 pub(crate) mod provider_prefs;
+pub(crate) mod provider_share;
 pub(crate) mod raw_exchange;
 pub(crate) mod request_body;
 pub(crate) mod sse;
