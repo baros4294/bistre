@@ -9,9 +9,160 @@ use bistre_protocol::{
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
 
+/// Internal engine broadcast envelope pairing an [`EngineEvent`] with its exact persisted
+/// `engine_events_log` cursor when durability succeeded.
+///
+/// Fields are private so invalid pairings (such as a cursor attached to a streamed-only event or
+/// cursor `0`) are unrepresentable on the internal event bus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BroadcastEvent {
+    event: EngineEvent,
+    persisted_cursor: Option<u64>,
+}
+
+impl BroadcastEvent {
+    /// Wraps a live (unpersisted or best-effort-failed) event with no persisted cursor.
+    #[must_use]
+    pub const fn live(event: EngineEvent) -> Self {
+        Self {
+            event,
+            persisted_cursor: None,
+        }
+    }
+
+    /// Wraps an event paired with its exact persisted storage cursor (`>= 1`).
+    /// Non-persisted event variants or cursor `0` collapse to `None`.
+    #[must_use]
+    pub const fn persisted(event: EngineEvent, cursor: u64) -> Self {
+        let persisted_cursor = if event.may_be_persisted() && cursor > 0 {
+            Some(cursor)
+        } else {
+            None
+        };
+        Self {
+            event,
+            persisted_cursor,
+        }
+    }
+
+    /// Wraps an event paired with an optional persisted storage cursor.
+    #[must_use]
+    pub const fn with_cursor(event: EngineEvent, cursor: Option<u64>) -> Self {
+        match cursor {
+            Some(c) => Self::persisted(event, c),
+            None => Self::live(event),
+        }
+    }
+
+    /// Borrows the inner [`EngineEvent`].
+    #[must_use]
+    pub const fn event(&self) -> &EngineEvent {
+        &self.event
+    }
+
+    /// Returns the exact persisted `engine_events_log` cursor if this event was persisted.
+    #[must_use]
+    pub const fn persisted_cursor(&self) -> Option<u64> {
+        self.persisted_cursor
+    }
+
+    /// Consumes the envelope, returning `(event, persisted_cursor)`.
+    #[must_use]
+    pub fn into_parts(self) -> (EngineEvent, Option<u64>) {
+        (self.event, self.persisted_cursor)
+    }
+
+    /// Consumes the envelope, returning the inner [`EngineEvent`].
+    #[must_use]
+    pub fn into_event(self) -> EngineEvent {
+        self.event
+    }
+}
+
+/// Thin projection receiver over the engine event broadcast bus.
+///
+/// External consumers receive plain [`EngineEvent`] values via [`Self::recv`] and
+/// [`Self::try_recv`], while `daemon_events` reads the full [`BroadcastEvent`] envelope via
+/// `recv_envelope` / `try_recv_envelope` without maintaining a second broadcast channel.
+#[derive(Debug)]
+pub struct EngineEventReceiver {
+    inner: EventReceiverInner,
+}
+
+#[derive(Debug)]
+enum EventReceiverInner {
+    Broadcast(broadcast::Receiver<BroadcastEvent>),
+    Plain(broadcast::Receiver<EngineEvent>),
+}
+
+impl EngineEventReceiver {
+    /// Wraps an internal [`BroadcastEvent`] broadcast receiver.
+    #[must_use]
+    pub(crate) const fn from_broadcast(rx: broadcast::Receiver<BroadcastEvent>) -> Self {
+        Self {
+            inner: EventReceiverInner::Broadcast(rx),
+        }
+    }
+
+    /// Wraps a plain [`EngineEvent`] broadcast receiver (such as `LocalIpcEngine`).
+    #[must_use]
+    pub const fn from_plain(rx: broadcast::Receiver<EngineEvent>) -> Self {
+        Self {
+            inner: EventReceiverInner::Plain(rx),
+        }
+    }
+
+    /// Receives the next [`EngineEvent`], stripping internal cursor metadata.
+    pub async fn recv(&mut self) -> Result<EngineEvent, broadcast::error::RecvError> {
+        match &mut self.inner {
+            EventReceiverInner::Broadcast(rx) => rx.recv().await.map(BroadcastEvent::into_event),
+            EventReceiverInner::Plain(rx) => rx.recv().await,
+        }
+    }
+
+    /// Attempts to receive a buffered [`EngineEvent`] without awaiting.
+    pub fn try_recv(&mut self) -> Result<EngineEvent, broadcast::error::TryRecvError> {
+        match &mut self.inner {
+            EventReceiverInner::Broadcast(rx) => rx.try_recv().map(BroadcastEvent::into_event),
+            EventReceiverInner::Plain(rx) => rx.try_recv(),
+        }
+    }
+
+    /// Creates a new receiver subscribed to the same underlying broadcast channel.
+    #[must_use]
+    pub fn resubscribe(&self) -> Self {
+        match &self.inner {
+            EventReceiverInner::Broadcast(rx) => Self::from_broadcast(rx.resubscribe()),
+            EventReceiverInner::Plain(rx) => Self::from_plain(rx.resubscribe()),
+        }
+    }
+
+    /// Receives the next [`BroadcastEvent`] preserving its persisted cursor metadata.
+    #[cfg(feature = "daemon-server")]
+    pub(crate) async fn recv_envelope(
+        &mut self,
+    ) -> Result<BroadcastEvent, broadcast::error::RecvError> {
+        match &mut self.inner {
+            EventReceiverInner::Broadcast(rx) => rx.recv().await,
+            EventReceiverInner::Plain(rx) => rx.recv().await.map(BroadcastEvent::live),
+        }
+    }
+
+    /// Attempts to receive a buffered [`BroadcastEvent`] without awaiting.
+    #[cfg(feature = "daemon-server")]
+    pub(crate) fn try_recv_envelope(
+        &mut self,
+    ) -> Result<BroadcastEvent, broadcast::error::TryRecvError> {
+        match &mut self.inner {
+            EventReceiverInner::Broadcast(rx) => rx.try_recv(),
+            EventReceiverInner::Plain(rx) => rx.try_recv().map(BroadcastEvent::live),
+        }
+    }
+}
+
 /// Broadcasts `EngineEvent::DiagnosticRaised`.
 pub(crate) fn emit_diag(
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<BroadcastEvent>,
     key: DiagnosticKey,
     detail_code: Option<String>,
 ) {
@@ -40,8 +191,12 @@ pub(crate) fn make_node(
     }
 }
 
-/// Broadcasts `ev`. A broadcast send fails only when no UI is subscribed, which is not an error.
-pub(crate) fn emit(events_tx: &broadcast::Sender<EngineEvent>, ev: EngineEvent) {
+/// Broadcasts `ev` paired with its optional persisted storage cursor.
+pub(crate) fn emit_with_cursor(
+    events_tx: &broadcast::Sender<BroadcastEvent>,
+    ev: EngineEvent,
+    persisted_cursor: Option<u64>,
+) {
     if let EngineEvent::DiagnosticRaised { key, detail_code } = &ev {
         crate::diag_log::record(
             "warn",
@@ -53,24 +208,33 @@ pub(crate) fn emit(events_tx: &broadcast::Sender<EngineEvent>, ev: EngineEvent) 
             ),
         );
     }
-    if events_tx.send(ev).is_err() {
+    if events_tx
+        .send(BroadcastEvent::with_cursor(ev, persisted_cursor))
+        .is_err()
+    {
         tracing::trace!("engine event had no subscribers");
     }
 }
 
-/// Appends `ev` to the durable per-thread event log, then broadcasts it. A failed append is
-/// logged with its diagnostic key; the live UI still receives the event.
+/// Broadcasts `ev` without a persisted cursor. A broadcast send fails only when no UI is
+/// subscribed, which is not an error.
+pub(crate) fn emit(events_tx: &broadcast::Sender<BroadcastEvent>, ev: EngineEvent) {
+    emit_with_cursor(events_tx, ev, None);
+}
+
+/// Appends `ev` to the durable per-thread event log, then broadcasts it paired with the persisted
+/// cursor. A failed append is logged with its diagnostic key; the live UI still receives the event.
 pub(crate) fn emit_logged(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<BroadcastEvent>,
     thread_id: Option<String>,
     ev: EngineEvent,
 ) {
-    note_write(
+    let cursor = note_write(
         "engine_event_log",
         storage.append_engine_event_log(thread_id, &ev),
     );
-    emit(events_tx, ev);
+    emit_with_cursor(events_tx, ev, cursor);
 }
 
 /// Records the failure of a best-effort bookkeeping write (run checkpoints, step records, draft
@@ -101,7 +265,7 @@ pub(crate) fn ok_opt<T, E>(res: Result<T, E>) -> Option<T> {
 /// Appends and broadcasts a `DiagnosticRaised` event for an optional thread.
 pub(crate) fn emit_diag_logged(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<BroadcastEvent>,
     thread_id: Option<String>,
     key: DiagnosticKey,
     detail_code: Option<String>,

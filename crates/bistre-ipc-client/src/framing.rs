@@ -15,6 +15,8 @@ pub const MAX_INLINE_IPC_FRAME_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_IPC_FRAME_BYTES: usize = 64 * 1024 * 1024;
 /// Persistent reader buffer capacity threshold above which buffers are released after a frame.
 pub const MAX_RETAINED_FRAME_BUF_BYTES: usize = 256 * 1024;
+/// Maximum accumulated wire bytes buffered in one IPC batch before flushing to the transport.
+pub const MAX_BATCH_FRAME_BYTES: usize = MAX_RETAINED_FRAME_BUF_BYTES;
 /// Periodic heartbeat frame interval emitted by the daemon event stream.
 pub const IPC_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 /// Maximum silence tolerated on an open daemon event stream before detecting a half-open socket.
@@ -91,6 +93,137 @@ where
     };
     reset_scratch_after_frame(scratch);
     res
+}
+
+/// Accumulates consecutive binary IPC frames (`[u32 big-endian header][payload]`) into a
+/// caller-owned `scratch` buffer and flushes them in one `write_all` + `flush` under one
+/// [`IPC_FRAME_TIMEOUT`].
+///
+/// Batches are bounded by `max_batch_bytes` (default [`MAX_BATCH_FRAME_BYTES`], `256 KiB`). Any
+/// frame whose encoded payload exceeds [`MAX_INLINE_IPC_FRAME_BYTES`] (`4 MiB`) flushes prior
+/// buffered frames first, streams via bounded multi-chunk framing, and calls
+/// [`reset_scratch_after_frame`] so idle memory never retains multi-MiB spikes.
+#[derive(Debug)]
+pub struct IpcFrameBatchWriter<'a> {
+    scratch: &'a mut Vec<u8>,
+    max_batch_bytes: usize,
+}
+
+impl<'a> IpcFrameBatchWriter<'a> {
+    /// Creates a batch writer reusing `scratch` with the default `256 KiB` batch ceiling.
+    #[must_use]
+    pub fn new(scratch: &'a mut Vec<u8>) -> Self {
+        Self::with_max_batch_bytes(scratch, MAX_BATCH_FRAME_BYTES)
+    }
+
+    /// Creates a batch writer reusing `scratch` with an explicit batch byte ceiling.
+    #[must_use]
+    pub fn with_max_batch_bytes(scratch: &'a mut Vec<u8>, max_batch_bytes: usize) -> Self {
+        scratch.clear();
+        Self {
+            scratch,
+            max_batch_bytes: max_batch_bytes.max(1),
+        }
+    }
+
+    /// Encodes `value` directly into `scratch` with its 4-byte big-endian length header, flushing
+    /// automatically when the batch ceiling is reached or before a chunked (`> 4 MiB`) frame.
+    pub async fn push_frame<W, T>(&mut self, writer: &mut W, value: &T) -> BistreResult<()>
+    where
+        W: AsyncWrite + Unpin,
+        T: BinaryIpcFrame,
+    {
+        let start = self.scratch.len();
+        self.scratch.extend_from_slice(&[0_u8; 4]);
+        if let Err(err) = value.encode_binary(self.scratch) {
+            self.rollback_entry(start);
+            return Err(err);
+        }
+        let header_end = start.saturating_add(4);
+        let payload_len = self.scratch.len().saturating_sub(header_end);
+        if payload_len == 0 {
+            self.rollback_entry(start);
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "ipc_invalid_frame_len",
+            ));
+        }
+        if payload_len > MAX_IPC_FRAME_BYTES {
+            self.rollback_entry(start);
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "ipc_frame_too_large",
+            ));
+        }
+        if payload_len > MAX_INLINE_IPC_FRAME_BYTES {
+            return self.flush_before_chunked(writer, start, header_end).await;
+        }
+        let len = u32::try_from(payload_len)
+            .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "ipc_frame_len"))?;
+        if let Some(hdr_slot) = self.scratch.get_mut(start..header_end) {
+            hdr_slot.copy_from_slice(&len.to_be_bytes());
+        }
+        if self.scratch.len() >= self.max_batch_bytes {
+            return self.flush(writer).await;
+        }
+        Ok(())
+    }
+
+    /// Writes any buffered wire frames in one `write_all` + `flush` under [`IPC_FRAME_TIMEOUT`]
+    /// and resets `scratch` via [`reset_scratch_after_frame`].
+    pub async fn flush<W: AsyncWrite + Unpin>(&mut self, writer: &mut W) -> BistreResult<()> {
+        let res = write_batch_bytes(writer, self.scratch).await;
+        reset_scratch_after_frame(self.scratch);
+        res
+    }
+
+    fn rollback_entry(&mut self, start: usize) {
+        self.scratch.truncate(start);
+        if start == 0 {
+            reset_scratch_after_frame(self.scratch);
+        }
+    }
+
+    async fn flush_before_chunked<W: AsyncWrite + Unpin>(
+        &mut self,
+        writer: &mut W,
+        prior_end: usize,
+        payload_start: usize,
+    ) -> BistreResult<()> {
+        let prior = self.scratch.get(..prior_end).unwrap_or(&[]);
+        let payload = self.scratch.get(payload_start..).unwrap_or(&[]);
+        let res = match write_batch_bytes(writer, prior).await {
+            Ok(()) => tokio::time::timeout(IPC_FRAME_TIMEOUT, write_raw_ipc_frame(writer, payload))
+                .await
+                .map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout")
+                })?,
+            Err(err) => Err(err),
+        };
+        reset_scratch_after_frame(self.scratch);
+        res
+    }
+}
+
+async fn write_batch_bytes<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    bytes: &[u8],
+) -> BistreResult<()> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    tokio::time::timeout(IPC_FRAME_TIMEOUT, async {
+        writer
+            .write_all(bytes)
+            .await
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
+        writer
+            .flush()
+            .await
+            .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))
+    })
+    .await
+    .map_err(|_| BistreError::with_detail(DiagnosticKey::DaemonUnavailable, "ipc_timeout"))?
 }
 
 /// Writes pre-encoded IPC payload bytes as a single inline frame (`<= 4 MiB`) or bounded
@@ -425,6 +558,97 @@ mod tests {
             Some("ipc_frame_too_large")
         );
         assert_eq!(wire.len(), 0);
+        Ok(())
+    }
+
+    struct CountingWriter {
+        bytes: Vec<u8>,
+        write_calls: usize,
+        flush_calls: usize,
+    }
+
+    impl CountingWriter {
+        fn new() -> Self {
+            Self {
+                bytes: Vec::new(),
+                write_calls: 0,
+                flush_calls: 0,
+            }
+        }
+    }
+
+    impl AsyncWrite for CountingWriter {
+        fn poll_write(
+            mut self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            self.write_calls = self.write_calls.saturating_add(1);
+            self.bytes.extend_from_slice(buf);
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(
+            mut self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            self.flush_calls = self.flush_calls.saturating_add(1);
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn batch_writer_flushes_64_frames_in_one_write_wire_identical()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut expected = Vec::new();
+        let mut writer = CountingWriter::new();
+        let mut scratch = Vec::new();
+        let mut batch = IpcFrameBatchWriter::new(&mut scratch);
+        for i in 1..=64_u64 {
+            let frame = delta_frame(i, format!("tok-{i}"));
+            write_ipc_frame(&mut expected, &frame).await?;
+            batch.push_frame(&mut writer, &frame).await?;
+        }
+        batch.flush(&mut writer).await?;
+        assert_eq!(writer.write_calls, 1);
+        assert_eq!(writer.flush_calls, 1);
+        assert_eq!(writer.bytes, expected);
+        assert!(scratch.capacity() <= MAX_RETAINED_FRAME_BUF_BYTES);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn batch_writer_enforces_ceiling_and_flushes_before_chunked_frame()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut writer = CountingWriter::new();
+        let mut scratch = Vec::new();
+        let small = delta_frame(1, "hello".to_owned());
+        let chunked = delta_frame(2, "c".repeat(MAX_INLINE_IPC_FRAME_BYTES + 32 * 1024));
+        {
+            let mut batch = IpcFrameBatchWriter::new(&mut scratch);
+            batch.push_frame(&mut writer, &small).await?;
+            assert_eq!(writer.write_calls, 0);
+            batch.push_frame(&mut writer, &chunked).await?;
+            batch.flush(&mut writer).await?;
+        }
+        assert!(writer.write_calls >= 2);
+        assert_eq!(
+            scratch.capacity(),
+            0,
+            "oversized chunked frame must release scratch capacity"
+        );
+        let mut cursor = std::io::Cursor::new(writer.bytes);
+        let first: DaemonEventFrame = read_ipc_frame_when_ready(&mut cursor).await?;
+        let second: DaemonEventFrame = read_ipc_frame_when_ready(&mut cursor).await?;
+        assert_eq!(first, small);
+        assert_eq!(second, chunked);
         Ok(())
     }
 }

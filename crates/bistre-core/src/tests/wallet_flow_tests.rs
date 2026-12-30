@@ -9,7 +9,6 @@ use std::time::Duration;
 use bistre_protocol::{
     DiagnosticKey, EngineEvent, MoneyMicros, ProviderDialect, SpendPurpose, ThreadMode, ThreadPatch,
 };
-use tokio::sync::broadcast;
 
 use crate::registry::ModelRates;
 use crate::test_support::{MockServer, Scripted};
@@ -74,7 +73,7 @@ pub(crate) async fn paid_chat(
 
 /// Collects diagnostics until the run of `thread_id` finishes.
 pub(crate) async fn run_diagnostics(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut crate::EngineEventReceiver,
     thread_id: &str,
 ) -> Result<Vec<(DiagnosticKey, Option<String>)>, Box<dyn std::error::Error>> {
     let deadline = tokio::time::Instant::now() + EVENT_WAIT;

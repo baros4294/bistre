@@ -299,6 +299,8 @@ pub struct AtomicTurnFinalization {
 pub struct AtomicCommitResult {
     pub node: NodeRecord,
     pub run: Option<AgentRunRecord>,
+    pub node_cursor: Option<u64>,
+    pub run_cursor: Option<u64>,
 }
 
 /// Owned payload for atomic assistant turn commit.

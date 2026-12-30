@@ -19,7 +19,7 @@ pub(crate) const SHELL_PROGRESS_QUEUE: usize = 32;
 
 /// Which call the progress belongs to.
 pub(crate) struct ShellProgressTarget<'a> {
-    pub(crate) events_tx: &'a broadcast::Sender<EngineEvent>,
+    pub(crate) events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: &'a str,
     pub(crate) call_id: &'a str,
@@ -335,7 +335,7 @@ mod tests {
         fed?;
         let mut events = Vec::new();
         while let Ok(ev) = events_rx.try_recv() {
-            events.push(ev);
+            events.push(ev.into_event());
         }
         assert_eq!(events.len(), 1, "five quick pieces make one event");
         if let Some(EngineEvent::ToolExecutionUpdated {

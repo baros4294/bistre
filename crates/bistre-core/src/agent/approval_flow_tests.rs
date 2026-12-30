@@ -10,7 +10,6 @@ use bistre_protocol::{
     CronJobRecord, EngineEvent, ProviderDialect, ThreadMode, ThreadPatch, ToolApprovalDecision,
     UnattendedPolicy,
 };
-use tokio::sync::broadcast;
 
 use crate::test_support::{MockServer, Scripted};
 
@@ -131,7 +130,7 @@ struct Request {
 
 /// Waits for the next approval request of `thread_id`; `None` if the run finished first.
 async fn next_request(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut crate::EngineEventReceiver,
     thread_id: &str,
 ) -> Result<Option<Request>, Box<dyn std::error::Error>> {
     let deadline = tokio::time::Instant::now() + EVENT_WAIT;
@@ -158,7 +157,7 @@ async fn next_request(
 
 /// Waits until the run of `thread_id` finishes and returns how many approvals it asked for.
 async fn finish(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut crate::EngineEventReceiver,
     thread_id: &str,
 ) -> Result<usize, Box<dyn std::error::Error>> {
     let mut asked = 0;

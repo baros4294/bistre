@@ -164,7 +164,11 @@ pub(crate) fn compute_retry_backoff(
 
 pub(crate) fn persist_status_patch(
     st: &StorageHandle,
-    tx: Option<(&broadcast::Sender<EngineEvent>, Option<&str>, bool)>,
+    tx: Option<(
+        &broadcast::Sender<crate::BroadcastEvent>,
+        Option<&str>,
+        bool,
+    )>,
     run_id: &str,
     patch: AgentRunUpdate,
 ) {
@@ -182,7 +186,7 @@ pub(crate) fn persist_status_patch(
 /// Persists a live non-backoff `RunStatus` transition on `agent_runs` via `transition_agent_run`.
 pub(crate) fn persist_live_status(
     st: &StorageHandle,
-    tx: Option<(&broadcast::Sender<EngineEvent>, Option<&str>)>,
+    tx: Option<(&broadcast::Sender<crate::BroadcastEvent>, Option<&str>)>,
     run_id: &str,
     to: RunStatus,
     error_key: Option<String>,
@@ -204,7 +208,7 @@ pub(crate) fn persist_live_status(
 /// emitted [`RunEffect::TransitionStatus`] effects via [`persist_live_status`].
 pub(crate) struct LiveRunStepper<'a> {
     storage: &'a StorageHandle,
-    events_tx: &'a broadcast::Sender<EngineEvent>,
+    events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &'a str,
     run_id: &'a str,
     state: Mutex<&'a mut RunMachineState>,
@@ -214,7 +218,7 @@ pub(crate) struct LiveRunStepper<'a> {
 impl<'a> LiveRunStepper<'a> {
     pub(crate) fn new(
         storage: &'a StorageHandle,
-        events_tx: &'a broadcast::Sender<EngineEvent>,
+        events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
         thread_id: &'a str,
         run_id: &'a str,
         state: &'a mut RunMachineState,
@@ -294,7 +298,7 @@ pub(crate) async fn sleep_or_wake(
 pub(crate) async fn wait_persisted_backoff(
     st: &StorageHandle,
     svc: &StreamServices,
-    tx: &broadcast::Sender<EngineEvent>,
+    tx: &broadcast::Sender<crate::BroadcastEvent>,
     cancel: &Arc<AtomicStopSignal>,
     target: (&str, Option<&str>, &str, bool),
     retry: (Option<&BistreError>, u64, u32),

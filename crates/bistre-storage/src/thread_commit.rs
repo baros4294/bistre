@@ -220,7 +220,21 @@ impl StorageHandle {
                 let node = persist_turn_node(tx, &commit, new_id.clone(), fts_active)?;
                 let (run, logged) =
                     finalize_turn_in_tx(tx, &commit.run_id, &node, &commit.finalization, now_ms)?;
-                Ok((AtomicCommitResult { node, run }, logged))
+                let node_cursor = logged.iter().find_map(|(cur, ev)| {
+                    matches!(ev, EngineEvent::NodeCommitted { .. }).then_some(*cur)
+                });
+                let run_cursor = logged.iter().find_map(|(cur, ev)| {
+                    matches!(ev, EngineEvent::RunStateChanged { .. }).then_some(*cur)
+                });
+                Ok((
+                    AtomicCommitResult {
+                        node,
+                        run,
+                        node_cursor,
+                        run_cursor,
+                    },
+                    logged,
+                ))
             })?;
             for (cursor, ev) in logged {
                 publish_cursor_event(

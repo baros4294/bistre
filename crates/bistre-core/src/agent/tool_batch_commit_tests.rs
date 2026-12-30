@@ -135,7 +135,7 @@ impl BatchFixture {
 async fn five_replay_safe_tools_execute_ten_sqlite_commits()
 -> Result<(), Box<dyn std::error::Error>> {
     let fx = BatchFixture::open()?;
-    let mut rx = fx.engine.events_tx.subscribe();
+    let mut rx = fx.engine.subscribe_events();
     let calls: Vec<StoredToolCall> = (1..=5)
         .map(|idx| StoredToolCall {
             call_id: format!("call_{idx}"),
@@ -362,7 +362,7 @@ async fn run_interactive_edit_with_decision(
                 run_id,
                 call_id,
                 ..
-            } = ev
+            } = ev.into_event()
             {
                 let raw_params = serde_json::value::to_raw_value(&json!([
                     thread_id,

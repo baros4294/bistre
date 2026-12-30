@@ -10,7 +10,7 @@ use tokio::sync::broadcast;
 use crate::engine::execution_target::ExecutionTargetDeps;
 use crate::engine::run_machine::interpreter::{RunMachineHydration, RunResumeTarget};
 use crate::replay_policy::{StoredToolCall, parse_turn_wire_meta};
-use crate::{AgentRunRecord, BistreResult, EngineEvent, NodeRecord};
+use crate::{AgentRunRecord, BistreResult, NodeRecord};
 
 pub(super) type PreparedAutoResume = (
     crate::engine::engine_queries::PreparedTurn,
@@ -106,7 +106,7 @@ fn reconstruct_pending_tool_batch(
 /// `ToolIntentState::Failed`.
 pub(super) async fn cancel_parked_runs_for_thread_async(
     storage: &Arc<StorageHandle>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     now_ms: i64,
 ) -> BistreResult<bool> {
@@ -123,7 +123,7 @@ pub(super) async fn cancel_parked_runs_for_thread_async(
 /// `ToolIntentState::Failed`.
 pub(super) fn cancel_parked_runs_for_thread(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     now_ms: i64,
 ) -> BistreResult<bool> {
@@ -195,7 +195,7 @@ pub(crate) fn resolve_latest_branch_node(
 
 pub(super) async fn fail_auto_resume_async(
     storage: Arc<StorageHandle>,
-    events_tx: broadcast::Sender<EngineEvent>,
+    events_tx: broadcast::Sender<crate::BroadcastEvent>,
     run_id: String,
     thread_id: String,
     err: crate::BistreError,
@@ -215,7 +215,7 @@ pub(super) async fn fail_auto_resume_async(
 
 pub(super) fn fail_auto_resume_with(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     run_id: &str,
     thread_id: &str,
     err: &crate::BistreError,

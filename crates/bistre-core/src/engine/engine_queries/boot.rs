@@ -224,7 +224,7 @@ pub(super) fn run_background_integrity_with_reclaim(
 /// and schedules deferred background storage verification on clean-booted databases.
 pub(crate) fn recover_interrupted_on_boot(
     storage: &Arc<StorageHandle>,
-    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    events_tx: &tokio::sync::broadcast::Sender<crate::BroadcastEvent>,
 ) {
     match crate::durability::recover_interrupted_runs(storage, events_tx) {
         Ok(report) => {
@@ -246,7 +246,7 @@ pub(crate) fn recover_interrupted_on_boot(
 
 fn spawn_deferred_integrity_check(
     weak_storage: std::sync::Weak<StorageHandle>,
-    events_tx: tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    events_tx: tokio::sync::broadcast::Sender<crate::BroadcastEvent>,
 ) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;

@@ -156,7 +156,7 @@ pub(crate) fn build_tool_result_meta(
 /// `NodeCommitted` to live subscribers.
 pub fn finish_tool_post_dispatch(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     spec: PostDispatchCommit<'_>,
 ) -> String {
     let now_ms = crate::turn_context::utc_now_unix_ms();
@@ -182,9 +182,13 @@ pub fn finish_tool_post_dispatch(
         provider_meta_json: Some(meta),
         now_ms,
     }) {
-        Ok(node) => {
+        Ok((node, cursor)) => {
             let next_id = node.id.clone();
-            emit(events_tx, EngineEvent::NodeCommitted { node });
+            crate::events::emit_with_cursor(
+                events_tx,
+                EngineEvent::NodeCommitted { node },
+                Some(cursor),
+            );
             next_id
         }
         Err(err) => {
@@ -272,7 +276,7 @@ pub struct RecoveryReport {
 /// same transaction and broadcast to live subscribers afterwards.
 pub fn recover_interrupted_runs(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
 ) -> BistreResult<RecoveryReport> {
     let batch = storage.recover_interrupted_runs_atomic(&REPLAY_SAFE_TOOLS)?;
     let mut interrupted_run_ids = Vec::with_capacity(batch.recovered_runs.len());

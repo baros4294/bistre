@@ -13,7 +13,6 @@ use bistre_storage::{
 use serde::Serialize;
 use tokio::sync::broadcast;
 
-use crate::events::emit;
 use crate::grounding::{self, GroundingMeta};
 use crate::providers::StreamOutcome;
 use crate::replay_policy::{
@@ -67,7 +66,7 @@ impl PendingWalletSettlement {
     pub(crate) fn settle(
         self,
         storage: &StorageHandle,
-        events_tx: &broadcast::Sender<EngineEvent>,
+        events_tx: &broadcast::Sender<crate::BroadcastEvent>,
         thread_id: &str,
         provider_id: &str,
         model: &str,
@@ -103,7 +102,7 @@ impl PendingWalletSettlement {
 pub(crate) struct AssistantCommitArgs<'a> {
     pub(crate) storage: &'a Arc<StorageHandle>,
     pub(crate) services: &'a StreamServices,
-    pub(crate) events_tx: &'a broadcast::Sender<EngineEvent>,
+    pub(crate) events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     pub(crate) thread_id: &'a str,
     pub(crate) run_id: &'a str,
     pub(crate) parent_id: &'a str,
@@ -319,12 +318,12 @@ fn build_assistant_meta_json(
     Ok((encoded, written_media))
 }
 
-fn emit_err_diag(events_tx: &broadcast::Sender<EngineEvent>, err: BistreError) {
+fn emit_err_diag(events_tx: &broadcast::Sender<crate::BroadcastEvent>, err: BistreError) {
     crate::events::emit_diag(events_tx, err.key, err.detail_code);
 }
 
 fn record_commit_error(
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     failed_key: &mut Option<String>,
     err: BistreError,
 ) {
@@ -405,11 +404,12 @@ pub(crate) fn commit_assistant_reply(
                 reservation.disarm();
             }
             let id = committed.node.id.clone();
-            emit(
+            crate::events::emit_with_cursor(
                 args.events_tx,
                 EngineEvent::NodeCommitted {
                     node: committed.node,
                 },
+                committed.node_cursor,
             );
             Some(id)
         }

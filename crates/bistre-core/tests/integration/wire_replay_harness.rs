@@ -81,7 +81,7 @@ async fn setup_replay_engine(
 }
 
 async fn wait_run_finished(
-    rx: &mut broadcast::Receiver<EngineEvent>,
+    rx: &mut bistre_core::EngineEventReceiver,
     thread_id: &str,
 ) -> TestResult<(bool, bool, Vec<EngineEvent>)> {
     let mut seen = Vec::new();

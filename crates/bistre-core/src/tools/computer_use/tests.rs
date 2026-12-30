@@ -115,12 +115,14 @@ fn computer_use_is_off_by_default_and_fails_closed() -> TestResult {
 #[tokio::test]
 async fn host_action_broker_delivers_response_and_keeps_screenshots_transient() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
-    let (tx, mut rx) = broadcast::channel(16);
+    let (tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel = Arc::new(AtomicStopSignal::new());
 
     let b2 = Arc::clone(&broker);
     let responder = crate::task_spawn::spawn_erased(async move {
-        if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx.recv().await {
+        if let Ok(ev) = rx.recv().await
+            && let EngineEvent::HostActionRequested { request_id, .. } = ev.into_event()
+        {
             let delivered = b2.deliver(
                 &request_id,
                 HostActionResponse {
@@ -155,12 +157,14 @@ async fn host_action_broker_delivers_response_and_keeps_screenshots_transient() 
 #[tokio::test]
 async fn host_action_broker_rejects_oversized_and_invalid_screenshots_fail_closed() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
-    let (tx, mut rx) = broadcast::channel(16);
+    let (tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel = Arc::new(AtomicStopSignal::new());
 
     let b_over = Arc::clone(&broker);
     let r1 = crate::task_spawn::spawn_erased(async move {
-        if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx.recv().await {
+        if let Ok(ev) = rx.recv().await
+            && let EngineEvent::HostActionRequested { request_id, .. } = ev.into_event()
+        {
             assert!(b_over.deliver(
                 &request_id,
                 HostActionResponse {
@@ -196,7 +200,9 @@ async fn host_action_broker_rejects_oversized_and_invalid_screenshots_fail_close
     let mut rx2 = tx.subscribe();
     let b_bad = Arc::clone(&broker);
     let r2 = crate::task_spawn::spawn_erased(async move {
-        if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx2.recv().await {
+        if let Ok(ev) = rx2.recv().await
+            && let EngineEvent::HostActionRequested { request_id, .. } = ev.into_event()
+        {
             assert!(b_bad.deliver(
                 &request_id,
                 HostActionResponse {
@@ -230,7 +236,7 @@ async fn host_action_broker_rejects_oversized_and_invalid_screenshots_fail_close
 #[tokio::test]
 async fn send_host_action_rejects_pre_cancelled_timeout_and_overflow_without_leaks() -> TestResult {
     let broker = HostActionBroker::new();
-    let (events_tx, mut rx) = broadcast::channel(16);
+    let (events_tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(16);
 
     let pre_cancel = Arc::new(AtomicStopSignal::new());
     pre_cancel.request_user_cancel();
@@ -285,7 +291,7 @@ async fn send_host_action_rejects_pre_cancelled_timeout_and_overflow_without_lea
 #[tokio::test]
 async fn send_host_action_drop_cleans_pending_slots_after_repeated_cancellations() -> TestResult {
     let broker = Arc::new(HostActionBroker::new());
-    let (events_tx, _) = broadcast::channel(32);
+    let (events_tx, _) = broadcast::channel::<crate::BroadcastEvent>(32);
     let mut last_cancelled_id = String::new();
 
     for i in 0..20 {
@@ -294,7 +300,9 @@ async fn send_host_action_drop_cleans_pending_slots_after_repeated_cancellations
         let mut rx = events_tx.subscribe();
         let (id_tx, id_rx) = oneshot::channel();
         let trigger = crate::task_spawn::spawn_erased(async move {
-            if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx.recv().await {
+            if let Ok(ev) = rx.recv().await
+                && let EngineEvent::HostActionRequested { request_id, .. } = ev.into_event()
+            {
                 cancel_trigger.request_user_cancel();
                 assert!(id_tx.send(request_id).is_ok());
             }
@@ -338,7 +346,9 @@ async fn send_host_action_drop_cleans_pending_slots_after_repeated_cancellations
     let mut rx = events_tx.subscribe();
     let b2 = Arc::clone(&broker);
     let responder = crate::task_spawn::spawn_erased(async move {
-        if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx.recv().await {
+        if let Ok(ev) = rx.recv().await
+            && let EngineEvent::HostActionRequested { request_id, .. } = ev.into_event()
+        {
             let delivered = b2.deliver(
                 &request_id,
                 HostActionResponse {
@@ -380,11 +390,13 @@ async fn send_host_action_prunes_closed_senders_before_limit_check() -> TestResu
         }
     }
 
-    let (events_tx, mut events_rx) = broadcast::channel(16);
+    let (events_tx, mut events_rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel = Arc::new(AtomicStopSignal::new());
     let b2 = Arc::clone(&broker);
     let responder = crate::task_spawn::spawn_erased(async move {
-        if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = events_rx.recv().await {
+        if let Ok(ev) = events_rx.recv().await
+            && let EngineEvent::HostActionRequested { request_id, .. } = ev.into_event()
+        {
             let delivered = b2.deliver(
                 &request_id,
                 HostActionResponse {

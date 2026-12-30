@@ -41,7 +41,7 @@ pub fn apply_run_metadata_update(
 /// or a structured `EngineEvent::DiagnosticRaised` on failure.
 pub fn transition_agent_run_emitting(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: Option<String>,
     run_id: &str,
     patch: AgentRunUpdate,
@@ -71,7 +71,7 @@ pub fn transition_agent_run_emitting(
 /// `Ok(None)` without emitting a stale transition diagnostic.
 pub(crate) fn transition_non_terminal_run_emitting(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: Option<String>,
     run_id: &str,
     patch: AgentRunUpdate,

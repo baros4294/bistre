@@ -346,22 +346,24 @@ async fn live_restore_database_reconciles_runs_intents_tasks_and_crons() -> Test
             state: ToolIntentState::Executing,
             updated_at_ms: now_ms,
         })?;
-    engine
-        .storage
-        .upsert_background_task(BackgroundTaskRecord {
-            id: "bg-restore-1".to_owned(),
-            thread_id: thread.id.clone(),
-            run_id: Some(run.id.clone()),
-            label: "long build".to_owned(),
-            command: "cargo build".to_owned(),
-            status: BackgroundTaskStatus::Running,
-            is_daemon: false,
-            exit_code: None,
-            output_tail: String::new(),
-            output_overflow_path: None,
-            started_at_ms: now_ms,
-            finished_at_ms: None,
-        })?;
+    assert!(
+        engine
+            .storage
+            .upsert_background_task(BackgroundTaskRecord {
+                id: "bg-restore-1".to_owned(),
+                thread_id: thread.id.clone(),
+                run_id: Some(run.id.clone()),
+                label: "long build".to_owned(),
+                command: "cargo build".to_owned(),
+                status: BackgroundTaskStatus::Running,
+                is_daemon: false,
+                exit_code: None,
+                output_tail: String::new(),
+                output_overflow_path: None,
+                started_at_ms: now_ms,
+                finished_at_ms: None,
+            })?
+    );
     let cron = engine.storage.upsert_cron_job(CronJobRecord {
         id: "cron-restore-1".to_owned(),
         name: "nightly".to_owned(),

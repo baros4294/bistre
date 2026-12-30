@@ -5,7 +5,7 @@ use bistre_protocol::{BackgroundTaskStatus, EngineEvent, GoalStatus, NodeRole, T
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
 
-use crate::bg_tasks::BackgroundTaskManager;
+use crate::bg_tasks::{BackgroundTaskManager, ShellLaunchMode};
 use crate::goal::{check_due_with_policy, load as load_goal, set_objective, update_live_status};
 
 #[tokio::test]
@@ -19,7 +19,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
     let Ok(thread) = storage.create_thread(None, "bg", ThreadMode::Act, None, None) else {
         return;
     };
-    let (tx, _rx) = broadcast::channel::<EngineEvent>(32);
+    let (tx, _rx) = broadcast::channel::<crate::BroadcastEvent>(32);
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
     let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
     let notify = mgr.wakeup_notifier(&thread.id);
@@ -38,9 +38,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
             "run-1",
             cmd,
             Some("Delayed echo"),
-            200,
-            false,
-            false,
+            ShellLaunchMode::from_flags(None, None, Some(200)),
             &cancel,
         )
         .await;
@@ -80,9 +78,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
             "run-1",
             daemon_cmd,
             Some("Dev server"),
-            40,
-            true,
-            true,
+            ShellLaunchMode::ImmediateBackground { is_daemon: true },
             &cancel,
         )
         .await;
@@ -139,10 +135,10 @@ fn goal_policy_respects_abnormal_stop_and_active_tasks() {
     }
     let due = check_due_with_policy(&storage, &thread.id, &reply.id, true, false, false);
     assert!(due.is_ok_and(|v| v == Some(1)));
-    let (tx, mut rx) = broadcast::channel::<EngineEvent>(8);
+    let (tx, mut rx) = broadcast::channel::<crate::BroadcastEvent>(8);
     update_live_status(&storage, &tx, &thread.id, GoalStatus::Checking, Some(1));
     assert!(matches!(
-        rx.try_recv(),
+        rx.try_recv().map(crate::BroadcastEvent::into_event),
         Ok(EngineEvent::GoalUpdated {
             status: GoalStatus::Checking,
             check_count: 1,
@@ -179,7 +175,7 @@ async fn delayed_killed_finalization_after_kill_thread_tasks_does_not_inject_wak
     )?;
     let wake = Arc::new(tokio::sync::Notify::new());
     let services = engine.stream_services(&wake)?;
-    let (events_tx, _rx) = broadcast::channel::<EngineEvent>(16);
+    let (events_tx, _rx) = broadcast::channel::<crate::BroadcastEvent>(16);
     let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
 
     let mut old_sup =

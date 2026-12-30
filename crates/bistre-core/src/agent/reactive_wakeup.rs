@@ -3,12 +3,12 @@
 #[cfg(feature = "desktop-host")]
 use std::sync::Arc;
 
+#[cfg(not(feature = "desktop-host"))]
+use bistre_protocol::MoneyMicros;
 #[cfg(feature = "desktop-host")]
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GoalStatus, MoneyMicros, ToolRiskTier,
+    BistreError, BistreResult, DiagnosticKey, GoalStatus, MoneyMicros, ToolRiskTier,
 };
-#[cfg(not(feature = "desktop-host"))]
-use bistre_protocol::{EngineEvent, MoneyMicros};
 use bistre_storage::StorageHandle;
 #[cfg(feature = "desktop-host")]
 use serde_json::Value;
@@ -128,7 +128,7 @@ fn has_pending_steering(storage: &StorageHandle, thread_id: &str) -> bool {
 pub(crate) async fn resolve_turn_continuation(
     storage: &StorageHandle,
     services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     cancel_flag: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,
@@ -249,7 +249,7 @@ pub(crate) async fn resolve_turn_continuation(
 pub(crate) async fn resolve_turn_continuation(
     storage: &StorageHandle,
     _services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     _cancel_flag: &std::sync::Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,

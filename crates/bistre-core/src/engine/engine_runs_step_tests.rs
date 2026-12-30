@@ -140,7 +140,7 @@ struct StepTestHarness {
     dir: TempDir,
     storage: Arc<bistre_storage::StorageHandle>,
     services: StreamServices,
-    events_tx: broadcast::Sender<crate::EngineEvent>,
+    events_tx: broadcast::Sender<crate::BroadcastEvent>,
     cancel_flag: Arc<AtomicStopSignal>,
     provider: ProviderProfile,
     keys: KeyRing,

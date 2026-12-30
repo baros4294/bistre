@@ -270,6 +270,13 @@ impl ShellToolArgs {
             bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::InvalidInput)
         })
     }
+
+    /// Parses raw background, daemon, and wait flags into a closed launch mode.
+    #[cfg(feature = "desktop-host")]
+    #[must_use]
+    pub(crate) const fn launch_mode(&self) -> crate::bg_tasks::ShellLaunchMode {
+        crate::bg_tasks::ShellLaunchMode::from_flags(self.background, self.is_daemon, self.wait_ms)
+    }
 }
 
 #[expect(
@@ -280,7 +287,7 @@ pub(super) async fn dispatch_android_shell(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
-    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    events_tx: &tokio::sync::broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     args: &ShellToolArgs,
@@ -322,7 +329,7 @@ pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
-    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    events_tx: &tokio::sync::broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     call: &crate::replay_policy::StoredToolCall,
@@ -331,11 +338,11 @@ pub(super) async fn dispatch_shell_tool(
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     let shell_args = ShellToolArgs::parse_json(&call.arguments_json)?;
     if !cfg!(target_os = "android") {
-        let force_bg = shell_args.background.unwrap_or(false);
-        let is_daemon = shell_args.is_daemon.unwrap_or(false);
-        if force_bg
-            || is_daemon
-            || shell_args.wait_ms.is_some()
+        let launch_mode = shell_args.launch_mode();
+        if matches!(
+            launch_mode,
+            crate::bg_tasks::ShellLaunchMode::ImmediateBackground { .. }
+        ) || shell_args.wait_ms.is_some()
             || shell_args.timeout_secs.is_none()
         {
             let ws = verified
@@ -343,9 +350,6 @@ pub(super) async fn dispatch_shell_tool(
                 .workspace_roots
                 .first()
                 .ok_or_else(|| err_not_found("no_workspace"))?;
-            let wait_ms = shell_args
-                .wait_ms
-                .unwrap_or(crate::bg_tasks::DEFAULT_SHELL_WAIT_MS);
             return services
                 .bg_tasks
                 .run_or_background_shell(
@@ -354,9 +358,7 @@ pub(super) async fn dispatch_shell_tool(
                     run_id,
                     &shell_args.command,
                     shell_args.label.as_deref(),
-                    wait_ms,
-                    force_bg,
-                    is_daemon,
+                    launch_mode,
                     helper.cancel_flag,
                 )
                 .await;
@@ -417,7 +419,7 @@ pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
-    events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
+    events_tx: &tokio::sync::broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     call: &crate::replay_policy::StoredToolCall,

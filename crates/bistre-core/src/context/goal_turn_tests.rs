@@ -233,7 +233,7 @@ fn goal_live_toggle_off_stops_goal_cleanly() -> TestResult {
         Some(crate::goal::human_turn_meta()),
     )?;
     let leaf = append_turn(&storage, &act.id, Some(u), NodeRole::Assistant, "A1", None)?;
-    let (tx, _rx) = broadcast::channel::<EngineEvent>(8);
+    let (tx, _rx) = broadcast::channel::<crate::BroadcastEvent>(8);
     storage.set_kv_meta(
         format!("{}{}", crate::goal::PERSISTENT_KEY_PREFIX, act.id),
         "0".to_owned(),

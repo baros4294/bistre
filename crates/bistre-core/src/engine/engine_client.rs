@@ -25,7 +25,7 @@ use crate::{
     NodeRole, PowerGuardStatus, ProviderDialect, ProviderModelInfo, ProviderPatch, ProviderProfile,
     RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage, StorageFileEntry,
     StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch, ThreadSummary,
-    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast,
+    TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult,
     catalog::settings_projection::EngineSettingsClient,
     engine::render_projection::EngineRenderClient, hooks, mcp, skills,
     tools::engine_ops::EngineRewindClient,
@@ -251,6 +251,6 @@ pub trait EngineClient:
     ) -> EngineFuture<'_, Vec<u8>>;
     fn get_checkpoint_blob(&self, checkpoint_id: String) -> EngineFuture<'_, Option<Vec<u8>>>;
     fn transcribe_dictation_audio(&self, wav_bytes: Vec<u8>) -> EngineFuture<'_, String>;
-    fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent>;
+    fn subscribe_events(&self) -> crate::EngineEventReceiver;
     fn shutdown(&self) -> EngineFuture<'_, ()>;
 }
