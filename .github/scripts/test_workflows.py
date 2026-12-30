@@ -709,7 +709,7 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("actions/attest-build-provenance@", sbom_job)
         self.assertIn("name: bistre-sbom", sbom_job)
 
-        prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
+        prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  publish-release:\n", 1)[0]
         self.assertIn("sbom-cyclonedx", prepare_ota_job)
 
         train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
@@ -1062,7 +1062,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             for prefix in prefixes:
                 prefix_writers.setdefault(prefix, []).append(job)
 
-        self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
+        self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["repo-guards"])
         self.assertEqual(prefix_writers.get("bistre-ffi-debug-v2-"), ["rust-test"])
         self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint-windows-cross"])
         self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
@@ -1090,7 +1090,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("crates/bistre-storage/**", expected_hash_inputs)
         self.assertNotIn("crates/bistre-daemon/**", expected_hash_inputs)
 
-        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  repo-guards:\n", 1)[0]
         rust_test_job = ci_text.split("  rust-test:\n", 1)[1].split("  ffi-roundtrip:\n", 1)[0]
         build_ffi_job = ci_text.split("  build-ffi-debug:\n", 1)[1].split("  flutter-test:\n", 1)[0]
         flutter_test_job = ci_text.split("  flutter-test:\n", 1)[1].split("  flutter-goldens:\n", 1)[0]
@@ -1170,7 +1170,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("actions/cache/save@", build_ffi_job)
 
         # flutter-test and flutter-goldens fan out from build-ffi-debug or restore cache with no Rust fallback.
-        self.assertIn("needs: [plan, build-ffi-debug, guard-and-lint]", flutter_test_job)
+        self.assertIn("needs: [plan, build-ffi-debug, repo-guards]", flutter_test_job)
         self.assertIn("name: bistre-tool-linux", flutter_test_job)
         self.assertIn("./target/release/bistre-tool generate-flutter-shards", flutter_test_job)
         self.assertIn("needs: [plan, build-ffi-debug]", flutter_goldens_job)
@@ -1295,7 +1295,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         )[0]
         self.assertIn("needs: [build-desktop-windows]", smoke_windows_job)
 
-        prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
+        prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  publish-release:\n", 1)[0]
         self.assertIn("build-release-tools", prepare_ota_job)
         self.assertIn("release-tools-linux-x64", prepare_ota_job)
         self.assertIn("./release-tools/ota_manifest render-notes", prepare_ota_job)
@@ -1303,15 +1303,15 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("install-rust.sh", prepare_ota_job)
         self.assertNotIn("cargo build", prepare_ota_job)
 
-        sign_publish_job = release_text.split("  sign-and-publish:\n", 1)[1].split(
+        publish_job = release_text.split("  publish-release:\n", 1)[1].split(
             "  prune-caches:\n", 1
         )[0]
-        self.assertIn("build-release-tools", sign_publish_job)
-        self.assertIn("release-tools-linux-x64", sign_publish_job)
-        self.assertIn("./release-tools/ota_manifest verify-pre-sign", sign_publish_job)
-        self.assertIn("./release-tools/ota_manifest verify-post-sign", sign_publish_job)
-        self.assertNotIn("cargo build", sign_publish_job)
-        self.assertNotIn("actions/cache", sign_publish_job)
+        self.assertIn("build-release-tools", publish_job)
+        self.assertIn("release-tools-linux-x64", publish_job)
+        self.assertIn("./release-tools/ota_manifest verify-pre-sign", publish_job)
+        self.assertIn("./release-tools/ota_manifest verify-post-sign", publish_job)
+        self.assertNotIn("cargo build", publish_job)
+        self.assertNotIn("actions/cache", publish_job)
 
     def test_release_workflow_omits_analyze_size_and_retries_gh_calls(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -1341,7 +1341,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         ]
         self.assertEqual(raw_ci_gh, [], f"Unretried gh call in release.yml ci job: {raw_ci_gh}")
 
-        publish_job = release_text.split("  sign-and-publish:\n", 1)[1].split(
+        publish_job = release_text.split("  publish-release:\n", 1)[1].split(
             "  prune-caches:\n", 1
         )[0]
         gh_lines = [
@@ -1349,12 +1349,12 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             for line in publish_job.splitlines()
             if re.search(r'\bgh\s+(?:api|release)\b', line)
         ]
-        self.assertEqual(len(gh_lines), 6, f"Expected 6 gh calls in sign-and-publish, got: {gh_lines}")
+        self.assertEqual(len(gh_lines), 6, f"Expected 6 gh calls in publish-release, got: {gh_lines}")
         for line in gh_lines:
             self.assertIn(
                 "bash .github/scripts/with-download-retry.sh gh ",
                 line,
-                f"Unretried gh invocation in sign-and-publish: {line}",
+                f"Unretried gh invocation in publish-release: {line}",
             )
 
     def test_with_download_retry_keeps_stdout_clean_across_transient_retry(self) -> None:
@@ -1838,7 +1838,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         # Guardrail: release.yml Windows cache restore stays read-only.
         self.assertIn("save-if: false", rel_win_job)
 
-    def test_workflow_and_job_names_are_minimalist_and_preserve_ci_gate(self) -> None:
+    def test_workflow_naming(self) -> None:
         workflows_dir = REPO_ROOT / ".github/workflows"
         workflow_files = sorted(
             p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
@@ -1846,6 +1846,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertTrue(workflow_files, "Expected workflow files under .github/workflows/")
 
         compound_word_re = re.compile(r"(?:^|[^A-Za-z0-9_])and(?:[^A-Za-z0-9_]|$)", re.IGNORECASE)
+        compound_id_re = re.compile(r"(?:^|-)and(?:-|$)", re.IGNORECASE)
         checked_workflows = 0
         checked_jobs = 0
         saw_ci_gate = False
@@ -1864,6 +1865,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                     if stripped.startswith("name:"):
                         top_name = stripped[len("name:") :].strip().strip("\"'")
                         checked_workflows += 1
+                        if wf.name == "ci.yml" and top_name != "CI":
+                            violations.append(f"{wf.name}:{lineno}: top-level name must stay 'CI', got {top_name!r}")
                         if "&" in top_name or compound_word_re.search(top_name) or "\u2014" in top_name:
                             violations.append(f"{wf.name}:{lineno}: compound or em-dash workflow name: {top_name!r}")
                         if not top_name or not top_name[0].isupper():
@@ -1875,6 +1878,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                     continue
                 if indent == 2 and stripped.endswith(":"):
                     current_job = stripped[:-1]
+                    if current_job != "ci-gate" and compound_id_re.search(current_job):
+                        violations.append(f"{wf.name}:{lineno}: compound job ID: {current_job!r}")
                     continue
                 if current_job is not None and indent == 4 and stripped.startswith("name:"):
                     job_name = stripped[len("name:") :].strip().strip("\"'")

@@ -169,7 +169,7 @@ jobs:
                 echo 'impacted_crates=[]'
                 echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
               } >> "$GITHUB_OUTPUT"
-              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              printf '{"plan":{"selected_jobs":["repo-guards","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
             local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":1},{"os":"windows-2025","shard":1,"shards":4},{"os":"windows-2025","shard":2,"shards":4},{"os":"windows-2025","shard":3,"shards":4},{"os":"windows-2025","shard":4,"shards":4}]'
@@ -195,7 +195,7 @@ jobs:
               echo 'impacted_crates=[]'
               echo "pr_scoped_dispatch=false"
             } >> "$GITHUB_OUTPUT"
-            printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+            printf '{"plan":{"selected_jobs":["repo-guards","workflow-security","packaging-validate","rust-linux","rust-windows","ffi-roundtrip","flutter-test-linux","flutter-desktop-linux","flutter-desktop-windows","android-arm64-16kb"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"true","rust_linux":"true","rust_windows":"true","rust_test":"true","ffi_roundtrip":"true","flutter":"true","desktop_linux":"true","desktop_windows":"true","android":"true","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
             exit 0
           }
           if [ "${INPUT_FULL:-false}" = "true" ]; then
@@ -273,7 +273,7 @@ jobs:
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
           lookup-only: true
 
-  guard-and-lint:
+  repo-guards:
     name: Repo Guards
     needs: [plan]
     runs-on: ubuntu-24.04
@@ -1691,8 +1691,8 @@ jobs:
 
   flutter-test:
     name: Flutter Tests (Linux)
-    needs: [plan, build-ffi-debug, guard-and-lint]
-    if: always() && !cancelled() && needs.plan.result == 'success' && needs.guard-and-lint.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
+    needs: [plan, build-ffi-debug, repo-guards]
+    if: always() && !cancelled() && needs.plan.result == 'success' && needs.repo-guards.result == 'success' && needs.plan.outputs.flutter == 'true' && (needs.build-ffi-debug.result == 'success' || needs.build-ffi-debug.result == 'skipped')
     strategy:
       fail-fast: false
       matrix:
@@ -3278,7 +3278,7 @@ jobs:
     if: always()
     needs:
       - plan
-      - guard-and-lint
+      - repo-guards
       - dart-lint
       - workflow-security
       - packaging-validate
@@ -3314,7 +3314,7 @@ jobs:
       PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID_PERF: ${{ (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || ((needs.plan.outputs.android == 'true' || needs.plan.outputs.android_perf == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
-      RES_GUARD: ${{ needs.guard-and-lint.result }}
+      RES_GUARD: ${{ needs.repo-guards.result }}
       RES_DART_LINT: ${{ needs.dart-lint.result }}
       RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}
       RES_PACKAGING: ${{ needs.packaging-validate.result }}
@@ -3343,7 +3343,7 @@ jobs:
             elif [ "$3" != "skipped" ] && [ "$3" != "success" ]; then echo "ERROR: optional CI gate $1 finished with '$3'"; exit 1; fi
           }
           require plan "$RES_PLAN"
-          require guard-and-lint "$RES_GUARD"
+          require repo-guards "$RES_GUARD"
           optional dart-lint "$PLAN_DART_LINT" "$RES_DART_LINT"
           optional workflow-security "$PLAN_WORKFLOW_SECURITY" "$RES_WORKFLOW_SECURITY"
           optional packaging-validate "$PLAN_PACKAGING" "$RES_PACKAGING"
@@ -3372,7 +3372,7 @@ jobs:
           OK, BAD, SKIP, FULL, EMPTY, DASH = "\u2713", "\u2717", "\u25cb", "\u2588", "\u2591", "-"
           rows = [
               ("plan", True, os.environ.get("RES_PLAN", "")),
-              ("guard-and-lint", True, os.environ.get("RES_GUARD", "")),
+              ("repo-guards", True, os.environ.get("RES_GUARD", "")),
               ("dart-lint", os.environ.get("PLAN_DART_LINT") == "true", os.environ.get("RES_DART_LINT", "")),
               ("workflow-security", os.environ.get("PLAN_WORKFLOW_SECURITY") == "true", os.environ.get("RES_WORKFLOW_SECURITY", "")),
               ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),

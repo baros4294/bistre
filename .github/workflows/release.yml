@@ -1116,7 +1116,7 @@ jobs:
 
   # Isolated release signing & publication job: NEVER restores caches or compiles/runs Cargo
   # while MINISIGN_SECRET_KEY / MINISIGN_PASSWORD / release.key are live.
-  sign-and-publish:
+  publish-release:
     name: Publish Release
     if: github.ref_type == 'tag'
     needs: [prepare-ota-manifest, build-release-tools]

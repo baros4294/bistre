@@ -1004,8 +1004,8 @@ class InstallRustScriptTests(unittest.TestCase):
             wf_text,
         )
         self.assertIn('python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"', wf_text)
-        prepare_job = wf_text.split("  prepare-ffi:\n", 1)[1].split("  capture-and-encode:\n", 1)[0]
-        capture_job = wf_text.split("  capture-and-encode:\n", 1)[1].split("  publish:\n", 1)[0]
+        prepare_job = wf_text.split("  prepare-ffi:\n", 1)[1].split("  capture-demo:\n", 1)[0]
+        capture_job = wf_text.split("  capture-demo:\n", 1)[1].split("  publish:\n", 1)[0]
         self.assertIn("should_run:", prepare_job)
         self.assertIn("apps/bistre_app/pubspec.yaml", prepare_job)
         self.assertIn("name: bistre-ffi-debug-linux", prepare_job)
@@ -1112,9 +1112,9 @@ class InstallRustScriptTests(unittest.TestCase):
                 f"Linux runner source {rel} must trigger workflow-security",
             )
             self.assertIn(
-                "guard-and-lint",
+                "repo-guards",
                 plan["selected_jobs"],
-                f"Linux runner source {rel} must trigger guard-and-lint",
+                f"Linux runner source {rel} must trigger repo-guards",
             )
             self.assertEqual(
                 ci_planner.format_outputs(plan)["security"],
