@@ -176,14 +176,40 @@ const EVENT_BUS_CAPACITY: usize = 64;
 /// Boxed future type for object-safe async `EngineClient` implementations.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+enum LazyVault {
+    Unopened { pending_key: Option<VaultKey> },
+    Opened(Arc<LocalSecretVault>),
+}
+
+fn open_vault_locked(data_dir: &Path, state: &mut LazyVault) -> Arc<LocalSecretVault> {
+    match state {
+        LazyVault::Opened(vault) => Arc::clone(vault),
+        LazyVault::Unopened { pending_key } => {
+            let key = pending_key.take();
+            let vault = match LocalSecretVault::open(data_dir, key) {
+                Ok(v) => Arc::new(v),
+                Err(err) => {
+                    events::warn_err(&err, "lazy local secret vault open failed");
+                    Arc::new(LocalSecretVault::locked_unavailable(
+                        data_dir,
+                        "vault_unavailable",
+                    ))
+                }
+            };
+            *state = LazyVault::Opened(Arc::clone(&vault));
+            vault
+        }
+    }
+}
+
 /// In-process Rust engine backed by `StorageHandle`, `LocalSecretVault`, `PowerCoordinator`, and OS-native HTTP/TLS.
 pub struct InProcessEngine {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
-    /// Lazily opened OS-backed secret vault (`None` until first secret access or vault file check).
-    vault: std::sync::OnceLock<Arc<LocalSecretVault>>,
-    /// Pending initial vault key consumed on first `vault()` initialization.
-    pending_vault_key: Mutex<Option<VaultKey>>,
+    /// Atomically guarded lazy secret vault and pending startup key.
+    vault: Mutex<LazyVault>,
+    /// Serializes runtime `unlock_vault` and `reset_vault` transitions.
+    vault_lifecycle_lock: Arc<tokio::sync::Mutex<()>>,
     http: http_clients::SwappableHttpPool,
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
     #[cfg(feature = "desktop-host")]
@@ -381,8 +407,10 @@ impl InProcessEngine {
         let engine = Arc::new(Self {
             data_dir: dir.clone(),
             storage: Arc::clone(&storage),
-            vault: std::sync::OnceLock::new(),
-            pending_vault_key: Mutex::new(vault_key),
+            vault: Mutex::new(LazyVault::Unopened {
+                pending_key: vault_key,
+            }),
+            vault_lifecycle_lock: Arc::new(tokio::sync::Mutex::new(())),
             http,
             #[cfg(feature = "desktop-host")]
             ota_http,
@@ -444,49 +472,44 @@ impl InProcessEngine {
 
     /// Returns the lazily opened `LocalSecretVault`, opening it on first secret access.
     pub(crate) fn vault(&self) -> Arc<LocalSecretVault> {
-        Arc::clone(self.vault.get_or_init(|| {
-            let key =
-                bistre_protocol::lock_or_recover(&self.pending_vault_key, "pending_vault_key")
-                    .take();
-            match LocalSecretVault::open(&self.data_dir, key) {
-                Ok(v) => Arc::new(v),
-                Err(err) => {
-                    events::warn_err(&err, "lazy local secret vault open failed");
-                    Arc::new(LocalSecretVault::locked_unavailable(
-                        &self.data_dir,
-                        "vault_unavailable",
-                    ))
-                }
+        let mut state = bistre_protocol::lock_or_recover(&self.vault, "vault_init");
+        open_vault_locked(&self.data_dir, &mut state)
+    }
+
+    pub(crate) fn is_vault_absent_unopened(&self) -> bool {
+        let state = bistre_protocol::lock_or_recover(&self.vault, "vault_init");
+        match &*state {
+            LazyVault::Opened(_) => false,
+            LazyVault::Unopened { pending_key } => {
+                !bistre_crypto::vault_file_exists_for_key(&self.data_dir, pending_key.is_some())
             }
-        }))
-    }
-
-    pub(crate) fn has_pending_vault_key(&self) -> bool {
-        bistre_protocol::lock_or_recover(&self.pending_vault_key, "pending_vault_key").is_some()
-    }
-
-    pub(crate) fn vault_file_exists_on_disk(&self) -> bool {
-        bistre_crypto::vault_file_exists_for_key(&self.data_dir, self.has_pending_vault_key())
+        }
     }
 
     /// Returns `(VaultState, Option<detail>)` without opening or allocating `LocalSecretVault`
     /// when no vault file exists on disk yet.
     pub(crate) fn vault_state_detail(&self) -> (bistre_protocol::VaultState, Option<String>) {
-        if let Some(vault) = self.vault.get() {
-            return vault.state_detail();
-        }
-        let has_pending_key = self.has_pending_vault_key();
-        if !bistre_crypto::vault_file_exists_for_key(&self.data_dir, has_pending_key) {
-            return if cfg!(windows) || has_pending_key {
-                (bistre_protocol::VaultState::Unlocked, None)
-            } else {
-                (
-                    bistre_protocol::VaultState::Locked,
-                    Some("no_vault_key".to_owned()),
-                )
-            };
-        }
-        self.vault().state_detail()
+        let vault = {
+            let mut state = bistre_protocol::lock_or_recover(&self.vault, "vault_init");
+            match &*state {
+                LazyVault::Opened(v) => Arc::clone(v),
+                LazyVault::Unopened { pending_key } => {
+                    let has_pending_key = pending_key.is_some();
+                    if !bistre_crypto::vault_file_exists_for_key(&self.data_dir, has_pending_key) {
+                        return if cfg!(windows) || has_pending_key {
+                            (bistre_protocol::VaultState::Unlocked, None)
+                        } else {
+                            (
+                                bistre_protocol::VaultState::Locked,
+                                Some("no_vault_key".to_owned()),
+                            )
+                        };
+                    }
+                    open_vault_locked(&self.data_dir, &mut state)
+                }
+            }
+        };
+        vault.state_detail()
     }
 
     /// Returns the lazily initialized `BackgroundTaskManager`.

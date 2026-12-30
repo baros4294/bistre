@@ -250,6 +250,7 @@ fn commit_fold_and_reanchor<T: Fn(&DagNode) -> u64>(
         };
         let projected_tokens = spec.split.retained_tokens.saturating_add(fold_tokens);
         let fold_node_id = built.node.id;
+        let rollback_len = dag.nodes_slice().len();
         let fold_slot_idx = dag.insert_fold_node_with_known_parents(
             built.node,
             spec.fold_ancestor_slot,
@@ -265,13 +266,19 @@ fn commit_fold_and_reanchor<T: Fn(&DagNode) -> u64>(
             thread_id: shared_thread_id,
             req: spec.req,
         };
-        let (reanchored_tail_ids, cursor) = reanchor_tail_in_dag_with_scratch(
+        let (reanchored_tail_ids, cursor) = match reanchor_tail_in_dag_with_scratch(
             dag,
             &mut ctx,
             (fold_slot_idx, fold_node_id),
             spec.kept_slots,
             &mut projected_slots,
-        )?;
+        ) {
+            Ok(out) => out,
+            Err(err) => {
+                dag.truncate_to(rollback_len);
+                return Err(err);
+            }
+        };
         Ok(FoldProjection {
             outcome: FoldOutcome::Folded {
                 fold_node_id,

@@ -37,6 +37,17 @@ impl InMemoryDag {
         Self::default()
     }
 
+    pub(in super::super) fn truncate_to(&mut self, len: usize) {
+        if len >= self.nodes.len() {
+            return;
+        }
+        self.nodes.truncate(len);
+        self.meta.truncate(len);
+        self.summary_lines.truncate(len);
+        self.payload_digests.truncate(len);
+        self.index.rebuild_from(&self.nodes);
+    }
+
     fn validate_parent_ref(&self, node: &DagNode, parent_id: &NodeId) -> BistreResult<u32> {
         let parent_idx = self.index.get(parent_id, &self.nodes).ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_parent_missing")

@@ -1382,3 +1382,108 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
     assert_eq!(listed.len(), 2);
     Ok(())
 }
+
+#[test]
+fn persist_branch_fold_rejects_invalid_fold_node() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_invalid.sqlite"))?;
+    let seed = seed_fold_side_tables(&storage)?;
+    let old_n2_hex = seed.old_n2.to_hex();
+
+    // Non-BranchFold node as fold_node must fail closed.
+    let not_fold = DagNode::new(
+        seed.tid.clone(),
+        vec![seed.old_n1],
+        NodePayload::Message {
+            role: NodeRole::Assistant,
+            content: "not a fold".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        3_000,
+    )?;
+    let err = storage
+        .persist_branch_fold(&seed.old_n2, &not_fold, &[], &[])
+        .err()
+        .ok_or("expected invalid fold node error")?;
+    assert_eq!(err.detail_code.as_deref(), Some("dag_invalid_branch_fold"));
+
+    // Zero folded_count must fail closed.
+    let zero_fold = DagNode::new(
+        seed.tid.clone(),
+        vec![seed.old_n1],
+        NodePayload::BranchFold {
+            summary: "empty".to_owned(),
+            folded_branch_head: seed.old_n1,
+            folded_count: 0,
+        },
+        3_001,
+    )?;
+    let err_zero = storage
+        .persist_branch_fold(&seed.old_n2, &zero_fold, &[], &[])
+        .err()
+        .ok_or("expected zero folded_count error")?;
+    assert_eq!(
+        err_zero.detail_code.as_deref(),
+        Some("dag_invalid_folded_count")
+    );
+
+    // Unanchored tail node (parent is old_n1 instead of fold.id) must fail closed.
+    let unanchored = DagNode::new(
+        seed.tid.clone(),
+        vec![seed.old_n1],
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "unanchored".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        3_002,
+    )?;
+    let err_anchor = storage
+        .persist_branch_fold(
+            &seed.old_n2,
+            &seed.fold,
+            std::slice::from_ref(&unanchored),
+            &[(seed.old_n2, unanchored.id)],
+        )
+        .err()
+        .ok_or("expected unanchored tail error")?;
+    assert_eq!(
+        err_anchor.detail_code.as_deref(),
+        Some("branch_fold_tail_anchor")
+    );
+
+    // Mismatched non-empty remap target must fail closed.
+    let err_len = storage
+        .persist_branch_fold(
+            &seed.old_n2,
+            &seed.fold,
+            &[seed.new_n2],
+            &[(seed.old_n2, seed.old_n1)],
+        )
+        .err()
+        .ok_or("expected tail remap mismatch error")?;
+    assert_eq!(
+        err_len.detail_code.as_deref(),
+        Some("branch_fold_tail_mismatch")
+    );
+
+    // Head and DAG remain untouched after all rejected commits.
+    assert_eq!(
+        storage
+            .get_thread(&seed.tid)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(old_n2_hex.as_str())
+    );
+    assert_eq!(
+        storage
+            .list_dag_nodes(&seed.tid, Some(NodeKind::BranchFold))?
+            .len(),
+        0
+    );
+    Ok(())
+}

@@ -250,7 +250,7 @@ impl InProcessEngine {
     }
 
     pub(crate) fn hydrate_provider(&self, mut profile: ProviderProfile) -> ProviderProfile {
-        if self.vault.get().is_none() && !self.vault_file_exists_on_disk() {
+        if self.is_vault_absent_unopened() {
             profile.has_api_key = false;
             profile.key_hint.clear();
             return profile;

@@ -109,6 +109,32 @@ impl SlotIndex {
         self.entries = new_entries;
     }
 
+    pub(super) fn rebuild_from(&mut self, nodes: &[DagNode]) {
+        self.entries.clear();
+        self.len = 0;
+        if nodes.is_empty() {
+            return;
+        }
+        let cap = nodes.len().saturating_mul(2).max(16).next_power_of_two();
+        self.entries.resize(cap, EMPTY_INDEX_ENTRY);
+        let mask = cap - 1;
+        for (slot_usize, node) in nodes.iter().enumerate() {
+            let Ok(slot) = u32::try_from(slot_usize) else {
+                break;
+            };
+            let tag = node_id_tag(&node.id);
+            let mut pos = node_id_bucket_hash(&node.id) & mask;
+            while let Some(dst) = self.entries.get_mut(pos) {
+                if *dst == EMPTY_INDEX_ENTRY {
+                    *dst = pack_index_entry(tag, slot);
+                    self.len += 1;
+                    break;
+                }
+                pos = (pos + 1) & mask;
+            }
+        }
+    }
+
     /// Looks up `id`; if absent, inserts `new_slot` and returns `Ok(new_slot)`.
     /// If already present, returns `Err(existing_slot)` without modifying the table.
     #[inline]
