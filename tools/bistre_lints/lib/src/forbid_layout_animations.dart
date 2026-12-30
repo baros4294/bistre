@@ -2,7 +2,6 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
@@ -55,15 +54,29 @@ class ForbidLayoutAnimationsRule extends AnalysisRule {
   ) {
     if (!isBistreAppLib(context)) return;
     final inDesignLib = isBistreDesignLib(context);
-    final visitor = _LayoutAnimationVisitor(
+    registerCallAndMemberVisitor(
+      registry,
       this,
-      forbidPeriodicTimer: inDesignLib,
-      forbidRawOverlayEntry: !inDesignLib,
+      onCall: (node, args) {
+        final prefixes = collectImportPrefixes(node);
+        final target = extractCallTarget(node, prefixes);
+        if (target == null) return;
+        if (isForbiddenWidget(target.typeName) ||
+            (inDesignLib &&
+                isForbiddenDesignTimer(target.typeName, target.ctorName)) ||
+            (!inDesignLib && isForbiddenRawOverlayEntry(target.typeName)) ||
+            isStaticFadeTransition(target.typeName, args, prefixes)) {
+          reportAtNode(node);
+        }
+      },
+      onMember: (node) {
+        final member = extractMemberAccess(node, collectImportPrefixes(node));
+        if (member != null &&
+            isForbiddenClipMember(member.typeName, member.memberName)) {
+          reportAtNode(node);
+        }
+      },
     );
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
-    registry.addPrefixedIdentifier(this, visitor);
-    registry.addPropertyAccess(this, visitor);
   }
 
   /// Pure helper exposed for unit tests.
@@ -89,76 +102,12 @@ class ForbidLayoutAnimationsRule extends AnalysisRule {
     Set<String> importPrefixes,
   ) {
     if (typeName != 'FadeTransition') return false;
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == 'opacity') {
-        Expression expr = arg.argumentExpression;
-        while (expr is ParenthesizedExpression) {
-          expr = expr.expression;
-        }
-        final opacityTarget = extractCallTarget(expr, importPrefixes);
-        return opacityTarget?.typeName == 'AlwaysStoppedAnimation';
-      }
+    var expr = findNamedArg(args, 'opacity');
+    if (expr == null) return false;
+    while (expr is ParenthesizedExpression) {
+      expr = expr.expression;
     }
-    return false;
+    return extractCallTarget(expr!, importPrefixes)?.typeName ==
+        'AlwaysStoppedAnimation';
   }
-}
-
-class _LayoutAnimationVisitor extends SimpleAstVisitor<void> {
-  _LayoutAnimationVisitor(
-    this.rule, {
-    required this.forbidPeriodicTimer,
-    required this.forbidRawOverlayEntry,
-  });
-
-  final AnalysisRule rule;
-  final bool forbidPeriodicTimer;
-  final bool forbidRawOverlayEntry;
-
-  void _checkCall(AstNode node, ArgumentList args) {
-    final prefixes = collectImportPrefixes(node);
-    final target = extractCallTarget(node, prefixes);
-    if (target == null) return;
-    if (ForbidLayoutAnimationsRule.isForbiddenWidget(target.typeName) ||
-        (forbidPeriodicTimer &&
-            ForbidLayoutAnimationsRule.isForbiddenDesignTimer(
-              target.typeName,
-              target.ctorName,
-            )) ||
-        (forbidRawOverlayEntry &&
-            ForbidLayoutAnimationsRule.isForbiddenRawOverlayEntry(
-              target.typeName,
-            )) ||
-        ForbidLayoutAnimationsRule.isStaticFadeTransition(
-          target.typeName,
-          args,
-          prefixes,
-        )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  void _checkMember(AstNode node) {
-    final member = extractMemberAccess(node, collectImportPrefixes(node));
-    if (member != null &&
-        ForbidLayoutAnimationsRule.isForbiddenClipMember(
-          member.typeName,
-          member.memberName,
-        )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) =>
-      _checkCall(node, node.argumentList);
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) =>
-      _checkCall(node, node.argumentList);
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) => _checkMember(node);
-
-  @override
-  void visitPropertyAccess(PropertyAccess node) => _checkMember(node);
 }

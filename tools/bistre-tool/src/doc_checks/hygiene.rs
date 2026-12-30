@@ -1,6 +1,6 @@
-//! Scoped documentation hygiene guards: temporal-label ban, `bistre-tool`
-//! subcommand validation, README toolchain version parity, and single-source
-//! MP4 walkthrough ffmpeg specification enforcement.
+//! Scoped documentation hygiene guards: temporal-label ban, technical writing
+//! buzzword ban, `bistre-tool` subcommand validation, README toolchain version
+//! parity, and single-source MP4 walkthrough ffmpeg specification enforcement.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -9,6 +9,7 @@ use regex_lite::Regex;
 
 use super::minimal_markdown::{is_fence_closer, parse_fence_opener, strip_inline_code};
 use crate::io_util::read_string_opt;
+use crate::scan_util::{StaticRegex, line_number_at, resolve_re};
 use crate::{CLI_SUBCOMMANDS, Finding};
 
 const CANONICAL_MP4_DOC: &str = "docs/UI_DESIGN.md";
@@ -24,18 +25,11 @@ const MP4_FFMPEG_MARKERS: &[&str] = &[
     "out_color_matrix=bt709",
 ];
 
-fn compile_re(pat: &str) -> Option<Regex> {
-    match Regex::new(pat) {
-        Ok(re) => Some(re),
-        Err(_) => None,
-    }
-}
+pub(crate) static TEMPORAL_LABEL_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:wave|phase|sprint)\s+\d+\b"));
 
-static TEMPORAL_LABEL_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r"(?i)\b(?:wave|phase|sprint)\s+\d+\b"));
-
-static TECHNICAL_WRITING_BANNED_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_re(concat!(
+pub(crate) static TECHNICAL_WRITING_BANNED_RE: StaticRegex = LazyLock::new(|| {
+    Regex::new(concat!(
         "(?i)\\b(?:",
         "me[\\s-]+too|",
         "editorial|",
@@ -86,26 +80,26 @@ static TECHNICAL_WRITING_BANNED_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 
-static RUST_TOOLCHAIN_CHANNEL_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r#"(?m)^\s*channel\s*=\s*"([^"]+)""#));
+pub(crate) static RUST_TOOLCHAIN_CHANNEL_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*channel\s*=\s*"([^"]+)""#));
 
-static CI_RUST_VERSION_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r#"(?m)^\s*RUST_VERSION:\s*"([^"]+)""#));
+pub(crate) static CI_RUST_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*RUST_VERSION:\s*"([^"]+)""#));
 
-static CI_FLUTTER_VERSION_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r#"(?m)^\s*FLUTTER_VERSION:\s*"([^"]+)""#));
+pub(crate) static CI_FLUTTER_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*FLUTTER_VERSION:\s*"([^"]+)""#));
 
-static CI_ANDROID_NDK_VERSION_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r#"(?m)^\s*ANDROID_NDK_VERSION:\s*"([^"]+)""#));
+pub(crate) static CI_ANDROID_NDK_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*ANDROID_NDK_VERSION:\s*"([^"]+)""#));
 
-static README_RUST_VERSION_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r"(?i)\bRust\s+`?([0-9]+\.[0-9]+\.[0-9]+)`?"));
+pub(crate) static README_RUST_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"(?i)\bRust\s+`?([0-9]+\.[0-9]+\.[0-9]+)`?"));
 
-static README_FLUTTER_VERSION_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r"(?i)\bFlutter\s+`?([0-9]+\.[0-9]+\.[0-9]+)`?"));
+pub(crate) static README_FLUTTER_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"(?i)\bFlutter\s+`?([0-9]+\.[0-9]+\.[0-9]+)`?"));
 
-static README_NDK_VERSION_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r"(?i)\bAndroid\s+NDK\s+`?([0-9]+\.[0-9]+\.[0-9]+)`?"));
+pub(crate) static README_NDK_VERSION_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"(?i)\bAndroid\s+NDK\s+`?([0-9]+\.[0-9]+\.[0-9]+)`?"));
 
 /// Shared doc-scope predicate covering root docs (`README.md`, `CONTRIBUTING.md`,
 /// `AGENTS.md`, `SOUL.md`), `docs/*.md`, `.agents/skills/*/SKILL.md`, and
@@ -125,12 +119,25 @@ pub(crate) fn is_scoped_doc(rel: &str) -> bool {
             || rel.starts_with(".github/PULL_REQUEST_TEMPLATE/")))
 }
 
+/// Extracts `channel = "..."` from `rust-toolchain.toml`.
+pub(crate) fn extract_rust_toolchain_channel<'a>(
+    toolchain_toml: &'a str,
+    findings: &mut Vec<Finding>,
+) -> Option<&'a str> {
+    let re = resolve_re(
+        &RUST_TOOLCHAIN_CHANNEL_RE,
+        "RUST_TOOLCHAIN_CHANNEL_RE",
+        findings,
+    )?;
+    re.captures(toolchain_toml)?.get(1).map(|m| m.as_str())
+}
+
 /// Flags temporal labels (`Wave N`, `Phase N`, `Sprint N`) in scoped documentation files.
 pub(crate) fn scan_temporal_labels(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_scoped_doc(rel) {
         return;
     }
-    let Some(re) = TEMPORAL_LABEL_RE.as_ref() else {
+    let Some(re) = resolve_re(&TEMPORAL_LABEL_RE, "TEMPORAL_LABEL_RE", findings) else {
         return;
     };
     for (idx, line) in text.lines().enumerate() {
@@ -153,7 +160,11 @@ pub(crate) fn scan_technical_writing(rel: &str, text: &str, findings: &mut Vec<F
     if !is_scoped_doc(rel) {
         return;
     }
-    let Some(re) = TECHNICAL_WRITING_BANNED_RE.as_ref() else {
+    let Some(re) = resolve_re(
+        &TECHNICAL_WRITING_BANNED_RE,
+        "TECHNICAL_WRITING_BANNED_RE",
+        findings,
+    ) else {
         return;
     };
     let mut fence: Option<(u8, usize)> = None;
@@ -288,24 +299,28 @@ pub(crate) fn scan_bistre_tool_subcommands(
     }
 }
 
-fn capture_first<'a>(re: &LazyLock<Option<Regex>>, text: &'a str) -> Option<(usize, &'a str)> {
-    let caps = re.as_ref()?.captures(text)?;
+fn capture_first<'a>(
+    re: &StaticRegex,
+    name: &str,
+    text: &'a str,
+    findings: &mut Vec<Finding>,
+) -> Option<(usize, &'a str)> {
+    let compiled = resolve_re(re, name, findings)?;
+    let caps = compiled.captures(text)?;
     let m = caps.get(1)?;
-    let line = text.get(..m.start()).map_or(1, |prefix| {
-        prefix.bytes().filter(|&b| b == b'\n').count() + 1
-    });
-    Some((line, m.as_str()))
+    Some((line_number_at(text, m.start()), m.as_str()))
 }
 
 fn check_readme_tool_version(
     readme: &str,
     label: &str,
-    readme_re: &LazyLock<Option<Regex>>,
+    readme_re: &StaticRegex,
+    readme_re_name: &str,
     expected: &str,
     source: &str,
     findings: &mut Vec<Finding>,
 ) {
-    let Some((line, found)) = capture_first(readme_re, readme) else {
+    let Some((line, found)) = capture_first(readme_re, readme_re_name, readme, findings) else {
         findings.push(Finding::error(
             "README.md",
             1,
@@ -336,46 +351,62 @@ pub(crate) fn verify_readme_toolchain_parity(repo_root: &Path, findings: &mut Ve
     let Some(readme) = read_string_opt(&repo_root.join("README.md")) else {
         return;
     };
-    if let Some(toolchain) = read_string_opt(&repo_root.join("rust-toolchain.toml"))
-        && let Some((_, expected_rust)) = capture_first(&RUST_TOOLCHAIN_CHANNEL_RE, &toolchain)
+    let toolchain = read_string_opt(&repo_root.join("rust-toolchain.toml"));
+    if let Some(ref tc) = toolchain
+        && let Some(expected_rust) = extract_rust_toolchain_channel(tc, findings)
     {
         check_readme_tool_version(
             &readme,
             "Rust",
             &README_RUST_VERSION_RE,
+            "README_RUST_VERSION_RE",
             expected_rust,
             "rust-toolchain.toml",
             findings,
         );
     }
     if let Some(ci_yml) = read_string_opt(&repo_root.join(".github/workflows/ci.yml")) {
-        if let Some((_, ci_rust)) = capture_first(&CI_RUST_VERSION_RE, &ci_yml)
-            && read_string_opt(&repo_root.join("rust-toolchain.toml")).is_none()
+        if toolchain.is_none()
+            && let Some((_, ci_rust)) =
+                capture_first(&CI_RUST_VERSION_RE, "CI_RUST_VERSION_RE", &ci_yml, findings)
         {
             check_readme_tool_version(
                 &readme,
                 "Rust",
                 &README_RUST_VERSION_RE,
+                "README_RUST_VERSION_RE",
                 ci_rust,
                 ".github/workflows/ci.yml",
                 findings,
             );
         }
-        if let Some((_, expected_flutter)) = capture_first(&CI_FLUTTER_VERSION_RE, &ci_yml) {
+        if let Some((_, expected_flutter)) = capture_first(
+            &CI_FLUTTER_VERSION_RE,
+            "CI_FLUTTER_VERSION_RE",
+            &ci_yml,
+            findings,
+        ) {
             check_readme_tool_version(
                 &readme,
                 "Flutter",
                 &README_FLUTTER_VERSION_RE,
+                "README_FLUTTER_VERSION_RE",
                 expected_flutter,
                 ".github/workflows/ci.yml",
                 findings,
             );
         }
-        if let Some((_, expected_ndk)) = capture_first(&CI_ANDROID_NDK_VERSION_RE, &ci_yml) {
+        if let Some((_, expected_ndk)) = capture_first(
+            &CI_ANDROID_NDK_VERSION_RE,
+            "CI_ANDROID_NDK_VERSION_RE",
+            &ci_yml,
+            findings,
+        ) {
             check_readme_tool_version(
                 &readme,
                 "Android NDK",
                 &README_NDK_VERSION_RE,
+                "README_NDK_VERSION_RE",
                 expected_ndk,
                 ".github/workflows/ci.yml",
                 findings,

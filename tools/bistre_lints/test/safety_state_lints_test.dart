@@ -3,10 +3,8 @@ import 'package:test/test.dart';
 import 'lint_test_harness.dart';
 
 void main() {
-  test(
-    'bans Material, Cupertino, state frameworks, HTTP/SQL imports while',
-    () {
-      final collector = analyzeLintSource('''
+  test('bans Material, Cupertino, state frameworks, HTTP/SQL imports', () {
+    final collector = analyzeLintSource('''
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
@@ -16,22 +14,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import 'package:sqflite/sqflite.dart';
 ''');
-      expect(collector.forbiddenImports, <String>[
-        'package:flutter/material.dart',
-        'package:flutter/cupertino.dart',
-        'package:material_ui/material_ui.dart',
-        'package:flutter_localizations/flutter_localizations.dart',
-        'package:flutter_riverpod/flutter_riverpod.dart',
-        'package:dio/dio.dart',
-        'package:sqflite/sqflite.dart',
-      ]);
-    },
-  );
+    expect(collector.forbiddenImports, <String>[
+      'package:flutter/material.dart',
+      'package:flutter/cupertino.dart',
+      'package:material_ui/material_ui.dart',
+      'package:flutter_localizations/flutter_localizations.dart',
+      'package:flutter_riverpod/flutter_riverpod.dart',
+      'package:dio/dio.dart',
+      'package:sqflite/sqflite.dart',
+    ]);
+  });
 
-  test(
-    'catches empty catches, catch (_) { return null; }, expression-bodied',
-    () {
-      final collector = analyzeLintSource('''
+  test('catches empty catches, silent null returns, empty catchError', () {
+    final collector = analyzeLintSource('''
 Future<Object?> bad(Future<Object?> f, void Function(Object) log) async {
   try { await f; } catch (_) {}
   try { await f; } catch (_) { return null; }
@@ -47,11 +42,10 @@ Future<Object?> bad(Future<Object?> f, void Function(Object) log) async {
   return null;
 }
 ''');
-      expect(collector.emptyCatches, hasLength(8));
-    },
-  );
+    expect(collector.emptyCatches, hasLength(8));
+  });
 
-  test('catches silent return false, empty list, empty string in broad', () {
+  test('catches silent false/empty returns in broad catches', () {
     final collector = analyzeLintSource('''
 Future<Object?> silentReturns(Future<Object?> f, void Function(Object) log) async {
   try { await f; } catch (_) { return false; }
@@ -119,8 +113,10 @@ Future<void> good(dynamic bytes) async {
     expect(collector.undisposedResources, hasLength(2));
   });
 
-  test('requires _disposed or mounted guard after await before', () {
-    final collector = analyzeLintSource('''
+  test(
+    'requires disposed or mounted guard after await before notifier write',
+    () {
+      final collector = analyzeLintSource('''
 Future<void> badWrite(Future<int> fut, dynamic countNotifier) async {
   final n = await fut;
   countNotifier.value = n;
@@ -139,8 +135,9 @@ Future<void> goodGuardIf(Future<int> fut, dynamic countNotifier, bool mounted) a
   }
 }
 ''');
-    expect(collector.unguardedNotifierWrites, hasLength(1));
-  });
+      expect(collector.unguardedNotifierWrites, hasLength(1));
+    },
+  );
 
   test('requires .isFinite check inside CustomPainter.paint', () {
     final collector = analyzeLintSource('''
@@ -166,7 +163,7 @@ class GoodPainter extends CustomPainter {
     expect(collector.nonFinitePainters, hasLength(1));
   });
 
-  test('bans direct ui.instantiateImageCodecWithSize, ImageDescriptor', () {
+  test('bans direct instantiateImageCodecWithSize, undisposed descriptors', () {
     final collector = analyzeLintSource('''
 import 'dart:ui' as ui;
 
@@ -196,7 +193,7 @@ Future<void> goodDescriptor(dynamic bytes) async {
     expect(collector.undisposedResources, hasLength(2));
   });
 
-  test('bans control-flow nesting deeper than 6 while allowing early', () {
+  test('bans control-flow nesting deeper than 6 levels', () {
     final bad = analyzeLintSource('''
 void deeplyNested(bool a, bool b, List<int> items, int mode) {
   if (a) {
@@ -264,7 +261,7 @@ int flatWithGuards(bool a, bool b, List<int> items, int mode) {
     expect(good.deepNesting, isEmpty);
   });
 
-  test('bans hardcoded extra provider preset URLs, canned prompt template', () {
+  test('bans hardcoded extra provider preset URLs, prompt templates', () {
     final bad = analyzeLintSource('''
 const String deepseekUrl = 'https://api.deepseek.com/v1';
 const String ollamaUrl = 'http://127.0.0.1:11434/v1';

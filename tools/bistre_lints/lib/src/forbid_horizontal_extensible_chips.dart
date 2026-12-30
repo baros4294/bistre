@@ -74,9 +74,9 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
   ) {
     if (!isBistreAppLib(context)) return;
     final relPath = repoRelativePath(normalizedRulePath(context));
-    final visitor = _HorizontalChipVisitor(this, relPath);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
+    registerCallVisitor(registry, this, (node, args) {
+      if (isViolation(node, args, filePath: relPath)) reportAtNode(node);
+    });
   }
 
   /// Pure helper for unit tests and plugin visitor.
@@ -121,28 +121,20 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     ArgumentList args,
     Set<String> prefixes,
   ) {
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == 'scrollDirection') {
-        final member = extractMemberAccess(arg.argumentExpression, prefixes);
-        if (member != null &&
-            member.typeName == 'Axis' &&
-            member.memberName == 'horizontal') {
-          return true;
-        }
-      }
-    }
-    return false;
+    final expr = findNamedArg(args, 'scrollDirection');
+    if (expr == null) return false;
+    final member = extractMemberAccess(expr, prefixes);
+    return member != null &&
+        member.typeName == 'Axis' &&
+        member.memberName == 'horizontal';
   }
 
   static Expression? _extractChildrenExpression(
     String typeName,
     ArgumentList args,
   ) {
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == 'children') {
-        return arg.argumentExpression;
-      }
-    }
+    final named = findNamedArg(args, 'children');
+    if (named != null) return named;
     if ((typeName == 'bistreWrap' || typeName == 'bistreRow') &&
         args.arguments.isNotEmpty) {
       final first = args.arguments.first;
@@ -328,34 +320,5 @@ class _DynamicCollectionFinder extends RecursiveAstVisitor<void> {
       found = true;
     }
     super.visitInstanceCreationExpression(node);
-  }
-}
-
-class _HorizontalChipVisitor extends SimpleAstVisitor<void> {
-  _HorizontalChipVisitor(this.rule, this.filePath);
-
-  final AnalysisRule rule;
-  final String filePath;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (ForbidHorizontalExtensibleChipsRule.isViolation(
-      node,
-      node.argumentList,
-      filePath: filePath,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidHorizontalExtensibleChipsRule.isViolation(
-      node,
-      node.argumentList,
-      filePath: filePath,
-    )) {
-      rule.reportAtNode(node);
-    }
   }
 }

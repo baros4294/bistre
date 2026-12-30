@@ -3,6 +3,56 @@
 
 use crate::Finding;
 
+/// Narrow pre-migration baseline allowlist for legacy provider presets.
+pub(crate) const PRESETS_BASELINE_ALLOWLIST: &[&str] = &[
+    "crates/bistre-protocol/src/presets.rs",
+    "crates/bistre-protocol/src/dialect.rs",
+];
+
+const FORBIDDEN_EXTRA_PRESET_HOSTS: &[&str] = &[
+    "api.deepseek.com",
+    "api.groq.com",
+    "api.x.ai",
+    "api.mistral.ai",
+    "api.perplexity.ai",
+    "api.together.xyz",
+    "api.fireworks.ai",
+    "api.cohere.com",
+    "127.0.0.1:11434",
+    "127.0.0.1:1234",
+    "127.0.0.1:8000",
+];
+
+const FORBIDDEN_TEMPLATE_IDENTIFIERS: &[&str] = &[
+    "STARTER_PROMPTS",
+    "PROMPT_TEMPLATES",
+    "CANNED_PROMPTS",
+    "SYSTEM_PROMPT_TEMPLATES",
+];
+
+/// Rejects hardcoded canned prompt template catalog identifiers in production Rust crates.
+pub(crate) fn check_canned_template_ident(
+    rel: &str,
+    ident: &syn::Ident,
+    findings: &mut Vec<Finding>,
+) {
+    if !rel.starts_with("crates/") || !rel.contains("/src/") {
+        return;
+    }
+    let name = ident.to_string();
+    if FORBIDDEN_TEMPLATE_IDENTIFIERS.contains(&name.as_str()) {
+        findings.push(Finding::error(
+            rel,
+            ident.span().start().line,
+            "no-canned-prompt-templates",
+            format!(
+                "Forbidden canned prompt template catalog identifier `{name}` in production source."
+            ),
+            "Remove hardcoded starter or canned prompt templates; keep user-authored prompts and templates user-managed (KISS).",
+        ));
+    }
+}
+
 /// Pre-existing `bistre-protocol` types whose infallible `parse(&str) -> Self` predates the
 /// fail-closed enum boundary migration (mostly `Unknown` / `Custom` forward-compat parsers).
 pub(crate) const AUDITED_PROTOCOL_PARSE_TYPES: &[(&str, &str)] = &[
@@ -146,6 +196,22 @@ pub(crate) fn check_prod_lit_str(rel: &str, node: &syn::LitStr, findings: &mut V
         ));
     }
     if rel.starts_with("crates/") && rel.contains("/src/") {
+        if !PRESETS_BASELINE_ALLOWLIST.contains(&rel) {
+            let lower = val.to_ascii_lowercase();
+            for host in FORBIDDEN_EXTRA_PRESET_HOSTS {
+                if lower.contains(host) {
+                    findings.push(Finding::error(
+                        rel,
+                        line,
+                        "no-extra-provider-presets",
+                        format!(
+                            "Forbidden hardcoded extra provider preset host `{host}` outside the 4 built-in providers."
+                        ),
+                        "Keep only the 4 built-in providers (OpenRouter, OpenAI, Anthropic, Google) and let users configure any other OpenAI-compatible URL manually.",
+                    ));
+                }
+            }
+        }
         if crate::checks::is_hardcoded_model_literal(&val) {
             findings.push(Finding::error(
                 rel,

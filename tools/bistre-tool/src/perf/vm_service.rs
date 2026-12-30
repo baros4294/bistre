@@ -9,17 +9,14 @@ use std::time::Duration;
 use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::scan_util::StaticRegex;
+
 const WS_TIMEOUT_SECS: u64 = 20;
 const WS_TEXT_MASK: [u8; 4] = [0x37, 0xfa, 0x21, 0x3d];
 const WS_PONG_MASK: [u8; 4] = [0x11, 0x22, 0x33, 0x44];
 
-static VM_SERVICE_URI_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(
-        || match Regex::new(r"(http://127\.0\.0\.1:\d+/[^\s/]+=/)") {
-            Ok(re) => Some(re),
-            Err(_) => None,
-        },
-    );
+pub(crate) static VM_SERVICE_URI_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"(http://127\.0\.0\.1:\d+/[^\s/]+=/)"));
 
 /// Dart VM main-isolate memory usage snapshot from `getMemoryUsage`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,9 +36,10 @@ impl IsolateMemory {
 
 /// Extracts the Dart VM Service HTTP URI (`http://127.0.0.1:<port>/<token>/`) from process output.
 pub fn parse_vm_service_uri(text: &str) -> Option<String> {
-    VM_SERVICE_URI_RE
-        .as_ref()?
-        .captures(text)
+    let Ok(re) = VM_SERVICE_URI_RE.as_ref() else {
+        return None;
+    };
+    re.captures(text)
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_owned())
 }
@@ -148,7 +146,7 @@ pub fn query_dart_vm_memory(http_uri: &str) -> Result<IsolateMemory, String> {
         .ok_or_else(|| format!("VM service getMemoryUsage response incomplete: {mem_resp}"))
 }
 
-pub(super) fn read_http_upgrade_response<R: Read>(stream: &mut R) -> Result<(), String> {
+pub(crate) fn read_http_upgrade_response<R: Read>(stream: &mut R) -> Result<(), String> {
     let mut header_buf = Vec::with_capacity(512);
     let mut byte = [0_u8; 1];
     while header_buf.len() < 16_384 {
@@ -201,7 +199,7 @@ pub(super) fn ws_json_rpc<S: Read + Write>(
     ))
 }
 
-pub(super) fn encode_masked_ws_frame(
+pub(crate) fn encode_masked_ws_frame(
     opcode: u8,
     mask: [u8; 4],
     payload: &[u8],
@@ -245,7 +243,7 @@ fn ws_send_pong<W: Write>(stream: &mut W, payload: &[u8]) -> Result<(), String> 
         .map_err(|err| format!("WebSocket pong write failed: {err}"))
 }
 
-pub(super) fn ws_read_frame<R: Read>(stream: &mut R) -> Result<(bool, u8, Vec<u8>), String> {
+pub(crate) fn ws_read_frame<R: Read>(stream: &mut R) -> Result<(bool, u8, Vec<u8>), String> {
     let mut head = [0_u8; 2];
     stream
         .read_exact(&mut head)
@@ -298,7 +296,7 @@ pub(super) fn ws_read_frame<R: Read>(stream: &mut R) -> Result<(bool, u8, Vec<u8
     Ok((fin, opcode, payload))
 }
 
-pub(super) fn ws_read_text<S: Read + Write>(stream: &mut S) -> Result<String, String> {
+pub(crate) fn ws_read_text<S: Read + Write>(stream: &mut S) -> Result<String, String> {
     let mut assembled = Vec::new();
     loop {
         let (fin, opcode, payload) = ws_read_frame(stream)?;

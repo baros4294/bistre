@@ -1,10 +1,5 @@
 name: Release Tag
 
-# Zero-checkout: once CI passed on a main commit whose version has no tag yet, tags that commit
-# `v<version>` and starts the release on the tag. Raise the version with `just bump` when a PR
-# should ship a release; Dependabot and maintenance merges keep the version and ship nothing.
-# Also accepts workflow_dispatch (from ci.yml when GITHUB_TOKEN-dispatched main CI suppresses
-# workflow_run, or manual recovery) and verifies a completed passing full CI run on the exact SHA.
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; reads Cargo.toml of a CI-tested main SHA through the API
     workflows: ["CI"]
@@ -39,7 +34,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # create the release tag
-      actions: write # verify CI completion and start the release (a GITHUB_TOKEN tag push starts no workflow)
+      actions: write # verify CI completion and dispatch release.yml
     steps:
       - name: Tag a new version on main and start its release
         shell: bash
@@ -50,133 +45,88 @@ jobs:
           WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_TESTED_SHA: ${{ inputs.tested_sha }}
         run: |
-          set -euo pipefail
+          python3 - <<'PY'
+          import base64, json, os, re, shutil, subprocess, sys, time
 
-          gh_retry() {
-            local max_attempts=3
-            local delay="${RELEASE_TAG_RETRY_DELAY_SECONDS:-5}"
-            local attempt=1
-            local out_file err_file rc err_text err_lc
-            local http_net_re='(^|[^[:alnum:]#/])(500|502|503|504)([^[:alnum:]/]|$)|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
-            out_file="$(mktemp)"
-            err_file="$(mktemp)"
-            while true; do
-              rc=0
-              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
-              if [ "$rc" -eq 0 ]; then
-                cat "$out_file"
-                if [ -s "$err_file" ]; then
-                  cat "$err_file" >&2
-                fi
-                rm -f "$out_file" "$err_file"
-                return 0
-              fi
-              if [ -s "$out_file" ]; then
-                cat "$out_file" >&2
-              fi
-              if [ -s "$err_file" ]; then
-                cat "$err_file" >&2
-              fi
-              err_text="$(cat "$err_file" "$out_file")"
-              err_lc="${err_text,,}"
-              if [ "$attempt" -lt "$max_attempts" ] && [[ "$err_lc" =~ $http_net_re ]]; then
-                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
-                sleep "$delay"
-                attempt=$((attempt + 1))
-                continue
-              fi
-              rm -f "$out_file" "$err_file"
-              return "$rc"
-            done
-          }
+          gh_bin = shutil.which("gh") or "gh"
+          repo = os.environ["REPO"]
+          event_name = os.environ.get("EVENT_NAME", "")
+          retry_delay = float(os.environ.get("RELEASE_TAG_RETRY_DELAY_SECONDS", "5"))
+          ci_poll_delay = float(os.environ.get("RELEASE_TAG_CI_POLL_DELAY_SECONDS", "5"))
+          dispatch_delay = float(os.environ.get("RELEASE_TAG_DISPATCH_DELAY_SECONDS", "3"))
 
-          valid_sha='^[0-9a-f]{40}$'
-          main_sha="$(gh_retry api "repos/${REPO}/commits/main" --jq '.sha')"
-          if ! [[ "$main_sha" =~ $valid_sha ]]; then
-            echo "ERROR: invalid main HEAD SHA" >&2
-            exit 1
-          fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ -n "$INPUT_TESTED_SHA" ]; then
-              TESTED_SHA="$INPUT_TESTED_SHA"
-            else
-              TESTED_SHA="$main_sha"
-            fi
-          else
-            TESTED_SHA="$WORKFLOW_RUN_SHA"
-          fi
-          if ! [[ "$TESTED_SHA" =~ $valid_sha ]]; then
-            echo "ERROR: invalid tested SHA" >&2
-            exit 1
-          fi
-          if [ "$main_sha" != "$TESTED_SHA" ]; then
-            echo "main moved past ${TESTED_SHA}; its own CI run tags it."
-            exit 0
-          fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            # When dispatched by ci.yml's final job, wait briefly for the CI run to record
-            # status=completed and conclusion=success so release.yml's Verify CI passes.
-            ci_verified=false
-            ci_poll_delay="${RELEASE_TAG_CI_POLL_DELAY_SECONDS:-5}"
-            for ((attempt = 1; attempt <= 18; attempt++)); do
-              runs_json="$(gh_retry api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${TESTED_SHA}&per_page=20")"
-              passed="$(jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .status == "completed" and .conclusion == "success")] | length' <<<"$runs_json")"
-              if [ "$passed" -gt 0 ]; then
-                ci_verified=true
-                break
-              fi
-              active="$(jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and (.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested"))] | length' <<<"$runs_json")"
-              if [ "$active" -eq 0 ]; then
-                break
-              fi
-              echo "Waiting for full CI run on ${TESTED_SHA} to finish (${attempt}/18)..."
-              sleep "$ci_poll_delay"
-            done
-            if [ "$ci_verified" != "true" ]; then
-              echo "ERROR: no full CI run passed on ${TESTED_SHA}" >&2
-              exit 1
-            fi
-          fi
-          # The first `version = "X.Y.Z[-prerelease]"` line is `[workspace.package]`'s;
-          # `just check` keeps pubspec.yaml equal to it (A-065).
-          version="$(gh_retry api "repos/${REPO}/contents/Cargo.toml?ref=${TESTED_SHA}" --jq '.content' \
-            | base64 -d | sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)"$/\1/p' | head -n 1)"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
-            echo "ERROR: Cargo.toml at ${TESTED_SHA} has no valid SemVer workspace version" >&2
-            exit 1
-          fi
-          tag="v${version}"
-          # Distinguish HTTP 200 (exists), HTTP 404 (missing -> create), and other errors (fail closed).
-          tag_check_err="$(mktemp)"
-          tag_check_rc=0
-          gh_retry api "repos/${REPO}/git/ref/tags/${tag}" --silent 2>"$tag_check_err" || tag_check_rc=$?
-          if [ "$tag_check_rc" -eq 0 ]; then
-            rm -f "$tag_check_err"
-            echo "${tag} already exists; nothing to release."
-            exit 0
-          fi
-          if ! grep -qiE 'http 404|404 not found|"status"[[:space:]]*:[[:space:]]*"404"' "$tag_check_err"; then
-            cat "$tag_check_err" >&2
-            rm -f "$tag_check_err"
-            echo "ERROR: failed to check whether tag ${tag} exists (exit ${tag_check_rc}); refusing to create tag." >&2
-            exit "$tag_check_rc"
-          fi
-          rm -f "$tag_check_err"
-          gh_retry api "repos/${REPO}/git/refs" -f "ref=refs/tags/${tag}" -f "sha=${TESTED_SHA}" --silent
-          dispatched=false
-          dispatch_delay="${RELEASE_TAG_DISPATCH_DELAY_SECONDS:-3}"
-          for ((attempt = 1; attempt <= 5; attempt++)); do
-            if gh_retry workflow run release.yml --repo "$REPO" --ref "$tag"; then
-              dispatched=true
-              break
-            fi
-            if [ "$attempt" -lt 5 ]; then
-              echo "Retrying release.yml dispatch for ${tag} (${attempt}/5)..."
-              sleep "$dispatch_delay"
-            fi
-          done
-          if [ "$dispatched" != "true" ]; then
-            echo "ERROR: failed to dispatch release.yml for ${tag}" >&2
-            exit 1
-          fi
-          echo "Tagged ${TESTED_SHA} as ${tag} and started its release."
+          HTTP_NET_RE = re.compile(
+              r"(?:^|[^a-z0-9#/])(?:500|502|503|504)(?:[^a-z0-9/]|$)|bad gateway|service unavailable|"
+              r"gateway timeout|internal server error|connection reset|connection refused|broken pipe|"
+              r"timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|"
+              r"no such host|(?:^|[^a-z0-9])eof(?:[^a-z0-9]|$)"
+          )
+          SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+          SEMVER_RE = re.compile(r'^version = "([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)"$', re.M)
+          NOT_FOUND_RE = re.compile(r'http 404|404 not found|"status"\s*:\s*"404"')
+
+          def gh_retry(args: list[str], *, check: bool = True) -> tuple[int, str, str]:
+              for attempt in range(1, 4):
+                  proc = subprocess.run([gh_bin, *args], capture_output=True, text=True)
+                  if proc.returncode == 0:
+                      return 0, proc.stdout, proc.stderr
+                  err_lc = f"{proc.stderr}\n{proc.stdout}".lower()
+                  if attempt < 3 and HTTP_NET_RE.search(err_lc):
+                      time.sleep(retry_delay)
+                      continue
+                  if check:
+                      sys.stderr.write(proc.stderr or proc.stdout)
+                      raise subprocess.CalledProcessError(proc.returncode, ["gh", *args], proc.stdout, proc.stderr)
+                  return proc.returncode, proc.stdout, proc.stderr
+              raise AssertionError("unreachable")
+
+          _, main_raw, _ = gh_retry(["api", f"repos/{repo}/commits/main", "--jq", ".sha"])
+          main_sha = main_raw.strip()
+          if not SHA_RE.fullmatch(main_sha):
+              raise SystemExit("ERROR: invalid main HEAD SHA")
+          tested_sha = (os.environ.get("INPUT_TESTED_SHA", "").strip() or main_sha) if event_name == "workflow_dispatch" else os.environ.get("WORKFLOW_RUN_SHA", "").strip()
+          if not SHA_RE.fullmatch(tested_sha):
+              raise SystemExit("ERROR: invalid tested SHA")
+          if main_sha != tested_sha:
+              print(f"main moved past {tested_sha}; its own CI run tags it.")
+              raise SystemExit(0)
+
+          if event_name == "workflow_dispatch":
+              verified = False
+              for _ in range(18):
+                  _, runs_raw, _ = gh_retry(["api", f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&head_sha={tested_sha}&per_page=20"])
+                  runs = [r for r in json.loads(runs_raw).get("workflow_runs", []) if r.get("event") in ("push", "workflow_dispatch")]
+                  if any(r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs):
+                      verified = True
+                      break
+                  if not any(r.get("status") in ("queued", "in_progress", "waiting", "pending", "requested") for r in runs):
+                      break
+                  time.sleep(ci_poll_delay)
+              if not verified:
+                  raise SystemExit(f"ERROR: no full CI run passed on {tested_sha}")
+
+          _, cargo_b64, _ = gh_retry(["api", f"repos/{repo}/contents/Cargo.toml?ref={tested_sha}", "--jq", ".content"])
+          cargo_text = base64.b64decode(cargo_b64).decode("utf-8")
+          m = SEMVER_RE.search(cargo_text)
+          if not m:
+              raise SystemExit(f"ERROR: Cargo.toml at {tested_sha} has no valid SemVer workspace version")
+          tag = f"v{m.group(1)}"
+
+          rc, out, err = gh_retry(["api", f"repos/{repo}/git/ref/tags/{tag}", "--silent"], check=False)
+          if rc == 0:
+              print(f"{tag} already exists; nothing to release.")
+              raise SystemExit(0)
+          if not NOT_FOUND_RE.search(f"{err}\n{out}".lower()):
+              sys.stderr.write(err or out)
+              raise SystemExit(f"ERROR: tag lookup failed for {tag} (exit {rc}); refusing to create tag.")
+
+          gh_retry(["api", f"repos/{repo}/git/refs", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={tested_sha}", "--silent"])
+          for attempt in range(1, 6):
+              rc, _, _ = gh_retry(["workflow", "run", "release.yml", "--repo", repo, "--ref", tag], check=False)
+              if rc == 0:
+                  print(f"Tagged {tested_sha} as {tag} and started its release.")
+                  raise SystemExit(0)
+              if attempt < 5:
+                  time.sleep(dispatch_delay)
+          raise SystemExit(f"ERROR: failed to dispatch release.yml for {tag}")
+          PY

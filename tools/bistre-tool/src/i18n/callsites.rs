@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::io_util::read_string_opt;
+use crate::workspace::WorkspaceIndex;
 
 use super::codegen::key_to_dart_ident;
 use super::collect_dart_lib_files;
@@ -37,6 +38,21 @@ pub fn check_callsite_placeholders(
             |stripped| crate::normalize_posix_rel(&stripped.to_string_lossy()),
         );
         scan_dart_callsites(&rel, &src, &by_ident, findings);
+    }
+}
+
+/// Cached variant reusing Dart sources from [`WorkspaceIndex`].
+pub(super) fn check_callsite_placeholders_with_index(
+    idx: &WorkspaceIndex,
+    en_placeholders: &BTreeMap<&str, BTreeSet<String>>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut by_ident: IdentPlaceholderMap<'_> = BTreeMap::new();
+    for (&key, placeholders) in en_placeholders {
+        by_ident.insert(key_to_dart_ident(key), (key, placeholders));
+    }
+    for (rel, src) in idx.dart_lib_files() {
+        scan_dart_callsites(rel, src, &by_ident, findings);
     }
 }
 

@@ -1,19 +1,17 @@
 //! Localization catalog validator and code/asset generator (`i18n-check` / `i18n-gen`).
 
 mod callsites;
-mod catalog;
-mod codegen;
+pub(crate) mod catalog;
+pub(crate) mod codegen;
 mod dart_lexer;
 mod unused_keys;
-
-#[cfg(test)]
-mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::Finding;
 use crate::io_util::{collect_files, write_bytes, write_string};
+use crate::workspace::WorkspaceIndex;
 
 pub use callsites::check_callsite_placeholders;
 pub use catalog::{extract_icu_placeholders, has_balanced_icu_braces};
@@ -31,6 +29,16 @@ pub(super) const DART_LIB_DIR: &str = "apps/bistre_app/lib";
 /// Rust `DiagnosticKey` parity, and generated Dart/asset freshness.
 #[must_use]
 pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
+    check_i18n_inner(repo_root, None)
+}
+
+/// Cached variant reusing Dart, Rust, and Android sources from [`WorkspaceIndex`].
+#[must_use]
+pub(crate) fn check_i18n_with_index(idx: &WorkspaceIndex) -> Vec<Finding> {
+    check_i18n_inner(&idx.repo_root, Some(idx))
+}
+
+fn check_i18n_inner(repo_root: &Path, idx: Option<&WorkspaceIndex>) -> Vec<Finding> {
     let mut findings = Vec::new();
     let catalogs = catalog::load_catalogs(repo_root, &mut findings);
     let Some(en) = catalogs.get("en") else {
@@ -64,9 +72,24 @@ pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
     }
 
     catalog::check_diagnostic_key_parity(repo_root, &en_keys, &mut findings);
-    check_unused_keys_with_prefixes(repo_root, &en_keys, DYNAMIC_KEY_PREFIXES, &mut findings);
-    check_callsite_placeholders(repo_root, &en_placeholders, &mut findings);
-    let dynamic_keys = unused_keys::collect_dynamic_keys(repo_root, &en_keys);
+    let (used_idents, used_literals) = match idx {
+        Some(w) => unused_keys::collect_prod_key_refs_from_index(w),
+        None => unused_keys::collect_prod_key_refs(repo_root),
+    };
+    unused_keys::check_unused_keys_with_refs(
+        &en_keys,
+        DYNAMIC_KEY_PREFIXES,
+        &used_idents,
+        &used_literals,
+        &mut findings,
+    );
+    match idx {
+        Some(w) => {
+            callsites::check_callsite_placeholders_with_index(w, &en_placeholders, &mut findings);
+        }
+        None => check_callsite_placeholders(repo_root, &en_placeholders, &mut findings),
+    }
+    let dynamic_keys = unused_keys::derive_dynamic_keys(&en_keys, &used_literals);
     codegen::check_generated_artifacts(repo_root, &catalogs, en, &dynamic_keys, &mut findings);
 
     findings

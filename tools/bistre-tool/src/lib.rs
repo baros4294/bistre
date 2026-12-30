@@ -1,20 +1,20 @@
 //! Consolidated Bistre developer CLI library (`bistre-tool`).
 //!
 //! Provides Rust AST safety lints, fast text hygiene (zero em-dash, banned approximation
-//! phrasing, credential scan), FFI isolation checks, i18n catalog validation/generation,
-//! Android 16 KiB ELF alignment verification, and unified app version management.
+//! phrasing, credential scan), FFI and crate-boundary isolation checks, i18n catalog
+//! validation/generation, Android 16 KiB ELF/APK verification, workflow config parity
+//! guards, and unified app version management.
 
 mod allowlist_checks;
 mod apk_zip;
 pub mod asset_checks;
-mod async_blocking;
+pub(crate) mod async_blocking;
 mod attr_checks;
 mod checks;
 pub mod color_checks;
 pub mod doc_checks;
 pub mod elf;
 mod fs_read_checks;
-pub mod hardcode_checks;
 pub mod host_guards;
 mod host_guards_dart;
 mod host_guards_native;
@@ -26,17 +26,17 @@ pub mod naming_checks;
 pub mod orphan_checks;
 pub mod perf;
 pub mod release_prepare;
+mod scan_util;
 pub mod settings_checks;
 pub mod size_check;
-mod slop_blockquote;
 pub mod slop_checks;
-mod slop_parrot;
 pub mod text_checks;
 pub mod verify_apk;
 pub mod version;
 mod version_surfaces;
 mod visitor;
 pub mod workflow_checks;
+mod workspace;
 
 #[cfg(test)]
 mod tests;
@@ -46,7 +46,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::io_util::{list_staged_blobs, list_workspace_files, read_string_opt, run_cmd};
+use crate::io_util::run_cmd;
+use crate::workspace::WorkspaceIndex;
 
 /// One structured lint or verification finding.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,61 +138,57 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
 
 /// Runs the full `bistre-tool check` suite against tracked files (or staged files when `staged`).
 pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<Finding>, String> {
-    let mut findings = Vec::new();
-    let mut rust_sources = BTreeMap::new();
+    let idx = WorkspaceIndex::load(repo_root, staged)?;
+    let mut findings = scan_workspace_text_parallel(&idx);
 
-    let mut tracked_paths = Vec::new();
-    if staged {
-        for (rel, text) in list_staged_blobs(repo_root)? {
-            text_checks::scan_text_file(&rel, &text, &mut findings);
-            naming_checks::scan_history_noise_and_test_names(&rel, &text, &mut findings);
-            if is_rust_crate_file(&rel) {
-                rust_sources.insert(rel.clone(), text);
-            }
-            tracked_paths.push(rel);
-        }
-    } else {
-        for rel in list_workspace_files(repo_root)? {
-            tracked_paths.push(rel.clone());
-            let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
-                continue;
-            };
-            text_checks::scan_text_file(&rel, &text, &mut findings);
-            naming_checks::scan_history_noise_and_test_names(&rel, &text, &mut findings);
-            if is_rust_crate_file(&rel) {
-                rust_sources.insert(rel, text);
-            }
-        }
+    for (rel, text) in &idx.files {
+        let ast = idx.rust_asts.get(rel);
+        naming_checks::scan_history_noise_with_ast(rel, text, ast, &mut findings);
     }
-    naming_checks::check_repo_file_names(&tracked_paths, &mut findings);
+    naming_checks::check_repo_file_names(&idx.tracked_paths, &mut findings);
 
-    if !rust_sources.is_empty() {
-        findings.extend(lint_source_map(&rust_sources));
+    for (rel, line, msg) in &idx.crate_parse_errors {
+        findings.push(Finding::error(
+            rel,
+            *line,
+            "rust-parse-error",
+            format!("Failed to parse Rust file with syn: {msg}"),
+            "Fix the Rust syntax error before running checks.",
+        ));
+    }
+    for (rel, ast) in &idx.rust_asts {
+        if !rel.starts_with("crates/") {
+            continue;
+        }
+        let is_test_file = idx.is_crate_test_file(rel);
+        let src = idx.get(rel).unwrap_or("");
+        visitor::lint_file(rel, src, ast, is_test_file, &mut findings);
     }
 
     if !staged {
         text_checks::check_version_sync(repo_root, &mut findings);
         text_checks::check_rust_toolchain_sync(repo_root, &mut findings);
-        version_surfaces::check_readme_toolchain_parity(repo_root, &mut findings);
+        doc_checks::verify_readme_toolchain_parity(repo_root, &mut findings);
         text_checks::check_analysis_options_excludes(repo_root, &mut findings);
-        check_stale_guard_allowlists(repo_root, &mut findings);
-        lints_registry_checks::check_bistre_lints_registry_sync(repo_root, &mut findings);
-        doc_checks::check_doc_links(repo_root, &mut findings);
-        doc_checks::check_doc_refs(repo_root, &mut findings);
-        doc_checks::check_doc_mandate_parity(repo_root, &mut findings);
-        doc_checks::check_perf_budget_doc_sync(repo_root, &mut findings);
-        workflow_checks::check_workflow_doc_sync(repo_root, &mut findings);
-        workflow_checks::check_showcase_asset_freshness(repo_root, &mut findings);
-        workflow_checks::check_no_scheduled_auto_release(repo_root, &mut findings);
-        workflow_checks::check_desktop_self_test_gate_sync(repo_root, &mut findings);
-        color_checks::check_bistre_palette_colors(repo_root, &mut findings);
-        asset_checks::check_flutter_assets(repo_root, &mut findings);
-        orphan_checks::check_orphaned_rust_files(repo_root, &mut findings);
-        orphan_checks::check_dead_c_abi_exports(repo_root, &mut findings);
-        settings_checks::check_dead_app_settings_fields(repo_root, &mut findings);
-        settings_checks::check_settings_ui_parity(repo_root, &mut findings);
-        host_guards::check_host_channel_method_parity(repo_root, &mut findings);
-        findings.extend(i18n::check_i18n(repo_root));
+        allowlist_checks::check_stale_guard_allowlists_with_index(&idx, &mut findings);
+        lints_registry_checks::check_bistre_lints_registry_sync_with_index(&idx, &mut findings);
+        doc_checks::check_doc_links_with_index(&idx, &mut findings);
+        doc_checks::check_doc_refs_with_index(&idx, &mut findings);
+        workflow_checks::run_all_workflow_checks(&idx, &mut findings);
+        if let Some(json_text) = idx.get("docs/tokens/sepia_palettes.json") {
+            color_checks::check_sepia_palettes_json(
+                "docs/tokens/sepia_palettes.json",
+                json_text,
+                &mut findings,
+            );
+        }
+        asset_checks::check_flutter_assets_with_index(&idx, &mut findings);
+        orphan_checks::check_orphaned_rust_files_with_index(&idx, &mut findings);
+        orphan_checks::check_dead_c_abi_exports_with_index(&idx, &mut findings);
+        settings_checks::check_dead_app_settings_fields_with_index(&idx, &mut findings);
+        settings_checks::check_settings_ui_parity_with_index(&idx, &mut findings);
+        host_guards::check_host_channel_method_parity_with_index(&idx, &mut findings);
+        findings.extend(i18n::check_i18n_with_index(&idx));
     }
 
     if with_fmt {
@@ -202,11 +199,42 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
     Ok(findings)
 }
 
-fn is_rust_crate_file(rel: &str) -> bool {
-    rel.starts_with("crates/")
-        && Path::new(rel)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+fn scan_workspace_text_parallel(idx: &WorkspaceIndex) -> Vec<Finding> {
+    let entries: Vec<(&str, &str)> = idx
+        .files
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    if entries.is_empty() {
+        return Vec::new();
+    }
+    let workers = std::thread::available_parallelism()
+        .map_or(4, std::num::NonZeroUsize::get)
+        .clamp(1, 8);
+    let chunk_size = entries.len().div_ceil(workers);
+    let mut findings = Vec::new();
+
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = entries
+            .chunks(chunk_size)
+            .map(|chunk| {
+                scope.spawn(move || {
+                    let mut local = Vec::new();
+                    for &(rel, text) in chunk {
+                        text_checks::scan_text_file(rel, text, &mut local);
+                    }
+                    local
+                })
+            })
+            .collect();
+
+        for handle in handles {
+            if let Ok(part) = handle.join() {
+                findings.extend(part);
+            }
+        }
+    });
+    findings
 }
 
 fn check_formatting(repo_root: &Path, findings: &mut Vec<Finding>) {

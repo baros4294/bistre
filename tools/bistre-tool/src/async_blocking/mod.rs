@@ -7,8 +7,9 @@ mod rpc_macro;
 use crate::Finding;
 
 pub(crate) use boundary_checks::{
-    AUDITED_PROTOCOL_PARSE_TYPES, check_debug_assert_ffi, check_ffi_catch_unwind,
-    check_prod_lit_str, check_protocol_silent_parse,
+    AUDITED_PROTOCOL_PARSE_TYPES, PRESETS_BASELINE_ALLOWLIST, check_canned_template_ident,
+    check_debug_assert_ffi, check_ffi_catch_unwind, check_prod_lit_str,
+    check_protocol_silent_parse,
 };
 pub(crate) use rpc_macro::check_async_rpc_macro;
 
@@ -70,63 +71,25 @@ pub(crate) fn check_async_blocking_call(
 pub(crate) fn check_async_blocking_use(
     rel: &str,
     tree: &syn::UseTree,
-    prefix: &str,
     findings: &mut Vec<Finding>,
 ) {
-    match tree {
-        syn::UseTree::Path(p) => {
-            let next = if prefix.is_empty() {
-                p.ident.to_string()
-            } else {
-                format!("{prefix}::{}", p.ident)
-            };
-            check_async_blocking_use(rel, &p.tree, &next, findings);
+    crate::checks::walk_use_tree(tree, "", &mut |prefix, ident, line| {
+        if ident == "in_place" && (prefix == "off_worker" || prefix.ends_with("::off_worker")) {
+            findings.push(Finding::error(
+                rel,
+                line,
+                "rust-async-blocking",
+                "Imports removed `off_worker::in_place` shim in production code.",
+                "Use `crate::off_worker::off_worker` or `crate::off_worker::blocking` instead.",
+            ));
+        } else if ident == "block_in_place" && !AUDITED_BLOCK_IN_PLACE_FILES.contains(&rel) {
+            findings.push(Finding::error(
+                rel,
+                line,
+                "rust-async-blocking",
+                "Imports `block_in_place` outside audited OS-callback bridges.",
+                "Use `crate::off_worker::off_worker` or `crate::off_worker::blocking` instead of `block_in_place`.",
+            ));
         }
-        syn::UseTree::Group(g) => {
-            for item in &g.items {
-                check_async_blocking_use(rel, item, prefix, findings);
-            }
-        }
-        syn::UseTree::Name(n) => check_async_blocking_use_leaf(
-            rel,
-            prefix,
-            &n.ident.to_string(),
-            n.ident.span().start().line,
-            findings,
-        ),
-        syn::UseTree::Rename(r) => check_async_blocking_use_leaf(
-            rel,
-            prefix,
-            &r.ident.to_string(),
-            r.ident.span().start().line,
-            findings,
-        ),
-        syn::UseTree::Glob(_) => {}
-    }
-}
-
-fn check_async_blocking_use_leaf(
-    rel: &str,
-    prefix: &str,
-    ident: &str,
-    line: usize,
-    findings: &mut Vec<Finding>,
-) {
-    if ident == "in_place" && (prefix == "off_worker" || prefix.ends_with("::off_worker")) {
-        findings.push(Finding::error(
-            rel,
-            line,
-            "rust-async-blocking",
-            "Imports removed `off_worker::in_place` shim in production code.",
-            "Use `crate::off_worker::off_worker` or `crate::off_worker::blocking` instead.",
-        ));
-    } else if ident == "block_in_place" && !AUDITED_BLOCK_IN_PLACE_FILES.contains(&rel) {
-        findings.push(Finding::error(
-            rel,
-            line,
-            "rust-async-blocking",
-            "Imports `block_in_place` outside audited OS-callback bridges.",
-            "Use `crate::off_worker::off_worker` or `crate::off_worker::blocking` instead of `block_in_place`.",
-        ));
-    }
+    });
 }

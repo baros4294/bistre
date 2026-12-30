@@ -49,9 +49,73 @@ Threads:\t18
     }
 }
 
+fn run_mock_vm_ws_server(listener: &std::net::TcpListener) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let (mut sock, _) = listener.accept().map_err(|e| e.to_string())?;
+    let mut req = Vec::new();
+    let mut b = [0_u8; 1];
+    while !req.ends_with(b"\r\n\r\n") {
+        sock.read_exact(&mut b).map_err(|e| e.to_string())?;
+        req.push(b[0]);
+    }
+    sock.write_all(
+        b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+    )
+    .map_err(|e| e.to_string())?;
+
+    let read_client = |s: &mut std::net::TcpStream| -> Result<String, String> {
+        let mut hdr = [0_u8; 2];
+        s.read_exact(&mut hdr).map_err(|e| e.to_string())?;
+        let len_code = hdr[1] & 0x7f;
+        let len: usize = if len_code < 126 {
+            usize::from(len_code)
+        } else {
+            let mut ext = [0_u8; 2];
+            s.read_exact(&mut ext).map_err(|e| e.to_string())?;
+            usize::from(u16::from_be_bytes(ext))
+        };
+        let mut mask = [0_u8; 4];
+        s.read_exact(&mut mask).map_err(|e| e.to_string())?;
+        let mut buf = vec![0_u8; len];
+        s.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        for (i, byte) in buf.iter_mut().enumerate() {
+            if let Some(&m) = mask.get(i % 4) {
+                *byte ^= m;
+            }
+        }
+        String::from_utf8(buf).map_err(|e| e.to_string())
+    };
+    let send_server = |s: &mut std::net::TcpStream, body: &str| -> Result<(), String> {
+        let bytes = body.as_bytes();
+        let mut frame = Vec::with_capacity(bytes.len() + 4);
+        frame.push(0x81);
+        if bytes.len() < 126 {
+            frame.push(u8::try_from(bytes.len()).map_err(|e| e.to_string())?);
+        } else {
+            frame.push(126);
+            let l16 = u16::try_from(bytes.len()).map_err(|e| e.to_string())?;
+            frame.extend_from_slice(&l16.to_be_bytes());
+        }
+        frame.extend_from_slice(bytes);
+        s.write_all(&frame).map_err(|e| e.to_string())
+    };
+
+    let first = read_client(&mut sock)?;
+    assert!(first.contains("getVM"), "unexpected first rpc: {first}");
+    send_server(
+        &mut sock,
+        r#"{"jsonrpc":"2.0","id":"1","result":{"isolates":[{"id":"isolates/1","name":"main"}]}}"#,
+    )?;
+    let second = read_client(&mut sock)?;
+    assert!(second.contains("getMemoryUsage") && second.contains("isolates/1"));
+    send_server(
+        &mut sock,
+        r#"{"jsonrpc":"2.0","id":"2","result":{"heapUsage":12582912,"heapCapacity":20971520,"externalUsage":5242880}}"#,
+    )
+}
+
 #[test]
 fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
-    use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
 
@@ -60,35 +124,42 @@ fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
         evaluate_metric, parse_vm_service_uri, query_dart_vm_memory,
     };
 
-    let ok = evaluate_metric(
-        "dart_vm_idle_heap_mib",
-        "profile",
-        30,
-        "MiB",
-        Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-        Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+    assert_eq!(
+        evaluate_metric(
+            "dart_vm_idle_heap_mib",
+            "profile",
+            30,
+            "MiB",
+            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+        )
+        .status,
+        MetricStatus::Ok
     );
-    assert_eq!(ok.status, MetricStatus::Ok);
-
-    let over = evaluate_metric(
-        "dart_vm_idle_heap_mib",
-        "profile",
-        31,
-        "MiB",
-        Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-        Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+    assert_eq!(
+        evaluate_metric(
+            "dart_vm_idle_heap_mib",
+            "profile",
+            31,
+            "MiB",
+            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+        )
+        .status,
+        MetricStatus::Over
     );
-    assert_eq!(over.status, MetricStatus::Over);
-
-    let fail = evaluate_metric(
-        "dart_vm_idle_heap_mib",
-        "profile",
-        41,
-        "MiB",
-        Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
-        Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+    assert_eq!(
+        evaluate_metric(
+            "dart_vm_idle_heap_mib",
+            "profile",
+            41,
+            "MiB",
+            Some(DART_VM_IDLE_HEAP_BUDGET_MIB),
+            Some(DART_VM_IDLE_HEAP_HARD_FAIL_MIB),
+        )
+        .status,
+        MetricStatus::Fail
     );
-    assert_eq!(fail.status, MetricStatus::Fail);
 
     let line = "The Dart VM service is listening on http://127.0.0.1:41234/abc123=/";
     assert_eq!(
@@ -96,80 +167,11 @@ fn perf_evaluates_thresholds_vm_service_memory() -> Result<(), String> {
         Some("http://127.0.0.1:41234/abc123=/")
     );
 
-    // Local mock RFC 6455 WebSocket server verifying getVM + getMemoryUsage round-trip.
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let server = thread::spawn(move || -> Result<(), String> {
-        let (mut sock, _) = listener.accept().map_err(|e| e.to_string())?;
-        let mut req = Vec::new();
-        let mut b = [0_u8; 1];
-        while !req.ends_with(b"\r\n\r\n") {
-            sock.read_exact(&mut b).map_err(|e| e.to_string())?;
-            req.push(b[0]);
-        }
-        sock.write_all(
-            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
-        )
-        .map_err(|e| e.to_string())?;
+    let server = thread::spawn(move || run_mock_vm_ws_server(&listener));
 
-        // Read masked client frame and reply with unmasked server text frame.
-        let read_client_frame = |s: &mut std::net::TcpStream| -> Result<String, String> {
-            let mut hdr = [0_u8; 2];
-            s.read_exact(&mut hdr).map_err(|e| e.to_string())?;
-            let len_code = hdr[1] & 0x7f;
-            let len: usize = if len_code < 126 {
-                usize::from(len_code)
-            } else {
-                let mut ext = [0_u8; 2];
-                s.read_exact(&mut ext).map_err(|e| e.to_string())?;
-                usize::from(u16::from_be_bytes(ext))
-            };
-            let mut mask = [0_u8; 4];
-            s.read_exact(&mut mask).map_err(|e| e.to_string())?;
-            let mut buf = vec![0_u8; len];
-            s.read_exact(&mut buf).map_err(|e| e.to_string())?;
-            for (i, byte) in buf.iter_mut().enumerate() {
-                if let Some(&m) = mask.get(i % 4) {
-                    *byte ^= m;
-                }
-            }
-            String::from_utf8(buf).map_err(|e| e.to_string())
-        };
-        let send_server_frame = |s: &mut std::net::TcpStream, body: &str| -> Result<(), String> {
-            let bytes = body.as_bytes();
-            let mut frame = Vec::with_capacity(bytes.len() + 4);
-            frame.push(0x81);
-            if bytes.len() < 126 {
-                frame.push(u8::try_from(bytes.len()).map_err(|e| e.to_string())?);
-            } else {
-                frame.push(126);
-                let l16 = u16::try_from(bytes.len()).map_err(|e| e.to_string())?;
-                frame.extend_from_slice(&l16.to_be_bytes());
-            }
-            frame.extend_from_slice(bytes);
-            s.write_all(&frame).map_err(|e| e.to_string())
-        };
-
-        let first = read_client_frame(&mut sock)?;
-        assert!(first.contains("getVM"), "unexpected first rpc: {first}");
-        send_server_frame(
-            &mut sock,
-            r#"{"jsonrpc":"2.0","id":"1","result":{"isolates":[{"id":"isolates/1","name":"main"}]}}"#,
-        )?;
-        let second = read_client_frame(&mut sock)?;
-        assert!(
-            second.contains("getMemoryUsage") && second.contains("isolates/1"),
-            "unexpected second rpc: {second}"
-        );
-        send_server_frame(
-            &mut sock,
-            r#"{"jsonrpc":"2.0","id":"2","result":{"heapUsage":12582912,"heapCapacity":20971520,"externalUsage":5242880}}"#,
-        )?;
-        Ok(())
-    });
-
-    let uri = format!("http://127.0.0.1:{port}/tok=/");
-    let mem = query_dart_vm_memory(&uri)?;
+    let mem = query_dart_vm_memory(&format!("http://127.0.0.1:{port}/tok=/"))?;
     let _ = server.join();
     assert_eq!(mem.heap_usage_bytes, 12_582_912);
     assert_eq!(mem.heap_capacity_bytes, 20_971_520);
@@ -372,9 +374,18 @@ fn size_check_emits_top_files_on_over_budget_omits_on_ok() -> Result<(), String>
     Ok(())
 }
 
+fn sample_process_mem(rss_mib: u64, priv_mib: u64, threads: u32) -> crate::perf::ProcessMemory {
+    crate::perf::ProcessMemory {
+        working_set_bytes: rss_mib * 1024 * 1024,
+        private_bytes: Some(priv_mib * 1024 * 1024),
+        thread_count: Some(threads),
+        ..crate::perf::ProcessMemory::default()
+    }
+}
+
 #[test]
-fn perf_parses_chat_ready_markers_emits_private_memory_metrics() -> Result<(), String> {
-    use crate::perf::{MetricStatus, ProcessMemory, evaluate_release_metrics, parse_perf_markers};
+fn perf_parses_chat_ready_markers_evaluates_linux_budgets() -> Result<(), String> {
+    use crate::perf::{MetricStatus, evaluate_release_metrics, parse_perf_markers};
     use crate::size_check::TargetPlatform;
 
     let log = "[BISTRE_PERF] first_frame_ms=112 rss_bytes=62914560\n\
@@ -384,24 +395,12 @@ fn perf_parses_chat_ready_markers_emits_private_memory_metrics() -> Result<(), S
     assert_eq!(markers.chat_ready_ms, Some(245));
     assert_eq!(markers.threads, Some(300));
 
-    let app_mem = ProcessMemory {
-        working_set_bytes: 90 * 1024 * 1024,
-        private_bytes: Some(44 * 1024 * 1024),
-        thread_count: Some(16),
-        ..ProcessMemory::default()
-    };
-    let daemon_mem = ProcessMemory {
-        working_set_bytes: 18 * 1024 * 1024,
-        private_bytes: Some(10 * 1024 * 1024),
-        thread_count: Some(6),
-        ..ProcessMemory::default()
-    };
     let metrics = evaluate_release_metrics(
         TargetPlatform::Linux,
         &[18, 16, 17],
         &[28, 24, 26],
-        Some(app_mem),
-        Some(daemon_mem),
+        Some(sample_process_mem(90, 44, 16)),
+        Some(sample_process_mem(18, 10, 6)),
     )?;
     let by_name = |name: &str| {
         metrics
@@ -423,6 +422,16 @@ fn perf_parses_chat_ready_markers_emits_private_memory_metrics() -> Result<(), S
     assert_eq!(by_name("daemon_idle_rss_mib")?.value, 18);
     assert_eq!(by_name("daemon_idle_private_mib")?.value, 10);
     assert!(metrics.iter().all(|m| m.status == MetricStatus::Ok));
+    Ok(())
+}
+
+#[test]
+fn perf_hard_fails_over_budget_boot_windows_private_memory() -> Result<(), String> {
+    use crate::perf::{MetricStatus, evaluate_release_metrics};
+    use crate::size_check::TargetPlatform;
+
+    let app_mem = sample_process_mem(90, 44, 16);
+    let daemon_mem = sample_process_mem(18, 10, 6);
 
     let over_boot = evaluate_release_metrics(
         TargetPlatform::Linux,
@@ -464,17 +473,11 @@ fn perf_parses_chat_ready_markers_emits_private_memory_metrics() -> Result<(), S
         MetricStatus::Fail
     );
 
-    let over_priv = ProcessMemory {
-        working_set_bytes: 40 * 1024 * 1024,
-        private_bytes: Some(130 * 1024 * 1024),
-        thread_count: Some(12),
-        ..ProcessMemory::default()
-    };
     let win_metrics = evaluate_release_metrics(
         TargetPlatform::Windows,
         &[18],
         &[25],
-        Some(over_priv),
+        Some(sample_process_mem(40, 130, 12)),
         Some(daemon_mem),
     )?;
     let win_rss = win_metrics
@@ -1004,5 +1007,166 @@ fn perf_reads_daemon_pid_canonical_scratch() -> Result<(), String> {
     assert_eq!(parse_daemon_pid_file(&pid_file), None);
 
     let _cleanup = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+#[test]
+fn perf_ws_framing_mode_parse_interactive_combined_footprint() -> Result<(), String> {
+    use std::io::{self, Cursor, Read, Write};
+
+    use crate::perf::vm_service::{
+        encode_masked_ws_frame, parse_http_host_port_path, parse_vm_memory_usage,
+        read_http_upgrade_response, ws_read_frame, ws_read_text,
+    };
+    use crate::perf::{
+        CombinedMemoryFootprint, PerfMode, PerfOptions, ProcessMemory, evaluate_interactive_metrics,
+    };
+
+    const MIB: u64 = 1024 * 1024;
+    struct MockWs(Cursor<Vec<u8>>, Vec<u8>);
+    impl Read for MockWs {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+    impl Write for MockWs {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.1.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let srv_frame = |fin: bool, op: u8, payload: &[u8]| -> Vec<u8> {
+        let mut f = vec![
+            if fin { 0x80 } else { 0 } | (op & 0x0f),
+            u8::try_from(payload.len()).unwrap_or(0),
+        ];
+        f.extend_from_slice(payload);
+        f
+    };
+
+    assert_eq!(PerfMode::parse("ALL")?, PerfMode::All);
+    assert_eq!(PerfMode::parse("interactive")?, PerfMode::Interactive);
+    assert!(PerfMode::parse("debug").is_err());
+    assert_eq!(PerfOptions::default().runs, 3);
+    assert_eq!(
+        parse_http_host_port_path("ws://127.0.0.1:9999/tok")?,
+        ("127.0.0.1".to_owned(), 9999, "/tok/".to_owned())
+    );
+    assert!(parse_http_host_port_path("https://127.0.0.1:9999/").is_err());
+    assert!(parse_vm_memory_usage(&serde_json::json!({ "heapUsage": 100 })).is_none());
+    read_http_upgrade_response(&mut Cursor::new(
+        b"HTTP/1.1 101 Switching Protocols\r\n\r\n".to_vec(),
+    ))?;
+    assert!(
+        read_http_upgrade_response(&mut Cursor::new(b"HTTP/1.1 403 Forbidden\r\n\r\n".to_vec()))
+            .is_err()
+    );
+
+    let encoded =
+        encode_masked_ws_frame(0x01, [0xaa, 0xbb, 0xcc, 0xdd], "x".repeat(200).as_bytes())?;
+    let (fin, op, decoded) = ws_read_frame(&mut Cursor::new(encoded))?;
+    assert!(fin && op == 0x01 && decoded.len() == 200);
+
+    let mut wire = Vec::new();
+    wire.extend_from_slice(&srv_frame(true, 0x09, b"ping!"));
+    wire.extend_from_slice(&srv_frame(false, 0x01, b"hello "));
+    wire.extend_from_slice(&srv_frame(true, 0x00, b"world"));
+    let mut stream = MockWs(Cursor::new(wire), Vec::new());
+    assert_eq!(ws_read_text(&mut stream)?, "hello world");
+    let (_, pong_op, pong_body) = ws_read_frame(&mut Cursor::new(stream.1))?;
+    assert_eq!((pong_op, pong_body.as_slice()), (0x0a, b"ping!".as_slice()));
+
+    let app = ProcessMemory {
+        working_set_bytes: 60 * MIB,
+        private_bytes: Some(40 * MIB),
+        pss_bytes: Some(45 * MIB),
+        ..ProcessMemory::default()
+    };
+    let daemon = ProcessMemory {
+        working_set_bytes: 16 * MIB,
+        private_bytes: Some(10 * MIB),
+        pss_bytes: Some(12 * MIB),
+        ..ProcessMemory::default()
+    };
+    let combined = CombinedMemoryFootprint::from_pair(app, daemon)?;
+    assert_eq!(
+        (
+            combined.working_set_bytes,
+            combined.private_bytes,
+            combined.pss_bytes
+        ),
+        (76 * MIB, 50 * MIB, Some(57 * MIB))
+    );
+    let metrics = evaluate_interactive_metrics(Some(app), Some(daemon))?;
+    assert!(
+        metrics
+            .iter()
+            .any(|m| m.name == "combined_steady_pss_mib" && m.value == 57)
+    );
+    Ok(())
+}
+
+#[test]
+fn interactive_ready_handles_stdout_marker_early_exit() -> Result<(), String> {
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    use crate::io_util::{create_scratch_dir, spawn_piped};
+    use crate::perf::interactive::wait_for_interactive_ready;
+    use crate::perf::spawn_pipe_collectors;
+
+    let spawn_shell = |unix_s: &str, win_s: &str| {
+        #[cfg(unix)]
+        {
+            let _ = win_s;
+            spawn_piped(Path::new("/bin/sh"), &["-c", unix_s], &[])
+        }
+        #[cfg(windows)]
+        {
+            let _ = unix_s;
+            spawn_piped(
+                Path::new("powershell"),
+                &["-NoProfile", "-Command", win_s],
+                &[],
+            )
+        }
+    };
+
+    let scratch = create_scratch_dir("bistre_interactive_ready_merged")?;
+    let probe = scratch.join("missing_probe.txt");
+
+    let mut ok_child = spawn_shell(
+        r"printf '[BISTRE_PERF] first_frame_ms=12 chat_ready_ms=42\n'; exec sleep 30",
+        r"Write-Output '[BISTRE_PERF] first_frame_ms=12 chat_ready_ms=42'; Start-Sleep -Seconds 30",
+    )?;
+    let ok_col = spawn_pipe_collectors(&mut ok_child);
+    let ok_col = wait_for_interactive_ready(&mut ok_child, ok_col, &probe, Duration::from_secs(5))?;
+    assert!(ok_child.try_wait().map_err(|e| e.to_string())?.is_none());
+    let _ = ok_child.kill();
+    let _ = ok_child.wait();
+    ok_col.join();
+
+    let mut bad_child = spawn_shell(
+        r"printf 'fatal: gpu init failed\n' >&2; exit 2",
+        r"[Console]::Error.WriteLine('fatal: gpu init failed'); exit 2",
+    )?;
+    let bad_col = spawn_pipe_collectors(&mut bad_child);
+    let started = Instant::now();
+    let res = wait_for_interactive_ready(&mut bad_child, bad_col, &probe, Duration::from_secs(30));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let err = match res {
+        Ok(col) => {
+            let _ = bad_child.kill();
+            let _ = bad_child.wait();
+            col.join();
+            return Err("expected early exit error".to_owned());
+        }
+        Err(e) => e,
+    };
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(err.contains("exited early") && err.contains("fatal: gpu init failed"));
     Ok(())
 }

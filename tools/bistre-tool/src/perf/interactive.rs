@@ -217,7 +217,7 @@ fn format_timeout_error(timeout: Duration, stderr_tail: &str) -> String {
     }
 }
 
-pub(super) fn wait_for_interactive_ready(
+pub(crate) fn wait_for_interactive_ready(
     child: &mut Child,
     collectors: PipeCollectors,
     probe_file: &Path,

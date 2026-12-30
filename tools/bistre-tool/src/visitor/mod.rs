@@ -14,7 +14,8 @@ use syn::{
 use crate::Finding;
 use crate::async_blocking::{
     check_async_blocking_fn, check_async_blocking_use, check_async_rpc_macro,
-    check_debug_assert_ffi, check_ffi_catch_unwind, check_protocol_silent_parse,
+    check_canned_template_ident, check_debug_assert_ffi, check_ffi_catch_unwind,
+    check_protocol_silent_parse,
 };
 use crate::attr_checks::{
     check_attribute, check_enum_item, check_struct_item, collect_lazylock_only_helpers,
@@ -109,14 +110,16 @@ impl AstLinter<'_> {
 impl<'ast> Visit<'ast> for AstLinter<'_> {
     fn visit_attribute(&mut self, node: &'ast Attribute) {
         check_attribute(self.rel, node, self.findings);
-        visit::visit_attribute(self, node);
+        if !node.path().is_ident("doc") {
+            visit::visit_attribute(self, node);
+        }
     }
 
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
         if self.is_prod() && !has_cfg_test(&node.attrs) {
-            check_async_blocking_use(self.rel, &node.tree, "", self.findings);
-            check_unbounded_fs_read_use(self.rel, &node.tree, "", self.findings);
-            check_prod_serde_json_value_use(self.rel, &node.tree, "", self.findings);
+            check_async_blocking_use(self.rel, &node.tree, self.findings);
+            check_unbounded_fs_read_use(self.rel, &node.tree, self.findings);
+            check_prod_serde_json_value_use(self.rel, &node.tree, self.findings);
         }
         visit::visit_item_use(self, node);
     }
@@ -162,11 +165,26 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         self.scope = prev_scope;
     }
 
+    fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {
+        let prev_scope = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
+        }
+        if self.is_prod() {
+            check_canned_template_ident(self.rel, &node.ident, self.findings);
+        }
+        visit::visit_item_const(self, node);
+        self.scope = prev_scope;
+    }
+
     fn visit_item_static(&mut self, node: &'ast ItemStatic) {
         let prev_scope = self.scope;
         let prev_lazy = self.in_lazy_lock;
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
+        }
+        if self.is_prod() {
+            check_canned_template_ident(self.rel, &node.ident, self.findings);
         }
         if (self.file_hints & HINT_LAZY) != 0 {
             let ty_str = node.ty.to_token_stream().to_string();

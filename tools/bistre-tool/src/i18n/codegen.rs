@@ -14,9 +14,9 @@ use crate::io_util::{read_bytes_opt, read_string_opt};
 use super::catalog::CatalogFile;
 use super::{GENERATED_ASSETS_DIR, GENERATED_CATALOGS_DART, GENERATED_KEYS_DART};
 
-pub(super) const LOCALE_BIN_MAGIC: &[u8; 4] = b"BL10";
-pub(super) const LOCALE_BIN_VERSION: u8 = 1;
-pub(super) const LOCALE_BIN_FLAG_RTL: u8 = 1;
+pub(crate) const LOCALE_BIN_MAGIC: &[u8; 4] = b"BL10";
+pub(crate) const LOCALE_BIN_VERSION: u8 = 1;
+pub(crate) const LOCALE_BIN_FLAG_RTL: u8 = 1;
 
 /// Converts a dot/underscore key like `app.size.bytes` to `appSizeBytes`.
 #[must_use]
@@ -38,7 +38,7 @@ pub fn key_to_dart_ident(key: &str) -> String {
     out
 }
 
-pub(super) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<String>) -> String {
+pub(crate) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<String>) -> String {
     let mut out = String::with_capacity(en.entries.len() * 64 + dynamic_keys.len() * 64 + 512);
     out.push_str("// GENERATED CODE. DO NOT MODIFY BY HAND.\n");
     out.push_str("// Source: l10n/catalog/en.bistre-l10n.json\n");
@@ -112,7 +112,7 @@ pub(super) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<St
     out
 }
 
-pub(super) fn write_latin1_bytes_literal(out: &mut String, bytes: &[u8]) {
+pub(crate) fn write_latin1_bytes_literal(out: &mut String, bytes: &[u8]) {
     if bytes.is_empty() {
         out.push_str("    '';\n\n");
         return;
@@ -138,7 +138,7 @@ pub(super) fn write_latin1_bytes_literal(out: &mut String, bytes: &[u8]) {
     }
 }
 
-pub(super) fn render_l10n_catalogs_dart(
+pub(crate) fn render_l10n_catalogs_dart(
     catalogs: &BTreeMap<String, CatalogFile>,
     en: &CatalogFile,
 ) -> Result<String, String> {
@@ -172,7 +172,7 @@ pub(super) fn render_l10n_catalogs_dart(
 /// - 1 byte flags (`bit 0 = 1` for RTL, `0` for LTR)
 /// - 4 bytes little-endian `u32` entry count (aligned 1-to-1 with `L10nKey.values`)
 /// - For each key in `en.entries.keys()`: `u32` LE byte length + UTF-8 message bytes
-pub(super) fn encode_locale_bin_gz(cat: &CatalogFile, en: &CatalogFile) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_locale_bin_gz(cat: &CatalogFile, en: &CatalogFile) -> Result<Vec<u8>, String> {
     let count = u32::try_from(en.entries.len())
         .map_err(|_| "l10n catalog entry count exceeds u32".to_owned())?;
     let mut raw = Vec::with_capacity(en.entries.len() * 32 + 16);

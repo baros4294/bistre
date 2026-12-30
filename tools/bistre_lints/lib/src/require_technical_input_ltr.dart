@@ -53,9 +53,9 @@ class RequireTechnicalInputLtrRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _TechnicalInputLtrVisitor(this);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
+    registerCallVisitor(registry, this, (node, args) {
+      if (isViolation(node, args)) reportAtNode(node);
+    });
   }
 
   /// Pure helper shared by the live analyzer plugin and unit tests.
@@ -133,24 +133,4 @@ class _TechnicalL10nKeyFinder extends RecursiveAstVisitor<void> {
     _check(node);
     super.visitPropertyAccess(node);
   }
-}
-
-class _TechnicalInputLtrVisitor extends SimpleAstVisitor<void> {
-  _TechnicalInputLtrVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  void _check(AstNode node, ArgumentList args) {
-    if (RequireTechnicalInputLtrRule.isViolation(node, args)) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) =>
-      _check(node, node.argumentList);
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) =>
-      _check(node, node.argumentList);
 }

@@ -14,6 +14,8 @@ use crate::host_guards_native::{
     parse_windows_handled_methods, tokenize_code,
 };
 use crate::io_util::{path_is_dir, read_string_opt};
+use crate::scan_util::{contains_ident, is_prod_rust_crate_file};
+use crate::workspace::WorkspaceIndex;
 
 const BANNED_WORKING_SET_SYMBOLS: &[&str] = &[
     "SetProcessWorkingSetSize",
@@ -103,16 +105,6 @@ const DESKTOP_HOST_PLATFORM_ALLOWLIST: &[(&str, &[HostPlatform])] = &[
     ("consumePendingHandoffs", LINUX_ANDROID_HOSTS),
 ];
 
-fn is_prod_rust_crate_file(rel: &str) -> bool {
-    rel.starts_with("crates/")
-        && rel.contains("/src/")
-        && Path::new(rel)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
-        && !rel.contains("/tests/")
-        && !rel.ends_with("_tests.rs")
-}
-
 fn is_desktop_runner_file(rel: &str) -> bool {
     let in_runner = rel.starts_with("apps/bistre_app/windows/runner/")
         || rel.starts_with("apps/bistre_app/linux/runner/");
@@ -124,32 +116,6 @@ fn is_desktop_runner_file(rel: &str) -> bool {
         .and_then(|s| s.to_str())
         .unwrap_or("");
     !stem.ends_with("_test")
-}
-
-fn contains_ident(haystack: &str, ident: &str) -> bool {
-    let bytes = haystack.as_bytes();
-    let needle = ident.as_bytes();
-    if needle.is_empty() || bytes.len() < needle.len() {
-        return false;
-    }
-    let mut start = 0;
-    while let Some(pos) = haystack.get(start..).and_then(|s| s.find(ident)) {
-        let abs = start + pos;
-        let before_ok = abs == 0
-            || bytes
-                .get(abs - 1)
-                .is_none_or(|&b| !(b.is_ascii_alphanumeric() || b == b'_'));
-        let after_idx = abs + needle.len();
-        let after_ok = after_idx >= bytes.len()
-            || bytes
-                .get(after_idx)
-                .is_none_or(|&b| !(b.is_ascii_alphanumeric() || b == b'_'));
-        if before_ok && after_ok {
-            return true;
-        }
-        start = abs + 1;
-    }
-    false
 }
 
 /// Scans production Rust crates and Windows/Linux native runners for forbidden working-set
@@ -279,26 +245,108 @@ fn collect_native_handlers(repo_root: &Path) -> BTreeMap<(HostPlatform, String),
     handled
 }
 
+fn collect_native_handlers_from_index(
+    idx: &WorkspaceIndex,
+) -> BTreeMap<(HostPlatform, String), BTreeSet<String>> {
+    let mut handled: BTreeMap<(HostPlatform, String), BTreeSet<String>> = BTreeMap::new();
+    let mut kt_sources = Vec::new();
+
+    for (rel, src) in &idx.files {
+        let stem = Path::new(rel)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        if stem.ends_with("_test") {
+            continue;
+        }
+        let ext = Path::new(rel)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("");
+        if rel.starts_with("apps/bistre_app/windows/runner/")
+            && matches!(ext, "cpp" | "cc" | "h" | "hpp")
+        {
+            let entry = handled
+                .entry((HostPlatform::Windows, CH_DESKTOP_HOST.to_owned()))
+                .or_default();
+            parse_windows_handled_methods(src, entry);
+        } else if rel.starts_with("apps/bistre_app/linux/runner/")
+            && matches!(ext, "cc" | "cpp" | "c" | "h")
+        {
+            let entry = handled
+                .entry((HostPlatform::Linux, CH_DESKTOP_HOST.to_owned()))
+                .or_default();
+            parse_linux_handled_methods(src, entry);
+        } else if rel.starts_with("apps/bistre_app/android/app/src/main/kotlin/")
+            && ext.eq_ignore_ascii_case("kt")
+        {
+            kt_sources.push((rel.clone(), src.clone()));
+        }
+    }
+
+    if !kt_sources.is_empty() {
+        let mut android_map = BTreeMap::new();
+        parse_android_handled_methods(&kt_sources, MONITORED_CHANNELS, &mut android_map);
+        for (ch, methods) in android_map {
+            handled.insert((HostPlatform::Android, ch), methods);
+        }
+    }
+    handled
+}
+
 /// Verifies every `MethodChannel` method invoked in `apps/bistre_app/lib/platform/` is
 /// implemented by the expected native host handler(s) (`host-channel-method-parity`).
 pub fn check_host_channel_method_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    check_host_channel_method_parity_inner(repo_root, None, findings);
+}
+
+/// Cached variant reusing Dart and native runner sources from [`WorkspaceIndex`].
+pub(crate) fn check_host_channel_method_parity_with_index(
+    idx: &WorkspaceIndex,
+    findings: &mut Vec<Finding>,
+) {
+    check_host_channel_method_parity_inner(&idx.repo_root, Some(idx), findings);
+}
+
+fn check_host_channel_method_parity_inner(
+    repo_root: &Path,
+    idx: Option<&WorkspaceIndex>,
+    findings: &mut Vec<Finding>,
+) {
     let dart_dir = repo_root.join("apps/bistre_app/lib/platform");
-    if !path_is_dir(&dart_dir) {
+    if idx.is_none() && !path_is_dir(&dart_dir) {
         return;
     }
 
-    let mut dart_files = Vec::new();
-    collect_files_by_ext(repo_root, &dart_dir, &["dart"], &mut dart_files);
-    dart_files.sort();
-
     let mut dart_sources = Vec::new();
     let mut dart_consts = BTreeMap::new();
-    for rel in &dart_files {
-        if let Some(src) = read_string_opt(&repo_root.join(rel)) {
-            let toks = tokenize_code(&src, true);
-            parse_const_string_decls(&toks, &mut dart_consts);
-            dart_sources.push((rel.clone(), src));
+    if let Some(w) = idx {
+        for (rel, src) in &w.files {
+            if rel.starts_with("apps/bistre_app/lib/platform/")
+                && Path::new(rel)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
+                && !rel.ends_with("_test.dart")
+            {
+                let toks = tokenize_code(src, true);
+                parse_const_string_decls(&toks, &mut dart_consts);
+                dart_sources.push((rel.clone(), src.clone()));
+            }
         }
+    } else {
+        let mut dart_files = Vec::new();
+        collect_files_by_ext(repo_root, &dart_dir, &["dart"], &mut dart_files);
+        dart_files.sort();
+        for rel in &dart_files {
+            if let Some(src) = read_string_opt(&repo_root.join(rel)) {
+                let toks = tokenize_code(&src, true);
+                parse_const_string_decls(&toks, &mut dart_consts);
+                dart_sources.push((rel.clone(), src));
+            }
+        }
+    }
+    if dart_sources.is_empty() {
+        return;
     }
 
     let mut invocations = Vec::new();
@@ -306,7 +354,10 @@ pub fn check_host_channel_method_parity(repo_root: &Path, findings: &mut Vec<Fin
         parse_dart_platform_invocations(rel, src, &dart_consts, &mut invocations);
     }
 
-    let handled = collect_native_handlers(repo_root);
+    let handled = match idx {
+        Some(w) => collect_native_handlers_from_index(w),
+        None => collect_native_handlers(repo_root),
+    };
     let mut reported: BTreeSet<(String, String, HostPlatform)> = BTreeSet::new();
     for inv in invocations {
         for &host in expected_hosts(&inv.channel, &inv.method) {

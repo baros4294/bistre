@@ -2,7 +2,6 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
@@ -43,11 +42,24 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _DirectionalGeometryVisitor(this);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
-    registry.addPrefixedIdentifier(this, visitor);
-    registry.addPropertyAccess(this, visitor);
+    registerCallAndMemberVisitor(
+      registry,
+      this,
+      onCall: (node, args) {
+        final target = extractCallTarget(node, collectImportPrefixes(node));
+        if (target != null &&
+            isForbiddenEdgeInsetsCall(target.typeName, target.ctorName, args)) {
+          reportAtNode(node);
+        }
+      },
+      onMember: (node) {
+        final member = extractMemberAccess(node, collectImportPrefixes(node));
+        if (member != null &&
+            isForbiddenAlignmentMember(member.typeName, member.memberName)) {
+          reportAtNode(node);
+        }
+      },
+    );
   }
 
   /// Pure helper for checking physical geometry calls in both plugin and unit tests.
@@ -86,47 +98,4 @@ class ForbidNonDirectionalGeometryRule extends AnalysisRule {
     return targetName == 'Alignment' &&
         forbiddenAlignmentConstants.contains(memberName);
   }
-}
-
-class _DirectionalGeometryVisitor extends SimpleAstVisitor<void> {
-  _DirectionalGeometryVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  void _checkCall(AstNode node, ArgumentList args) {
-    final target = extractCallTarget(node, collectImportPrefixes(node));
-    if (target != null &&
-        ForbidNonDirectionalGeometryRule.isForbiddenEdgeInsetsCall(
-          target.typeName,
-          target.ctorName,
-          args,
-        )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  void _checkMember(AstNode node) {
-    final member = extractMemberAccess(node, collectImportPrefixes(node));
-    if (member != null &&
-        ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
-          member.typeName,
-          member.memberName,
-        )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) =>
-      _checkCall(node, node.argumentList);
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) =>
-      _checkCall(node, node.argumentList);
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) => _checkMember(node);
-
-  @override
-  void visitPropertyAccess(PropertyAccess node) => _checkMember(node);
 }

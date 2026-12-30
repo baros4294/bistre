@@ -13,7 +13,10 @@ from typing import Any, Sequence
 TARGET_BYTES = int(8.6 * 1024**3)
 HARD_CAP_BYTES = int(9.5 * 1024**3)
 MAIN_REF = "refs/heads/main"
-HASH_SUFFIX_RE = re.compile(r"(?:-[0-9a-f]{8}){2,}$|-[0-9a-f]{16,}$", re.IGNORECASE)
+HASH_SUFFIX_RE = re.compile(
+    r"(?:-\d+\.\d+\.\d+)?(?:(?:-[0-9a-f]{8}){2,}|-[0-9a-f]{16,})$",
+    re.IGNORECASE,
+)
 SDK_PREFIXES = ("flutter-linux-", "flutter-windows-", "flutter-macos-", "setup-java-", "android-sdk-")
 TOOL_PREFIXES = (
     "mold-valgrind-debs-v1-",

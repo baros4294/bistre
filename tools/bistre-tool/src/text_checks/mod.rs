@@ -1,5 +1,5 @@
 //! Fast text safety checks (zero em-dash, banned approximation phrasing, hardcoded credentials),
-//! repository config sync checks, and FFI isolation.
+//! repository config sync checks, and FFI/crate dependency-graph isolation.
 
 mod config_checks;
 mod ffi_isolation;
@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use crate::Finding;
+use crate::scan_util::{StaticRegex, is_prod_rust_crate_file, line_number_at, resolve_re};
 
 pub use crate::doc_checks::{check_doc_links, check_doc_refs};
 pub use config_checks::{
@@ -17,7 +18,7 @@ pub use config_checks::{
 };
 pub use ffi_isolation::check_ffi_isolation;
 
-static BANNED_PHRASING_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+pub(crate) static BANNED_PHRASING_RE: StaticRegex = LazyLock::new(|| {
     let pat = concat!(
         "(?i)\\b",
         "good",
@@ -25,10 +26,7 @@ static BANNED_PHRASING_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
         "enough",
         "\\b"
     );
-    match Regex::new(pat) {
-        Ok(re) => Some(re),
-        Err(_) => None,
-    }
+    Regex::new(pat)
 });
 
 const BINARY_EXTS: &[&str] = &[
@@ -37,9 +35,7 @@ const BINARY_EXTS: &[&str] = &[
 ];
 
 pub(crate) const SELF_FILES: &[&str] = &[
-    "tools/bistre-tool/src/hardcode_checks.rs",
-    "tools/bistre-tool/src/slop_checks/code_comments.rs",
-    "tools/bistre-tool/src/slop_checks/mod.rs",
+    "tools/bistre-tool/src/slop_checks.rs",
     "tools/bistre-tool/src/text_checks/mod.rs",
 ];
 
@@ -71,10 +67,7 @@ fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
         rel.starts_with("l10n/catalog/") && ext.is_some_and(|e| e.eq_ignore_ascii_case("json"));
     let is_dart_prod = rel.starts_with("apps/bistre_app/lib/")
         && ext.is_some_and(|e| e.eq_ignore_ascii_case("dart"));
-    let is_rust_prod = rel.starts_with("crates/")
-        && ext.is_some_and(|e| e.eq_ignore_ascii_case("rs"))
-        && !rel.contains("/tests/")
-        && !rel.ends_with("_tests.rs");
+    let is_rust_prod = is_prod_rust_crate_file(rel);
     if !(is_l10n_json || is_dart_prod || is_rust_prod) {
         return false;
     }
@@ -86,7 +79,8 @@ fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
 }
 
 /// Scans a single file's UTF-8 content for em dashes (`U+2014`), banned vague
-/// approximation phrasing, and hardcoded secrets.
+/// approximation phrasing, pretty-JSON calls, anti-slop rules, doc writing rules,
+/// and hardcoded secrets.
 pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_scannable_text(rel) {
         return;
@@ -94,13 +88,12 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     scan_banned_phrasing(rel, text, findings);
     scan_forbidden_pretty_json(rel, text, findings);
     crate::host_guards::scan_working_set_purge(rel, text, findings);
-    crate::hardcode_checks::scan_hardcode_and_motion_guards(rel, text, findings);
     crate::slop_checks::scan_slop_file(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
     crate::doc_checks::scan_technical_writing(rel, text, findings);
     crate::doc_checks::scan_temporal_labels(rel, text, findings);
     crate::doc_checks::scan_duplicate_mp4_ffmpeg_spec(rel, text, findings);
-    crate::doc_checks::scan_retired_dart_refs(rel, text, findings);
+
     let cred_prefixes: [(String, usize); 5] = [
         (["sk-", "proj-"].concat(), 20),
         (["sk-", "ant-"].concat(), 20),
@@ -154,14 +147,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
 }
 
 fn scan_forbidden_pretty_json(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    let is_prod_crate_rs = rel.starts_with("crates/")
-        && rel.contains("/src/")
-        && Path::new(rel)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
-        && !rel.contains("/tests/")
-        && !rel.ends_with("_tests.rs");
-    if !is_prod_crate_rs {
+    if !is_prod_rust_crate_file(rel) {
         return;
     }
     let to_str_pretty = ["to_string_", "pretty"].concat();
@@ -190,16 +176,13 @@ fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !crate::doc_checks::is_scoped_doc(rel) {
         return;
     }
-    let Some(re) = BANNED_PHRASING_RE.as_ref() else {
+    let Some(re) = resolve_re(&BANNED_PHRASING_RE, "BANNED_PHRASING_RE", findings) else {
         return;
     };
     for m in re.find_iter(text) {
-        let line_no = text.get(..m.start()).map_or(1, |prefix| {
-            prefix.bytes().filter(|&b| b == b'\n').count() + 1
-        });
         findings.push(Finding::error(
             rel,
-            line_no,
+            line_number_at(text, m.start()),
             "no-buzzword-phrasing",
             "Forbidden vague approximation phrasing found.",
             "Replace with concrete engineering language naming exact ground-truth metrics or sources (see `SOUL.md`).",

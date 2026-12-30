@@ -1,11 +1,5 @@
 name: Release Train
 
-# Manual-start release train: triggered only via workflow_dispatch (no cron schedule). Inspects
-# conventional commits since the latest v*.*.* tag on main, bumps versions atomically and updates
-# CHANGELOG.md via `bistre-tool release-prepare`, pushes to a single idempotent
-# `chore/release-train` branch, and opens or updates one PR against main. Once ci-gate passes,
-# automerge.yml squash-merges the PR, main CI runs, and release-tag.yml tags and dispatches
-# release.yml.
 on:
   workflow_dispatch:
     inputs:
@@ -63,10 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           rust_version="$(sed -nE 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' rust-toolchain.toml | head -n 1)"
-          if ! [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: could not parse Rust channel from rust-toolchain.toml" >&2
-            exit 1
-          fi
+          [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ERROR: could not parse Rust channel" >&2; exit 1; }
           printf 'rust_version=%s\n' "$rust_version" >> "$GITHUB_OUTPUT"
       - name: Restore cached bistre-tool binary
         id: tool-bin-cache
@@ -90,77 +81,32 @@ jobs:
           AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret so release-train PR pushes trigger pull_request CI directly
           GITHUB_FALLBACK_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_MIN_COMMITS: ${{ inputs.min_commits }}
           INPUT_BUMP: ${{ inputs.bump }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-
           if [ -n "${AUTOMERGE_TOKEN:-}" ]; then
-            export GH_TOKEN="$AUTOMERGE_TOKEN"
-            used_custom_token="true"
+            export GH_TOKEN="$AUTOMERGE_TOKEN"; used_custom_token=true
           else
-            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"
-            used_custom_token="false"
+            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"; used_custom_token=false
           fi
           unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
 
-          gh_retry() {
-            local max_attempts=3
-            local delay="${RELEASE_TRAIN_RETRY_DELAY_SECONDS:-5}"
-            local attempt=1
-            local out_file err_file rc err_text err_lc
-            local http_net_re='(^|[^[:alnum:]#/])(500|502|503|504)([^[:alnum:]/]|$)|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|(^|[^[:alnum:]])eof([^[:alnum:]]|$)'
-            out_file="$(mktemp)"
-            err_file="$(mktemp)"
-            while true; do
-              rc=0
-              gh "$@" >"$out_file" 2>"$err_file" || rc=$?
-              if [ "$rc" -eq 0 ]; then
-                cat "$out_file"
-                if [ -s "$err_file" ]; then
-                  cat "$err_file" >&2
-                fi
-                rm -f "$out_file" "$err_file"
-                return 0
-              fi
-              if [ -s "$out_file" ]; then
-                cat "$out_file" >&2
-              fi
-              if [ -s "$err_file" ]; then
-                cat "$err_file" >&2
-              fi
-              err_text="$(cat "$err_file" "$out_file")"
-              err_lc="${err_text,,}"
-              if [ "$attempt" -lt "$max_attempts" ] && [[ "$err_lc" =~ $http_net_re ]]; then
-                echo "Transient gh error on attempt ${attempt}/${max_attempts}; retrying in ${delay}s..." >&2
-                sleep "$delay"
-                attempt=$((attempt + 1))
-                continue
-              fi
-              rm -f "$out_file" "$err_file"
-              return "$rc"
-            done
-          }
+          gh_retry() { bash .github/scripts/with-download-retry.sh gh "$@"; }
 
           prepare_args=()
           input_bump="${INPUT_BUMP:-}"
           input_version="${INPUT_VERSION:-}"
           if [ -n "$input_bump" ] && [ "$input_bump" != "auto" ]; then
             case "$input_bump" in
-              major|minor|patch)
-                ;;
-              *)
-                echo "ERROR: bump must be one of auto, major, minor, patch (got '${input_bump}')" >&2
-                exit 1
-                ;;
+              major|minor|patch) ;;
+              *) echo "ERROR: invalid bump '${input_bump}'" >&2; exit 1 ;;
             esac
           fi
           if [ -n "$input_version" ] && [ -n "$input_bump" ] && [ "$input_bump" != "auto" ]; then
-            echo "ERROR: bump ('${input_bump}') and version ('${input_version}') cannot be used together" >&2
-            exit 1
+            echo "ERROR: bump and version cannot be used together" >&2; exit 1
           fi
           if [ -n "$input_version" ]; then
             prepare_args+=(--version "$input_version")
@@ -177,32 +123,13 @@ jobs:
           bump="$(jq -r '.bump // ""' <<<"$dry_json")"
           total_commits="$(jq -r '.total_commits' <<<"$dry_json")"
           user_facing_commits="$(jq -r '.user_facing_commits' <<<"$dry_json")"
+          [ "$needs_release" = "true" ] || { echo "No release needed (${current_semver})."; exit 0; }
 
-          if [ "$needs_release" != "true" ]; then
-            echo "No release needed (current ${current_semver}, ${total_commits} commits since ${base_tag})."
-            exit 0
-          fi
-
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_MIN_COMMITS:-}" ]; then
-            if ! [[ "$INPUT_MIN_COMMITS" =~ ^[0-9]+$ ]] || [ "$INPUT_MIN_COMMITS" -lt 1 ]; then
-              echo "ERROR: min_commits must be a positive integer (got '${INPUT_MIN_COMMITS}')" >&2
-              exit 1
-            fi
-            min_commits="$INPUT_MIN_COMMITS"
-          else
-            min_commits=1
-          fi
-
-          if [ "$user_facing_commits" -lt "$min_commits" ]; then
-            echo "Found ${user_facing_commits} user-facing commits since ${base_tag} (threshold ${min_commits}); deferring release train PR."
-            exit 0
-          fi
-
-          echo "Release candidate: ${current_semver} -> ${next_semver} (${bump}, ${user_facing_commits} user-facing / ${total_commits} total commits since ${base_tag})."
-          if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
-            echo "Dry-run enabled; exiting without modifying files or opening a PR."
-            exit 0
-          fi
+          min_commits="${INPUT_MIN_COMMITS:-1}"
+          [[ "$min_commits" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: min_commits must be >= 1" >&2; exit 1; }
+          [ "$user_facing_commits" -ge "$min_commits" ] || { echo "Deferring release (${user_facing_commits}/${min_commits} user-facing commits)."; exit 0; }
+          echo "Release candidate: ${current_semver} -> ${next_semver} (${bump}, ${user_facing_commits}/${total_commits} commits since ${base_tag})."
+          [ "${INPUT_DRY_RUN:-false}" = "true" ] && exit 0
 
           ./target/release/bistre-tool release-prepare --json "${prepare_args[@]}" >/dev/null
           ./target/release/bistre-tool check
@@ -217,56 +144,27 @@ jobs:
           local_tree="$(git rev-parse 'HEAD^{tree}')"
           existing_pr_json="$(gh_retry pr list --repo "$REPO" --base main --head "$RELEASE_BRANCH" --state open --json number,url --jq '.[0] // empty')"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
-
-          if [ -n "$existing_pr_json" ]; then
-            if GIT_CONFIG_COUNT=1 \
-              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
-              git fetch --depth=1 origin "refs/heads/${RELEASE_BRANCH}:refs/remotes/origin/${RELEASE_BRANCH}" 2>/dev/null; then
-              remote_tree="$(git rev-parse "refs/remotes/origin/${RELEASE_BRANCH}^{tree}" 2>/dev/null || true)"
-              if [ -n "$remote_tree" ] && [ "$remote_tree" = "$local_tree" ]; then
-                existing_url="$(jq -r '.url // ""' <<<"$existing_pr_json")"
-                echo "Release train PR ${existing_url} already matches prepared tree; skipping push."
-                exit 0
-              fi
+          git_auth() {
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" git "$@"
+          }
+          if [ -n "$existing_pr_json" ] && git_auth fetch --depth=1 origin "refs/heads/${RELEASE_BRANCH}:refs/remotes/origin/${RELEASE_BRANCH}" 2>/dev/null; then
+            remote_tree="$(git rev-parse "refs/remotes/origin/${RELEASE_BRANCH}^{tree}" 2>/dev/null || true)"
+            if [ -n "$remote_tree" ] && [ "$remote_tree" = "$local_tree" ]; then
+              echo "Release train PR already matches prepared tree; skipping push."
+              exit 0
             fi
           fi
+          git_auth push --force origin "HEAD:refs/heads/${RELEASE_BRANCH}"
 
-          GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
-            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
-            git push --force origin "HEAD:refs/heads/${RELEASE_BRANCH}"
-
-          pr_body="$(cat <<EOF
-          Automated release train preparation for \`v${next_semver}\` (${bump} bump from \`${current_semver}\`).
-
-          - Base tag: \`${base_tag}\`
-          - Commits inspected: ${user_facing_commits} user-facing / ${total_commits} total
-          - Updated \`Cargo.toml\`, \`Cargo.lock\`, \`apps/bistre_app/pubspec.yaml\`, \`packaging/windows/bistre.iss\`, \`packaging/linux/dev.bistre.bistre_app.metainfo.xml\`, \`README.md\`, and \`CHANGELOG.md\`.
-          - Verified locally with \`bistre-tool check\`.
-          EOF
-          )"
-
+          pr_body="Automated release train preparation for \`v${next_semver}\` (${bump} bump from \`${current_semver}\`, base \`${base_tag}\`, ${user_facing_commits}/${total_commits} commits)."
           if [ -z "$existing_pr_json" ]; then
             pr_url="$(gh_retry pr create --repo "$REPO" --base main --head "$RELEASE_BRANCH" --title "$commit_title" --body "$pr_body")"
             pr_number="${pr_url##*/}"
-            echo "Opened release train PR: ${pr_url}"
           else
             pr_number="$(jq -r '.number // empty' <<<"$existing_pr_json")"
-            existing_url="$(jq -r '.url // empty' <<<"$existing_pr_json")"
             gh_retry pr edit "$pr_number" --repo "$REPO" --title "$commit_title" --body "$pr_body" >/dev/null
-            echo "Updated release train PR: ${existing_url}"
           fi
-
-          if ! [[ "$pr_number" =~ ^[0-9]+$ ]]; then
-            echo "ERROR: could not determine release train PR number (got '${pr_number}')" >&2
-            exit 1
-          fi
-
-          if [ "$used_custom_token" = "true" ]; then
-            echo "Pushed with AUTOMERGE_TOKEN; pull_request event will trigger ci.yml automatically."
-          else
-            # GITHUB_TOKEN pushes do not trigger pull_request workflows; dispatch PR-scoped CI explicitly.
+          [[ "$pr_number" =~ ^[0-9]+$ ]] || { echo "ERROR: invalid PR number '${pr_number}'" >&2; exit 1; }
+          if [ "$used_custom_token" != true ]; then
             gh_retry workflow run ci.yml --repo "$REPO" --ref "$RELEASE_BRANCH" -f "pr_number=${pr_number}" -f "base_ref=main"
-            echo "Dispatched PR-scoped ci.yml on ${RELEASE_BRANCH} for PR #${pr_number}."
           fi

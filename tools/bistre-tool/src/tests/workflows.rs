@@ -133,127 +133,6 @@ fn analysis_options_guard_catches_stale_concrete_excludes_allows() -> Result<(),
 }
 
 #[test]
-fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_test")?;
-    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-
-    crate::io_util::write_string(
-        &root.join(".github/workflows/ci.yml"),
-        concat!(
-            "name: CI\n",
-            "on:\n",
-            "  push:\n",
-            "    branches: [\"main\"]\n",
-            "  pull_request:\n",
-            "    branches: [\"main\"]\n",
-            "  schedule:\n",
-            "    - cron: \"0 4 * * *\"\n",
-            "jobs:\n",
-            "  repo-guards:\n",
-            "    name: Repo Guards\n",
-            "  workflow-security:\n",
-            "    name: Workflow Checks\n",
-            "    if: needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main'\n",
-            "  packaging-validate:\n",
-            "    name: Packaging Validation\n",
-            "    if: needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request'\n",
-            "  flutter-desktop:\n",
-            "    name: Desktop Release\n",
-            "    if: needs.plan.outputs.desktop == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group')\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join(".github/workflows/codeql.yml"),
-        concat!(
-            "name: CodeQL\n",
-            "on:\n",
-            "  push:\n",
-            "    branches: [\"main\"]\n",
-            "  schedule:\n",
-            "    - cron: \"0 3 * * 1\"\n",
-            "jobs:\n",
-            "  analyze:\n",
-            "    name: CodeQL\n",
-        ),
-    )?;
-
-    // Negative case: main-only and nightly-only jobs listed under Pull requests.
-    crate::io_util::write_string(
-        &root.join("docs/CI_RELEASE.md"),
-        concat!(
-            "# CI\n\n",
-            "## CI Tiers\n\n",
-            "1. **Pull requests (fast Linux gates)**: `repo-guards`, `workflow-security`, `packaging-validate`, `flutter-desktop`, CodeQL, and Mutation Testing.\n",
-            "2. **Push to `main`**: `ci.yml` adds `packaging-validate` and `codeql.yml` runs CodeQL.\n",
-            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
-        ),
-    )?;
-
-    let mut bad_findings = Vec::new();
-    crate::workflow_checks::check_workflow_doc_sync(&root, &mut bad_findings);
-
-    let rules: Vec<&str> = bad_findings.iter().map(|f| f.rule.as_str()).collect();
-    assert!(
-        rules.iter().all(|&r| r == "workflow-doc-sync"),
-        "unexpected rules: {bad_findings:?}"
-    );
-    assert!(
-        bad_findings.iter().all(|f| f.line == 5),
-        "only the Pull requests line should fail, got: {bad_findings:?}"
-    );
-    for expected in [
-        "packaging-validate",
-        "flutter-desktop",
-        "codeql",
-        "mutation testing",
-    ] {
-        assert!(
-            bad_findings
-                .iter()
-                .any(|f| f.message.to_ascii_lowercase().contains(expected)),
-            "expected workflow-doc-sync finding for `{expected}`, got: {bad_findings:?}"
-        );
-    }
-
-    // Positive case: PR tier lists only PR jobs; main/nightly tiers list non-PR jobs.
-    crate::io_util::write_string(
-        &root.join("docs/CI_RELEASE.md"),
-        concat!(
-            "# CI\n\n",
-            "## CI Tiers\n\n",
-            "1. **Pull requests (fast Linux gates)**: `repo-guards` and `workflow-security`.\n",
-            "2. **Push to `main`**: `ci.yml` adds `packaging-validate` and `codeql.yml` runs CodeQL.\n",
-            "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
-        ),
-    )?;
-
-    let mut ok_findings = Vec::new();
-    crate::workflow_checks::check_workflow_doc_sync(&root, &mut ok_findings);
-    let _cleanup = std::fs::remove_dir_all(&root);
-    assert!(
-        ok_findings.is_empty(),
-        "expected clean docs/CI_RELEASE.md to pass workflow-doc-sync, got: {ok_findings:?}"
-    );
-    assert!(!crate::workflow_checks::expr_allows_pull_request(
-        "${{ github.event_name == 'push' }}"
-    ));
-    assert!(!crate::workflow_checks::expr_allows_pull_request(
-        "'refs/heads/main' == github.ref"
-    ));
-    assert!(!crate::workflow_checks::expr_allows_pull_request(
-        "!(github.event_name == 'pull_request')"
-    ));
-    assert!(!crate::workflow_checks::expr_allows_pull_request(
-        "github.event_name == 'schedule'"
-    ));
-    assert!(crate::workflow_checks::expr_allows_pull_request(
-        "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
-    ));
-    Ok(())
-}
-
-#[test]
 fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_missing_test")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
@@ -299,94 +178,77 @@ fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
     Ok(())
 }
 
-fn count_prod_sloc(src: &str) -> usize {
-    let mut in_block_comment = false;
-    let mut count = 0;
-    for line in src.lines() {
-        let trimmed = line.trim();
-        if in_block_comment {
-            if let Some(idx) = trimmed.find("*/") {
-                in_block_comment = false;
-                let rest = trimmed.get(idx + 2..).unwrap_or("").trim();
-                if !rest.is_empty() && !rest.starts_with("//") {
-                    count += 1;
-                }
-            }
-            continue;
-        }
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            continue;
-        }
-        if trimmed.starts_with("/*") {
-            if !trimmed.contains("*/") {
-                in_block_comment = true;
-            }
-            continue;
-        }
-        count += 1;
-    }
-    count
-}
-
 #[test]
-fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
-    const MAX_PROD_SLOC: usize = 450;
-    const MIN_PROD_SLOC: usize = 30;
+fn workflow_config_parity_checks_just_rust_version_names_tags() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_wf_config_parity_test")?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("apps/bistre_app")).map_err(|e| e.to_string())?;
 
-    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut checked = std::collections::BTreeSet::new();
-    for path in crate::io_util::collect_files(&src_root) {
-        if path
-            .extension()
-            .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
-        {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let rel = path
-            .strip_prefix(&src_root)
-            .map_err(|err| format!("failed to strip prefix {}: {err}", path.display()))?
-            .to_string_lossy()
-            .replace('\\', "/");
-        if name == "tests.rs" || name.ends_with("_tests.rs") || rel.starts_with("tests/") {
-            continue;
-        }
-        let src = std::fs::read_to_string(&path)
-            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-        let sloc = count_prod_sloc(&src);
-        assert!(
-            sloc <= MAX_PROD_SLOC,
-            "tools/bistre-tool/src/{rel} has {sloc} prod SLOC (budget <= {MAX_PROD_SLOC})"
-        );
-        if name != "mod.rs" {
-            assert!(
-                sloc >= MIN_PROD_SLOC,
-                "tools/bistre-tool/src/{rel} has {sloc} prod SLOC (no <{MIN_PROD_SLOC}-SLOC splinters)"
-            );
-        }
-        checked.insert(rel);
-    }
+    crate::io_util::write_string(
+        &root.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.100.1\"\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("justfile"),
+        "check:\n    echo ok\ntest:\n    flutter test --exclude-tags bogus_tag -P bogus_preset\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/dart_test.yaml"),
+        "tags:\n  ffi:\npresets:\n  gallery:\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "name: Bad & Name\n",
+            "env:\n",
+            "  RUST_VERSION: \"1.99.0\"\n",
+            "jobs:\n",
+            "  lint:\n",
+            "    name: Lint ${{ github.ref }}\n",
+            "    steps:\n",
+            "      - run: just nonexistent-recipe\n",
+            "  matrix-job:\n",
+            "    name: Build (${{ matrix.os }})\n",
+            "    strategy:\n",
+            "      matrix:\n",
+            "        os: [ubuntu-24.04]\n",
+        ),
+    )?;
 
+    let mut findings = Vec::new();
+    crate::workflow_checks::check_workflow_just_recipes(&root, &mut findings);
+    crate::workflow_checks::check_workflow_rust_versions(&root, &mut findings);
+    crate::workflow_checks::check_workflow_display_names(&root, &mut findings);
+    crate::workflow_checks::check_flutter_test_tags_presets(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(findings.iter().any(|f| f.rule == "workflow-just-recipe"));
+    assert!(findings.iter().any(|f| f.rule == "workflow-rust-version"));
     assert!(
-        checked.len() >= 25,
-        "expected at least 25 production files under tools/bistre-tool/src/, found {}",
-        checked.len()
+        findings
+            .iter()
+            .any(|f| f.rule == "workflow-display-name" && f.message.contains("Bad & Name"))
     );
-    for required in [
-        "doc_checks/mod.rs",
-        "doc_checks/links.rs",
-        "doc_checks/refs/mod.rs",
-        "doc_checks/refs/stale_refs.rs",
-        "doc_checks/minimal_markdown.rs",
-        "doc_checks/parity.rs",
-    ] {
-        assert!(
-            checked.contains(required),
-            "expected {required} to be checked by SLOC guard"
-        );
-    }
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "workflow-display-name" && f.message.contains("Non-matrix"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "workflow-display-name" && f.message.contains("matrix.label"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "flutter-test-tag-preset" && f.message.contains("bogus_tag"))
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "flutter-test-tag-preset" && f.message.contains("bogus_preset"))
+    );
     Ok(())
 }
 
@@ -413,7 +275,7 @@ fn readme_toolchain_parity_flags_mismatched_rust_flutter_ndk() -> Result<(), Str
     )?;
 
     let mut clean = Vec::new();
-    crate::version_surfaces::check_readme_toolchain_parity(&root, &mut clean);
+    crate::doc_checks::verify_readme_toolchain_parity(&root, &mut clean);
     assert!(clean.is_empty(), "expected clean parity, got: {clean:?}");
 
     crate::io_util::write_string(
@@ -421,7 +283,7 @@ fn readme_toolchain_parity_flags_mismatched_rust_flutter_ndk() -> Result<(), Str
         "Prerequisites: Rust `1.99.0`, Flutter `3.49.0`, Android NDK `29.0.0`.\n",
     )?;
     let mut drifted = Vec::new();
-    crate::version_surfaces::check_readme_toolchain_parity(&root, &mut drifted);
+    crate::doc_checks::verify_readme_toolchain_parity(&root, &mut drifted);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(

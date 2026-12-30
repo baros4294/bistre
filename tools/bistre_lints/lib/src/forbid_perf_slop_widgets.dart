@@ -70,9 +70,9 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _PerfSlopVisitor(this);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
+    registerCallVisitor(registry, this, (node, args) {
+      if (isViolation(node, args)) reportAtNode(node);
+    });
   }
 
   /// Pure helper for unit tests and plugin visitor.
@@ -91,7 +91,9 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
         return true;
       }
       if (target.typeName == 'IntrinsicWidth' &&
-          (_hasAncestorCall(node, 'IntrinsicWidth', prefixes) ||
+          (_hasAnyAncestorCall(node, const <String>{
+                'IntrinsicWidth',
+              }, prefixes) ||
               _isRecursiveWidgetIntrinsic(node, args, prefixes))) {
         return true;
       }
@@ -126,22 +128,6 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     return false;
   }
 
-  static bool _hasAncestorCall(
-    AstNode node,
-    String typeName,
-    Set<String> prefixes,
-  ) {
-    AstNode? cur = node.parent;
-    while (cur != null) {
-      if (cur is InstanceCreationExpression || cur is MethodInvocation) {
-        final t = extractCallTarget(cur, prefixes);
-        if (t != null && t.typeName == typeName) return true;
-      }
-      cur = cur.parent;
-    }
-    return false;
-  }
-
   static bool _isRecursiveWidgetIntrinsic(
     AstNode node,
     ArgumentList args,
@@ -164,13 +150,8 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
   }
 
   static bool _hasBoolNamedArg(ArgumentList args, String name, bool expected) {
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == name) {
-        final expr = arg.argumentExpression;
-        if (expr is BooleanLiteral && expr.value == expected) return true;
-      }
-    }
-    return false;
+    final expr = findNamedArg(args, name);
+    return expr is BooleanLiteral && expr.value == expected;
   }
 
   static bool _hasInlineCallbackClosure(ArgumentList args) {
@@ -204,25 +185,5 @@ class _ClassCallFinder extends RecursiveAstVisitor<void> {
     final t = extractCallTarget(node, prefixes);
     if (t != null && t.typeName == className) found = true;
     super.visitMethodInvocation(node);
-  }
-}
-
-class _PerfSlopVisitor extends SimpleAstVisitor<void> {
-  _PerfSlopVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (ForbidPerfSlopWidgetsRule.isViolation(node, node.argumentList)) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidPerfSlopWidgetsRule.isViolation(node, node.argumentList)) {
-      rule.reportAtNode(node);
-    }
   }
 }

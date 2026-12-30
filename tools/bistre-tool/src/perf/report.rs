@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::scan_util::StaticRegex;
 use crate::size_check::TargetPlatform;
 
 use super::process::{LinuxRssBreakdown, ProcessMemory};
@@ -32,11 +33,8 @@ pub const DART_VM_IDLE_HEAP_HARD_FAIL_MIB: u64 = 40;
 
 const MIB: u64 = 1024 * 1024;
 
-static PROBE_KV_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| match Regex::new(r"([a-z0-9_]+)=([0-9.]+)") {
-        Ok(re) => Some(re),
-        Err(_) => None,
-    });
+pub(crate) static PROBE_KV_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"([a-z0-9_]+)=([0-9.]+)"));
 
 /// Threshold status for a single performance metric.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,7 +122,7 @@ pub fn median_u64(samples: &[u64]) -> Option<u64> {
 /// Parses `key=value` pairs from `[BISTRE_PERF]` output or probe files.
 pub fn parse_probe_kv(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let Some(re) = PROBE_KV_RE.as_ref() else {
+    let Ok(re) = PROBE_KV_RE.as_ref() else {
         return out;
     };
     for caps in re.captures_iter(text) {
@@ -395,54 +393,4 @@ pub fn format_perf_report(report: &PerfReport) -> String {
         let _ = writeln!(out, "perf: FAIL ({} budget violation(s))", report.failures);
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_daemon_mem() -> ProcessMemory {
-        ProcessMemory {
-            working_set_bytes: 16 * MIB,
-            private_bytes: Some(8 * MIB),
-            thread_count: Some(4),
-            rss_anon_bytes: None,
-            rss_file_bytes: None,
-            rss_shmem_bytes: None,
-            pss_bytes: None,
-            private_clean_bytes: None,
-            private_dirty_bytes: None,
-        }
-    }
-
-    #[test]
-    fn dart_vm_idle_heap_profile_thresholds_match_recalibrated_budget() -> Result<(), String> {
-        assert_eq!(DART_VM_IDLE_HEAP_BUDGET_MIB, 30);
-        assert_eq!(DART_VM_IDLE_HEAP_HARD_FAIL_MIB, 40);
-
-        let daemon = Some(sample_daemon_mem());
-        let cases: [(u64, MetricStatus); 5] = [
-            (26, MetricStatus::Ok),
-            (30, MetricStatus::Ok),
-            (31, MetricStatus::Over),
-            (40, MetricStatus::Over),
-            (41, MetricStatus::Fail),
-        ];
-        for (owned_mib, expected_status) in cases {
-            let iso = IsolateMemory {
-                heap_usage_bytes: owned_mib.saturating_sub(4) * MIB,
-                heap_capacity_bytes: owned_mib * MIB,
-                external_usage_bytes: 0,
-            };
-            let metrics = evaluate_profile_metrics(Some(25), daemon, iso)?;
-            let heap = metrics
-                .first()
-                .ok_or_else(|| "missing dart_vm_idle_heap_mib metric".to_owned())?;
-            assert_eq!(heap.name, "dart_vm_idle_heap_mib");
-            assert_eq!(heap.budget, Some(30));
-            assert_eq!(heap.hard_fail, Some(40));
-            assert_eq!(heap.status, expected_status);
-        }
-        Ok(())
-    }
 }

@@ -4,14 +4,37 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::io_util::{self, read_string_opt};
+use crate::workspace::WorkspaceIndex;
 use crate::{
-    AUDITED_BLOCK_IN_PLACE_FILES, AUDITED_UNSAFE_FILES, Finding, async_blocking, hardcode_checks,
-    json_dom_checks, normalize_posix_rel, text_checks,
+    AUDITED_BLOCK_IN_PLACE_FILES, AUDITED_UNSAFE_FILES, Finding, async_blocking, json_dom_checks,
+    normalize_posix_rel, text_checks,
 };
 
 /// Verifies every static file-path and directory-prefix entry in `bistre-tool`'s own guard
 /// allowlists and `tools/bistre_lints/lib/src/*.dart` allowlists exists under `repo_root`.
 pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
+    check_static_allowlists(repo_root, findings);
+    check_dart_lint_allowlists(repo_root, findings);
+}
+
+/// Cached variant reusing [`WorkspaceIndex`] to avoid re-reading `tools/bistre_lints/lib/src/`.
+pub(crate) fn check_stale_guard_allowlists_with_index(
+    idx: &WorkspaceIndex,
+    findings: &mut Vec<Finding>,
+) {
+    check_static_allowlists(&idx.repo_root, findings);
+    for (rel, text) in &idx.files {
+        if rel.starts_with("tools/bistre_lints/lib/src/")
+            && Path::new(rel)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"))
+        {
+            check_dart_lint_file_allowlists(&idx.repo_root, rel, text, findings);
+        }
+    }
+}
+
+fn check_static_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
     check_allowlist_paths(
         repo_root,
         "tools/bistre-tool/src/lib.rs",
@@ -51,9 +74,9 @@ pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/hardcode_checks.rs",
+        "tools/bistre-tool/src/async_blocking/boundary_checks.rs",
         "PRESETS_BASELINE_ALLOWLIST",
-        hardcode_checks::PRESETS_BASELINE_ALLOWLIST.iter().copied(),
+        async_blocking::PRESETS_BASELINE_ALLOWLIST.iter().copied(),
         findings,
     );
     check_allowlist_dirs(
@@ -70,7 +93,31 @@ pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding
         json_dom_checks::GUARDED_HOT_PATH_FILES.iter().copied(),
         findings,
     );
-    check_dart_lint_allowlists(repo_root, findings);
+}
+
+fn check_dart_lint_file_allowlists(
+    repo_root: &Path,
+    owner_file: &str,
+    text: &str,
+    findings: &mut Vec<Finding>,
+) {
+    let mut seen = BTreeSet::new();
+    for (line_num, rel) in extract_dart_app_file_paths(text) {
+        if !seen.insert(rel.clone()) {
+            continue;
+        }
+        if !io_util::path_is_file(&repo_root.join(&rel)) {
+            findings.push(Finding::error(
+                owner_file,
+                line_num,
+                "stale-guard-allowlist",
+                format!("Dart lint file `{owner_file}` references missing file `{rel}`."),
+                format!(
+                    "Remove the stale `{rel}` path from `{owner_file}` or update it to the new path."
+                ),
+            ));
+        }
+    }
 }
 
 pub(crate) fn check_allowlist_dirs<'a>(

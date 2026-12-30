@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use crate::Finding;
-use crate::asset_checks::clean_yaml_scalar;
 use crate::io_util::{path_is_dir, path_is_file, read_string_opt};
+use crate::scan_util::clean_yaml_scalar;
 use crate::version_surfaces::verify_all_version_surfaces;
 
 /// Verifies `Cargo.toml` `[workspace.package] version` matches all versioned surfaces

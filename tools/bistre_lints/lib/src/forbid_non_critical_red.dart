@@ -2,7 +2,6 @@ import 'package:analyzer/analysis_rule/analysis_rule.dart';
 import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
@@ -41,11 +40,16 @@ class ForbidNonCriticalRedRule extends AnalysisRule {
   ) {
     if (!isBistreAppLib(context)) return;
     final relPath = repoRelativePath(normalizedRulePath(context));
-    final visitor = _NonCriticalRedVisitor(this, relPath);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
-    registry.addPrefixedIdentifier(this, visitor);
-    registry.addPropertyAccess(this, visitor);
+    registerCallAndMemberVisitor(
+      registry,
+      this,
+      onCall: (node, args) {
+        if (isCallViolation(node, args, filePath: relPath)) reportAtNode(node);
+      },
+      onMember: (node) {
+        if (isMemberViolation(node, filePath: relPath)) reportAtNode(node);
+      },
+    );
   }
 
   /// Returns true when an enclosing identifier marks a critical, error, or
@@ -205,67 +209,14 @@ class ForbidNonCriticalRedRule extends AnalysisRule {
   }
 
   static int? _namedChannelByte(ArgumentList args, String name) {
-    for (final arg in args.arguments) {
-      if (arg is NamedArgument && arg.name.lexeme == name) {
-        final v = _numLiteral(arg.argumentExpression);
-        if (v == null) return null;
-        return (v.clamp(0.0, 1.0) * 255.0).round();
-      }
-    }
-    return null;
+    final expr = findNamedArg(args, name);
+    if (expr == null) return null;
+    final v = extractNumericLiteral(expr);
+    return v == null ? null : (v.clamp(0.0, 1.0) * 255.0).round();
   }
 
-  static int? _intLiteral(Expression expr) {
-    if (expr is IntegerLiteral) return expr.value;
-    return null;
-  }
+  static int? _intLiteral(Expression expr) =>
+      expr is IntegerLiteral ? expr.value : null;
 
-  static double? _numLiteral(Expression expr) {
-    if (expr is DoubleLiteral) return expr.value;
-    if (expr is IntegerLiteral) return expr.value?.toDouble();
-    return null;
-  }
-}
-
-class _NonCriticalRedVisitor extends SimpleAstVisitor<void> {
-  _NonCriticalRedVisitor(this.rule, this.filePath);
-
-  final AnalysisRule rule;
-  final String filePath;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (ForbidNonCriticalRedRule.isCallViolation(
-      node,
-      node.argumentList,
-      filePath: filePath,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidNonCriticalRedRule.isCallViolation(
-      node,
-      node.argumentList,
-      filePath: filePath,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (ForbidNonCriticalRedRule.isMemberViolation(node, filePath: filePath)) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitPropertyAccess(PropertyAccess node) {
-    if (ForbidNonCriticalRedRule.isMemberViolation(node, filePath: filePath)) {
-      rule.reportAtNode(node);
-    }
-  }
+  static double? _numLiteral(Expression expr) => extractNumericLiteral(expr);
 }

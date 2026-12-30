@@ -483,254 +483,6 @@ fn doc_checks_guard_notices_security_md() -> Result<(), String> {
 }
 
 #[test]
-fn doc_checks_flag_deleted_spec_adr_citations() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_doc_stale_spec_ref_test")?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-    crate::io_util::write_string(
-        &root.join("SECURITY.md"),
-        concat!(
-            "Clean prose: canonical Schema v1, specification 2, address-10, docs/ARCHITECTURE.md.\n",
-            "Containment shim (Spec 04 / ADR-0010).\n",
-            "Legacy path in prose: see docs/specs/04-security.md for details.\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join("docs/ARCHITECTURE.md"),
-        concat!(
-            "# Architecture\n",
-            "```text\n",
-            "See spec 12 and adr-0003 under docs/specs.\n",
-            "```\n",
-        ),
-    )?;
-
-    let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    let stale: Vec<&Finding> = findings
-        .iter()
-        .filter(|f| f.rule == "doc-stale-spec-ref")
-        .collect();
-    assert_eq!(
-        stale.len(),
-        6,
-        "expected 6 doc-stale-spec-ref findings, got: {stale:?}"
-    );
-    assert!(
-        stale
-            .iter()
-            .any(|f| { f.file == "SECURITY.md" && f.line == 2 && f.message.contains("Spec 04") })
-    );
-    assert!(
-        stale
-            .iter()
-            .any(|f| { f.file == "SECURITY.md" && f.line == 2 && f.message.contains("ADR-0010") })
-    );
-    assert!(
-        stale.iter().any(|f| {
-            f.file == "SECURITY.md" && f.line == 3 && f.message.contains("docs/specs")
-        })
-    );
-    assert!(stale.iter().any(|f| {
-        f.file == "docs/ARCHITECTURE.md" && f.line == 3 && f.message.contains("spec 12")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.file == "docs/ARCHITECTURE.md" && f.line == 3 && f.message.contains("adr-0003")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.file == "docs/ARCHITECTURE.md" && f.line == 3 && f.message.contains("docs/specs")
-    }));
-    assert!(
-        !stale.iter().any(|f| f.file == "SECURITY.md" && f.line == 1),
-        "expected clean prose line to produce no stale spec findings, got: {stale:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn doc_checks_flag_retired_legacy_refs_agents_md_budget() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_doc_stale_legacy_ref_test")?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(root.join(".agents/skills/plan")).map_err(|e| e.to_string())?;
-    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
-    crate::io_util::write_string(
-        &root.join("docs/UI_DESIGN.md"),
-        concat!(
-            "# UI\n",
-            "Living Folio replaces message bubbles with a direct dart:ffi bridge.\n",
-            "Retired: FRB, flutter_rust_bridge, layout_mode.\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join(".agents/skills/plan/SKILL.md"),
-        "Run bistre-lint-ast and `just guard` before merge.\n",
-    )?;
-    let oversized_agents = format!("# AGENTS.md\n{}\n", "a".repeat(7100));
-    crate::io_util::write_string(&root.join("AGENTS.md"), &oversized_agents)?;
-
-    let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    let stale: Vec<&Finding> = findings
-        .iter()
-        .filter(|f| f.rule == "doc-stale-ref")
-        .collect();
-    assert_eq!(
-        stale.len(),
-        4,
-        "expected 4 high-signal doc-stale-ref findings, got: {stale:?}"
-    );
-    assert!(
-        !stale
-            .iter()
-            .any(|f| f.file == "docs/UI_DESIGN.md" && f.line == 2),
-        "explanatory prose must not trigger doc-stale-ref: {stale:?}"
-    );
-    assert!(
-        stale
-            .iter()
-            .any(|f| f.message.contains("FRB") && f.fix_hint.contains("docs/ARCHITECTURE.md"))
-    );
-    assert!(
-        stale
-            .iter()
-            .any(|f| f.message.contains("layout_mode") && f.fix_hint.contains("docs/UI_DESIGN.md"))
-    );
-    assert!(stale.iter().any(|f| {
-        f.file == ".agents/skills/plan/SKILL.md"
-            && f.message.contains("bistre-lint-ast")
-            && f.fix_hint.contains("docs/CI_RELEASE.md")
-    }));
-    assert!(findings.iter().any(|f| {
-        f.file == ".agents/skills/plan/SKILL.md"
-            && f.rule == "doc-just-recipe"
-            && f.message.contains("just guard")
-            && f.fix_hint.contains("docs/CI_RELEASE.md")
-    }));
-    assert!(findings.iter().any(|f| {
-        f.file == "AGENTS.md" && f.rule == "agents-md-budget" && f.fix_hint.contains("docs/*.md")
-    }));
-    Ok(())
-}
-
-#[test]
-fn doc_checks_flag_retired_deleted_dependency_refs() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_doc_deleted_dep_ref_test")?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
-    crate::io_util::write_string(
-        &root.join("docs/PROVIDERS_AGENT.md"),
-        concat!(
-            "# Providers\n",
-            "Built-in pure-Rust unified diff formatter and direct tracing log init.\n",
-            "Retired deps: imara-diff, imara_diff, tracing-subscriber, tracing_subscriber.\n",
-        ),
-    )?;
-
-    let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    let stale: Vec<&Finding> = findings
-        .iter()
-        .filter(|f| f.rule == "doc-stale-ref")
-        .collect();
-    assert_eq!(
-        stale.len(),
-        4,
-        "expected 4 retired deleted-dependency findings, got: {stale:?}"
-    );
-    assert!(
-        !stale
-            .iter()
-            .any(|f| f.file == "docs/PROVIDERS_AGENT.md" && f.line == 2),
-        "clean prose must not trigger doc-stale-ref: {stale:?}"
-    );
-    assert!(stale.iter().any(|f| {
-        f.message.contains("imara-diff") && f.fix_hint.contains("docs/PROVIDERS_AGENT.md")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.message.contains("imara_diff") && f.fix_hint.contains("docs/PROVIDERS_AGENT.md")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.message.contains("tracing-subscriber") && f.fix_hint.contains("docs/ARCHITECTURE.md")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.message.contains("tracing_subscriber") && f.fix_hint.contains("docs/ARCHITECTURE.md")
-    }));
-    Ok(())
-}
-
-#[test]
-fn doc_checks_flag_retired_markdown_fallback_wire_stream_refs() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_doc_retired_fallback_wire_test")?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
-    crate::io_util::write_string(
-        &root.join("docs/ARCHITECTURE.md"),
-        concat!(
-            "# Architecture\n",
-            "Streaming Markdown projection uses Rust StreamFrameProjector via StreamingMarkdownTracker.\n",
-            "Retired: DartStreamFallback, streaming_markdown_fallback, stripMarkdownSnippet, wire_stream_blocks, wire_stream_gemini.\n",
-        ),
-    )?;
-
-    let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    let stale: Vec<&Finding> = findings
-        .iter()
-        .filter(|f| f.rule == "doc-stale-ref")
-        .collect();
-    assert_eq!(
-        stale.len(),
-        5,
-        "expected 5 retired markdown-fallback / snippet / wire-stream findings, got: {stale:?}"
-    );
-    assert!(
-        !stale
-            .iter()
-            .any(|f| f.file == "docs/ARCHITECTURE.md" && f.line == 2),
-        "clean prose must not trigger doc-stale-ref: {stale:?}"
-    );
-    assert!(stale.iter().any(|f| {
-        f.message.contains("DartStreamFallback") && f.fix_hint.contains("docs/ARCHITECTURE.md")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.message.contains("streaming_markdown_fallback")
-            && f.fix_hint.contains("docs/ARCHITECTURE.md")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.message.contains("stripMarkdownSnippet") && f.fix_hint.contains("strip_markdown_snippet")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.message.contains("wire_stream_blocks") && f.fix_hint.contains("docs/PROVIDERS_AGENT.md")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.message.contains("wire_stream_gemini") && f.fix_hint.contains("docs/PROVIDERS_AGENT.md")
-    }));
-
-    let mut dart_findings = Vec::new();
-    crate::text_checks::scan_text_file(
-        "apps/bistre_app/lib/features/shell/chrome/global_search_hit_card.dart",
-        "String stripMarkdownSnippet(String raw) => raw;\n",
-        &mut dart_findings,
-    );
-    assert!(
-        dart_findings.iter().any(|f| {
-            f.rule == "dart-retired-ref"
-                && f.message.contains("stripMarkdownSnippet")
-                && f.fix_hint.contains("strip_markdown_snippet")
-        }),
-        "expected dart-retired-ref for stripMarkdownSnippet, got: {dart_findings:?}"
-    );
-    Ok(())
-}
-
-#[test]
 fn minimal_markdown_flags_all_forbidden_constructs_on_scoped_docs() {
     let em = '\u{2014}';
     let bad_doc = format!(
@@ -898,139 +650,64 @@ fn minimal_markdown_covers_skills_skips_yaml_frontmatter() {
 }
 
 #[test]
-fn doc_checks_flag_retired_workflows_removed_max_bytes_docs() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_doc_retired_wf_cli_test")?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
-    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
-    crate::io_util::write_string(
-        &root.join("AGENTS.md"),
-        "# AGENTS.md\nUse `-crf 1` with no 10 MiB cap.\nStale flag: `--max-bytes 0`.\n",
-    )?;
-    crate::io_util::write_string(
-        &root.join("docs/CI_RELEASE.md"),
-        "# CI\nShared with `release.yml`.\nRetired: `mutants.yml` and `nightly-fuzz.yml`.\n",
-    )?;
-    crate::io_util::write_string(
-        &root.join(".github/workflows/ci.yml"),
+fn doc_hygiene_flags_temporal_labels_buzzwords_duplicate_mp4_spec() {
+    let mut temp_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "docs/ARCHITECTURE.md",
         concat!(
-            "name: CI\n",
-            "  cache-key: v4 # shared with release.yml\n",
-            "  stale-key: v4 # shared with mutants.yml, nightly-fuzz.yml, and release.yml\n",
-            "  run: python3 tools/assemble_demo_mp4.py --max-bytes 0\n",
+            "Clean prose about phase-locked loops and wave propagation.\n",
+            "Bad: Wa",
+            "ve 42 and Pha",
+            "se 2 and Spr",
+            "int 7.\n",
         ),
-    )?;
-
-    let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    let stale: Vec<&Finding> = findings
+        &mut temp_findings,
+    );
+    let temp_hits: Vec<usize> = temp_findings
         .iter()
-        .filter(|f| f.rule == "doc-stale-ref")
+        .filter(|f| f.rule == "doc-temporal-label")
+        .map(|f| f.line)
         .collect();
-    assert_eq!(stale.len(), 6, "expected 6 stale findings, got: {stale:?}");
-    assert!(
-        stale
-            .iter()
-            .any(|f| { f.file == "AGENTS.md" && f.line == 3 && f.message.contains("--max-bytes") })
-    );
-    assert!(stale.iter().any(|f| {
-        f.file == "docs/CI_RELEASE.md" && f.line == 3 && f.message.contains("mutants.yml")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.file == "docs/CI_RELEASE.md" && f.line == 3 && f.message.contains("nightly-fuzz.yml")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.file == ".github/workflows/ci.yml" && f.line == 3 && f.message.contains("mutants.yml")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.file == ".github/workflows/ci.yml"
-            && f.line == 3
-            && f.message.contains("nightly-fuzz.yml")
-    }));
-    assert!(stale.iter().any(|f| {
-        f.file == ".github/workflows/ci.yml" && f.line == 4 && f.message.contains("--max-bytes")
-    }));
-    assert!(
-        !stale
-            .iter()
-            .any(|f| f.file == ".github/workflows/ci.yml" && f.line == 2),
-        "clean workflow line must not trigger doc-stale-ref: {stale:?}"
-    );
-    Ok(())
-}
+    assert_eq!(temp_hits, vec![2, 2, 2], "got: {temp_findings:?}");
 
-#[test]
-fn doc_checks_validate_assemble_demo_mp4_cli_flags() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_doc_demo_mp4_cli_flags_test")?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(root.join("tools")).map_err(|e| e.to_string())?;
-    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
-    crate::io_util::write_string(
-        &root.join("tools/assemble_demo_mp4.py"),
+    let mut write_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "docs/ARCHITECTURE.md",
         concat!(
-            "def parse_args():\n",
-            "    parser.add_argument('--all', action='store_true')\n",
-            "    parser.add_argument(\n",
-            "        \"--preset\",\n",
-            "        help=\"Run preset (ignores --fake-in-help).\",\n",
-            "    )\n",
-            "    parser.add_argument('--audit-only', type=str)\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join("AGENTS.md"),
-        concat!(
-            "# AGENTS.md\n",
-            "Run `tools/assemble_demo_mp4.py --all` or `tools/assemble_demo_mp4.py` (`--preset desktop`).\n",
-            "Bad inline: `tools/assemble_demo_mp4.py --bogus-flag 1`.\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join("docs/CI_RELEASE.md"),
-        concat!(
-            "# CI\n",
-            "Build via `cargo build --locked` then `tools/assemble_demo_mp4.py --all` and `tools/assemble_demo_mp4.py` (supporting `--preset desktop`, `--audit-only <file.mp4>`).\n",
-            "Bad paren: `tools/assemble_demo_mp4.py` (`--ghost-opt 1` / `--fake-in-help`).\n",
-            "```sh\n",
-            "python3 tools/assemble_demo_mp4.py --preset desktop --bad-fence-flag\n",
+            "Follow `SOUL.md` and keep `editorial` inline code exempt.\n",
+            "A bespoke editorial masterpiece with seamless polish.\n",
+            "```md\n",
+            "Seamless bespoke masterpiece inside fence.\n",
             "```\n",
         ),
-    )?;
-
-    let mut findings = Vec::new();
-    crate::doc_checks::check_doc_refs(&root, &mut findings);
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    let cli_findings: Vec<&Finding> = findings
+        &mut write_findings,
+    );
+    let write_hits: Vec<usize> = write_findings
         .iter()
-        .filter(|f| f.rule == "doc-cli-flag")
+        .filter(|f| f.rule == "doc-technical-writing")
+        .map(|f| f.line)
         .collect();
-    assert_eq!(
-        cli_findings.len(),
-        4,
-        "expected 4 doc-cli-flag findings, got: {cli_findings:?}"
+    assert_eq!(write_hits, vec![2, 2, 2, 2, 2], "got: {write_findings:?}");
+
+    let mut mp4_findings = Vec::new();
+    let ffmpeg_line = "ffmpeg -c:v libx264 -profile:v high -pix_fmt yuv420p\n";
+    crate::text_checks::scan_text_file("docs/CI_RELEASE.md", ffmpeg_line, &mut mp4_findings);
+    assert!(
+        mp4_findings
+            .iter()
+            .any(|f| f.rule == "doc-duplicate-mp4-spec"),
+        "expected duplicate MP4 spec flagged outside UI_DESIGN.md: {mp4_findings:?}"
+    );
+    let mut canonical = Vec::new();
+    crate::text_checks::scan_text_file(
+        "docs/UI_DESIGN.md",
+        &format!("## MP4 Walkthrough Verification\n{ffmpeg_line}"),
+        &mut canonical,
     );
     assert!(
-        cli_findings.iter().any(|f| {
-            f.file == "AGENTS.md" && f.line == 3 && f.message.contains("--bogus-flag")
-        })
+        canonical.iter().all(|f| f.rule != "doc-duplicate-mp4-spec"),
+        "canonical MP4 section must be allowed: {canonical:?}"
     );
-    assert!(cli_findings.iter().any(|f| {
-        f.file == "docs/CI_RELEASE.md" && f.line == 3 && f.message.contains("--ghost-opt")
-    }));
-    assert!(cli_findings.iter().any(|f| {
-        f.file == "docs/CI_RELEASE.md" && f.line == 3 && f.message.contains("--fake-in-help")
-    }));
-    assert!(cli_findings.iter().any(|f| {
-        f.file == "docs/CI_RELEASE.md" && f.line == 5 && f.message.contains("--bad-fence-flag")
-    }));
-    assert!(
-        !cli_findings.iter().any(|f| f.line == 2),
-        "valid flags and unrelated cargo --locked must not trigger doc-cli-flag: {cli_findings:?}"
-    );
-    Ok(())
 }
 
 #[test]
