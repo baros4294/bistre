@@ -234,76 +234,107 @@ class BranchFoldBannerCard extends StatelessWidget {
         l10n = BistreLocalizations.of(context);
     final hc = theme.reducedEffects;
     final railColor = hc ? theme.borderControl : theme.accentBrass;
-    return BistreSpacing.symV(8).pad(
-      DecoratedBox(
-        key: const ValueKey<String>('branch_fold_banner'),
-        decoration: BoxDecoration(
-          color: hc
-              ? theme.bgSurface
-              : theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.54),
-          borderRadius: BistreRadius.card,
-          border: Border.all(
-            color: hc ? theme.borderControl : theme.borderHairline,
-          ),
-        ),
-        child: BistreSpacing.xy(14, 10).pad(
-          bistreColumn([
-            SizedBox(
-              width: double.infinity,
-              child: bistreWrap(
-                [
-                  bistreWrap(
-                    [
-                      bistreRow([
-                        BistreUiIcon.branchTree.glyph(13, railColor),
-                        InkText.label(
-                          l10n.t(L10nKey.chatCompactedTitle),
-                          color: railColor,
-                          isHeader: true,
-                        ).flexible,
-                      ], spacing: 6),
-                      if (fold.foldedCount > 0)
-                        InkText(
-                          l10n.t(L10nKey.chatBranchFoldCount, {
-                            'count': fold.foldedCount,
-                          }),
-                          role: InkTextRole.sectionEyebrow,
-                          color: theme.inkMuted,
-                          tabularFigures: true,
+    final borderColor = hc ? theme.borderControl : theme.borderHairline;
+    final surfaceBg = hc
+        ? theme.bgSurface
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.58);
+    final card = DecoratedBox(
+      key: const ValueKey<String>('branch_fold_banner'),
+      decoration: BoxDecoration(
+        color: surfaceBg,
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: borderColor),
+      ),
+      child: BistreSpacing.xy(14, 10).pad(
+        bistreColumn([
+          SizedBox(
+            width: double.infinity,
+            child: bistreWrap(
+              [
+                bistreWrap(
+                  [
+                    bistreRow([
+                      BistreUiIcon.branchTree.glyph(13, railColor),
+                      InkText.label(
+                        l10n.t(L10nKey.chatCompactedTitle),
+                        color: railColor,
+                        isHeader: true,
+                      ).flexible,
+                    ], spacing: 6),
+                    if (fold.foldedCount > 0)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: hc
+                              ? theme.bgCanvas
+                              : theme.bgElevated.withValues(alpha: 0.72),
+                          borderRadius: BistreRadius.tiny,
+                          border: Border.all(color: borderColor),
                         ),
-                    ],
-                    spacing: BistreSpacing.s8,
-                    runSpacing: BistreSpacing.s4,
-                    center: true,
-                  ),
-                  if (onUnfold != null)
-                    EngravedButton(
-                      label: l10n.t(L10nKey.chatBranchFoldUnfold),
-                      trailing: VSyncDisclosureChevron(
-                        open: unfolding,
-                        vertical: true,
-                        size: 12,
-                        color: theme.inkSecondary,
-                        reduceMotionOverride: reduceMotionOverride,
+                        child: BistreSpacing.xy(6, 2).pad(
+                          InkText(
+                            l10n.t(L10nKey.chatBranchFoldCount, {
+                              'count': fold.foldedCount,
+                            }),
+                            role: InkTextRole.sectionEyebrow,
+                            color: theme.inkSecondary,
+                            tabularFigures: true,
+                          ),
+                        ),
                       ),
-                      compact: true,
-                      onPressed: unfolding ? null : onUnfold,
+                  ],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
+                  center: true,
+                ),
+                if (onUnfold != null)
+                  EngravedButton(
+                    label: l10n.t(L10nKey.chatBranchFoldUnfold),
+                    trailing: VSyncDisclosureChevron(
+                      open: unfolding,
+                      vertical: true,
+                      size: 12,
+                      color: theme.inkSecondary,
+                      reduceMotionOverride: reduceMotionOverride,
                     ),
-                ],
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
+                    compact: true,
+                    onPressed: unfolding ? null : onUnfold,
+                  ),
+              ],
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s8,
+              alignment: WrapAlignment.spaceBetween,
+              center: true,
+            ),
+          ),
+          InkText.compact(
+            fold.summary,
+            color: theme.inkSecondary,
+            textDirection: contentDirection(fold.summary),
+          ),
+        ], spacing: 6),
+      ),
+    );
+    if (hc) return BistreSpacing.symV(8).pad(card);
+    return BistreSpacing.symV(8).pad(
+      bistreColumn([
+        card,
+        BistreSpacing.sym(14).pad(
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: surfaceBg,
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(BistreRadius.r6),
+              ),
+              border: BorderDirectional(
+                start: BorderSide(color: borderColor),
+                end: BorderSide(color: borderColor),
+                bottom: BorderSide(color: borderColor),
               ),
             ),
-            InkText.compact(
-              fold.summary,
-              color: theme.inkSecondary,
-              textDirection: contentDirection(fold.summary),
-            ),
-          ], spacing: 6),
+            child: const SizedBox(height: 4, width: double.infinity),
+          ),
         ),
-      ),
+      ]),
     );
   }
 }

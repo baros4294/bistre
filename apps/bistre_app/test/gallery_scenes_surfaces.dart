@@ -58,6 +58,18 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
+    'surface-branch-navigator-sepia',
+    theme: 'sepia',
+    prepare: (s) async {
+      final trigger = find.byKey(
+        const ValueKey<String>('passage_branch_counter'),
+      );
+      await s.tester.ensureVisible(trigger.last);
+      await s.tester.pumpAndSettle();
+      await s.tap(trigger.last);
+    },
+  );
+  await g.shoot(
     'surface-global-search-modal',
     fixtures: seedGallerySearchHits,
     prepare: (s) async {

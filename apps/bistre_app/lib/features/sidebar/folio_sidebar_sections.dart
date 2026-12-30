@@ -271,24 +271,30 @@ Widget sidebarQuietFooter(
             onTap: () => onCloseThen(ctrl.openSettings),
           ).exp,
           if (showStudioButton)
-            BistreIconButton(
-              icon: BistreUiIcon.server,
+            AdaptiveTapTarget(
+              compact: true,
+              child: BistreIconButton(
+                icon: BistreUiIcon.server,
+                size: 15,
+                dimension: 30,
+                active: ctrl.workbenchOpen,
+                semanticsLabel: l10n.t(L10nKey.studioTitle),
+                onPressed: () => onCloseThen(ctrl.toggleWorkbench),
+              ),
+            ),
+          AdaptiveTapTarget(
+            compact: true,
+            child: BistreIconButton(
+              icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+              morphIcon: true,
               size: 15,
               dimension: 30,
-              active: ctrl.workbenchOpen,
-              semanticsLabel: l10n.t(L10nKey.studioTitle),
-              onPressed: () => onCloseThen(ctrl.toggleWorkbench),
+              color: theme.inkSecondary,
+              semanticsLabel: l10n.t(
+                ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
+              ),
+              onPressed: ctrl.toggleTheme,
             ),
-          BistreIconButton(
-            icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-            morphIcon: true,
-            size: 15,
-            dimension: 30,
-            color: theme.inkSecondary,
-            semanticsLabel: l10n.t(
-              ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
-            ),
-            onPressed: ctrl.toggleTheme,
           ),
         ],
         spacing: 4,

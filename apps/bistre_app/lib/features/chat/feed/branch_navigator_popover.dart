@@ -9,6 +9,7 @@ import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -165,7 +166,7 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
         _scroll,
         index: next,
         itemCount: matches.length,
-        itemExtent: 58,
+        itemExtent: 58.0 * textScaleOf(context),
         reduceMotionOverride: widget.reduceMotionOverride,
       );
       return KeyEventResult.handled;
@@ -227,7 +228,9 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
                       )
                     : ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxHeight: (matches.length * 60.0).clamp(60.0, 300.0),
+                          maxHeight:
+                              (matches.length * 64.0 * textScaleOf(context))
+                                  .clamp(64.0, 340.0),
                         ),
                         child: ScrollEdgeFade(
                           fadeColor: theme.bgElevated,
@@ -236,6 +239,7 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
                               'branch_navigator_list',
                             ),
                             controller: _scroll,
+                            shrinkWrap: matches.length <= 8,
                             itemCount: matches.length,
                             itemBuilder: (_, i) => BranchNavigatorTreeRow(
                               key: ValueKey<String>(
@@ -245,6 +249,9 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
                               isActive: matches[i].index == widget.activeIndex,
                               isSelected: i == _selectedRow,
                               isFirst: i == 0,
+                              isLast: i == matches.length - 1,
+                              isCompared: matches[i].isCompared,
+                              searchQuery: _queryCtrl.text,
                               reduceMotionOverride: widget.reduceMotionOverride,
                               onSelect: () =>
                                   widget.onSelectBranch(matches[i].index),

@@ -149,24 +149,27 @@ class BranchCompareHeader extends StatelessWidget {
       active: safeCompare == activeIndex,
       reduceMotionOverride: reduceMotionOverride,
     );
-    final closeBtn = bistreCloseButton(
-      l10n.t(L10nKey.chatBranchCompareClose),
-      onClose,
-      size: 13,
-      dimension: 28,
+    final closeBtn = AdaptiveTapTarget(
+      compact: true,
+      child: bistreCloseButton(
+        l10n.t(L10nKey.chatBranchCompareClose),
+        onClose,
+        size: 13,
+        dimension: 30,
+      ),
     );
     return compact
         ? bistreColumn([
             bistreRow([pickerA.exp, closeBtn], spacing: 6, max: true),
-            bistreRow([swapBtn, pickerB.exp], spacing: 6, max: true),
+            bistreRow([pickerB.exp, swapBtn], spacing: 6, max: true),
           ], spacing: 6)
         : bistreRow(
             [
-              bistreRow([
-                pickerA.flexible,
-                swapBtn,
-                pickerB.flexible,
-              ], spacing: 6).exp,
+              bistreRow(
+                [pickerA.exp, swapBtn, pickerB.exp],
+                spacing: 6,
+                max: true,
+              ).exp,
               closeBtn,
             ],
             spacing: BistreSpacing.s8,

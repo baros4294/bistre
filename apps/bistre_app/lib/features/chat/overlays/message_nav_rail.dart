@@ -16,6 +16,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller_models.dart'
+    show BranchSlotInfo;
 
 part 'message_nav_map_popover.dart';
 
@@ -55,6 +57,7 @@ class MessageNavRail extends StatefulWidget {
     required this.onJumpToIndex,
     this.onHoverChanged,
     this.onFocusChanged,
+    this.branchSlotForNode,
     this.revealOnFocus = false,
     this.reduceMotionOverride = false,
   });
@@ -65,6 +68,7 @@ class MessageNavRail extends StatefulWidget {
   final VoidCallback onJumpTop, onJumpPrev, onJumpNext, onJumpLatest;
   final ValueChanged<int> onJumpToIndex;
   final ValueChanged<bool>? onHoverChanged, onFocusChanged;
+  final BranchSlotInfo? Function(String nodeId)? branchSlotForNode;
 
   @override
   State<MessageNavRail> createState() => _MessageNavRailState();
@@ -234,6 +238,7 @@ class _MessageNavRailState extends State<MessageNavRail>
                 mapLink: _mapLink,
                 anchorContext: _railKey.currentContext,
                 reduceMotionOverride: widget.reduceMotionOverride,
+                branchSlotForNode: widget.branchSlotForNode,
                 onDismiss: _mapOverlay.hide,
                 onJumpToIndex: widget.onJumpToIndex,
               ),
