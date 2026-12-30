@@ -751,35 +751,39 @@ class MainActivityTest {
     }
 
     @Test
-    fun trimHostMemoryWaitsForUiAndRasterDrainAfterLowMemoryWarning() {
+    fun trimHostMemoryDrainsMainLooperIdleWithoutChoreographerAndRunsGc() {
         val (activity, messenger) = createActivityWithChannels()
-        val events = mutableListOf<String>()
-        var pendingDrain: Runnable? = null
+        val events = CopyOnWriteArrayList<String>()
         activity.lowMemoryWarningHookForTest = { events.add("low_memory_warning") }
-        activity.postTrimDrainHookForTest = { next ->
-            events.add("drain_scheduled")
-            pendingDrain = next
-        }
+        activity.gcHookForTest = { events.add("gc") }
 
         val pending = messenger.invokeDeferred(
             AndroidHostContract.DESKTOP_HOST_CHANNEL,
             AndroidHostContract.METHOD_TRIM_HOST_MEMORY,
         )
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-
-        assertEquals(listOf("low_memory_warning", "drain_scheduled"), events)
+        Handler(Looper.getMainLooper()).post { events.add("main_task_before_idle") }
+        assertEquals(listOf("low_memory_warning"), events)
         assertNull(
-            "trimHostMemory must stay pending until UI/Raster drain finishes",
+            "trimHostMemory must wait for main-looper idle before running GC and replying",
             pending.get(),
         )
 
-        requireNotNull(pendingDrain).run()
+        val mainShadow = Shadows.shadowOf(Looper.getMainLooper())
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
         while (pending.get() == null && System.nanoTime() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            mainShadow.idle()
             Thread.sleep(10)
         }
         assertEquals(ChannelOutcome.Success(true), pending.get())
+        assertEquals(
+            listOf("low_memory_warning", "main_task_before_idle", "gc"),
+            events,
+        )
+        assertEquals(
+            "No Choreographer frame or leftover drain timeout should remain queued",
+            java.time.Duration.ZERO,
+            mainShadow.nextScheduledTaskTime,
+        )
         assertEquals(1, activity.hostMemoryTrimCountForTest.get())
     }
 
