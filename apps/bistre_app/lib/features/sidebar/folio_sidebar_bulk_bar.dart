@@ -112,10 +112,6 @@ class SidebarBulkActionBar extends StatelessWidget {
             theme.bgSurface,
           );
     final hasSelection = selectedCount > 0;
-    final countRaw = '$selectedCount';
-    final countSuffix = l10n.t(L10nKey.sidebarBulkSelectedCount, {
-      'count': '',
-    }).trim();
     return ColoredBox(
       key: const ValueKey<String>('sidebar_bulk_action_bar'),
       color: barBg,
@@ -131,20 +127,7 @@ class SidebarBulkActionBar extends StatelessWidget {
               child: const SizedBox(width: 2.5, height: 14),
             ),
             const SizedBox(width: 7),
-            InkText(
-              countRaw,
-              role: InkTextRole.labelStrong,
-              color: theme.inkPrimary,
-              tabularFigures: true,
-              textDirection: TextDirection.ltr,
-              singleLine: true,
-            ),
-            const SizedBox(width: 5),
-            InkText.caption(
-              countSuffix,
-              color: theme.inkSecondary,
-              singleLine: true,
-            ).exp,
+            _buildSelectionLabel(theme, l10n).exp,
             bistreCloseButton(
               l10n.t(L10nKey.sidebarBulkClear),
               onClear,
@@ -160,6 +143,37 @@ class SidebarBulkActionBar extends StatelessWidget {
         ),
       ]),
     );
+  }
+
+  Widget _buildSelectionLabel(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    const token = '\uE000';
+    final template = l10n.t(L10nKey.sidebarBulkSelectedCount, const {
+      'count': token,
+    });
+    final idx = template.indexOf(token);
+    final prefix = (idx >= 0 ? template.substring(0, idx) : '').trim();
+    final suffix =
+        (idx >= 0 ? template.substring(idx + token.length) : template).trim();
+    final countWidget = InkText(
+      '$selectedCount',
+      key: const ValueKey<String>('sidebar_bulk_count_value'),
+      role: InkTextRole.labelStrong,
+      color: theme.inkPrimary,
+      tabularFigures: true,
+      textDirection: TextDirection.ltr,
+      singleLine: true,
+    );
+    Widget caption(String text) => Flexible(
+      child: InkText.caption(text, color: theme.inkSecondary, singleLine: true),
+    );
+    return bistreRow([
+      if (prefix.isNotEmpty) ...[caption(prefix), const SizedBox(width: 5)],
+      countWidget,
+      if (suffix.isNotEmpty) ...[const SizedBox(width: 5), caption(suffix)],
+    ], max: true);
   }
 
   Widget _buildActionRow(
