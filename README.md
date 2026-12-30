@@ -3,7 +3,7 @@
 Local-first, zero-telemetry AI client for Windows, Linux, and Android.
 Bistre pairs one pure-Rust engine with a pure-Widgets Flutter UI layer.
 
-Links: [Download](#download) · [Releases](https://github.com/baros4294/bistre/releases) · [v3.0.2 Changelog](CHANGELOG.md) · [CI](https://github.com/baros4294/bistre/actions/workflows/ci.yml) · [MIT License](LICENSE)
+Links: [Download](#download) · [Releases](https://github.com/baros4294/bistre/releases) · [v3.1.0 Changelog](CHANGELOG.md) · [CI](https://github.com/baros4294/bistre/actions/workflows/ci.yml) · [MIT License](LICENSE)
 
 [![Bistre desktop 1080p60 walkthrough with pointer interactions: Light Bistre welcome, searchable model picker, live thinking and streamed reply, LaTeX math, GFM tables, Mermaid diagrams, inline find and global search, live voice transcripts, Studio Workbench, Command Palette and Settings, and Dark Bistre theme](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-desktop.png)](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-60fps.mp4)
 
@@ -17,11 +17,11 @@ Mobile (1080x2340, 60 fps): [Watch mobile 1080p60 MP4 demo](https://github.com/b
 
 Verify signed updates offline in Settings > Data.
 
-- Windows (`x64`): [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v3.0.2/bistre-v3.0.2-windows-x64-setup.exe), [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v3.0.2/bistre-v3.0.2-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.0.2/sha256sums-windows-x64.txt). Per-user install with native Win11 DWM frame (unsigned; SmartScreen may prompt).
-- Android (`arm64-v8a`): [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v3.0.2/bistre-v3.0.2-android-arm64.apk), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.0.2/sha256sums-android-arm64.txt). 16 KB ELF alignment, Keystore vault, and foreground service for live runs.
-- Linux (`x64`): [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v3.0.2/bistre-v3.0.2-linux-x64.AppImage), [`.deb`](https://github.com/baros4294/bistre/releases/download/v3.0.2/bistre-v3.0.2-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v3.0.2/bistre-v3.0.2-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v3.0.2/bistre-v3.0.2-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.0.2/sha256sums-linux-x64.txt). Native Wayland/X11 with an active-scoped background daemon.
+- Windows (`x64`): [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v3.1.0/bistre-v3.1.0-windows-x64-setup.exe), [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v3.1.0/bistre-v3.1.0-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.1.0/sha256sums-windows-x64.txt). Per-user install with native Win11 DWM frame (unsigned; SmartScreen may prompt).
+- Android (`arm64-v8a`): [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v3.1.0/bistre-v3.1.0-android-arm64.apk), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.1.0/sha256sums-android-arm64.txt). 16 KB ELF alignment, Keystore vault, and foreground service for live runs.
+- Linux (`x64`): [AppImage (`.AppImage`)](https://github.com/baros4294/bistre/releases/download/v3.1.0/bistre-v3.1.0-linux-x64.AppImage), [`.deb`](https://github.com/baros4294/bistre/releases/download/v3.1.0/bistre-v3.1.0-linux-x64.deb), [`.rpm`](https://github.com/baros4294/bistre/releases/download/v3.1.0/bistre-v3.1.0-linux-x64.rpm), [`.tar.gz`](https://github.com/baros4294/bistre/releases/download/v3.1.0/bistre-v3.1.0-linux-x64.tar.gz), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.1.0/sha256sums-linux-x64.txt). Native Wayland/X11 with an active-scoped background daemon.
 
-Platform ABI policy (v3.0.2): Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only, preserving 16 KB page alignment and APK size budgets). macOS and iOS are unsupported in v3.0.2.
+Platform ABI policy (v3.1.0): Windows (`x64`), Linux (`x64`), and Android (`arm64-v8a` only, preserving 16 KB page alignment and APK size budgets). macOS and iOS are unsupported in v3.1.0.
 
 ## Capabilities
 

@@ -2,6 +2,33 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.1.0
+
+### UI, Motion, and Layout
+
+- Sidebar and drawer state machine: Unified sidebar, drawer, and shell layout transitions into a single-source state machine with critically damped spring motion across onboarding, overlays, and modal chrome.
+- UI module decomposition: Decomposed Flutter chat, composer, markdown, sidebar, shell, settings, studio, color studio, overlay, and lightbox monoliths into deep modules under 450 production SLOC per file.
+- Visual hierarchy and controls: Upgraded typography, spacing, surface hierarchy, APCA focus rings, and interactive overlays across chat, composer dock, context gauge, model picker, global search, sidebar, settings, color studio, and attachment lightbox.
+- Visual and layout defect fixes: Fixed inline code wrap spacing, 200% text-scale phone model picker bounds, Arabic RTL search caret clearance, settings gear icon centering, and Windows `OnDestroy` shutdown state handling.
+
+### Desktop Audio and Native Backend
+
+- Unified Rust FFI desktop audio: Moved Windows and Linux desktop audio playback and microphone capture into Rust FFI, replacing the Windows C++ `MethodChannel` audio path and fixing `playWavBytes_missing_plugin` and `startMicCapture_missing_plugin` in dictate and live voice modes.
+- Native backend decomposition: Decomposed oversized Rust, Android Kotlin, Windows C++, and Linux GTK runner modules across `bistre-core`, `bistre-protocol`, `bistre-storage`, `bistre-daemon`, `bistre-ipc-client`, and platform runners so 0 Dart and 0 Rust production files exceed 450 production SLOC.
+- Daily-user journey E2E coverage: Added 20/20 non-mocked daily-user journey E2E tests covering real FFI, daemon IPC, and desktop audio playback and capture paths.
+
+### Performance and Memory
+
+- Desktop idle memory and frame pacing: Reduced Windows release idle working set from 175 MiB to 65 MiB private and 106 MiB RSS, and Linux idle memory to 66 MiB private and 80 MiB RSS without foreground UI eviction, while maintaining 0.00% UI jank.
+- Startup, streaming, and cache efficiency: Unified transient Dart caches under a byte-budgeted coordinator, eliminated per-frame painter and off-viewport markdown allocations, used zero-copy SSE framing and zero-sized `WireErr`, and trimmed desktop and Android cold-start paths.
+- Binary and Android FFI size: Shrunk `libbistre_ffi.so`, `bistre-daemon`, and Android APK packaging overhead via linker `--icf=all`, pruned release features, font table stripping, and R8 profile optimization.
+
+### CI and Guards
+
+- Sharded Flutter tests and golden stability: Generated deterministic Flutter test shards through `bistre-tool` with duplicate-alias guards and unified the `flutter-goldens` test invocation to eliminate the `impellerc` shader race.
+- Desktop smoke gates and faster pipelines: Added headless desktop `--self-test` smoke gates for Linux and Windows release workflows, removed redundant `--analyze-size` release builds, enabled unconditional pub caching, and deduplicated Windows Rust audio tests.
+- Static, C-ABI, and doc guards: Added bidirectional C-ABI symbol matching, stale guard allowlist verification across Rust and Dart lints, `perf-budget-doc-sync` coverage for size and memory budgets, and expanded `no-hot-path-json-dom` checks for extracted submodules.
+
 ## v3.0.2
 
 ### Fixed
