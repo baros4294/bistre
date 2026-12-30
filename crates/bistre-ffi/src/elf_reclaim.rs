@@ -1,7 +1,7 @@
-//! Android ELF read-only segment page advisor (`dl_iterate_phdr` + `madvise(MADV_DONTNEED)`).
+//! Pure Android ELF read-only segment filtering and interior page-alignment helpers.
 //!
-//! Pure segment-filtering and interior page-alignment helpers are compiled on host tests as well
-//! as Android; the `unsafe` FFI shell is isolated to `#[cfg(target_os = "android")]`.
+//! Used by the audited `dl_iterate_phdr` + `madvise(MADV_DONTNEED)` shell in `lib.rs` on Android
+//! and unit-tested on host builds.
 
 const ELF_PT_LOAD: u32 = 1;
 const ELF_PF_W: u32 = 2;
@@ -46,102 +46,6 @@ pub(crate) const fn interior_page_aligned_range(
         return None;
     }
     Some((aligned_start, aligned_end - aligned_start))
-}
-
-/// Advises the Android kernel to drop clean file-backed read-only pages belonging to
-/// `libbistre_ffi.so` and `libapp.so` so idle `.apk mmap` PSS shrinks without mutating state.
-#[cfg(target_os = "android")]
-pub(crate) fn advise_readonly_elf_segments() {
-    #[expect(
-        unsafe_code,
-        reason = "POSIX sysconf(_SC_PAGESIZE) is a thread-safe libc query returning the host page size."
-    )]
-    // SAFETY: `sysconf(_SC_PAGESIZE)` takes a constant selector and has no pointer preconditions.
-    let raw_page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-    let Ok(page_size) = usize::try_from(raw_page_size) else {
-        return;
-    };
-    if page_size == 0 || !page_size.is_power_of_two() {
-        return;
-    }
-
-    let mut page_size_arg = page_size;
-    let data_ptr = (&raw mut page_size_arg).cast::<libc::c_void>();
-    #[expect(
-        unsafe_code,
-        reason = "Bionic dl_iterate_phdr enumerates loaded ELF shared objects with a C callback."
-    )]
-    // SAFETY: `advise_phdr_callback` only reads `dl_phdr_info` fields provided by Bionic and
-    // dereferences `data_ptr`, which points to the live stack-local `page_size_arg` for the
-    // duration of `dl_iterate_phdr`.
-    unsafe {
-        let _rc = libc::dl_iterate_phdr(Some(advise_phdr_callback), data_ptr);
-    }
-}
-
-#[cfg(target_os = "android")]
-#[expect(
-    unsafe_code,
-    reason = "dl_iterate_phdr C callback reads Bionic dl_phdr_info and calls madvise(MADV_DONTNEED) on interior read-only ELF spans."
-)]
-unsafe extern "C" fn advise_phdr_callback(
-    info: *mut libc::dl_phdr_info,
-    _size: libc::size_t,
-    data: *mut libc::c_void,
-) -> libc::c_int {
-    if info.is_null() || data.is_null() {
-        return 0;
-    }
-    // SAFETY: `data` points to `page_size_arg: usize` on the caller stack for the call duration.
-    let page_size = unsafe { *data.cast::<usize>() };
-    // SAFETY: `info` is a non-null pointer supplied by Bionic `dl_iterate_phdr`.
-    let info_ref = unsafe { &*info };
-    if info_ref.dlpi_name.is_null() || info_ref.dlpi_phdr.is_null() || info_ref.dlpi_phnum == 0 {
-        return 0;
-    }
-    // SAFETY: `dlpi_name` is a NUL-terminated C string owned by the dynamic linker for this call.
-    let Ok(name) = unsafe { core::ffi::CStr::from_ptr(info_ref.dlpi_name) }.to_str() else {
-        return 0;
-    };
-    if !is_target_library_name(name) {
-        return 0;
-    }
-
-    // SAFETY: `dlpi_phdr` points to `dlpi_phnum` contiguous `ElfW(Phdr)` entries for this object.
-    let phdrs = unsafe {
-        core::slice::from_raw_parts(info_ref.dlpi_phdr, usize::from(info_ref.dlpi_phnum))
-    };
-    let Ok(base) = usize::try_from(info_ref.dlpi_addr) else {
-        return 0;
-    };
-
-    for phdr in phdrs {
-        if !is_clean_readonly_load_segment(phdr.p_type, phdr.p_flags) {
-            continue;
-        }
-        let Ok(vaddr) = usize::try_from(phdr.p_vaddr) else {
-            continue;
-        };
-        let Ok(file_backed_len) = usize::try_from(phdr.p_filesz.min(phdr.p_memsz)) else {
-            continue;
-        };
-        let Some(seg_start) = base.checked_add(vaddr) else {
-            continue;
-        };
-        let Some((addr, len)) = interior_page_aligned_range(seg_start, file_backed_len, page_size)
-        else {
-            continue;
-        };
-        let ptr = core::ptr::with_exposed_provenance_mut::<libc::c_void>(addr);
-        // SAFETY: `(ptr, len)` is strictly interior and page-aligned within a clean, file-backed,
-        // read-only (`PF_R` without `PF_W`) `PT_LOAD` segment of `libbistre_ffi.so` or `libapp.so`.
-        // `MADV_DONTNEED` on clean file-backed mappings only drops resident page-cache mappings
-        // and faults pages back transparently on next access.
-        unsafe {
-            let _madvise_rc = libc::madvise(ptr, len, libc::MADV_DONTNEED);
-        }
-    }
-    0
 }
 
 #[cfg(test)]
