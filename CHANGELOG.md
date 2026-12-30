@@ -2,6 +2,28 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.2.0
+
+### Added
+
+- wire desktop local offline speech-to-text end-to-end (#1339)
+- add offline desktop local STT engine and model manager (#1332)
+
+### Fixed
+
+- drain stdout/stderr and detect early exit in interactive perf (#1349)
+- pin model picker footer with scrollbar, measure header, and wrap text at 200% scale (#1322)
+- sanitize error banners, persist dialog and slider edits, localize bulk counts, and add slash precondition feedback (#1314)
+- eliminate button/overlay reparenting reflash and outside-click dismissal race (#1298)
+
+### Internal
+
+- default Windows to Skia, cut chat-ready latency, and reclaim post-stream memory (#1355)
+- add zero-dependency ThinDeserialize derive macro and remove SliceRead (#1330)
+- prewarm FFI and IPC in native runners and mount shell scaffold on frame 1 (#1328)
+- replace post-trim repaint with idle ELF madvise and host drain (#1327)
+- optimize demo asset capture, encoding, audit, and FFI coordination (#1319)
+
 ## v3.1.0
 
 ### UI, Motion, and Layout
