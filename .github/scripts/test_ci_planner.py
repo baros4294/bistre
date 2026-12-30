@@ -1151,6 +1151,11 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             '  "crates/bistre-daemon",\n'
             '  "tools/bistre-tool",\n'
             "]\n\n"
+            "[workspace.package]\n"
+            'version = "2.8.0"\n'
+            'edition = "2024"\n'
+            'rust-version = "1.100"\n'
+            'license = "MIT"\n\n'
             "[workspace.dependencies]\n"
             'serde = "1.0"\n'
             'windows-sys = { version = "0.61", features = ["Win32_Foundation"] }\n\n'
@@ -1181,19 +1186,22 @@ strong-leaf = { path = "../strong-leaf", optional = true }
             'dependencies = ["tool-only-dep"]\n\n'
             "[[package]]\n"
             'name = "daemon-only-dep"\n'
-            'version = "1.0.0"\n\n'
+            'version = "1.0.0"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n\n'
             "[[package]]\n"
             'name = "tool-only-dep"\n'
-            'version = "1.0.0"\n\n'
+            'version = "1.0.0"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n\n'
             "[[package]]\n"
             'name = "serde"\n'
             'version = "1.0.0"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
         )
 
         def run_cargo_diff(
-            rel_path: str,
-            new_text: str,
+            updates: dict[str, str],
             *,
+            base_overrides: dict[str, str] | None = None,
             is_main_commit: bool = False,
         ) -> tuple[dict, dict]:
             with tempfile.TemporaryDirectory() as td:
@@ -1205,13 +1213,21 @@ strong-leaf = { path = "../strong-leaf", optional = true }
                     ).strip()
 
                 git("init")
-                (repo / "Cargo.toml").write_text(base_cargo_toml, encoding="utf-8")
-                (repo / "Cargo.lock").write_text(base_cargo_lock, encoding="utf-8")
+                base_files = {
+                    "Cargo.toml": base_cargo_toml,
+                    "Cargo.lock": base_cargo_lock,
+                }
+                if base_overrides:
+                    base_files.update(base_overrides)
+                for rel_path, content in base_files.items():
+                    (repo / rel_path).write_text(content, encoding="utf-8")
                 git("add", ".")
                 git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "base")
                 base_sha = git("rev-parse", "HEAD")
 
-                (repo / rel_path).write_text(new_text, encoding="utf-8")
+                changed_paths = sorted(updates.keys())
+                for rel_path, new_text in updates.items():
+                    (repo / rel_path).write_text(new_text, encoding="utf-8")
                 git("add", ".")
                 git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "head")
                 head_sha = git("rev-parse", "HEAD")
@@ -1219,52 +1235,92 @@ strong-leaf = { path = "../strong-leaf", optional = true }
                 flags = ci_planner.inspect_git_diff_flags(
                     base_sha,
                     head_sha,
-                    [rel_path],
+                    changed_paths,
                     repo_root=repo,
                     is_main_commit=is_main_commit,
                 )
-                plan = ci_planner.plan_single_pr([rel_path], flags, is_main_commit=is_main_commit)
+                plan = ci_planner.plan_single_pr(changed_paths, flags, is_main_commit=is_main_commit)
                 return plan, ci_planner.format_outputs(plan)
 
-        # Desktop-only Cargo.toml edits skip android_perf on both PR and main.
+        # Desktop-only and workspace.package version Cargo.toml edits skip android_perf on PR and main.
         for toml_mut in (
             base_cargo_toml.replace('[profile.release-daemon]\nopt-level = "z"', '[profile.release-daemon]\nopt-level = "s"'),
             base_cargo_toml.replace("[profile.dev.package.bistre-tool]\nopt-level = 2", "[profile.dev.package.bistre-tool]\nopt-level = 3"),
             base_cargo_toml.replace('windows-sys = { version = "0.61", features = ["Win32_Foundation"] }', 'windows-sys = { version = "0.62", features = ["Win32_Foundation"] }'),
+            base_cargo_toml.replace('version = "2.8.0"', 'version = "2.9.0"'),
+            base_cargo_toml.replace('version = "2.8.0"', 'version = "2.9.0" # release'),
         ):
             for is_main in (False, True):
-                plan, out = run_cargo_diff("Cargo.toml", toml_mut, is_main_commit=is_main)
+                plan, out = run_cargo_diff({"Cargo.toml": toml_mut}, is_main_commit=is_main)
                 self.assertFalse(plan["android_perf"])
                 self.assertEqual(out["android_perf"], "false")
 
-        # Shared or Android-impacting Cargo.toml edits enable android_perf.
+        # Shared, non-version metadata, malformed, or Android-impacting Cargo.toml edits enable android_perf.
         for toml_mut in (
             base_cargo_toml.replace('serde = "1.0"', 'serde = "1.1"'),
             base_cargo_toml.replace("[profile.release]\nopt-level = 3", "[profile.release]\nopt-level = 2"),
+            base_cargo_toml.replace('edition = "2024"', 'edition = "2027"'),
+            base_cargo_toml.replace('rust-version = "1.100"', 'rust-version = "1.101"'),
+            base_cargo_toml.replace('license = "MIT"', 'license = "Apache-2.0"'),
+            base_cargo_toml.replace('version = "2.8.0"', 'version = """2.9.0"""'),
+            base_cargo_toml.replace('version = "2.8.0"', 'version = "2.9.0"').replace('serde = "1.0"', 'serde = "1.1"'),
         ):
-            plan, out = run_cargo_diff("Cargo.toml", toml_mut, is_main_commit=False)
+            plan, out = run_cargo_diff({"Cargo.toml": toml_mut}, is_main_commit=False)
             self.assertTrue(plan["android_perf"])
             self.assertEqual(out["android_perf"], "true")
 
-        # Desktop-only Cargo.lock edits (bistre-daemon, bistre-tool, or their exclusive deps) skip android_perf.
+        # Desktop-only and local workspace member version Cargo.lock edits skip android_perf on PR and main.
+        all_workspace_lock_bump = base_cargo_lock.replace('version = "2.8.0"', 'version = "2.9.0"')
         for lock_mut in (
             base_cargo_lock.replace('name = "bistre-daemon"\nversion = "2.8.0"', 'name = "bistre-daemon"\nversion = "2.8.1"'),
             base_cargo_lock.replace('name = "bistre-tool"\nversion = "2.8.0"', 'name = "bistre-tool"\nversion = "2.8.1"'),
             base_cargo_lock.replace('name = "daemon-only-dep"\nversion = "1.0.0"', 'name = "daemon-only-dep"\nversion = "1.0.1"'),
+            base_cargo_lock.replace('name = "bistre-core"\nversion = "2.8.0"', 'name = "bistre-core"\nversion = "2.9.0"'),
+            base_cargo_lock.replace('name = "bistre-ffi"\nversion = "2.8.0"', 'name = "bistre-ffi"\nversion = "2.9.0"'),
+            all_workspace_lock_bump,
         ):
             for is_main in (False, True):
-                plan, out = run_cargo_diff("Cargo.lock", lock_mut, is_main_commit=is_main)
+                plan, out = run_cargo_diff({"Cargo.lock": lock_mut}, is_main_commit=is_main)
                 self.assertFalse(plan["android_perf"])
                 self.assertEqual(out["android_perf"], "false")
 
-        # Android/FFI or shared dependency Cargo.lock edits enable android_perf.
+        # Combined release-prep commit bumping Cargo.toml and Cargo.lock skips android_perf on PR and main.
+        release_prep_updates = {
+            "Cargo.toml": base_cargo_toml.replace('version = "2.8.0"', 'version = "2.9.0"'),
+            "Cargo.lock": all_workspace_lock_bump,
+        }
+        for is_main in (False, True):
+            plan, out = run_cargo_diff(release_prep_updates, is_main_commit=is_main)
+            self.assertFalse(plan["android_perf"])
+            self.assertEqual(out["android_perf"], "false")
+
+        # Android/FFI dependency, third-party, structural, or mixed Cargo.lock edits enable android_perf.
         for lock_mut in (
-            base_cargo_lock.replace('name = "bistre-ffi"\nversion = "2.8.0"', 'name = "bistre-ffi"\nversion = "2.8.1"'),
+            base_cargo_lock.replace('name = "bistre-ffi"\nversion = "2.8.0"\ndependencies = ["bistre-core"]', 'name = "bistre-ffi"\nversion = "2.8.0"\ndependencies = ["bistre-core", "serde"]'),
             base_cargo_lock.replace('name = "serde"\nversion = "1.0.0"', 'name = "serde"\nversion = "1.0.1"'),
+            base_cargo_lock.replace('name = "bistre-ffi"\nversion = "2.8.0"\n', 'name = "bistre-ffi"\n'),
+            all_workspace_lock_bump.replace('name = "serde"\nversion = "1.0.0"', 'name = "serde"\nversion = "1.0.1"'),
         ):
-            plan, out = run_cargo_diff("Cargo.lock", lock_mut, is_main_commit=False)
+            plan, out = run_cargo_diff({"Cargo.lock": lock_mut}, is_main_commit=False)
             self.assertTrue(plan["android_perf"])
             self.assertEqual(out["android_perf"], "true")
+
+        # A Cargo.lock package with a source field is not a local workspace member and enables android_perf.
+        sourced_ffi_base = base_cargo_lock.replace(
+            'name = "bistre-ffi"\nversion = "2.8.0"',
+            'name = "bistre-ffi"\nversion = "2.8.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"',
+        )
+        sourced_ffi_head = sourced_ffi_base.replace(
+            'name = "bistre-ffi"\nversion = "2.8.0"',
+            'name = "bistre-ffi"\nversion = "2.9.0"',
+        )
+        plan, out = run_cargo_diff(
+            {"Cargo.lock": sourced_ffi_head},
+            base_overrides={"Cargo.lock": sourced_ffi_base},
+            is_main_commit=False,
+        )
+        self.assertTrue(plan["android_perf"])
+        self.assertEqual(out["android_perf"], "true")
 
         # Missing git diff SHAs fail closed to android_perf=True for root Cargo manifests.
         for rel_path in ("Cargo.toml", "Cargo.lock"):

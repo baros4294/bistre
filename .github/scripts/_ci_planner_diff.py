@@ -30,6 +30,8 @@ _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _CI_JOB_KEY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
 _TOML_SECTION_RE = re.compile(r"^\[([^\]]+)\]\s*(?:#.*)?$")
 _TOML_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*=")
+_TOML_VERSION_LINE_RE = re.compile(r'^version\s*=\s*"[^"]+"(?:\s*#.*)?$')
+_LOCK_VERSION_LINE_RE = re.compile(r'^version\s*=\s*"[^"]+"$')
 _PROFILE_PKG_SECTION_RE = re.compile(
     r'^profile\.(?:dev|release|test|bench)\.package\.(?:"([^"]+)"|([A-Za-z0-9_-]+))$'
 )
@@ -93,7 +95,7 @@ def _map_line_to_span(lineno: int, spans: Dict[str, tuple[int, int]]) -> str | N
     return None
 
 
-def _cargo_toml_line_is_desktop_only(
+def _cargo_toml_line_skips_android_perf(
     lines: List[str],
     lineno: int,
     desktop_only_crates: Set[str],
@@ -128,6 +130,12 @@ def _cargo_toml_line_is_desktop_only(
             )
 
     target_stripped = lines[lineno - 1].strip()
+    if section == "workspace.package":
+        return (
+            bracket_depth == 0
+            and active_key == "version"
+            and bool(_TOML_VERSION_LINE_RE.fullmatch(target_stripped))
+        )
     if section in ("profile.release-daemon", "profile.bench-callgrind"):
         return True
     pkg_prof = _PROFILE_PKG_SECTION_RE.match(section)
@@ -147,7 +155,7 @@ def _cargo_toml_line_is_desktop_only(
 
 def _parse_cargo_lock_blocks(
     lock_text: str,
-) -> tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None:
+) -> tuple[List[tuple[int, int, str, bool]], Dict[str, Set[str]]] | None:
     if tomllib is None:
         return None
     try:
@@ -176,10 +184,10 @@ def _parse_cargo_lock_blocks(
     block_starts: List[int] = [
         idx + 1 for idx, line in enumerate(lines) if line.strip() == "[[package]]"
     ]
-    if not block_starts:
+    if not block_starts or len(block_starts) != len(raw_packages):
         return None
 
-    blocks: List[tuple[int, int, str]] = []
+    blocks: List[tuple[int, int, str, bool]] = []
     for idx, start_line in enumerate(block_starts):
         end_line = block_starts[idx + 1] - 1 if idx + 1 < len(block_starts) else len(lines)
         pkg_name: str | None = None
@@ -188,9 +196,11 @@ def _parse_cargo_lock_blocks(
             if match:
                 pkg_name = match.group(1)
                 break
-        if pkg_name is None:
+        raw_pkg = raw_packages[idx]
+        if pkg_name is None or not isinstance(raw_pkg, dict) or raw_pkg.get("name") != pkg_name:
             return None
-        blocks.append((start_line, end_line, pkg_name))
+        is_local = "source" not in raw_pkg
+        blocks.append((start_line, end_line, pkg_name, is_local))
     return blocks, dep_graph
 
 
@@ -213,10 +223,13 @@ def _lock_reachable_packages(
     return closure
 
 
-def _map_line_to_lock_pkg(lineno: int, blocks: List[tuple[int, int, str]]) -> str | None:
-    for start_line, end_line, pkg_name in blocks:
+def _map_line_to_lock_pkg(
+    lineno: int,
+    blocks: List[tuple[int, int, str, bool]],
+) -> tuple[str, bool] | None:
+    for start_line, end_line, pkg_name, is_local in blocks:
         if start_line <= lineno <= end_line:
-            return pkg_name
+            return pkg_name, is_local
     return None
 
 
@@ -350,14 +363,14 @@ def _inspect_cargo_toml_android_perf(
         if old_count > 0:
             assert old_lines is not None
             for lineno in range(old_start, old_start + old_count):
-                if not _cargo_toml_line_is_desktop_only(
+                if not _cargo_toml_line_skips_android_perf(
                     old_lines, lineno, desktop_only_crates, desktop_only_dirs
                 ):
                     return True
         if new_count > 0:
             assert new_lines is not None
             for lineno in range(new_start, new_start + new_count):
-                if not _cargo_toml_line_is_desktop_only(
+                if not _cargo_toml_line_skips_android_perf(
                     new_lines, lineno, desktop_only_crates, desktop_only_dirs
                 ):
                     return True
@@ -380,24 +393,27 @@ def _inspect_cargo_lock_android_perf(
     if not hunks:
         return True
 
-    old_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None = None
-    new_parsed: tuple[List[tuple[int, int, str]], Dict[str, Set[str]]] | None = None
+    old_lines: List[str] | None = None
+    new_lines: List[str] | None = None
+    old_parsed: tuple[List[tuple[int, int, str, bool]], Dict[str, Set[str]]] | None = None
+    new_parsed: tuple[List[tuple[int, int, str, bool]], Dict[str, Set[str]]] | None = None
     try:
         if any(old_count > 0 for _, old_count, _, _ in hunks):
-            old_parsed = _parse_cargo_lock_blocks(
-                _git_output(["show", f"{old_ref}:Cargo.lock"], repo_root)
-            )
+            old_text = _git_output(["show", f"{old_ref}:Cargo.lock"], repo_root)
+            old_lines = old_text.splitlines()
+            old_parsed = _parse_cargo_lock_blocks(old_text)
             if old_parsed is None:
                 return True
         if any(new_count > 0 for _, _, _, new_count in hunks):
-            new_parsed = _parse_cargo_lock_blocks(
-                _git_output(["show", f"{head_sha}:Cargo.lock"], repo_root)
-            )
+            new_text = _git_output(["show", f"{head_sha}:Cargo.lock"], repo_root)
+            new_lines = new_text.splitlines()
+            new_parsed = _parse_cargo_lock_blocks(new_text)
             if new_parsed is None:
                 return True
     except subprocess.SubprocessError:
         return True
 
+    workspace_crates = android_crates | desktop_only_crates
     android_reachable: Set[str] = set(android_crates)
     desktop_reachable: Set[str] = set(desktop_only_crates)
     for parsed in (old_parsed, new_parsed):
@@ -409,29 +425,40 @@ def _inspect_cargo_lock_android_perf(
         )
         desktop_reachable.update(_lock_reachable_packages(desktop_only_crates, dep_graph))
 
+    old_blocks = old_parsed[0] if old_parsed is not None else None
+    new_blocks = new_parsed[0] if new_parsed is not None else None
     touched_packages: Set[str] = set()
+    skipped_workspace_version = False
     for old_start, old_count, new_start, new_count in hunks:
         if old_count == 0 and new_count == 0:
             return True
-        if old_count > 0:
-            assert old_parsed is not None
-            old_blocks, _ = old_parsed
-            for lineno in range(old_start, old_start + old_count):
-                pkg = _map_line_to_lock_pkg(lineno, old_blocks)
-                if pkg is None:
+        is_replacement = old_count == new_count and old_count > 0
+        for start, count, lock_lines, blocks in (
+            (old_start, old_count, old_lines, old_blocks),
+            (new_start, new_count, new_lines, new_blocks),
+        ):
+            if count <= 0:
+                continue
+            assert lock_lines is not None and blocks is not None
+            for lineno in range(start, start + count):
+                if lineno < 1 or lineno > len(lock_lines):
                     return True
-                touched_packages.add(pkg)
-        if new_count > 0:
-            assert new_parsed is not None
-            new_blocks, _ = new_parsed
-            for lineno in range(new_start, new_start + new_count):
-                pkg = _map_line_to_lock_pkg(lineno, new_blocks)
-                if pkg is None:
+                mapped = _map_line_to_lock_pkg(lineno, blocks)
+                if mapped is None:
                     return True
+                pkg, is_local = mapped
+                if (
+                    is_replacement
+                    and is_local
+                    and pkg in workspace_crates
+                    and _LOCK_VERSION_LINE_RE.fullmatch(lock_lines[lineno - 1].strip())
+                ):
+                    skipped_workspace_version = True
+                    continue
                 touched_packages.add(pkg)
 
     if not touched_packages:
-        return True
+        return not skipped_workspace_version
     for pkg in touched_packages:
         if pkg in android_reachable or pkg not in desktop_reachable:
             return True
