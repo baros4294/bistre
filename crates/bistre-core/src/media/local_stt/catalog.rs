@@ -23,12 +23,71 @@ pub(crate) struct LocalSttModelSpec {
     pub sha256: &'static str,
 }
 
+/// Archive format for a downloadable `whisper-server` runtime bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RuntimeArchiveKind {
+    TarGz,
+    Zip,
+}
+
+/// Static metadata for one official `ggml-org/whisper.cpp` prebuilt runtime archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LocalSttRuntimeSpec {
+    pub os: &'static str,
+    pub arch: &'static str,
+    pub archive_kind: RuntimeArchiveKind,
+    pub filename: &'static str,
+    pub size_bytes: u64,
+    pub download_url: &'static str,
+    pub sha256: &'static str,
+}
+
 /// Relative storage root under Bistre's app data directory for local STT models.
 pub(crate) const MODELS_STT_REL_ROOT: &str = "models/stt";
 
 /// Relative storage directory under Bistre's app data directory for optional local STT binaries.
 #[cfg(all(not(target_os = "android"), feature = "desktop-host"))]
 pub(crate) const MODELS_STT_BIN_REL_DIR: &str = "models/stt/bin";
+
+/// Official `ggml-org/whisper.cpp` `b5907` prebuilt runtime archives for Windows and Linux desktop.
+pub(crate) const CURATED_RUNTIMES: &[LocalSttRuntimeSpec] = &[
+    LocalSttRuntimeSpec {
+        os: "linux",
+        arch: "x86_64",
+        archive_kind: RuntimeArchiveKind::TarGz,
+        filename: "whisper-bin-ubuntu-x64.tar.gz",
+        size_bytes: 10_413_708,
+        download_url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz",
+        sha256: "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd",
+    },
+    LocalSttRuntimeSpec {
+        os: "linux",
+        arch: "aarch64",
+        archive_kind: RuntimeArchiveKind::TarGz,
+        filename: "whisper-bin-ubuntu-arm64.tar.gz",
+        size_bytes: 4_623_550,
+        download_url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz",
+        sha256: "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef",
+    },
+    LocalSttRuntimeSpec {
+        os: "windows",
+        arch: "x86_64",
+        archive_kind: RuntimeArchiveKind::Zip,
+        filename: "whisper-bin-x64.zip",
+        size_bytes: 9_168_428,
+        download_url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+        sha256: "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+    },
+    LocalSttRuntimeSpec {
+        os: "windows",
+        arch: "aarch64",
+        archive_kind: RuntimeArchiveKind::Zip,
+        filename: "whisper-bin-win-cpu-arm64.zip",
+        size_bytes: 4_379_517,
+        download_url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cpu-arm64.zip",
+        sha256: "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd",
+    },
+];
 
 /// Curated offline GGML Whisper models hosted on the official `ggerganov/whisper.cpp` repository.
 /// Byte sizes and SHA-256 checksums match the official Git LFS pointers.
@@ -65,6 +124,32 @@ pub(crate) const CURATED_MODELS: &[LocalSttModelSpec] = &[
 /// Returns all curated local STT model specifications.
 pub(crate) const fn catalog_models() -> &'static [LocalSttModelSpec] {
     CURATED_MODELS
+}
+
+/// Returns all curated `whisper-server` prebuilt runtime specifications.
+pub(crate) const fn catalog_runtimes() -> &'static [LocalSttRuntimeSpec] {
+    CURATED_RUNTIMES
+}
+
+/// Looks up the prebuilt `whisper-server` runtime specification for `(os, arch)`.
+pub(crate) fn find_runtime(os: &str, arch: &str) -> Option<&'static LocalSttRuntimeSpec> {
+    CURATED_RUNTIMES
+        .iter()
+        .find(|spec| spec.os == os && spec.arch == arch)
+}
+
+/// Returns the prebuilt `whisper-server` runtime specification for the current desktop target.
+pub(crate) fn current_runtime_spec() -> Option<&'static LocalSttRuntimeSpec> {
+    find_runtime(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Returns the platform executable filename for `whisper-server`.
+pub(crate) const fn whisper_server_bin_name() -> &'static str {
+    if cfg!(windows) {
+        "whisper-server.exe"
+    } else {
+        "whisper-server"
+    }
 }
 
 /// Returns the default curated model ID (`whisper-base`).

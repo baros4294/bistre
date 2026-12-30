@@ -20,7 +20,7 @@ use crate::platform::process_util::{
 };
 use crate::tool_spill::err_provider;
 
-use super::catalog::MODELS_STT_BIN_REL_DIR;
+use super::catalog::{MODELS_STT_BIN_REL_DIR, whisper_server_bin_name};
 use super::{AudioSegment, LocalSttError};
 
 /// Default inactivity window before unloading the local STT worker to reclaim 100% of model RAM.
@@ -249,12 +249,10 @@ impl WhisperServerRuntime {
                 "configured_binary_missing".to_owned(),
             ));
         }
-        let bin_name = if cfg!(windows) {
-            "whisper-server.exe"
-        } else {
-            "whisper-server"
-        };
-        let app_bin = self.data_dir.join(MODELS_STT_BIN_REL_DIR).join(bin_name);
+        let app_bin = self
+            .data_dir
+            .join(MODELS_STT_BIN_REL_DIR)
+            .join(whisper_server_bin_name());
         if is_regular_file(&app_bin) {
             return Ok(app_bin);
         }
@@ -279,6 +277,17 @@ impl SttRuntime for WhisperServerRuntime {
             let bin = self.resolve_binary()?;
             let port = pick_ephemeral_loopback_port()?;
             let mut cmd = no_window_command(&bin);
+            #[cfg(target_os = "linux")]
+            {
+                let managed_bin_dir = self.data_dir.join(MODELS_STT_BIN_REL_DIR);
+                if bin.parent() == Some(managed_bin_dir.as_path()) {
+                    let ld_path = prepend_ld_library_path(
+                        &managed_bin_dir,
+                        std::env::var_os("LD_LIBRARY_PATH"),
+                    );
+                    cmd.env("LD_LIBRARY_PATH", ld_path);
+                }
+            }
             cmd.arg("--host")
                 .arg("127.0.0.1")
                 .arg("--port")
@@ -393,6 +402,22 @@ fn is_regular_file(path: &Path) -> bool {
         Ok(meta) => meta.is_file(),
         Err(_) => false,
     }
+}
+
+/// Prepends `bin_dir` to an optional `LD_LIBRARY_PATH` value so companion `.so` files load reliably.
+#[cfg(target_os = "linux")]
+pub(crate) fn prepend_ld_library_path(
+    bin_dir: &Path,
+    existing: Option<std::ffi::OsString>,
+) -> std::ffi::OsString {
+    let mut combined = std::ffi::OsString::from(bin_dir.as_os_str());
+    if let Some(prev) = existing
+        && !prev.is_empty()
+    {
+        combined.push(":");
+        combined.push(prev);
+    }
+    combined
 }
 
 fn pick_ephemeral_loopback_port() -> Result<u16, LocalSttError> {

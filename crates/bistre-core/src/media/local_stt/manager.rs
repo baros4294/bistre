@@ -11,10 +11,14 @@ use bistre_protocol::lock_or_recover;
 use crate::http_clients::{HttpClient, ota_client};
 
 use super::catalog::{
-    LocalSttModelSpec, catalog_models, default_model_id, is_valid_model_id, model_rel_file,
+    LocalSttModelSpec, LocalSttRuntimeSpec, catalog_models, current_runtime_spec, default_model_id,
+    is_valid_model_id, model_rel_file,
 };
 use super::download::{
     download_model_with_retry, installed_file_size, remove_model_files_confined, validate_model_url,
+};
+use super::runtime::{
+    download_and_install_runtime, is_managed_runtime_installed, runtime_binary_path,
 };
 use super::worker::{
     DEFAULT_IDLE_UNLOAD_TIMEOUT, LocalSttWorker, SttRuntime, WhisperServerRuntime,
@@ -42,8 +46,10 @@ struct DownloadTracker {
 pub(crate) struct LocalSttManager {
     data_dir: PathBuf,
     catalog: Vec<LocalSttModelSpec>,
+    runtime_spec: Option<LocalSttRuntimeSpec>,
     http_override: Option<HttpClient>,
     tracker: Arc<Mutex<DownloadTracker>>,
+    runtime_install_lock: Arc<tokio::sync::Mutex<()>>,
     worker: LocalSttWorker,
 }
 
@@ -53,16 +59,18 @@ impl LocalSttManager {
         Self::with_components(
             data_dir.clone(),
             catalog_models().to_vec(),
+            current_runtime_spec().copied(),
             None,
             Arc::new(WhisperServerRuntime::new(data_dir)),
             DEFAULT_IDLE_UNLOAD_TIMEOUT,
         )
     }
 
-    /// Creates a manager with custom catalog entries, HTTP client, runtime, and idle timeout.
+    /// Creates a manager with custom catalog entries, runtime archive spec, HTTP client, runtime, and idle timeout.
     pub(crate) fn with_components(
         data_dir: PathBuf,
         catalog: Vec<LocalSttModelSpec>,
+        runtime_spec: Option<LocalSttRuntimeSpec>,
         http_override: Option<HttpClient>,
         runtime: Arc<dyn SttRuntime>,
         idle_timeout: Duration,
@@ -73,12 +81,14 @@ impl LocalSttManager {
         Self {
             data_dir,
             catalog,
+            runtime_spec,
             http_override,
             tracker: Arc::new(Mutex::new(DownloadTracker {
                 selected_model_id: initial_selected,
                 states: HashMap::new(),
                 cancels: HashMap::new(),
             })),
+            runtime_install_lock: Arc::new(tokio::sync::Mutex::new(())),
             worker: LocalSttWorker::new(runtime, idle_timeout),
         }
     }
@@ -138,9 +148,36 @@ impl LocalSttManager {
         LocalSttStatus {
             selected_model_id,
             active_loaded_model_id: self.worker.active_model_id(),
+            runtime_installed: is_managed_runtime_installed(&self.data_dir),
             total_disk_bytes,
             models,
         }
+    }
+
+    /// Ensures the `whisper-server` runtime binary and companion shared libraries are installed
+    /// under `<data_dir>/models/stt/bin/`, downloading and verifying the official archive if absent.
+    pub(crate) async fn ensure_runtime_installed(&self) -> Result<PathBuf, LocalSttError> {
+        let cancel_flag = AtomicBool::new(false);
+        self.ensure_runtime_installed_cancellable(&cancel_flag)
+            .await
+    }
+
+    async fn ensure_runtime_installed_cancellable(
+        &self,
+        cancel_flag: &AtomicBool,
+    ) -> Result<PathBuf, LocalSttError> {
+        if is_managed_runtime_installed(&self.data_dir) {
+            return Ok(runtime_binary_path(&self.data_dir));
+        }
+        let _guard = self.runtime_install_lock.lock().await;
+        if is_managed_runtime_installed(&self.data_dir) {
+            return Ok(runtime_binary_path(&self.data_dir));
+        }
+        let Some(spec) = self.runtime_spec else {
+            return Err(LocalSttError::UnsupportedPlatform);
+        };
+        let http = self.http_client()?;
+        download_and_install_runtime(&self.data_dir, &http, &spec, cancel_flag).await
     }
 
     /// Cancels an active download for `model_id`, returning `true` if a download was active.
@@ -169,13 +206,20 @@ impl LocalSttManager {
         let cancel_flag = self.begin_download_slot(spec.id)?;
         let http = self.http_client()?;
 
-        let mut forward = |progress: DownloadProgress| {
-            self.record_progress(&progress);
-            on_progress(progress);
+        let result = match self
+            .ensure_runtime_installed_cancellable(&cancel_flag)
+            .await
+        {
+            Ok(_) => {
+                let mut forward = |progress: DownloadProgress| {
+                    self.record_progress(&progress);
+                    on_progress(progress);
+                };
+                download_model_with_retry(&self.data_dir, &http, &spec, &cancel_flag, &mut forward)
+                    .await
+            }
+            Err(err) => Err(err),
         };
-        let result =
-            download_model_with_retry(&self.data_dir, &http, &spec, &cancel_flag, &mut forward)
-                .await;
 
         self.finish_download_slot(spec.id, &result);
         result

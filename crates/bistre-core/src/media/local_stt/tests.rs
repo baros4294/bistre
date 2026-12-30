@@ -6,8 +6,9 @@ use bistre_protocol::DiagnosticKey;
 
 use super::LocalSttError;
 use super::catalog::{
-    ModelTier, catalog_models, default_model_id, find_model, is_valid_model_id, model_rel_dir,
-    model_rel_file,
+    ModelTier, RuntimeArchiveKind, catalog_models, catalog_runtimes, current_runtime_spec,
+    default_model_id, find_model, find_runtime, is_valid_model_id, model_rel_dir, model_rel_file,
+    whisper_server_bin_name,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -40,6 +41,42 @@ fn catalog_exposes_valid_curated_tiers_and_checksums() -> TestResult {
     assert_eq!(default.tier, ModelTier::Fast);
     assert!(model_rel_dir(default.id).starts_with("models/stt"));
     assert!(model_rel_file(default).ends_with(default.filename));
+    Ok(())
+}
+
+#[test]
+fn catalog_exposes_valid_curated_runtimes() -> TestResult {
+    let runtimes = catalog_runtimes();
+    assert_eq!(runtimes.len(), 4);
+    for spec in runtimes {
+        assert!(
+            spec.download_url
+                .starts_with("https://github.com/ggml-org/whisper.cpp/releases/download/b5907/")
+        );
+        assert!(spec.size_bytes > 0);
+        assert_eq!(spec.sha256.len(), 64);
+        assert!(
+            spec.sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "runtime sha256 must be lowercase hex"
+        );
+    }
+    let linux_x64 = find_runtime("linux", "x86_64").ok_or("linux x86_64 runtime missing")?;
+    assert_eq!(linux_x64.archive_kind, RuntimeArchiveKind::TarGz);
+    assert_eq!(linux_x64.size_bytes, 10_413_708);
+    let win_x64 = find_runtime("windows", "x86_64").ok_or("windows x86_64 runtime missing")?;
+    assert_eq!(win_x64.archive_kind, RuntimeArchiveKind::Zip);
+    assert_eq!(win_x64.size_bytes, 9_168_428);
+    assert!(find_runtime("linux", "aarch64").is_some());
+    assert!(find_runtime("windows", "aarch64").is_some());
+    assert!(find_runtime("android", "aarch64").is_none());
+    if matches!(std::env::consts::OS, "linux" | "windows")
+        && matches!(std::env::consts::ARCH, "x86_64" | "aarch64")
+    {
+        assert!(current_runtime_spec().is_some());
+    }
+    assert!(whisper_server_bin_name().starts_with("whisper-server"));
     Ok(())
 }
 
@@ -104,6 +141,11 @@ async fn android_stub_returns_unsupported_platform() -> TestResult {
     let dir = tempfile::tempdir()?;
     let mut mgr = super::LocalSttManager::new(dir.path().to_path_buf());
     assert!(mgr.status().models.is_empty());
+    assert!(!mgr.status().runtime_installed);
+    assert_eq!(
+        mgr.ensure_runtime_installed().await.err(),
+        Some(LocalSttError::UnsupportedPlatform)
+    );
     assert_eq!(
         mgr.select_model("whisper-base").err(),
         Some(LocalSttError::UnsupportedPlatform)
@@ -123,16 +165,25 @@ async fn android_stub_returns_unsupported_platform() -> TestResult {
 
 #[cfg(all(not(target_os = "android"), feature = "desktop-host"))]
 mod desktop_tests {
+    use std::io::Write as _;
     use std::path::Path;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use bistre_crypto::sha256_hex;
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
     use tokio::sync::Notify;
 
     use crate::http_clients::ota_client;
-    use crate::media::local_stt::catalog::{model_rel_file, model_rel_part_file};
+    use crate::media::local_stt::catalog::{
+        LocalSttRuntimeSpec, MODELS_STT_BIN_REL_DIR, RuntimeArchiveKind, model_rel_file,
+        model_rel_part_file, whisper_server_bin_name,
+    };
+    use crate::media::local_stt::runtime::{
+        extract_runtime_archive, validate_and_flatten_archive_entry,
+    };
     use crate::media::local_stt::worker::{
         LoadedWorkerHandle, RuntimeFuture, SttRuntime, build_inference_multipart,
         normalize_audio_to_wav,
@@ -142,6 +193,7 @@ mod desktop_tests {
         LocalTranscriptionRequest, ModelInstallState, ModelTier, WhisperServerRuntime,
     };
     use crate::media::pcm_audio::wrap_pcm16_as_wav;
+    use crate::platform::mini_zip::MiniZipWriter;
     use crate::test_support::{MockServer, Scripted, ScriptedBody};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -222,6 +274,87 @@ mod desktop_tests {
         }
     }
 
+    fn seed_dummy_runtime(data_dir: &Path) -> TestResult {
+        let bin_dir = data_dir.join(MODELS_STT_BIN_REL_DIR);
+        std::fs::create_dir_all(&bin_dir)?;
+        bistre_protocol::atomic_write_bytes_private(
+            &bin_dir.join(whisper_server_bin_name()),
+            b"fake-whisper-server-binary",
+        )?;
+        Ok(())
+    }
+
+    fn build_test_tar_gz(
+        entries: &[(&str, u8, &[u8], Option<&str>)],
+    ) -> Result<Vec<u8>, std::io::Error> {
+        let mut tar_bytes = Vec::new();
+        for (name, typeflag, payload, linkname) in entries {
+            let mut header = [0_u8; 512];
+            let name_bytes = name.as_bytes();
+            let copy_len = name_bytes.len().min(100);
+            if let (Some(dst), Some(src)) = (header.get_mut(..copy_len), name_bytes.get(..copy_len))
+            {
+                dst.copy_from_slice(src);
+            }
+            header[100..108].copy_from_slice(b"0000755\0");
+            header[108..116].copy_from_slice(b"0000000\0");
+            header[116..124].copy_from_slice(b"0000000\0");
+            let size_octal = format!("{:011o}\0", payload.len());
+            header[124..136].copy_from_slice(size_octal.as_bytes());
+            header[136..148].copy_from_slice(b"00000000000\0");
+            header[148..156].fill(b' ');
+            header[156] = *typeflag;
+            if let Some(target) = linkname {
+                let tb = target.as_bytes();
+                let tlen = tb.len().min(100);
+                if let (Some(dst), Some(src)) = (header.get_mut(157..157 + tlen), tb.get(..tlen)) {
+                    dst.copy_from_slice(src);
+                }
+            }
+            header[257..263].copy_from_slice(b"ustar\0");
+            header[263..265].copy_from_slice(b"00");
+            let chksum: u64 = header.iter().map(|&b| u64::from(b)).sum();
+            let chk_str = format!("{chksum:06o}\0 ");
+            header[148..156].copy_from_slice(chk_str.as_bytes());
+            tar_bytes.extend_from_slice(&header);
+            tar_bytes.extend_from_slice(payload);
+            let pad = (512 - (payload.len() % 512)) % 512;
+            tar_bytes.resize(tar_bytes.len() + pad, 0);
+        }
+        tar_bytes.resize(tar_bytes.len() + 1024, 0);
+        let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
+        enc.write_all(&tar_bytes)?;
+        enc.finish()
+    }
+
+    fn build_test_zip(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, std::io::Error> {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        let mut zip = MiniZipWriter::new(&mut cursor);
+        for (name, payload) in entries {
+            zip.start_file(*name, true)?;
+            zip.write_all(payload)?;
+        }
+        zip.finish()?;
+        Ok(cursor.into_inner())
+    }
+
+    fn make_test_runtime_spec(
+        url: String,
+        kind: RuntimeArchiveKind,
+        filename: &'static str,
+        archive_bytes: &[u8],
+    ) -> LocalSttRuntimeSpec {
+        LocalSttRuntimeSpec {
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
+            archive_kind: kind,
+            filename,
+            size_bytes: u64::try_from(archive_bytes.len()).unwrap_or(0),
+            download_url: leak_str(url),
+            sha256: leak_str(sha256_hex(archive_bytes)),
+        }
+    }
+
     #[tokio::test]
     async fn atomic_download_reports_progress_verifies_sha256_and_removes_cleanly() -> TestResult {
         let payload = vec![0x5A_u8; 24 * 1024];
@@ -233,10 +366,12 @@ mod desktop_tests {
         );
 
         let dir = tempfile::tempdir()?;
+        seed_dummy_runtime(dir.path())?;
         let stats = Arc::new(MockRuntimeStats::default());
         let mgr = LocalSttManager::with_components(
             dir.path().to_path_buf(),
             vec![spec],
+            None,
             Some(ota_client()?),
             Arc::new(MockRuntime {
                 stats: Arc::clone(&stats),
@@ -303,6 +438,7 @@ mod desktop_tests {
         );
 
         let dir = tempfile::tempdir()?;
+        seed_dummy_runtime(dir.path())?;
         let part_path = dir.path().join(model_rel_part_file(&spec));
         if let Some(parent) = part_path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -312,6 +448,7 @@ mod desktop_tests {
         let mgr = LocalSttManager::with_components(
             dir.path().to_path_buf(),
             vec![spec],
+            None,
             Some(ota_client()?),
             Arc::new(MockRuntime {
                 stats: Arc::new(MockRuntimeStats::default()),
@@ -358,9 +495,11 @@ mod desktop_tests {
         );
 
         let dir = tempfile::tempdir()?;
+        seed_dummy_runtime(dir.path())?;
         let mgr = LocalSttManager::with_components(
             dir.path().to_path_buf(),
             vec![bad_sha_spec, bad_size_spec],
+            None,
             Some(ota_client()?),
             Arc::new(MockRuntime {
                 stats: Arc::new(MockRuntimeStats::default()),
@@ -413,9 +552,11 @@ mod desktop_tests {
         spec.size_bytes = full_len;
 
         let dir = tempfile::tempdir()?;
+        seed_dummy_runtime(dir.path())?;
         let mgr = Arc::new(LocalSttManager::with_components(
             dir.path().to_path_buf(),
             vec![spec],
+            None,
             Some(ota_client()?),
             Arc::new(MockRuntime {
                 stats: Arc::new(MockRuntimeStats::default()),
@@ -465,6 +606,7 @@ mod desktop_tests {
         let mgr = LocalSttManager::with_components(
             dir.path().to_path_buf(),
             vec![spec_a, spec_b],
+            None,
             None,
             Arc::new(MockRuntime {
                 stats: Arc::clone(&stats),
@@ -568,6 +710,284 @@ mod desktop_tests {
         assert!(mp_str.contains("name=\"language\"\r\n\r\nfr"));
         assert!(mp_str.contains("filename=\"segment.wav\""));
         let _runtime = WhisperServerRuntime::new(dir.path().to_path_buf());
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_tar_gz_extraction_flattens_prefixes_and_sets_unix_mode() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let archive_path = dir.path().join("whisper.tar.gz");
+        let bin_dir = dir.path().join("bin");
+        let archive = build_test_tar_gz(&[
+            ("whisper-bin/bin/", b'5', b"", None),
+            ("whisper-bin/bin/whisper-server", b'0', b"ELF-bin", None),
+            (
+                "whisper-bin/lib/libwhisper.so.1.7.6",
+                b'0',
+                b"ELF-so-payload",
+                None,
+            ),
+            (
+                "whisper-bin/lib/libwhisper.so.1",
+                b'2',
+                b"",
+                Some("libwhisper.so.1.7.6"),
+            ),
+            ("whisper-bin/README.md", b'0', b"ignored-readme", None),
+        ])?;
+        bistre_protocol::atomic_write_bytes_private(&archive_path, &archive)?;
+
+        let extracted =
+            extract_runtime_archive(&archive_path, RuntimeArchiveKind::TarGz, &bin_dir)?;
+        assert_eq!(extracted.len(), 3);
+        assert_eq!(std::fs::read(bin_dir.join("whisper-server"))?, b"ELF-bin");
+        assert_eq!(
+            std::fs::read(bin_dir.join("libwhisper.so.1.7.6"))?,
+            b"ELF-so-payload"
+        );
+        assert_eq!(
+            std::fs::read(bin_dir.join("libwhisper.so.1"))?,
+            b"ELF-so-payload"
+        );
+        assert!(std::fs::symlink_metadata(bin_dir.join("README.md")).is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(bin_dir.join("whisper-server"))?
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o755);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_zip_extraction_flattens_prefixes_and_installs_exe_and_dlls() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let archive_path = dir.path().join("whisper.zip");
+        let bin_dir = dir.path().join("bin");
+        let archive = build_test_zip(&[
+            ("Release/whisper-server.exe", b"MZ-server-exe"),
+            ("Release/whisper.dll", b"MZ-whisper-dll"),
+            ("Release/ggml-cpu.dll", b"MZ-ggml-dll"),
+            ("Release/LICENSE", b"MIT"),
+        ])?;
+        bistre_protocol::atomic_write_bytes_private(&archive_path, &archive)?;
+
+        let extracted = extract_runtime_archive(&archive_path, RuntimeArchiveKind::Zip, &bin_dir)?;
+        assert_eq!(extracted.len(), 3);
+        assert_eq!(
+            std::fs::read(bin_dir.join("whisper-server.exe"))?,
+            b"MZ-server-exe"
+        );
+        assert_eq!(
+            std::fs::read(bin_dir.join("whisper.dll"))?,
+            b"MZ-whisper-dll"
+        );
+        assert_eq!(std::fs::read(bin_dir.join("ggml-cpu.dll"))?, b"MZ-ggml-dll");
+        assert!(std::fs::symlink_metadata(bin_dir.join("LICENSE")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_archive_extraction_rejects_path_traversal_and_absolute_paths() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let bin_dir = dir.path().join("bin");
+
+        for bad in [
+            "../whisper-server",
+            "bin/../../escape/whisper-server",
+            "/etc/whisper-server",
+            "C:\\Windows\\whisper-server.exe",
+            "Release/CON",
+        ] {
+            assert!(
+                validate_and_flatten_archive_entry(bad).is_err(),
+                "must reject unsafe archive path: {bad}"
+            );
+        }
+
+        let bad_tar = dir.path().join("evil.tar.gz");
+        bistre_protocol::atomic_write_bytes_private(
+            &bad_tar,
+            &build_test_tar_gz(&[("../escape/whisper-server", b'0', b"evil", None)])?,
+        )?;
+        assert!(matches!(
+            extract_runtime_archive(&bad_tar, RuntimeArchiveKind::TarGz, &bin_dir),
+            Err(LocalSttError::RuntimeUnavailable(_))
+        ));
+
+        let bad_zip = dir.path().join("evil.zip");
+        bistre_protocol::atomic_write_bytes_private(
+            &bad_zip,
+            &build_test_zip(&[("/abs/whisper-server.exe", b"evil")])?,
+        )?;
+        assert!(matches!(
+            extract_runtime_archive(&bad_zip, RuntimeArchiveKind::Zip, &bin_dir),
+            Err(LocalSttError::RuntimeUnavailable(_))
+        ));
+        assert!(std::fs::symlink_metadata(dir.path().join("escape")).is_err());
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_ld_library_path_prepends_managed_bin_dir() {
+        use crate::media::local_stt::worker::prepend_ld_library_path;
+        use std::ffi::OsString;
+
+        let bin_dir = Path::new("/tmp/bistre/models/stt/bin");
+        assert_eq!(
+            prepend_ld_library_path(bin_dir, None),
+            OsString::from("/tmp/bistre/models/stt/bin")
+        );
+        assert_eq!(
+            prepend_ld_library_path(bin_dir, Some(OsString::new())),
+            OsString::from("/tmp/bistre/models/stt/bin")
+        );
+        assert_eq!(
+            prepend_ld_library_path(bin_dir, Some(OsString::from("/usr/local/lib:/opt/lib"))),
+            OsString::from("/tmp/bistre/models/stt/bin:/usr/local/lib:/opt/lib")
+        );
+    }
+
+    #[tokio::test]
+    async fn download_model_auto_provisions_runtime_and_updates_status() -> TestResult {
+        let model_payload = vec![0x3C_u8; 8 * 1024];
+        let (kind, archive_name, archive_bytes) = if cfg!(windows) {
+            (
+                RuntimeArchiveKind::Zip,
+                "whisper-bin-x64.zip",
+                build_test_zip(&[
+                    ("Release/whisper-server.exe", b"MZ-runtime"),
+                    ("Release/whisper.dll", b"MZ-dll"),
+                ])?,
+            )
+        } else {
+            (
+                RuntimeArchiveKind::TarGz,
+                "whisper-bin-ubuntu-x64.tar.gz",
+                build_test_tar_gz(&[
+                    ("bin/whisper-server", b'0', b"ELF-runtime", None),
+                    ("lib/libwhisper.so", b'0', b"ELF-so", None),
+                ])?,
+            )
+        };
+
+        let server = MockServer::start(vec![
+            Scripted::bytes(&archive_bytes),
+            Scripted::bytes(&model_payload),
+        ])
+        .await?;
+        let rt_spec = make_test_runtime_spec(
+            format!("{}/{archive_name}", server.base()),
+            kind,
+            archive_name,
+            &archive_bytes,
+        );
+        let model_spec = make_test_spec(
+            "test-auto-rt",
+            format!("{}/model.bin", server.base()),
+            &model_payload,
+        );
+
+        let dir = tempfile::tempdir()?;
+        let mgr = LocalSttManager::with_components(
+            dir.path().to_path_buf(),
+            vec![model_spec],
+            Some(rt_spec),
+            Some(ota_client()?),
+            Arc::new(MockRuntime {
+                stats: Arc::new(MockRuntimeStats::default()),
+            }),
+            Duration::from_secs(60),
+        );
+
+        assert!(!mgr.status().runtime_installed);
+        let installed_model = mgr.download_model(model_spec.id, |_| {}).await?;
+        assert!(std::fs::symlink_metadata(&installed_model).is_ok());
+        assert!(mgr.status().runtime_installed);
+        let bin_dir = dir.path().join(MODELS_STT_BIN_REL_DIR);
+        assert!(std::fs::symlink_metadata(bin_dir.join(whisper_server_bin_name())).is_ok());
+        assert!(std::fs::symlink_metadata(bin_dir.join(format!("{archive_name}.part"))).is_err());
+
+        // Subsequent ensure_runtime_installed is a fast local no-op (no HTTP request).
+        let bin_path = mgr.ensure_runtime_installed().await?;
+        assert_eq!(bin_path, bin_dir.join(whisper_server_bin_name()));
+        let reqs = server.finish().await;
+        assert_eq!(reqs.len(), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn runtime_download_cleans_part_file_on_checksum_mismatch_and_cancel() -> TestResult {
+        let good_archive = build_test_tar_gz(&[("whisper-server", b'0', b"good-bin", None)])?;
+        let bad_archive = vec![0xEE_u8; good_archive.len()];
+        let sent_notify = Arc::new(Notify::new());
+        let slow_prefix = vec![0x11_u8; 2048];
+        let slow_len = 64 * 1024_u64;
+
+        let server = MockServer::start(vec![
+            Scripted::bytes(&bad_archive),
+            Scripted::bytes(&slow_prefix)
+                .with_header("Content-Length", &slow_len.to_string())
+                .notify_on_sent(Arc::clone(&sent_notify)),
+        ])
+        .await?;
+
+        let rt_spec = make_test_runtime_spec(
+            format!("{}/rt.tar.gz", server.base()),
+            RuntimeArchiveKind::TarGz,
+            "rt.tar.gz",
+            &good_archive,
+        );
+        let model_spec = make_test_spec(
+            "test-rt-fail",
+            format!("{}/model.bin", server.base()),
+            b"model-bytes",
+        );
+
+        let dir = tempfile::tempdir()?;
+        let mgr = Arc::new(LocalSttManager::with_components(
+            dir.path().to_path_buf(),
+            vec![model_spec],
+            Some(rt_spec),
+            Some(ota_client()?),
+            Arc::new(MockRuntime {
+                stats: Arc::new(MockRuntimeStats::default()),
+            }),
+            Duration::from_secs(60),
+        ));
+
+        let sha_err = mgr
+            .ensure_runtime_installed()
+            .await
+            .err()
+            .ok_or("runtime sha mismatch must fail")?;
+        assert!(matches!(sha_err, LocalSttError::ChecksumMismatch { .. }));
+        let part_file = dir
+            .path()
+            .join(MODELS_STT_BIN_REL_DIR)
+            .join("rt.tar.gz.part");
+        assert!(std::fs::symlink_metadata(&part_file).is_err());
+        assert!(!mgr.status().runtime_installed);
+
+        let mgr_cancel = Arc::clone(&mgr);
+        let dl_task = crate::task_spawn::spawn_erased_value(async move {
+            mgr_cancel.download_model(model_spec.id, |_| {}).await
+        });
+        sent_notify.notified().await;
+        assert!(mgr.cancel_download(model_spec.id));
+        let cancel_err = dl_task
+            .await?
+            .err()
+            .ok_or("cancelled runtime download must fail")?;
+        assert!(matches!(cancel_err, LocalSttError::DownloadCancelled(_)));
+        assert!(std::fs::symlink_metadata(&part_file).is_err());
+        assert!(!mgr.status().runtime_installed);
+        drop(server.finish().await);
         Ok(())
     }
 }

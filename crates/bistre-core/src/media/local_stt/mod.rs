@@ -11,6 +11,8 @@ mod download;
 #[cfg(all(not(target_os = "android"), feature = "desktop-host"))]
 mod manager;
 #[cfg(all(not(target_os = "android"), feature = "desktop-host"))]
+mod runtime;
+#[cfg(all(not(target_os = "android"), feature = "desktop-host"))]
 mod worker;
 
 #[cfg(test)]
@@ -65,6 +67,7 @@ pub(crate) struct ModelStatusEntry {
 pub(crate) struct LocalSttStatus {
     pub selected_model_id: String,
     pub active_loaded_model_id: Option<String>,
+    pub runtime_installed: bool,
     pub total_disk_bytes: u64,
     pub models: Vec<ModelStatusEntry>,
 }
@@ -243,9 +246,16 @@ impl LocalSttManager {
         LocalSttStatus {
             selected_model_id: self.selected_model_id.clone(),
             active_loaded_model_id: None,
+            runtime_installed: false,
             total_disk_bytes: 0,
             models: Vec::new(),
         }
+    }
+
+    pub(crate) async fn ensure_runtime_installed(
+        &self,
+    ) -> Result<std::path::PathBuf, LocalSttError> {
+        Err(LocalSttError::UnsupportedPlatform)
     }
 
     pub(crate) fn select_model(&mut self, _model_id: &str) -> Result<(), LocalSttError> {

@@ -290,7 +290,7 @@ where
     Ok(written)
 }
 
-async fn next_chunk_cancellable(
+pub(super) async fn next_chunk_cancellable(
     resp: &mut HttpResponse,
     cancel_flag: &AtomicBool,
     model_id: &str,
@@ -445,7 +445,7 @@ fn open_and_hash_part(
     Ok((file, Sha256Stream::new(), 0))
 }
 
-async fn remove_file_async(path: PathBuf) -> Result<(), LocalSttError> {
+pub(super) async fn remove_file_async(path: PathBuf) -> Result<(), LocalSttError> {
     crate::task_spawn::spawn_blocking_erased(move || match std::fs::remove_file(&path) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
