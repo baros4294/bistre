@@ -21,8 +21,8 @@ pub(crate) use crate::turn_context::{
 };
 use crate::wallet::SpendReservation;
 use crate::{
-    Arc, EngineEvent, GenerationParams, KeyRing, ProviderProfile, StorageHandle, agent, broadcast,
-    providers, registry,
+    Arc, GenerationParams, KeyRing, ProviderProfile, StorageHandle, agent, broadcast, providers,
+    registry,
 };
 use bistre_protocol::run_machine::RunDisposition;
 
@@ -126,7 +126,7 @@ struct RunStartupState {
 pub(super) struct DurableRun<'a> {
     pub(super) storage: &'a Arc<StorageHandle>,
     pub(super) services: &'a StreamServices,
-    pub(super) events_tx: &'a broadcast::Sender<EngineEvent>,
+    pub(super) events_tx: &'a broadcast::Sender<crate::BroadcastEvent>,
     pub(super) stop_signal: &'a Arc<AtomicStopSignal>,
     pub(super) thread_id: &'a str,
     pub(super) run_id: &'a str,
@@ -322,7 +322,7 @@ fn build_initial_machine_state(
 pub(crate) async fn execute_durable_stream_loop(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     stop_signal: &Arc<AtomicStopSignal>,
     thread_id: &str,
     run_id: &str,

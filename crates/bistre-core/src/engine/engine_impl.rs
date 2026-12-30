@@ -8,8 +8,7 @@ use crate::{
     Ordering, Path, PowerGuardStatus, ProviderDialect, ProviderModelInfo, ProviderPatch,
     ProviderProfile, RunStepRecord, SearchHit, SearchNodesFilter, SteeringLane, SteeringMessage,
     StorageFileEntry, StorageStats, SystemPowerEvent, ThreadMode, ThreadNodeSummary, ThreadPatch,
-    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, broadcast, hooks, mcp,
-    skills,
+    ThreadSummary, TreeOutlineNode, UnreadDoneEntry, UpdateCheckResult, hooks, mcp, skills,
 };
 use crate::{
     chat_files::ChatFile,
@@ -59,7 +58,6 @@ impl InProcessEngine {
         self.update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord => off_worker(&self.storage, move |s| s.update_assistant(assistant_id, patch)).await;
         self.delete_thread(thread_id: String) -> () => self.delete_thread_inner(thread_id).await;
         self.update_thread(thread_id: String, patch: ThreadPatch) -> ThreadSummary => self.update_thread_inner(thread_id, patch).await;
-        self.move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32 => self.move_threads_to_project_batch_inner(thread_ids, project_id).await;
         self.set_threads_pinned_batch(thread_ids: Vec<String>, is_pinned: bool) -> u32 => off_worker(&self.storage, move |s| s.set_threads_pinned_batch(thread_ids, is_pinned)).await;
         self.delete_threads_batch(thread_ids: Vec<String>) -> u32 => self.delete_threads_batch_inner(thread_ids).await;
         self.list_threads(workspace_id: Option<String>) -> Vec<ThreadSummary> => off_worker(&self.storage, move |s| s.list_threads(workspace_id.as_deref())).await;
@@ -108,6 +106,8 @@ impl InProcessEngine {
         self.save_settings(settings: AppSettings) -> AppSettings => self.save_settings_inner(settings).await;
         self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => self.update_provider_inner(provider_id, patch).await;
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => self.set_provider_api_key_inner(provider_id, api_key).await;
+        self.export_provider_share_code(provider_id: String, include_api_key: bool) -> String => self.export_provider_share_code_inner(provider_id, include_api_key).await;
+        self.import_provider_share_code(code: String) -> ProviderProfile => self.import_provider_share_code_inner(code).await;
         self.check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult => self.check_for_updates_inner(feed_url_override).await;
     }
 
@@ -382,7 +382,7 @@ impl EngineClient for InProcessEngine {
         Work Mutating Json fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }
 
-    fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
+    fn subscribe_events(&self) -> crate::EngineEventReceiver {
         InProcessEngine::subscribe_events(self)
     }
 

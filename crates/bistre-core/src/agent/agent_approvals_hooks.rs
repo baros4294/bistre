@@ -89,7 +89,7 @@ async fn approved_hooks_digest(
     crate::off_worker::off_worker(storage, move |s| s.get_kv_meta(&key)).await
 }
 
-fn emit_hooks_approval_required(events_tx: &broadcast::Sender<EngineEvent>) {
+fn emit_hooks_approval_required(events_tx: &broadcast::Sender<crate::BroadcastEvent>) {
     emit(
         events_tx,
         EngineEvent::DiagnosticRaised {
@@ -102,7 +102,7 @@ fn emit_hooks_approval_required(events_tx: &broadcast::Sender<EngineEvent>) {
 /// Runs the pre-tool hooks for `tool` and returns why the call must not run, if it must not.
 pub(crate) async fn pre_tool_hook_verdict(
     storage: &Arc<StorageHandle>,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     ws: &Path,
     tool: &str,
 ) -> Option<String> {

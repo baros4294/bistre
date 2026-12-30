@@ -116,7 +116,7 @@ pub(super) struct ActiveRunState {
     active_runs: Arc<AtomicU32>,
     pub(super) services: crate::engine_runs::StreamServices,
     pub(super) storage: Arc<bistre_storage::StorageHandle>,
-    pub(super) events_tx: broadcast::Sender<EngineEvent>,
+    pub(super) events_tx: broadcast::Sender<crate::BroadcastEvent>,
     power: Arc<crate::PowerCoordinator>,
     pub(super) stop_signal: Arc<AtomicStopSignal>,
     pub(super) thread_id: String,
@@ -245,7 +245,7 @@ impl Drop for ActiveRunGuard {
 
 fn reconcile_exiting_run(
     storage: &bistre_storage::StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_id: &str,
     stop_reason: RunStopReason,

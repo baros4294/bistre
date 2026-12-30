@@ -5,8 +5,8 @@ use bistre_protocol::{BistreResult, UsageMetrics};
 use super::{StreamServices, emit_diag, utc_now_unix_ms};
 use crate::wallet;
 use crate::{
-    Arc, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord, ProviderProfile, StorageHandle,
-    broadcast, compaction, providers,
+    Arc, DiagnosticKey, MoneyMicros, NodeRecord, ProviderProfile, StorageHandle, broadcast,
+    compaction, providers,
 };
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
@@ -25,7 +25,7 @@ pub(crate) enum PromptBudget<'a> {
 pub(crate) fn finalize_step_metrics(
     storage: &StorageHandle,
     services: &StreamServices,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     provider: &ProviderProfile,
     model: &str,
     run_id: &str,

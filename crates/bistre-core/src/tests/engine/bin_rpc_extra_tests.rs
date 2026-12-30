@@ -12,7 +12,7 @@ use crate::engine::engine_rpc::{bin_extra_rpc_method_names, json_rpc_handler_nam
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-/// Verifies `EXTRA_BINARY_RPC_HANDLERS` has 38 unique entries matching every `BinExtra` method
+/// Verifies `EXTRA_BINARY_RPC_HANDLERS` has 39 unique entries matching every `BinExtra` method
 /// across the RPC tables, is strictly disjoint from `BINARY_RPC_HANDLERS`, and is excluded from
 /// the shipped JSON dispatch table when `desktop-ipc` is disabled.
 #[test]
@@ -26,8 +26,8 @@ fn extra_binary_rpc_table_matches_bin_extra_wire_tags_and_is_disjoint() {
     );
     assert_eq!(
         extra_set.len(),
-        38,
-        "expected 38 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
+        39,
+        "expected 39 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
     );
 
     let tagged_names = bin_extra_rpc_method_names();

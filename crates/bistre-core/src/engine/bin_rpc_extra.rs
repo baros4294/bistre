@@ -106,6 +106,7 @@ pub(super) const EXTRA_BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     extra_bin_entry!(slice list_memory_entries(scope: Option<String>) => write_memory_entries),
     extra_bin_entry!(upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) => write_memory_entry),
     extra_bin_entry!(slice list_app_skills() => write_skill_index_entries),
+    extra_bin_entry!(install_skill(source: String) => write_skill_index_entry),
     extra_bin_entry!(save_reply_as_skill(tid: String, nid: String) => write_skill_index_entry),
     extra_bin_entry!(slice discover_skills(tid: Option<String>) => write_skill_index_entries),
     extra_bin_entry!(slice list_cron_jobs() => write_cron_jobs),

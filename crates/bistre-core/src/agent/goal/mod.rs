@@ -148,7 +148,7 @@ pub(super) fn open_goal(
 
 /// Broadcasts the current goal state to UI subscribers immediately.
 pub(crate) fn emit_goal_updated(
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     goal: Option<&ThreadGoal>,
 ) {
@@ -222,7 +222,7 @@ pub fn set_objective(
 /// Updates an open goal's live status and optional check count, emitting `GoalUpdated`.
 pub(crate) fn update_live_status(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     status: GoalStatus,
     check_count: Option<u32>,
@@ -251,7 +251,7 @@ pub(crate) fn update_live_status(
 /// Persists `GoalStatus::Stopped` if an open goal exists when a run stops without completing it.
 pub(crate) fn mark_stopped_if_open(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
 ) {
     update_live_status(storage, events_tx, thread_id, GoalStatus::Stopped, None);
@@ -261,7 +261,7 @@ pub(crate) fn mark_stopped_if_open(
 /// was active, flips `*run_persistent_mode` to `false` and marks any open goal `Stopped`.
 pub fn reconcile_live_persistent_mode(
     storage: &StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     thread_id: &str,
     run_persistent_mode: &mut bool,
 ) -> bool {
