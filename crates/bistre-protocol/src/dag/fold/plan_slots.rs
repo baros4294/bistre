@@ -3,7 +3,10 @@
 use super::super::graph::SlotMeta;
 use super::super::{DagNode, InMemoryDag, NodeId};
 use super::FoldBudget;
-use super::plan::{FoldPlanDecision, FoldSplit, default_dag_node_tokens, summary_floor_tokens};
+use super::plan::{
+    FoldPlanDecision, FoldSplit, SplitEntry, default_dag_node_tokens, select_split_index,
+    summary_floor_tokens,
+};
 
 pub(super) fn cumulative_folded_count_from_slots(dag: &InMemoryDag, slots: &[u32]) -> u32 {
     let meta_slice = dag.meta_slice();
@@ -57,56 +60,28 @@ fn select_split_index_from_slots(
     budget: &FoldBudget,
     tail_token_cap: Option<u64>,
 ) -> Option<(usize, u64, u32)> {
-    if foldable_slots.len() < 2 {
-        return None;
-    }
     let nodes_slice = dag.nodes_slice();
     let meta_slice = dag.meta_slice();
-    let min_groups = budget.min_recent_groups;
-    let effective_keep = tail_token_cap.map_or(budget.keep_recent_tokens, |cap| {
-        budget.keep_recent_tokens.min(cap)
-    });
-    let (mut kept_tokens, mut kept_groups, mut kept_weight, mut split_idx) =
-        (0_u64, 0_usize, 0_u32, foldable_slots.len());
-    let mut end = foldable_slots.len();
-    while end > 0 {
-        let mut start = end.saturating_sub(1);
-        let mut group_tokens = 0_u64;
-        let mut group_weight = 0_u32;
-        while let Some(&slot) = foldable_slots.get(start) {
-            let Some(meta) = meta_slice.get(slot as usize) else {
-                break;
-            };
-            group_tokens =
-                group_tokens.saturating_add(slot_default_tokens(nodes_slice, meta, slot));
-            group_weight = group_weight.saturating_add(meta.folded_weight);
-            if start == 0 || !meta.is_tool_result() {
-                break;
-            }
-            start = start.saturating_sub(1);
-        }
-        if start == 0 {
-            break;
-        }
-        let next_tokens = kept_tokens.saturating_add(group_tokens);
-        let exceeds_hard_cap = tail_token_cap.is_some_and(|cap| next_tokens > cap);
-        if kept_groups >= min_groups && next_tokens > effective_keep {
-            break;
-        }
-        if kept_groups > 0 && exceeds_hard_cap {
-            break;
-        }
-        kept_tokens = next_tokens;
-        kept_weight = kept_weight.saturating_add(group_weight);
-        kept_groups = kept_groups.saturating_add(1);
-        split_idx = start;
-        end = start;
-    }
-    (split_idx > 0 && split_idx < foldable_slots.len()).then_some((
-        split_idx,
-        kept_tokens,
-        kept_weight,
-    ))
+    select_split_index(
+        foldable_slots.len(),
+        budget,
+        tail_token_cap,
+        |idx| {
+            foldable_slots
+                .get(idx)
+                .and_then(|&slot| meta_slice.get(slot as usize))
+                .is_some_and(SlotMeta::is_branch_fold)
+        },
+        |idx| {
+            let &slot = foldable_slots.get(idx)?;
+            let meta = meta_slice.get(slot as usize)?;
+            Some(SplitEntry {
+                tokens: slot_default_tokens(nodes_slice, meta, slot),
+                weight: meta.folded_weight,
+                is_tool_result: meta.is_tool_result(),
+            })
+        },
+    )
 }
 
 fn slots_fit_budget(

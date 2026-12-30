@@ -119,6 +119,29 @@ pub(super) fn compute_folded_span_count(
     Ok(total)
 }
 
+/// Verifies `BranchFold` and re-anchored tail invariants inside a write transaction before
+/// advancing `threads.active_head_node_id`.
+pub(crate) fn verify_branch_fold_in_tx(
+    tx: &Transaction<'_>,
+    fold: &DagNode,
+    tail: &[DagNode],
+) -> BistreResult<()> {
+    if fold.kind != NodeKind::BranchFold {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "dag_invalid_branch_fold",
+        ));
+    }
+    let count = tail.len().saturating_add(1);
+    let mut store = PostRewriteStore::new(tx, &fold.thread_id, "", HashSet::new(), count);
+    store.insert_rewritten(fold.clone());
+    for node in tail {
+        store.insert_rewritten(node.clone());
+    }
+    verify_rewritten_dag(&mut store, std::slice::from_ref(fold))?;
+    verify_rewritten_dag(&mut store, tail)
+}
+
 /// Deterministic post-rewrite DAG invariant verifier run before committing rewritten nodes.
 /// Rejects multi-parent `Message` nodes, dangling parent or `folded_branch_head` pointers,
 /// invalid `BranchFold` parent structure, and mismatched `folded_count` values.

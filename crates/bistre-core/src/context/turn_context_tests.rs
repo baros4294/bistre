@@ -779,3 +779,69 @@ fn current_thread_reserve_paid_request_estimates_attachment_tokens_off_worker() 
         Ok(())
     })
 }
+
+#[test]
+fn force_fold_after_clearing_context_pin_absorbs_prior_fold_and_allows_delete() -> TestResult {
+    use bistre_protocol::dag::unfold_branch;
+    use bistre_protocol::{NodeId, NodeKind, NodePayload};
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("pin_unpin_core.sqlite"))?;
+    let t = storage.create_thread(None, "PinUnpinCore", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let rec = storage.append_node(t.id.clone(), parent, role, format!("turn-{i}"), None)?;
+        parent = Some(rec.id.clone());
+        ids.push(rec.id);
+    }
+    let expected: Vec<String> = (0..8).map(|i| format!("turn-{i}")).collect();
+    let pin_key = format!("thread_context_start:{}", t.id);
+    storage.set_kv_meta(pin_key.clone(), ids.get(1).ok_or("missing turn-1")?.clone())?;
+
+    let head1 = force_fold_active_branch(&storage, &t.id, ids.last().ok_or("missing head")?, 100)?
+        .ok_or("expected first forced fold")?;
+    storage.delete_kv_meta(pin_key)?;
+    let head2 = force_fold_active_branch(&storage, &t.id, head1.to_hex().as_str(), 200)?
+        .ok_or("expected second forced fold after clearing pin")?;
+
+    let dag = storage.load_thread_dag(&t.id)?;
+    let folds = storage.list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?;
+    assert!(folds.iter().any(|n| matches!(
+        n.payload.as_ref(),
+        NodePayload::BranchFold {
+            folded_count: 6,
+            ..
+        }
+    )));
+    let unfolded: Vec<String> = unfold_branch(&dag, &head2)?
+        .into_iter()
+        .filter_map(|n| match n.payload.as_ref() {
+            NodePayload::Message { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(unfolded, expected);
+
+    storage.delete_node(t.id.clone(), ids.get(3).ok_or("missing turn-3")?.clone())?;
+    let head3 = storage
+        .get_thread(&t.id)?
+        .and_then(|th| th.active_head_node_id)
+        .ok_or("missing active head after delete")?;
+    let dag_after = storage.load_thread_dag(&t.id)?;
+    let unfolded_after: Vec<String> = unfold_branch(&dag_after, &NodeId::parse(&head3)?)?
+        .into_iter()
+        .filter_map(|n| match n.payload.as_ref() {
+            NodePayload::Message { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    let expected_after: Vec<String> = expected.into_iter().filter(|m| m != "turn-3").collect();
+    assert_eq!(unfolded_after, expected_after);
+    Ok(())
+}

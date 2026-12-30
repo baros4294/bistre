@@ -142,6 +142,7 @@ impl StorageHandle {
             for node in std::iter::once(&fold).chain(&tail) {
                 insert_dag_node_in_tx(tx, node, fts_active)?;
             }
+            mutations::verify_branch_fold_in_tx(tx, &fold, &tail)?;
             let head_id = tail.last().unwrap_or(&fold).id;
             let head_hex = head_id.to_hex();
             mutations::remap_fold_tail_side_tables_in_tx(tx, &fold.thread_id, &remap)?;

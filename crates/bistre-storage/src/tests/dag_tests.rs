@@ -1382,3 +1382,203 @@ fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult 
     assert_eq!(listed.len(), 2);
     Ok(())
 }
+
+#[test]
+fn persist_branch_fold_pin_unpin_nested_fold_matches_unfolded_sqlite_and_deletes() -> TestResult {
+    use bistre_protocol::dag::{
+        FoldBranchRequest, FoldBudget, FoldOutcome, default_dag_node_tokens,
+        deterministic_fold_summary, fold_branch_in_dag, unfold_branch,
+    };
+
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("pin_unpin_fold.sqlite"))?;
+    let t = storage.create_thread(None, "PinUnpin", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let rec = storage.append_node(t.id.clone(), parent, role, format!("m{i}"), None)?;
+        parent = Some(rec.id.clone());
+        ids.push(rec.id);
+    }
+    let expected: Vec<String> = (0..8).map(|i| format!("m{i}")).collect();
+    let pin_id = NodeId::parse(ids.get(1).ok_or("missing m1")?)?;
+    let mut head = NodeId::parse(ids.last().ok_or("missing m7")?)?;
+
+    for (pinned, keep_tokens, keep_groups, ts) in [
+        (Some(pin_id), 1_u64, 2_usize, 100_i64),
+        (None, 10_000_u64, 4_usize, 200_i64),
+    ] {
+        let mut dag = storage.load_thread_dag(&t.id)?;
+        let FoldOutcome::Folded {
+            fold_node_id,
+            reanchored_tail_ids,
+            ..
+        } = fold_branch_in_dag(
+            &mut dag,
+            &FoldBranchRequest {
+                thread_id: &t.id,
+                head_id: &head,
+                budget: FoldBudget::with_recent(0, keep_tokens, keep_groups),
+                pinned_start: pinned.as_ref(),
+                ref_name: Some("main"),
+                created_at_ms: ts,
+            },
+            deterministic_fold_summary,
+            default_dag_node_tokens,
+        )?
+        else {
+            return Err("expected fold outcome".into());
+        };
+        let fold_node = dag.get(&fold_node_id).ok_or("missing fold node")?.clone();
+        let mut tail = Vec::with_capacity(reanchored_tail_ids.len());
+        for &(_, new_id) in &reanchored_tail_ids {
+            tail.push(dag.get(&new_id).ok_or("missing tail node")?.clone());
+        }
+        head = storage.persist_branch_fold(&head, &fold_node, &tail, &reanchored_tail_ids)?;
+    }
+
+    let dag = storage.load_thread_dag(&t.id)?;
+    let dag_texts: Vec<String> = unfold_branch(&dag, &head)?
+        .into_iter()
+        .filter_map(|n| match n.payload.as_ref() {
+            NodePayload::Message { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    let conn = storage.open_reader()?;
+    let sql_texts: Vec<String> = crate::thread_queries::list_unfolded_branch_records_on(
+        &conn,
+        &t.id,
+        head.to_hex().as_str(),
+    )?
+    .into_iter()
+    .map(|r| r.content)
+    .collect();
+    drop(conn);
+    assert_eq!(dag_texts, expected);
+    assert_eq!(sql_texts, expected);
+
+    storage.delete_node(t.id.clone(), ids.get(3).ok_or("missing m3")?.clone())?;
+    let head_after = storage
+        .get_thread(&t.id)?
+        .and_then(|th| th.active_head_node_id)
+        .ok_or("missing active head after delete")?;
+    let dag_after = storage.load_thread_dag(&t.id)?;
+    let dag_after_texts: Vec<String> = unfold_branch(&dag_after, &NodeId::parse(&head_after)?)?
+        .into_iter()
+        .filter_map(|n| match n.payload.as_ref() {
+            NodePayload::Message { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect();
+    let conn = storage.open_reader()?;
+    let sql_after_texts: Vec<String> =
+        crate::thread_queries::list_unfolded_branch_records_on(&conn, &t.id, &head_after)?
+            .into_iter()
+            .map(|r| r.content)
+            .collect();
+    let expected_after: Vec<String> = expected.into_iter().filter(|m| m != "m3").collect();
+    assert_eq!(dag_after_texts, expected_after);
+    assert_eq!(sql_after_texts, expected_after);
+    Ok(())
+}
+
+#[test]
+fn persist_branch_fold_rejects_malformed_branch_fold_and_rolls_back() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("bad_fold.sqlite"))?;
+    let t = storage.create_thread(None, "BadFold", ThreadMode::Act, None, None)?;
+    let m0 = storage.append_node(t.id.clone(), None, NodeRole::User, "m0".into(), None)?;
+    let m1 = storage.append_node(
+        t.id.clone(),
+        Some(m0.id.clone()),
+        NodeRole::Assistant,
+        "m1".into(),
+        None,
+    )?;
+    let m2 = storage.append_node(
+        t.id.clone(),
+        Some(m1.id.clone()),
+        NodeRole::User,
+        "m2".into(),
+        None,
+    )?;
+    let m0_id = NodeId::parse(&m0.id)?;
+    let m1_id = NodeId::parse(&m1.id)?;
+    let m2_id = NodeId::parse(&m2.id)?;
+
+    // Valid upstream fold paired with a corrupted single-parent BranchFold in the tail.
+    let good_fold = DagNode::new(
+        t.id.clone(),
+        vec![m1_id],
+        NodePayload::BranchFold {
+            summary: "[Folded 2]".into(),
+            folded_branch_head: m1_id,
+            folded_count: 2,
+        },
+        100,
+    )?;
+    let bad_tail_fold = DagNode::new(
+        t.id.clone(),
+        vec![good_fold.id],
+        NodePayload::BranchFold {
+            summary: "[Corrupted tail fold]".into(),
+            folded_branch_head: m0_id,
+            folded_count: 1,
+        },
+        101,
+    )?;
+    let err = storage
+        .persist_branch_fold(&m2_id, &good_fold, &[bad_tail_fold], &[])
+        .err()
+        .ok_or("expected malformed tail BranchFold to fail")?;
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("dag_invalid_branch_fold"));
+    assert_eq!(
+        storage
+            .get_thread(&t.id)?
+            .and_then(|th| th.active_head_node_id)
+            .as_deref(),
+        Some(m2.id.as_str())
+    );
+    assert_eq!(
+        storage
+            .list_dag_nodes(&t.id, Some(NodeKind::BranchFold))?
+            .len(),
+        0
+    );
+
+    // Mismatched folded_count must also fail closed and leave active_head_node_id untouched.
+    let bad_count_fold = DagNode::new(
+        t.id.clone(),
+        vec![m1_id],
+        NodePayload::BranchFold {
+            summary: "[Wrong count]".into(),
+            folded_branch_head: m1_id,
+            folded_count: 9,
+        },
+        102,
+    )?;
+    let count_err = storage
+        .persist_branch_fold(&m2_id, &bad_count_fold, &[], &[])
+        .err()
+        .ok_or("expected mismatched folded_count to fail")?;
+    assert_eq!(count_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        count_err.detail_code.as_deref(),
+        Some("dag_folded_count_mismatch")
+    );
+    assert_eq!(
+        storage
+            .get_thread(&t.id)?
+            .and_then(|th| th.active_head_node_id)
+            .as_deref(),
+        Some(m2.id.as_str())
+    );
+    Ok(())
+}

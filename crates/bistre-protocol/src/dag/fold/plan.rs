@@ -131,33 +131,52 @@ pub(super) fn summary_floor_tokens() -> u64 {
     u64::try_from(MIN_FOLD_SUMMARY_CHARS / 4 + 4).unwrap_or(20)
 }
 
-fn select_split_index_direct<F: Fn(&DagNode) -> u64>(
-    foldable: &[&DagNode],
-    budget: &FoldBudget,
-    tail_token_cap: Option<u64>,
-    token_fn: &F,
-) -> Option<(usize, u64)> {
-    if foldable.len() < 2 {
+pub(super) struct SplitEntry {
+    pub tokens: u64,
+    pub weight: u32,
+    pub is_tool_result: bool,
+}
+
+#[inline]
+fn min_split_index(len: usize, is_branch_fold: impl Fn(usize) -> bool) -> Option<usize> {
+    if len < 2 {
         return None;
     }
+    let min_idx = (0..len)
+        .rev()
+        .find(|&idx| is_branch_fold(idx))
+        .map_or(1, |pos| pos.saturating_add(1));
+    (min_idx < len).then_some(min_idx)
+}
+
+pub(super) fn select_split_index(
+    len: usize,
+    budget: &FoldBudget,
+    tail_token_cap: Option<u64>,
+    is_branch_fold: impl Fn(usize) -> bool,
+    entry_at: impl Fn(usize) -> Option<SplitEntry>,
+) -> Option<(usize, u64, u32)> {
+    let min_split = min_split_index(len, is_branch_fold)?;
     let min_groups = budget.min_recent_groups;
     let effective_keep = tail_token_cap.map_or(budget.keep_recent_tokens, |cap| {
         budget.keep_recent_tokens.min(cap)
     });
-    let (mut kept_tokens, mut kept_groups, mut split_idx) = (0_u64, 0_usize, foldable.len());
-    let mut end = foldable.len();
-    while end > 0 {
+    let (mut kept_tokens, mut kept_groups, mut kept_weight, mut split_idx) =
+        (0_u64, 0_usize, 0_u32, len);
+    let mut end = len;
+    while end > min_split {
         let mut start = end.saturating_sub(1);
         let mut group_tokens = 0_u64;
-        while let Some(&node) = foldable.get(start) {
-            group_tokens = group_tokens.saturating_add(token_fn(node));
-            if start == 0 || !dag_node_is_tool_result(node) {
+        let mut group_weight = 0_u32;
+        while let Some(entry) = entry_at(start) {
+            group_tokens = group_tokens.saturating_add(entry.tokens);
+            group_weight = group_weight.saturating_add(entry.weight);
+            if start == 0 || !entry.is_tool_result {
                 break;
             }
             start = start.saturating_sub(1);
         }
-        // If we are at the very first group (`start == 0`), folding nothing is invalid.
-        if start == 0 {
+        if start < min_split {
             break;
         }
         let next_tokens = kept_tokens.saturating_add(group_tokens);
@@ -169,11 +188,38 @@ fn select_split_index_direct<F: Fn(&DagNode) -> u64>(
             break;
         }
         kept_tokens = next_tokens;
+        kept_weight = kept_weight.saturating_add(group_weight);
         kept_groups = kept_groups.saturating_add(1);
         split_idx = start;
         end = start;
     }
-    (split_idx > 0 && split_idx < foldable.len()).then_some((split_idx, kept_tokens))
+    (split_idx >= min_split && split_idx < len).then_some((split_idx, kept_tokens, kept_weight))
+}
+
+fn select_split_index_direct<F: Fn(&DagNode) -> u64>(
+    foldable: &[&DagNode],
+    budget: &FoldBudget,
+    tail_token_cap: Option<u64>,
+    token_fn: &F,
+) -> Option<(usize, u64)> {
+    let (split_idx, kept_tokens, _) = select_split_index(
+        foldable.len(),
+        budget,
+        tail_token_cap,
+        |idx| {
+            foldable
+                .get(idx)
+                .is_some_and(|n| n.kind == NodeKind::BranchFold)
+        },
+        |idx| {
+            foldable.get(idx).map(|&node| SplitEntry {
+                tokens: token_fn(node),
+                weight: 0,
+                is_tool_result: dag_node_is_tool_result(node),
+            })
+        },
+    )?;
+    Some((split_idx, kept_tokens))
 }
 
 pub(super) struct FoldSplit {
