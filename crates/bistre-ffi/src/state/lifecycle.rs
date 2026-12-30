@@ -7,10 +7,37 @@ use std::sync::LazyLock;
 #[cfg(feature = "in-process-engine")]
 use bistre_core::{EngineClient, InProcessEngine, VaultKey};
 use bistre_protocol::{BistreError, DiagnosticKey};
-use parking_lot::RwLock;
-use tokio::sync::watch;
+use parking_lot::{Mutex, RwLock};
+use tokio::sync::{oneshot, watch};
 
 use super::{ActiveEngine, EventReceiver, EventStreamHandle, OpenedEngine};
+use crate::api::runtime_handler::TOKIO_RUNTIME;
+
+pub(crate) type PrewarmBootResult = Result<(OpenedEngine, Vec<u8>), String>;
+
+pub(crate) struct PrewarmedBoot {
+    data_dir: String,
+    node_window_limit: usize,
+    rx: oneshot::Receiver<PrewarmBootResult>,
+}
+
+impl PrewarmedBoot {
+    pub(crate) async fn wait(self) -> Result<PrewarmBootResult, oneshot::error::RecvError> {
+        self.rx.await
+    }
+
+    pub(crate) async fn discard(mut self) {
+        if let Ok(Ok((opened, _))) = self.rx.try_recv()
+            && let Err(err) = opened.engine.shutdown().await
+        {
+            tracing::warn!(
+                error = %ffi_err(err),
+                "failed to shut down discarded prewarmed engine"
+            );
+        }
+        drop(self.rx);
+    }
+}
 
 #[derive(Default)]
 struct EngineState {
@@ -25,8 +52,80 @@ struct EngineState {
 
 static ENGINE: LazyLock<RwLock<EngineState>> =
     LazyLock::new(|| RwLock::new(EngineState::default()));
+static PREWARMED_BOOT: LazyLock<Mutex<Option<PrewarmedBoot>>> = LazyLock::new(|| Mutex::new(None));
 pub(crate) static LIFECYCLE_LOCK: LazyLock<tokio::sync::Mutex<()>> =
     LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+pub(crate) fn start_prewarm_boot_snapshot(
+    data_dir: String,
+    node_window_limit: usize,
+) -> Result<(), String> {
+    if data_dir.trim().is_empty() {
+        return Err(format!("{}:data_dir", DiagnosticKey::InvalidInput.as_key()));
+    }
+    if ENGINE.read().engine.is_some() {
+        return Ok(());
+    }
+    let rt = TOKIO_RUNTIME.as_ref().map_err(Clone::clone)?;
+    let (tx, rx) = oneshot::channel::<PrewarmBootResult>();
+    let dir_for_task = data_dir.clone();
+    let previous = {
+        let mut slot = PREWARMED_BOOT.lock();
+        slot.replace(PrewarmedBoot {
+            data_dir,
+            node_window_limit,
+            rx,
+        })
+    };
+    if let Some(prev) = previous {
+        rt.spawn(async move {
+            prev.discard().await;
+        });
+    }
+    rt.spawn(async move {
+        let res = open_engine_with_boot_snapshot(&dir_for_task, None, node_window_limit).await;
+        if let Err(Ok((opened, _))) = tx.send(res)
+            && let Err(err) = opened.engine.shutdown().await
+        {
+            tracing::warn!(
+                error = %ffi_err(err),
+                "failed to shut down unconsumed prewarmed engine"
+            );
+        }
+    });
+    Ok(())
+}
+
+pub(crate) fn take_prewarmed_boot_snapshot(
+    data_dir: &str,
+    vault_key_present: bool,
+    node_window_limit: usize,
+) -> (Option<PrewarmedBoot>, Option<PrewarmedBoot>) {
+    let Some(entry) = PREWARMED_BOOT.lock().take() else {
+        return (None, None);
+    };
+    if !vault_key_present
+        && entry.data_dir == data_dir
+        && entry.node_window_limit == node_window_limit
+    {
+        (Some(entry), None)
+    } else {
+        (None, Some(entry))
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn store_prewarmed_boot_for_test(
+    data_dir: String,
+    node_window_limit: usize,
+    rx: oneshot::Receiver<PrewarmBootResult>,
+) {
+    let _prev = PREWARMED_BOOT.lock().replace(PrewarmedBoot {
+        data_dir,
+        node_window_limit,
+        rx,
+    });
+}
 
 #[cfg(test)]
 pub(crate) static TEST_ENGINE_SERIAL_LOCK: LazyLock<tokio::sync::Mutex<()>> =

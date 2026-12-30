@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cwctype>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -246,6 +247,182 @@ bool IsSelfTestMode(const std::vector<std::string>& args) {
   return IsEnvTruthy(ReadEnvVar(L"BISTRE_SELF_TEST"));
 }
 
+std::wstring ReadEnvVarLong(const wchar_t* name) {
+  const DWORD needed = ::GetEnvironmentVariableW(name, nullptr, 0);
+  if (needed == 0) {
+    return L"";
+  }
+  std::wstring value(needed, L'\0');
+  const DWORD written = ::GetEnvironmentVariableW(name, &value[0], needed);
+  if (written == 0 || written >= needed) {
+    return L"";
+  }
+  value.resize(written);
+  return value;
+}
+
+std::wstring TrimWide(std::wstring value) {
+  size_t start = 0;
+  while (start < value.size() && std::iswspace(value[start])) {
+    ++start;
+  }
+  size_t end = value.size();
+  while (end > start && std::iswspace(value[end - 1])) {
+    --end;
+  }
+  return value.substr(start, end - start);
+}
+
+#ifdef _DEBUG
+bool FileExistsW(const std::wstring& path) {
+  const DWORD attrs = ::GetFileAttributesW(path.c_str());
+  return attrs != INVALID_FILE_ATTRIBUTES &&
+         (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+#endif
+
+std::wstring ResolveExeDirW() {
+  std::wstring buf(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD len = ::GetModuleFileNameW(
+        nullptr, &buf[0], static_cast<DWORD>(buf.size()));
+    if (len == 0) {
+      return L"";
+    }
+    if (len < buf.size()) {
+      buf.resize(len);
+      break;
+    }
+    if (buf.size() >= 32768) {
+      return L"";
+    }
+    buf.resize(buf.size() * 2);
+  }
+  const size_t sep = buf.find_last_of(L"\\/");
+  return sep == std::wstring::npos ? L"" : buf.substr(0, sep);
+}
+
+#ifdef _DEBUG
+std::wstring FindRepoRootW(std::wstring dir) {
+  for (int depth = 0; depth < 12 && !dir.empty(); ++depth) {
+    if (FileExistsW(dir + L"\\AGENTS.md") &&
+        FileExistsW(dir + L"\\Cargo.toml")) {
+      return dir;
+    }
+    const size_t sep = dir.find_last_of(L"\\/");
+    if (sep == std::wstring::npos || sep <= 2) {
+      break;
+    }
+    dir.resize(sep);
+  }
+  return L"";
+}
+#endif
+
+// Mirrors Dart `resolveBistreDataDir` (`bistre_app_bootstrap.dart`) so native
+// prewarm targets the exact same data directory and daemon pipe.
+std::string ResolveBistreDataDirNative() {
+  const std::wstring env_override = TrimWide(ReadEnvVarLong(L"BISTRE_DATA_DIR"));
+  if (!env_override.empty()) {
+    return WideToUtf8(env_override);
+  }
+#ifdef _DEBUG
+  const DWORD cwd_len = ::GetCurrentDirectoryW(0, nullptr);
+  if (cwd_len > 0) {
+    std::wstring cwd(cwd_len, L'\0');
+    const DWORD written = ::GetCurrentDirectoryW(cwd_len, &cwd[0]);
+    if (written > 0 && written < cwd_len) {
+      cwd.resize(written);
+      const std::wstring from_cwd = FindRepoRootW(cwd);
+      if (!from_cwd.empty()) {
+        return WideToUtf8(from_cwd + L"/.bistre-dev");
+      }
+    }
+  }
+  const std::wstring exe_dir = ResolveExeDirW();
+  if (!exe_dir.empty()) {
+    const std::wstring from_exe = FindRepoRootW(exe_dir);
+    if (!from_exe.empty()) {
+      return WideToUtf8(from_exe + L"/.bistre-dev");
+    }
+  }
+#endif
+  const std::wstring local_app_data =
+      TrimWide(ReadEnvVarLong(L"LOCALAPPDATA"));
+  if (!local_app_data.empty()) {
+#ifdef _DEBUG
+    return WideToUtf8(local_app_data + L"\\Bistre-Dev");
+#else
+    return WideToUtf8(local_app_data + L"\\Bistre");
+#endif
+  }
+  wchar_t tmp_buf[MAX_PATH + 1] = {};
+  const DWORD tmp_len = ::GetTempPathW(MAX_PATH + 1, tmp_buf);
+  std::wstring base =
+      tmp_len > 0 ? std::wstring(tmp_buf, tmp_len) : std::wstring(L".");
+  while (base.size() > 3 && (base.back() == L'\\' || base.back() == L'/')) {
+    base.pop_back();
+  }
+#ifdef _DEBUG
+  return WideToUtf8(base + L"/bistre-dev");
+#else
+  return WideToUtf8(base + L"/bistre");
+#endif
+}
+
+DWORD WINAPI PrewarmFfiThreadProc(LPVOID param) {
+  std::unique_ptr<std::string> data_dir(static_cast<std::string*>(param));
+  if (!data_dir || data_dir->empty()) {
+    return 0;
+  }
+
+  constexpr size_t kDefaultBootNodeWindowLimit = 24;
+  HMODULE handle = nullptr;
+  const std::wstring env_lib = TrimWide(ReadEnvVarLong(L"BISTRE_FFI_LIB"));
+  if (!env_lib.empty()) {
+    handle = ::LoadLibraryW(env_lib.c_str());
+  }
+  if (handle == nullptr) {
+    const std::wstring exe_dir = ResolveExeDirW();
+    if (!exe_dir.empty()) {
+      const std::wstring primary = exe_dir + L"\\bistre_ffi.dll";
+      handle = ::LoadLibraryW(primary.c_str());
+      if (handle == nullptr) {
+        const std::wstring secondary = exe_dir + L"\\lib\\bistre_ffi.dll";
+        handle = ::LoadLibraryW(secondary.c_str());
+      }
+    }
+  }
+  if (handle == nullptr) {
+    return 0;
+  }
+
+  using PrewarmFn = int32_t (*)(const uint8_t*, size_t, size_t);
+  const auto prewarm = reinterpret_cast<PrewarmFn>(
+      ::GetProcAddress(handle, "bistre_prewarm_boot_snapshot"));
+  if (prewarm != nullptr) {
+    prewarm(reinterpret_cast<const uint8_t*>(data_dir->data()),
+            data_dir->size(), kDefaultBootNodeWindowLimit);
+  }
+  // Keep `handle` loaded so Dart `DynamicLibrary.open` hits the mapped DLL.
+  return 0;
+}
+
+void StartNativeFfiPrewarm() {
+  std::string data_dir = ResolveBistreDataDirNative();
+  if (data_dir.empty()) {
+    return;
+  }
+  auto* owned = new std::string(std::move(data_dir));
+  HANDLE thread = ::CreateThread(nullptr, 0, PrewarmFfiThreadProc, owned, 0,
+                                 nullptr);
+  if (thread != nullptr) {
+    ::CloseHandle(thread);
+  } else {
+    delete owned;
+  }
+}
+
 }  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -270,6 +447,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       ActivateExistingBistreWindow();
       return EXIT_SUCCESS;
     }
+    StartNativeFfiPrewarm();
   }
 
   // Attach to console when present (e.g., 'flutter run') or create a

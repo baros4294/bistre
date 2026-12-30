@@ -1,5 +1,5 @@
-/// Interactive UI surface gallery scenes covering Document mode, subagent drawers
-/// and conflict sheets, rewind/session-tree/search/tab-switcher overlays, composer
+/// Interactive UI surface gallery scenes covering Document mode, subagent
+/// drawers, rewind/session-tree/search/tab-switcher overlays, composer
 /// trigger menus, QuickAskScreen, toast banners, and split view.
 library;
 
@@ -38,19 +38,6 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
       await s.ctrl.refreshAgentRuns();
       await s.tester.pump(const Duration(milliseconds: 250));
       await s.tester.tap(find.text(s.t(L10nKey.subagentActionInspect)).first);
-      await s.tester.pump(const Duration(milliseconds: 350));
-    },
-  );
-  await g.shoot(
-    'surface-subagent-conflict-sheet',
-    size: GallerySize.wide,
-    theme: 'sepia',
-    settle: false,
-    fixtures: _seedSubagentRunsAndTranscript,
-    prepare: (s) async {
-      await s.ctrl.refreshAgentRuns();
-      await s.tester.pump(const Duration(milliseconds: 250));
-      await s.tester.tap(find.text(s.t(L10nKey.subagentConflictOpen)).first);
       await s.tester.pump(const Duration(milliseconds: 350));
     },
   );
@@ -348,17 +335,6 @@ void _seedSubagentRunsAndTranscript(GalleryGateway gw) {
       '+    conn.pragma_update(None, "wal_autocheckpoint", 1000)?;\n'
       '     Ok(())\n'
       ' }';
-  gw.on<String>('getSubagentConflictDiff', (_) => conflictDiff);
-  gw.on<EngineWorktreePreviewResult>(
-    'previewSubagentWorktree',
-    (c) => EngineWorktreePreviewResult(
-      subRunId: (c.arg(0) as String?) ?? 'sub-verify-2',
-      status: 'conflict_preserved',
-      unifiedDiff: conflictDiff,
-      filesChanged: const <String>['crates/bistre-storage/src/wal.rs'],
-      worktreePath: '/tmp/bistre-wt-verify',
-    ),
-  );
   gw.on<EngineSubagentTranscriptSlice>('listSubagentTranscript', (c) {
     final subRunId = (c.named['subRunId'] as String?) ?? 'sub-worker-1';
     final mode = (c.named['mode'] as String?) ?? 'slice';

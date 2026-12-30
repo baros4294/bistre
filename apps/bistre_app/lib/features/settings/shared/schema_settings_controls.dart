@@ -43,12 +43,13 @@ class _SchemaSliderRowState extends State<SchemaSliderRow> {
   final FocusNode _focus = FocusNode();
   late String _synced = '${_c.value}';
   int? _dragging;
+  bool _deactivating = false;
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (mounted && !_focus.hasFocus) _commitEdit();
+      if (mounted && !_deactivating && !_focus.hasFocus) _commitEdit();
     });
   }
 
@@ -65,16 +66,33 @@ class _SchemaSliderRowState extends State<SchemaSliderRow> {
   }
 
   @override
+  void activate() {
+    super.activate();
+    _deactivating = false;
+  }
+
+  @override
+  void deactivate() {
+    _deactivating = true;
+    _commitEdit(fromDeactivate: true);
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _edit.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _commitInt(int raw) {
+  void _commitInt(int raw, {bool allowSetState = true}) {
     final v = raw.clamp(_c.min, _c.max);
-    if (mounted) setState(() => _dragging = null);
-    if (!_focus.hasFocus) _edit.text = _synced = '$v';
+    if (allowSetState && mounted) {
+      setState(() => _dragging = null);
+    } else {
+      _dragging = null;
+    }
+    if (allowSetState && !_focus.hasFocus) _edit.text = _synced = '$v';
     if (v != _c.value) {
       unawaited(
         widget.controller.applySettingMutation(
@@ -85,11 +103,17 @@ class _SchemaSliderRowState extends State<SchemaSliderRow> {
     }
   }
 
-  void _commitEdit() {
-    final v = (int.tryParse(_edit.text.trim().replaceAll('%', '')) ?? _c.value)
-        .clamp(_c.min, _c.max);
-    _edit.text = _synced = '$v';
-    _commitInt(v);
+  void _commitEdit({bool fromDeactivate = false}) {
+    if (fromDeactivate && _c.scaleDivisor != null) return;
+    final rawText = _edit.text.trim();
+    if (fromDeactivate && rawText == _synced) return;
+    final v = (int.tryParse(rawText.replaceAll('%', '')) ?? _c.value).clamp(
+      _c.min,
+      _c.max,
+    );
+    _synced = '$v';
+    if (!fromDeactivate) _edit.text = _synced;
+    _commitInt(v, allowSetState: !fromDeactivate);
   }
 
   String _formatSlider(BistreLocalizationController l10n, int shown) {

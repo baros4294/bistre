@@ -202,7 +202,7 @@ void registerComposerNoticeTests() {
         await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
         await pumpFrames(tester, 2);
         await tester.tap(find.text('test-reasoning-model'));
-        await pumpFrames(tester, 2);
+        await pumpFrames(tester, 14);
 
         expect(find.byType(ComposerNotice), findsNothing);
         expect(s.controller.activeThread?.providerIdOverride, 'prov_anthropic');

@@ -2,6 +2,7 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 
 /// Exact repo-relative allowlist of generated Dart files (never substring-matched).
 const Set<String> exactGeneratedDartPaths = <String>{
+  'apps/bistre_app/lib/l10n/l10n_catalogs.g.dart',
   'apps/bistre_app/lib/l10n/l10n_keys.g.dart',
 };
 

@@ -98,7 +98,7 @@ Widget buildLtrHorizontalScroller({
               padding: padding,
               child: ConstrainedBox(
                 constraints: BoxConstraints(minWidth: minW),
-                child: IntrinsicWidth(child: child),
+                child: child,
               ),
             );
           },
@@ -271,31 +271,51 @@ class FencedTerminalBody extends StatelessWidget {
       config: theme.typography,
       tabularFigures: true,
     );
-    return buildLtrHorizontalScroller(
-      key: const ValueKey<String>('fenced_terminal_body'),
-      wrap: wrap,
-      fadeColor: surface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    Widget buildColumn(double minW) {
+      Widget bound(Widget child) => wrap
+          ? child
+          : ConstrainedBox(
+              constraints: BoxConstraints(minWidth: minW),
+              child: child,
+            );
+      return Column(
+        crossAxisAlignment: wrap
+            ? CrossAxisAlignment.stretch
+            : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           for (var i = 0; i < bands.length; i++) ...[
             if (i > 0)
-              SizedBox(
-                key: ValueKey<String>('terminal_band_divider_$i'),
-                height: 1,
-                child: ColoredBox(color: dividerColor),
+              bound(
+                SizedBox(
+                  key: ValueKey<String>('terminal_band_divider_$i'),
+                  height: 1,
+                  child: ColoredBox(color: dividerColor),
+                ),
               ),
-            _buildBand(
-              bands[i],
-              index: i,
-              cmdBg: cmdBg,
-              promptColor: promptColor,
-              style: bands[i].isCommand ? cmdStyle : outStyle,
+            bound(
+              _buildBand(
+                bands[i],
+                index: i,
+                cmdBg: cmdBg,
+                promptColor: promptColor,
+                style: bands[i].isCommand ? cmdStyle : outStyle,
+              ),
             ),
           ],
         ],
-      ),
+      );
+    }
+
+    return buildLtrHorizontalScroller(
+      key: const ValueKey<String>('fenced_terminal_body'),
+      wrap: wrap,
+      fadeColor: surface,
+      child: wrap
+          ? buildColumn(0.0)
+          : LayoutBuilder(
+              builder: (_, constraints) => buildColumn(constraints.minWidth),
+            ),
     );
   }
 

@@ -3971,6 +3971,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "composer.slash.busy_streaming": {
+      "message": "Wait for the current reply to finish.",
+      "context": "Inline notice when a bare slash command cannot run while a reply is streaming",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "composer.slash.clear_desc": {
       "message": "Start a new chat (keeps this one)",
       "context": "Description for /clear slash command: opens a new chat without deleting the current one",
@@ -3992,6 +3999,13 @@
       "max_chars": 80,
       "placeholders": {}
     },
+    "composer.slash.continue_empty": {
+      "message": "Send a message before continuing.",
+      "context": "Inline notice when /continue is invoked on an empty thread",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "composer.slash.diff_desc": {
       "message": "Inspect edited workspace files and diffs",
       "context": "Description for /diff slash command: opens Studio Files filtered to edited files",
@@ -4004,6 +4018,13 @@
       "context": "Slash command menu: /draft writes your next message into the field; words after it shape the draft",
       "tone": "calm_editorial",
       "max_chars": 80,
+      "placeholders": {}
+    },
+    "composer.slash.fork_empty": {
+      "message": "Send a message before forking this chat.",
+      "context": "Inline notice when /fork is invoked on an empty thread",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "composer.slash.guide_desc": {
@@ -4661,6 +4682,13 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "memory.content_required": {
+      "message": "Enter a fact or preference to remember.",
+      "context": "Inline validation error when the add-memory dialog input is empty in Settings > Agent",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {}
+    },
     "memory.delete": {
       "message": "Delete memory: {content}",
       "context": "Accessible label for deleting a specific saved memory row in Settings > Agent",
@@ -5280,6 +5308,62 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "provider.import_action": {
+      "message": "Add",
+      "context": "Button that adds the provider from the pasted share code",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "provider.import_confirm_key": {
+      "message": "Import with API key",
+      "context": "Confirm button label when importing a provider share code that contains an API key",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "provider.import_invalid": {
+      "message": "This code can't be read. Copy it again and paste the whole code.",
+      "context": "Inline error under the share code field when core rejects the code; says what to do next",
+      "tone": "calm_editorial",
+      "max_chars": 90,
+      "placeholders": {}
+    },
+    "provider.import_key_warning": {
+      "message": "This code includes an API key. Import only from someone you trust.",
+      "context": "Security warning shown when pasting a provider share code that embeds an API key",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.import_placeholder": {
+      "message": "Paste share code",
+      "context": "Example placeholder of a provider share code (keep the ai-provider:v1: prefix as is)",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "provider.import_security_note": {
+      "message": "Custom headers are never included. Import codes only from trusted sources.",
+      "context": "Security note on the provider share code import card",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.import_share_code": {
+      "message": "Import share code",
+      "context": "Button in Providers & Keys that opens the share code import card",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.import_title": {
+      "message": "Add from a share code",
+      "context": "Section title in Add provider: paste a code copied from another device to add that provider",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "provider.key.add_action": {
       "message": "Add key",
       "context": "Button adding another API key to a provider key ring",
@@ -5536,6 +5620,34 @@
     "provider.setup.verifying": {
       "message": "Verifying...",
       "context": "Loading label on primary onboarding button while verifying provider credentials",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.share_config": {
+      "message": "Copy share code",
+      "context": "Copies a code another device can paste to add this provider; the API key is left out unless the switch beside it is on",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "provider.share_key_warning": {
+      "message": "This share code contains your raw API key unencrypted. Anyone with it can spend on your account.",
+      "context": "Security warning shown when Include the API key is turned on before copying a share code",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "provider.share_strip_note": {
+      "message": "API keys and custom headers are omitted unless you turn on Include the API key.",
+      "context": "Security note explaining what provider share codes exclude by default",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "provider.share_with_key": {
+      "message": "Include the API key",
+      "context": "Switch beside Copy share code: also puts the provider's API key in the copied code",
       "tone": "concise_action",
       "max_chars": 32,
       "placeholders": {}
@@ -11532,13 +11644,6 @@
       "context": "Button to open the 3-way diff and conflict preview sheet",
       "tone": "concise_action",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.resolve_prompt": {
-      "message": "Resolve merge conflict in saved branch folder.",
-      "context": "Prompt sent when continuing a subagent to resolve a merge conflict in its preserved worktree",
-      "tone": "concise_action",
-      "max_chars": 96,
       "placeholders": {}
     },
     "subagent.conflict.test_status": {

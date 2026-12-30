@@ -15,10 +15,11 @@ bool get isTouchPlatform =>
 double get minTapTarget => isTouchPlatform ? 48 : 40;
 
 /// Ergonomic hit target size for [context]: 48 dp on touch platforms and mobile/tablet
-/// viewports (< 900 dp), >= 44 dp for compact controls, and 40 px on wide desktop pointers.
+/// viewports (< 900 dp), >= 44 dp for compact/phone controls, and 40 px on wide desktop pointers.
 double minTapTargetFor(BuildContext context, {bool compact = false}) {
   if (isTouchPlatform) return 48.0;
   if (ViewportLayoutScope.isTouchViewportOf(context)) return 48.0;
+  if (ViewportLayoutScope.isPhoneOf(context)) return 44.0;
   return compact ? 44.0 : 40.0;
 }
 

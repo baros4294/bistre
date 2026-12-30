@@ -112,7 +112,7 @@ pub(super) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<St
     out
 }
 
-fn write_latin1_bytes_literal(out: &mut String, bytes: &[u8]) {
+pub(super) fn write_latin1_bytes_literal(out: &mut String, bytes: &[u8]) {
     if bytes.is_empty() {
         out.push_str("    '';\n\n");
         return;
@@ -148,26 +148,10 @@ pub(super) fn render_l10n_catalogs_dart(
     out.push_str("// Run: just i18n-gen\n");
     out.push_str("// dart format off\n\n");
     out.push_str(
-        "/// Gzip-compressed NUL-delimited English message table embedded synchronously for zero-I/O boot.\n",
+        "/// Gzip-compressed BL10 binary English message table embedded synchronously for zero-I/O boot.\n",
     );
     out.push_str("const String kEnglishMessagesGzipLatin1 =\n");
-    let mut packed = String::with_capacity(en.entries.len() * 24);
-    for (idx, entry) in en.entries.values().enumerate() {
-        if idx > 0 {
-            packed.push('\0');
-        }
-        packed.push_str(&entry.message);
-    }
-    let mut encoder = GzBuilder::new()
-        .mtime(0)
-        .operating_system(255)
-        .write(Vec::new(), Compression::best());
-    encoder
-        .write_all(packed.as_bytes())
-        .map_err(|err| format!("gzip write failed for embedded `en` catalog: {err}"))?;
-    let compressed = encoder
-        .finish()
-        .map_err(|err| format!("gzip finish failed for embedded `en` catalog: {err}"))?;
+    let compressed = encode_locale_bin_gz(en, en)?;
     write_latin1_bytes_literal(&mut out, &compressed);
     out.push_str(
         "/// Non-English locale codes packaged as gzip-compressed binary assets under `assets/l10n/`.\n",

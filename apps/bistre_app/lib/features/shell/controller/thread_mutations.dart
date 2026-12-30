@@ -70,15 +70,13 @@ mixin _ThreadMutations on _ThreadControllerBase {
         if (_ts.findThread(id) case final t? when t.isPinned != pinned) t,
     ];
     if (targets.isEmpty) return;
+    final targetIds = <String>[for (final t in targets) t.id];
     await _folio.guardVoid(() async {
-      await runBoundedConcurrency<EngineThread>(targets, (t) async {
-        final updated = await _gw.updateThread(
-          threadId: t.id,
-          isPinned: pinned,
-        );
-        if (!_ses.disposed) _ts.upsertThread(updated, reorder: true);
-      });
+      await _gw.setThreadsPinnedBatch(targetIds, pinned);
       if (_ses.disposed) return;
+      for (final t in targets) {
+        _ts.upsertThread(t.copyWith(isPinned: pinned), reorder: true);
+      }
       _folio.showToast(pinned ? L10nKey.toastPinned : L10nKey.toastUnpinned);
       _folio.notify(StoreMask.thread);
     });

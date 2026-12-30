@@ -5,7 +5,8 @@
 //! handle-confined to the target directory, refuses symlinks/junctions/hardlinks, enforces
 //! `is_forbidden_secret_path`, and bounds bytes with `Read::take` (`3D-P0-1` / `D1-01`).
 
-use serde::{Deserialize, Serialize};
+use bistre_protocol::ThinDeserialize;
+use serde::Serialize;
 
 mod discovery;
 mod dispatch;
@@ -15,7 +16,7 @@ mod fs;
 mod tests;
 
 /// Compact metadata entry indexed from `SKILL.md` YAML frontmatter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SkillIndexEntry {
     pub name: String,
     pub description: String,
@@ -35,9 +36,8 @@ pub(crate) use discovery::{discover_skills_for_thread, load_skill_body_for_threa
 #[cfg(feature = "desktop-host")]
 pub(crate) use dispatch::{build_skills_index_section, dispatch_skill_load};
 pub(crate) use dispatch::{list_skills_state_entries, set_skill_enabled_state};
+pub(crate) use frontmatter::parse_skill_frontmatter;
 #[cfg(test)]
-pub(crate) use frontmatter::{
-    MAX_SKILL_DESCRIPTION_BYTES, MAX_SKILL_NAME_BYTES, parse_skill_frontmatter,
-};
+pub(crate) use frontmatter::{MAX_SKILL_DESCRIPTION_BYTES, MAX_SKILL_NAME_BYTES};
 #[cfg(feature = "desktop-host")]
 pub(crate) use fs::{MAX_INSTRUCTION_READ_BYTES, has_reparse_component, read_confined_utf8_capped};

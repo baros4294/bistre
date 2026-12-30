@@ -32,6 +32,28 @@ typedef _BannerConfig = ({
   bool fade,
 });
 
+final RegExp _kBannerHttpCodeRe = RegExp(
+  r'(?:\bhttp(?:_status)?[_=:\s]?|\b(?:status|reason)[=:\s]+)([45]\d{2})\b',
+  caseSensitive: false,
+);
+
+/// Extracts a user-safe `HTTP 4xx`/`5xx` status label from diagnostic detail or reason text.
+String? extractHttpStatusLabel(String? detail, [String? reason]) {
+  for (final candidate in <String?>[detail, reason]) {
+    if (candidate == null || candidate.isEmpty) continue;
+    final match = _kBannerHttpCodeRe.firstMatch(candidate);
+    if (match != null) return 'HTTP ${match.group(1)}';
+  }
+  return null;
+}
+
+String? _sanitizeDiagnosticCode(String? raw) {
+  final code = raw?.trim();
+  if (code == null || code.isEmpty) return null;
+  if (code.toLowerCase().startsWith('diag.')) return null;
+  return code;
+}
+
 /// Shared calm architectural diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
 Widget buildDiagnosticBannerSurface(
   BistreThemeData theme,
@@ -149,7 +171,7 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
     BistreThemeData theme,
     Color readableAccent,
   ) {
-    final code = _c.diagnosticCode?.trim();
+    final code = _sanitizeDiagnosticCode(_c.diagnosticCode);
     final reason = _c.reason?.trim();
     return bistreWrap(
       [
@@ -254,7 +276,7 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       reduced: reduced,
     );
     final hasMeta =
-        (_c.diagnosticCode?.trim().isNotEmpty ?? false) ||
+        _sanitizeDiagnosticCode(_c.diagnosticCode) != null ||
         (_c.reason?.trim().isNotEmpty ?? false) ||
         _c.occurredAt != null;
     final messageBlock = Semantics(

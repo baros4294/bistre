@@ -277,6 +277,17 @@ impl InProcessEngine {
             let dir = self.data_dir.join("skills");
             crate::off_worker::blocking(move || Ok(crate::skills::discover_skills_in(&dir))).await
         };
+        self.install_skill(source: String) -> crate::skills::SkillIndexEntry => {
+            let (dir, src) = (self.data_dir.clone(), source.trim().to_owned());
+            if src.starts_with("https://") {
+                crate::tools::skill_install::install_from_github(self.web(), dir, &src).await
+            } else {
+                crate::off_worker::blocking(move || {
+                    crate::tools::skill_install::install_from_path(&dir, Path::new(&src))
+                })
+                .await
+            }
+        };
         self.save_reply_as_skill(thread_id: String, node_id: String) -> crate::skills::SkillIndexEntry => {
             let skills_dir = self.data_dir.join("skills");
             off_worker(&self.storage, move |s| {

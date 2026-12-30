@@ -196,7 +196,10 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         : BistreUiIcon.info;
     final canCopyDiag = !isHealNotice && !isMentionWarning && !isSpendingLimit;
     final diagCode = canCopyDiag
-        ? _extractDiagnosticCode(diag, ctrl.lastDiagnosticDetail)
+        ? extractHttpStatusLabel(
+            ctrl.lastDiagnosticDetail,
+            ctrl.lastDiagnosticReason,
+          )
         : null;
     return buildDiagnosticBannerSurface(
       theme,
@@ -230,17 +233,6 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           ),
       ],
     );
-  }
-
-  static final RegExp _kHttpCodeRe = RegExp(
-    r'(?:\bhttp[_:\s]?|\b(?:status|reason)[=:\s]+)([45]\d{2})\b',
-    caseSensitive: false,
-  );
-
-  static String? _extractDiagnosticCode(String diag, String? detail) {
-    final m = detail == null ? null : _kHttpCodeRe.firstMatch(detail);
-    if (m != null) return 'HTTP ${m.group(1)}';
-    return diag.isEmpty ? null : diag;
   }
 
   static const _p = SettingsTab.providers,

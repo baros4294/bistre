@@ -303,7 +303,7 @@ fn parse_bound_attr(
                     let val = expect_eq_string(&bound_tokens, &mut bi, "deserialize")?;
                     out.bound_deserialize = Some(val);
                 } else if bound_tokens.get(bi).is_some_and(|t| is_punct(t, '=')) {
-                    let _ = expect_eq_string(&bound_tokens, &mut bi, &bk_str)?;
+                    let _ignored_bound = expect_eq_string(&bound_tokens, &mut bi, &bk_str)?;
                 }
             } else {
                 bi += 1;
@@ -347,16 +347,20 @@ fn parse_field_attr(group: &Group, out: &mut FieldAttrs) -> Result<(), String> {
             "borrow" => {
                 out.borrow = true;
                 if inner.get(i).is_some_and(|t| is_punct(t, '=')) {
-                    let _ = expect_eq_string(&inner, &mut i, "borrow")?;
+                    let _ignored_borrow = expect_eq_string(&inner, &mut i, "borrow")?;
                 }
             }
             "deserialize_with" => {
                 out.deserialize_with = Some(expect_eq_string(&inner, &mut i, "deserialize_with")?);
             }
+            "with" => {
+                let module = expect_eq_string(&inner, &mut i, "with")?;
+                out.deserialize_with = Some(format!("{module}::deserialize"));
+            }
             "skip" | "skip_deserializing" => out.skip_deserializing = true,
             "skip_serializing" => {}
             "skip_serializing_if" | "serialize_with" => {
-                let _ = expect_eq_string(&inner, &mut i, &key_str)?;
+                let _ignored_ser = expect_eq_string(&inner, &mut i, &key_str)?;
             }
             other => {
                 return Err(format!(

@@ -9,16 +9,6 @@ Object? dispatchSubagentStubDefault(
   StubCall c,
 ) {
   Future<T> g<T>(T Function() fn) => gw.gated<T>(name, fn);
-  String s(int i) => c.arg(i)! as String;
-  Future<EngineWorktreeConflictResult> wt(String status, bool applied) => g(
-    () => EngineWorktreeConflictResult(
-      subRunId: s(0),
-      status: status,
-      applied: applied,
-      discarded: !applied,
-      message: 'ok',
-    ),
-  );
   return switch (name) {
     'setSkillEnabled' => g(() {
       final slug = c.named['slug']! as String;
@@ -55,16 +45,6 @@ Object? dispatchSubagentStubDefault(
         message: 'ok',
       );
     }),
-    'previewSubagentWorktree' => g(
-      () => EngineWorktreePreviewResult(
-        subRunId: s(0),
-        status: 'review_pending',
-        unifiedDiff: '',
-      ),
-    ),
-    'getSubagentConflictDiff' => g(() => ''),
-    'applySubagentWorktree' => wt('applied', true),
-    'discardSubagentWorktree' => wt('discarded', false),
     _ => null,
   };
 }

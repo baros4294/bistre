@@ -1,7 +1,6 @@
 //! Shared secret-path policy, Windows reserved-name/8.3/ADS normalization, and handle-confined
 //! workspace file I/O (`3D D1-03`).
 
-#[cfg(feature = "desktop-host")]
 use std::io::{self, Read as _};
 use std::path::{Component, Path};
 
@@ -426,7 +425,6 @@ pub fn shell_command_targets_secret_path(cmd: &str) -> bool {
 
 /// Reads at most `max_bytes` from an already-opened file using `Read::take(max_bytes + 1)`
 /// (zero `metadata().len()` TOCTOU).
-#[cfg(feature = "desktop-host")]
 pub(crate) fn read_open_file_bounded(file: std::fs::File, max_bytes: u64) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut limited = file.take(max_bytes.saturating_add(1));

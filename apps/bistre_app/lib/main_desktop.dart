@@ -25,8 +25,15 @@ Future<void> main(List<String> args) async {
   final handles = createBistreBootstrapControllers();
   logFirstFrameAfterPaint(handles.bootClock);
 
-  assertNativeBridgeNotInitialized(
-    'BistreNativeBridge must not initialize before runApp',
+  debugPrint(
+    '[BISTRE_PERF] bootstrap_start_ms=${handles.bootClock.elapsedMilliseconds}',
+  );
+  unawaited(
+    runBistreBootstrap(
+      bootClock: handles.bootClock,
+      l10nController: handles.l10nController,
+      folioController: handles.folioController,
+    ),
   );
 
   runApp(
@@ -35,28 +42,6 @@ Future<void> main(List<String> args) async {
       folioController: handles.folioController,
     ),
   );
-
-  assertNativeBridgeNotInitialized(
-    'BistreNativeBridge must remain uninitialized until SessionLifecycleController.bootstrap runs after runApp',
-  );
-
-  scheduleDesktopBootstrapAfterRunApp(() {
-    debugPrint(
-      '[BISTRE_PERF] bootstrap_start_ms=${handles.bootClock.elapsedMilliseconds}',
-    );
-    unawaited(
-      runBistreBootstrap(
-        bootClock: handles.bootClock,
-        l10nController: handles.l10nController,
-        folioController: handles.folioController,
-      ),
-    );
-  });
-}
-
-/// Schedules desktop FFI bootstrap on the next microtask after synchronous `runApp` returns.
-void scheduleDesktopBootstrapAfterRunApp(VoidCallback onBootstrap) {
-  scheduleMicrotask(onBootstrap);
 }
 
 void _syncTrayLabels(BistreLocalizationController l10n) => unawaited(
@@ -90,6 +75,7 @@ class BistreDesktopApp extends StatelessWidget {
   Widget build(BuildContext context) => BistreAppShellHost(
     l10nController: l10nController,
     folioController: folioController,
+    deferHostListenersUntilReady: true,
     onLanguageChanged: () => _syncTrayLabels(l10nController),
     onAttachPlatformListeners: (ctrl) {
       void onBounds(DesktopWindowBounds bounds) =>
