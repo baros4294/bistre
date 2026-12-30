@@ -353,6 +353,14 @@ abstract class FolioControllerBase extends ChangeNotifier {
   static String? extractDiagReason(String? detail) =>
       ThreadDiagnosticState.extractReason(detail);
 
+  static L10nKey resolveDictationErrorKey(Object error) {
+    if (extractDiagDetail(error) == 'local_stt_model_not_installed') {
+      return L10nKey.voiceDictateLocalModelRequired;
+    }
+    return L10nKey.tryFromKey(extractDiagKey(error)) ??
+        L10nKey.voiceDictateMicUnavailable;
+  }
+
   // Minimal contracts invoked via FolioControllerBase helpers.
   bool isThreadStreaming(String threadId);
   EngineProvider? get activeProvider;

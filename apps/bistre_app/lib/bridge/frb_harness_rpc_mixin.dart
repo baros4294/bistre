@@ -5,6 +5,7 @@ import 'api.dart' as ffi_api;
 import 'engine_catalog_rpc.dart' show frbRpcBin;
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
+import 'engine_local_stt_records.dart';
 import 'engine_records.dart';
 import 'record_bin.dart';
 
@@ -50,6 +51,26 @@ mixin FrbHarnessRpcMixin {
     await VaultKeyHooks.ensureTlsVerifierInitialized();
     return ffi_api.transcribeDictationAudio(wavBytes: wavBytes);
   }
+
+  Future<EngineLocalSttStatus> localSttStatus() =>
+      frbRpcBin('local_stt_status', decodeLocalSttStatusBin);
+
+  Future<EngineLocalSttStatus> localSttDownloadModel(String modelId) =>
+      frbRpcBin('local_stt_download_model', decodeLocalSttStatusBin, [modelId]);
+
+  Future<EngineLocalSttStatus> localSttCancelDownload(String modelId) =>
+      frbRpcBin('local_stt_cancel_download', decodeLocalSttStatusBin, [
+        modelId,
+      ]);
+
+  Future<EngineLocalSttStatus> localSttSelectModel(String modelId) =>
+      frbRpcBin('local_stt_select_model', decodeLocalSttStatusBin, [modelId]);
+
+  Future<EngineLocalSttStatus> localSttRemoveModel(String modelId) =>
+      frbRpcBin('local_stt_remove_model', decodeLocalSttStatusBin, [modelId]);
+
+  Future<EngineLocalSttStatus> localSttUnload() =>
+      frbRpcBin('local_stt_unload', decodeLocalSttStatusBin);
 
   Future<bool> cancelActiveRun(String id) =>
       frbRpcBool('cancel_active_run', [id]);

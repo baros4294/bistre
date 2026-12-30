@@ -10,7 +10,6 @@ mod live_voice_transport;
 pub(crate) mod live_voice_wire;
 pub(crate) mod live_voice_ws;
 pub(crate) mod live_voice_ws_codec;
-#[cfg(test)]
 pub(crate) mod local_stt;
 pub(crate) mod media_fallback;
 pub(crate) mod media_gen;

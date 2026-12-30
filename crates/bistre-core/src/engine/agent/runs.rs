@@ -34,6 +34,9 @@ impl InProcessEngine {
         if let Some(live_voice) = self.live_voice.get() {
             live_voice.stop_all();
         }
+        if let Some(local_stt) = self.local_stt.get() {
+            local_stt.unload().await;
+        }
         self.run_registry.cancel_and_wake_all();
         let mut runs = std::mem::take(&mut *lock_or_recover(&self.run_tasks, "run_tasks"));
         #[cfg(feature = "desktop-host")]

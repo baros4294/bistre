@@ -228,6 +228,8 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "DiagnosticKey",
         "GoalStatus",
         "HybridSourceKind",
+        "LocalSttInstallState",
+        "LocalSttModelTier",
         "MemoryScopeKind",
         "NodeKind",
         "NodeRole",
@@ -293,6 +295,14 @@ fn default_enums_decode_unknown_safely() -> TestResult {
     assert_eq!(
         decode_unknown::<SubagentInspectMode>()?,
         SubagentInspectMode::Index
+    );
+    assert_eq!(
+        decode_unknown::<bistre_protocol::LocalSttModelTier>()?,
+        bistre_protocol::LocalSttModelTier::Balanced
+    );
+    assert_eq!(
+        decode_unknown::<bistre_protocol::LocalSttInstallState>()?,
+        bistre_protocol::LocalSttInstallState::NotInstalled
     );
 
     assert_eq!(

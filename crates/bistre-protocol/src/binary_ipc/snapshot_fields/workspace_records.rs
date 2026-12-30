@@ -151,7 +151,8 @@ pub(crate) fn write_settings_wire(
     w.write_bool(s.android_keep_ready);
     w.strings(&s.disabled_thinking_levels)?;
     w.write_bool(s.mask_window_title_and_notifications);
-    w.str(&s.clock_format)
+    w.str(&s.clock_format)?;
+    w.str(&s.local_stt_model_id)
 }
 
 pub(crate) fn read_settings_wire(
@@ -236,6 +237,7 @@ pub(crate) fn read_settings_wire(
         disabled_thinking_levels: r.strings()?,
         mask_window_title_and_notifications: r.bool()?,
         clock_format: r.string()?,
+        local_stt_model_id: r.string()?,
     })
 }
 

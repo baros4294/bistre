@@ -13,7 +13,9 @@ use serde::Deserialize;
 
 use crate::http_clients::{HttpClient, loopback_client, read_body_capped};
 use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
-use crate::media::pcm_audio::{parse_wav_info, wrap_pcm16_as_wav};
+use crate::media::pcm_audio::parse_wav_info;
+#[cfg(test)]
+use crate::media::pcm_audio::wrap_pcm16_as_wav;
 use crate::platform::process_util::{
     ChildContainment, ContainedChild, ContainedStdioConfig, no_window_command,
     resolve_trusted_system_exe, spawn_contained_with_stdio,
@@ -193,6 +195,7 @@ impl LocalSttWorker {
 /// Validates and converts an [`AudioSegment`] into a 16 kHz mono RIFF/WAVE payload.
 pub(crate) fn normalize_audio_to_wav(audio: &AudioSegment) -> Result<Vec<u8>, LocalSttError> {
     match audio {
+        #[cfg(test)]
         AudioSegment::Pcm16Mono16k(pcm) => {
             if pcm.is_empty() {
                 return Err(LocalSttError::InvalidAudio("empty_pcm".to_owned()));

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'bin_reader.dart';
 import 'engine_harness_records.dart';
+import 'engine_local_stt_records.dart';
 import 'engine_records.dart';
 import 'snapshot_bin_fields.dart'
     show readChatFilesBin, readGroundingBin, readHighlightRangeBin;
@@ -349,3 +350,34 @@ String? decodeOptDraftTextBin(Uint8List bytes) {
 
 List<EngineGroundingSource> decodeThreadGroundingBin(Uint8List bytes) =>
     decodeBinFull(bytes, readGroundingBin);
+
+EngineLocalSttProgress _readLocalSttProgress(BinReader r) =>
+    EngineLocalSttProgress(
+      modelId: r.readString(),
+      downloadedBytes: r.readU64(),
+      totalBytes: r.readU64(),
+      percent: r.readU8(),
+      state: EngineLocalSttInstallState.parse(r.readString()),
+    );
+
+EngineLocalSttModel _readLocalSttModel(BinReader r) => EngineLocalSttModel(
+  id: r.readString(),
+  tier: EngineLocalSttTier.parse(r.readString()),
+  displayLabel: r.readString(),
+  sizeBytes: r.readU64(),
+  state: EngineLocalSttInstallState.parse(r.readString()),
+  installedBytes: r.readU64(),
+  progress: r.readOpt(_readLocalSttProgress),
+  lastError: r.readOptString(),
+);
+
+EngineLocalSttStatus _readLocalSttStatus(BinReader r) => EngineLocalSttStatus(
+  selectedModelId: r.readString(),
+  activeLoadedModelId: r.readOptString(),
+  runtimeInstalled: r.readBool(),
+  totalDiskBytes: r.readU64(),
+  models: r.readList(_readLocalSttModel),
+);
+
+EngineLocalSttStatus decodeLocalSttStatusBin(Uint8List bytes) =>
+    decodeBinFull(bytes, _readLocalSttStatus);

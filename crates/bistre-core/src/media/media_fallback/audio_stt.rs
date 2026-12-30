@@ -240,6 +240,28 @@ pub(crate) async fn transcribe_prepared_ephemeral_wav(
     }
 }
 
+/// Transcribes an ephemeral WAV clip offline through [`crate::media::local_stt::LocalSttManager`]
+/// with zero network I/O and zero Wallet Shield spend.
+pub(crate) async fn transcribe_local_ephemeral_wav(
+    local_stt: &crate::media::local_stt::LocalSttManager,
+    model_id: Option<String>,
+    wav_bytes: Vec<u8>,
+) -> BistreResult<String> {
+    let result = local_stt
+        .transcribe(crate::media::local_stt::LocalTranscriptionRequest {
+            audio: crate::media::local_stt::AudioSegment::Wav(wav_bytes),
+            model_id,
+            language: None,
+        })
+        .await
+        .map_err(crate::media::local_stt::LocalSttError::into_bistre_error)?;
+    let trimmed = trim_and_cap_utf8_bytes(&result.text, MAX_TRANSCRIPT_BYTES);
+    if trimmed.is_empty() {
+        return Err(crate::tool_spill::err_provider("stt_empty_text"));
+    }
+    Ok(trimmed)
+}
+
 /// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
 /// audio-capable provider with audio-duration Wallet Shield billing and zero disk persistence.
 #[cfg(test)]

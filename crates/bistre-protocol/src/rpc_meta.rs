@@ -92,6 +92,8 @@ fn is_work_rpc(method: &str) -> bool {
             | "start_scheduled_run"
             | "inspect_next_request"
             | "transcribe_dictation_audio"
+            | "local_stt_download_model"
+            | "local_stt_remove_model"
             | "generate_thread_title"
             | "translate_node"
             | "synthesize_speech"
@@ -179,6 +181,7 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "list_skills_state",
     "resolve_context_mentions",
     "list_todos_for_branch",
+    "local_stt_status",
     "_host_linux_clipboard",
 ];
 

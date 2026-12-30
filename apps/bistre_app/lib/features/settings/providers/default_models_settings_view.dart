@@ -16,6 +16,7 @@ import '../shared/settings_helpers.dart'
     show SettingsTextFields, settingsScrollPage;
 import '../shared/settings_rows.dart';
 import 'default_model_slot_row.dart';
+import 'local_stt_settings_section.dart';
 import 'model_picker_field.dart';
 
 /// Dedicated Default Models settings tab:
@@ -397,6 +398,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           patch: ({pid, mid}) =>
               dm.copyWith(sttProviderId: pid, sttModelId: mid),
         ),
+        const SizedBox(height: BistreSpacing.s24),
+        LocalSttSettingsSection(controller: ctrl),
       ]),
     );
   }

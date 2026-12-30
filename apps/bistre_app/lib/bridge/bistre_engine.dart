@@ -19,6 +19,7 @@ export 'bistre_engine_gateway.dart';
 export 'engine_catalog_rpc.dart';
 export 'engine_events.dart';
 export 'engine_harness_records.dart';
+export 'engine_local_stt_records.dart';
 export 'engine_records.dart';
 export 'engine_usage.dart';
 

@@ -4,6 +4,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/settings/agent/android_termux_bridge_card.dart';
 import 'package:bistre_app/features/settings/shared/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shared/settings_search.dart';
@@ -65,6 +66,11 @@ void _recordMountedInteractiveAnchors(
 }
 
 void main() {
+  setUpAll(() async {
+    await LazyFontGate.mono.ensureLoaded();
+    await LazyFontGate.arabic.ensureLoaded();
+  });
+
   testWidgets(
     'Every AppSettings #[setting(ui_key = "...")] is mounted and interactive in Settings UI',
     (tester) async {

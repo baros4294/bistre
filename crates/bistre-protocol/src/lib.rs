@@ -112,6 +112,11 @@ pub use display_frame::{
     StreamFrameProjector, diff_display_frames, project_markdown_display_frame,
     project_markdown_plain_text,
 };
+pub mod local_stt;
+pub use local_stt::{
+    LocalSttDownloadProgress, LocalSttInstallState, LocalSttModelStatus, LocalSttModelTier,
+    LocalSttStatus,
+};
 pub mod todo;
 pub use todo::{
     CreateTodoInput, TodoItemRecord, TodoProofKind, TodoProofLink, TodoStatus, UpdateTodoPatch,

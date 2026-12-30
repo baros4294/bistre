@@ -235,6 +235,8 @@ pub struct InProcessEngine {
     ota_target: std::sync::OnceLock<Option<ota_manifest::OtaTarget>>,
     /// Active bidirectional Live Voice WebSocket sessions, lazily initialized.
     live_voice: std::sync::OnceLock<Arc<voice::LiveVoiceManager>>,
+    /// Offline desktop local STT model manager and idle-unloading worker, lazily initialized.
+    local_stt: std::sync::OnceLock<Arc<media::local_stt::LocalSttManager>>,
     /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`), lazily initialized.
     host_actions: std::sync::OnceLock<Arc<computer_use::HostActionBroker>>,
     /// Event-driven background shell task coordinator, lazily initialized on first use.
@@ -410,6 +412,7 @@ impl InProcessEngine {
             #[cfg(feature = "desktop-host")]
             ota_target: std::sync::OnceLock::new(),
             live_voice: std::sync::OnceLock::new(),
+            local_stt: std::sync::OnceLock::new(),
             host_actions: std::sync::OnceLock::new(),
             #[cfg(feature = "desktop-host")]
             bg_tasks: std::sync::OnceLock::new(),
@@ -502,6 +505,27 @@ impl InProcessEngine {
     #[cfg(feature = "desktop-host")]
     pub(crate) fn bg_tasks_if_init(&self) -> Option<&Arc<BackgroundTaskManager>> {
         self.bg_tasks.get()
+    }
+
+    /// Returns the lazily initialized offline local STT manager, syncing the persisted model ID.
+    pub(crate) fn local_stt(&self) -> &Arc<media::local_stt::LocalSttManager> {
+        self.local_stt.get_or_init(|| {
+            let mgr = media::local_stt::LocalSttManager::new(self.data_dir.clone());
+            match self.storage.load_settings() {
+                Ok(settings) => {
+                    let model_id = settings.local_stt_model_id.trim();
+                    if !model_id.is_empty()
+                        && let Err(err) = mgr.select_model(model_id)
+                    {
+                        tracing::debug!(%err, model_id, "persisted local STT model ignored");
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(%err, "failed to load settings for local STT model sync");
+                }
+            }
+            Arc::new(mgr)
+        })
     }
 
     /// Returns the shared `PowerCoordinator` so desktop daemons or Android shims can report power transitions.

@@ -92,12 +92,10 @@ abstract class _VoiceControllerBase {
       if (res.micFailed) {
         _showMicUnavailable(lastHostAudioError?.compactSummary);
       } else if (res.error != null) {
-        final key =
-            L10nKey.tryFromKey(
-              FolioControllerBase.extractDiagKey(res.error!),
-            ) ??
-            L10nKey.voiceDictateMicUnavailable;
-        _folio.showToast(key, tone: ToastTone.error);
+        _folio.showToast(
+          FolioControllerBase.resolveDictationErrorKey(res.error!),
+          tone: ToastTone.error,
+        );
       } else if (res.noSpeech) {
         _folio.showToast(L10nKey.voiceDictateNoSpeech);
       }
