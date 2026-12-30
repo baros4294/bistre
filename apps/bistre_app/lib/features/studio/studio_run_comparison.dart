@@ -376,20 +376,29 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
             reduceMotionOverride: widget.reduceMotionOverride,
             beginOffset: const Offset(0, 0.02),
             child: sideBySide
-                ? IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        basePane.exp,
-                        const Padding(
-                          padding: EdgeInsetsDirectional.symmetric(
-                            horizontal: 8,
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: basePane,
+                      ).exp,
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: BorderDirectional(
+                            start: BorderSide(
+                              color: theme.reducedEffects
+                                  ? theme.borderControl
+                                  : theme.borderHairline,
+                            ),
                           ),
-                          child: FolioDivider(vertical: true),
                         ),
-                        candPane.exp,
-                      ],
-                    ),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 8),
+                          child: candPane,
+                        ),
+                      ).exp,
+                    ],
                   )
                 : bistreColumn(
                     [basePane, const FolioDivider(), candPane],

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -153,13 +155,15 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
             child: primarySeg,
           );
 
+    final buttonHeight = math.max(32.0, 14.0 + 18.0 * textScaleOf(context));
     return FolioOverlay(
       controller: _popover,
       scaleChild: false,
       overlayBuilder: _buildMenu,
       child: CompositedTransformTarget(
         link: _link,
-        child: IntrinsicHeight(
+        child: SizedBox(
+          height: buttonHeight,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -167,6 +171,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
               Flexible(child: wrappedPrimary),
               SizedBox(
                 width: 1,
+                height: buttonHeight,
                 child: ColoredBox(color: fg.withValues(alpha: 0.28)),
               ),
               _buildCaretSegment(theme, baseFill, fg),
@@ -200,11 +205,14 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
               ? Border.all(color: theme.inkPrimary, width: 1.5)
               : null,
         ),
-        child: BistreSpacing.xy(12, 7).pad(
-          bistreRow([
-            BistreUiIcon.check.glyph(13, fg),
-            InkText.label(widget.label, color: fg, singleLine: true).flexible,
-          ], spacing: 6),
+        child: Center(
+          widthFactor: 1.0,
+          child: BistreSpacing.xy(12, 0).pad(
+            bistreRow([
+              BistreUiIcon.check.glyph(13, fg),
+              InkText.label(widget.label, color: fg, singleLine: true).flexible,
+            ], spacing: 6),
+          ),
         ),
       );
     },
@@ -239,13 +247,16 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
                   ? Border.all(color: theme.inkPrimary, width: 1.5)
                   : null,
             ),
-            child: BistreSpacing.xy(8, 7).pad(
-              VSyncDisclosureChevron(
-                open: _open,
-                vertical: true,
-                size: 13,
-                color: fg,
-                reduceMotionOverride: widget.reduceMotionOverride,
+            child: Center(
+              widthFactor: 1.0,
+              child: BistreSpacing.xy(8, 0).pad(
+                VSyncDisclosureChevron(
+                  open: _open,
+                  vertical: true,
+                  size: 13,
+                  color: fg,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
               ),
             ),
           );

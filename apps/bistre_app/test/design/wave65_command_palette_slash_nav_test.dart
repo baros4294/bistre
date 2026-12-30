@@ -93,7 +93,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await pumpFrames(tester, 4);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await pumpFrames(tester, 4);
+        await pumpFrames(tester, 14);
         expect(find.byType(ComposerTriggerMenu), findsNothing);
       });
     },

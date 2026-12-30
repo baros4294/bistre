@@ -62,7 +62,7 @@ class SettingsDrilldownRow extends StatelessWidget {
           spacing: BistreSpacing.s12,
           max: true,
         ),
-      ).constrain(minHeight: minTapTarget),
+      ).constrain(minHeight: minTapTargetFor(context)),
     );
     return anchorKey == null
         ? tile
@@ -121,7 +121,12 @@ Widget buildSettingsOptionTile(
       ? BistreSpacing.xy(BistreSpacing.s16, 11)
       : (compact ? BistreSpacing.xy(8, 6) : BistreSpacing.xy(10, 7));
   final targetH =
-      minHeight ?? (cardRow ? (isTouchPlatform ? 44.0 : 40.0) : minTapTarget);
+      minHeight ??
+      (cardRow
+          ? (isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context)
+                ? 44.0
+                : 40.0)
+          : minTapTargetFor(context));
   return buildSettingsHoverTile(
     label: label,
     selected: selected,
@@ -242,7 +247,7 @@ class SettingsEntityTile extends StatelessWidget {
           cardRow ? BistreSpacing.s16 : 10,
           cardRow ? 12 : 9,
         ).pad(_buildRow(theme)),
-      ).constrain(minHeight: minTapTarget),
+      ).constrain(minHeight: minTapTargetFor(context)),
     );
   }
 }
@@ -333,7 +338,7 @@ class SettingsExpandableSection extends StatelessWidget {
           spacing: BistreSpacing.s12,
           max: true,
         ),
-      ).constrain(minHeight: minTapTarget),
+      ).constrain(minHeight: minTapTargetFor(context)),
     );
     final section = bistreColumn([
       header,
