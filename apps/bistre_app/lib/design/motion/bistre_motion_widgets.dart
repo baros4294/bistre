@@ -219,8 +219,7 @@ class FolioFadeSlide extends StatefulWidget {
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin {
-  late final CriticallyDampedMotionDriver _driver =
-      CriticallyDampedMotionDriver(vsync: this);
+  late final _driver = CriticallyDampedMotionDriver(vsync: this);
   late final _slide = _unitTween(
     _driver.animation,
     widget.beginOffset,
@@ -238,7 +237,6 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
   void _sync() {
     if (_reduce || widget.duration == Duration.zero) {
       _delayTimer?.cancel();
-      _delayTimer = null;
       _driver.snapTo(1.0);
       _started = true;
       return;
@@ -249,9 +247,9 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
       _delayTimer = Timer(widget.delay, () {
         if (mounted) _driver.animateTo(1.0, reduced: _reduce);
       });
-      return;
+    } else {
+      _driver.animateTo(1.0, reduced: false);
     }
-    _driver.animateTo(1.0, reduced: false);
   }
 
   @override
@@ -310,30 +308,35 @@ class FolioBannerMotion extends StatefulWidget {
 
 class _FolioBannerMotionState extends State<FolioBannerMotion>
     with SingleTickerProviderStateMixin {
-  late final CriticallyDampedMotionDriver _driver =
-      CriticallyDampedMotionDriver(
-        vsync: this,
-        onSettled: (t) {
-          if (t <= 0.0 && !widget.visible && mounted) setState(() {});
-        },
-      );
+  late final _driver = CriticallyDampedMotionDriver(
+    vsync: this,
+    onSettled: (t) {
+      if (t <= 0.0 && !widget.visible && mounted) {
+        setState(() => _lastChild = null);
+      }
+    },
+  );
   late final _slide = _unitTween(
     _driver.animation,
     widget.beginOffset,
     Offset.zero,
   );
+  Widget? _lastChild;
   bool _initialized = false;
 
   bool get _reduce => _reduceMotion(context, widget.reduceMotionOverride);
 
-  void _sync({required bool wasVisible}) {
-    if (widget.child == null || _reduce) {
-      _driver.snapTo(widget.child != null && widget.visible ? 1.0 : 0.0);
+  void _sync(bool wasVisible) {
+    final show = widget.visible && widget.child != null;
+    if (show) _lastChild = widget.child;
+    if (_reduce || (!show && _lastChild == null)) {
+      if (!show) _lastChild = null;
+      _driver.snapTo(show ? 1.0 : 0.0);
       return;
     }
-    if (widget.visible && (!wasVisible || !_initialized)) {
+    if (show && (!wasVisible || !_initialized)) {
       _driver.animateTo(1.0, reduced: false);
-    } else if (!widget.visible && wasVisible) {
+    } else if (!show) {
       _driver.animateTo(0.0, reduced: false);
     }
   }
@@ -341,14 +344,14 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _sync(wasVisible: _initialized ? widget.visible : false);
+    _sync(_initialized && widget.visible);
     _initialized = true;
   }
 
   @override
   void didUpdateWidget(covariant FolioBannerMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _sync(wasVisible: oldWidget.visible);
+    _sync(oldWidget.visible && oldWidget.child != null);
   }
 
   @override
@@ -359,7 +362,7 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
 
   @override
   Widget build(BuildContext context) {
-    final active = widget.child;
+    final active = widget.visible ? widget.child : (widget.child ?? _lastChild);
     if (active == null ||
         (!widget.visible && (_reduce || _driver.isDismissed))) {
       return const SizedBox.shrink();
@@ -410,12 +413,11 @@ class FolioSwitchTransition extends StatefulWidget {
 
 class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
     with SingleTickerProviderStateMixin {
-  late final CriticallyDampedMotionDriver _driver =
-      CriticallyDampedMotionDriver(
-        vsync: this,
-        initialValue: 1.0,
-        openSpring: BistreMotion.hoverLiftSpring,
-      );
+  late final _driver = CriticallyDampedMotionDriver(
+    vsync: this,
+    initialValue: 1.0,
+    openSpring: BistreMotion.hoverLiftSpring,
+  );
   late var _slide = _unitTween(
     _driver.animation,
     widget.beginOffset,

@@ -137,8 +137,7 @@ class _BistreSwitchState extends State<BistreSwitch>
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final enabled = widget.enabled;
     final reduce = _shouldReduce(context);
-    return TapTargetExpander(
-      minSize: minTapTarget,
+    return AdaptiveTapTarget(
       child: BistreInteractive(
         enabled: enabled,
         toggled: widget.value,

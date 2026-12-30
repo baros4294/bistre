@@ -119,6 +119,7 @@ void main() {
         matching: iconButtonByLabel(s.t(L10nKey.shellDismiss)),
       );
       await tapVisible(t, dismiss);
+      await pumpFrames(t, 14);
       expect(find.text(s.t(L10nKey.composerSideTitle)), findsNothing);
       await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatActionMore)).last);
       await tapVisible(t, find.text(s.t(L10nKey.chatTurnDetails)));

@@ -613,7 +613,7 @@ void registerSubagentOverlayTests() {
       await pumpFrames(t, 2);
       expect(pending.length, 3);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 4);
+      await pumpFrames(t, 12);
       expect(find.byType(SubagentConflictSheet), findsNothing);
 
       pending[2].complete('+++ b/lib/reopened.dart\n@@ -1 +1 @@\n-m\n+n\n');
