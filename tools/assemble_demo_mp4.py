@@ -223,7 +223,7 @@ def build_encode_command(
         "-r",
         str(TARGET_FRAMERATE),
         "-preset",
-        "slow",
+        "medium",
         "-crf",
         str(crf),
         "-maxrate",

@@ -164,6 +164,25 @@ final class BoundedByteLruCache<K, V> implements ManagedMemoryCache {
     return true;
   }
 
+  /// Removes all entries matching [test], updating byte accounting and
+  /// invoking [_onEvict] for each removed value.
+  int removeWhere(bool Function(K key) test) {
+    if (_entries.isEmpty) return 0;
+    final doomedKeys = <K>[
+      for (final key in _entries.keys)
+        if (test(key)) key,
+    ];
+    if (doomedKeys.isEmpty) return 0;
+    final onEvict = _onEvict;
+    for (final key in doomedKeys) {
+      final removed = _entries.remove(key);
+      if (removed == null) continue;
+      _currentBytes -= removed.bytes;
+      onEvict?.call(removed.value);
+    }
+    return doomedKeys.length;
+  }
+
   @override
   void clear() {
     if (_entries.isNotEmpty) {
@@ -245,7 +264,8 @@ class IdleMemoryManager {
   @visibleForTesting
   int? transientPoolMaxBytesOverride;
 
-  bool get isAndroid => isAndroidOverride ?? kTargetIsAndroid;
+  bool get isAndroid =>
+      !kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid);
   bool get isGpuIdleTrimmed => _gpuIdleTrimmed;
   bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
   int get effectiveTransientPoolMaxBytes =>
@@ -419,13 +439,11 @@ class IdleMemoryManager {
     }
     if (!isActive()) return;
 
-    // On Android, trimHostMemory drains the main looper and runs ART GC after
-    // notifyLowMemoryWarning without scheduling a repaint frame; run one final
-    // reclaim pass so SQLite caches, display-frame buffers, clean ELF segments,
-    // and Bionic arenas purge together.
-    if (isAndroid) {
-      await reclaimEngineMemory();
-    }
+    // After trimHostMemory completes (on Android, draining the main looper and
+    // running ART GC after notifyLowMemoryWarning without scheduling a repaint
+    // frame), run one final reclaim pass so SQLite caches, display-frame buffers,
+    // clean ELF segments, and native allocator arenas purge together.
+    await reclaimEngineMemory();
     if (awaitAndroidMaintenance) {
       debugPrint(
         '[BISTRE_PERF] phase=idle_compaction_done rss_bytes=${ProcessInfo.currentRss}',

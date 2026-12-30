@@ -932,7 +932,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(readyCount, 1);
-      expect(reclaimCount, 1);
+      // Initial engine reclaim before trimHostMemory + trailing reclaim after frame drain.
+      expect(reclaimCount, 2);
 
       // Disposing before the post-frame hydration runs must skip idle compaction.
       final gw2 = RecordingStubGateway(seedConnectedOpenAi: true);

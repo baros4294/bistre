@@ -727,6 +727,11 @@ fn working_set_purge_guard_flags_prod_rust_and_desktop_runners_and_allows_tests(
         &mut clean_findings,
     );
     crate::host_guards::scan_working_set_purge(
+        "apps/bistre_app/windows/runner/host_dispatch.cpp",
+        "SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));\n",
+        &mut clean_findings,
+    );
+    crate::host_guards::scan_working_set_purge(
         "apps/bistre_app/linux/runner/my_application.cc",
         "malloc_trim(0);\n",
         &mut clean_findings,

@@ -12,9 +12,9 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
@@ -1871,8 +1871,8 @@ class _DemoRecorder {
     }
     if (remaining <= 0) return;
 
-    final firstBytes = await captureFrame();
-    if (!writeDisk || firstBytes == null) {
+    final firstFramePath = await captureFrame();
+    if (!writeDisk || firstFramePath == null) {
       for (var i = 1; i < remaining; i++) {
         pointer?.advanceFrame();
         caption?.advanceFrame();
@@ -1887,17 +1887,17 @@ class _DemoRecorder {
       await tester.pump(_kFrameStep);
       final idx = frameCount++;
       final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
-      File('${outDir.path}/$name').writeAsBytesSync(firstBytes);
+      _linkOrCopyFrameSync(firstFramePath, '${outDir.path}/$name');
     }
   }
 
-  Future<Uint8List?> captureFrame() async {
+  Future<String?> captureFrame() async {
     pointer?.advanceFrame();
     caption?.advanceFrame();
     await tester.pump(_kFrameStep);
     final idx = frameCount++;
     if (!writeDisk) return null;
-    Uint8List? bytes;
+    String? framePath;
     await tester.runAsync(() async {
       final ro =
           boundaryKey.currentContext!.findRenderObject()!
@@ -1906,11 +1906,84 @@ class _DemoRecorder {
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
       if (data != null) {
-        bytes = data.buffer.asUint8List();
+        final bytes = data.buffer.asUint8List();
         final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
-        File('${outDir.path}/$name').writeAsBytesSync(bytes!);
+        framePath = '${outDir.path}/$name';
+        File(framePath!).writeAsBytesSync(bytes);
       }
     });
-    return bytes;
+    return framePath;
   }
+}
+
+typedef _U8Ptr = ffi.Pointer<ffi.Uint8>;
+typedef _PosixMalloc = _U8Ptr Function(int);
+typedef _PosixFree = void Function(_U8Ptr);
+typedef _PosixLink = int Function(_U8Ptr, _U8Ptr);
+
+final class _PosixHardlink {
+  _PosixHardlink._(this._malloc, this._free, this._link);
+
+  static _PosixHardlink? _cached;
+  static bool _unavailable = false;
+
+  final _PosixMalloc _malloc;
+  final _PosixFree _free;
+  final _PosixLink _link;
+
+  static _PosixHardlink? tryLoad() {
+    if (_unavailable) return null;
+    if (_cached != null) return _cached;
+    if (!Platform.isLinux && !Platform.isMacOS) {
+      _unavailable = true;
+      return null;
+    }
+    try {
+      final lib = ffi.DynamicLibrary.process();
+      _cached = _PosixHardlink._(
+        lib.lookupFunction<_U8Ptr Function(ffi.IntPtr), _PosixMalloc>('malloc'),
+        lib.lookupFunction<ffi.Void Function(_U8Ptr), _PosixFree>('free'),
+        lib.lookupFunction<ffi.Int32 Function(_U8Ptr, _U8Ptr), _PosixLink>(
+          'link',
+        ),
+      );
+      return _cached;
+    } on Object catch (e) {
+      debugPrint('[demo_capture] POSIX link unavailable: $e');
+      _unavailable = true;
+      return null;
+    }
+  }
+
+  bool linkSync(String sourcePath, String destPath) {
+    final srcBytes = utf8.encode(sourcePath);
+    final dstBytes = utf8.encode(destPath);
+    final srcPtr = _malloc(srcBytes.length + 1);
+    final dstPtr = _malloc(dstBytes.length + 1);
+    if (srcPtr == ffi.nullptr || dstPtr == ffi.nullptr) {
+      if (srcPtr != ffi.nullptr) _free(srcPtr);
+      if (dstPtr != ffi.nullptr) _free(dstPtr);
+      return false;
+    }
+    try {
+      final srcView = srcPtr.asTypedList(srcBytes.length + 1);
+      srcView.setAll(0, srcBytes);
+      srcView[srcBytes.length] = 0;
+      final dstView = dstPtr.asTypedList(dstBytes.length + 1);
+      dstView.setAll(0, dstBytes);
+      dstView[dstBytes.length] = 0;
+      return _link(srcPtr, dstPtr) == 0;
+    } finally {
+      _free(srcPtr);
+      _free(dstPtr);
+    }
+  }
+}
+
+void _linkOrCopyFrameSync(String sourcePath, String destPath) {
+  final posix = _PosixHardlink.tryLoad();
+  if (posix != null && posix.linkSync(sourcePath, destPath)) {
+    return;
+  }
+  File(sourcePath).copySync(destPath);
 }
