@@ -218,11 +218,10 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
       _folio.notify(StoreMask.session);
     }
     if (!_inactive) {
-      final isAndroid = IdleMemoryManager.instance.isAndroid;
       evictIdleCaches(
         awaitAndroidMaintenance: true,
-        notifyMemoryPressure: isAndroid,
-        trimGpuCache: isAndroid,
+        notifyMemoryPressure: true,
+        trimGpuCache: true,
       );
     }
   }

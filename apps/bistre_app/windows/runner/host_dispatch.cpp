@@ -53,6 +53,8 @@ void ReplyBoolOrError(
 void TrimOsHeaps() {
   _heapmin();
   HeapCompact(GetProcessHeap(), 0);
+  SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1),
+                           static_cast<SIZE_T>(-1));
 }
 
 }  // namespace
