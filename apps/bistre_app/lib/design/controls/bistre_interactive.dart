@@ -15,7 +15,8 @@ class BistreInteractive extends StatefulWidget {
   const BistreInteractive({
     super.key,
     required this.onTap,
-    required this.builder,
+    this.builder,
+    this.stateBuilder,
     this.semanticsLabel,
     this.semanticsValue,
     this.semanticsHint,
@@ -37,7 +38,7 @@ class BistreInteractive extends StatefulWidget {
     this.showDefaultFocusRing = true,
     this.insetFocusRing = false,
     this.focusBorderRadius = 8,
-  });
+  }) : assert(builder != null || stateBuilder != null);
 
   static const Map<ShortcutActivator, Intent> defaultShortcuts = {
     SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -45,7 +46,14 @@ class BistreInteractive extends StatefulWidget {
   };
 
   final VoidCallback? onTap;
-  final Widget Function(BuildContext, bool, bool) builder;
+  final Widget Function(BuildContext, bool, bool)? builder;
+  final Widget Function(
+    BuildContext context,
+    bool hovered,
+    bool focused,
+    bool pressed,
+  )?
+  stateBuilder;
   final String? semanticsLabel, semanticsValue, semanticsHint;
   final bool? selected,
       checked,
@@ -65,7 +73,7 @@ class BistreInteractive extends StatefulWidget {
 }
 
 class _BistreInteractiveState extends State<BistreInteractive> {
-  bool _hovered = false, _focused = false;
+  bool _hovered = false, _focused = false, _pressed = false;
   late final Map<Type, Action<Intent>> _actions = <Type, Action<Intent>>{
     ActivateIntent: CallbackAction<ActivateIntent>(
       onInvoke: (_) => _activate(),
@@ -85,6 +93,9 @@ class _BistreInteractiveState extends State<BistreInteractive> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.focusNode != widget.focusNode) {
       _focused = widget.focusNode?.hasFocus ?? false;
+    }
+    if ((!widget.enabled || widget.onTap == null) && _pressed) {
+      _pressed = false;
     }
   }
 
@@ -114,11 +125,21 @@ class _BistreInteractiveState extends State<BistreInteractive> {
     }
   }
 
+  void _setPressed(bool value) {
+    if (_pressed != value && mounted) {
+      setState(() => _pressed = value);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = widget.enabled && widget.onTap != null;
+    final hovered = _hovered && active;
+    final pressed = _pressed && active;
     final focused = _focused && active && !BistreFocusModality.isSuppressed;
-    Widget content = widget.builder(context, _hovered && active, focused);
+    Widget content = widget.stateBuilder != null
+        ? widget.stateBuilder!(context, hovered, focused, pressed)
+        : widget.builder!(context, hovered, focused);
     if (widget.showDefaultFocusRing) {
       content = BistreFocusRing(
         focused: focused,
@@ -129,7 +150,12 @@ class _BistreInteractiveState extends State<BistreInteractive> {
     }
     Widget child = Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => BistreFocusModality.markPointer(),
+      onPointerDown: (_) {
+        BistreFocusModality.markPointer();
+        if (active) _setPressed(true);
+      },
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: active ? _activate : null,
@@ -147,6 +173,8 @@ class _BistreInteractiveState extends State<BistreInteractive> {
         enabled: active,
         pressScale: widget.pressScale,
         hoverScale: widget.hoverScale,
+        hovered: hovered,
+        pressed: pressed,
         child: child,
       );
     }

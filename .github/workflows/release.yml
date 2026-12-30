@@ -253,42 +253,33 @@ jobs:
           par_dir="${RUNNER_TEMP}/bistre-release-par"
           rm -rf "$par_dir"
           mkdir -p "$par_dir"
-          daemon_log="${par_dir}/daemon.log"
-          ffi_log="${par_dir}/ffi.log"
+          rust_log="${par_dir}/rust.log"
           tool_log="${par_dir}/tool.log"
           flutter_log="${par_dir}/flutter.log"
 
           (
             set -euo pipefail
-            # Keep bistre-daemon built with the size-optimized `release-daemon` profile (`panic=abort`,
-            # isolated Cargo feature graph) and stage into target/release/ for uniform packaging.
+            # Build bistre-daemon then bistre-ffi sequentially in default target/ with the same
+            # release-daemon profile so Cargo reuses -Z build-std and shared crates while keeping
+            # isolated per-crate feature graphs.
             RUSTC_BOOTSTRAP=1 \
             CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
             CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
             RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
               cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-            mkdir -p target/release-daemon target/release
-            cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
-            objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
-            cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
-          ) >"$daemon_log" 2>&1 &
-          pid_daemon=$!
+            mkdir -p target/release
+            cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release/bistre-daemon
+            objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
 
-          (
-            set -euo pipefail
-            CARGO_TARGET_DIR=target-ffi \
             RUSTC_BOOTSTRAP=1 \
-            CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
+            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
             CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
-              cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-            mkdir -p target/release-ffi target/release
-            cp -f target-ffi/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
-            objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
-            cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
-            rm -rf target-ffi
-          ) >"$ffi_log" 2>&1 &
-          pid_ffi=$!
+            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
+              cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+            cp -f target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so target/release/libbistre_ffi.so
+            objcopy -R .eh_frame -R .gcc_except_table target/release/libbistre_ffi.so
+          ) >"$rust_log" 2>&1 &
+          pid_rust=$!
 
           (
             set -euo pipefail
@@ -316,16 +307,12 @@ jobs:
           ) >"$flutter_log" 2>&1 &
           pid_flutter=$!
 
-          rc_daemon=0; wait "$pid_daemon" || rc_daemon=$?
-          rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
+          rc_rust=0; wait "$pid_rust" || rc_rust=$?
           rc_tool=0; wait "$pid_tool" || rc_tool=$?
           rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
 
-          echo "::group::Build Rust daemon (release-daemon)"
-          cat "$daemon_log"
-          echo "::endgroup::"
-          echo "::group::Build Rust FFI library (release-ffi)"
-          cat "$ffi_log"
+          echo "::group::Build Rust daemon and FFI library (release-daemon)"
+          cat "$rust_log"
           echo "::endgroup::"
           echo "::group::Build bistre-tool (size-check)"
           cat "$tool_log"
@@ -334,8 +321,7 @@ jobs:
           cat "$flutter_log"
           echo "::endgroup::"
 
-          if [ "$rc_daemon" -ne 0 ]; then exit "$rc_daemon"; fi
-          if [ "$rc_ffi" -ne 0 ]; then exit "$rc_ffi"; fi
+          if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
           if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
           if [ "$rc_flutter" -ne 0 ]; then exit "$rc_flutter"; fi
       - name: Enforce Linux desktop binary and bundle size ratchet
@@ -413,6 +399,14 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: Exclude workspace and Cargo home from Windows Defender
+        shell: pwsh
+        env:
+          WORKSPACE_DIR: ${{ github.workspace }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+          Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
       - name: Install pinned Rust toolchain
         shell: bash
         run: |
@@ -421,7 +415,7 @@ jobs:
           bash .github/scripts/install-rust.sh --component rust-src
           echo "::endgroup::"
       # Windows reuses the active main-scoped desktop release Rust cache from ci.yml (same OS,
-      # identical release-daemon/release-ffi flags, --locked build, workspace crates rebuilt fresh).
+      # identical release-daemon flags, --locked build, workspace crates rebuilt fresh).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v3-windows-2025 cache; --locked build
           shared-key: rust-desktop-release-v3-windows-2025
@@ -462,8 +456,7 @@ jobs:
           par_dir="${RUNNER_TEMP}/bistre-release-par"
           rm -rf "$par_dir"
           mkdir -p "$par_dir"
-          daemon_log="${par_dir}/daemon.log"
-          ffi_log="${par_dir}/ffi.log"
+          rust_log="${par_dir}/rust.log"
           tool_log="${par_dir}/tool.log"
           flutter_log="${par_dir}/flutter.log"
 
@@ -474,26 +467,17 @@ jobs:
             CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
             RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
               cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-            mkdir -p target/release-daemon target/release
-            cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
-            cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-          ) >"$daemon_log" 2>&1 &
-          pid_daemon=$!
+            mkdir -p target/release
+            cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
 
-          (
-            set -euo pipefail
-            CARGO_TARGET_DIR=target-ffi \
             RUSTC_BOOTSTRAP=1 \
-            CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
+            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
             CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
             RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-              cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-            mkdir -p target/release-ffi target/release
-            cp -f target-ffi/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
-            cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
-            rm -rf target-ffi
-          ) >"$ffi_log" 2>&1 &
-          pid_ffi=$!
+              cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+            cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll target/release/bistre_ffi.dll
+          ) >"$rust_log" 2>&1 &
+          pid_rust=$!
 
           pid_tool=""
           if [ ! -f "target/release/bistre-tool.exe" ]; then
@@ -523,19 +507,15 @@ jobs:
           ) >"$flutter_log" 2>&1 &
           pid_flutter=$!
 
-          rc_daemon=0; wait "$pid_daemon" || rc_daemon=$?
-          rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
+          rc_rust=0; wait "$pid_rust" || rc_rust=$?
           rc_tool=0
           if [ -n "$pid_tool" ]; then
             wait "$pid_tool" || rc_tool=$?
           fi
           rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
 
-          echo "::group::Build Rust daemon (release-daemon)"
-          cat "$daemon_log"
-          echo "::endgroup::"
-          echo "::group::Build Rust FFI library (release-ffi)"
-          cat "$ffi_log"
+          echo "::group::Build Rust daemon and FFI library (release-daemon)"
+          cat "$rust_log"
           echo "::endgroup::"
           if [ -n "$pid_tool" ]; then
             echo "::group::Build bistre-tool (cache miss fallback)"
@@ -546,8 +526,7 @@ jobs:
           cat "$flutter_log"
           echo "::endgroup::"
 
-          if [ "$rc_daemon" -ne 0 ]; then exit "$rc_daemon"; fi
-          if [ "$rc_ffi" -ne 0 ]; then exit "$rc_ffi"; fi
+          if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
           if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
           if [ "$rc_flutter" -ne 0 ]; then exit "$rc_flutter"; fi
       - name: Enforce Windows desktop binary and bundle size ratchet

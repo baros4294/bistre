@@ -14,6 +14,7 @@ import 'hover_hint.dart';
 import 'overlay_focus_trap.dart';
 import 'popover_geometry.dart';
 
+export '../primitives/folio_overlay.dart' show anchoredPopoverTrigger;
 export 'overlay_focus_trap.dart';
 export 'popover_geometry.dart';
 
@@ -51,12 +52,13 @@ Widget overlayDismissBackdrop(
 void restoreFocusNextFrame(FocusNode? node, {bool onlyIfUnclaimed = false}) {
   if (node == null) return;
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (onlyIfUnclaimed) {
-      final current = FocusManager.instance.primaryFocus;
-      if (current != null && current != FocusManager.instance.rootScope) return;
+    final current = FocusManager.instance.primaryFocus;
+    if (onlyIfUnclaimed &&
+        current != null &&
+        current != FocusManager.instance.rootScope) {
+      return;
     }
-    final ctx = node.context;
-    if (ctx != null && ctx.mounted && node.canRequestFocus) {
+    if (node.context?.mounted == true && node.canRequestFocus) {
       node.requestFocus();
     }
   });
@@ -67,9 +69,10 @@ abstract final class PopoverPlacement {
   static const double margin = 12, headerClearance = 48;
 
   static RenderBox? mountedBoxOf(BuildContext? ctx) {
-    if (ctx == null || !ctx.mounted) return null;
-    final box = ctx.findRenderObject();
-    return box is RenderBox && box.hasSize && box.attached ? box : null;
+    final box = ctx != null && ctx.mounted ? ctx.findRenderObject() : null;
+    return box is RenderBox && box.hasSize && box.attached && !box.size.isEmpty
+        ? box
+        : null;
   }
 
   static double popoverWidthFor(
