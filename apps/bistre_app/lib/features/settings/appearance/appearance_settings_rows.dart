@@ -105,23 +105,20 @@ class AppearancePreviewCard extends StatelessWidget {
       SizedBox(height: compact ? 4 : 8),
       InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
     ], start: true);
-    final codeStrip = ClipRRect(
-      borderRadius: BistreRadius.control,
+    final codeStrip = SizedBox(
+      width: double.infinity,
       child: DecoratedBox(
         decoration: bistreBox(
           color: theme.codeCardSurface,
           radius: BistreRadius.control,
           borderColor: theme.reducedEffects ? theme.borderControl : null,
         ),
-        child: ScrollEdgeFade.singleChild(
-          axis: Axis.horizontal,
-          fadeColor: theme.codeCardSurface,
-          padding: BistreSpacing.sym(14, compact ? 8 : 11),
-          child: InkText(
+        child: BistreSpacing.sym(14, compact ? 8 : 11).pad(
+          InkText(
             _kPreviewCode,
             role: InkTextRole.codeBlock,
             color: theme.inkPrimary,
-            softWrap: false,
+            softWrap: true,
           ),
         ),
       ),
