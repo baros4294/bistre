@@ -1,6 +1,7 @@
 import 'engine_catalog_rpc.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
+import 'engine_local_stt_records.dart';
 import 'engine_records.dart';
 import 'engine_thread_gateway.dart';
 import 'vault_rpc_mixin.dart';
@@ -231,6 +232,12 @@ abstract interface class EngineMediaGateway {
   });
   Future<void> stopLiveVoiceSession(String sessionId);
   Future<String> transcribeDictationAudio(List<int> wavBytes);
+  Future<EngineLocalSttStatus> localSttStatus();
+  Future<EngineLocalSttStatus> localSttDownloadModel(String modelId);
+  Future<EngineLocalSttStatus> localSttCancelDownload(String modelId);
+  Future<EngineLocalSttStatus> localSttSelectModel(String modelId);
+  Future<EngineLocalSttStatus> localSttRemoveModel(String modelId);
+  Future<EngineLocalSttStatus> localSttUnload();
 }
 
 /// Persistent app settings and key-value preferences (`UiPrefsStore`).

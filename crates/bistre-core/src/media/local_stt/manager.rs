@@ -97,8 +97,24 @@ impl LocalSttManager {
     pub(crate) fn select_model(&self, model_id: &str) -> Result<(), LocalSttError> {
         let spec = self.resolve_spec(model_id)?;
         let mut guard = lock_or_recover(&self.tracker, "local_stt_tracker");
-        guard.selected_model_id = spec.id.to_owned();
+        spec.id.clone_into(&mut guard.selected_model_id);
         Ok(())
+    }
+
+    /// Returns the selected model ID if installed on disk, or the first installed curated model.
+    pub(crate) fn installed_selected_or_any_model_id(&self) -> Option<String> {
+        let selected = lock_or_recover(&self.tracker, "local_stt_tracker")
+            .selected_model_id
+            .clone();
+        if let Ok(spec) = self.resolve_spec(&selected)
+            && self.installed_model_path(spec).is_ok()
+        {
+            return Some(spec.id.to_owned());
+        }
+        self.catalog
+            .iter()
+            .find(|spec| self.installed_model_path(spec).is_ok())
+            .map(|spec| spec.id.to_owned())
     }
 
     /// Returns current install state, progress, disk usage, and active worker model ID.
@@ -156,6 +172,7 @@ impl LocalSttManager {
 
     /// Ensures the `whisper-server` runtime binary and companion shared libraries are installed
     /// under `<data_dir>/models/stt/bin/`, downloading and verifying the official archive if absent.
+    #[cfg(test)]
     pub(crate) async fn ensure_runtime_installed(&self) -> Result<PathBuf, LocalSttError> {
         let cancel_flag = AtomicBool::new(false);
         self.ensure_runtime_installed_cancellable(&cancel_flag)
@@ -191,8 +208,51 @@ impl LocalSttManager {
         }
     }
 
+    /// Starts an asynchronous background download for `model_id` after validating the model ID
+    /// and acquiring its download slot synchronously, returning the immediate `Downloading` status.
+    pub(crate) fn spawn_download_model(
+        self: &Arc<Self>,
+        model_id: &str,
+    ) -> Result<LocalSttStatus, LocalSttError> {
+        let spec = *self.resolve_spec(model_id)?;
+        validate_model_url(spec.download_url)?;
+        let cancel_flag = self.begin_download_slot(spec.id)?;
+        let http = match self.http_client() {
+            Ok(client) => client,
+            Err(err) => {
+                self.finish_download_slot(spec.id, &Err(err.clone()));
+                return Err(err);
+            }
+        };
+        let manager = Arc::clone(self);
+        crate::task_spawn::spawn_erased(async move {
+            let result = match manager
+                .ensure_runtime_installed_cancellable(&cancel_flag)
+                .await
+            {
+                Ok(_) => {
+                    let mut forward = |progress: DownloadProgress| {
+                        manager.record_progress(&progress);
+                    };
+                    download_model_with_retry(
+                        &manager.data_dir,
+                        &http,
+                        &spec,
+                        &cancel_flag,
+                        &mut forward,
+                    )
+                    .await
+                }
+                Err(err) => Err(err),
+            };
+            manager.finish_download_slot(spec.id, &result);
+        });
+        Ok(self.status())
+    }
+
     /// Downloads `model_id` atomically to `<data_dir>/models/stt/<model_id>/<filename>`,
     /// verifying byte length and SHA-256 before atomic rename.
+    #[cfg(test)]
     pub(crate) async fn download_model<F>(
         &self,
         model_id: &str,

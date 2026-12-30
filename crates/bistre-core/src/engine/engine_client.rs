@@ -221,6 +221,12 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Json fn create_todo(input: bistre_protocol::CreateTodoInput) -> bistre_protocol::TodoItemRecord;
             Reply Mutating Json fn update_todo(id: String, patch: bistre_protocol::UpdateTodoPatch) -> bistre_protocol::TodoItemRecord;
             Reply Mutating Json fn delete_todo(id: String) -> bool;
+            Reply Idempotent BinExtra fn local_stt_status() -> bistre_protocol::LocalSttStatus;
+            Work Mutating BinExtra fn local_stt_download_model(model_id: String) -> bistre_protocol::LocalSttStatus;
+            Reply Mutating BinExtra fn local_stt_cancel_download(model_id: String) -> bistre_protocol::LocalSttStatus;
+            Reply Mutating BinExtra fn local_stt_select_model(model_id: String) -> bistre_protocol::LocalSttStatus;
+            Work Mutating BinExtra fn local_stt_remove_model(model_id: String) -> bistre_protocol::LocalSttStatus;
+            Reply Mutating BinExtra fn local_stt_unload() -> bistre_protocol::LocalSttStatus;
         }
     };
 }

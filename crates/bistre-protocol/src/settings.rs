@@ -13,9 +13,9 @@ pub use export_locale::HtmlExportLocale;
 
 pub(crate) use defaults::{
     default_accent_preset, default_clock_format, default_code_wrap_mode, default_font_size_px,
-    default_line_height_bps, default_locale, default_ota_channel, default_ota_feed_url,
-    default_reading_width_px, default_reasoning_effort, default_theme, default_true,
-    default_trust_preset, default_unattended_policy, default_wallet_ceiling,
+    default_line_height_bps, default_local_stt_model_id, default_locale, default_ota_channel,
+    default_ota_feed_url, default_reading_width_px, default_reasoning_effort, default_theme,
+    default_true, default_trust_preset, default_unattended_policy, default_wallet_ceiling,
 };
 
 /// Trust preset governing automatic tool execution tiers (Spec 06).
@@ -363,4 +363,8 @@ pub struct AppSettings {
     #[setting(ui_key = "appearance.clock_format")]
     #[serde(default = "default_clock_format")]
     pub clock_format: String,
+    /// Selected offline desktop local speech-to-text GGML model ID (default: `whisper-base`).
+    #[setting(ui_key = "providers.local_stt")]
+    #[serde(default = "default_local_stt_model_id")]
+    pub local_stt_model_id: String,
 }

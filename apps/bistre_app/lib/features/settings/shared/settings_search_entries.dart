@@ -174,6 +174,14 @@ final List<SettingsSearchEntry> kUiOnlySettingsSearchEntries =
         for (final (anchor, label, desc) in items)
           _ui(tab, sec, anchor, label, desc: desc),
       _ui(
+        _dm,
+        'default_models',
+        'providers.local_stt',
+        L10nKey.settingsDefaultModelsSttLocalHeading,
+        desc: L10nKey.settingsDefaultModelsSttLocalHint,
+        platform: EngineSettingPlatform.desktop,
+      ),
+      _ui(
         _agt,
         'mcp',
         'agent.mcp.registry',

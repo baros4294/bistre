@@ -21,8 +21,8 @@ use super::bin_rpc_codecs::{
     write_unread_done_entries, write_update_check,
 };
 use super::bin_rpc_codecs_harness::{
-    write_cron_job, write_cron_jobs, write_mcp_discovery_report, write_mcp_registry_page,
-    write_memory_entries, write_memory_entry, write_opt_draft_text,
+    write_cron_job, write_cron_jobs, write_local_stt_status, write_mcp_discovery_report,
+    write_mcp_registry_page, write_memory_entries, write_memory_entry, write_opt_draft_text,
     write_opt_workspace_hooks_status, write_pending_tool_approvals, write_power_guard_status,
     write_skill_index_entries, write_skill_index_entry, write_skill_state_entries,
     write_skill_state_entry, write_staged_install, write_subagent_control_result,
@@ -111,6 +111,13 @@ pub(super) const EXTRA_BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     extra_bin_entry!(slice discover_skills(tid: Option<String>) => write_skill_index_entries),
     extra_bin_entry!(slice list_cron_jobs() => write_cron_jobs),
     extra_bin_entry!(upsert_cron_job(job: CronJobRecord) => write_cron_job),
+    // Local STT (6)
+    extra_bin_entry!(local_stt_status() => write_local_stt_status),
+    extra_bin_entry!(local_stt_download_model(model_id: String) => write_local_stt_status),
+    extra_bin_entry!(local_stt_cancel_download(model_id: String) => write_local_stt_status),
+    extra_bin_entry!(local_stt_select_model(model_id: String) => write_local_stt_status),
+    extra_bin_entry!(local_stt_remove_model(model_id: String) => write_local_stt_status),
+    extra_bin_entry!(local_stt_unload() => write_local_stt_status),
 ];
 
 #[cfg(test)]

@@ -116,6 +116,7 @@ class EngineSettings {
     this.disabledThinkingLevels = const [],
     this.maskWindowTitleAndNotifications = false,
     this.clockFormat = '24h',
+    this.localSttModelId = 'whisper-base',
   });
 
   final String theme, locale, trustPreset;
@@ -131,7 +132,7 @@ class EngineSettings {
   final String accentPreset, customAccentHex, activeProviderId, activeModelId;
   final String otaFeedUrl, otaChannel, windowBoundsJson, customShortcutsJson;
   final String unattendedPolicy, reasoningEffort, codeWrapMode, userDisplayName;
-  final String userAvatarPath, clockFormat;
+  final String userAvatarPath, clockFormat, localSttModelId;
   final List<String> disabledThinkingLevels;
 
   bool get isWalletUnlimited => walletDailyCeilingMicros == null;
@@ -178,6 +179,7 @@ class EngineSettings {
     List<String>? disabledThinkingLevels,
     bool? maskWindowTitleAndNotifications,
     String? clockFormat,
+    String? localSttModelId,
   }) => EngineSettings(
     theme: theme ?? this.theme,
     locale: locale ?? this.locale,
@@ -226,6 +228,7 @@ class EngineSettings {
     maskWindowTitleAndNotifications:
         maskWindowTitleAndNotifications ?? this.maskWindowTitleAndNotifications,
     clockFormat: clockFormat ?? this.clockFormat,
+    localSttModelId: localSttModelId ?? this.localSttModelId,
   );
 
   Map<String, Object?> toWireMap() => {
@@ -269,6 +272,7 @@ class EngineSettings {
     'disabled_thinking_levels': disabledThinkingLevels,
     'mask_window_title_and_notifications': maskWindowTitleAndNotifications,
     'clock_format': clockFormat,
+    'local_stt_model_id': localSttModelId,
   };
 
   @override
@@ -315,7 +319,8 @@ class EngineSettings {
           listEquals(disabledThinkingLevels, other.disabledThinkingLevels) &&
           maskWindowTitleAndNotifications ==
               other.maskWindowTitleAndNotifications &&
-          clockFormat == other.clockFormat;
+          clockFormat == other.clockFormat &&
+          localSttModelId == other.localSttModelId;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -359,5 +364,6 @@ class EngineSettings {
     Object.hashAll(disabledThinkingLevels),
     maskWindowTitleAndNotifications,
     clockFormat,
+    localSttModelId,
   ]);
 }

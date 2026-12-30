@@ -567,8 +567,8 @@ fn materialize_deferred_links(
             cursor = next;
         }
         if let Some(target_path) = regular_files.get(cursor) {
-            let bytes =
-                std::fs::read(target_path).map_err(|err| LocalSttError::Io(err.to_string()))?;
+            let bytes = bistre_protocol::read_bounded_bytes(target_path, 64 * 1024 * 1024)
+                .map_err(|err| LocalSttError::Io(err.to_string()))?;
             write_runtime_file_atomic(bin_dir, link_name, &bytes)?;
             extracted.push(link_name.clone());
         }

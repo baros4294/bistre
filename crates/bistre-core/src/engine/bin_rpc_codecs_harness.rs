@@ -320,3 +320,32 @@ pub(super) fn write_thread_grounding(
     }
     Ok(())
 }
+
+pub(super) fn write_local_stt_status(
+    w: &mut BinWriter<'_>,
+    s: &bistre_protocol::LocalSttStatus,
+) -> BistreResult<()> {
+    w.write_str(&s.selected_model_id)?;
+    w.write_opt_str(s.active_loaded_model_id.as_deref())?;
+    w.write_bool(s.runtime_installed);
+    w.write_u64(s.total_disk_bytes);
+    w.write_len(s.models.len())?;
+    for m in &s.models {
+        w.write_str(&m.id)?;
+        w.write_str(m.tier.as_str())?;
+        w.write_str(&m.display_label)?;
+        w.write_u64(m.size_bytes);
+        w.write_str(m.state.as_str())?;
+        w.write_u64(m.installed_bytes);
+        w.write_bool(m.progress.is_some());
+        if let Some(p) = &m.progress {
+            w.write_str(&p.model_id)?;
+            w.write_u64(p.downloaded_bytes);
+            w.write_u64(p.total_bytes);
+            w.write_u8(p.percent);
+            w.write_str(p.state.as_str())?;
+        }
+        w.write_opt_str(m.last_error.as_deref())?;
+    }
+    Ok(())
+}

@@ -20,6 +20,32 @@ Future<List<T>> _empty<T>(_Gw gw, String m) => gw.gated(m, () => const []);
 Future<T> Function(_Gw, String) _c<T>(T v) =>
     (g, m) => g.gated(m, () => v);
 
+const EngineLocalSttStatus kDefaultLocalSttStatus = EngineLocalSttStatus(
+  models: <EngineLocalSttModel>[
+    EngineLocalSttModel(
+      id: 'whisper-tiny',
+      tier: EngineLocalSttTier.fast,
+      displayLabel: 'Whisper Tiny (Q5_1)',
+      sizeBytes: 32177911,
+      state: EngineLocalSttInstallState.notInstalled,
+    ),
+    EngineLocalSttModel(
+      id: 'whisper-base',
+      tier: EngineLocalSttTier.balanced,
+      displayLabel: 'Whisper Base (Q5_1)',
+      sizeBytes: 59707625,
+      state: EngineLocalSttInstallState.notInstalled,
+    ),
+    EngineLocalSttModel(
+      id: 'whisper-small',
+      tier: EngineLocalSttTier.highAccuracy,
+      displayLabel: 'Whisper Small (Q5_1)',
+      sizeBytes: 190085487,
+      state: EngineLocalSttInstallState.notInstalled,
+    ),
+  ],
+);
+
 final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
   'loadBootSnapshot': _c<EngineBootSnapshot?>(null),
@@ -78,6 +104,12 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'loadSkillBody': _c(''),
   'installStagedUpdate': _c(''),
   'transcribeDictationAudio': _c('transcribed audio'),
+  'localSttStatus': _c(kDefaultLocalSttStatus),
+  'localSttDownloadModel': _c(kDefaultLocalSttStatus),
+  'localSttCancelDownload': _c(kDefaultLocalSttStatus),
+  'localSttSelectModel': _c(kDefaultLocalSttStatus),
+  'localSttRemoveModel': _c(kDefaultLocalSttStatus),
+  'localSttUnload': _c(kDefaultLocalSttStatus),
   'rewindCheckpoint': _c('rewound.txt'),
   'previewRewind': _c(const EngineRewindPreview()),
   'executeRewind': _c(const EngineRewindResult()),

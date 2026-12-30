@@ -2,14 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// Accuracy and resource tier for a curated local STT model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum ModelTier {
-    Fast,
-    Balanced,
-    HighAccuracy,
-}
+pub(crate) use bistre_protocol::LocalSttModelTier as ModelTier;
 
 /// Static metadata for one downloadable GGML speech-to-text model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +120,7 @@ pub(crate) const fn catalog_models() -> &'static [LocalSttModelSpec] {
 }
 
 /// Returns all curated `whisper-server` prebuilt runtime specifications.
+#[cfg(test)]
 pub(crate) const fn catalog_runtimes() -> &'static [LocalSttRuntimeSpec] {
     CURATED_RUNTIMES
 }
@@ -158,6 +152,7 @@ pub(crate) const fn default_model_id() -> &'static str {
 }
 
 /// Looks up a curated model specification by ID.
+#[cfg(test)]
 pub(crate) fn find_model(model_id: &str) -> Option<&'static LocalSttModelSpec> {
     CURATED_MODELS.iter().find(|spec| spec.id == model_id)
 }

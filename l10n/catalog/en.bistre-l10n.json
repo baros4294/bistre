@@ -7999,6 +7999,147 @@
       "max_chars": 96,
       "placeholders": {}
     },
+    "settings.default_models.stt_local_action_active": {
+      "message": "Active",
+      "context": "Settings > Default models > Offline speech to text: indicator for the currently selected local model",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_action_cancel": {
+      "message": "Cancel",
+      "context": "Settings > Default models > Offline speech to text: button to cancel an active model download",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_action_download": {
+      "message": "Download",
+      "context": "Settings > Default models > Offline speech to text: button to download a local Whisper model",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_action_remove": {
+      "message": "Remove",
+      "context": "Settings > Default models > Offline speech to text: destructive button to delete a downloaded local model",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_action_unload": {
+      "message": "Unload",
+      "context": "Settings > Default models > Offline speech to text: button to unload the local STT worker from RAM",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_action_use": {
+      "message": "Use",
+      "context": "Settings > Default models > Offline speech to text: button to select a downloaded local model",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_disk_usage": {
+      "message": "Disk usage: {size}",
+      "context": "Settings > Default models > Offline speech to text: total disk space used by downloaded models and runtime",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "size": {
+          "type": "string",
+          "example": "60 MB"
+        }
+      }
+    },
+    "settings.default_models.stt_local_heading": {
+      "message": "Offline speech to text",
+      "context": "Settings > Default models: heading for desktop on-device Whisper speech-to-text models",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_hint": {
+      "message": "Download an on-device Whisper model for private desktop dictation without an external API.",
+      "context": "Settings > Default models > Offline speech to text: explains offline desktop dictation models",
+      "tone": "calm_editorial",
+      "max_chars": 140,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_loaded_status": {
+      "message": "Loaded in memory: {model}",
+      "context": "Settings > Default models > Offline speech to text: status line when a local STT worker is resident in RAM",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "model": {
+          "type": "string",
+          "example": "Whisper Base (Q5_1)"
+        }
+      }
+    },
+    "settings.default_models.stt_local_state_downloading": {
+      "message": "Downloading {percent}%",
+      "context": "Settings > Default models > Offline speech to text: live download percentage status",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "percent": {
+          "type": "string",
+          "example": "42"
+        }
+      }
+    },
+    "settings.default_models.stt_local_state_error": {
+      "message": "Download failed",
+      "context": "Settings > Default models > Offline speech to text: error status when a download fails",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_state_installed": {
+      "message": "Downloaded",
+      "context": "Settings > Default models > Offline speech to text: status for an installed model",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_state_not_installed": {
+      "message": "Not downloaded",
+      "context": "Settings > Default models > Offline speech to text: status for a model not yet on disk",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_state_verifying": {
+      "message": "Verifying checksum...",
+      "context": "Settings > Default models > Offline speech to text: status while verifying SHA-256 integrity",
+      "tone": "calm_editorial",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_tier_balanced": {
+      "message": "Balanced",
+      "context": "Settings > Default models > Offline speech to text: balanced speed/accuracy model tier",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_tier_fast": {
+      "message": "Fast",
+      "context": "Settings > Default models > Offline speech to text: fastest smallest model tier",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.default_models.stt_local_tier_high_accuracy": {
+      "message": "High-Accuracy",
+      "context": "Settings > Default models > Offline speech to text: highest accuracy model tier",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.default_models.summary_heading": {
       "message": "Shorten conversation",
       "context": "Summary/compaction model section heading",
@@ -12991,6 +13132,13 @@
       "context": "Notice when user cancels dictation cleanly",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "voice.dictate.local_model_required": {
+      "message": "Download an offline speech-to-text model in Settings > Default models > Speech to text, or configure an external provider.",
+      "context": "Guidance toast when desktop dictation is triggered with no external STT provider and no downloaded local model",
+      "tone": "calm_editorial",
+      "max_chars": 180,
       "placeholders": {}
     },
     "voice.dictate.mic_unavailable": {

@@ -20,7 +20,9 @@ use crate::privacy_policy::FallbackPolicy;
 use crate::registry::{Modality, ModalitySet};
 #[cfg(test)]
 pub(crate) use audio_stt::transcribe_ephemeral_wav;
-pub(crate) use audio_stt::{PreparedStt, transcribe_prepared_ephemeral_wav};
+pub(crate) use audio_stt::{
+    PreparedStt, transcribe_local_ephemeral_wav, transcribe_prepared_ephemeral_wav,
+};
 use audio_stt::{SttRunner, load_fallback_policy_and_stt, transcribe_audio_cached};
 
 #[cfg(all(test, unix))]

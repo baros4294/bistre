@@ -342,6 +342,7 @@ fn scrub_settings_paths(settings: &mut AppSettings) {
         disabled_thinking_levels: _,
         mask_window_title_and_notifications: _,
         clock_format: _,
+        local_stt_model_id: _,
     } = settings;
 
     for path in [

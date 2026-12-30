@@ -130,6 +130,7 @@ EngineSettings readSettingsBin(BinReader r, {bool tagEnums = true}) =>
       disabledThinkingLevels: r.readStrings(),
       maskWindowTitleAndNotifications: r.readBool(),
       clockFormat: r.readString(),
+      localSttModelId: r.readString(),
     );
 
 EngineProvider readProviderBin(BinReader r) => EngineProvider(

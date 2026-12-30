@@ -106,6 +106,9 @@ pub(crate) const fn default_wallet_ceiling() -> Option<MoneyMicros> {
 pub(crate) fn default_clock_format() -> String {
     "24h".to_owned()
 }
+pub(crate) fn default_local_stt_model_id() -> String {
+    "whisper-base".to_owned()
+}
 pub(crate) fn default_code_wrap_mode() -> String {
     "auto".to_owned()
 }
@@ -156,6 +159,7 @@ impl Default for AppSettings {
             disabled_thinking_levels: Vec::new(),
             mask_window_title_and_notifications: false,
             clock_format: default_clock_format(),
+            local_stt_model_id: default_local_stt_model_id(),
         }
     }
 }

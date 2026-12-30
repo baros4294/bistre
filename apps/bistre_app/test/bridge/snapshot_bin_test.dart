@@ -76,7 +76,8 @@ void _writeSettings(BinWriter w) {
     ..writeBool(false)
     ..writeStrings(const <String>['low'])
     ..writeBool(false)
-    ..writeString('24h');
+    ..writeString('24h')
+    ..writeString('whisper-base');
 }
 
 void _writeProjectedNode(BinWriter w, String id, String threadId) {
@@ -359,6 +360,7 @@ void main() {
       expect(boot.health.vaultState, 'unlocked');
       expect(boot.settings.theme, 'night');
       expect(boot.settings.trustPreset, 'guided_craft');
+      expect(boot.settings.localSttModelId, 'whisper-base');
       expect(boot.providers.single.dialect, 'custom_openai');
       expect(boot.providers.single.isLocal, isTrue);
       expect(boot.providers.single.requiresApiKey, isFalse);

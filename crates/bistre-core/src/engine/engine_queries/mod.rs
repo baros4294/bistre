@@ -206,6 +206,9 @@ impl InProcessEngine {
         self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String => self.regenerate_reply_guided_inner(thread_id, user_node_id, guidance, provider_id, model_id).await;
         self.boot_snapshot(node_window_limit: usize) -> BootSnapshot => self.boot_snapshot_inner(node_window_limit).await;
         self.reclaim_idle_memory() -> () => {
+            if let Some(local_stt) = self.local_stt.get() {
+                local_stt.unload().await;
+            }
             off_worker(&self.storage, StorageHandle::reclaim_idle_memory).await?;
             reclaim_allocator_memory();
             Ok(())

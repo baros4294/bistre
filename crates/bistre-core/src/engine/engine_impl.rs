@@ -350,6 +350,12 @@ impl InProcessEngine {
         self.create_todo(input: CreateTodoInput) -> TodoItemRecord => off_worker(&self.storage, move |s| s.create_todo(input)).await;
         self.update_todo(id: String, patch: UpdateTodoPatch) -> TodoItemRecord => off_worker(&self.storage, move |s| s.update_todo(id, patch)).await;
         self.delete_todo(id: String) -> bool => off_worker(&self.storage, move |s| s.delete_todo(id)).await;
+        self.local_stt_status() -> bistre_protocol::LocalSttStatus => self.local_stt_status_inner().await;
+        self.local_stt_download_model(model_id: String) -> bistre_protocol::LocalSttStatus => self.local_stt_download_model_inner(model_id).await;
+        self.local_stt_cancel_download(model_id: String) -> bistre_protocol::LocalSttStatus => self.local_stt_cancel_download_inner(model_id).await;
+        self.local_stt_select_model(model_id: String) -> bistre_protocol::LocalSttStatus => self.local_stt_select_model_inner(model_id).await;
+        self.local_stt_remove_model(model_id: String) -> bistre_protocol::LocalSttStatus => self.local_stt_remove_model_inner(model_id).await;
+        self.local_stt_unload() -> bistre_protocol::LocalSttStatus => self.local_stt_unload_inner().await;
     }
 
     pub fn update_handed_over(&self) -> bool {
