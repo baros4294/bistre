@@ -351,13 +351,16 @@ class BranchNavigatorTreeRow extends StatelessWidget {
                   ),
                   if (isActive)
                     PositionedDirectional(
-                      start: 0,
-                      top: 0,
-                      bottom: 0,
+                      start: 2,
+                      top: 6,
+                      bottom: 6,
                       width: 2.5,
-                      child: ColoredBox(
+                      child: DecoratedBox(
                         key: const ValueKey<String>('branch_nav_active_rail'),
-                        color: railColor,
+                        decoration: BoxDecoration(
+                          color: railColor,
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
                       ),
                     ),
                 ],
