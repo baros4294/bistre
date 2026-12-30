@@ -72,22 +72,68 @@ impl std::ops::Deref for SnapshotConn<'_> {
     }
 }
 
+/// RAII guard for a `BEGIN DEFERRED` read snapshot. Rolls back on drop unless disarmed by a
+/// successful `COMMIT`.
+struct DeferredSnapshotGuard<'a> {
+    conn: &'a Connection,
+    label: &'a str,
+    active: bool,
+}
+
+impl<'a> DeferredSnapshotGuard<'a> {
+    fn begin(conn: &'a Connection, label: &'a str) -> BistreResult<Self> {
+        conn.prepare_cached("BEGIN DEFERRED;")
+            .and_then(|mut stmt| stmt.execute([]))
+            .map_err(map_sqlite_err)?;
+        Ok(Self {
+            conn,
+            label,
+            active: true,
+        })
+    }
+
+    fn conn(&self) -> SnapshotConn<'_> {
+        SnapshotConn(self.conn)
+    }
+
+    fn commit(mut self) {
+        match self
+            .conn
+            .prepare_cached("COMMIT;")
+            .and_then(|mut stmt| stmt.execute([]))
+        {
+            Ok(_) => self.active = false,
+            Err(err) => {
+                tracing::warn!(error = %err, snapshot = self.label, "failed to commit read snapshot");
+            }
+        }
+    }
+}
+
+impl Drop for DeferredSnapshotGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        if let Err(err) = self
+            .conn
+            .prepare_cached("ROLLBACK;")
+            .and_then(|mut stmt| stmt.execute([]))
+        {
+            tracing::warn!(error = %err, snapshot = self.label, "failed to roll back read snapshot");
+        }
+    }
+}
+
 pub(crate) fn with_deferred_snapshot<T>(
     storage: &StorageHandle,
     label: &str,
     f: impl FnOnce(SnapshotConn<'_>) -> BistreResult<T>,
 ) -> BistreResult<T> {
     let conn = storage.open_reader()?;
-    conn.prepare_cached("BEGIN DEFERRED;")
-        .and_then(|mut stmt| stmt.execute([]))
-        .map_err(map_sqlite_err)?;
-    let result = f(SnapshotConn(&conn));
-    let commit_res = conn
-        .prepare_cached("COMMIT;")
-        .and_then(|mut stmt| stmt.execute([]));
-    if let Err(err) = commit_res {
-        tracing::warn!(error = %err, snapshot = label, "failed to end read snapshot");
-    }
+    let guard = DeferredSnapshotGuard::begin(&conn, label)?;
+    let result = f(guard.conn());
+    guard.commit();
     if cfg!(target_os = "android")
         && label == "boot_snapshot"
         && let Err(err) = conn.execute_batch("PRAGMA shrink_memory;")

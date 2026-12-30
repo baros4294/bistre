@@ -408,3 +408,49 @@ fn vault_file_exists_for_key_tracks_active_platform_vault() -> TestResult {
     assert!(vault_file_exists_for_key(dir.path(), true));
     Ok(())
 }
+
+#[test]
+fn failed_unlock_preserves_active_unlocked_vault() -> TestResult {
+    let dir = tempdir()?;
+    let secret = b"sk-active-secret-keep";
+    let vault = sealed_vault(dir.path(), &[11_u8; 32])?;
+    vault.put("provider:openai", secret)?;
+
+    let err = vault
+        .unlock(VaultKey::from_slice(&[22_u8; 32])?)
+        .err()
+        .ok_or("expected unlock failure with wrong key")?;
+    assert_eq!(err.key, DiagnosticKey::CryptoVaultUnavailable);
+    assert_eq!(err.detail_code.as_deref(), Some("vault_key_mismatch"));
+    assert_eq!(vault.state(), VaultState::Unlocked);
+    assert_eq!(
+        vault.get("provider:openai")?.as_deref().map(Vec::as_slice),
+        Some(secret.as_slice())
+    );
+    Ok(())
+}
+
+#[test]
+fn failed_unlock_on_locked_vault_transitions_to_key_mismatch() -> TestResult {
+    let dir = tempdir()?;
+    sealed_vault(dir.path(), &[13_u8; 32])?.put("provider:openai", b"sk-locked-secret")?;
+
+    #[cfg(not(windows))]
+    let locked = LocalSecretVault::open(dir.path(), None)?;
+    #[cfg(windows)]
+    let locked = LocalSecretVault::with_protection(
+        dir.path(),
+        VaultProtection::Locked {
+            reason: Some("no_vault_key".to_owned()),
+        },
+    )?;
+    assert_eq!(locked.state(), VaultState::Locked);
+
+    let err = locked
+        .unlock(VaultKey::from_slice(&[24_u8; 32])?)
+        .err()
+        .ok_or("expected unlock failure with wrong key")?;
+    assert_eq!(err.key, DiagnosticKey::CryptoVaultUnavailable);
+    assert_eq!(locked.state(), VaultState::KeyMismatch);
+    Ok(())
+}

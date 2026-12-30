@@ -66,7 +66,8 @@ pub(crate) struct ReadPool {
     inner: Arc<ReadPoolInner>,
 }
 
-/// Borrowed pooled read-only connection; returns to the pool (or drops if quiescing) on [`Drop`].
+/// Borrowed pooled read-only connection; returns to the pool (or evicts if quiescing or outside
+/// autocommit mode) on [`Drop`].
 #[derive(Debug)]
 pub(crate) struct PooledReader {
     inner: Arc<ReadPoolInner>,
@@ -288,21 +289,25 @@ impl Drop for InterruptibleReader {
 
 impl Drop for PooledReader {
     fn drop(&mut self) {
-        let conn = self.conn.take();
+        let Some(conn) = self.conn.take() else {
+            return;
+        };
+        let is_clean = conn.is_autocommit();
+        if !is_clean {
+            tracing::warn!("evicting pooled reader dropped outside autocommit mode");
+        }
         let drop_before_notify = {
             let mut state = lock_state(&self.inner);
-            if state.quiescing == 0 {
-                if let Some(c) = conn {
-                    state.idle.push(c);
-                }
+            if state.quiescing == 0 && is_clean {
+                state.idle.push(conn);
                 state.checked_out = state.checked_out.saturating_sub(1);
                 self.inner.cvar.notify_all();
                 None
             } else {
-                conn
+                Some(conn)
             }
         };
-        // Close the SQLite Connection BEFORE decrementing `checked_out` and waking `quiesce()`
+        // Close the SQLite connection before decrementing `checked_out` and waking `quiesce()`
         // waiters so `wal_checkpoint(TRUNCATE)` never races a closing reader.
         if let Some(closing) = drop_before_notify {
             evict_reader_connection(closing);

@@ -351,3 +351,57 @@ fn storage_reads_fail_closed_on_unknown_enum_strings() -> TestResult {
     assert!(storage.consume_next_subagent_mailbox(run.id, 1).is_err());
     Ok(())
 }
+
+#[test]
+fn with_deferred_snapshot_panic_rolls_back_and_recovers() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("snapshot_panic.sqlite"))?;
+    let thread = storage.create_thread(None, "Panic", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "first".to_owned(),
+        None,
+    )?;
+
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::node_lookup::with_deferred_snapshot(
+            &storage,
+            "panic_test",
+            |snap| -> crate::BistreResult<i64> {
+                let count: i64 = snap
+                    .query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))
+                    .map_err(map_sqlite_err)?;
+                assert_eq!(count, 1);
+                std::panic::resume_unwind(Box::new("simulated snapshot closure panic"));
+            },
+        )
+    }));
+    assert!(panicked.is_err());
+
+    storage.append_node(thread.id, None, NodeRole::User, "second".to_owned(), None)?;
+    let count_after: i64 =
+        crate::node_lookup::with_deferred_snapshot(&storage, "after_panic", |snap| {
+            snap.query_row("SELECT COUNT(*) FROM nodes", [], |r| r.get(0))
+                .map_err(map_sqlite_err)
+        })?;
+    assert_eq!(count_after, 2);
+    Ok(())
+}
+
+#[test]
+fn read_pool_evicts_reader_dropped_outside_autocommit() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("dirty_reader.sqlite"))?;
+    storage.read_pool.drain_idle();
+
+    let reader = storage.read_pool.checkout()?;
+    reader.execute_batch("BEGIN DEFERRED;")?;
+    let _count: i64 = reader.query_row("SELECT COUNT(*) FROM threads", [], |r| r.get(0))?;
+    assert!(!reader.is_autocommit());
+    drop(reader);
+
+    assert_eq!(storage.read_pool.counts(), (0, 0));
+    Ok(())
+}
