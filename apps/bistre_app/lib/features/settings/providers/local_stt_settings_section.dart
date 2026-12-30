@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -269,59 +270,46 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
     );
     final actions = _buildModelActions(l10n, model, selected);
 
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            InkText.compact(model.displayLabel, color: theme.inkPrimary),
+            InkText.caption(
+              _tierLabel(l10n, model.tier),
+              color: theme.inkSecondary,
+            ),
+            InkText.caption(
+              sizeText,
+              color: theme.inkMuted,
+              tabularFigures: true,
+            ),
+          ],
+        ),
+        const SizedBox(height: BistreSpacing.s4),
+        _buildModelStatus(theme, l10n, model, selected),
+      ],
+    );
+
     return Padding(
       key: ValueKey('local_stt_row_${model.id}'),
       padding: const EdgeInsetsDirectional.symmetric(
         vertical: BistreSpacing.s12,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Flexible(
-                      child: InkText.compact(
-                        model.displayLabel,
-                        color: theme.inkPrimary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: BistreSpacing.s8),
-                    InkText.caption(
-                      _tierLabel(l10n, model.tier),
-                      color: theme.inkSecondary,
-                    ),
-                    const SizedBox(width: BistreSpacing.s8),
-                    InkText.caption(
-                      sizeText,
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: BistreSpacing.s4),
-                _buildModelStatus(theme, l10n, model, selected),
-              ],
-            ),
-          ),
-          const SizedBox(width: BistreSpacing.s12),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < actions.length; i++) ...[
-                if (i > 0) const SizedBox(width: BistreSpacing.s8),
-                actions[i],
-              ],
-            ],
-          ),
-        ],
+      child: LabelControlLayout(
+        gap: BistreSpacing.s12,
+        label: label,
+        control: Wrap(
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: actions,
+        ),
       ),
     );
   }
@@ -335,61 +323,58 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
         ? null
         : status.models.where((m) => m.id == loadedId).firstOrNull;
     final loadedLabel = loadedModel?.displayLabel ?? loadedId;
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkText.caption(
+          t(L10nKey.settingsDefaultModelsSttLocalDiskUsage, {
+            'size': formatLocalSttBytes(status.totalDiskBytes),
+          }),
+          color: theme.inkMuted,
+          tabularFigures: true,
+        ),
+        if (loadedLabel != null && loadedLabel.isNotEmpty) ...[
+          const SizedBox(height: BistreSpacing.s4),
+          InkText.caption(
+            t(L10nKey.settingsDefaultModelsSttLocalLoadedStatus, {
+              'model': loadedLabel,
+            }),
+            color: theme.inkSecondary,
+          ),
+        ],
+        if (_actionError != null) ...[
+          const SizedBox(height: BistreSpacing.s4),
+          InkText.caption(
+            _actionError!,
+            color: theme.statusErr,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
 
     return Padding(
       key: const ValueKey('local_stt_footer_row'),
       padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                InkText.caption(
-                  t(L10nKey.settingsDefaultModelsSttLocalDiskUsage, {
-                    'size': formatLocalSttBytes(status.totalDiskBytes),
-                  }),
-                  color: theme.inkMuted,
-                  tabularFigures: true,
-                ),
-                if (loadedLabel != null && loadedLabel.isNotEmpty) ...[
-                  const SizedBox(height: BistreSpacing.s4),
-                  InkText.caption(
-                    t(L10nKey.settingsDefaultModelsSttLocalLoadedStatus, {
-                      'model': loadedLabel,
-                    }),
-                    color: theme.inkSecondary,
-                  ),
-                ],
-                if (_actionError != null) ...[
-                  const SizedBox(height: BistreSpacing.s4),
-                  InkText.caption(
-                    _actionError!,
-                    color: theme.statusErr,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ],
+      child: loadedId == null
+          ? summary
+          : LabelControlLayout(
+              gap: BistreSpacing.s12,
+              label: summary,
+              control: EngravedButton(
+                key: const ValueKey('local_stt_unload_button'),
+                label: t(L10nKey.settingsDefaultModelsSttLocalActionUnload),
+                compact: true,
+                quiet: true,
+                onPressed: _busy
+                    ? null
+                    : () => unawaited(
+                        _runAction(widget.controller.gateway.localSttUnload),
+                      ),
+              ),
             ),
-          ),
-          if (loadedId != null) ...[
-            const SizedBox(width: BistreSpacing.s12),
-            EngravedButton(
-              key: const ValueKey('local_stt_unload_button'),
-              label: t(L10nKey.settingsDefaultModelsSttLocalActionUnload),
-              compact: true,
-              quiet: true,
-              onPressed: _busy
-                  ? null
-                  : () => unawaited(
-                      _runAction(widget.controller.gateway.localSttUnload),
-                    ),
-            ),
-          ],
-        ],
-      ),
     );
   }
 

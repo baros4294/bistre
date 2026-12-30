@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/settings/providers/local_stt_settings_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller_base.dart';
@@ -290,6 +291,59 @@ void main() {
     expect(find.text('Whisper Base (Q5_1)'), findsNothing);
     expect(gw.calls.where((c) => c.method == 'localSttStatus'), isEmpty);
   });
+
+  testWidgets(
+    'LocalSttSettingsSection renders without overflow at phone width and 200% text scale',
+    (tester) async {
+      await tester.runAsync(LazyFontGate.arabic.ensureLoaded);
+      final (gw, ctrl) = await _makeController();
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      gw.on<EngineLocalSttStatus>(
+        'localSttStatus',
+        (_) => _status(
+          activeLoadedModelId: 'whisper-base',
+          totalDiskBytes: 91885536,
+          models: const <EngineLocalSttModel>[
+            EngineLocalSttModel(
+              id: 'whisper-tiny',
+              tier: EngineLocalSttTier.fast,
+              displayLabel: 'Whisper Tiny (Q5_1)',
+              sizeBytes: 32177911,
+              state: EngineLocalSttInstallState.installed,
+              installedBytes: 32177911,
+            ),
+            EngineLocalSttModel(
+              id: 'whisper-small',
+              tier: EngineLocalSttTier.highAccuracy,
+              displayLabel: 'Whisper Small (Q5_1)',
+              sizeBytes: 190085487,
+              state: EngineLocalSttInstallState.notInstalled,
+            ),
+          ],
+        ),
+      );
+      for (final (locale, scale) in const [('en', 2.0), ('ar', 2.0)]) {
+        await pumpFresh(
+          tester,
+          SingleChildScrollView(
+            child: LocalSttSettingsSection(
+              key: ValueKey('narrow_${locale}_$scale'),
+              controller: ctrl,
+              isDesktopOverride: true,
+            ),
+          ),
+          size: const Size(360, 720),
+          locale: locale,
+          textScale: scale,
+          settle: true,
+        );
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 
   test(
     'resolveDictationErrorKey maps missing local STT model to guidance key',
