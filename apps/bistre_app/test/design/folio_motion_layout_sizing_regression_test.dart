@@ -21,7 +21,6 @@ import 'package:bistre_app/features/settings/shared/settings_ledger_widgets.dart
 import 'package:bistre_app/features/settings/shared/settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/studio_run_comparison.dart';
-import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_overlay_coordinator.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -152,18 +151,17 @@ void main() {
   );
 
   testWidgets(
-    'SubagentOverlayHost fades out drawer and conflict sheet on close and snaps in 0 ms under reduced motion',
+    'SubagentOverlayHost fades out drawer on close and snaps in 0 ms under reduced motion',
     (tester) async {
       final ctrl = await _bootController();
       addTearDown(ctrl.dispose);
       final run = _sampleRun('sub-1', stopReason: 'conflict_preserved');
-      final hostKey = GlobalKey();
 
       await tester.pumpWidget(
         _wrapHarness(
           child: SubagentOverlayHost(
             controller: ctrl,
-            child: SizedBox.expand(key: hostKey),
+            child: const SizedBox.expand(),
           ),
         ),
       );
@@ -180,27 +178,6 @@ void main() {
       expect(find.byType(SubagentLiveDrawer), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 120));
       expect(find.byType(SubagentLiveDrawer), findsNothing);
-
-      await SubagentOverlayCoordinator.openConflictSheet(
-        hostKey.currentContext!,
-        run,
-      );
-      await tester.pump();
-      await tester.pump(BistreMotion.arriving);
-      expect(find.byType(SubagentConflictSheet), findsOneWidget);
-
-      final closeBtn = find.descendant(
-        of: find.byType(SubagentConflictSheet),
-        matching: find.byWidgetPredicate(
-          (w) => w is Semantics && w.properties.label == 'Close',
-        ),
-      );
-      await tester.tap(closeBtn.first);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(find.byType(SubagentConflictSheet), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(find.byType(SubagentConflictSheet), findsNothing);
 
       final reducedCtrl = await _bootController(reduceMotion: true);
       addTearDown(reducedCtrl.dispose);

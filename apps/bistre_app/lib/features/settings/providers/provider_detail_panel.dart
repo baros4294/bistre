@@ -19,6 +19,7 @@ import '../shared/settings_rows.dart';
 import 'provider_api_keys_section.dart';
 import 'provider_diagnostics_ledger.dart';
 import 'provider_model_config_row.dart';
+import 'provider_share_panel.dart';
 import 'providers_settings_rows.dart';
 
 /// Field indices shared between [ProvidersSettingsView] and [ProviderDetailPanel].
@@ -409,6 +410,7 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
           ),
         ],
       ),
+      ProviderShareExportSection(controller: ctrl, provider: p),
     ], spacing: BistreSpacing.s16);
   }
 }

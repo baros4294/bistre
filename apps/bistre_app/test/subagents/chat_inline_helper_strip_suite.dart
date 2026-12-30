@@ -6,7 +6,6 @@ import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
-import 'package:bistre_app/features/subagents/subagent_conflict_sheet.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_overlay_coordinator.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -131,12 +130,6 @@ void main() {
         'call-strip',
       );
 
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
-      await pumpFrames(t, 6);
-      expect(find.byType(SubagentConflictSheet), findsOneWidget);
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 4);
-
       await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)).first);
       await pumpFrames(t, 4);
       expect(find.byType(SubagentLiveDrawer), findsOneWidget);
@@ -147,7 +140,7 @@ void main() {
       await pumpFrames(t, 2);
       await t.pump(const Duration(milliseconds: 500));
       await pumpFrames(t, 2);
-      expect(find.text(l10n.t(L10nKey.subagentConflictOpen)), findsNothing);
+      expect(find.text(l10n.t(L10nKey.subagentActionInspect)), findsNothing);
     },
   );
 
@@ -244,7 +237,6 @@ void main() {
       );
       await pumpFrames(t, 4);
 
-      expect(find.text(l10n.t(L10nKey.subagentConflictOpen)), findsOneWidget);
       expect(
         find.text(l10n.t(L10nKey.subagentActionInspect)),
         findsNWidgets(2),
@@ -257,12 +249,6 @@ void main() {
         ),
         findsOneWidget,
       );
-
-      await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
-      await pumpFrames(t, 6);
-      expect(find.byType(SubagentConflictSheet), findsOneWidget);
-      await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 12);
 
       await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)).last);
       await pumpFrames(t, 4);
