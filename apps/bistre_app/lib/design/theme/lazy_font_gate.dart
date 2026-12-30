@@ -16,6 +16,12 @@ class LazyFontFace {
 
   bool get isLoaded => ready.value;
 
+  /// True while a font load triggered by [ensureLoaded] is currently in flight.
+  bool get isLoading => _loading != null;
+
+  /// Waits for an in-flight font load without starting a new load.
+  Future<void> waitIfLoading() => _loading ?? Future<void>.value();
+
   @visibleForTesting
   bool get isLoadRequested => _loadRequested;
 

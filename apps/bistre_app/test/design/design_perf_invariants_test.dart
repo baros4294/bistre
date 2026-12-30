@@ -1,9 +1,11 @@
+import 'package:bistre_app/design/controls/bistre_action_row.dart';
 import 'package:bistre_app/design/controls/bistre_focus_ring.dart';
 import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/primitives/ink_text_style.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
 import 'package:bistre_app/platform/desktop_host_notifications.dart';
 import 'package:flutter/widgets.dart';
@@ -136,4 +138,34 @@ void main() {
     final wav = CalmChime.wavBytes();
     expect(identical(wav, CalmChime.wavBytes()), isTrue);
   });
+
+  testWidgets(
+    'RestAccessibleActions defers hidden child until boot gate releases',
+    (tester) async {
+      var builds = 0;
+      CodeHighlightGate.deferForBoot();
+      addTearDown(CodeHighlightGate.releaseAfterBoot);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: RestAccessibleActions(
+            visible: false,
+            childBuilder: (_) {
+              builds++;
+              return const SizedBox(key: Key('deferred_action'), width: 20);
+            },
+          ),
+        ),
+      );
+      expect(builds, 0);
+      expect(find.byKey(const Key('deferred_action')), findsNothing);
+      CodeHighlightGate.releaseAfterBoot();
+      await tester.pump();
+      expect(builds, 1);
+      expect(
+        find.byKey(const Key('deferred_action'), skipOffstage: false),
+        findsOneWidget,
+      );
+    },
+  );
 }

@@ -150,7 +150,9 @@ extension _FolioSidebarChatList on _FolioSidebarState {
       },
       child: ListView.builder(
         padding: kSidebarListPadding,
-        scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+        scrollCacheExtent: ScrollCacheExtent.pixels(
+          CodeHighlightGate.isReady ? 160 : 0,
+        ),
         addAutomaticKeepAlives: false,
         itemCount: _dateEntries.length + (showMore ? 1 : 0),
         itemBuilder: (context, index) {
@@ -163,7 +165,8 @@ extension _FolioSidebarChatList on _FolioSidebarState {
               ),
             );
           }
-          if (index >= _dateEntries.length - 4 &&
+          if (!ctrl.session.postBootDeferred &&
+              index >= _dateEntries.length - 4 &&
               ctrl.hasMoreThreads &&
               !showMore) {
             unawaited(ctrl.threadController.loadMoreThreads());

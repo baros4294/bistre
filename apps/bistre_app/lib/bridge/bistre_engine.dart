@@ -71,6 +71,27 @@ class FrbBistreEngineGateway
     );
   }
 
+  /// Non-blocking check consuming an already-completed native C++ prewarmed
+  /// `BootSnapshot` synchronously without spawning a Tokio or Dart async hop.
+  EngineBootSnapshot? tryTakePrewarmedBootSnapshot(
+    String dataDir, {
+    int nodeWindowLimit = 24,
+  }) {
+    if (!_libInitialized) {
+      final dlopenWatch = Stopwatch()..start();
+      ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
+      debugPrint(
+        '[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${DateTime.now().millisecondsSinceEpoch} dur_ms=${dlopenWatch.elapsedMilliseconds}',
+      );
+      _libInitialized = true;
+    }
+    final bytes = ffi_api.tryTakePrewarmedBootSnapshotBin(
+      dataDir: dataDir,
+      nodeWindowLimit: nodeWindowLimit,
+    );
+    return bytes == null ? null : decodeBootSnapshotBin(bytes);
+  }
+
   @override
   Future<EngineBootSnapshot> initAndLoadBootSnapshot(
     String dataDir, {

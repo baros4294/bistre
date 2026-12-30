@@ -28,13 +28,18 @@ Future<void> main(List<String> args) async {
   debugPrint(
     '[BISTRE_PERF] bootstrap_start_ms=${handles.bootClock.elapsedMilliseconds}',
   );
-  unawaited(
-    runBistreBootstrap(
-      bootClock: handles.bootClock,
-      l10nController: handles.l10nController,
-      folioController: handles.folioController,
-    ),
-  );
+  if (!tryRunPrewarmedDesktopBootstrap(
+    bootClock: handles.bootClock,
+    folioController: handles.folioController,
+  )) {
+    unawaited(
+      runBistreBootstrap(
+        bootClock: handles.bootClock,
+        l10nController: handles.l10nController,
+        folioController: handles.folioController,
+      ),
+    );
+  }
 
   runApp(
     BistreDesktopApp(

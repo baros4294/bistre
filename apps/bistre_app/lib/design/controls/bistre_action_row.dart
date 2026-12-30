@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import '../theme/lazy_font_gate.dart' show CodeHighlightGate;
 
 export 'bistre_copy_button.dart';
 
@@ -60,17 +61,21 @@ class RestAccessibleActions extends StatelessWidget {
   const RestAccessibleActions({
     super.key,
     required this.visible,
-    required this.child,
+    this.child,
+    this.childBuilder,
     this.collapseWhenHidden = true,
     this.reduceMotionOverride = false,
     this.revealOffset = Offset.zero,
     this.onFocusWithinChanged,
-  });
+    this.deferredPlaceholderHeight = 28.0,
+  }) : assert(child != null || childBuilder != null);
 
   final bool visible, collapseWhenHidden, reduceMotionOverride;
   final Offset revealOffset;
-  final Widget child;
+  final Widget? child;
+  final WidgetBuilder? childBuilder;
   final ValueChanged<bool>? onFocusWithinChanged;
+  final double deferredPlaceholderHeight;
 
   static Widget _buildVisibility(Widget child, bool show) => Visibility(
     visible: show,
@@ -92,15 +97,15 @@ class RestAccessibleActions extends StatelessWidget {
           child: body,
         );
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildResolved(BuildContext context) {
+    final resolvedChild = child ?? childBuilder!(context);
     if (!collapseWhenHidden) {
       return _FadingRestAccessibleActions(
         visible: visible,
         reduceMotionOverride: reduceMotionOverride,
         revealOffset: revealOffset,
         onFocusWithinChanged: onFocusWithinChanged,
-        child: child,
+        child: resolvedChild,
       );
     }
     final body = IgnorePointer(
@@ -109,11 +114,67 @@ class RestAccessibleActions extends StatelessWidget {
         alignment: AlignmentDirectional.centerEnd,
         widthFactor: visible ? 1.0 : 0.0,
         heightFactor: visible ? 1.0 : 0.0,
-        child: _buildVisibility(child, visible),
+        child: _buildVisibility(resolvedChild, visible),
       ),
     );
     return _wrapFocus(body, onFocusWithinChanged);
   }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible && !CodeHighlightGate.isReady) {
+      return _DeferredRestActions(
+        placeholderHeight: collapseWhenHidden ? 0.0 : deferredPlaceholderHeight,
+        builder: _buildResolved,
+      );
+    }
+    return _buildResolved(context);
+  }
+}
+
+/// Defers mounting invisible rest-action button trees during the single boot
+/// paint frame (`!CodeHighlightGate.isReady`) and mounts them immediately after
+/// `chat_ready` paints without shifting layout.
+class _DeferredRestActions extends StatefulWidget {
+  const _DeferredRestActions({
+    required this.placeholderHeight,
+    required this.builder,
+  });
+
+  final double placeholderHeight;
+  final WidgetBuilder builder;
+
+  @override
+  State<_DeferredRestActions> createState() => _DeferredRestActionsState();
+}
+
+class _DeferredRestActionsState extends State<_DeferredRestActions> {
+  bool _ready = CodeHighlightGate.isReady;
+
+  void _onGateReady() {
+    if (!CodeHighlightGate.isReady) return;
+    CodeHighlightGate.ready.removeListener(_onGateReady);
+    if (mounted && !_ready) setState(() => _ready = true);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_ready) CodeHighlightGate.ready.addListener(_onGateReady);
+  }
+
+  @override
+  void dispose() {
+    CodeHighlightGate.ready.removeListener(_onGateReady);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _ready
+      ? widget.builder(context)
+      : (widget.placeholderHeight <= 0.0
+            ? const SizedBox.shrink()
+            : SizedBox(height: widget.placeholderHeight));
 }
 
 class _FadingRestAccessibleActions extends StatefulWidget {

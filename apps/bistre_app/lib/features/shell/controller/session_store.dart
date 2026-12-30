@@ -33,6 +33,7 @@ class SessionStore extends ChangeNotifier
   static const int kMaxResolvedApprovals = 512;
   static const Duration kDeferredOtaCheckDelay = Duration(seconds: 15);
   static const Duration kDeferredSecondaryMetadataDelay = Duration(seconds: 12);
+  static const Duration kPostStreamIdleCompactionDelay = Duration(seconds: 4);
   static const Duration kPendingRunStartTimeout = Duration(seconds: 15);
 
   @override
@@ -61,7 +62,10 @@ class SessionStore extends ChangeNotifier
   bool engineShutDown = false;
   Future<void>? engineShutdownFuture, secondaryMetadataFuture;
   StreamSubscription<BistreEvent>? eventSub;
-  Timer? eventReconnectTimer, otaAutoCheckTimer, secondaryMetadataTimer;
+  Timer? eventReconnectTimer,
+      otaAutoCheckTimer,
+      secondaryMetadataTimer,
+      postStreamCompactionTimer;
 
   final pendingHostHandoffs = <HostHandoff>[];
   final seenHostHandoffIds = <String>{};
@@ -255,6 +259,7 @@ class SessionStore extends ChangeNotifier
     eventReconnectTimer?.cancel();
     otaAutoCheckTimer?.cancel();
     secondaryMetadataTimer?.cancel();
+    postStreamCompactionTimer?.cancel();
     unawaited(eventSub?.cancel());
     super.dispose();
   }

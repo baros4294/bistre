@@ -1,13 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/api.dart' show reclaimIdleMemoryIfAvailable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/plain_preview.dart' show clearPlainPreviewCache;
 import '../../../design/primitives/engraved_icon.dart'
-    show clearEngravedVectorPictureCache;
-import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
+    show EngravedIcon, clearEngravedVectorPictureCache;
+import '../../../design/theme/lazy_font_gate.dart'
+    show CodeHighlightGate, LazyFontGate;
 import '../../../platform/crash_recorder.dart';
 import '../../../platform/host_bridge.dart';
 import '../../../platform/host_memory.dart';
@@ -101,6 +103,105 @@ class SessionLifecycleController extends _SessionLifecycleBase
     _folio.notify(StoreMask.session | StoreMask.prefsAppearance);
   }
 
+  /// Consumes an already-completed native prewarmed `BootSnapshot` synchronously
+  /// before `runApp` so desktop renders the live chat directly on Frame 1 without
+  /// a loading-frame vsync gap. Returns `false` immediately when prewarm is still
+  /// in flight or when async thread creation / projection is required.
+  bool tryBootstrapFromPrewarmedSync(
+    String dataDir, {
+    bool deferPostBoot = true,
+    bool restoreMainWindowBounds = true,
+    VoidCallback? onReadyPainted,
+  }) {
+    if (_inactive || _gw is! FrbBistreEngineGateway) return false;
+    final sw = Stopwatch()..start();
+    final snap = (_gw as FrbBistreEngineGateway).tryTakePrewarmedBootSnapshot(
+      dataDir,
+    );
+    if (snap == null || snap.threads.isEmpty) return false;
+    final freshAtLaunch =
+        snap.uiPrefs.newChatOnLaunch &&
+        snap.threads.first.activeHeadNodeId != null;
+    if (freshAtLaunch) return false;
+    final firstThread = snap.threads.first;
+    final proj = snap.activeRenderProjection;
+    if (proj == null || proj.threadId != firstThread.id) return false;
+    _ses.bootDataDir = dataDir;
+    _ses.workspaceConfigHydrated = false;
+    _ses.engineInitMs = sw.elapsedMilliseconds;
+    _ses.bootSnapshotMs = 0;
+    if (deferPostBoot) CodeHighlightGate.deferForBoot();
+    _applyBootSnapshotStores(snap);
+    final localeSync = _folio.onLocaleSynced?.call(_prefs.settings.locale);
+    if (localeSync is Future<void>) unawaited(localeSync);
+    _folio.onClockFormatSynced?.call(_prefs.settings.clockFormat);
+    _ses.postBootDeferred = deferPostBoot;
+    _ses.contextUsageDeferred = deferPostBoot;
+    sw.reset();
+    final activated = _folio.threadActivationController
+        .activateFromBootSnapshotSync(
+          firstThread,
+          snap,
+          deferExtras: deferPostBoot,
+        );
+    if (!activated) {
+      CodeHighlightGate.releaseAfterBoot();
+      return false;
+    }
+    _completeBootReady(
+      firstThread,
+      sw: sw,
+      deferPostBoot: deferPostBoot,
+      restoreMainWindowBounds: restoreMainWindowBounds,
+      onReadyPainted: onReadyPainted,
+    );
+    return true;
+  }
+
+  void _applyBootSnapshotStores(EngineBootSnapshot snap) {
+    _ses
+      ..health = snap.health
+      ..bootEventCursor = snap.eventCursor;
+    _prefs
+      ..uiPrefs = snap.uiPrefs
+      ..settings = snap.settings
+      ..disabledThinkingLevels = snap.settings.disabledThinkingLevels.toSet()
+      ..sidebarOpen = _folio.sidebarOpenNotifier.value =
+          snap.settings.sidebarOpen;
+    if (snap.uiSidebarTab case final tab?) {
+      _prefs.sidebarTab = SidebarTab.fromStorage(tab);
+    }
+    _cat
+      ..defaultModels = snap.defaultModels
+      ..providers = snap.providers
+      ..assistants = snap.assistants;
+    _ts.threads = snap.threads;
+    _syncThreadCount(snap.health.threadCount);
+  }
+
+  void _completeBootReady(
+    EngineThread firstThread, {
+    required Stopwatch sw,
+    required bool deferPostBoot,
+    required bool restoreMainWindowBounds,
+    VoidCallback? onReadyPainted,
+  }) {
+    _ses.threadActivateMs = sw.elapsedMilliseconds;
+    _ses.lastDiagnosticKey = null;
+    _ses.lastDiagnosticReason = null;
+    _ses.bootState = BootState.ready;
+    _folio.notify(
+      StoreMask.threadSwitch | StoreMask.provider | StoreMask.prefsAppearance,
+    );
+    _schedulePostFirstPaint(
+      firstThread.id,
+      _folio.threadEpoch,
+      deferPostBoot,
+      restoreMainWindowBounds: restoreMainWindowBounds,
+      onReadyPainted: onReadyPainted,
+    );
+  }
+
   Future<void> bootstrap(
     String dataDir, {
     bool deferPostBoot = false,
@@ -155,27 +256,11 @@ class SessionLifecycleController extends _SessionLifecycleBase
     Future<void>? l10nReady,
     VoidCallback? onReadyPainted,
   }) async {
-    _ses
-      ..health = snap.health
-      ..bootEventCursor = snap.eventCursor;
-    _prefs
-      ..uiPrefs = snap.uiPrefs
-      ..settings = snap.settings
-      ..disabledThinkingLevels = snap.settings.disabledThinkingLevels.toSet()
-      ..sidebarOpen = _folio.sidebarOpenNotifier.value =
-          snap.settings.sidebarOpen;
-    if (snap.uiSidebarTab case final tab?) {
-      _prefs.sidebarTab = SidebarTab.fromStorage(tab);
-    }
-    _cat.defaultModels = snap.defaultModels;
+    _applyBootSnapshotStores(snap);
     if (l10nReady != null) await l10nReady;
     await _folio.onLocaleSynced?.call(_prefs.settings.locale);
     if (_abortedBoot()) return;
     _folio.onClockFormatSynced?.call(_prefs.settings.clockFormat);
-    _cat.providers = snap.providers;
-    _cat.assistants = snap.assistants;
-    _ts.threads = snap.threads;
-    _syncThreadCount(snap.health.threadCount);
     final freshAtLaunch =
         _prefs.uiPrefs.newChatOnLaunch &&
         _ts.threads.firstOrNull?.activeHeadNodeId != null;
@@ -200,17 +285,10 @@ class SessionLifecycleController extends _SessionLifecycleBase
       snapshot: snap.activeThreadId == firstThread.id ? snap : null,
     );
     if (_abortedBoot()) return;
-    _ses.threadActivateMs = sw.elapsedMilliseconds;
-    _ses.lastDiagnosticKey = null;
-    _ses.lastDiagnosticReason = null;
-    _ses.bootState = BootState.ready;
-    _folio.notify(
-      StoreMask.threadSwitch | StoreMask.provider | StoreMask.prefsAppearance,
-    );
-    _schedulePostFirstPaint(
-      firstThread.id,
-      _folio.threadEpoch,
-      deferPostBoot,
+    _completeBootReady(
+      firstThread,
+      sw: sw,
+      deferPostBoot: deferPostBoot,
       restoreMainWindowBounds: restoreMainWindowBounds,
       onReadyPainted: onReadyPainted,
     );
@@ -275,10 +353,15 @@ class SessionLifecycleController extends _SessionLifecycleBase
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      CodeHighlightGate.releaseAfterBoot();
-      if (_inactive) return;
+      if (_inactive) {
+        CodeHighlightGate.releaseAfterBoot();
+        return;
+      }
       onReadyPainted?.call();
-      Timer(Duration.zero, run);
+      Timer(Duration.zero, () {
+        CodeHighlightGate.releaseAfterBoot();
+        run();
+      });
     });
   }
 
@@ -308,6 +391,7 @@ class SessionLifecycleController extends _SessionLifecycleBase
     _ses.otaAutoCheckTimer = null;
     _ses.secondaryMetadataTimer?.cancel();
     _ses.secondaryMetadataTimer = null;
+    cancelPostStreamIdleCompaction();
     await _folio.nonFatalVoid('shutdown_flush', () async {
       await _folio.composerDraftController.flushPendingDraft();
       await _ts.transitions.awaitAllDraftSaves();

@@ -192,7 +192,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   void _syncWindowTitle() {
-    if (!_isDesktop || widget.folioController.bootState == BootState.loading) {
+    if (!_isDesktop ||
+        !_firstFrameDone ||
+        widget.folioController.bootState == BootState.loading) {
       return;
     }
     final title = (widget.windowTitle ?? widget.appTitle)();
@@ -214,7 +216,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
           _firstFrameDone = true;
           final pending = _pendingChromeTheme;
           _pendingChromeTheme = null;
-          if (mounted && pending != null) _applyChromeSync(pending);
+          if (!mounted) return;
+          if (pending != null) _applyChromeSync(pending);
+          _syncWindowTitle();
         });
       }
       return;

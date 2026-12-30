@@ -9,6 +9,7 @@ import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/folio_surfaces.dart';
 import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
@@ -57,9 +58,18 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   late final FolioFeedScrollCoordinator _coordinator;
   late final Listenable _bottomOverlayListenable;
 
+  void _onHighlightGateReady() {
+    if (!CodeHighlightGate.isReady) return;
+    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    if (!CodeHighlightGate.isReady) {
+      CodeHighlightGate.ready.addListener(_onHighlightGateReady);
+    }
     _coordinator = FolioFeedScrollCoordinator(
       controller: widget.controller,
       codeWrapOverrides: _codeWrapOverrides,
@@ -76,6 +86,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
   @override
   void dispose() {
+    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
     _coordinator.dispose();
     _codeWrapOverrides.dispose();
     super.dispose();
@@ -155,7 +166,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                 ),
               ),
             ),
-          if (visibleNodes.length >= 2)
+          if (visibleNodes.length >= 2 &&
+              (CodeHighlightGate.isReady ||
+                  ctrl.messageNavVisibility == 'always'))
             FolioFeedNavRail(
               controller: ctrl,
               coordinator: _coordinator,
@@ -294,6 +307,9 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     return AnchoredFeedScrollView(
       controller: _coordinator.scrollController,
+      scrollCacheExtent: ScrollCacheExtent.pixels(
+        CodeHighlightGate.isReady ? kFeedScrollCacheExtent : 0,
+      ),
       // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls
       // and streaming autoscroll deltas <= 420 px settle in a single viewport layout pass.
       slivers: [

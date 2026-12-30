@@ -233,42 +233,49 @@ extension _PassageActionBar on _PassageItemState {
     required bool phone,
   }) {
     final item = widget;
-    final btn = passageActionBuilder(l10n);
-    final actionsWrap = bistreWrap(
-      [
-        if (!isAssistant && item.onEditResend != null && !editing)
-          ?btn(BistreUiIcon.edit, L10nKey.chatActionEdit, _startEdit, size: 14),
-        if (item.onCopy != null)
-          BistreCopyIconButton(
-            size: 14,
-            dimension: 28,
-            copiedColor: theme.statusOk,
-            semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-            copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-            onCopy: _copyMessage,
-          ),
-        if (item.onSpeak case final speak?)
-          buildPassageSpeakButton(
-            item.node.id,
-            item.isSpeaking,
-            item.speakingNodeIdListenable,
-            speak,
-          ),
-        if (item.onRegenerate != null)
-          ?btn(
-            _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
-            _regenerateArmed
-                ? L10nKey.chatActionRegenerateConfirm
-                : L10nKey.chatActionRegenerate,
-            _onRegeneratePressed,
-            size: 14,
-            color: _regenerateArmed ? theme.accentWax : null,
-          ),
-        if (!editing) _buildOverflowButton(l10n, isAssistant, phone),
-      ],
-      alignment: phone ? WrapAlignment.start : WrapAlignment.end,
-      center: true,
-    );
+    Widget buildActionsWrap(BuildContext _) {
+      final btn = passageActionBuilder(l10n);
+      return bistreWrap(
+        [
+          if (!isAssistant && item.onEditResend != null && !editing)
+            ?btn(
+              BistreUiIcon.edit,
+              L10nKey.chatActionEdit,
+              _startEdit,
+              size: 14,
+            ),
+          if (item.onCopy != null)
+            BistreCopyIconButton(
+              size: 14,
+              dimension: 28,
+              copiedColor: theme.statusOk,
+              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+              onCopy: _copyMessage,
+            ),
+          if (item.onSpeak case final speak?)
+            buildPassageSpeakButton(
+              item.node.id,
+              item.isSpeaking,
+              item.speakingNodeIdListenable,
+              speak,
+            ),
+          if (item.onRegenerate != null)
+            ?btn(
+              _regenerateArmed ? BistreUiIcon.check : BistreUiIcon.refresh,
+              _regenerateArmed
+                  ? L10nKey.chatActionRegenerateConfirm
+                  : L10nKey.chatActionRegenerate,
+              _onRegeneratePressed,
+              size: 14,
+              color: _regenerateArmed ? theme.accentWax : null,
+            ),
+          if (!editing) _buildOverflowButton(l10n, isAssistant, phone),
+        ],
+        alignment: phone ? WrapAlignment.start : WrapAlignment.end,
+        center: true,
+      );
+    }
 
     final baseShow =
         _focused ||
@@ -280,14 +287,13 @@ extension _PassageActionBar on _PassageItemState {
     final hiddenActions = RepaintBoundary(
       child: ValueListenableBuilder<bool>(
         valueListenable: _hovered,
-        child: actionsWrap,
-        builder: (_, hovered, child) => RestAccessibleActions(
+        builder: (_, hovered, _) => RestAccessibleActions(
           visible: baseShow || hovered,
           collapseWhenHidden: isAssistant && !phone,
           reduceMotionOverride: item.reduceMotionOverride,
           revealOffset: const Offset(0, 0.14),
           onFocusWithinChanged: _setActionFocusWithin,
-          child: child!,
+          childBuilder: buildActionsWrap,
         ),
       ),
     );

@@ -13,6 +13,7 @@ import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
+import '../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../assistants/assistant_editor_dialog.dart';
@@ -71,9 +72,18 @@ class _FolioSidebarState extends State<FolioSidebar> {
   double _tabSlideDir = 1.0;
   bool? _lastShowDates;
 
+  void _onHighlightGateReady() {
+    if (!CodeHighlightGate.isReady) return;
+    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    if (!CodeHighlightGate.isReady) {
+      CodeHighlightGate.ready.addListener(_onHighlightGateReady);
+    }
     _filterController.text = widget.controller.sidebarFilter;
     _hasFilter = _filterController.text.isNotEmpty;
     _setControllerListeners(widget.controller, attach: true);
@@ -104,6 +114,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
 
   @override
   void dispose() {
+    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
     _setControllerListeners(widget.controller, attach: false);
     _scopeMenu.dispose();
     _filterController.dispose();
