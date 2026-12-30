@@ -20,6 +20,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/crash_recorder.dart';
 import 'package:bistre_app/platform/host_memory.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -268,7 +269,7 @@ void main() {
   );
 
   testWidgets(
-    'desktop post-boot compaction fires memory pressure, clears image cache, trims GPU cache, drains frames, and restores GPU cap on interaction',
+    'desktop post-boot compaction fires memory pressure, clears image cache, trims GPU cache, runs trailing reclaim without repaint, and restores GPU cap on interaction',
     (tester) async {
       IdleMemoryManager.instance.resetForTest();
       addTearDown(IdleMemoryManager.instance.resetForTest);
@@ -300,6 +301,7 @@ void main() {
       final order = <String>[];
       final maintenanceGate = Completer<void>();
       IdleMemoryManager.instance
+        ..isAndroidOverride = false
         ..waitForAndroidMaintenanceOverride = () async {
           order.add('wait_maintenance_start');
           await maintenanceGate.future;
@@ -314,9 +316,6 @@ void main() {
             }
         ..trimHostMemoryOverride = () async {
           order.add('trim_host');
-        }
-        ..waitForEngineDrainOverride = () async {
-          order.add('engine_drain');
         };
 
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -361,8 +360,8 @@ void main() {
       await tester.pump();
 
       // Unified desktop post-boot compaction fires memoryPressure, clears imageCache,
-      // trims Skia GPU cache to idle cap, drains frames, and runs trailing reclaim
-      // while retaining mounted foreground vector icons.
+      // trims Skia GPU cache to idle cap, and runs trailing reclaim without scheduling
+      // a repaint frame while retaining mounted foreground vector icons.
       expect(order, <String>[
         'wait_maintenance_start',
         'wait_maintenance_done',
@@ -370,7 +369,6 @@ void main() {
         'gpu_idle',
         'reclaim_engine',
         'trim_host',
-        'engine_drain',
         'reclaim_engine',
       ]);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
@@ -396,30 +394,36 @@ void main() {
   );
 
   testWidgets(
-    'unified idle compaction waits for UI and Raster drain after trimHostMemory before final native purge',
+    'Android idle compaction skips Skia cache cap, avoids scheduleFrame, and runs final reclaim after trimHostMemory',
     (tester) async {
       IdleMemoryManager.instance.resetForTest();
       addTearDown(IdleMemoryManager.instance.resetForTest);
 
+      final skiaCalls = <MethodCall>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.skia, (call) async {
+        skiaCalls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.skia, null),
+      );
+
       final order = <String>[];
-      final drainGate = Completer<void>();
+      final trimGate = Completer<void>();
       IdleMemoryManager.instance
+        ..isAndroidOverride = true
         ..notifyMemoryPressureOverride = () {
           order.add('memory_pressure');
         }
-        ..configureGpuCacheOverride =
-            ({required bool lowMemory, required bool idle}) async {
-              order.add(idle ? 'gpu_idle' : 'gpu_active');
-            }
         ..trimHostMemoryOverride = () async {
-          order.add('trim_host');
-        }
-        ..waitForEngineDrainOverride = () async {
-          order.add('engine_drain_start');
-          await drainGate.future;
-          order.add('engine_drain_done');
+          order.add('trim_host_start');
+          await trimGate.future;
+          order.add('trim_host_done');
         };
 
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
       final future = IdleMemoryManager.instance.runIdleCompaction(
         isActive: () => true,
         clearDartCaches: () => order.add('clear_dart'),
@@ -429,28 +433,29 @@ void main() {
       );
       await _drainMicrotasks();
 
-      // Final native allocator purge must wait until engine UI/Raster drain finishes.
+      // Final reclaim pass must wait for trimHostMemory to finish.
       expect(order, <String>[
         'clear_dart',
         'memory_pressure',
-        'gpu_idle',
         'reclaim_engine',
-        'trim_host',
-        'engine_drain_start',
+        'trim_host_start',
       ]);
+      expect(skiaCalls, isEmpty);
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
 
-      drainGate.complete();
+      trimGate.complete();
       await future;
       expect(order, <String>[
         'clear_dart',
         'memory_pressure',
-        'gpu_idle',
         'reclaim_engine',
-        'trim_host',
-        'engine_drain_start',
-        'engine_drain_done',
+        'trim_host_start',
+        'trim_host_done',
         'reclaim_engine',
       ]);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+      expect(skiaCalls, isEmpty);
+      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
     },
   );
 

@@ -46,9 +46,9 @@ class MainActivity : FlutterActivity() {
     internal var lowMemoryWarningHookForTest: (() -> Unit)?
         get() = startupCoordinator.lowMemoryWarningHookForTest
         set(value) { startupCoordinator.lowMemoryWarningHookForTest = value }
-    internal var postTrimDrainHookForTest: ((Runnable) -> Unit)?
-        get() = startupCoordinator.postTrimDrainHookForTest
-        set(value) { startupCoordinator.postTrimDrainHookForTest = value }
+    internal var gcHookForTest: (() -> Unit)?
+        get() = startupCoordinator.gcHookForTest
+        set(value) { startupCoordinator.gcHookForTest = value }
     internal val isAudioPlayerInitializedForTest: Boolean get() = audioPlayer != null
     internal val isFilePickerHostInitializedForTest: Boolean get() = filePickerHost != null
     internal val isPowerBridgeInitializedForTest: Boolean get() = powerBridge != null

@@ -192,7 +192,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   void _syncWindowTitle() {
-    if (!_isDesktop) return;
+    if (!_isDesktop || widget.folioController.bootState == BootState.loading) {
+      return;
+    }
     final title = (widget.windowTitle ?? widget.appTitle)();
     if (_lastWindowTitle == title) return;
     _lastWindowTitle = title;
@@ -201,6 +203,9 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   }
 
   void _scheduleChromeSync(BistreThemeData theme) {
+    if (_isDesktop && widget.folioController.bootState == BootState.loading) {
+      return;
+    }
     if (!_firstFrameDone) {
       final schedule = _pendingChromeTheme == null;
       _pendingChromeTheme = theme;

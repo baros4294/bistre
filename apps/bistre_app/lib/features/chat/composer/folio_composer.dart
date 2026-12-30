@@ -108,37 +108,36 @@ class _FolioComposerState extends State<FolioComposer> {
   Widget _buildTriggerMenu(BistreLocalizationController l10n) =>
       ValueListenableBuilder<ComposerTriggerState>(
         valueListenable: _session.triggerState,
-        builder: (context, trigger, _) {
-          if (trigger.prefix.isEmpty) return const SizedBox.shrink();
-          return BistreSpacing.only(b: 8).pad(
-            ListenableBuilder(
-              listenable: Listenable.merge([
-                widget.controller.catalog,
-                widget.controller.threadStore,
-              ]),
-              builder: (context, _) {
-                final result = _session.buildTriggerResult(l10n);
-                final items = result.items;
-                if (items.isEmpty) return const SizedBox.shrink();
-                return ComposerTriggerMenu(
-                  title: l10n.t(
-                    trigger.prefix == '/'
-                        ? L10nKey.composerSlashTitle
-                        : L10nKey.composerMentionTitle,
-                  ),
-                  items: items,
-                  totalCount: result.totalCount,
-                  query: trigger.query,
-                  selectedIndex: trigger.selected.clamp(0, items.length - 1),
-                  reduceMotionOverride: widget.controller.reduceMotionOverride,
-                  onHoverIndex: _session.setTriggerSelectedIndex,
-                  onSelect: (item) =>
-                      _session.applyTriggerOption(item.token, l10n),
-                );
-              },
-            ),
-          );
-        },
+        builder: (context, trigger, _) => ListenableBuilder(
+          listenable: Listenable.merge([
+            widget.controller.catalog,
+            widget.controller.threadStore,
+          ]),
+          builder: (context, _) {
+            if (trigger.prefix.isEmpty) return _bannerMotion(false, null);
+            final result = _session.buildTriggerResult(l10n);
+            final items = result.items;
+            if (items.isEmpty) return _bannerMotion(false, null);
+            return _bannerMotion(
+              true,
+              ComposerTriggerMenu(
+                title: l10n.t(
+                  trigger.prefix == '/'
+                      ? L10nKey.composerSlashTitle
+                      : L10nKey.composerMentionTitle,
+                ),
+                items: items,
+                totalCount: result.totalCount,
+                query: trigger.query,
+                selectedIndex: trigger.selected.clamp(0, items.length - 1),
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+                onHoverIndex: _session.setTriggerSelectedIndex,
+                onSelect: (item) =>
+                    _session.applyTriggerOption(item.token, l10n),
+              ),
+            );
+          },
+        ),
       );
 
   String _resolvePlaceholder(BistreLocalizationController l10n) {
@@ -343,8 +342,10 @@ class _FolioComposerState extends State<FolioComposer> {
                   onRetryNow: () => unawaited(ctrl.retryNow()),
                 ),
         ),
-        if (ComposerAsides.shows(ctrl))
-          BistreSpacing.only(b: 8).pad(ComposerAsides(controller: ctrl)),
+        _bannerMotion(
+          ComposerAsides.shows(ctrl),
+          ComposerAsides.shows(ctrl) ? ComposerAsides(controller: ctrl) : null,
+        ),
         _bannerMotion(
           ComposerNotice.shows(ctrl),
           ComposerNotice.shows(ctrl)
@@ -352,13 +353,15 @@ class _FolioComposerState extends State<FolioComposer> {
               : null,
           beginOffset: const Offset(0, 0.10),
         ),
-        if (ctrl.activeTodos.isNotEmpty)
-          BistreSpacing.only(b: 8).pad(
-            SharedTodoLedgerBar(
-              todos: ctrl.activeTodos,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-            ),
-          ),
+        _bannerMotion(
+          ctrl.activeTodos.isNotEmpty,
+          ctrl.activeTodos.isNotEmpty
+              ? SharedTodoLedgerBar(
+                  todos: ctrl.activeTodos,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                )
+              : null,
+        ),
         _buildTriggerMenu(l10n),
         sheet,
       ]).constrain(maxWidth: 720.0).centered,

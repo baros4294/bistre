@@ -21,6 +21,7 @@ use crate::Finding;
 pub(crate) const PRESETS_BASELINE_ALLOWLIST: &[&str] = &[
     "crates/bistre-protocol/src/presets.rs",
     "crates/bistre-protocol/src/dialect.rs",
+    "apps/bistre_app/lib/l10n/l10n_catalogs.g.dart",
 ];
 
 const FORBIDDEN_EXTRA_PRESET_HOSTS: &[&str] = &[

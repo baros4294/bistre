@@ -245,8 +245,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
       link: _link,
       reduceMotionOverride: theme.reducedEffects,
       overlayBuilder: _buildPopover,
-      builder: (_, isOpen) => TapTargetExpander(
-        minSize: minTapTarget,
+      builder: (_, isOpen) => AdaptiveTapTarget(
         child: HoverHint(
           message: l10n.t(L10nKey.chatContextOpen),
           child: BistreInteractive(
