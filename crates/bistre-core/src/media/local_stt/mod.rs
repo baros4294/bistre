@@ -235,7 +235,7 @@ pub(crate) struct LocalSttManager {
 impl LocalSttManager {
     pub(crate) fn new(_data_dir: std::path::PathBuf) -> Self {
         Self {
-            selected_model_id: default_model_id().to_owned(),
+            selected_model_id: catalog::default_model_id().to_owned(),
         }
     }
 
