@@ -607,115 +607,89 @@ fn slop_checks_allows_binary_terms_tests_and_technical_identifiers_for_buzzword_
 }
 
 #[test]
-fn slop_check_bans_colorized_left_border_blockquote_styles() {
-    let bad_src = r"
-Widget badQuote(dynamic theme, bool hc) {
-  return ClipRRect(
-    borderRadius: BistreRadius.card,
-    child: Column(children: [
-      DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: theme.borderHairline, width: 3)),
-        ),
-      ),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.zero,
-          border: BorderDirectional(
-            start: BorderSide(color: theme.accentBrass.withValues(alpha: 0.7)),
-          ),
-        ),
-      ),
-      ClipRRect(
-        borderRadius: BorderRadius.zero,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(color: theme.statusWarn, width: hc ? 3 : 1.5),
-            ),
-          ),
-        ),
-      ),
-    ]),
-  );
-}
-";
-    let mut bad_findings = Vec::new();
-    crate::slop_checks::scan_slop_file(
-        "apps/bistre_app/lib/features/chat/bad_quote.dart",
-        bad_src,
-        &mut bad_findings,
-    );
-    let hits: Vec<_> = bad_findings
-        .iter()
-        .filter(|f| f.rule == "no-colorized-blockquote-border")
-        .collect();
-    assert_eq!(
-        hits.len(),
-        3,
-        "expected 3 standalone blockquote border hits: {hits:?}"
-    );
+fn slop_checks_scans_tooling_comments_and_inflections_while_excluding_definition_file() {
+    use crate::slop_checks::scan_slop_file;
 
-    let good_src = r"
-Widget goodCallout(dynamic theme) {
-  return Column(children: [
-    DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BistreRadius.card,
-        border: Border.all(color: theme.borderHairline),
-      ),
-    ),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BistreRadius.card,
-        border: Border(left: BorderSide(color: theme.accentBrass, width: 3)),
-      ),
-    ),
-    ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: BorderDirectional(
-            start: BorderSide(color: theme.statusWarn, width: 3),
-          ),
-        ),
-      ),
-    ),
-    Container(
-      decoration: BoxDecoration(
-        borderRadius: BistreRadius.card,
-        color: theme.bgSurface,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: theme.accentWax, width: 2.5)),
-        ),
-      ),
-    ),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(start: BorderSide(color: theme.borderHairline)),
-      ),
-    ),
-  ]);
-}
-";
-    let mut good_findings = Vec::new();
-    crate::slop_checks::scan_slop_file(
-        "apps/bistre_app/lib/features/chat/good_callout.dart",
-        good_src,
-        &mut good_findings,
+    let rust_tool = concat!(
+        "// Seamlessly polished masterpiece for tooling.\n",
+        "pub const TERM: &str = \"seamlessly masterpiece\";\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    // Breakthrough test comment.\n",
+        "}\n",
+    );
+    let mut tool_rs_findings = Vec::new();
+    scan_slop_file(
+        "tools/bistre-tool/src/example_guard.rs",
+        rust_tool,
+        &mut tool_rs_findings,
+    );
+    let tool_rs_lines: Vec<usize> = tool_rs_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(tool_rs_lines, vec![1], "got: {tool_rs_findings:?}");
+
+    let mut def_file_findings = Vec::new();
+    scan_slop_file(
+        "tools/bistre-tool/src/buzzwords.rs",
+        "// Seamlessly polished masterpiece.\n",
+        &mut def_file_findings,
     );
     assert!(
-        good_findings
-            .iter()
-            .all(|f| f.rule != "no-colorized-blockquote-border"),
-        "rounded-rectangle paired colorized blockquotes and neutral hairlines must pass: {good_findings:?}"
+        def_file_findings.is_empty(),
+        "canonical buzzword definition file must not self-trigger: {def_file_findings:?}"
     );
+
+    let dart_lint = concat!(
+        "// Extraordinary paradigm shift in lint rule.\n",
+        "const msg = 'world-class string literal';\n",
+    );
+    let mut dart_lint_findings = Vec::new();
+    scan_slop_file(
+        "tools/bistre_lints/lib/src/sample_rule.dart",
+        dart_lint,
+        &mut dart_lint_findings,
+    );
+    let dart_lint_lines: Vec<usize> = dart_lint_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(dart_lint_lines, vec![1], "got: {dart_lint_findings:?}");
+
+    let py_script = concat!(
+        "URL = \"https://example.com/#seamlessly\"\n",
+        "def run(): # Leveraging holistic synergy\n",
+        "    return URL\n",
+    );
+    let mut py_findings = Vec::new();
+    scan_slop_file(".github/scripts/sample.py", py_script, &mut py_findings);
+    let py_lines: Vec<usize> = py_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(py_lines, vec![2], "got: {py_findings:?}");
+
+    let sh_script = concat!(
+        "#!/usr/bin/env bash\n",
+        "# Delightful turbocharging script.\n",
+        "echo \"# seamless inside quotes\"\n",
+    );
+    let mut sh_findings = Vec::new();
+    scan_slop_file(".github/scripts/sample.sh", sh_script, &mut sh_findings);
+    let sh_lines: Vec<usize> = sh_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(sh_lines, vec![2], "got: {sh_findings:?}");
 }
 
 #[test]
-fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_routes() {
+fn hardcode_and_motion_guards_flag_rust_presets_templates_and_dart_instant_routes() {
     let bad_rust = concat!(
         "const EXTRA: &str = \"https://api.deepseek.com/v1\";\n",
         "const STARTER_PROMPTS: &[&str] = &[\"Write code\"];\n",
@@ -747,6 +721,8 @@ fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_ro
             .any(|f| f.rule == "no-canned-prompt-templates")
     );
 
+    // Dart preset/template checks are owned by bistre_lints; hardcode_checks enforces
+    // motion/scroll guards on Dart files.
     let bad_dart = concat!(
         "const url = 'https://api.groq.com/openai/v1';\n",
         "const starterTemplates = <String>['Hello'];\n",
@@ -761,8 +737,13 @@ fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_ro
     );
     assert_eq!(
         dart_findings.len(),
-        4,
-        "unexpected dart findings: {dart_findings:?}"
+        2,
+        "expected only 2 motion/scroll findings on Dart: {dart_findings:?}"
+    );
+    assert!(
+        dart_findings
+            .iter()
+            .all(|f| f.rule == "no-instant-transition-bypass")
     );
 
     let good_rust = concat!(
@@ -785,17 +766,30 @@ fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_ro
         "4 built-in providers and title_prompt_template must pass: {clean_findings:?}"
     );
 
-    // Pre-migration preset allowlist remains green until 4-provider KISS cleanup;
-    // motion allowlist is removed and bistre_root_app_shell.dart is strictly enforced.
-    let mut allowlisted = Vec::new();
+    // presets.rs is no longer allowlisted; dialect.rs stays allowlisted until its
+    // loopback default is removed.
+    let mut presets_enforced = Vec::new();
     crate::hardcode_checks::scan_hardcode_and_motion_guards(
         "crates/bistre-protocol/src/presets.rs",
         "const LEGACY: &str = \"https://api.deepseek.com/v1\";\n",
-        &mut allowlisted,
+        &mut presets_enforced,
     );
     assert!(
-        allowlisted.is_empty(),
-        "preset baseline allowlisted files must pass: {allowlisted:?}"
+        presets_enforced
+            .iter()
+            .any(|f| f.rule == "no-extra-provider-presets"),
+        "presets.rs must no longer bypass no-extra-provider-presets: {presets_enforced:?}"
+    );
+
+    let mut dialect_allowlisted = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "crates/bistre-protocol/src/dialect.rs",
+        "const LOCAL: &str = \"http://127.0.0.1:11434/v1\";\n",
+        &mut dialect_allowlisted,
+    );
+    assert!(
+        dialect_allowlisted.is_empty(),
+        "dialect.rs baseline allowlist must pass: {dialect_allowlisted:?}"
     );
 
     let mut root_shell_findings = Vec::new();
@@ -809,19 +803,6 @@ fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_ro
             .iter()
             .any(|f| f.rule == "no-instant-transition-bypass"),
         "bistre_root_app_shell.dart must not bypass no-instant-transition-bypass: {root_shell_findings:?}"
-    );
-
-    let mut workbench_findings = Vec::new();
-    crate::hardcode_checks::scan_hardcode_and_motion_guards(
-        "apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart",
-        "const starterTemplates = <String>['Hello'];\n",
-        &mut workbench_findings,
-    );
-    assert!(
-        workbench_findings
-            .iter()
-            .any(|f| f.rule == "no-canned-prompt-templates"),
-        "system_prompt_workbench.dart must not bypass no-canned-prompt-templates: {workbench_findings:?}"
     );
 }
 
@@ -1007,6 +988,53 @@ fn stale_guard_allowlist_reports_missing_dart_lint_paths() -> Result<(), String>
                     .contains("apps/bistre_app/lib/missing_widget.dart")
         }),
         "expected check_stale_guard_allowlists to include Dart lint finding: {combined_findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn stale_guard_allowlist_flags_zero_hit_presets_baseline_entry() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("stale_presets_zero_hit_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/clean_presets.rs"),
+        concat!(
+            "pub const OPENAI: &str = \"https://api.openai.com/v1\";\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    const LOCAL: &str = \"http://127.0.0.1:11434/v1\";\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/active_dialect.rs"),
+        "pub const LOCAL: &str = \"http://127.0.0.1:11434/v1\";\n",
+    )?;
+
+    let mut findings = Vec::new();
+    crate::check_presets_allowlist_entries(
+        &root,
+        "tools/bistre-tool/src/hardcode_checks.rs",
+        "PRESETS_BASELINE_ALLOWLIST",
+        [
+            "crates/bistre-protocol/src/clean_presets.rs",
+            "crates/bistre-protocol/src/active_dialect.rs",
+        ],
+        &mut findings,
+    );
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        findings.len(),
+        1,
+        "expected 1 zero-hit finding: {findings:?}"
+    );
+    let first = findings.first().ok_or("missing zero-hit finding")?;
+    assert_eq!(first.rule, "stale-guard-allowlist");
+    assert_eq!(first.file, "tools/bistre-tool/src/hardcode_checks.rs");
+    assert!(
+        first.message.contains("clean_presets.rs") && first.message.contains("zero"),
+        "unexpected message: {}",
+        first.message
     );
     Ok(())
 }

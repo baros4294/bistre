@@ -40,6 +40,14 @@ static LINT_CODE_RE: LazyLock<Option<Regex>> =
         },
     );
 
+static DOC_LINT_RULE_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(
+        || match Regex::new(r"`(bistre_(?:forbid|require)_[a-z0-9_]+)`") {
+            Ok(re) => Some(re),
+            Err(_) => None,
+        },
+    );
+
 /// Cross-checks `registry.registerLintRule(...)` rules and their `LintCode`
 /// names in `tools/bistre_lints/lib/` against `plugins.bistre_lints.diagnostics`
 /// in root `analysis_options.yaml`.
@@ -90,6 +98,7 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
     };
 
     compare_registry_and_diagnostics(&registered_codes, &diagnostics, findings);
+    check_scoped_doc_lint_references(repo_root, &registered_codes, findings);
 }
 
 fn scan_bistre_lints_lib(lints_dir: &Path) -> (BTreeSet<String>, BTreeMap<String, String>) {
@@ -299,6 +308,65 @@ fn compare_registry_and_diagnostics(
                     "Remove stale rule `{name}` from `{ANALYSIS_OPTIONS_REL}` or register it in `{LINTS_MAIN_REL}` (see `docs/CI_AND_RELEASE.md`)."
                 ),
             ));
+        }
+    }
+}
+
+fn collect_scoped_doc_paths(repo_root: &Path) -> Vec<String> {
+    let mut paths: BTreeSet<String> = crate::doc_checks::collect_doc_files(repo_root)
+        .into_iter()
+        .filter(|rel| crate::doc_checks::is_scoped_doc(rel))
+        .collect();
+    if path_is_file(&repo_root.join(".github/PULL_REQUEST_TEMPLATE.md")) {
+        paths.insert(".github/PULL_REQUEST_TEMPLATE.md".to_owned());
+    }
+    let pr_tpl_dir = repo_root.join(".github/PULL_REQUEST_TEMPLATE");
+    if path_is_dir(&pr_tpl_dir) {
+        for path in collect_files(&pr_tpl_dir) {
+            if let Ok(stripped) = path.strip_prefix(repo_root) {
+                let rel = crate::normalize_posix_rel(&stripped.to_string_lossy());
+                if crate::doc_checks::is_scoped_doc(&rel) {
+                    paths.insert(rel);
+                }
+            }
+        }
+    }
+    paths.into_iter().collect()
+}
+
+fn check_scoped_doc_lint_references(
+    repo_root: &Path,
+    registered_codes: &BTreeSet<String>,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(re) = DOC_LINT_RULE_RE.as_ref() else {
+        return;
+    };
+    for rel in collect_scoped_doc_paths(repo_root) {
+        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
+            continue;
+        };
+        for (idx, line) in text.lines().enumerate() {
+            let line_no = idx + 1;
+            for cap in re.captures_iter(line) {
+                let Some(rule_match) = cap.get(1) else {
+                    continue;
+                };
+                let rule_name = rule_match.as_str();
+                if !registered_codes.contains(rule_name) {
+                    findings.push(Finding::error(
+                        &rel,
+                        line_no,
+                        RULE_NAME,
+                        format!(
+                            "Documentation `{rel}` references unknown or unregistered lint rule `{rule_name}`."
+                        ),
+                        format!(
+                            "Remove stale rule `{rule_name}` from `{rel}` or register it in `{LINTS_MAIN_REL}` (see `docs/CI_AND_RELEASE.md`)."
+                        ),
+                    ));
+                }
+            }
         }
     }
 }

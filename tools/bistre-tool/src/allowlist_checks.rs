@@ -49,7 +49,7 @@ pub fn check_stale_guard_allowlists(repo_root: &Path, findings: &mut Vec<Finding
         text_checks::AUDITED_ESCAPED_EM_DASH_FILES.iter().copied(),
         findings,
     );
-    check_allowlist_paths(
+    check_presets_allowlist_entries(
         repo_root,
         "tools/bistre-tool/src/hardcode_checks.rs",
         "PRESETS_BASELINE_ALLOWLIST",
@@ -119,6 +119,50 @@ pub(crate) fn check_allowlist_paths<'a>(
                 format!("Allowlist `{list_name}` references missing file `{rel}`."),
                 format!(
                     "Remove the stale `{rel}` entry from `{list_name}` in `{owner_file}` or update it to the new path."
+                ),
+            ));
+        }
+    }
+}
+
+pub(crate) fn check_presets_allowlist_entries<'a>(
+    repo_root: &Path,
+    owner_file: &str,
+    list_name: &str,
+    paths: impl IntoIterator<Item = &'a str>,
+    findings: &mut Vec<Finding>,
+) {
+    let mut seen = BTreeSet::new();
+    for rel in paths {
+        if !seen.insert(rel) {
+            continue;
+        }
+        let full = repo_root.join(rel);
+        if !io_util::path_is_file(&full) {
+            findings.push(Finding::error(
+                owner_file,
+                1,
+                "stale-guard-allowlist",
+                format!("Allowlist `{list_name}` references missing file `{rel}`."),
+                format!(
+                    "Remove the stale `{rel}` entry from `{list_name}` in `{owner_file}` or update it to the new path."
+                ),
+            ));
+            continue;
+        }
+        let Some(text) = read_string_opt(&full) else {
+            continue;
+        };
+        if !hardcode_checks::has_forbidden_preset_host_hit(rel, &text) {
+            findings.push(Finding::error(
+                owner_file,
+                1,
+                "stale-guard-allowlist",
+                format!(
+                    "Allowlist `{list_name}` exempts `{rel}`, which has zero forbidden provider preset host hits."
+                ),
+                format!(
+                    "Remove the stale `{rel}` entry from `{list_name}` in `{owner_file}` because the file no longer needs exemption."
                 ),
             ));
         }

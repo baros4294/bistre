@@ -582,6 +582,44 @@ fn doc_technical_writing_blocks_me_too_parity_editorial_polish_and_allows_code_i
 }
 
 #[test]
+fn unified_buzzword_inflections_trigger_in_both_docs_and_code_comments() {
+    for phrase in [
+        "seamlessly",
+        "polished",
+        "delightful",
+        "leveraging",
+        "masterpiece",
+        "breakthroughs",
+        "supercharging",
+        "effortlessly",
+    ] {
+        let doc = format!("This tool runs {phrase} on desktop.\n");
+        let mut doc_findings = Vec::new();
+        crate::text_checks::scan_text_file("docs/EXAMPLE.md", &doc, &mut doc_findings);
+        assert!(
+            doc_findings
+                .iter()
+                .any(|f| f.rule == "doc-technical-writing"),
+            "expected `{phrase}` to fail doc-technical-writing: {doc_findings:?}"
+        );
+
+        let comment = format!("// Runs {phrase} on desktop.\n");
+        let mut code_findings = Vec::new();
+        crate::slop_checks::scan_slop_file(
+            "crates/bistre-core/src/sample.rs",
+            &comment,
+            &mut code_findings,
+        );
+        assert!(
+            code_findings
+                .iter()
+                .any(|f| f.rule == "no-buzzword-comment"),
+            "expected `{phrase}` to fail no-buzzword-comment: {code_findings:?}"
+        );
+    }
+}
+
+#[test]
 fn doc_mandate_parity_enforces_ui_design_spec_anchors() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_doc_ui_spec_parity")?;
     std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;

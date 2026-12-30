@@ -4,7 +4,7 @@
 //! - `OpenAI` Responses: `POST /v1/responses/input_tokens`
 //!
 //! All failures, timeouts, unauthenticated states, and unsupported/local providers return
-//! `None` so callers fall back seamlessly to the local script- and syntax-aware estimator.
+//! `None` so callers fall back directly to the local script- and syntax-aware estimator.
 
 use std::collections::HashMap;
 use std::path::Path;

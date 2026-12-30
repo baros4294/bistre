@@ -263,9 +263,13 @@ int flatWithGuards(bool a, bool b, List<int> items, int mode) {
 const String deepseekUrl = 'https://api.deepseek.com/v1';
 const String ollamaUrl = 'http://127.0.0.1:11434/v1';
 const List<String> starterTemplates = <String>['Coding', 'Writing'];
+const List<String> STARTER_PROMPTS = <String>['Coding'];
+const List<String> PROMPT_TEMPLATES = <String>['Writing'];
+const List<String> CANNED_PROMPTS = <String>['Review'];
+const List<String> SYSTEM_PROMPT_TEMPLATES = <String>['System'];
 List<String> _templateOptions() => const <String>[];
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad_presets.dart');
-    expect(bad.hardcodedPresetsAndTemplates, hasLength(4));
+    expect(bad.hardcodedPresetsAndTemplates, hasLength(8));
 
     final good = analyzeLintSource(
       '''

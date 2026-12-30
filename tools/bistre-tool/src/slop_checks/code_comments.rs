@@ -32,26 +32,14 @@ static DEAD_COMPAT_COMMENT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 
-static SOUL_BUZZWORD_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_re(concat!(
-        "(?i)\\b(?:",
-        "me[\\s-]+too|",
-        "breakthrough|",
-        "editorial|",
-        "polish|",
-        "craftsmanship|",
-        "elevate|",
-        "delight|",
-        "seamless|",
-        "bespoke|",
-        "soulful|",
-        "world[\\s-]+class|",
-        "cutting[\\s-]+edge|",
-        "next[\\s-]+gen|",
-        "game[\\s-]+changer",
-        ")\\b"
-    ))
-});
+#[derive(Clone, Copy)]
+pub(super) enum CommentScanMode {
+    ProdRust,
+    ProdDart,
+    ToolingRust,
+    ToolingSlash,
+    ToolingHash,
+}
 
 fn extract_line_comment(line: &str) -> Option<&str> {
     let trimmed = line.trim_start();
@@ -140,12 +128,40 @@ fn find_quoted_end(bytes: &[u8], start: usize, quote: u8) -> usize {
     bytes.len()
 }
 
+fn find_hash_comment_buzzword<'a>(line: &'a str, re: &Regex) -> Option<&'a str> {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'#' {
+            return line
+                .get(i + 1..)
+                .and_then(|s| re.find(s))
+                .map(|m| m.as_str());
+        }
+        if b == b'"' || b == b'\'' {
+            let end = find_quoted_end(bytes, i + 1, b);
+            i = (end + 1).min(bytes.len());
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
 fn find_line_buzzword<'a>(
     line: &'a str,
-    prod_rust: bool,
+    mode: CommentScanMode,
     in_block_comment: &mut bool,
     re: &Regex,
 ) -> Option<&'a str> {
+    if matches!(mode, CommentScanMode::ToolingHash) {
+        return find_hash_comment_buzzword(line, re);
+    }
+    let is_rust = matches!(
+        mode,
+        CommentScanMode::ProdRust | CommentScanMode::ToolingRust
+    );
+    let scan_strings = matches!(mode, CommentScanMode::ProdDart);
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -182,7 +198,7 @@ fn find_line_buzzword<'a>(
             i += 2;
             continue;
         }
-        if prod_rust && b == b'\'' {
+        if is_rust && b == b'\'' {
             if bytes.get(i + 1) == Some(&b'\\') && bytes.get(i + 3) == Some(&b'\'') {
                 i += 4;
                 continue;
@@ -192,10 +208,10 @@ fn find_line_buzzword<'a>(
                 continue;
             }
         }
-        if b == b'"' || (!prod_rust && b == b'\'') {
+        if b == b'"' || (!is_rust && b == b'\'') {
             let str_start = i + 1;
             let str_end = find_quoted_end(bytes, str_start, b);
-            if !prod_rust && let Some(m) = line.get(str_start..str_end).and_then(|s| re.find(s)) {
+            if scan_strings && let Some(m) = line.get(str_start..str_end).and_then(|s| re.find(s)) {
                 return Some(m.as_str());
             }
             i = (str_end + 1).min(bytes.len());
@@ -209,25 +225,30 @@ fn find_line_buzzword<'a>(
 pub(super) fn scan_code_buzzwords(
     rel: &str,
     text: &str,
-    prod_rust: bool,
+    mode: CommentScanMode,
     findings: &mut Vec<Finding>,
 ) {
-    let Some(re) = SOUL_BUZZWORD_RE.as_ref() else {
+    let Some(re) = crate::buzzwords::code_and_ui_buzzword_regex() else {
         return;
     };
-    let scan_text = if prod_rust {
+    let scan_text = if matches!(
+        mode,
+        CommentScanMode::ProdRust | CommentScanMode::ToolingRust
+    ) {
         crate::checks::strip_inline_cfg_test(text)
     } else {
         text
     };
     let mut in_block_comment = false;
     for (idx, line) in scan_text.lines().enumerate() {
-        if let Some(matched) = find_line_buzzword(line, prod_rust, &mut in_block_comment, re) {
+        if let Some(matched) = find_line_buzzword(line, mode, &mut in_block_comment, re) {
             findings.push(Finding::error(
                 rel,
                 idx + 1,
                 "no-buzzword-comment",
-                format!("Forbidden technical-writing buzzword `{matched}` in production code comment or UI string."),
+                format!(
+                    "Forbidden technical-writing buzzword `{matched}` in code comment or UI string."
+                ),
                 "Replace buzzwords with plain, concrete technical descriptions (see `SOUL.md`).",
             ));
         }

@@ -38,8 +38,6 @@ const BINARY_EXTS: &[&str] = &[
 
 pub(crate) const SELF_FILES: &[&str] = &[
     "tools/bistre-tool/src/hardcode_checks.rs",
-    "tools/bistre-tool/src/slop_checks/code_comments.rs",
-    "tools/bistre-tool/src/slop_checks/mod.rs",
     "tools/bistre-tool/src/text_checks/mod.rs",
 ];
 

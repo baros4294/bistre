@@ -34,58 +34,6 @@ fn compile_re(pat: &str) -> Option<Regex> {
 static TEMPORAL_LABEL_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile_re(r"(?i)\b(?:wave|phase|sprint)\s+\d+\b"));
 
-static TECHNICAL_WRITING_BANNED_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_re(concat!(
-        "(?i)\\b(?:",
-        "me[\\s-]+too|",
-        "editorial|",
-        "masterpiece|",
-        "breakthroughs?|",
-        "polish(?:ed|ing)?|",
-        "craftsmanship|",
-        "elevat(?:e|es|ing)|",
-        "delight(?:s|ed|ful|ing)?|",
-        "seamless(?:ly)?|",
-        "world[\\s-]+class|",
-        "cutting[\\s-]+edge|",
-        "next[\\s-]+gen|",
-        "game[\\s-]+chang(?:er|ers|ing)|",
-        "paradigms?|",
-        "synerg(?:y|ies|istic)|",
-        "holistic(?:ally)?|",
-        "leverag(?:e|es|ed|ing)|",
-        "empower(?:s|ed|ing)?|",
-        "unlock(?:s|ed|ing)?|",
-        "revolutioniz(?:e|es|ed|ing)|",
-        "supercharg(?:e|es|ed|ing)|",
-        "turbocharg(?:e|es|ed|ing)|",
-        "skyrocket(?:s|ed|ing)?|",
-        "unleash(?:es|ed|ing)?|",
-        "north[\\s-]+star|",
-        "tapestr(?:y|ies)|",
-        "symphon(?:y|ies)|",
-        "beacons?|",
-        "extraordinary|",
-        "step[\\s-]+change|",
-        "magic(?:al)?|",
-        "timeless|",
-        "crisp|",
-        "ai[\\s-]+slop|",
-        "anti[\\s-]+slop|",
-        "thin\\s+(?:(?:flutter|cross-platform)\\s+)?glass|",
-        "flutter[\\s-]+glass|",
-        "soul(?:ful)?|",
-        "carpet|",
-        "bespoke|",
-        "atelier|",
-        "box-in-box\\s+soup|",
-        "pill[\\s-]+soup|",
-        "soot-and-wash|",
-        "parity",
-        ")\\b"
-    ))
-});
-
 static RUST_TOOLCHAIN_CHANNEL_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile_re(r#"(?m)^\s*channel\s*=\s*"([^"]+)""#));
 
@@ -153,7 +101,7 @@ pub(crate) fn scan_technical_writing(rel: &str, text: &str, findings: &mut Vec<F
     if !is_scoped_doc(rel) {
         return;
     }
-    let Some(re) = TECHNICAL_WRITING_BANNED_RE.as_ref() else {
+    let Some(re) = crate::buzzwords::doc_technical_writing_regex() else {
         return;
     };
     let mut fence: Option<(u8, usize)> = None;
