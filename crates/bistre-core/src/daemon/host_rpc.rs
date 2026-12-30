@@ -2,6 +2,7 @@
 //! allowing IPC-only desktop `bistre-ffi` builds to forward desktop helper actions
 //! to `bistre-daemon` without linking `bistre-core` or spawning subprocesses directly.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_protocol::{BinaryRpcPayload, BistreResult, DaemonRpcResponse, encode_linux_clipboard};
@@ -45,39 +46,39 @@ fn de_opt_cow_str<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Cow<'de, str
 #[derive(Deserialize)]
 struct LinuxHostCall<'a>(#[serde(borrow)] Cow<'a, str>, &'a RawValue);
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 struct PickFolderArgs<'a> {
-    #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
+    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     title: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 struct NotifyArgs<'a> {
-    #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
+    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     title: Cow<'a, str>,
-    #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
+    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     body: Cow<'a, str>,
-    #[serde(default)]
+    #[thin_serde(default)]
     play_sound: Option<bool>,
-    #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
+    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     urgency: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 struct PathArgs<'a> {
-    #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
+    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     path: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 struct OpenWebLinkArgs<'a> {
-    #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
+    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     url: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, ThinDeserialize)]
 struct SpeakTextArgs<'a> {
-    #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
+    #[thin_serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     text: Cow<'a, str>,
 }
 

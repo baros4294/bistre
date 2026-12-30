@@ -1,8 +1,8 @@
 //! Pure bounded response parsers for `web_search` JSON and `DuckDuckGo` HTML payloads.
 
+use bistre_protocol::ThinDeserialize;
 use std::fmt;
 
-use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
@@ -14,19 +14,19 @@ const MAX_HIT_SNIPPET_BYTES: usize = 512;
 const MAX_JSON_SCAN_ITEMS: usize = 256;
 const MAX_HTML_RESULT_TAGS: usize = 512;
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct RawSearchHit<'a> {
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     title: Option<&'a RawValue>,
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     url: Option<&'a RawValue>,
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     link: Option<&'a RawValue>,
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     content: Option<&'a RawValue>,
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     snippet: Option<&'a RawValue>,
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     description: Option<&'a RawValue>,
 }
 

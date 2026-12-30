@@ -59,11 +59,40 @@ impl<'de> serde::Deserialize<'de> for CowStr<'de> {
     }
 }
 
-/// Cold error constructor for missing required fields in `impl_tagged_deserialize!`.
+/// Cold error constructor for missing required fields in `ThinDeserialize` / `impl_tagged_deserialize!`.
 #[cold]
 #[inline(never)]
 pub fn missing_field<E: serde::de::Error>(field: &'static str) -> E {
     E::missing_field(field)
+}
+
+/// Cold error constructor for unexpected fields in `ThinDeserialize` (`deny_unknown_fields`).
+#[cold]
+#[inline(never)]
+pub fn unknown_field<E: serde::de::Error>(field: &str, expected: &'static [&'static str]) -> E {
+    E::unknown_field(field, expected)
+}
+
+/// Cold error constructor for duplicate fields in `ThinDeserialize`.
+#[cold]
+#[inline(never)]
+pub fn duplicate_field<E: serde::de::Error>(field: &'static str) -> E {
+    E::duplicate_field(field)
+}
+
+/// Shared non-inlined key reader for `ThinDeserialize` visitors so `next_key::<CowStr>`
+/// is monomorphized once per `MapAccess` type instead of once per struct.
+#[inline(never)]
+pub fn next_key<'de, A: MapAccess<'de>>(map: &mut A) -> Result<Option<CowStr<'de>>, A::Error> {
+    map.next_key::<CowStr<'de>>()
+}
+
+/// Shared non-inlined unknown-field skipper for `ThinDeserialize` visitors so
+/// `next_value::<IgnoredAny>` is monomorphized once per `MapAccess` type.
+#[inline(never)]
+pub fn skip_value<'de, A: MapAccess<'de>>(map: &mut A) -> Result<(), A::Error> {
+    map.next_value::<serde::de::IgnoredAny>()?;
+    Ok(())
 }
 
 /// Cold error constructor for unrecognized variant tags in `impl_tagged_deserialize!`.
@@ -497,5 +526,118 @@ enum OkSerializeOnly { A { x: u8 } }
 "#;
         let found = find_content_buffering_violations(bad, "sample.rs");
         assert_eq!(found.len(), 3);
+    }
+
+    const fn default_port() -> u16 {
+        8080
+    }
+
+    fn de_uppercase<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+        let s: String = Deserialize::deserialize(d)?;
+        Ok(s.to_uppercase())
+    }
+
+    #[test]
+    fn thin_deserialize_rename_alias_default_and_escaped_keys() -> Result<(), serde_json::Error> {
+        #[derive(Debug, PartialEq, Eq, crate::ThinDeserialize)]
+        #[thin_serde(rename_all = "camelCase")]
+        struct CamelWire {
+            display_name: String,
+            #[thin_serde(rename = "custom-key", alias = "legacyKey")]
+            renamed: u32,
+            #[thin_serde(default)]
+            flag: bool,
+            #[thin_serde(default = "default_port")]
+            port: u16,
+            opt: Option<String>,
+            #[thin_serde(skip_deserializing)]
+            skipped: u8,
+            #[thin_serde(default, deserialize_with = "de_uppercase")]
+            tag: String,
+        }
+
+        let parsed: CamelWire = serde_json::from_str(
+            r#"{"display\u004eame":"hi","legacyKey":5,"tag":"abc","extra":[1,2,3]}"#,
+        )?;
+        assert_eq!(
+            parsed,
+            CamelWire {
+                display_name: "hi".to_owned(),
+                renamed: 5,
+                flag: false,
+                port: 8080,
+                opt: None,
+                skipped: 0,
+                tag: "ABC".to_owned(),
+            }
+        );
+
+        let via_primary: CamelWire = serde_json::from_str(
+            r#"{"displayName":"ok","custom-key":9,"flag":true,"port":9000,"opt":"x"}"#,
+        )?;
+        assert_eq!(via_primary.renamed, 9);
+        assert!(via_primary.flag);
+        assert_eq!(via_primary.port, 9000);
+        assert_eq!(via_primary.opt.as_deref(), Some("x"));
+        Ok(())
+    }
+
+    #[test]
+    fn thin_deserialize_borrow_bound_and_snake_case() -> Result<(), serde_json::Error> {
+        #[derive(Debug, Default, crate::ThinDeserialize)]
+        #[thin_serde(default, rename_all = "snake_case", bound(deserialize = "'de: 'a"))]
+        struct BorrowedWire<'a> {
+            #[thin_serde(borrow)]
+            text: Cow<'a, str>,
+            raw: Option<&'a serde_json::value::RawValue>,
+        }
+
+        let input = r#"{"text":"hello","raw":{"k":1}}"#;
+        let parsed: BorrowedWire<'_> = serde_json::from_str(input)?;
+        assert!(matches!(parsed.text, Cow::Borrowed("hello")));
+        assert_eq!(
+            parsed.raw.map(serde_json::value::RawValue::get),
+            Some("{\"k\":1}")
+        );
+
+        let empty: BorrowedWire<'_> = serde_json::from_str("{}")?;
+        assert_eq!(empty.text.as_ref(), "");
+        assert!(empty.raw.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn thin_deserialize_errors_missing_unknown_and_duplicate() {
+        #[derive(Debug, crate::ThinDeserialize)]
+        #[thin_serde(deny_unknown_fields)]
+        struct StrictWire {
+            req: u32,
+        }
+
+        let ok = serde_json::from_str::<StrictWire>(r#"{"req":7}"#);
+        assert!(matches!(ok, Ok(StrictWire { req: 7 })));
+
+        let missing = serde_json::from_str::<StrictWire>("{}");
+        assert!(missing.is_err());
+        assert!(
+            missing
+                .err()
+                .is_some_and(|e| e.to_string().contains("missing field `req`"))
+        );
+
+        let unknown = serde_json::from_str::<StrictWire>(r#"{"req":1,"bogus":2}"#);
+        assert!(unknown.is_err());
+        assert!(
+            unknown
+                .err()
+                .is_some_and(|e| e.to_string().contains("unknown field `bogus`"))
+        );
+
+        let dup = serde_json::from_str::<StrictWire>(r#"{"req":1,"req":2}"#);
+        assert!(dup.is_err());
+        assert!(
+            dup.err()
+                .is_some_and(|e| e.to_string().contains("duplicate field `req`"))
+        );
     }
 }

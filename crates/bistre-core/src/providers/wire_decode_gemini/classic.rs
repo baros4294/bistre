@@ -1,83 +1,83 @@
 //! Classic Gemini `generateContent` candidate, parts, and function-call decoding (zero-DOM).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_protocol::finish::{OptBool, OptStr};
-use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
 use super::super::wire_stream::{DecodedFrame, GeminiPartialCallAcc, StreamState};
 use super::partial_args::merge_gemini_partial_args;
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiGroundingWeb<'a> {
     uri: OptStr<'a>,
     title: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiGroundingChunk<'a> {
     web: Option<GeminiGroundingWeb<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiGroundingMetadata<'a> {
-    #[serde(rename = "webSearchQueries")]
+    #[thin_serde(rename = "webSearchQueries")]
     web_search_queries_camel: Option<Vec<IgnoredAny>>,
     web_search_queries: Option<Vec<IgnoredAny>>,
-    #[serde(rename = "groundingChunks")]
+    #[thin_serde(rename = "groundingChunks")]
     grounding_chunks_camel: Option<Vec<GeminiGroundingChunk<'a>>>,
     grounding_chunks: Option<Vec<GeminiGroundingChunk<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiClassicFnCall<'a> {
     name: OptStr<'a>,
     id: OptStr<'a>,
-    #[serde(rename = "willContinue")]
+    #[thin_serde(rename = "willContinue")]
     will_continue: OptBool,
     args: Option<&'a RawValue>,
-    #[serde(rename = "partialArgs")]
+    #[thin_serde(rename = "partialArgs")]
     partial_args: Option<&'a RawValue>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiClassicPart<'a> {
     text: OptStr<'a>,
     thought: OptBool,
-    #[serde(rename = "thoughtSignature")]
+    #[thin_serde(rename = "thoughtSignature")]
     thought_signature_camel: OptStr<'a>,
     thought_signature: OptStr<'a>,
-    #[serde(rename = "inlineData")]
+    #[thin_serde(rename = "inlineData")]
     inline_data: Option<IgnoredAny>,
-    #[serde(rename = "executableCode")]
+    #[thin_serde(rename = "executableCode")]
     executable_code_camel: Option<IgnoredAny>,
-    #[serde(rename = "codeExecutionResult")]
+    #[thin_serde(rename = "codeExecutionResult")]
     code_execution_result_camel: Option<IgnoredAny>,
     executable_code: Option<IgnoredAny>,
     code_execution_result: Option<IgnoredAny>,
-    #[serde(rename = "functionCall")]
+    #[thin_serde(rename = "functionCall")]
     function_call: Option<GeminiClassicFnCall<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiClassicContent<'a> {
     parts: Option<Vec<GeminiClassicPart<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiCandidate<'a> {
-    #[serde(rename = "finishReason")]
+    #[thin_serde(rename = "finishReason")]
     pub(super) finish_reason: OptStr<'a>,
-    #[serde(rename = "groundingMetadata")]
+    #[thin_serde(rename = "groundingMetadata")]
     grounding_metadata_camel: Option<GeminiGroundingMetadata<'a>>,
     grounding_metadata: Option<GeminiGroundingMetadata<'a>>,
     content: Option<GeminiClassicContent<'a>>,

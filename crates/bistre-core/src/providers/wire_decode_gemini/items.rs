@@ -1,5 +1,6 @@
 //! Gemini Interactions wire structs and summary/plain-JSON output item decoding (zero-DOM).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_protocol::finish::OptStr;
@@ -14,10 +15,10 @@ use super::interactions::{
 };
 use crate::replay_policy::ReasoningBlock;
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiTextPart<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) text: OptStr<'a>,
 }
@@ -100,10 +101,10 @@ impl<'de: 'a, 'a> Deserialize<'de> for GeminiThoughtSummary<'a> {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiStep<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) id: OptStr<'a>,
     pub(super) call_id: OptStr<'a>,
@@ -112,7 +113,7 @@ pub(super) struct GeminiStep<'a> {
     pub(super) text: OptStr<'a>,
     pub(super) signature: OptStr<'a>,
     pub(super) thought_signature: OptStr<'a>,
-    #[serde(rename = "thoughtSignature")]
+    #[thin_serde(rename = "thoughtSignature")]
     pub(super) thought_signature_camel: OptStr<'a>,
     pub(super) summary: Option<GeminiThoughtSummary<'a>>,
     pub(super) content: Option<Vec<GeminiTextPart<'a>>>,
@@ -120,10 +121,10 @@ pub(super) struct GeminiStep<'a> {
     pub(super) annotations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiDelta<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) id: OptStr<'a>,
     pub(super) name: OptStr<'a>,
@@ -131,7 +132,7 @@ pub(super) struct GeminiDelta<'a> {
     pub(super) thought: OptStr<'a>,
     pub(super) signature: OptStr<'a>,
     pub(super) thought_signature: OptStr<'a>,
-    #[serde(rename = "thoughtSignature")]
+    #[thin_serde(rename = "thoughtSignature")]
     pub(super) thought_signature_camel: OptStr<'a>,
     pub(super) content: Option<GeminiTextPart<'a>>,
     pub(super) arguments: Option<&'a RawValue>,

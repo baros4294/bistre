@@ -1,13 +1,13 @@
 //! Live Voice WebSocket target construction (Gemini `x-goog-api-key` & ephemeral tokens,
 //! `OpenAI` Realtime GA) and inbound JSON protocol event decoding (`D3-2`).
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use base64::Engine as _;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, UsageMetrics,
 };
-use serde::Deserialize;
 use tokio::sync::broadcast;
 
 use super::live_voice_codec::{GeminiLiveEvent, LiveStreamState};
@@ -175,29 +175,29 @@ fn build_gemini_live_auth(
     }
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiLiveEvent<'a> {
-    #[serde(rename = "type", borrow)]
+    #[thin_serde(rename = "type", borrow)]
     kind: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     delta: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     transcript: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     text: Option<Cow<'a, str>>,
     response: Option<OpenAiLiveResponse>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     item: Option<OpenAiLiveItem<'a>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     error: Option<OpenAiLiveError<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiLiveResponse {
     usage: Option<OpenAiLiveUsage>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiLiveUsage {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
@@ -205,33 +205,33 @@ struct OpenAiLiveUsage {
     output_token_details: Option<OpenAiTokenDetails>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiTokenDetails {
     audio_tokens: Option<u64>,
     cached_tokens: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiLiveItem<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     role: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     content: Option<Vec<OpenAiItemContent<'a>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiItemContent<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     transcript: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     text: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct OpenAiLiveError<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     code: Option<Cow<'a, str>>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     message: Option<Cow<'a, str>>,
 }
 

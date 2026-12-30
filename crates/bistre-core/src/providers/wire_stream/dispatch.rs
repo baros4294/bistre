@@ -1,29 +1,29 @@
 //! Single-pass zero-DOM SSE frame dispatch, fast-path text/thinking delta handling, and Gemini
 //! summary deduplication.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_protocol::ProviderDialect;
 use bistre_protocol::finish::{
     WireError, de_opt_code, de_opt_str, error_kind_from_parts, extract_error_message,
 };
-use serde::Deserialize;
 
 use super::super::wire_decode_gemini::dedup_gemini_delta;
 use super::{DecodedFrame, StreamState};
 use crate::finish::FinishKind;
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct UnknownFrame<'a> {
-    #[serde(rename = "type", borrow, default, deserialize_with = "de_opt_str")]
+    #[thin_serde(rename = "type", borrow, default, deserialize_with = "de_opt_str")]
     kind: Option<Cow<'a, str>>,
-    #[serde(borrow, default, deserialize_with = "de_opt_code")]
+    #[thin_serde(borrow, default, deserialize_with = "de_opt_code")]
     code: Option<Cow<'a, str>>,
-    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    #[thin_serde(borrow, default, deserialize_with = "de_opt_str")]
     status: Option<Cow<'a, str>>,
-    #[serde(borrow, default, deserialize_with = "de_opt_str")]
+    #[thin_serde(borrow, default, deserialize_with = "de_opt_str")]
     message: Option<Cow<'a, str>>,
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     error: Option<WireError<'a>>,
 }
 

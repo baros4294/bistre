@@ -1,5 +1,6 @@
 //! Pure per-model limit, modality, and micro-USD pricing overrides.
 
+use bistre_protocol::ThinDeserialize;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Deserializer};
@@ -71,26 +72,26 @@ pub(crate) struct ModelOverride {
     pub output_modalities: Option<ModalitySet>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 struct WireModelOverride {
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     context_limit: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     max_output_tokens: Option<u32>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     input_per_million: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     output_per_million: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     cache_read_per_million: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     cache_write_per_million: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     cache_write_long_per_million: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     reasoning_per_million: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     output_kind: Option<String>,
 }
 

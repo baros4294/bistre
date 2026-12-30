@@ -1,10 +1,10 @@
 //! Bounded stdio line framing and JSON-RPC 2.0 stdout demuxing for MCP child processes.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use bistre_protocol::{BistreResult, lock_or_recover};
-use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -18,12 +18,12 @@ use crate::process_util::ContainedStdout;
 
 pub(super) const MAX_QUARANTINED_STDOUT_LINES: usize = 64;
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct StdioEnvelope<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     method: Option<&'a RawValue>,
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     id: Option<&'a RawValue>,
 }
 

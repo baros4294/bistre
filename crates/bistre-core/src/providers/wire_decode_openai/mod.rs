@@ -3,11 +3,11 @@
 mod chat;
 mod outputs;
 
+use bistre_protocol::ThinDeserialize;
 use bistre_protocol::finish::{
     OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
     finish_from_chat_reason, finish_from_openai_incomplete_reason,
 };
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use super::wire_parse::{
@@ -21,19 +21,19 @@ use crate::finish::FinishKind;
 use chat::ChatChoice;
 use outputs::{PaidCallCounter, count_openai_paid_calls};
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct OpenAiContentPart<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) text: OptStr<'a>,
     pub(super) annotations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct OpenAiOutputItem<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) id: OptStr<'a>,
     pub(super) call_id: OptStr<'a>,
@@ -46,14 +46,14 @@ pub(super) struct OpenAiOutputItem<'a> {
     pub(super) summary: Option<Vec<&'a RawValue>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct OpenAiIncompleteDetails<'a> {
     reason: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct OpenAiResponseObj<'a> {
     id: OptStr<'a>,
     service_tier: OptStr<'a>,
@@ -63,10 +63,10 @@ struct OpenAiResponseObj<'a> {
     error: Option<WireError<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct OpenAiFrame<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     kind: OptStr<'a>,
     object: OptStr<'a>,
     id: OptStr<'a>,

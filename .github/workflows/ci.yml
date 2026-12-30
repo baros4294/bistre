@@ -2027,6 +2027,18 @@ jobs:
                     printf '%s\n' "$serde_content_syms" | head -n 20 >&2
                     exit 1
                   fi
+                  sliceread_syms="$(nm -C target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon | grep -E 'Deserializer<serde_json::read::SliceRead>|SliceRead> as serde' || true)"
+                  if [ -n "$sliceread_syms" ]; then
+                    echo "ERROR: serde_json::read::SliceRead Deserializer symbols found in release bistre-daemon:" >&2
+                    printf '%s\n' "$sliceread_syms" | head -n 20 >&2
+                    exit 1
+                  fi
+                  de_struct_syms="$(nm -C target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon | grep -E 'deserialize_struct' || true)"
+                  if [ -n "$de_struct_syms" ]; then
+                    echo "ERROR: derived deserialize_struct symbols found in release bistre-daemon:" >&2
+                    printf '%s\n' "$de_struct_syms" | head -n 20 >&2
+                    exit 1
+                  fi
                   cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
                   strip --strip-all target/release-daemon/bistre-daemon
                   objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon

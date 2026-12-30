@@ -1,6 +1,7 @@
 //! Web sources of a chat's replies, aggregated from both provider-native grounding metadata
 //! and built-in `web_fetch`/`web_search` tool calls across each turn.
 
+use bistre_protocol::ThinDeserialize;
 use std::collections::HashMap;
 
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole};
@@ -19,31 +20,31 @@ use crate::replay_policy::{StoredToolCall, StoredToolResult};
 pub use bistre_protocol::NodeGrounding;
 
 /// Subset of `provider_meta_json` needed for grounding aggregation, parsed in one pass.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, ThinDeserialize)]
 pub(crate) struct GroundingNodeMeta {
-    #[serde(default, deserialize_with = "lenient_or_default")]
+    #[thin_serde(default, deserialize_with = "lenient_or_default")]
     pub(crate) tool_calls: Vec<StoredToolCall>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     pub(crate) tool_result: Option<StoredToolResult>,
-    #[serde(default, deserialize_with = "decode_grounding_field")]
+    #[thin_serde(default, deserialize_with = "decode_grounding_field")]
     pub(crate) grounding: Vec<GroundingSource>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct WireGroundingSource {
-    #[serde(default, deserialize_with = "lenient_or_default")]
+    #[thin_serde(default, deserialize_with = "lenient_or_default")]
     url: String,
-    #[serde(default, deserialize_with = "lenient_or_default")]
+    #[thin_serde(default, deserialize_with = "lenient_or_default")]
     title: String,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     cited_text: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct WireGroundingPayload<'a> {
-    #[serde(default)]
+    #[thin_serde(default)]
     v: Option<u64>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     sources: Vec<&'a RawValue>,
 }
 

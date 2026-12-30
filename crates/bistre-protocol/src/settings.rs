@@ -4,6 +4,7 @@ mod defaults;
 mod export_locale;
 
 use super::MoneyMicros;
+use crate::ThinDeserialize;
 use bistre_protocol_macros::SettingSchema;
 use serde::{Deserialize, Serialize};
 
@@ -216,7 +217,7 @@ impl TryFrom<&str> for ServiceTier {
     clippy::struct_excessive_bools,
     reason = "Flat user preference record with independent boolean toggles serialized to kv_meta."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, SettingSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize, SettingSchema)]
 pub struct AppSettings {
     #[setting(ui_key = "appearance.theme")]
     #[serde(default = "default_theme")]

@@ -1,8 +1,9 @@
 //! Typed JSON-RPC 2.0 request, notification, parameter, and response wire types for MCP.
 
+use bistre_protocol::ThinDeserialize;
 use bistre_protocol::finish::OptStr;
 use bistre_protocol::{BistreError, BistreResult};
-use serde::{Deserialize, Serialize, ser::SerializeMap};
+use serde::{Serialize, ser::SerializeMap};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
@@ -97,20 +98,20 @@ impl<'a, P: Serialize> JsonRpcNotification<'a, P> {
 
 /// Inbound JSON-RPC 2.0 response envelope keeping `result` and `error` as raw JSON slices
 /// until the caller deserializes only the fields it needs.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, ThinDeserialize)]
 pub(crate) struct JsonRpcResponse {
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) id: Option<Box<RawValue>>,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) result: Option<Box<RawValue>>,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) error: Option<Box<RawValue>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct JsonRpcErrorBody<'a> {
-    #[serde(deserialize_with = "deserialize_opt_i64")]
+    #[thin_serde(deserialize_with = "deserialize_opt_i64")]
     code: Option<i64>,
     message: OptStr<'a>,
 }

@@ -2,13 +2,14 @@
 //! with `2025-11-25` session fallback) and stdio dispatch, vault auth/env wiring, and deterministic
 //! prompt-cache-stable tool ordering.
 
+use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::http_session::{McpAuth, McpSession};
@@ -48,7 +49,7 @@ fn validate_mcp_url(url: &str) -> BistreResult<&str> {
 }
 
 /// Persisted MCP server profile (`stdio` or Streamable `http`).
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct McpServerConfig {
     pub id: String,
     pub name: String,
@@ -87,7 +88,7 @@ impl std::fmt::Debug for McpServerConfig {
 }
 
 /// Discovered MCP tool descriptor (the MCP `Tool` fields Bistre uses).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct McpDiscoveredTool {
     pub server_id: String,
     pub name: String,
@@ -102,7 +103,7 @@ pub struct McpDiscoveredTool {
 }
 
 /// Discovery report including negotiated MCP revision and any quarantined noisy stdout lines.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct McpDiscoveryReport {
     pub negotiated_protocol: String,
     pub tools: Vec<McpDiscoveredTool>,

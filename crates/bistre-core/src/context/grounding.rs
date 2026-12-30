@@ -12,6 +12,7 @@
 //! Sources are UI data: replay never sends them back to a model (`wire_history` reads only the
 //! fields it needs from the node metadata).
 
+use bistre_protocol::ThinDeserialize;
 use serde::Serialize;
 
 pub(crate) use bistre_protocol::GroundingSource;
@@ -164,9 +165,9 @@ pub(crate) fn extract_sources_from_tool_call(
     let mut out = Vec::new();
     match tool_name {
         "web_fetch" => {
-            #[derive(serde::Deserialize)]
+            #[derive(ThinDeserialize)]
             struct UrlArg {
-                #[serde(default)]
+                #[thin_serde(default)]
                 url: String,
             }
             let url = serde_json::from_str::<UrlArg>(args_json).map_or_default(|a| a.url);

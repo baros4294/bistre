@@ -1,6 +1,6 @@
 //! Per-dialect terminal finish reason mapping and zero-DOM payload classification.
 
-use serde::Deserialize;
+use crate::ThinDeserialize;
 use serde::de::IgnoredAny;
 
 use crate::ProviderDialect;
@@ -81,49 +81,49 @@ pub fn finish_from_gemini_interaction_status(
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishIncomplete<'a> {
     reason: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishResp<'a> {
     incomplete_details: Option<FinishIncomplete<'a>>,
     error: Option<WireError<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishDelta<'a> {
     stop_reason: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishChoice<'a> {
     finish_reason: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishCandidate<'a> {
-    #[serde(rename = "finishReason")]
+    #[thin_serde(rename = "finishReason")]
     finish_reason: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishInteraction<'a> {
     status: OptStr<'a>,
     error: Option<WireError<'a>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishFrame<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     kind: OptStr<'a>,
     code: OptCode<'a>,
     status: OptStr<'a>,

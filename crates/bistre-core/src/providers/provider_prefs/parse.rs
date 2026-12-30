@@ -1,13 +1,14 @@
 //! Pure boundary parsers for persisted provider advanced flags, request overrides,
 //! and per-thread spend caps. Zero storage I/O.
 
+use bistre_protocol::ThinDeserialize;
 use std::collections::HashMap;
 
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, ProviderDialect, ReasoningEffort,
     ServiceTier,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::model_override::{ModelOverride, deserialize_model_overrides};
 use super::{CUSTOM_DIALECTS, ProviderAdvancedPrefs, ProviderRequestOverrides};
@@ -40,42 +41,42 @@ pub(super) fn parse_custom_dialect(raw: &str) -> Option<ProviderDialect> {
         .map(|(_, d)| *d)
 }
 
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(rename_all = "camelCase")]
 struct WireProviderAdvanced {
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     custom_dialect: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     endpoint_path_override: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     auth_header_mode: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     default_thinking_effort: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     use_stateful_chaining: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     use_legacy_fallback: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     anthropic_cache_1h: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     enable_server_compaction: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     provider_tools: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     paid_provider_tools: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     service_tier: Option<String>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     background_long_decode: Option<bool>,
-    #[serde(default, deserialize_with = "lenient_opt")]
+    #[thin_serde(default, deserialize_with = "lenient_opt")]
     allow_insecure_http: Option<bool>,
-    #[serde(
+    #[thin_serde(
         default,
         rename = "allow_insecure_http",
         deserialize_with = "lenient_opt"
     )]
     allow_insecure_http_snake: Option<bool>,
-    #[serde(default, deserialize_with = "deserialize_model_overrides")]
+    #[thin_serde(default, deserialize_with = "deserialize_model_overrides")]
     model_overrides: HashMap<String, ModelOverride>,
 }
 
@@ -108,7 +109,7 @@ impl From<WireProviderAdvanced> for ProviderAdvancedPrefs {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, ThinDeserialize, Serialize)]
 pub(super) struct WireProviderOverrides {
     #[serde(default, deserialize_with = "lenient_or_default")]
     pub(super) headers_json: String,

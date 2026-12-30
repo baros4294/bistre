@@ -5,12 +5,13 @@
 //! turns skip the wasted 400 round-trip. Format-versioned in SQLite `kv_meta` and bounded to
 //! [`MAX_CACHE_ENTRIES`].
 
+use bistre_protocol::ThinDeserialize;
 use std::collections::HashMap;
 use std::fmt;
 
 use bistre_storage::StorageHandle;
+use serde::Serialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
-use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 /// Persisted `kv_meta` key; bump version suffix on schema change to rebuild cleanly.
@@ -147,10 +148,10 @@ fn deserialize_tolerant_entries<'de, D: Deserializer<'de>>(
     deserializer.deserialize_map(EntriesVisitor)
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct DecodedCapabilityCache {
     v: u64,
-    #[serde(deserialize_with = "deserialize_tolerant_entries")]
+    #[thin_serde(deserialize_with = "deserialize_tolerant_entries")]
     entries: HashMap<String, i64>,
 }
 

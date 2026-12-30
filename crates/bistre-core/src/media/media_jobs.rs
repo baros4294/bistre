@@ -2,11 +2,12 @@
 //! turn ends, so the next launch books the job's cost (the provider bills a job it accepted)
 //! and Try again on that message fetches the same job instead of paying for a new one.
 
+use bistre_protocol::ThinDeserialize;
 use std::sync::Arc;
 
 use bistre_protocol::{BistreResult, MoneyMicros};
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::media_wire::VideoApi;
 
@@ -20,7 +21,7 @@ const MAX_VIDEO_JOBS: usize = 16;
 const MAX_RESUME_AGE_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// One submitted video job, keyed by the user message it answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub(crate) struct VideoJob {
     pub(crate) run_id: String,
     pub(crate) thread_id: String,

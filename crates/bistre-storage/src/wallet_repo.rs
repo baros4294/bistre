@@ -1,5 +1,6 @@
 //! Wallet ledger repository (`impl StorageHandle`): reservations, settlement, and spend sums.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use super::thread_repo::exec_cached;
@@ -9,7 +10,6 @@ use super::{
 use crate::durability::{err_detail, query_exists};
 use crate::thread_commit::AtomicWalletSettlement;
 use bistre_protocol::{SpendPurpose, WalletLedgerStatus};
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 type OpenReservationRow = (String, String, Option<String>, String, String, i64);
@@ -21,19 +21,19 @@ pub(crate) struct CommittedMetaSpend {
     output_tokens: i64,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct CommittedMetaSpendWire<'a> {
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     request_id: Option<&'a RawValue>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     provider_id: Option<&'a RawValue>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     model_id: Option<&'a RawValue>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     cost_micros: Option<&'a RawValue>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     input_tokens: Option<&'a RawValue>,
-    #[serde(default, borrow)]
+    #[thin_serde(default, borrow)]
     output_tokens: Option<&'a RawValue>,
 }
 

@@ -1,17 +1,18 @@
 //! Credential-free next-request inspection and shared inspected-turn preparation, offloaded
 //! onto Tokio's blocking pool so disk, SQLite, and wire assembly never stall async workers.
 
+use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 
 use bistre_protocol::{BistreResult, NodeRecord};
 use bistre_storage::StorageHandle;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::context_breakdown::{first_non_empty, load_turn_catalog};
 use crate::engine::execution_target::ExecutionTargetDeps;
 
 /// Credential-free snapshot of the exact wire request core would send next for a chat.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct InspectedRequest {
     pub method: String,
     pub url: String,

@@ -1,6 +1,7 @@
 //! Approval-gate resolution, speculative-verify interpreter gating, steering-feedback
 //! formatting, and pending-approval wire registration.
 
+use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,13 +16,13 @@ pub(crate) struct ShellApprovalContext {
 }
 
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, ThinDeserialize)]
 struct SpeculativeVerifyCheck {
     command: String,
 }
 
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, ThinDeserialize)]
 struct SpeculativeVerifyArgs {
     verify: Vec<SpeculativeVerifyCheck>,
 }

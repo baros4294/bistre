@@ -4,6 +4,7 @@
 //! the trait, `InProcessEngine`, `LocalIpcEngine`, and `dispatch_engine_rpc` share a single
 //! source of truth; only streaming/base64-byte methods are declared explicitly below.
 
+use bistre_protocol::ThinDeserialize;
 use bistre_protocol::{
     BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, SubagentControlRequest,
     SubagentControlResult, SubagentInspectMode, SubagentTranscriptSlice, ToolApprovalResponse,
@@ -31,7 +32,7 @@ use crate::{
 };
 
 /// What happens after core hands an update over.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ThinDeserialize)]
 pub struct StagedInstall {
     pub version: String,
     /// Android: the verified APK the app hands to the system installer. Empty on desktop,

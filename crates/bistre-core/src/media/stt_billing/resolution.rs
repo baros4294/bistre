@@ -1,10 +1,10 @@
 //! Catalog- and preference-driven STT model and dictation provider resolution.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile};
 use bistre_storage::StorageHandle;
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::{
@@ -12,15 +12,15 @@ use crate::{
     registry::{CatalogScope, Modality, ModelRates, RateTable},
 };
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct CachedModelsPayload<'a> {
-    #[serde(borrow, default)]
+    #[thin_serde(borrow, default)]
     models: Vec<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
+#[derive(ThinDeserialize)]
 struct CachedModelIdEntry<'a> {
-    #[serde(borrow)]
+    #[thin_serde(borrow)]
     id: Cow<'a, str>,
 }
 

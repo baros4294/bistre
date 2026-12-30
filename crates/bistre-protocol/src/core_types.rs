@@ -2,6 +2,7 @@
 //! exact fixed-point micro-USD accounting, thread modes, node roles, vault state,
 //! health snapshots, and poisoned-mutex recovery.
 
+use crate::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
@@ -135,7 +136,7 @@ pub enum VaultState {
 }
 
 /// Live health and telemetry-free diagnostic snapshot of the Rust engine & SQLite WAL store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct AppHealthSnapshot {
     pub core_version: String,
     pub schema_version: u32,

@@ -1,5 +1,6 @@
 //! Zero-DOM serde wire schema and closed event/block/delta enums for Anthropic Messages API.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 
 use bistre_protocol::finish::{OptCode, OptStr, OptU64, WireError};
@@ -65,8 +66,8 @@ impl AnthropicDeltaKind {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct AnthropicMessageStart<'a> {
     pub(super) id: OptStr<'a>,
     pub(super) speed: OptStr<'a>,
@@ -151,10 +152,10 @@ impl<'de: 'a, 'a> Deserialize<'de> for AnthropicBlockContent<'a> {
     }
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct AnthropicContentBlock<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) id: OptStr<'a>,
     pub(super) name: OptStr<'a>,
@@ -168,10 +169,10 @@ pub(super) struct AnthropicContentBlock<'a> {
     pub(super) citations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct AnthropicDelta<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) text: OptStr<'a>,
     pub(super) thinking: OptStr<'a>,
@@ -183,10 +184,10 @@ pub(super) struct AnthropicDelta<'a> {
     pub(super) citations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, bound(deserialize = "'de: 'a"))]
+#[derive(Default, ThinDeserialize)]
+#[thin_serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct AnthropicFrame<'a> {
-    #[serde(rename = "type")]
+    #[thin_serde(rename = "type")]
     pub(super) kind: OptStr<'a>,
     pub(super) code: OptCode<'a>,
     pub(super) status: OptStr<'a>,

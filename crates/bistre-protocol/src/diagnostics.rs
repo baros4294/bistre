@@ -1,5 +1,6 @@
 //! Stable localization-keyed diagnostic codes, HTTP retry metadata, and structured domain errors.
 
+use crate::ThinDeserialize;
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
@@ -252,7 +253,7 @@ impl DiagnosticKey {
 }
 
 /// Typed HTTP retry metadata carried on provider HTTP failure errors.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct HttpRetryMeta {
     pub status: u16,
     pub transient: bool,
@@ -283,7 +284,7 @@ impl HttpRetryMeta {
 }
 
 /// Structured domain error pairing a typed `DiagnosticKey` with an optional non-localized technical code.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct BistreError {
     pub key: DiagnosticKey,
     pub detail_code: Option<String>,

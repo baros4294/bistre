@@ -1,5 +1,6 @@
 //! Wire-format types and zero-DOM / zero-`flatten` serde implementations for v2 settings bundles.
 
+use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -38,7 +39,7 @@ pub(crate) fn parse_raw_json(raw: &str) -> Result<RawJson, serde_json::Error> {
     Ok(RawJson(boxed))
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, ThinDeserialize)]
 #[serde(default)]
 pub(crate) struct SettingsBundleV2 {
     pub(crate) version: u32,
@@ -163,7 +164,7 @@ impl<'de> Deserialize<'de> for ExportedAssistant {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, ThinDeserialize)]
 #[serde(default)]
 pub(crate) struct ExportedAgentSettings {
     pub(crate) web_search: Option<String>,

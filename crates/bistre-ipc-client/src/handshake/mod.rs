@@ -2,6 +2,7 @@
 
 mod mux_boot;
 
+use bistre_protocol::ThinDeserialize;
 use std::cmp::Ordering;
 use std::time::Duration;
 
@@ -116,12 +117,12 @@ pub(crate) async fn probe_handshake_within(
     parse_version_probe_payload(&response)
 }
 
-#[derive(serde::Deserialize)]
+#[derive(ThinDeserialize)]
 struct VersionProbeWire {
-    #[serde(default)]
+    #[thin_serde(default)]
     protocol_version: Option<u32>,
     core_version: String,
-    #[serde(default)]
+    #[thin_serde(default)]
     health: Option<Box<serde_json::value::RawValue>>,
 }
 

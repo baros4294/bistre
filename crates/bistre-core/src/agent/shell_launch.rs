@@ -2,6 +2,7 @@
 //! Tier-3 shell-interpreter approval policy (`3D-P0-2`/`D1-02`, `D1-05`).
 
 #[cfg(feature = "desktop-host")]
+use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -243,22 +244,22 @@ pub(crate) fn should_auto_approve_tool(
 }
 
 /// Strongly typed arguments for the `shell` tool, parsed once at the boundary.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, ThinDeserialize)]
 pub(crate) struct ShellToolArgs {
     pub(crate) command: String,
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) timeout_secs: Option<u64>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) background: Option<bool>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) is_daemon: Option<bool>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) wait_ms: Option<u64>,
     #[cfg(feature = "desktop-host")]
-    #[serde(default)]
+    #[thin_serde(default)]
     pub(crate) label: Option<String>,
 }
 
