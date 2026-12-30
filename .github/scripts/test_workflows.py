@@ -1659,6 +1659,92 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"{job_name} must not conditionally disable pub-cache on Windows PRs",
             )
 
+    def test_desktop_rust_builds_unify_target_and_warm_main_release_caches(self) -> None:
+        import prune_caches
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+
+        desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        warm_job = ci_text.split("  warm-release-linux-cache:\n", 1)[1].split(
+            "  rust-bench-stress:\n", 1
+        )[0]
+        ci_gate_job = ci_text.split("  ci-gate:\n", 1)[1].split("  prune-caches:\n", 1)[0]
+        rel_linux_job = release_text.split("  build-desktop-linux:\n", 1)[1].split(
+            "  build-desktop-windows:\n", 1
+        )[0]
+        rel_win_job = release_text.split("  build-desktop-windows:\n", 1)[1].split(
+            "  build-android:\n", 1
+        )[0]
+
+        # Requirement 1: flutter-desktop saves rust-desktop-release-v3-* on main push, schedule, and non-PR dispatch.
+        setup_rust_block = desktop_job.split("uses: ./.github/actions/setup-rust", 1)[1].split(
+            "\n      - ", 1
+        )[0]
+        save_if_line = next(
+            line for line in setup_rust_block.splitlines() if "cache-save-if:" in line
+        )
+        self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
+        self.assertIn("github.event_name == 'push'", save_if_line)
+        self.assertIn("github.event_name == 'schedule'", save_if_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", save_if_line)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch != 'true'", save_if_line)
+        self.assertIn("steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'", save_if_line)
+        self.assertNotIn("pull_request", save_if_line)
+        self.assertIn('cache-workspace-crates: "false"', setup_rust_block)
+
+        # Requirements 2 & 3: no target-ffi or --profile release-ffi; sequential release-daemon builds in target/.
+        for wf_label, wf_text in (("ci.yml", ci_text), ("release.yml", release_text)):
+            self.assertNotIn("target-ffi", wf_text, f"{wf_label} must not use target-ffi")
+            self.assertNotIn(
+                "--profile release-ffi",
+                wf_text,
+                f"{wf_label} must use --profile release-daemon for bistre-ffi",
+            )
+        for job_label, job_block in (
+            ("ci.yml flutter-desktop", desktop_job),
+            ("ci.yml warm-release-linux-cache", warm_job),
+            ("release.yml build-desktop-linux", rel_linux_job),
+            ("release.yml build-desktop-windows", rel_win_job),
+        ):
+            self.assertIn("--profile release-daemon", job_block, job_label)
+            self.assertIn("-p bistre-daemon", job_block, job_label)
+            self.assertIn("-p bistre-ffi", job_block, job_label)
+            self.assertLess(
+                job_block.index("-p bistre-daemon"),
+                job_block.index("-p bistre-ffi"),
+                f"{job_label} must build bistre-daemon before bistre-ffi sequentially",
+            )
+
+        # Requirement 4: warm-release-linux-cache runs on refs/heads/main inside pinned ubuntu:20.04 container.
+        pinned_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
+        self.assertIn(f"container: {pinned_image}", warm_job)
+        self.assertIn("github.ref == 'refs/heads/main'", warm_job)
+        self.assertIn("shared-key: release-linux-glibc231-v3", warm_job)
+        self.assertIn("cache-workspace-crates: false", warm_job)
+        self.assertIn("steps.release-linux-rust-cache.outputs.cache-hit != 'true'", warm_job)
+        self.assertNotIn("-Wl,-z,pack-relative-relocs", warm_job)
+        self.assertIn("- warm-release-linux-cache\n", ci_gate_job)
+        self.assertIn("optional warm-release-linux-cache ", ci_gate_job)
+
+        # Requirement 5: bistre-tool-win-bin-v1- is protected in prune_caches.TOOL_PREFIXES.
+        self.assertIn("bistre-tool-win-bin-v1-", prune_caches.TOOL_PREFIXES)
+        self.assertTrue(
+            prune_caches.is_protected_cache("bistre-tool-win-bin-v1-1.100.1-" + "a" * 64)
+        )
+
+        # Requirement 6: Windows Defender exclusions on windows-2025 desktop jobs.
+        for job_label, job_block in (
+            ("ci.yml flutter-desktop", desktop_job),
+            ("release.yml build-desktop-windows", rel_win_job),
+        ):
+            self.assertIn("Add-MpPreference -ExclusionPath", job_block, job_label)
+            self.assertIn("WORKSPACE_DIR: ${{ github.workspace }}", job_block, job_label)
+            self.assertIn("CARGO_HOME", job_block, job_label)
+
+        # Guardrail: release.yml Windows cache restore stays read-only.
+        self.assertIn("save-if: false", rel_win_job)
+
 
 if __name__ == "__main__":
     unittest.main()
