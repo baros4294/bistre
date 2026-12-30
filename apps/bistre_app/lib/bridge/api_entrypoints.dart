@@ -1,5 +1,16 @@
 part of 'api.dart';
 
+typedef _SyncBuf1UsizeNative = BistreBuf Function(
+  Pointer<Uint8> p,
+  IntPtr len,
+  IntPtr limit,
+);
+typedef _SyncBuf1UsizeDart = BistreBuf Function(
+  Pointer<Uint8> p,
+  int len,
+  int limit,
+);
+
 Future<T> _requireRuntime<T>(Future<T> Function(BistreNativeBridge) call) {
   if (!BistreNativeBridge.isRuntimeInitialized) {
     return Future<T>.error(StateError('diag.runtime.not_initialized'));
@@ -17,6 +28,21 @@ Future<String> initRuntime({
   );
   BistreNativeBridge._runtimeInitialized = true;
   return res;
+}
+
+Uint8List? tryTakePrewarmedBootSnapshotBin({
+  required String dataDir,
+  int nodeWindowLimit = 24,
+}) {
+  final bytes = BistreNativeBridge.ensureInitialized()
+      .tryTakePrewarmedBootSnapshotBin(
+        dataDir: dataDir,
+        nodeWindowLimit: nodeWindowLimit,
+      );
+  if (bytes != null) {
+    BistreNativeBridge._runtimeInitialized = true;
+  }
+  return bytes;
 }
 
 Future<Uint8List> initAndBootSnapshotBin({

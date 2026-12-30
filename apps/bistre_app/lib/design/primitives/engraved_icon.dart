@@ -6,6 +6,7 @@ import 'package:vector_graphics/vector_graphics.dart';
 
 import '../../platform/host_memory.dart'
     show BoundedByteLruCache, IdleMemoryManager;
+import '../theme/lazy_font_gate.dart' show CodeHighlightGate;
 
 /// Optional inherited tint override for monochrome `EngravedIcon`s (e.g. disabled buttons)
 /// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
@@ -61,6 +62,10 @@ class EngravedIcon extends StatefulWidget {
     BuildContext? context,
   ]) => _EngravedIconState.loadPicture(assetPath, context);
 
+  /// Waits for any currently in-flight `.vec` asset decodes to complete.
+  static Future<void> waitForPendingLoads() =>
+      _EngravedIconState.waitForPendingLoads();
+
   /// Paints a loaded `.vec` [PictureInfo] directly into [rect].
   static void paintPicture(
     Canvas canvas,
@@ -109,8 +114,8 @@ class _EngravedIconState extends State<EngravedIcon> {
   static final BoundedByteLruCache<String, PictureInfo> _pictureCache =
       _createPictureCache();
   static final Map<String, int> _mountedPathCounts = <String, int>{};
-  static final Map<String, Future<PictureInfo>> _inFlight =
-      <String, Future<PictureInfo>>{};
+  static final Map<String, Future<PictureInfo?>> _inFlight =
+      <String, Future<PictureInfo?>>{};
   static int _pictureGeneration = 0;
 
   static BoundedByteLruCache<String, PictureInfo> _createPictureCache() {
@@ -170,31 +175,54 @@ class _EngravedIconState extends State<EngravedIcon> {
     _pictureCache.put(path, loaded, bytes: _kEstimatedPictureBytes);
   }
 
+  static Future<void> waitForPendingLoads() async {
+    for (var pass = 0; pass < 4 && _inFlight.isNotEmpty; pass++) {
+      await Future.wait<PictureInfo?>(_inFlight.values.toList(growable: false));
+    }
+  }
+
   static Future<PictureInfo?> loadPicture(
     String path, [
     BuildContext? context,
   ]) async {
     final cached = _pictureCache.get(path);
     if (cached != null) return cached;
-    try {
-      return await _inFlight.putIfAbsent(path, () async {
-        try {
-          final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
-          _putPicture(path, loaded);
-          return loaded;
-        } finally {
-          final _ = _inFlight.remove(path);
-        }
-      });
-    } on Object {
-      final _ = _inFlight.remove(path);
-      return null;
-    }
+    return _inFlight.putIfAbsent(path, () async {
+      try {
+        final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
+        _putPicture(path, loaded);
+        return loaded;
+      } on Object catch (err) {
+        debugPrint('[bistre] vector icon load failed ($path): $err');
+        return null;
+      } finally {
+        final _ = _inFlight.remove(path);
+      }
+    });
   }
 
   PictureInfo? _pictureInfo;
   String? _picturePath, _loadedPath, _retainedPath;
   int _pictureGen = -1;
+  bool _waitingBootGate = false;
+
+  void _attachBootGate() {
+    if (_waitingBootGate) return;
+    _waitingBootGate = true;
+    CodeHighlightGate.ready.addListener(_onBootGateReady);
+  }
+
+  void _detachBootGate() {
+    if (!_waitingBootGate) return;
+    _waitingBootGate = false;
+    CodeHighlightGate.ready.removeListener(_onBootGateReady);
+  }
+
+  void _onBootGateReady() {
+    if (!CodeHighlightGate.isReady) return;
+    _detachBootGate();
+    if (mounted) _syncPicture();
+  }
 
   @override
   void initState() {
@@ -226,6 +254,7 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   @override
   void dispose() {
+    _detachBootGate();
     final retained = _retainedPath;
     if (retained != null) {
       _releaseMountedPath(retained);
@@ -246,6 +275,7 @@ class _EngravedIconState extends State<EngravedIcon> {
     _loadedPath = path;
     final cached = _pictureCache.get(path);
     if (cached != null) {
+      _detachBootGate();
       _pictureInfo = cached;
       _picturePath = path;
       _pictureGen = _pictureGeneration;
@@ -255,6 +285,10 @@ class _EngravedIconState extends State<EngravedIcon> {
     _pictureInfo = null;
     _picturePath = null;
     _pictureGen = -1;
+    if (!CodeHighlightGate.isReady) {
+      _attachBootGate();
+      return;
+    }
     unawaited(_loadAndApply(path));
   }
 
@@ -272,25 +306,36 @@ class _EngravedIconState extends State<EngravedIcon> {
   @override
   Widget build(BuildContext context) {
     final info = _pictureCache.peek(widget.assetPath);
-    if (info == null && !_inFlight.containsKey(widget.assetPath)) {
-      unawaited(_loadAndApply(widget.assetPath));
+    if (info == null) {
+      if (!CodeHighlightGate.isReady) {
+        _attachBootGate();
+      } else if (!_inFlight.containsKey(widget.assetPath)) {
+        unawaited(_loadAndApply(widget.assetPath));
+      }
+      final placeholder = SizedBox.square(dimension: widget.size);
+      if (widget.semanticsLabel.isEmpty) {
+        return ExcludeSemantics(child: placeholder);
+      }
+      return Semantics(
+        image: true,
+        label: widget.semanticsLabel,
+        child: placeholder,
+      );
     }
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final effectiveColor = BistreIconTintScope.maybeOf(context) ?? widget.color;
     final Widget vector = SizedBox.square(
       dimension: widget.size,
-      child: info == null
-          ? null
-          : CustomPaint(
-              size: Size.square(widget.size),
-              painter: _VectorPicturePainter(
-                assetPath: widget.assetPath,
-                pictureInfo: info,
-                pictureGeneration: _pictureGeneration,
-                devicePixelRatio: dpr,
-                color: effectiveColor,
-              ),
-            ),
+      child: CustomPaint(
+        size: Size.square(widget.size),
+        painter: _VectorPicturePainter(
+          assetPath: widget.assetPath,
+          pictureInfo: info,
+          pictureGeneration: _pictureGeneration,
+          devicePixelRatio: dpr,
+          color: effectiveColor,
+        ),
+      ),
     );
     if (widget.semanticsLabel.isEmpty) return ExcludeSemantics(child: vector);
     return Semantics(image: true, label: widget.semanticsLabel, child: vector);

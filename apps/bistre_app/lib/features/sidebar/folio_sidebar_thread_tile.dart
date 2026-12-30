@@ -75,19 +75,24 @@ class ThreadListTile extends StatefulWidget {
 }
 
 class _ThreadListTileState extends State<ThreadListTile> {
-  final FocusNode _menuFocus = FocusNode(debugLabel: 'thread_tile_actions');
-  final FolioOverlayController _menuCtrl = FolioOverlayController();
+  FocusNode? _menuFocus;
+  FolioOverlayController? _menuCtrl;
   bool _menuOpen = false;
+
+  FocusNode get _ensureMenuFocus =>
+      _menuFocus ??= FocusNode(debugLabel: 'thread_tile_actions');
+  FolioOverlayController get _ensureMenuCtrl =>
+      _menuCtrl ??= FolioOverlayController();
 
   @override
   void dispose() {
-    _menuCtrl.dispose();
-    _menuFocus.dispose();
+    _menuCtrl?.dispose();
+    _menuFocus?.dispose();
     super.dispose();
   }
 
   void _openMenuFromRest() {
-    _menuCtrl.show();
+    _ensureMenuCtrl.show();
   }
 
   List<ContextMenuEntry> _buildEntries(BistreLocalizationController l10n) =>
@@ -186,8 +191,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
   ) {
     final actionsLabel = l10n.t(L10nKey.shellHeaderChatActions);
     final overflowBtn = BistreOverflowMenuButton(
-      controller: _menuCtrl,
-      focusNode: _menuFocus,
+      controller: _ensureMenuCtrl,
+      focusNode: _ensureMenuFocus,
       semanticsLabel: actionsLabel,
       idleColor: theme.inkSecondary,
       reduceMotionOverride: widget.reduceMotionOverride,
@@ -234,92 +239,91 @@ class _ThreadListTileState extends State<ThreadListTile> {
         isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
     final rowMinHeight = touchViewport ? 34.0 : 22.0;
 
+    final actionRow = BistreActionRow(
+      selected: widget.isSelected,
+      builder: (_, hovered, hasFocusWithin) {
+        final showActions =
+            !widget.selectionMode &&
+            (hovered ||
+                hasFocusWithin ||
+                widget.isConfirmingDelete ||
+                _menuOpen ||
+                (isTouchPlatform && widget.isSelected));
+        final activeFill = theme.activeSelectionFill(theme.bgSurface);
+        final bulkFill = theme.reducedEffects
+            ? theme.bgElevated
+            : BistreHsv.blendOver(
+                theme.accentWax.withValues(alpha: theme.isDark ? 0.22 : 0.14),
+                theme.bgSurface,
+              );
+        final rowHighlighted = widget.isBulkSelected || widget.isSelected;
+        return BistreFocusWithinRing(
+          hasFocusWithin: hasFocusWithin,
+          borderRadius: BistreRadius.control,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          child: EaseDecoration(
+            decoration: bistreBox(
+              color: widget.isBulkSelected
+                  ? bulkFill
+                  : widget.isSelected
+                  ? activeFill
+                  : (hovered ? theme.hoverTint : null),
+              radius: BistreRadius.control,
+              borderColor: rowHighlighted && theme.reducedEffects
+                  ? theme.borderControl
+                  : null,
+            ),
+            child: BistreSpacing.steb(11, 5, 6, 5).pad(
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: rowMinHeight),
+                child: bistreRow([
+                  if (widget.selectionMode)
+                    SidebarBulkCheckbox(
+                      visible: true,
+                      checked: widget.isBulkSelected,
+                      semanticsLabel: joinSemanticsLabel(
+                        l10n.t(L10nKey.threadSelect),
+                        title,
+                      ),
+                      reduceMotionOverride: widget.reduceMotionOverride,
+                      onTap: widget.onToggleBulkSelect ?? widget.onTap,
+                    ),
+                  BistreInteractive(
+                    focusNode: widget.focusNode,
+                    selected: rowHighlighted,
+                    showDefaultFocusRing: false,
+                    semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
+                    shortcuts: _kThreadEnterShortcut,
+                    onTap: widget.onTap,
+                    builder: (_, _, _) => _buildLeading(theme),
+                  ).exp,
+                  if (widget.runState != ThreadRunState.idle)
+                    _ThreadRunMark(state: widget.runState),
+                  if (!widget.selectionMode)
+                    RestAccessibleActions(
+                      visible: showActions,
+                      reduceMotionOverride: widget.reduceMotionOverride,
+                      childBuilder: (_) => _buildActions(theme, l10n),
+                    ),
+                  if (!showActions && restingMeta != null) restingMeta,
+                ], max: true),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
     return BistreSpacing.only(b: 2).pad(
       ContextMenuRegion(
         entriesBuilder: () => _buildEntries(l10n),
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onLongPress: isTouchPlatform ? _openMenuFromRest : null,
-          child: BistreActionRow(
-            selected: widget.isSelected,
-            builder: (_, hovered, hasFocusWithin) {
-              final showActions =
-                  !widget.selectionMode &&
-                  (hovered ||
-                      hasFocusWithin ||
-                      widget.isConfirmingDelete ||
-                      _menuOpen ||
-                      (isTouchPlatform && widget.isSelected));
-              final activeFill = theme.activeSelectionFill(theme.bgSurface);
-              final bulkFill = theme.reducedEffects
-                  ? theme.bgElevated
-                  : BistreHsv.blendOver(
-                      theme.accentWax.withValues(
-                        alpha: theme.isDark ? 0.22 : 0.14,
-                      ),
-                      theme.bgSurface,
-                    );
-              final rowHighlighted = widget.isBulkSelected || widget.isSelected;
-              return BistreFocusWithinRing(
-                hasFocusWithin: hasFocusWithin,
-                borderRadius: BistreRadius.control,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                child: EaseDecoration(
-                  decoration: bistreBox(
-                    color: widget.isBulkSelected
-                        ? bulkFill
-                        : widget.isSelected
-                        ? activeFill
-                        : (hovered ? theme.hoverTint : null),
-                    radius: BistreRadius.control,
-                    borderColor: rowHighlighted && theme.reducedEffects
-                        ? theme.borderControl
-                        : null,
-                  ),
-                  child: BistreSpacing.steb(11, 5, 6, 5).pad(
-                    ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: rowMinHeight),
-                      child: bistreRow([
-                        if (widget.selectionMode)
-                          SidebarBulkCheckbox(
-                            visible: true,
-                            checked: widget.isBulkSelected,
-                            semanticsLabel: joinSemanticsLabel(
-                              l10n.t(L10nKey.threadSelect),
-                              title,
-                            ),
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                            onTap: widget.onToggleBulkSelect ?? widget.onTap,
-                          ),
-                        BistreInteractive(
-                          focusNode: widget.focusNode,
-                          selected: rowHighlighted,
-                          showDefaultFocusRing: false,
-                          semanticsLabel: joinSemanticsLabel(
-                            title,
-                            widget.subtitle,
-                          ),
-                          shortcuts: _kThreadEnterShortcut,
-                          onTap: widget.onTap,
-                          builder: (_, _, _) => _buildLeading(theme),
-                        ).exp,
-                        if (widget.runState != ThreadRunState.idle)
-                          _ThreadRunMark(state: widget.runState),
-                        if (!widget.selectionMode)
-                          RestAccessibleActions(
-                            visible: showActions,
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                            child: _buildActions(theme, l10n),
-                          ),
-                        if (!showActions && restingMeta != null) restingMeta,
-                      ], max: true),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
+        child: isTouchPlatform
+            ? GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onLongPress: _openMenuFromRest,
+                child: actionRow,
+              )
+            : actionRow,
       ),
     );
   }

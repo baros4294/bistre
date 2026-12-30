@@ -1,7 +1,6 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
-#include <dxgi.h>
 
 #include <cstdint>
 #include <cwctype>
@@ -86,31 +85,6 @@ std::wstring ResolveSingleInstanceMutexName() {
          GetSingleInstanceScopeSuffix();
 }
 
-struct ScopedDxgiModule {
-  HMODULE handle = nullptr;
-  explicit ScopedDxgiModule(HMODULE h) : handle(h) {}
-  ~ScopedDxgiModule() {
-    if (handle != nullptr) {
-      ::FreeLibrary(handle);
-    }
-  }
-  ScopedDxgiModule(const ScopedDxgiModule&) = delete;
-  ScopedDxgiModule& operator=(const ScopedDxgiModule&) = delete;
-};
-
-template <typename T>
-struct ScopedComPtr {
-  T* ptr = nullptr;
-  ScopedComPtr() = default;
-  ~ScopedComPtr() {
-    if (ptr != nullptr) {
-      ptr->Release();
-    }
-  }
-  ScopedComPtr(const ScopedComPtr&) = delete;
-  ScopedComPtr& operator=(const ScopedComPtr&) = delete;
-};
-
 std::wstring NormalizeEnvToken(const std::wstring& value) {
   std::wstring lower;
   lower.reserve(value.size());
@@ -127,16 +101,6 @@ bool IsEnvTruthy(const std::wstring& value) {
   return lower == L"1" || lower == L"true" || lower == L"on" || lower == L"yes";
 }
 
-bool IsEnvFalsy(const std::wstring& value) {
-  const std::wstring lower = NormalizeEnvToken(value);
-  return lower == L"0" || lower == L"false" || lower == L"off" || lower == L"no";
-}
-
-bool IsSoftwareAnglePlatform(const std::wstring& value) {
-  const std::wstring lower = NormalizeEnvToken(value);
-  return lower == L"warp" || lower == L"swiftshader";
-}
-
 bool IsLowMemoryHost() {
   constexpr DWORDLONG kLowMemoryThresholdBytes =
       4ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -149,69 +113,21 @@ bool IsLowMemoryHost() {
          status.ullTotalPhys < kLowMemoryThresholdBytes;
 }
 
-// Returns true when DXGI enumerates at least one local non-software hardware GPU adapter.
-// Headless Windows runners and VMs without GPU passthrough expose only Microsoft Basic
-// Render Driver (D3D11 WARP) or remote adapters, where Impeller's shader bank JIT-compiles
-// in-process and allocates CPU-side MSAA render targets in private committed memory.
-bool HasHardwareDxgiAdapter() {
-  ScopedDxgiModule dxgi(::LoadLibraryExW(
-      L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
-  if (dxgi.handle == nullptr) {
-    return false;
-  }
-  using CreateDXGIFactory1Fn = HRESULT(WINAPI*)(REFIID, void**);
-  const auto create_factory = reinterpret_cast<CreateDXGIFactory1Fn>(
-      ::GetProcAddress(dxgi.handle, "CreateDXGIFactory1"));
-  if (create_factory == nullptr) {
-    return false;
-  }
-  ScopedComPtr<IDXGIFactory1> factory;
-  if (FAILED(create_factory(__uuidof(IDXGIFactory1),
-                            reinterpret_cast<void**>(&factory.ptr))) ||
-      factory.ptr == nullptr) {
-    return false;
-  }
-  for (UINT i = 0; i < 64; ++i) {
-    ScopedComPtr<IDXGIAdapter1> adapter;
-    const HRESULT hr = factory.ptr->EnumAdapters1(i, &adapter.ptr);
-    if (hr == DXGI_ERROR_NOT_FOUND || FAILED(hr) || adapter.ptr == nullptr) {
-      break;
-    }
-    DXGI_ADAPTER_DESC1 desc{};
-    if (FAILED(adapter.ptr->GetDesc1(&desc))) {
-      continue;
-    }
-    const bool is_software = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
-    const bool is_remote = (desc.Flags & DXGI_ADAPTER_FLAG_REMOTE) != 0;
-    const bool is_basic_render =
-        (desc.VendorId == 0x1414U && desc.DeviceId == 0x008CU);
-    if (!is_software && !is_remote && !is_basic_render) {
-      return true;
-    }
-  }
-  return false;
-}
-
 void ConfigureWindowsRenderer(flutter::DartProject& project) {
-  // Default to Flutter's production Windows backend (`ImpellerSwitch::Default`, Impeller on
-  // Flutter 3.47+) when a hardware DXGI GPU is present, and fall back to Skia on software-only
-  // WARP hosts (headless CI runners, VMs without GPU passthrough, or explicit software ANGLE).
-  // `BISTRE_IMPELLER=on|off` always overrides auto-detection alongside `BISTRE_UI_THREAD`,
-  // `BISTRE_GPU_PREF`, and `BISTRE_ANGLE_PLATFORM`.
+  // Default Windows desktop to Skia over ANGLE (`ImpellerSwitch::Disabled`):
+  // real-hardware measurements on Windows 11 + Intel Iris Xe show Skia cuts
+  // active streaming working set by ~52%, private commit by ~40%, streaming
+  // raster time by ~53-63%, and Frame 1 GPU raster stall by ~84% versus
+  // Impeller OpenGLES (`OpenGLESSDF`), with zero dropped frames.
+  // `BISTRE_IMPELLER=on` remains available as an explicit opt-in override.
   const std::wstring angle = ReadEnvVar(L"BISTRE_ANGLE_PLATFORM");
   if (!angle.empty()) {
     ::SetEnvironmentVariableW(L"ANGLE_DEFAULT_PLATFORM", angle.c_str());
   }
-  const std::wstring effective_angle =
-      !angle.empty() ? angle : ReadEnvVar(L"ANGLE_DEFAULT_PLATFORM");
 
   const std::wstring impeller = ReadEnvVar(L"BISTRE_IMPELLER");
   if (IsEnvTruthy(impeller)) {
     project.set_impeller_switch(flutter::ImpellerSwitch::Enabled);
-  } else if (IsEnvFalsy(impeller) || IsSoftwareAnglePlatform(effective_angle)) {
-    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-  } else if (HasHardwareDxgiAdapter()) {
-    project.set_impeller_switch(flutter::ImpellerSwitch::Default);
   } else {
     project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
   }

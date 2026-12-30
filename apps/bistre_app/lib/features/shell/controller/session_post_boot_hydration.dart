@@ -115,7 +115,9 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
                 (fontsChanged ? StoreMask.prefsAppearance : 0),
           );
         }
-        if (!_ses.disposed) evictIdleCaches();
+        if (!_inactive && !_folio.hasAnyActiveRun) {
+          evictIdleCaches(notifyMemoryPressure: true, trimGpuCache: true);
+        }
       } catch (e) {
         _folio.noteNonFatal('post_boot_secondary_metadata', e);
       } finally {
@@ -221,6 +223,7 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
     if (!_ses.disposed && changed && !activeChanged) {
       _folio.notify(StoreMask.session);
     }
+    await _awaitPostBootVisualSettle();
     if (!_inactive) {
       evictIdleCaches(
         awaitAndroidMaintenance: true,
@@ -228,5 +231,44 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
         trimGpuCache: true,
       );
     }
+  }
+
+  /// Waits for deferred `.vec` icons, lazy monospace fonts, and any resulting
+  /// scheduled frame to finish painting before initial idle compaction runs.
+  Future<void> _awaitPostBootVisualSettle() async {
+    for (var pass = 0; pass < 3 && !_inactive; pass++) {
+      final waitingMono = LazyFontGate.mono.isLoading;
+      if (waitingMono) await LazyFontGate.mono.waitIfLoading();
+      await EngravedIcon.waitForPendingLoads();
+      if (_inactive) return;
+      final binding = SchedulerBinding.instance;
+      if (!binding.hasScheduledFrame && !waitingMono) break;
+      if (binding.hasScheduledFrame) await binding.endOfFrame;
+    }
+  }
+
+  void cancelPostStreamIdleCompaction() {
+    _ses.postStreamCompactionTimer?.cancel();
+    _ses.postStreamCompactionTimer = null;
+  }
+
+  /// Debounces genuine cache, GPU, Dart GC, and Rust SQLite/buffer reclaim after a
+  /// streaming run settles so idle memory returns toward baseline without touching active frames.
+  void schedulePostStreamIdleCompaction() {
+    cancelPostStreamIdleCompaction();
+    if (_inactive || _folio.hasAnyActiveRun) return;
+    _ses.postStreamCompactionTimer = Timer(
+      SessionStore.kPostStreamIdleCompactionDelay,
+      () {
+        _ses.postStreamCompactionTimer = null;
+        if (_inactive || _folio.hasAnyActiveRun) return;
+        evictIdleCaches(
+          clearImageCache: true,
+          notifyMemoryPressure: true,
+          trimGpuCache: true,
+          trimHost: false,
+        );
+      },
+    );
   }
 }

@@ -10,7 +10,7 @@ use crate::api::{
 };
 use crate::state::{
     ActiveEngine, OpenedEngine, TEST_ENGINE_SERIAL_LOCK, TestEngineStub, current_engine,
-    current_event_stream, store_prewarmed_boot_for_test,
+    current_event_stream, store_prewarmed_boot_for_test, try_take_ready_prewarmed_boot_snapshot,
 };
 
 fn opened_stub(stub: std::sync::Arc<TestEngineStub>) -> OpenedEngine {
@@ -188,5 +188,47 @@ async fn mismatched_prewarmed_boot_snapshot_is_discarded_falls_back_fresh()
 
     shutdown_runtime().await?;
     assert_eq!(fresh_stub.shutdown_calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn try_take_ready_prewarmed_consumes_ready_slot() -> Result<(), Box<dyn std::error::Error>> {
+    let _lock = TEST_ENGINE_SERIAL_LOCK.lock().await;
+    shutdown_runtime().await?;
+    let stub = TestEngineStub::new(false, false);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    store_prewarmed_boot_for_test("/tmp/bistre-prewarm-sync".to_owned(), 24, rx);
+
+    // Still in flight: returns None without consuming the pending slot.
+    assert_eq!(
+        try_take_ready_prewarmed_boot_snapshot("/tmp/bistre-prewarm-sync", 24),
+        None
+    );
+
+    tx.send(Ok((
+        opened_stub(std::sync::Arc::clone(&stub)),
+        vec![4, 5, 6],
+    )))
+    .map_err(|_| "oneshot send failed")?;
+
+    // Mismatched path leaves the ready slot intact.
+    assert_eq!(
+        try_take_ready_prewarmed_boot_snapshot("/tmp/other", 24),
+        None
+    );
+
+    // Matching path consumes once and installs the engine synchronously.
+    assert_eq!(
+        try_take_ready_prewarmed_boot_snapshot("/tmp/bistre-prewarm-sync", 24),
+        Some(vec![4, 5, 6])
+    );
+    assert!(current_engine().is_ok());
+    assert_eq!(
+        try_take_ready_prewarmed_boot_snapshot("/tmp/bistre-prewarm-sync", 24),
+        None
+    );
+
+    shutdown_runtime().await?;
+    assert_eq!(stub.shutdown_calls.load(Ordering::SeqCst), 1);
     Ok(())
 }

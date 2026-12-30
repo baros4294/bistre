@@ -178,6 +178,7 @@ class EngineEventController {
   }
 
   void _onRunStarted(RunStartedEvent event) {
+    _folio.lifecycleController.cancelPostStreamIdleCompaction();
     _ses.clearBackoffFor(event.threadId);
     BistreHostBridge.desktop?.clearFailureAlertForThread(event.threadId);
     _folio.agentRunController.onRunStarted(event.threadId, event.nodeId);
@@ -228,7 +229,11 @@ class EngineEventController {
       );
     }
     unawaited(
-      _folio.threadActivationController.refreshAfterRun(event.threadId),
+      _folio.threadActivationController
+          .refreshAfterRun(event.threadId)
+          .whenComplete(
+            _folio.lifecycleController.schedulePostStreamIdleCompaction,
+          ),
     );
     _folio.notify(StoreMask.run);
   }

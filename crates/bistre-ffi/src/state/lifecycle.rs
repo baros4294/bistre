@@ -96,6 +96,38 @@ pub(crate) fn start_prewarm_boot_snapshot(
     Ok(())
 }
 
+/// Consumes an already-completed prewarmed boot snapshot without blocking or spawning on Tokio.
+/// Returns `None` immediately when prewarm is still in flight, mismatched, or an engine is already installed.
+pub(crate) fn try_take_ready_prewarmed_boot_snapshot(
+    data_dir: &str,
+    node_window_limit: usize,
+) -> Option<Vec<u8>> {
+    if ENGINE.read().engine.is_some() {
+        return None;
+    }
+    let Ok(_lifecycle) = LIFECYCLE_LOCK.try_lock() else {
+        return None;
+    };
+    let mut slot = PREWARMED_BOOT.lock();
+    let entry = slot.as_mut()?;
+    if entry.data_dir != data_dir || entry.node_window_limit != node_window_limit {
+        return None;
+    }
+    match entry.rx.try_recv() {
+        Ok(Ok((opened, boot_bytes))) => {
+            *slot = None;
+            drop(slot);
+            install_engine(opened);
+            Some(boot_bytes)
+        }
+        Err(oneshot::error::TryRecvError::Empty) => None,
+        Ok(Err(_)) | Err(oneshot::error::TryRecvError::Closed) => {
+            *slot = None;
+            None
+        }
+    }
+}
+
 pub(crate) fn take_prewarmed_boot_snapshot(
     data_dir: &str,
     vault_key_present: bool,

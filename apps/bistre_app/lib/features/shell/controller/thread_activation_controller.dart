@@ -155,36 +155,44 @@ class ThreadActivationController {
     }
   }
 
-  Future<void> _activateFromBootSnapshot(
+  /// Synchronously commits [snapshot] when its pre-projected active-thread
+  /// render projection already matches [thread], avoiding any async frame gap.
+  bool activateFromBootSnapshotSync(
     EngineThread thread,
-    ThreadTransitionToken token,
     EngineBootSnapshot snapshot, {
     required bool deferExtras,
-  }) async {
-    var proj = snapshot.activeRenderProjection;
-    var requestedIsStreaming = false;
-    var requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
-    var requestedShowToolCards = _prefs.uiPrefs.showToolCards;
-    if (proj == null || proj.threadId != thread.id) {
-      requestedIsStreaming = _folio.isThreadStreaming(thread.id);
-      requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
-      requestedShowToolCards = _prefs.uiPrefs.showToolCards;
-      final fetched = await _loadInitialProjection(
-        thread.id,
-        isStreaming: requestedIsStreaming,
-        showThinkingCards: requestedShowThinkingCards,
-        showToolCards: requestedShowToolCards,
-        limit: snapshot.activeNodes.length > ThreadStore.kFeedPage
-            ? snapshot.activeNodes.length
-            : ThreadStore.kFeedPage,
+  }) {
+    final proj = snapshot.activeRenderProjection;
+    if (proj == null || proj.threadId != thread.id) return false;
+    final token = _ts.transitions.beginSwitch(thread.id);
+    try {
+      _commitPreprojectedBootSnapshot(
+        thread,
+        token,
+        snapshot,
+        proj,
+        requestedIsStreaming: false,
+        requestedShowThinkingCards: _prefs.uiPrefs.showThinkingCards,
+        requestedShowToolCards: _prefs.uiPrefs.showToolCards,
+        deferExtras: deferExtras,
       );
-      if (!_ts.transitions.isCurrentToken(token) || _ses.disposed) return;
-      proj =
-          (fetched == null ||
-              (fetched.rows.isEmpty && snapshot.activeNodes.isNotEmpty))
-          ? null
-          : fetched;
+      if (_ts.transitions.isCurrentToken(token)) _folio.syncChatFolder();
+      return true;
+    } finally {
+      _ts.transitions.finishSwitch(token);
     }
+  }
+
+  void _commitPreprojectedBootSnapshot(
+    EngineThread thread,
+    ThreadTransitionToken token,
+    EngineBootSnapshot snapshot,
+    EngineRenderProjection? proj, {
+    required bool requestedIsStreaming,
+    required bool requestedShowThinkingCards,
+    required bool requestedShowToolCards,
+    required bool deferExtras,
+  }) {
     if (proj != null) {
       MarkdownFrameCache.hydrateFromProjection(proj);
     }
@@ -217,6 +225,48 @@ class ThreadActivationController {
           renderProjection: fresh ? proj : null,
         );
       },
+    );
+  }
+
+  Future<void> _activateFromBootSnapshot(
+    EngineThread thread,
+    ThreadTransitionToken token,
+    EngineBootSnapshot snapshot, {
+    required bool deferExtras,
+  }) async {
+    var proj = snapshot.activeRenderProjection;
+    var requestedIsStreaming = false;
+    var requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
+    var requestedShowToolCards = _prefs.uiPrefs.showToolCards;
+    if (proj == null || proj.threadId != thread.id) {
+      requestedIsStreaming = _folio.isThreadStreaming(thread.id);
+      requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
+      requestedShowToolCards = _prefs.uiPrefs.showToolCards;
+      final fetched = await _loadInitialProjection(
+        thread.id,
+        isStreaming: requestedIsStreaming,
+        showThinkingCards: requestedShowThinkingCards,
+        showToolCards: requestedShowToolCards,
+        limit: snapshot.activeNodes.length > ThreadStore.kFeedPage
+            ? snapshot.activeNodes.length
+            : ThreadStore.kFeedPage,
+      );
+      if (!_ts.transitions.isCurrentToken(token) || _ses.disposed) return;
+      proj =
+          (fetched == null ||
+              (fetched.rows.isEmpty && snapshot.activeNodes.isNotEmpty))
+          ? null
+          : fetched;
+    }
+    _commitPreprojectedBootSnapshot(
+      thread,
+      token,
+      snapshot,
+      proj,
+      requestedIsStreaming: requestedIsStreaming,
+      requestedShowThinkingCards: requestedShowThinkingCards,
+      requestedShowToolCards: requestedShowToolCards,
+      deferExtras: deferExtras,
     );
   }
 

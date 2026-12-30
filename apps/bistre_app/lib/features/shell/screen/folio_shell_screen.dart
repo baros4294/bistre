@@ -14,6 +14,7 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/folio_composer.dart';
@@ -113,9 +114,18 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     return null;
   }
 
+  void _onHighlightGateReady() {
+    if (!CodeHighlightGate.isReady) return;
+    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    if (!CodeHighlightGate.isReady) {
+      CodeHighlightGate.ready.addListener(_onHighlightGateReady);
+    }
     _setControllerListeners(widget.controller, attach: true);
     _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
     _detachHostListeners = attachShellHostListeners(
@@ -153,6 +163,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   @override
   void dispose() {
+    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
     _setControllerListeners(widget.controller, attach: false);
     _detachHostListeners?.call();
     _nav.dispose();
@@ -355,17 +366,18 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       fit: StackFit.expand,
       children: [
         _buildSurfaceSwitch(ctrl, chatScoped),
-        Builder(
-          builder: (context) => buildFolioModalOverlays(
-            controller: ctrl,
-            canDockInspector: ViewportLayoutScope.canDockInspectorOf(context),
-            onTriggerFindInChat: _openSearchAndFocus,
-            onTriggerSearch: _toggleGlobalSearch,
-            onToggleSidebar: () => _nav.toggleSidebar(ctrl),
-            onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
-            globalSearchInitialQuery: _globalSearchInitialQuery,
+        if (CodeHighlightGate.isReady)
+          Builder(
+            builder: (context) => buildFolioModalOverlays(
+              controller: ctrl,
+              canDockInspector: ViewportLayoutScope.canDockInspectorOf(context),
+              onTriggerFindInChat: _openSearchAndFocus,
+              onTriggerSearch: _toggleGlobalSearch,
+              onToggleSidebar: () => _nav.toggleSidebar(ctrl),
+              onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
+              globalSearchInitialQuery: _globalSearchInitialQuery,
+            ),
           ),
-        ),
         buildFolioToastOverlay(theme, l10n, ctrl),
       ],
     );

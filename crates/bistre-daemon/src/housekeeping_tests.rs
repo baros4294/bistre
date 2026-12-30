@@ -172,6 +172,7 @@ async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::e
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: None,
+        post_activity_reclaim_override: None,
         reclaim_count: None,
     }));
     flush_housekeeping_event_bus(&tx).await?;
@@ -248,6 +249,7 @@ async fn tray_active_change_wakes_housekeeping() -> Result<(), Box<dyn std::erro
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: None,
+        post_activity_reclaim_override: None,
         reclaim_count: None,
     };
     assert!(!ctx.is_idle_async().await);
@@ -438,6 +440,7 @@ async fn active_daemon_stays_alive_for_bg_task_exits_after_finish()
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: Some(Duration::from_millis(40)),
+        post_activity_reclaim_override: None,
         reclaim_count: None,
     }));
     // Wait well past idle_wait_override while background task is running with active_runs == 0.
@@ -550,6 +553,7 @@ async fn active_daemon_stays_alive_across_suspend_resume_exits_completion()
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: Some(Duration::from_millis(40)),
+        post_activity_reclaim_override: None,
         reclaim_count: None,
     }));
 
@@ -613,6 +617,7 @@ async fn lifecycle_wake_reclaims_idle_memory_without_app_activity()
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
         idle_wait_override: None,
+        post_activity_reclaim_override: None,
         reclaim_count: Some(Arc::clone(&reclaim_count)),
     }));
     flush_housekeeping_event_bus(&tx).await?;
@@ -647,6 +652,76 @@ async fn lifecycle_wake_reclaims_idle_memory_without_app_activity()
     assert_eq!(
         engine.storage().get_kv_meta("quiescence-probe")?,
         Some("active".to_owned())
+    );
+
+    drop(tx);
+    handle.await?;
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn attached_app_post_run_activity_reclaims_after_settle_delay()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+    let apps = Arc::new(AttachedApps::default());
+    let (shutdown_tx, _shutdown_rx) = watch::channel(false);
+    let (_tray_tx, tray_rx) = watch::channel(false);
+    let (tx, rx) = tokio::sync::broadcast::channel::<EngineEvent>(16);
+    let reclaim_count = Arc::new(AtomicUsize::new(0));
+
+    let handle = bistre_core::task_spawn::spawn_erased(run_housekeeping_loop(HousekeepingLoop {
+        engine: Arc::clone(&engine),
+        data_dir: dir.path().to_path_buf(),
+        shutdown: Arc::new(shutdown_tx),
+        apps: Arc::clone(&apps),
+        active_scoped: false,
+        tray_active: tray_rx,
+        events: bistre_core::EngineEventReceiver::from_plain(rx),
+        cron_wake: Arc::new(Notify::new()),
+        cron_epoch: || 0,
+        initial_delay: Duration::ZERO,
+        idle_wait_override: None,
+        post_activity_reclaim_override: Some(Duration::from_millis(40)),
+        reclaim_count: Some(Arc::clone(&reclaim_count)),
+    }));
+    flush_housekeeping_event_bus(&tx).await?;
+    assert_eq!(reclaim_count.load(Ordering::SeqCst), 1);
+
+    tx.send(EngineEvent::RunFinished {
+        thread_id: "t-stream".to_owned(),
+        node_id: "n-stream".to_owned(),
+        cancelled: false,
+        failed: false,
+    })?;
+    flush_housekeeping_event_bus(&tx).await?;
+    let mut after_finish = false;
+    for _ in 0..200 {
+        if reclaim_count.load(Ordering::SeqCst) >= 2 {
+            after_finish = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(after_finish);
+    // Simulate trailing refreshAfterRun RPC activity right after RunFinished.
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    apps.touch_activity();
+
+    let mut settled = false;
+    for _ in 0..200 {
+        if reclaim_count.load(Ordering::SeqCst) >= 3 {
+            settled = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        settled,
+        "housekeeping must run a trailing quiescence reclaim after post-run app RPCs settle"
     );
 
     drop(tx);

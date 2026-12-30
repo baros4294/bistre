@@ -200,6 +200,40 @@ pub extern "C" fn bistre_alloc_bytes(len: usize) -> *mut u8 {
     .unwrap_or(ptr::null_mut())
 }
 
+/// Non-blocking check returning an already-completed prewarmed `BootSnapshotBytes` buffer
+/// (empty `{ null, 0 }` if prewarm is still in flight or mismatched).
+///
+/// # Safety
+/// `data_dir_ptr` must reference valid readable UTF-8 memory for `data_dir_len` bytes.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_try_take_prewarmed_boot_snapshot_bin(
+    data_dir_ptr: *const u8,
+    data_dir_len: usize,
+    node_window_limit: usize,
+) -> BistreBuf {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds valid slice bounds for the call duration.
+        let Ok(data_dir) = (unsafe { read_utf8(data_dir_ptr, data_dir_len) }) else {
+            return BistreBuf {
+                ptr: ptr::null_mut(),
+                len: 0,
+            };
+        };
+        match crate::state::try_take_ready_prewarmed_boot_snapshot(&data_dir, node_window_limit) {
+            Some(bytes) => into_raw_buf(bytes),
+            None => BistreBuf {
+                ptr: ptr::null_mut(),
+                len: 0,
+            },
+        }
+    }))
+    .unwrap_or(BistreBuf {
+        ptr: ptr::null_mut(),
+        len: 0,
+    })
+}
+
 /// Frees a byte buffer previously allocated and returned by a `bistre_*` C-ABI function.
 ///
 /// # Safety

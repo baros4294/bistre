@@ -101,6 +101,10 @@ class BistreNativeBridge {
       .lookupFunction<_Async2UsizeNative, _Async2UsizeDart>(
         'bistre_init_and_boot_snapshot_bin',
       );
+  late final _SyncBuf1UsizeDart _tryTakePrewarmedBootSnapshotBin = _lib
+      .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
+        'bistre_try_take_prewarmed_boot_snapshot_bin',
+      );
   late final _Async4Dart _synthesizeSpeech = _lib
       .lookupFunction<_Async4Native, _Async4Dart>('bistre_synthesize_speech');
   late final _SubscribeDart _subscribeEvents = _lib
@@ -319,6 +323,19 @@ class BistreNativeBridge {
             _expectString(_invokeAsync((id, cb) => fn(id, dp, dl, kp, kl, cb))),
       ),
     );
+  }
+
+  Uint8List? tryTakePrewarmedBootSnapshotBin({
+    required String dataDir,
+    int nodeWindowLimit = 24,
+  }) {
+    final bytes = _withUtf8(
+      dataDir,
+      (dp, dl) => _takeBufBytes(
+        _tryTakePrewarmedBootSnapshotBin(dp, dl, nodeWindowLimit),
+      ),
+    );
+    return bytes.isEmpty ? null : bytes;
   }
 
   Future<Uint8List> initAndBootSnapshotBin({

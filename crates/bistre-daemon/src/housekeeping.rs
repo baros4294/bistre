@@ -43,6 +43,9 @@ pub(crate) const MAX_SCHEDULE_SLEEP: Duration = Duration::from_mins(5);
 pub(crate) const IDLE_EXIT_GRACE: Duration = Duration::from_secs(10);
 /// Shortest housekeeping sleep: a due job that could not be advanced never makes the loop spin.
 pub(crate) const MIN_SCHEDULE_SLEEP: Duration = Duration::from_secs(1);
+/// Settling window after lifecycle events while an app stays attached so post-run RPC bursts
+/// finish before trailing SQLite/allocator quiescence reclaim runs.
+pub(crate) const POST_ACTIVITY_RECLAIM_DELAY: Duration = Duration::from_secs(3);
 
 pub(crate) fn unix_now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -203,6 +206,8 @@ struct HousekeepingLoop {
     #[cfg(test)]
     idle_wait_override: Option<Duration>,
     #[cfg(test)]
+    post_activity_reclaim_override: Option<Duration>,
+    #[cfg(test)]
     reclaim_count: Option<Arc<std::sync::atomic::AtomicUsize>>,
 }
 
@@ -267,6 +272,7 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
     let mut last_cron_poll = tokio::time::Instant::now();
     let mut last_reclaimed_activity_ms: Option<i64> = None;
     let mut dirty_since_reclaim = true;
+    let mut post_activity_reclaim_at: Option<tokio::time::Instant> = None;
     loop {
         let now_ms = unix_now_ms();
         if needs_cron_poll {
@@ -292,7 +298,7 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
             Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
         });
         let idle = state.idle;
-        let wait_dur = {
+        let base_wait = {
             #[cfg(test)]
             {
                 if idle {
@@ -307,10 +313,17 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
                 housekeeping_wait(until_cron, idle)
             }
         };
-        let deadline = tokio::time::Instant::now() + wait_dur;
+        let now_inst = tokio::time::Instant::now();
+        let deadline = match post_activity_reclaim_at {
+            Some(reclaim_at) => reclaim_at.min(now_inst + base_wait),
+            None => now_inst + base_wait,
+        };
         match wait_housekeeping_wake(deadline, &mut ctx, &tray_changed, wake_epoch).await {
             Wake::Closed => break,
             Wake::Deadline => {
+                if post_activity_reclaim_at.is_some_and(|at| tokio::time::Instant::now() >= at) {
+                    post_activity_reclaim_at = None;
+                }
                 if idle && ctx.is_idle_async().await {
                     tracing::info!(
                         "active-scoped daemon idle after window close; shutting down cleanly"
@@ -331,7 +344,21 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
                 }
                 break;
             }
-            Wake::Lifecycle => dirty_since_reclaim = true,
+            Wake::Lifecycle => {
+                dirty_since_reclaim = true;
+                let delay = {
+                    #[cfg(test)]
+                    {
+                        ctx.post_activity_reclaim_override
+                            .unwrap_or(POST_ACTIVITY_RECLAIM_DELAY)
+                    }
+                    #[cfg(not(test))]
+                    {
+                        POST_ACTIVITY_RECLAIM_DELAY
+                    }
+                };
+                post_activity_reclaim_at = Some(tokio::time::Instant::now() + delay);
+            }
         }
     }
 }
@@ -361,6 +388,8 @@ pub(crate) fn spawn_housekeeping_task(
         initial_delay: Duration::from_millis(500),
         #[cfg(test)]
         idle_wait_override: None,
+        #[cfg(test)]
+        post_activity_reclaim_override: None,
         #[cfg(test)]
         reclaim_count: None,
     }))

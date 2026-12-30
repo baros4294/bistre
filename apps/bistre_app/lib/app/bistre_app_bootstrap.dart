@@ -46,10 +46,11 @@ Future<(Directory, bool)> resolveBistreDataDir({
   return (dir, dev);
 }
 
-Future<(Directory, bool)> _resolveRawBistreDataDir(
-  String envOverride,
-  Map<String, String> env,
-) async {
+/// Synchronously resolves the desktop data directory from environment variables
+/// without async microtasks or disk I/O (mirrors native C++ prewarm resolution).
+(Directory, bool) resolveDesktopDataDirSync([Map<String, String>? envMap]) {
+  final env = envMap ?? Platform.environment;
+  final envOverride = env['BISTRE_DATA_DIR']?.trim() ?? '';
   if (envOverride.isNotEmpty) {
     return (
       Directory(envOverride),
@@ -74,7 +75,22 @@ Future<(Directory, bool)> _resolveRawBistreDataDir(
       );
     }
   }
-  if (kTargetIsAndroid) {
+  final home = env['HOME']?.trim() ?? '';
+  final xdg = env['XDG_DATA_HOME']?.trim() ?? '';
+  final base = xdg.isNotEmpty
+      ? xdg
+      : (home.isNotEmpty ? '$home/.local/share' : Directory.systemTemp.path);
+  return (
+    Directory('$base/${kDebugMode ? 'bistre-dev' : 'bistre'}'),
+    kDebugMode,
+  );
+}
+
+Future<(Directory, bool)> _resolveRawBistreDataDir(
+  String envOverride,
+  Map<String, String> env,
+) async {
+  if (envOverride.isEmpty && kTargetIsAndroid) {
     try {
       final androidDir = await const MethodChannel(kBistreHostChannelName)
           .invokeMethod<String>('getAppDataDir');
@@ -85,15 +101,7 @@ Future<(Directory, bool)> _resolveRawBistreDataDir(
       // Headless unit test without Android host activity.
     }
   }
-  final home = env['HOME']?.trim() ?? '';
-  final xdg = env['XDG_DATA_HOME']?.trim() ?? '';
-  final base = xdg.isNotEmpty
-      ? xdg
-      : (home.isNotEmpty ? '$home/.local/share' : Directory.systemTemp.path);
-  return (
-    Directory('$base/${kDebugMode ? 'bistre-dev' : 'bistre'}'),
-    kDebugMode,
-  );
+  return resolveDesktopDataDirSync(env);
 }
 
 Directory? _findRepoRoot(Directory start, Set<String> visited) {
@@ -177,22 +185,14 @@ void logFirstFrameAfterPaint(Stopwatch? bootClock) {
   });
 }
 
-/// Runs data directory resolution, crash recorder wiring, and engine bootstrap.
-Future<void> runBistreBootstrap({
-  required Stopwatch bootClock,
-  required BistreLocalizationController l10nController,
-  required FolioController folioController,
-  String? prewarmedAndroidDir,
-  VoidCallback? onAfterBootstrap,
-}) async {
-  final (dataDir, isDevEnv) = await resolveBistreDataDir(
-    prewarmedAndroidDir: prewarmedAndroidDir,
-  );
-
+void _installBootstrapCrashHandlers(
+  String dataDirPath,
+  FolioController folioController,
+) {
   void recordCrash(Object error, StackTrace? stack) {
-    CrashRecorder.recordSync(dataDir.path, error, stack);
+    CrashRecorder.recordSync(dataDirPath, error, stack);
     if (folioController.bootState != BootState.ready) {
-      CrashRecorder.recordStartupCrashSync(dataDir.path);
+      CrashRecorder.recordStartupCrashSync(dataDirPath);
     }
   }
 
@@ -205,19 +205,63 @@ Future<void> runBistreBootstrap({
     recordCrash(error, stack);
     return false;
   };
+}
+
+VoidCallback _buildReadyPaintedCallback(
+  Stopwatch bootClock,
+  FolioController folioController,
+  VoidCallback? onAfterBootstrap,
+) => () {
+  debugPrint(
+    '[BISTRE_PERF] chat_ready_ms=${bootClock.elapsedMilliseconds} threads=${folioController.threads.length}',
+  );
+  if (onAfterBootstrap != null) Timer(Duration.zero, onAfterBootstrap);
+};
+
+/// Attempts non-blocking consumption of an already-completed native C++ prewarmed
+/// `BootSnapshot` before `runApp` so Frame 1 renders the ready chat directly.
+bool tryRunPrewarmedDesktopBootstrap({
+  required Stopwatch bootClock,
+  required FolioController folioController,
+  VoidCallback? onAfterBootstrap,
+}) {
+  final (dataDir, isDevEnv) = resolveDesktopDataDirSync();
+  folioController.isDevEnvironment = isDevEnv;
+  final ready = folioController.lifecycleController
+      .tryBootstrapFromPrewarmedSync(
+        dataDir.path,
+        onReadyPainted: _buildReadyPaintedCallback(
+          bootClock,
+          folioController,
+          onAfterBootstrap,
+        ),
+      );
+  if (ready) _installBootstrapCrashHandlers(dataDir.path, folioController);
+  return ready;
+}
+
+/// Runs data directory resolution, crash recorder wiring, and engine bootstrap.
+Future<void> runBistreBootstrap({
+  required Stopwatch bootClock,
+  required BistreLocalizationController l10nController,
+  required FolioController folioController,
+  String? prewarmedAndroidDir,
+  VoidCallback? onAfterBootstrap,
+}) async {
+  final (dataDir, isDevEnv) = await resolveBistreDataDir(
+    prewarmedAndroidDir: prewarmedAndroidDir,
+  );
+  _installBootstrapCrashHandlers(dataDir.path, folioController);
 
   folioController.isDevEnvironment = isDevEnv;
   await folioController.lifecycleController.bootstrap(
     dataDir.path,
     deferPostBoot: true,
-    onReadyPainted: () {
-      debugPrint(
-        '[BISTRE_PERF] chat_ready_ms=${bootClock.elapsedMilliseconds} threads=${folioController.threads.length}',
-      );
-      if (onAfterBootstrap != null) {
-        Timer(Duration.zero, onAfterBootstrap);
-      }
-    },
+    onReadyPainted: _buildReadyPaintedCallback(
+      bootClock,
+      folioController,
+      onAfterBootstrap,
+    ),
   );
 }
 
@@ -293,12 +337,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     );
   }
 
-  void _onDesktopBootStateChanged() {
-    if (widget.folioController.bootState == BootState.loading) return;
-    if (_waitingBootReady) {
-      _waitingBootReady = false;
-      widget.folioController.session.removeListener(_onDesktopBootStateChanged);
-    }
+  void _scheduleDeferredHostSetup() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       Timer(Duration.zero, () {
@@ -309,16 +348,27 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     });
   }
 
+  void _onDesktopBootStateChanged() {
+    if (widget.folioController.bootState == BootState.loading) return;
+    if (_waitingBootReady) {
+      _waitingBootReady = false;
+      widget.folioController.session.removeListener(_onDesktopBootStateChanged);
+    }
+    _scheduleDeferredHostSetup();
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.folioController.liveTurn.coalescePerVsync = true;
-    if (widget.deferHostListenersUntilReady &&
-        kTargetIsDesktop &&
-        widget.folioController.bootState == BootState.loading) {
-      _waitingBootReady = true;
-      widget.folioController.session.addListener(_onDesktopBootStateChanged);
+    if (widget.deferHostListenersUntilReady && kTargetIsDesktop) {
+      if (widget.folioController.bootState == BootState.loading) {
+        _waitingBootReady = true;
+        widget.folioController.session.addListener(_onDesktopBootStateChanged);
+      } else {
+        _scheduleDeferredHostSetup();
+      }
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
