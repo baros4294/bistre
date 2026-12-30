@@ -2,10 +2,10 @@
 //! Tier-3 shell-interpreter approval policy (`3D-P0-2`/`D1-02`, `D1-05`).
 
 #[cfg(feature = "desktop-host")]
-use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 use std::path::PathBuf;
 
+use bistre_protocol::ThinDeserialize;
 #[cfg(feature = "desktop-host")]
 use tokio::process::Command;
 

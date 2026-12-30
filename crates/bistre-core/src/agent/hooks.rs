@@ -2,13 +2,13 @@
 //! loaded from `.bistre/hooks.json` with strict timeout and environment secret stripping.
 
 #[cfg(feature = "desktop-host")]
-use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 #[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
 #[cfg(feature = "desktop-host")]
 use bistre_protocol::BistreResult;
+use bistre_protocol::ThinDeserialize;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "desktop-host")]

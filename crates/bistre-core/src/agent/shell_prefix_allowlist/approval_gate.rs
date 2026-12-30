@@ -1,10 +1,11 @@
 //! Approval-gate resolution, speculative-verify interpreter gating, steering-feedback
 //! formatting, and pending-approval wire registration.
 
-use bistre_protocol::ThinDeserialize;
 use std::path::Path;
 use std::sync::Arc;
 
+#[cfg(feature = "desktop-host")]
+use bistre_protocol::ThinDeserialize;
 use bistre_storage::StorageHandle;
 
 #[cfg(feature = "desktop-host")]
