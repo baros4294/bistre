@@ -1038,7 +1038,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
                 )
                 return plan, ci_planner.format_outputs(plan)
 
-        # Simulate PR #969: editing only flutter-desktop in ci.yml.
+        # Editing only flutter-desktop in ci.yml stays scoped to desktop jobs.
         desktop_edit = base_workflow.replace("echo desktop-flags", "echo desktop-flags-v2")
         pr_plan, pr_out = run_case(desktop_edit, is_main_commit=False)
         self.assertEqual(pr_out["android"], "false")
