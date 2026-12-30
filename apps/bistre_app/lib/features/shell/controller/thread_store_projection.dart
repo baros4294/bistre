@@ -35,6 +35,26 @@ mixin _ThreadStoreProjection on _ThreadStoreState {
     return null;
   }
 
+  ThreadDagProjection get dagProjection {
+    final proj = renderProjection;
+    final sig = Object.hash(
+      identityHashCode(proj),
+      identityHashCode(treeOutline),
+      treeOutline.length,
+      branchSelectionVersion,
+      Object.hashAllUnordered(comparingBranchParents),
+    );
+    if (_dagProjection != null && _dagProjectionSig == sig) {
+      return _dagProjection!;
+    }
+    _dagProjectionSig = sig;
+    return _dagProjection = ThreadDagProjection.build(
+      outline: treeOutline,
+      projection: proj,
+      comparingParents: comparingBranchParents,
+    );
+  }
+
   List<EngineNode> get visibleBranchNodes {
     final proj = renderProjection;
     if (proj.rows.isEmpty) return const <EngineNode>[];
@@ -256,6 +276,7 @@ mixin _ThreadStoreProjection on _ThreadStoreState {
     }
     if (treeOutline != null || !preserveOptionalPanels) {
       this.treeOutline = treeOutline ?? const <EngineTreeOutlineNode>[];
+      _dagProjection = null;
     }
   }
 
@@ -275,7 +296,6 @@ mixin _ThreadStoreProjection on _ThreadStoreState {
         resetUnfoldedBranches();
       }
     }
-    ensureOpenTab(thread.id);
     activeThread = thread;
     renderProjectionSeq++;
     this.renderProjectionKey = renderProjectionKey;
@@ -341,6 +361,7 @@ mixin _ThreadStoreProjection on _ThreadStoreState {
     final result = await gateway.listTreeOutline(tid);
     if (!isCurrent()) return false;
     treeOutline = result;
+    _dagProjection = null;
     return true;
   }
 }

@@ -215,69 +215,68 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
     );
   }
 
-  Widget _buildModelList(
+  Widget _buildModelSliver(
     BistreThemeData theme,
     BistreLocalizationController l10n, {
     required List<ModelPickerListItem> items,
     required List<int> optIdx,
     required int hlIdx,
-    required bool unified,
+    required bool wideLedger,
     required bool showProviderBadge,
     required double rowMinHeight,
     required bool Function(ModelPickerOption) isActive,
-  }) => ListView.separated(
-    key: const Key('model_picker_list'),
-    controller: unified ? null : _listScroll,
-    shrinkWrap: unified || items.length <= 12,
-    physics: unified ? const NeverScrollableScrollPhysics() : null,
+  }) => SliverPadding(
     padding: BistreSpacing.steb(12, 2, 12, 8),
-    itemCount: items.length,
-    separatorBuilder: (_, _) => const FolioDivider(),
-    itemBuilder: (_, i) => switch (items[i]) {
-      ModelPickerSectionItem(
-        :final title,
-        :final sectionKey,
-        :final provider,
-        :final count,
-      ) =>
-        buildModelPickerSectionHeader(
+    sliver: SliverList.separated(
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const FolioDivider(),
+      itemBuilder: (_, i) => switch (items[i]) {
+        ModelPickerSectionItem(
+          :final title,
+          :final sectionKey,
+          :final provider,
+          :final count,
+        ) =>
+          buildModelPickerSectionHeader(
+            theme,
+            title,
+            key: ValueKey('model_picker_section_$sectionKey'),
+            provider: provider,
+            count: count,
+          ),
+        ModelPickerOptionItem(:final option) => buildModelPickerOptionRow(
           theme,
-          title,
-          key: ValueKey('model_picker_section_$sectionKey'),
-          provider: provider,
-          count: count,
-        ),
-      ModelPickerOptionItem(:final option) => buildModelPickerOptionRow(
-        theme,
-        l10n,
-        option,
-        selected: isActive(option),
-        highlighted: _keyboardHighlight && i == hlIdx,
-        showProviderBadge: showProviderBadge,
-        minHeight: rowMinHeight,
-        isFavorite: _ctrl.catalog.isFavoriteModel(
-          option.provider.id,
-          option.modelId,
-        ),
-        onHoverChanged: (inside) {
-          if (!inside) return;
-          final pos = optIdx.indexOf(i);
-          if (pos >= 0 &&
-              (_highlightedOptionIdx != pos || _keyboardHighlight)) {
-            _mutate(() {
-              _highlightedOptionIdx = pos;
-              _keyboardHighlight = false;
-            });
-          }
-        },
-        onToggleFavorite: () => unawaited(
-          _ctrl.modelCatalogController.toggleFavoriteModel(
+          l10n,
+          option,
+          selected: isActive(option),
+          highlighted: _keyboardHighlight && i == hlIdx,
+          wideLedger: wideLedger,
+          showProviderBadge: showProviderBadge,
+          minHeight: rowMinHeight,
+          isFavorite: _ctrl.catalog.isFavoriteModel(
             option.provider.id,
             option.modelId,
           ),
+          onHoverChanged: (inside) {
+            if (!inside) return;
+            final pos = optIdx.indexOf(i);
+            if (pos >= 0 &&
+                (_highlightedOptionIdx != pos || _keyboardHighlight)) {
+              _mutate(() {
+                _highlightedOptionIdx = pos;
+                _keyboardHighlight = false;
+              });
+            }
+          },
+          onToggleFavorite: () => unawaited(
+            _ctrl.modelCatalogController.toggleFavoriteModel(
+              option.provider.id,
+              option.modelId,
+            ),
+          ),
+          onSelect: () => _selectOption(option),
         ),
-        onSelect: () => _selectOption(option),
-      ),
-    },
+      },
+    ),
   );
 }

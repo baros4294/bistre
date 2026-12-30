@@ -250,7 +250,6 @@ class _BistreCopyIconButtonState extends State<BistreCopyIconButton>
       semanticsLabel: _copied
           ? (widget.copiedSemanticsLabel ?? widget.semanticsLabel)
           : widget.semanticsLabel,
-      deferChrome: widget.deferChrome,
       onPressed: _handlePress,
     );
   }

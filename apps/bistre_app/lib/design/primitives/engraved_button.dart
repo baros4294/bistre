@@ -306,8 +306,7 @@ class _EngravedButtonState extends State<EngravedButton> {
           expanded: widget.expanded,
           selected: widget.selected,
           inMutuallyExclusiveGroup: widget.inMutuallyExclusiveGroup,
-          pressScale: 0.96,
-          hoverScale: 1.012,
+          pressScale: 0.98,
           stateBuilder: (context, hovered, focused, pressed) {
             final palette = _resolvePalette(
               theme,
@@ -315,9 +314,6 @@ class _EngravedButtonState extends State<EngravedButton> {
               hovered: hovered,
               pressed: pressed,
             );
-            final baseShadows = enabled && widget.primary && !pressed
-                ? (hovered ? folioCardShadows(theme) : theme.cardShadow)
-                : const <BoxShadow>[];
             return EaseDecoration(
               snap: pressed,
               decoration: bistreBox(
@@ -325,11 +321,8 @@ class _EngravedButtonState extends State<EngravedButton> {
                 radius: widget.pill ? BistreRadius.full : BistreRadius.control,
                 borderColor: palette.outline,
                 boxShadow: enabled && focused
-                    ? calibratedFocusRingShadows(
-                        theme,
-                        baseShadows: baseShadows,
-                      )
-                    : (baseShadows.isEmpty ? null : baseShadows),
+                    ? calibratedFocusRingShadows(theme)
+                    : null,
               ),
               child: _buildContent(
                 context,

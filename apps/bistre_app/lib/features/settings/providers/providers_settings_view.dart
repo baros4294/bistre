@@ -457,7 +457,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                 BistreLocalizations.of(context),
                 ctrl,
                 _selectedProvider(),
-              ),
+              ).rail(),
             ),
           ),
         ),

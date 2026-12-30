@@ -43,7 +43,6 @@ _bootJourney2App(WidgetTester tester, {required String prefix}) async {
       walletDailyCeilingMicros: null,
       fontSizePx: 16,
       lineHeightBps: 16500,
-      readingWidthPx: 720,
       activeProviderId: provider.id,
       activeModelId: 'loopback-j2-model',
     ),

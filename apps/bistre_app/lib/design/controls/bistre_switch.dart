@@ -46,10 +46,8 @@ class BistreSwitch extends StatefulWidget {
 }
 
 class _BistreSwitchState extends State<BistreSwitch>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   late final AnimationController _glideCtrl;
-  late final AnimationController _pressCtrl;
-  late final Listenable _paintListenable;
 
   double get _target => widget.value ? 1.0 : 0.0;
 
@@ -62,40 +60,22 @@ class _BistreSwitchState extends State<BistreSwitch>
   void initState() {
     super.initState();
     _glideCtrl = AnimationController(vsync: this, value: _target);
-    _pressCtrl = AnimationController(
-      vsync: this,
-      duration: BistreMotion.press,
-      reverseDuration: BistreMotion.press,
-    );
-    _paintListenable = Listenable.merge(<Listenable>[_glideCtrl, _pressCtrl]);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_shouldReduce(context)) {
-      if (_glideCtrl.isAnimating || _glideCtrl.value != _target) {
-        _glideCtrl
-          ..stop()
-          ..value = _target;
-      }
-      if (_pressCtrl.isAnimating || _pressCtrl.value != 0.0) {
-        _pressCtrl
-          ..stop()
-          ..value = 0.0;
-      }
+    if (_shouldReduce(context) &&
+        (_glideCtrl.isAnimating || _glideCtrl.value != _target)) {
+      _glideCtrl
+        ..stop()
+        ..value = _target;
     }
   }
 
   @override
   void didUpdateWidget(BistreSwitch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.enabled &&
-        (_pressCtrl.value != 0.0 || _pressCtrl.isAnimating)) {
-      _pressCtrl
-        ..stop()
-        ..value = 0.0;
-    }
     if (oldWidget.value == widget.value) return;
     if (_shouldReduce(context)) {
       _glideCtrl
@@ -117,13 +97,7 @@ class _BistreSwitchState extends State<BistreSwitch>
   @override
   void dispose() {
     _glideCtrl.dispose();
-    _pressCtrl.dispose();
     super.dispose();
-  }
-
-  void _setPressed(bool pressed) {
-    if (!widget.enabled || _shouldReduce(context)) return;
-    unawaited(pressed ? _pressCtrl.forward() : _pressCtrl.reverse());
   }
 
   void _toggle() {
@@ -145,34 +119,24 @@ class _BistreSwitchState extends State<BistreSwitch>
         pressScale: 1.0,
         focusBorderRadius: BistreSwitchMetrics.focusRadius,
         onTap: enabled ? _toggle : null,
-        builder: (context, hovered, _) => Listener(
-          behavior: HitTestBehavior.translucent,
-          onPointerDown: enabled ? (_) => _setPressed(true) : null,
-          onPointerUp: enabled ? (_) => _setPressed(false) : null,
-          onPointerCancel: enabled ? (_) => _setPressed(false) : null,
-          child: RepaintBoundary(
-            child: SizedBox(
-              width: BistreSwitchMetrics.trackWidth,
-              height: BistreSwitchMetrics.trackHeight,
-              child: AnimatedBuilder(
-                animation: _paintListenable,
-                builder: (context, _) => CustomPaint(
-                  size: const Size(
-                    BistreSwitchMetrics.trackWidth,
-                    BistreSwitchMetrics.trackHeight,
-                  ),
-                  painter: ArchitecturalSwitchPainter(
-                    progress: _glideCtrl.value.clamp(0.0, 1.0),
-                    press: reduce
-                        ? 0.0
-                        : BistreMotion.easeOut.transform(
-                            _pressCtrl.value.clamp(0.0, 1.0),
-                          ),
-                    theme: theme,
-                    enabled: enabled,
-                    hovered: hovered,
-                    isRtl: isRtl,
-                  ),
+        stateBuilder: (context, hovered, _, pressed) => RepaintBoundary(
+          child: SizedBox(
+            width: BistreSwitchMetrics.trackWidth,
+            height: BistreSwitchMetrics.trackHeight,
+            child: AnimatedBuilder(
+              animation: _glideCtrl,
+              builder: (context, _) => CustomPaint(
+                size: const Size(
+                  BistreSwitchMetrics.trackWidth,
+                  BistreSwitchMetrics.trackHeight,
+                ),
+                painter: ArchitecturalSwitchPainter(
+                  progress: _glideCtrl.value.clamp(0.0, 1.0),
+                  press: reduce || !enabled || !pressed ? 0.0 : 1.0,
+                  theme: theme,
+                  enabled: enabled,
+                  hovered: hovered,
+                  isRtl: isRtl,
                 ),
               ),
             ),

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/folio_activity_indicators.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -282,7 +283,10 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
             bistreColumn([
               const FolioDivider(),
               if (_loading)
-                LiveHairlineActivityRule(
+                FolioProgressBar(
+                  progress: -1,
+                  height: 2.0,
+                  borderless: true,
                   color: theme.accentBrass,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                 ),

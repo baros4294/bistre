@@ -114,8 +114,6 @@ class UiPrefsStore extends ChangeNotifier {
   String? lastWindowTitleKey;
   int historyMessageLimit = 0;
 
-  bool get studioPaneOpen => workbenchOpen;
-
   bool toggleWorkbenchState({WorkbenchTab? tab}) {
     if (tab == null) {
       workbenchOpen = !workbenchOpen;

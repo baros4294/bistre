@@ -11,7 +11,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_ledger_widgets.dart' show SettingsRubricRow;
 import '../shared/settings_rows.dart' show SettingsInputActionBar;
 
 /// Search of the public MCP Registry inside the MCP servers card. Core leaves out servers
@@ -181,14 +180,9 @@ class _McpRegistryRow extends StatelessWidget {
     final target = s.transport == 'http'
         ? s.url
         : <String>[s.command, ...s.args].join(' ');
-    final railColor = added
-        ? (theme.reducedEffects ? theme.borderControl : theme.statusOk)
-        : theme.accentBrass.withValues(alpha: 0);
-    return SettingsRubricRow(
-      rubricColor: railColor,
-      rubricInset: 6,
+    return Padding(
       padding: BistreSpacing.steb(
-        12,
+        0,
         BistreSpacing.s12,
         BistreSpacing.s4,
         BistreSpacing.s12,

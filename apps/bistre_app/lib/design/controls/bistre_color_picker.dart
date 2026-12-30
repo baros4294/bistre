@@ -10,7 +10,6 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_color_picker_controls.dart';
-import 'bistre_color_picker_painters.dart';
 import 'press_feedback.dart';
 
 export 'bistre_color_picker_controls.dart' show BistreColorContrastLedger;
@@ -46,6 +45,12 @@ class BistreColorPickerButton extends StatefulWidget {
 class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
+
+  @override
+  void dispose() {
+    _popover.dispose();
+    super.dispose();
+  }
 
   Color _swatchBorderColor(BistreThemeData theme, bool open) {
     if (theme.reducedEffects) return theme.borderControl;
@@ -83,11 +88,20 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                     onPressed: _popover.toggle,
                     child: SizedBox.square(
                       dimension: 28,
-                      child: bistrePanel(
-                        widget.color,
-                        radius: BistreRadius.chip,
-                        border: _swatchBorderColor(theme, open),
-                        borderWidth: open ? 2 : 1,
+                      child: DecoratedBox(
+                        decoration: bistreBox(
+                          color: widget.color,
+                          radius: BistreRadius.chip,
+                          borderColor: _swatchBorderColor(theme, open),
+                          boxShadow: open && !theme.reducedEffects
+                              ? [
+                                  BoxShadow(
+                                    color: theme.accentBrass,
+                                    spreadRadius: 1.0,
+                                  ),
+                                ]
+                              : null,
+                        ),
                       ),
                     ),
                   ),
@@ -256,13 +270,12 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final dir = Directionality.of(context);
-    final currentColor = _hsv.toColor();
-    final oklch = BistreHsv.oklchFromColor(currentColor);
+  Widget _buildHexAndContrastRow(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    Color currentColor,
+  ) {
     final against = widget.contrastAgainst;
     final ratio = against == null
         ? null
@@ -270,7 +283,77 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     final apcaLc = against == null
         ? null
         : BistreAccentOption.apcaAbsLc(currentColor, against);
+    final darkBg = against != null && against.computeLuminance() < 0.18;
+    return bistreWrap(
+      [
+        SizedBox.square(
+          dimension: 26,
+          child: bistrePanel(
+            currentColor,
+            border: theme.borderControl,
+            radius: BistreRadius.chip,
+          ),
+        ),
+        SizedBox(
+          width: textScaledWidth(context, 108).clamp(108.0, 168.0),
+          child: QuillInput(
+            controller: _hexCtrl,
+            focusNode: _hexFocus,
+            placeholder: l10n.t(L10nKey.placeholderHexColor),
+            semanticsLabel: l10n.t(L10nKey.settingsAppearanceHexColorLabel),
+            hasError: _hexInvalid,
+            maxLines: 1,
+            compact: true,
+            submitOnEnter: false,
+            textDirection: TextDirection.ltr,
+            onChanged: _onHexInputChanged,
+            onSubmitted: _onHexInputSubmitted,
+          ),
+        ),
+        if (ratio != null && against != null)
+          KeyedSubtree(
+            key: const ValueKey<String>('color_picker_contrast_ledger'),
+            child: Semantics(
+              label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
+                'ratio': ratio.toStringAsFixed(1),
+              }),
+              child: bistreRow([
+                bistrePanel(
+                  against,
+                  radius: const BorderRadius.all(
+                    Radius.circular(BistreRadius.r4),
+                  ),
+                  border: theme.borderHairline,
+                  padding: BistreSpacing.xy(5, 2),
+                  child: InkText.caption(
+                    'Aa',
+                    color: currentColor,
+                    fontWeight: FontWeight.w600,
+                    singleLine: true,
+                  ),
+                ),
+                BistreColorContrastLedger(
+                  ratio: ratio,
+                  apcaLc: apcaLc,
+                  isDarkSurface: darkBg,
+                ),
+              ], spacing: 6),
+            ),
+          ),
+      ],
+      spacing: BistreSpacing.s8,
+      runSpacing: BistreSpacing.s4,
+      center: true,
+    );
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final dir = Directionality.of(context);
+    final currentColor = _hsv.toColor();
+    final oklch = BistreHsv.oklchFromColor(currentColor);
     final content = bistreColumn([
       BistreColorSvPad(
         hsv: _hsv,
@@ -292,7 +375,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         barHeight: 18,
         desktopHitHeight: 36,
         formatValue: (v) => '${v.round()}',
-        bgPainter: HueSpectrumPainter(textDirection: dir),
+        bgPainter: LinearSpectrumPainter(
+          colors: BistreHsv.hueSpectrumColors(),
+          textDirection: dir,
+        ),
         onValueChanged: (h, {required coalesce, commit = false}) => _updateHsv(
           BistreHsv(hue: h, saturation: _hsv.saturation, value: _hsv.value),
           coalesce: coalesce,
@@ -312,72 +398,15 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
         barHeight: 16,
         desktopHitHeight: 30,
         formatValue: (v) => '${(v * 100.0).round().clamp(0, 100)}%',
-        bgPainter: OklchLightnessPainter(
-          chroma: oklch.c,
-          hue: oklch.h,
+        bgPainter: LinearSpectrumPainter(
+          colors: BistreHsv.oklchLightnessRampColors(oklch.c, oklch.h),
           textDirection: dir,
         ),
         onValueChanged: _applyOklchLightness,
         onPointerCancel: _finishDrag,
       ),
       const SizedBox(height: BistreSpacing.s8),
-      bistreWrap(
-        [
-          SizedBox.square(
-            dimension: 26,
-            child: bistrePanel(
-              currentColor,
-              border: theme.borderControl,
-              radius: BistreRadius.chip,
-            ),
-          ),
-          SizedBox(
-            width: textScaledWidth(context, 108).clamp(108.0, 168.0),
-            child: QuillInput(
-              controller: _hexCtrl,
-              focusNode: _hexFocus,
-              placeholder: l10n.t(L10nKey.placeholderHexColor),
-              semanticsLabel: l10n.t(L10nKey.settingsAppearanceHexColorLabel),
-              hasError: _hexInvalid,
-              maxLines: 1,
-              compact: true,
-              submitOnEnter: false,
-              textDirection: TextDirection.ltr,
-              onChanged: _onHexInputChanged,
-              onSubmitted: _onHexInputSubmitted,
-            ),
-          ),
-          if (ratio != null && against != null)
-            KeyedSubtree(
-              key: const ValueKey<String>('color_picker_contrast_ledger'),
-              child: Semantics(
-                label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
-                  'ratio': ratio.toStringAsFixed(1),
-                }),
-                child: bistreRow([
-                  bistrePanel(
-                    against,
-                    radius: const BorderRadius.all(
-                      Radius.circular(BistreRadius.r4),
-                    ),
-                    border: theme.borderHairline,
-                    padding: BistreSpacing.xy(5, 2),
-                    child: InkText.caption(
-                      'Aa',
-                      color: currentColor,
-                      fontWeight: FontWeight.w600,
-                      singleLine: true,
-                    ),
-                  ),
-                  BistreColorContrastLedger(ratio: ratio, apcaLc: apcaLc),
-                ], spacing: 6),
-              ),
-            ),
-        ],
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s4,
-        center: true,
-      ),
+      _buildHexAndContrastRow(context, theme, l10n, currentColor),
       const SizedBox(height: BistreSpacing.s4),
       Directionality(
         textDirection: TextDirection.ltr,
@@ -386,7 +415,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
           radius: const BorderRadius.all(Radius.circular(BistreRadius.r4)),
           padding: BistreSpacing.xy(8, 4),
           child: InkText.caption(
-            'OKLCH  L ${(oklch.l * 100).round()}% · C ${oklch.c.toStringAsFixed(2)} · H ${oklch.h.round()}°',
+            'OKLCH  L ${(oklch.l * 100).round()}%  C ${oklch.c.toStringAsFixed(2)}  H ${oklch.h.round()}°',
             key: const ValueKey<String>('color_picker_oklch_readout'),
             color: theme.inkSecondary,
             tabularFigures: true,
@@ -399,7 +428,6 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
           message: l10n.t(L10nKey.settingsAppearanceInvalidHexColor),
         ),
     ]);
-
     return widget.compact ? content : FolioSurface(child: content);
   }
 }

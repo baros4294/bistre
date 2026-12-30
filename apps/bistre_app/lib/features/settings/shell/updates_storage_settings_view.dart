@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
 import '../shared/settings_layout_surface.dart';
@@ -135,12 +135,8 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 ? theme.borderControl
                 : theme.borderHairline,
             padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 6, 4),
-            child: SettingsRubricRow(
-              rubricKey: const Key('storage_data_dir_rubric'),
-              rubricColor: ctrl.isDevEnvironment
-                  ? theme.statusWarn
-                  : theme.borderHairline,
-              padding: EdgeInsets.zero,
+            child: KeyedSubtree(
+              key: const Key('storage_data_dir_rubric'),
               child: bistreRow([
                 OwnDirection(
                   text: dataDir,

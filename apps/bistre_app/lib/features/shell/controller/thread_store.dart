@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../../../app/shell_notifiers.dart';
+import '../../../bridge/action_stream.dart' show BranchCompareFrame;
 import '../../../bridge/bistre_engine.dart';
 import '../../chat/markdown/markdown_folio_view.dart';
 import 'stores/thread_transition_coordinator.dart';
+import 'thread_dag_projection.dart';
 
 export 'stores/thread_transition_coordinator.dart'
     show BranchStateToken, ThreadTransitionCoordinator, ThreadTransitionToken;
+export 'thread_dag_projection.dart';
 
 part 'thread_store_projection.dart';
 
@@ -77,12 +80,15 @@ abstract class _ThreadStoreState extends ChangeNotifier {
     _visibleNodesCache = const <EngineNode>[];
     _loadedSpendFor = null;
     _loadedSpendMicros = 0;
+    _dagProjection = null;
   }
 
   EngineRenderProjection? _visibleNodesCacheFor;
   List<EngineNode> _visibleNodesCache = const <EngineNode>[];
   EngineRenderProjection? _loadedSpendFor;
   int _loadedSpendMicros = 0;
+  ThreadDagProjection? _dagProjection;
+  int _dagProjectionSig = 0;
 
   String? renderProjectionKey;
   int renderProjectionSeq = 0;
@@ -109,7 +115,9 @@ abstract class _ThreadStoreState extends ChangeNotifier {
     compareHydrationError.clear();
     compareSiblingsByParent.clear();
     compareDescendantsById.clear();
+    compareFramesByParent.clear();
     lastJumpedPromptNodeId = null;
+    _dagProjection = null;
   }
 
   final Set<String> comparingBranchParents = <String>{};
@@ -120,6 +128,8 @@ abstract class _ThreadStoreState extends ChangeNotifier {
   final Map<String, List<EngineNode>> compareSiblingsByParent =
       <String, List<EngineNode>>{};
   final Map<String, int> compareDescendantsById = <String, int>{};
+  final Map<String, (int, BranchCompareFrame)> compareFramesByParent =
+      <String, (int, BranchCompareFrame)>{};
   String? lastJumpedPromptNodeId;
 
   Map<String, EngineNode> get unfoldedNodesById => <String, EngineNode>{
@@ -132,7 +142,6 @@ abstract class _ThreadStoreState extends ChangeNotifier {
   int branchSelectionVersion = 0;
   int lastProjectedBranchVersion = -1;
 
-  final List<String> openTabIds = [];
   final Set<String> manuallyRenamedThreads = {};
 
   final ThreadTransitionCoordinator transitions = ThreadTransitionCoordinator();
@@ -168,12 +177,6 @@ abstract class _ThreadStoreState extends ChangeNotifier {
     if (activeId == null) return;
     final refreshed = findThread(activeId);
     if (refreshed != null) activeThread = refreshed;
-  }
-
-  void ensureOpenTab(String threadId) {
-    if (openTabIds.contains(threadId)) return;
-    openTabIds.add(threadId);
-    if (openTabIds.length > ThreadStore.kMaxOpenTabs) openTabIds.removeAt(0);
   }
 
   EngineThread? findThread(String threadId) =>
@@ -259,7 +262,6 @@ class ThreadStore extends _ThreadStoreState with _ThreadStoreProjection {
   ThreadStore({required super.defaultThreadTitle});
 
   static const Duration searchDebounce = Duration(milliseconds: 150);
-  static const int kMaxOpenTabs = 8;
   static const int kFeedPage = 60;
   static const int kInitialNodesPageSize = 24;
   static const int kBootThreadsPageSize = 20;

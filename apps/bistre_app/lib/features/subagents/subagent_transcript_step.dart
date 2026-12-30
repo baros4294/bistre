@@ -12,29 +12,12 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../studio/studio_telemetry_widgets.dart' show runStatusPresentation;
 import 'subagent_live_drawer_parts.dart' show SubagentInlineErrorBanner;
 import 'subagent_models.dart';
 
-/// Maps a subagent [EngineRunStatus] to its geometric [BistreStatusShape].
-BistreStatusShape subagentRunStatusShape(EngineRunStatus status) =>
-    switch (status) {
-      EngineRunStatus.completed => BistreStatusShape.filledCheck,
-      EngineRunStatus.failed ||
-      EngineRunStatus.indeterminateHalt ||
-      EngineRunStatus.conflictPreserved => BistreStatusShape.triangle,
-      EngineRunStatus.waitingApproval ||
-      EngineRunStatus.waitingForTasks ||
-      EngineRunStatus.reviewPending ||
-      EngineRunStatus.backoffWait => BistreStatusShape.dot,
-      EngineRunStatus.stopped ||
-      EngineRunStatus.interrupted ||
-      EngineRunStatus.cancelled ||
-      EngineRunStatus.incomplete ||
-      EngineRunStatus.sleepPaused => BistreStatusShape.dash,
-      EngineRunStatus.running => BistreStatusShape.ring,
-    };
-
 BistreStatusShape _subagentStepStatusShape(
+  BistreThemeData theme,
   String status, {
   bool errorFlag = false,
 }) {
@@ -45,7 +28,7 @@ BistreStatusShape _subagentStepStatusShape(
     return BistreStatusShape.triangle;
   }
   return switch (EngineRunStatus.tryParse(normalized)) {
-    final parsed? => subagentRunStatusShape(parsed),
+    final parsed? => runStatusPresentation(theme, parsed).$2,
     null => BistreStatusShape.ring,
   };
 }
@@ -121,6 +104,7 @@ class SubagentStepRow extends StatelessWidget {
     final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
     final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
     final sShape = _subagentStepStatusShape(
+      t,
       row.status,
       errorFlag: row.errorFlag,
     );
@@ -210,7 +194,7 @@ class SubagentStepRow extends StatelessWidget {
                     VSyncDisclosureChevron(
                       open: open,
                       vertical: true,
-                      size: 12,
+                      size: 16,
                       color: t.inkMuted,
                       reduceMotionOverride: reduceMotionOverride,
                     ),

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
@@ -10,11 +8,32 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/host_bridge.dart';
-import '../../shell/controller/folio_controller.dart';
 import 'composer_action_buttons.dart';
 
 export 'composer_action_buttons.dart';
+
+/// Inherited scope exposing the enclosing composer sheet's [GlobalKey] so
+/// popovers anchor vertically above the composer's top edge.
+class ComposerPopoverAnchorScope extends InheritedWidget {
+  const ComposerPopoverAnchorScope({
+    super.key,
+    required this.sheetKey,
+    required super.child,
+  });
+
+  final GlobalKey sheetKey;
+
+  static BuildContext? maybeOf(BuildContext context) {
+    final scope = context
+        .getInheritedWidgetOfExactType<ComposerPopoverAnchorScope>();
+    final ctx = scope?.sheetKey.currentContext;
+    return ctx != null && ctx.mounted ? ctx : null;
+  }
+
+  @override
+  bool updateShouldNotify(ComposerPopoverAnchorScope oldWidget) =>
+      sheetKey != oldWidget.sheetKey;
+}
 
 /// Elevated composer dock surface used by [FolioComposer].
 Widget bistreComposerSheet(
@@ -31,43 +50,12 @@ Widget bistreComposerSheet(
     color: theme.bgElevated,
     borderRadius: BistreRadius.modal,
     border: Border.all(color: focused ? theme.accentBrass : idleBorder),
-    boxShadow: const <BoxShadow>[],
+    boxShadow: folioFloatingShadows(theme, focused: focused),
   );
   final Widget sheet = (theme.reducedEffects || reduceMotionOverride)
       ? DecoratedBox(key: key, decoration: decoration, child: child)
       : EaseDecoration(key: key, decoration: decoration, child: child);
   return RepaintBoundary(child: sheet);
-}
-
-/// Floating shadow halo wrapping [bistreComposerSheet] so the inner sheet
-/// keeps its crisp hairline border without triggering nested-shadow assertions.
-Widget bistreComposerSheetHalo(
-  BuildContext context,
-  BistreThemeData theme, {
-  Key? sheetKey,
-  required bool focused,
-  bool reduceMotionOverride = false,
-  required Widget child,
-}) {
-  final reduceMotion = BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: reduceMotionOverride,
-  );
-  final dec = BoxDecoration(
-    borderRadius: const BorderRadius.all(Radius.circular(BistreRadius.r14 + 1)),
-    boxShadow: folioFloatingShadows(theme, focused: focused),
-  );
-  final inner = bistreComposerSheet(
-    theme,
-    key: sheetKey,
-    focused: focused,
-    reduceMotionOverride: reduceMotion,
-    child: child,
-  );
-  const key = Key('composer_sheet_halo');
-  return reduceMotion
-      ? DecoratedBox(key: key, decoration: dec, child: inner)
-      : EaseDecoration(key: key, decoration: dec, child: inner);
 }
 
 /// Warm tonal fill blended over `bgElevated` for active composer pills and rows.
@@ -236,6 +224,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     required this.textController,
     this.hasTextListenable,
     required this.hasAttachments,
+    this.pendingQueueCount = 0,
     required this.streaming,
     required this.dictating,
     required this.canDictate,
@@ -252,6 +241,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
 
   final TextEditingController textController;
   final ValueListenable<bool>? hasTextListenable;
+  final int pendingQueueCount;
   final bool hasAttachments,
       streaming,
       dictating,
@@ -283,6 +273,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     BistreLocalizationController l10n,
     bool hasText,
   ) {
+    final theme = BistreTheme.of(context);
     final ready = hasText || hasAttachments;
     final cta = _ComposerActionMorph(
       stateToken: streaming ? 'stop' : (ready ? 'ready' : 'idle'),
@@ -294,7 +285,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
         muted: !streaming && !ready,
         danger: streaming,
         reduceMotionOverride: reduceMotionOverride,
-        size: 34,
+        size: 32,
         iconSize: streaming ? 13 : 15,
         semanticsLabel: l10n.t(
           streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
@@ -305,6 +296,24 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
     if (streaming) {
       return bistreWrap(
         [
+          if (pendingQueueCount > 0)
+            bistrePanel(
+              bistreComposerTonalFill(theme, theme.statusWarn),
+              radius: BistreRadius.chip,
+              padding: BistreSpacing.xy(7, 4),
+              child: bistreRow([
+                BistreUiIcon.queue.glyph(12, theme.statusWarn),
+                InkText.caption(
+                  '$pendingQueueCount',
+                  key: const Key('composer_steering_queue_count'),
+                  color: theme.statusWarn,
+                  fontWeight: FontWeight.w600,
+                  tabularFigures: true,
+                  singleLine: true,
+                  textDirection: TextDirection.ltr,
+                ),
+              ], spacing: 4),
+            ),
           if (ready)
             _ComposerActionMorph(
               stateToken: 'queue_group_ready',
@@ -316,7 +325,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                     key: const ValueKey('composer_queue'),
                     icon: BistreUiIcon.queue,
                     reduceMotionOverride: reduceMotionOverride,
-                    size: 34,
+                    size: 32,
                     iconSize: 15,
                     semanticsLabel: l10n.t(L10nKey.composerQueueAction),
                     onPressed: onSend,
@@ -365,86 +374,4 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       cta,
     ], spacing: compact ? 2 : 4);
   }
-}
-
-/// Phone composer trailing action group.
-Widget buildComposerSendActions(
-  BuildContext context,
-  FolioController ctrl, {
-  required bool hasText,
-  required VoidCallback onSend,
-  required VoidCallback onSteerNow,
-  required VoidCallback onDictate,
-}) {
-  final theme = BistreTheme.of(context),
-      l10n = BistreLocalizations.of(context),
-      streaming = ctrl.isStreaming,
-      dictating =
-          ctrl.voiceController.dictatingActive ||
-          ctrl.voiceController.dictatingTranscribing,
-      reduce = ctrl.reduceMotionOverride;
-  return bistreWrap(
-    [
-      if (streaming && hasText)
-        _ComposerActionMorph(
-          stateToken: 'steer_phone_ready',
-          animateOnMount: true,
-          reduceMotionOverride: reduce,
-          child: EngravedButton(
-            label: l10n.t(L10nKey.composerSteerNowAction),
-            compact: true,
-            onPressed: onSteerNow,
-          ),
-        ),
-      if (streaming)
-        _ComposerActionMorph(
-          stateToken: 'stop_phone',
-          reduceMotionOverride: reduce,
-          child: ComposerCircleAction(
-            key: const ValueKey('composer_stop_phone'),
-            icon: BistreUiIcon.stop,
-            danger: true,
-            reduceMotionOverride: reduce,
-            iconSize: 13,
-            semanticsLabel: l10n.t(L10nKey.chatActionStop),
-            onPressed: () =>
-                unawaited(ctrl.composerDraftController.cancelStreaming()),
-          ),
-        ),
-      if (hasText || (!streaming && !BistreHostBridge.canDictateOrCaptureMic))
-        _ComposerActionMorph(
-          stateToken: streaming
-              ? 'queue_phone'
-              : (hasText ? 'send_phone_ready' : 'send_phone_idle'),
-          reduceMotionOverride: reduce,
-          child: ComposerCircleAction(
-            key: ValueKey(
-              streaming ? 'composer_queue_phone' : 'composer_send_phone',
-            ),
-            icon: streaming ? BistreUiIcon.queue : BistreUiIcon.send,
-            primary: hasText,
-            reduceMotionOverride: reduce,
-            semanticsLabel: l10n.t(
-              streaming
-                  ? L10nKey.composerQueueAction
-                  : L10nKey.shellComposerSend,
-            ),
-            onPressed: hasText ? onSend : null,
-          ),
-        )
-      else if (!streaming)
-        BistreIconButton(
-          icon: BistreUiIcon.mic,
-          size: 16,
-          dimension: 36,
-          active: dictating,
-          color: dictating ? theme.accentWax : theme.inkSecondary,
-          semanticsLabel: l10n.t(L10nKey.composerVoiceDictate),
-          onPressed: onDictate,
-        ),
-    ],
-    spacing: 6,
-    alignment: WrapAlignment.end,
-    center: true,
-  );
 }

@@ -54,10 +54,12 @@ class _AboutSpecimenData {
   String toClipboardSummary(BistreLocalizationController l10n) {
     final dbSize = dbSizeBytes == null ? '0 B' : l10n.fileSize(dbSizeBytes!);
     final telemetry = l10n.t(L10nKey.settingsAboutTelemetryLocalOnly);
+    final on = l10n.t(L10nKey.settingsAboutStateOn);
+    final off = l10n.t(L10nKey.settingsAboutStateOff);
     return <String>[
       'Bistre v$version ($channel)',
-      'Schema: v$schema (WAL ${wal ? 'on' : 'off'})',
-      'Runtime: ${Platform.operatingSystem} (daemon ${daemon ? 'on' : 'off'})',
+      'Schema: v$schema (WAL ${wal ? on : off})',
+      'Runtime: ${Platform.operatingSystem} (daemon ${daemon ? on : off})',
       'Vault: $vault',
       'Corpus: $threads threads, $nodes messages ($dbSize)',
       'Telemetry: $telemetry',
@@ -83,7 +85,9 @@ class AboutSpecimenCard extends StatelessWidget {
     });
     final corpusValue = data.dbSizeBytes == null
         ? corpusMetrics
-        : '$corpusMetrics · ${l10n.fileSize(data.dbSizeBytes!)}';
+        : '$corpusMetrics (${l10n.fileSize(data.dbSizeBytes!)})';
+    final stateOn = l10n.t(L10nKey.settingsAboutStateOn);
+    final stateOff = l10n.t(L10nKey.settingsAboutStateOff);
     final border = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -97,13 +101,13 @@ class AboutSpecimenCard extends StatelessWidget {
       ),
       (
         l10n.t(L10nKey.settingsAboutSchema),
-        'v${data.schema} · WAL ${data.wal ? 'on' : 'off'}',
+        'v${data.schema} (WAL ${data.wal ? stateOn : stateOff})',
         true,
         const Key('about_specimen_schema'),
       ),
       (
         l10n.t(L10nKey.settingsAboutRuntime),
-        '${Platform.operatingSystem} · daemon ${data.daemon ? 'on' : 'off'}',
+        '${Platform.operatingSystem} (daemon ${data.daemon ? stateOn : stateOff})',
         true,
         const Key('about_specimen_runtime'),
       ),

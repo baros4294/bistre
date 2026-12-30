@@ -1,17 +1,14 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart' show bidiIsolateLtr;
+import '../../l10n/bistre_localizations.dart' show bidiIsolateLtr;
+import '../primitives/ink_primitives.dart';
+import '../theme/bistre_theme.dart';
 import 'content_direction.dart';
 import 'search_match_engine.dart';
 
 export 'search_match_engine.dart';
 
 /// Per-message inline find highlight state passed into `MarkdownFolioView`.
-///
-/// Non-matching messages receive `null`, preserving `MarkdownFolioView`'s static body
-/// cache across search queries and Next/Previous stepping.
 @immutable
 class SearchHighlightSpec {
   const SearchHighlightSpec({required this.query, this.focusedOccurrenceIndex});
@@ -93,7 +90,7 @@ List<InlineSpan> buildSearchMatchSpans(
   final focused = baseStyle.copyWith(
     backgroundColor: theme.accentWax,
     color: theme.onAccentWax,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     decoration: hc ? TextDecoration.underline : null,
     decorationColor: hc ? theme.onAccentWax : null,
     decorationThickness: hc ? 1.75 : null,

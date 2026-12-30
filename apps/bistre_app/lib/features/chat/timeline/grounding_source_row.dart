@@ -2,12 +2,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineGroundingSource;
 import '../../../design/controls/bistre_action_row.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/content_direction.dart';
 
 /// Grounding source row: fixed-width `[index]`, title, host, optional `Turn N`,
 /// cited excerpt with hairline quote rule, Open, and Copy link.
@@ -67,7 +67,6 @@ Widget buildGroundingSourceRow(
             size: 13,
             dimension: 28,
             color: iconColor,
-            deferChrome: true,
             semanticsLabel: l10n.t(L10nKey.chatSourceOpen),
             onPressed: onOpenLink,
           ),
@@ -75,7 +74,6 @@ Widget buildGroundingSourceRow(
             dimension: 28,
             color: iconColor,
             copiedColor: theme.statusOk,
-            deferChrome: true,
             semanticsLabel: l10n.t(L10nKey.chatSourcesCopyUrl),
             copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
             onCopy: onCopyLink,
@@ -135,7 +133,15 @@ Widget buildGroundingSourceRow(
                     textDirection: TextDirection.ltr,
                   ).flexible,
                   if (turnLabel != null) ...[
-                    InkText.caption('·', color: hostInk, singleLine: true),
+                    SizedBox(
+                      width: 1,
+                      height: 10,
+                      child: ColoredBox(
+                        color: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.borderHairline,
+                      ),
+                    ),
                     InkText.caption(
                       turnLabel,
                       color: hostInk,
@@ -150,11 +156,6 @@ Widget buildGroundingSourceRow(
                       decoration: BoxDecoration(
                         color: theme.recessedSurfaceOn(theme.bgSurface),
                         borderRadius: BistreRadius.chip,
-                        border: Border.all(
-                          color: theme.reducedEffects
-                              ? theme.borderControl
-                              : theme.borderHairline,
-                        ),
                       ),
                       child: BistreSpacing.xy(10, 6).pad(
                         InkText.compact(

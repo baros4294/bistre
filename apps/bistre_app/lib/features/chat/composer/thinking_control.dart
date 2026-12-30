@@ -144,9 +144,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
   ) {
     final explicit = !isAdaptive;
     final isOff = normalizeThinkingValue(widget.value).toLowerCase() == 'off';
-    final depthColor = explicit
-        ? (isOff ? theme.inkMuted : theme.accentBrass)
-        : theme.inkSecondary;
     final titleStrip = bistreRow([
       InkText.caption(
         l10n.t(L10nKey.chatReasoningEffort),
@@ -154,16 +151,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         fontWeight: FontWeight.w600,
         singleLine: true,
       ).flexible,
-      ThinkingDepthBars(
-        value: widget.value,
-        width: 15,
-        height: 11,
-        activeColor: depthColor,
-        mutedColor: theme.inkMuted.withValues(
-          alpha: theme.reducedEffects ? 0.55 : 0.34,
-        ),
-        reduceMotionOverride: widget.reduceMotionOverride,
-      ),
       if (explicit)
         InkText.caption(
           thinkingDisplayLabel(l10n, widget.value),
@@ -274,152 +261,4 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
       ),
     ]);
   }
-}
-
-(List<double>, int) _thinkingDepthSpec(String raw) =>
-    switch (normalizeThinkingValue(raw).toLowerCase()) {
-      'off' => (const [0.18, 0.18, 0.18, 0.18], 0),
-      'minimal' || 'low' => (const [0.45, 0.20, 0.20, 0.20], 1),
-      'medium' => (const [0.45, 0.70, 0.20, 0.20], 2),
-      'high' => (const [0.45, 0.70, 0.88, 0.20], 3),
-      'adaptive' => (const [0.42, 0.78, 0.56, 0.86], -1),
-      _ => (const [0.45, 0.70, 0.88, 1.0], 4),
-    };
-
-/// GPU-composited VSYNC micro-bar depth indicator for active thinking effort (zero `saveLayer`).
-class ThinkingDepthBars extends StatefulWidget {
-  const ThinkingDepthBars({
-    super.key,
-    required this.value,
-    required this.activeColor,
-    required this.mutedColor,
-    required this.reduceMotionOverride,
-    this.width = 18.0,
-    this.height = 13.0,
-  });
-
-  final String value;
-  final Color activeColor, mutedColor;
-  final bool reduceMotionOverride;
-  final double width, height;
-
-  @override
-  State<ThinkingDepthBars> createState() => _ThinkingDepthBarsState();
-}
-
-class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _anim = AnimationController(
-    vsync: this,
-    duration: BistreMotion.arriving,
-    value: 1.0,
-  );
-  late List<double> _from = _thinkingDepthSpec(widget.value).$1;
-  late List<double> _to = _from;
-
-  bool get _reduced => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_anim.isAnimating && _reduced) {
-      _from = _to;
-      _anim
-        ..stop()
-        ..value = 1.0;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant ThinkingDepthBars oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (normalizeThinkingValue(oldWidget.value) ==
-        normalizeThinkingValue(widget.value)) {
-      return;
-    }
-    final next = _thinkingDepthSpec(widget.value).$1;
-    if (_reduced) {
-      _from = _to = next;
-      _anim.value = 1.0;
-      return;
-    }
-    final t = BistreMotion.easeOut.transform(_anim.value);
-    _from = [for (var i = 0; i < 4; i++) _from[i] + (_to[i] - _from[i]) * t];
-    _to = next;
-    _anim
-      ..value = 0.0
-      ..forward().ignore();
-  }
-
-  @override
-  void dispose() {
-    _anim.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = iconScaleOf(context);
-    return RepaintBoundary(
-      child: CustomPaint(
-        size: Size(widget.width * scale, widget.height * scale),
-        painter: _ThinkingDepthBarsPainter(
-          _anim,
-          _from,
-          _to,
-          _thinkingDepthSpec(widget.value).$2,
-          widget.activeColor,
-          widget.mutedColor,
-        ),
-      ),
-    );
-  }
-}
-
-class _ThinkingDepthBarsPainter extends CustomPainter {
-  _ThinkingDepthBarsPainter(
-    this.animation,
-    this.from,
-    this.to,
-    this.litCount,
-    this.activeColor,
-    this.mutedColor,
-  ) : super(repaint: animation);
-
-  final Animation<double> animation;
-  final List<double> from, to;
-  final int litCount;
-  final Color activeColor, mutedColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.width.isFinite || !size.height.isFinite) return;
-    final t = BistreMotion.easeOut.transform(animation.value);
-    final gap = size.width * 0.14, barW = (size.width - gap * 3) / 4;
-    final radius = Radius.circular(barW / 2);
-    final activePaint = Paint()..color = activeColor;
-    final mutedPaint = Paint()..color = mutedColor;
-    for (var i = 0; i < 4; i++) {
-      final h =
-          size.height * (from[i] + (to[i] - from[i]) * t).clamp(0.16, 1.0);
-      final isLit = litCount < 0 ? (i == 1 || i == 3) : i < litCount;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(i * (barW + gap), size.height - h, barW, h),
-          radius,
-        ),
-        isLit ? activePaint : mutedPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ThinkingDepthBarsPainter o) =>
-      o.litCount != litCount ||
-      o.activeColor != activeColor ||
-      o.mutedColor != mutedColor ||
-      o.to != to;
 }

@@ -260,13 +260,13 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
     final lines = (text == null || text.isEmpty)
         ? 0
         : '\n'.allMatches(text).length + 1;
-    return l10n.joinMeta(<String>[
+    return <String>[
       attachmentTypeBadgeFor(att.mimeType, att.name),
       if (_isImage && _imageDims != null)
         '${_imageDims!.$1} × ${_imageDims!.$2}',
       if (att.sizeBytes > 0) l10n.fileSize(att.sizeBytes),
       if (lines > 0) '$lines L',
-    ]);
+    ].join(', ');
   }
 
   void _copyLoadedText() {

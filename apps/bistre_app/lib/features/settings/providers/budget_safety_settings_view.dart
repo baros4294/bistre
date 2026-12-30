@@ -118,6 +118,8 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
           maxLines: 1,
           inset: true,
           submitOnEnter: false,
+          textDirection: TextDirection.ltr,
+          technical: true,
           onChanged: (_) {
             if (_customAmountInvalid) {
               setState(() => _customAmountInvalid = false);
@@ -126,14 +128,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
           onSubmitted: _applyCustomAmount,
         ),
       ),
-      TapTargetExpander(
-        minSize: minTapTarget,
-        child: EngravedButton(
-          label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-          primary: true,
-          compact: true,
-          onPressed: _applyCustomAmount,
-        ),
+      EngravedButton(
+        label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+        primary: true,
+        compact: true,
+        onPressed: _applyCustomAmount,
       ),
     ],
     spacing: 8,
@@ -291,7 +290,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               'mask_window_title',
             },
           ),
-        ], spacing: BistreSpacing.s24),
+        ], spacing: BistreSpacing.s24).rail(),
       ),
     );
     return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
@@ -337,11 +336,9 @@ class BudgetTodaySpendCard extends StatelessWidget {
         : theme.borderHairline;
     return bistreColumn([
       const FolioDivider(),
-      SettingsRubricRow(
-        rubricKey: const Key('budget_spend_rubric'),
-        rubricColor: rubricColor,
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 0, 14),
-        rubricInset: 10,
+      Padding(
+        key: const Key('budget_spend_rubric'),
+        padding: const EdgeInsetsDirectional.fromSTEB(0, 12, 0, 14),
         child: bistreColumn([
           bistreWrap(
             [

@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -13,60 +12,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
-import '../shared/settings_helpers.dart' show buildSettingsHoverTile;
 import '../shared/settings_rows.dart';
-
-class AccentSwatchPill extends StatelessWidget {
-  const AccentSwatchPill({
-    super.key,
-    required this.label,
-    required this.swatch,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color swatch;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return TapTargetExpander(
-      minSize: minTapTarget,
-      child: buildSettingsHoverTile(
-        label: label,
-        selected: selected,
-        borderRadius: BistreRadius.full,
-        onTap: onTap,
-        builder: (_, hovered) => BistreSelectionFrame(
-          selected: selected,
-          borderRadius: BistreRadius.full,
-          backgroundColor: selected
-              ? (theme.reducedEffects
-                    ? theme.bgSurface
-                    : BistreHsv.blendOver(
-                        swatch.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-                        theme.bgElevated,
-                      ))
-              : (hovered ? theme.hoverTint : theme.bgCanvas),
-          selectedBorderColor: swatch,
-          checkColor: theme.inkPrimary,
-          padding: BistreSpacing.xy(10, 6),
-          child: bistreRow([
-            bistreDot(swatch, 12),
-            InkText.caption(
-              label,
-              singleLine: true,
-              color: selected ? theme.inkPrimary : theme.inkSecondary,
-            ).flexible,
-          ], spacing: 7),
-        ),
-      ),
-    );
-  }
-}
 
 /// Live Theme Preview band displayed above the fold in Appearance Settings.
 class AppearancePreviewCard extends StatelessWidget {
@@ -123,7 +69,10 @@ class AppearancePreviewCard extends StatelessWidget {
             child: InkText(
               _kPreviewCode,
               role: InkTextRole.codeBlock,
-              color: theme.inkPrimary,
+              color: BistreSyntaxPalette.forId(
+                theme.effectiveSyntaxThemeId,
+                isDark: theme.isDark,
+              ).resolvedOn(theme.codeCardSurface).base,
               softWrap: false,
             ),
           ),
@@ -181,73 +130,132 @@ Widget buildAppearanceFontPickerList(
   required VoidCallback onReset,
   required VoidCallback onBrowse,
   required ValueChanged<LocalFontEntry> onPickFont,
-}) {
-  final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-  Widget sectionLabel(String text, Color color, {double top = 2}) =>
-      BistreSpacing.steb(6, top, 6, 4).pad(InkText.caption(text, color: color));
-  final visible = fuzzyFilter<LocalFontEntry>(
-    fonts,
-    filter,
-    (f) => [f.familyName],
-  );
-  final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
-  return bistreColumn([
-    SettingsInputActionBar(
-      controller: filterCtrl,
-      focusNode: filterFocus,
-      placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
-      actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
-      onChanged: onFilterChanged,
-      onSubmit: () {},
-      onAction: onBrowse,
-    ),
-    SizedBox(
-      height: math.min(
-        204.0,
-        math.max(72.0, count * 34.0 * textScaleOf(context)),
+}) => _AppearanceFontPickerList(
+  fonts: fonts,
+  filterCtrl: filterCtrl,
+  filterFocus: filterFocus,
+  filter: filter,
+  selectedFamily: selectedFamily,
+  onFilterChanged: onFilterChanged,
+  onReset: onReset,
+  onBrowse: onBrowse,
+  onPickFont: onPickFont,
+);
+
+class _AppearanceFontPickerList extends StatefulWidget {
+  const _AppearanceFontPickerList({
+    required this.fonts,
+    required this.filterCtrl,
+    required this.filterFocus,
+    required this.filter,
+    required this.selectedFamily,
+    required this.onFilterChanged,
+    required this.onReset,
+    required this.onBrowse,
+    required this.onPickFont,
+  });
+
+  final List<LocalFontEntry> fonts;
+  final TextEditingController filterCtrl;
+  final FocusNode filterFocus;
+  final String filter, selectedFamily;
+  final ValueChanged<String> onFilterChanged;
+  final VoidCallback onReset, onBrowse;
+  final ValueChanged<LocalFontEntry> onPickFont;
+
+  @override
+  State<_AppearanceFontPickerList> createState() =>
+      _AppearanceFontPickerListState();
+}
+
+class _AppearanceFontPickerListState extends State<_AppearanceFontPickerList> {
+  FuzzySearchIndex<LocalFontEntry>? _index;
+  int _sig = 0;
+
+  List<LocalFontEntry> _filterFonts() {
+    if (widget.filter.trim().isEmpty) return widget.fonts;
+    final sig = Object.hashAll([for (final f in widget.fonts) f.familyName]);
+    if (_index == null || _sig != sig) {
+      _sig = sig;
+      _index = FuzzySearchIndex<LocalFontEntry>(
+        widget.fonts,
+        fieldsOf: (f) => <String>[f.familyName],
+      );
+    }
+    return _index!.search(widget.filter);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    Widget sectionLabel(String text, Color color, {double top = 2}) =>
+        BistreSpacing.steb(
+          6,
+          top,
+          6,
+          4,
+        ).pad(InkText.caption(text, color: color));
+    final visible = _filterFonts();
+    final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
+    return bistreColumn([
+      SettingsInputActionBar(
+        controller: widget.filterCtrl,
+        focusNode: widget.filterFocus,
+        placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
+        actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
+        onChanged: widget.onFilterChanged,
+        onSubmit: () {},
+        onAction: widget.onBrowse,
       ),
-      child: ScrollEdgeFade(
-        fadeColor: theme.bgElevated,
-        child: ListView.builder(
-          itemCount: count,
-          itemBuilder: (_, i) {
-            Widget tile(String label, bool sel, VoidCallback onTap) =>
-                TapTargetExpander(
-                  minSize: minTapTarget,
-                  child: buildSettingsOptionTile(
-                    context,
-                    label: label,
-                    selected: sel,
-                    minHeight: 32,
-                    onTap: onTap,
-                  ),
-                );
-            return switch (i) {
-              0 => sectionLabel(
-                l10n.t(L10nKey.settingsAppearanceFontsBundled),
-                theme.accentBrass,
-              ),
-              1 => tile(
-                l10n.t(L10nKey.settingsAppearanceFontDefault),
-                selectedFamily.isEmpty,
-                onReset,
-              ),
-              2 => sectionLabel(
-                l10n.t(L10nKey.settingsAppearanceFontsSystem),
-                theme.inkMuted,
-                top: 8,
-              ),
-              _ => tile(
-                visible[i - 3].familyName,
-                selectedFamily == visible[i - 3].familyName,
-                () => onPickFont(visible[i - 3]),
-              ),
-            };
-          },
+      SizedBox(
+        height: math.min(
+          204.0,
+          math.max(72.0, count * 34.0 * textScaleOf(context)),
+        ),
+        child: ScrollEdgeFade(
+          fadeColor: theme.bgElevated,
+          child: ListView.builder(
+            itemCount: count,
+            itemBuilder: (_, i) {
+              Widget tile(String label, bool sel, VoidCallback onTap) =>
+                  TapTargetExpander(
+                    minSize: minTapTarget,
+                    child: buildSettingsOptionTile(
+                      context,
+                      label: label,
+                      selected: sel,
+                      minHeight: 32,
+                      onTap: onTap,
+                    ),
+                  );
+              return switch (i) {
+                0 => sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                  theme.accentBrass,
+                ),
+                1 => tile(
+                  l10n.t(L10nKey.settingsAppearanceFontDefault),
+                  widget.selectedFamily.isEmpty,
+                  widget.onReset,
+                ),
+                2 => sectionLabel(
+                  l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                  theme.inkMuted,
+                  top: 8,
+                ),
+                _ => tile(
+                  visible[i - 3].familyName,
+                  widget.selectedFamily == visible[i - 3].familyName,
+                  () => widget.onPickFont(visible[i - 3]),
+                ),
+              };
+            },
+          ),
         ),
       ),
-    ),
-  ], spacing: 8);
+    ], spacing: 8);
+  }
 }
 
 BistreThemeData _resolvedPreviewTheme(

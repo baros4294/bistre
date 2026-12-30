@@ -32,9 +32,10 @@ class BistreSpacing {
 
   static const double s4 = 4, s8 = 8, s12 = 12, s16 = 16, s24 = 24, s32 = 32;
   static const double topBarHeight = 52;
-  static const double sidebarWidth = 268,
+  static const double sidebarWidth = 260,
+      sidebarExpandedWidth = 248,
       sidebarMinWidth = 220,
-      sidebarMaxWidth = 420;
+      sidebarMaxWidth = 320;
   static const double inspectorWidth = 312,
       workbenchWidth = 320,
       workbenchMinWidth = 260,
@@ -44,11 +45,26 @@ class BistreSpacing {
       subagentDockedMaxWidth = 520;
   static const double settingsNavMinWidth = 220, settingsNavMaxWidth = 400;
 
-  /// Reading-column bounds and default, in logical px; core's `save_settings` clamps to
-  /// the same bounds.
+  /// Canonical prose/composer, code breakout, split-compare breakout, and Settings rails.
   static const double readingWidthMin = 600,
-      readingWidthDefault = 760,
-      readingWidthMax = 1120;
+      readingWidthDefault = 720,
+      readingWidthMax = 1120,
+      codeRailMaxWidth = 800,
+      compareRailMaxWidth = 960,
+      settingsRailMaxWidth = 720;
+
+  /// Returns MD3 canonical sidebar width (`248 dp` on Expanded `840-1199 dp`, `260 dp` otherwise).
+  static double sidebarDefaultWidthFor(double viewportWidth) =>
+      viewportWidth >= 840.0 && viewportWidth < 1200.0
+      ? sidebarExpandedWidth
+      : sidebarWidth;
+
+  /// Clamps a breakout rail (prose `720`, code `800`, split compare `960`) inside [viewportWidth].
+  static double railWidthFor(
+    double viewportWidth, {
+    double maxWidth = readingWidthDefault,
+    double horizontalGutter = 48.0,
+  }) => math.min(maxWidth, math.max(0.0, viewportWidth - horizontalGutter));
 
   static EdgeInsetsDirectional sym(double h, [double v = 0]) =>
       EdgeInsetsDirectional.symmetric(horizontal: h, vertical: v);
@@ -78,6 +94,19 @@ extension BistreWidgetLayout on Widget {
   Widget get centered => Center(child: this);
   Widget align(AlignmentGeometry alignment) =>
       Align(alignment: alignment, child: this);
+
+  /// Centers [this] inside a responsive rail bounded by [maxWidth] (`720` prose, `800` code, `960` compare).
+  Widget rail({
+    double maxWidth = BistreSpacing.readingWidthDefault,
+    AlignmentGeometry alignment = AlignmentDirectional.topCenter,
+  }) => Align(
+    alignment: alignment,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: this,
+    ),
+  );
+
   Widget constrain({
     double minWidth = 0,
     double maxWidth = double.infinity,

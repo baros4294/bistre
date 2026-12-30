@@ -86,7 +86,7 @@ class FolioNavRailCooldown {
 }
 
 /// Shared trailing inset for `MessageNavRail` and the fallback bottom overlay
-/// slot (`JumpToLatestPill`) so trailing feed controls align on one vertical axis.
+/// slot (`ScrollToLatestSlot`) so trailing feed controls align on one axis.
 const double kFeedTrailingOverlayInset = BistreSpacing.s12;
 
 /// Positioned message navigation rail overlay for `FolioMessageFeed`.
@@ -148,36 +148,21 @@ class FolioFeedNavRail extends StatelessWidget {
     coordinator.scrollToOffset(0, autoFollow: false);
   }
 
-  void _stepPage(double sign, {bool disableAutoFollow = false}) {
-    coordinator.navRailCooldown.bump();
-    final sc = coordinator.scrollController;
-    if (!sc.hasClients) return;
-    final pos = sc.position;
-    coordinator.scrollToOffset(
-      pos.pixels + sign * pos.viewportDimension * 0.75,
-      autoFollow: disableAutoFollow ? false : null,
-    );
-  }
-
-  void _jumpPrev() => _stepPage(-1, disableAutoFollow: true);
-
-  void _jumpNext() => _stepPage(1);
-
   void _jumpLatest() {
     coordinator.navRailCooldown.bump();
     coordinator.jumpToLatest();
   }
 
-  void _jumpToTurnIndex(int index) {
+  void _jumpToNode(String nodeId) {
     coordinator.navRailCooldown.bump();
-    final total = controller.visibleBranchNodes.length;
-    final sc = coordinator.scrollController;
-    if (total <= 1 || !sc.hasClients) return;
-    final frac = (index / (total - 1)).clamp(0.0, 1.0);
-    coordinator.scrollToOffset(
-      frac * sc.position.maxScrollExtent,
-      autoFollow: index >= total - 1,
-    );
+    controller.revealRequest
+      ..value = null
+      ..value = nodeId;
+  }
+
+  void _focusBranch(String nodeId) {
+    coordinator.navRailCooldown.bump();
+    controller.focusBranchNode(nodeId);
   }
 
   @override
@@ -194,6 +179,7 @@ class FolioFeedNavRail extends StatelessWidget {
               return MessageNavRail(
                 nodes: visibleNodes,
                 renderRows: coordinator.matchingProjection.rows,
+                dagProjection: controller.dagProjection,
                 visible: always || (whileScrolling && railScrollActive),
                 revealOnFocus: whileScrolling,
                 reduceMotionOverride: controller.reduceMotionOverride,
@@ -211,10 +197,9 @@ class FolioFeedNavRail extends StatelessWidget {
                 onHoverChanged: cooldown.handleHoverChanged,
                 onFocusChanged: cooldown.handleFocusChanged,
                 onJumpTop: _jumpTop,
-                onJumpPrev: _jumpPrev,
-                onJumpNext: _jumpNext,
                 onJumpLatest: _jumpLatest,
-                onJumpToIndex: _jumpToTurnIndex,
+                onJumpToNode: _jumpToNode,
+                onFocusBranch: _focusBranch,
               );
             },
           ),

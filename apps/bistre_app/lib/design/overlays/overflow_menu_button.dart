@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
@@ -141,6 +140,7 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
   @override
   void dispose() {
     _listenedCtrl?.mountedListenable.removeListener(_notifyOpenChanged);
+    _ownCtrl?.dispose();
     super.dispose();
   }
 
@@ -187,13 +187,10 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
         reduceMotionOverride: widget.reduceMotionOverride,
         padding: const EdgeInsetsDirectional.all(4),
         borderRadius: BistreRadius.r10,
-        child: ScrollEdgeFade(
-          fadeColor: BistreTheme.of(ctx).bgElevated,
-          child: widget.menuBuilder(
-            ctx,
-            ({bool immediate = false}) =>
-                immediate ? ctrl.hideNow() : ctrl.hide(),
-          ),
+        scrollable: true,
+        child: widget.menuBuilder(
+          ctx,
+          ({bool immediate = false}) => ctrl.hide(),
         ),
       ),
       builder: (ctx, open) =>

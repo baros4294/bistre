@@ -303,7 +303,7 @@ class MediaOptions {
     };
     return parts.isEmpty
         ? l10n.t(L10nKey.chatMediaDefault)
-        : l10n.joinMeta(parts.take(3).toList(growable: false));
+        : parts.take(3).join(', ');
   }
 
   Map<String, Object?> toWireMap() => {

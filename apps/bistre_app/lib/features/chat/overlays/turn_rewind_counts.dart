@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../bridge/bistre_engine.dart';
-import '../feed/plain_preview.dart';
+import '../../../design/layout/plain_preview.dart';
 
 int _debugRewindPrecomputeCount = 0, _debugRewindPreviewCount = 0;
 

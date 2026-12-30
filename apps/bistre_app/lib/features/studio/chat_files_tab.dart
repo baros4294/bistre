@@ -306,7 +306,7 @@ class _FileChangesetRow extends StatelessWidget {
                 ),
                 VSyncDisclosureChevron(
                   open: expanded,
-                  size: 11,
+                  size: 16,
                   color: expanded ? theme.inkSecondary : theme.inkMuted,
                   reduceMotionOverride: controller.reduceMotionOverride,
                 ),

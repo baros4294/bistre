@@ -49,11 +49,13 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
                           tabularFigures: true,
                         ),
                         if (metadata.isNotEmpty)
-                          InkText(
-                            ' \u00b7 ',
-                            role: InkTextRole.sectionEyebrow,
-                            color: theme.inkMuted,
-                            singleLine: true,
+                          BistreSpacing.sym(6).pad(
+                            ColoredBox(
+                              color: theme.reducedEffects
+                                  ? theme.borderControl
+                                  : theme.borderHairline,
+                              child: const SizedBox(width: 1, height: 10),
+                            ),
                           ),
                       ],
                       if (metadata.isNotEmpty)

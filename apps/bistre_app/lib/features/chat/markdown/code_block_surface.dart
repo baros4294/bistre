@@ -3,29 +3,27 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/context_menu.dart';
-import '../../../design/primitives/folio_surfaces.dart' show FolioDivider;
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/lazy_font_gate.dart';
+import '../../../l10n/l10n_keys.g.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
+import '../timeline/tool_timeline_view.dart' show ToolDiffViewer;
 import 'code_block_controller.dart';
-import 'code_block_header_layout.dart' show resolveCodeActionSpecs;
 import 'code_block_interaction.dart'
-    show
-        CodeBlockRenderSurface,
-        buildCodeActionSemanticsOverlay,
-        buildCodeContextMenuEntries,
-        buildCodeHScrollDetector;
+    show CodeBlockRenderSurface, buildCodeHScrollDetector;
 import 'code_wrap_scope.dart';
-import 'markdown_code_card.dart'
-    show buildHoverFocusRegion, buildMarkdownCardFrame;
+import 'markdown_code_card.dart';
 import 'markdown_fenced_special_bodies.dart';
 import 'render_code_block_surface.dart';
 
 export 'code_block_interaction.dart' show CodeBlockRenderSurface;
 
-/// Unified code block surface serving both open streaming and committed code
-/// fences through a single [RenderCodeBlockSurface] with zero widget swaps.
+/// Unified code block surface pairing standard Flutter header controls with
+/// [RenderCodeBlockSurface] for virtualized streaming/committed code rendering.
 class CodeBlockSurface extends StatefulWidget {
   const CodeBlockSurface({
     super.key,
@@ -62,19 +60,22 @@ class CodeBlockSurface extends StatefulWidget {
   State<CodeBlockSurface> createState() => _CodeBlockSurfaceState();
 }
 
-class _CodeBlockSurfaceState extends State<CodeBlockSurface>
-    with TickerProviderStateMixin {
+class _CodeBlockSurfaceState extends State<CodeBlockSurface> {
   CodeBlockController? _ownedController;
   CodeSurfaceEnv? _resolvedEnv;
+  final CodeLangLabelCache _labelCache = CodeLangLabelCache();
   late bool _folded = widget.startFolded;
-  bool _previewSvg = false, _hovered = false, _focusWithin = false;
-  bool _copied = false, _canScrollX = false, _isSvg = false;
-  bool _isOpen = false, _headMetaLocked = false;
-  int _fenceKey = 0, _headMetaStart = -1, _headMetaEnd = -1;
+  bool _previewSvg = false,
+      _hovered = false,
+      _focusWithin = false,
+      _copied = false,
+      _canScrollX = false,
+      _isSvg = false,
+      _isOpen = false,
+      _headMetaLocked = false;
+  int _fenceKey = 0, _headMetaStart = -1, _headMetaEnd = -1, _closedLines = 1;
   LiveTextRope? _headMetaRope;
   String? _headMetaBuf, _headMetaCode, _headMetaLang;
-  AnimationController? _foldAnim, _copyAnim;
-  Timer? _copiedTimer;
   FocusNode? _scrollFocusNode;
   final GlobalKey _renderKey = GlobalKey();
 
@@ -111,6 +112,8 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
     _ctrl.addListener(_onControllerMetaChanged);
     _isOpen = _ctrl.isOpen;
     _syncHeadMeta();
+    if (!_isOpen)
+      _closedLines = math.max(1, countCodeTailLines(_ctrl.resolveFullCode()));
   }
 
   @override
@@ -149,11 +152,11 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
         env: widget.sharedEnv,
       );
     }
-    if (oldWidget.startFolded != widget.startFolded) {
+    if (oldWidget.startFolded != widget.startFolded)
       _folded = widget.startFolded;
-      _foldAnim?.value = _folded ? 0.0 : 1.0;
-    }
     _syncHeadMeta();
+    if (!_ctrl.isOpen)
+      _closedLines = math.max(1, countCodeTailLines(_ctrl.resolveFullCode()));
   }
 
   @override
@@ -161,9 +164,6 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
     CodeHighlightGate.ready.removeListener(_onHighlightGateChanged);
     _ctrl.removeListener(_onControllerMetaChanged);
     _ownedController?.dispose();
-    _foldAnim?.dispose();
-    _copyAnim?.dispose();
-    _copiedTimer?.cancel();
     _scrollFocusNode?.dispose();
     super.dispose();
   }
@@ -172,12 +172,16 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
     final prevSvg = _isSvg, prevOpen = _isOpen;
     _isOpen = _ctrl.isOpen;
     _syncHeadMeta();
+    if (!_isOpen && prevOpen) {
+      _closedLines = math.max(1, countCodeTailLines(_ctrl.resolveFullCode()));
+    }
     if ((prevSvg != _isSvg || prevOpen != _isOpen) && mounted) setState(() {});
   }
 
   void _syncHeadMeta() {
-    final rope = _ctrl.sourceRope, buf = _ctrl.sourceBuffer;
-    final lang = _ctrl.language;
+    final rope = _ctrl.sourceRope,
+        buf = _ctrl.sourceBuffer,
+        lang = _ctrl.language;
     final start = _ctrl.codeStart, end = _ctrl.codeEnd;
     if (_headMetaLocked &&
         _headMetaLang == lang &&
@@ -198,7 +202,18 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       return;
     }
     CodeBlockSurface.debugHeadMetaResolveCount++;
-    final head = _sliceHead64(rope, buf, start, end);
+    final head = rope != null
+        ? (math.min(end, start + 64) > start
+              ? rope.sliceRange(start, math.min(end, start + 64))
+              : '')
+        : buf != null
+        ? buf.substring(
+            start.clamp(0, buf.length),
+            math
+                .min(end, start.clamp(0, buf.length) + 64)
+                .clamp(start.clamp(0, buf.length), buf.length),
+          )
+        : (_ctrl.code.length > 64 ? _ctrl.code.substring(0, 64) : _ctrl.code);
     _headMetaRope = rope;
     _headMetaBuf = buf;
     _headMetaCode = rope == null && buf == null ? _ctrl.code : null;
@@ -212,91 +227,16 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
         head.trimLeft().toLowerCase().startsWith('<svg');
   }
 
-  String _sliceHead64(LiveTextRope? rope, String? buf, int start, int end) {
-    if (rope != null) {
-      final sliceEnd = math.min(end, start + 64);
-      return sliceEnd > start ? rope.sliceRange(start, sliceEnd) : '';
-    }
-    if (buf != null) {
-      final base = start.clamp(0, buf.length);
-      return buf.substring(
-        base,
-        math.min(end, base + 64).clamp(base, buf.length),
-      );
-    }
-    final c = _ctrl.code;
-    return c.length > 64 ? c.substring(0, 64) : c;
-  }
-
   bool get _effectiveWrap =>
       _env.wrapOverrides?.overrideFor(_fenceKey) ?? _env.wrapByDefault;
 
-  AnimationController _ensureAnim(
-    AnimationController? current,
-    double initialValue,
-    void Function(AnimationController) store,
-  ) {
-    if (current != null) return current;
-    final ctrl =
-        AnimationController(
-          vsync: this,
-          value: initialValue,
-          duration: BistreMotion.overlayDuration(context),
-        )..addListener(() {
-          if (mounted) setState(() {});
-        });
-    store(ctrl);
-    return ctrl;
-  }
+  void _copyCode() => widget.onCopyCode != null
+      ? widget.onCopyCode!(_ctrl.resolveFullCode())
+      : widget.onCopy?.call();
 
-  void _handleCopy() {
-    if (widget.onCopyCode != null) {
-      widget.onCopyCode!(_ctrl.resolveFullCode());
-    } else {
-      widget.onCopy?.call();
-    }
-    _copiedTimer?.cancel();
-    setState(() => _copied = true);
-    if (!_env.reduceMotion) {
-      unawaited(
-        _ensureAnim(_copyAnim, 0.0, (c) => _copyAnim = c).forward(from: 0.0),
-      );
-    }
-    _copiedTimer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
-    });
-  }
-
-  void _toggleFold() {
-    final nextFolded = !_folded;
-    if (_env.reduceMotion) {
-      _foldAnim?.value = nextFolded ? 0.0 : 1.0;
-      setState(() => _folded = nextFolded);
-      return;
-    }
-    final anim = _ensureAnim(
-      _foldAnim,
-      _folded ? 0.0 : 1.0,
-      (c) => _foldAnim = c,
-    );
-    setState(() => _folded = nextFolded);
-    unawaited(nextFolded ? anim.reverse() : anim.forward());
-  }
-
-  void _handleAction(CodeActionKind kind) {
-    switch (kind) {
-      case CodeActionKind.copy:
-        _handleCopy();
-      case CodeActionKind.save:
-        widget.onSave?.call(_ctrl.resolveFullCode(), _ctrl.language);
-      case CodeActionKind.fold:
-        _toggleFold();
-      case CodeActionKind.wrap:
-        _env.wrapOverrides?.set(_fenceKey, !_effectiveWrap);
-        if (mounted) setState(() {});
-      case CodeActionKind.svgToggle:
-        setState(() => _previewSvg = !_previewSvg);
-    }
+  void _toggleWrap() {
+    _env.wrapOverrides?.set(_fenceKey, !_effectiveWrap);
+    if (mounted) setState(() {});
   }
 
   void _onOverflowChanged(bool canScroll) {
@@ -317,117 +257,145 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       ro.scrollToEdge(start: delta.isNegative);
     } else {
       final step = (ro.size.width * 0.25).clamp(48.0, 160.0);
-      final sign = _env.textDirection == TextDirection.rtl ? -1.0 : 1.0;
-      ro.scrollBy(delta * sign * step);
+      ro.scrollBy(
+        delta * (_env.textDirection == TextDirection.rtl ? -1.0 : 1.0) * step,
+      );
     }
   }
 
-  List<CodeActionSpec> _actionSpecs(
-    CodeSurfaceEnv env, {
-    bool copied = false,
-  }) => resolveCodeActionSpecs(
-    env: env,
-    isSvg: _isSvg,
-    previewSvg: _previewSvg,
-    wrap: _effectiveWrap,
-    folded: _folded,
-    hasSaveAction: widget.onSave != null,
-    copied: copied,
-  );
-
-  List<ContextMenuEntry> _contextMenuEntries() => buildCodeContextMenuEntries(
-    _actionSpecs(_env),
-    folded: _folded,
-    onAction: _handleAction,
-  );
+  List<ContextMenuEntry> _contextMenuEntries() {
+    String label(L10nKey k, String fb) => _env.l10n?.t(k) ?? fb;
+    return <ContextMenuEntry>[
+      ContextMenuEntry(
+        label: label(L10nKey.chatCodeCopy, 'Copy'),
+        icon: BistreUiIcon.copy,
+        onSelected: _copyCode,
+      ),
+      if (_env.wrapOverrides != null)
+        ContextMenuEntry(
+          label: _effectiveWrap
+              ? label(L10nKey.chatCodeNoWrap, 'Disable wrap')
+              : label(L10nKey.chatCodeWrap, 'Wrap lines'),
+          icon: BistreUiIcon.wrap,
+          onSelected: _toggleWrap,
+        ),
+      ContextMenuEntry(
+        label: _folded
+            ? label(L10nKey.chatCodeUnfold, 'Unfold')
+            : label(L10nKey.chatCodeFold, 'Fold'),
+        icon: _folded ? BistreUiIcon.chevronDown : BistreUiIcon.chevronUp,
+        onSelected: () => setState(() => _folded = !_folded),
+      ),
+      if (widget.onSave != null)
+        ContextMenuEntry(
+          label: label(L10nKey.chatCodeSave, 'Save'),
+          icon: BistreUiIcon.download,
+          onSelected: () =>
+              widget.onSave!(_ctrl.resolveFullCode(), _ctrl.language),
+        ),
+    ];
+  }
 
   Widget? _buildExternalBody(CodeSurfaceEnv env, bool wrap) {
     if (_ctrl.isOpen) return null;
     final lang = _ctrl.language;
-    final surface = env.theme.codeCardSurface;
-    if (_isSvg && _previewSvg) {
+    if (_isSvg && _previewSvg)
       return CodeSvgPreviewSlot(svgSource: _ctrl.resolveFullCode());
-    }
     if (isFencedDiffLanguage(lang)) {
-      return FencedDiffBody(
-        code: _ctrl.resolveFullCode(),
-        wrap: wrap,
-        surface: surface,
+      return ToolDiffViewer(
+        diffText: _ctrl.resolveFullCode(),
+        callId: 'fenced:$_fenceKey',
+        frameless: true,
+        showHeader: false,
+        showModeToggle: false,
+        horizontalScroll: !wrap,
+        maxHeight: 520,
+        reduceMotionOverride: env.reduceMotion,
       );
     }
     if (isFencedTerminalLanguage(lang)) {
       if (parseTerminalTranscript(_ctrl.resolveFullCode()) case final bands?) {
-        return FencedTerminalBody(bands: bands, wrap: wrap, surface: surface);
+        return FencedTerminalBody(
+          bands: bands,
+          wrap: wrap,
+          surface: env.theme.codeCardSurface,
+        );
       }
     }
     return null;
   }
 
+  List<Widget> _buildHeaderActions(
+    CodeSurfaceEnv env,
+    Color sheetSurface,
+    bool wrap,
+  ) => _ctrl.isOpen
+      ? const <Widget>[]
+      : buildCodeHeaderActions(
+          theme: env.theme,
+          l10n: env.l10n,
+          sheetSurface: sheetSurface,
+          isPhone: env.isPhone,
+          reduceMotion: env.reduceMotion,
+          prominent:
+              env.isPhone ||
+              env.theme.reducedEffects ||
+              _hovered ||
+              _focusWithin ||
+              _copied ||
+              _folded ||
+              wrap ||
+              _previewSvg,
+          isSvg: _isSvg,
+          previewSvg: _previewSvg,
+          canWrap: env.wrapOverrides != null,
+          wrap: wrap,
+          folded: _folded,
+          onToggleSvg: () => setState(() => _previewSvg = !_previewSvg),
+          onToggleWrap: _toggleWrap,
+          onToggleFold: () => setState(() => _folded = !_folded),
+          onSave: widget.onSave == null
+              ? null
+              : () => widget.onSave!(_ctrl.resolveFullCode(), _ctrl.language),
+          onCopy: _copyCode,
+          onCopiedChanged: (v) {
+            if (_copied != v && mounted) setState(() => _copied = v);
+          },
+        );
+
   @override
   Widget build(BuildContext context) {
-    final env = _env;
-    final wrap = _effectiveWrap;
-    final foldProgress = _foldAnim != null
-        ? Curves.easeOutCubic.transform(_foldAnim!.value)
-        : (_folded ? 0.0 : 1.0);
+    final env = _env,
+        theme = env.theme,
+        wrap = _effectiveWrap,
+        surface = theme.codeCardSurface;
+    final headerText = _labelCache.resolve(
+      env.l10n,
+      language: _ctrl.language,
+      lineCount: _closedLines,
+      isOpen: _ctrl.isOpen,
+      isRtl: env.textDirection == TextDirection.rtl,
+    );
     final externalBody = _buildExternalBody(env, wrap);
-    final hasExternalBody = externalBody != null;
-    final actionsProminent =
-        env.isPhone ||
-        env.theme.reducedEffects ||
-        _hovered ||
-        _focusWithin ||
-        _copied ||
-        _folded ||
-        wrap ||
-        _previewSvg;
-
-    Widget surface = Stack(
-      clipBehavior: Clip.none,
-      children: <Widget>[
+    Widget codeBody =
+        externalBody ??
         CodeBlockRenderSurface(
           key: _renderKey,
           controller: _ctrl,
           config: CodeSurfaceConfig(
             env: env,
             wrap: wrap,
-            folded: _folded,
-            foldProgress: foldProgress,
-            foldTurns: 0.5 * (1.0 - foldProgress),
-            copied: _copied,
-            copyProgress: _copyAnim?.value ?? 1.0,
-            isSvg: _isSvg,
-            previewSvg: _isSvg && _previewSvg,
-            hasExternalBody: hasExternalBody,
-            actionsProminent: actionsProminent,
             highlight: CodeHighlightGate.isReady,
-            hasSaveAction: widget.onSave != null,
-            onAction: _handleAction,
             onOverflowChanged: _onOverflowChanged,
           ),
-        ),
-        if (!_ctrl.isOpen)
-          buildCodeActionSemanticsOverlay(
-            env: env,
-            specs: _actionSpecs(env, copied: _copied),
-            onAction: _handleAction,
-          ),
-      ],
-    );
-    if (hasExternalBody && !_folded) {
-      surface = buildMarkdownCardFrame(
-        env.theme,
-        surfaceColor: env.theme.codeCardSurface,
-        children: <Widget>[surface, const FolioDivider(), externalBody],
-      );
-    }
-    if (_canScrollX && !_folded && !hasExternalBody) {
-      surface = buildCodeHScrollDetector(
+        );
+    if (_canScrollX && !_folded && externalBody == null) {
+      codeBody = buildCodeHScrollDetector(
         focusNode: _scrollFocusNode ??= FocusNode(
           debugLabel: 'CodeBlockSurfaceHScroll',
         ),
         onScroll: _handleKeyboardHScroll,
-        child: surface,
+        child: codeBody,
       );
     }
     return buildHoverFocusRegion(
@@ -440,7 +408,33 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       },
       child: ContextMenuRegion(
         entriesBuilder: _contextMenuEntries,
-        child: surface,
+        child: buildMarkdownCardFrame(
+          theme,
+          surfaceColor: surface,
+          children: <Widget>[
+            buildArtifactHeaderStrip(
+              theme,
+              sheetSurface: surface,
+              icon: codeLanguageIcon(_ctrl.language),
+              fullRadius: _folded,
+              label: InkText(
+                headerText,
+                role: InkTextRole.sectionEyebrow,
+                color: theme.reducedEffects
+                    ? theme.inkPrimary
+                    : theme.inkSecondary,
+                singleLine: true,
+                tabularFigures: true,
+              ),
+              actions: _buildHeaderActions(env, surface, wrap),
+            ),
+            DisclosureReveal(
+              open: !_folded,
+              reduceMotionOverride: env.reduceMotion,
+              child: bistreColumn([const FolioDivider(), codeBody], max: true),
+            ),
+          ],
+        ),
       ),
     );
   }

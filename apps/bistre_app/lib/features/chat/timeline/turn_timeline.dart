@@ -1,6 +1,7 @@
 import '../../../bridge/bistre_engine.dart';
-import '../feed/plain_preview.dart';
+import '../../../design/layout/plain_preview.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
+import 'activity_timeline_helpers.dart' show extractToolTarget;
 import 'tool_approval_preview.dart'
     show ToolApprovalRiskLevel, classifyToolApprovalRisk;
 import 'tool_timeline_view.dart';
@@ -217,13 +218,22 @@ String _scanRopeMarkdownTail(LiveTextRope rope) {
   return _scanMarkdownTail(raw);
 }
 
-LiveAgentPeekInfo _toolPeek(ToolActivityEntry entry, bool isToolActive) =>
-    LiveAgentPeekInfo(
-      headline: entry.summary,
-      preview: _scanMarkdownTail(entry.outputText, maxLines: 5, maxChars: 420),
-      isToolActive: isToolActive,
-      activeToolName: entry.toolName,
-    );
+LiveAgentPeekInfo _toolPeek(ToolActivityEntry entry, bool isToolActive) {
+  final args = memoizedDecodeToolArgs(entry.id, entry.argumentsJson);
+  final target = extractToolTarget(entry, args).trim();
+  final rawSummary = entry.summary.trim();
+  final headline = target.isNotEmpty
+      ? target
+      : (rawSummary.toLowerCase() == entry.toolName.trim().toLowerCase()
+            ? ''
+            : rawSummary);
+  return LiveAgentPeekInfo(
+    headline: headline,
+    preview: _scanMarkdownTail(entry.outputText, maxLines: 5, maxChars: 420),
+    isToolActive: isToolActive,
+    activeToolName: entry.toolName,
+  );
+}
 
 /// Extracts the single latest meaningful activity (running/awaiting tool or latest thinking
 /// Markdown excerpt) for the collapsed live peek container.

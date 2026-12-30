@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_focus_ring.dart'
+    show calibratedFocusRingShadows;
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/folio_activity_indicators.dart';
@@ -200,7 +202,7 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
                       ? theme.accentBrass
                       : theme.borderControl)
                 : restingBorder;
-            final shadows = focused ? dualFocusRingShadows(theme) : null;
+            final shadows = focused ? calibratedFocusRingShadows(theme) : null;
             return Listener(
               onPointerDown: (_) => _setPressed(true),
               onPointerUp: (_) => _setPressed(false),

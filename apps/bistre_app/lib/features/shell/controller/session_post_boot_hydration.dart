@@ -152,6 +152,10 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
         _folio.toolApprovalController.restorePendingApprovals(),
         if (activeTid != null)
           _folio.threadBranchController.refreshTodos(generation: activeGen),
+        if (activeTid != null &&
+            _ts.treeOutline.isEmpty &&
+            _ts.visibleBranchNodes.isNotEmpty)
+          _folio.refreshTreeOutline(),
         if (activeTid != null)
           _folio.nonFatalVoid(
             'post_boot_steering',

@@ -107,6 +107,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   @override
   void dispose() {
     _popover.openListenable.removeListener(_onPopoverOpenChanged);
+    _popover.dispose();
     _triggerFocus.dispose();
     _menuScroll.dispose();
     _roving.dispose();
@@ -116,6 +117,23 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   int _selectedIndex() {
     final idx = widget.options.indexWhere((o) => o.value == widget.selected);
     return idx >= 0 ? idx : 0;
+  }
+
+  void _revealOption(int index) {
+    if (widget.options.length > 20) {
+      BistreListboxScroll.revealScrollIndex(
+        context,
+        _menuScroll,
+        index: index,
+        itemCount: widget.options.length,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      );
+    }
+    _roving.focusAndReveal(
+      context,
+      index,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
   }
 
   void _openMenu({bool keyboard = false}) {
@@ -128,22 +146,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       _keyboardFocus = keyboard;
     });
     _popover.show();
-    if (!_useSearch) {
-      if (widget.options.length > 20) {
-        BistreListboxScroll.revealScrollIndex(
-          context,
-          _menuScroll,
-          index: initialIndex,
-          itemCount: widget.options.length,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        );
-      }
-      _roving.focusAndReveal(
-        context,
-        initialIndex,
-        reduceMotionOverride: widget.reduceMotionOverride,
-      );
-    }
+    if (!_useSearch) _revealOption(initialIndex);
   }
 
   void _closeMenu({bool restoreFocus = false, bool immediate = false}) {
@@ -161,7 +164,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         );
 
   void _selectOption(BistreDropdownOption<T> opt) {
-    _closeMenu(restoreFocus: true, immediate: true);
+    _closeMenu(restoreFocus: true);
     if (opt.value != widget.selected) widget.onSelected(opt.value);
   }
 
@@ -210,8 +213,11 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     final minW = _useSearch
         ? math.max(widget.minMenuWidth, 224.0)
         : widget.minMenuWidth;
-    final preferred = math.max(minW, math.max(triggerW, widest));
-    return PopoverPlacement.popoverWidthFor(context, math.min(preferred, 280));
+    final preferred = math.max(
+      minW,
+      math.max(triggerW, math.min(widest, 360.0)),
+    );
+    return PopoverPlacement.popoverWidthFor(context, preferred);
   }
 
   KeyEventResult _handleMenuKey(FocusNode node, KeyEvent event) {
@@ -235,20 +241,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         _highlightedIndex = next;
         _keyboardFocus = true;
       });
-      if (count > 20) {
-        BistreListboxScroll.revealScrollIndex(
-          context,
-          _menuScroll,
-          index: next,
-          itemCount: count,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        );
-      }
-      _roving.focusAndReveal(
-        context,
-        next,
-        reduceMotionOverride: widget.reduceMotionOverride,
-      );
+      _revealOption(next);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) {
@@ -312,7 +305,6 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     final chevron = VSyncDisclosureChevron(
       open: _open,
       vertical: true,
-      size: isForm ? 13 : 11,
       color: widget.active ? theme.accentBrass : theme.inkSecondary,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
@@ -355,7 +347,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 singleLine: true,
               ),
             if (isForm)
-              SizedBox(width: 24, height: 24, child: Center(child: chevron))
+              SizedBox.square(dimension: 24, child: chevron.centered)
             else
               chevron,
           ],
@@ -365,10 +357,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
     final sized = isForm
         ? box.constrain(minHeight: 40)
         : (isQuiet ? box : box.constrain(minHeight: 32));
-    if (widget.minTriggerWidth case final minW? when !widget.expand) {
-      return SizedBox(width: minW, child: sized);
-    }
-    return sized;
+    return switch (widget.minTriggerWidth) {
+      final minW? when !widget.expand => SizedBox(width: minW, child: sized),
+      _ => sized,
+    };
   }
 
   @override
@@ -392,8 +384,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             semanticsLabel: widget.semanticsLabel ?? currentLabel,
             semanticsValue: currentLabel,
             expanded: _open,
-            pressScale: 0.96,
-            hoverScale: 1.012,
+            pressScale: 0.98,
             focusBorderRadius: widget.pill
                 ? 999
                 : (widget.formField ? BistreRadius.r10 : BistreRadius.r8),

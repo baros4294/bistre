@@ -6,10 +6,10 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart';
 import '../../../design/layout/line_selection.dart';
+import '../../../design/layout/search_highlight_spans.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../shell/controller/live_turn_notifier.dart' show LiveTurn;
-import '../feed/search_highlight_spans.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'code_block_controller.dart';
 import 'code_block_surface.dart';

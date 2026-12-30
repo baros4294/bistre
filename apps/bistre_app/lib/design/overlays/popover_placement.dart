@@ -122,17 +122,20 @@ abstract final class PopoverPlacement {
     final headerReserve = scale >= kHeaderStackTextScale
         ? math.max(headerClearance * scale, 108.0)
         : headerClearance * scale;
-    final bodyTop = BistreScaffoldBody.topOf(anchor);
+    final bodyBounds = BistreScaffoldBody.boundsOf(anchor);
     final box = mountedBoxOf(anchor);
     final topY = box?.localToGlobal(Offset.zero).dy;
+    final viewportBottom =
+        MediaQuery.sizeOf(anchor).height -
+        MediaQuery.viewInsetsOf(anchor).bottom -
+        padding.bottom;
     return PopoverGeometry.verticalPlacement(
-      usableTop: bodyTop != null
-          ? math.max(padding.top + margin, bodyTop + margin)
+      usableTop: bodyBounds != null
+          ? math.max(padding.top + margin, bodyBounds.top + margin)
           : padding.top + headerReserve + margin,
-      usableBottom:
-          MediaQuery.sizeOf(anchor).height -
-          MediaQuery.viewInsetsOf(anchor).bottom -
-          padding.bottom,
+      usableBottom: bodyBounds != null
+          ? math.min(viewportBottom, bodyBounds.bottom)
+          : viewportBottom,
       anchorTop: topY,
       anchorBottom: topY != null ? topY + box!.size.height : null,
       verticalAnchorTop: mountedBoxOf(verticalAnchor)

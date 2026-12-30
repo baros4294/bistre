@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/layout/content_direction.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../feed/content_direction.dart';
 
 /// Maximum Mermaid canvas width or height in logical pixels (`3D D2-02` part 3).
 const double kMaxMermaidCanvasExtent = 8192.0;

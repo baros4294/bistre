@@ -15,7 +15,6 @@ import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -233,13 +232,13 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final highScale = MediaQuery.textScalerOf(context).scale(1) >= 1.75;
+    final media = MediaQuery.sizeOf(context);
     final usableHeight =
-        (MediaQuery.sizeOf(context).height -
+        (media.height -
                 MediaQuery.viewInsetsOf(context).bottom -
-                MediaQuery.paddingOf(context).top -
-                96)
-            .clamp(180.0, highScale ? 580.0 : 520.0);
+                MediaQuery.paddingOf(context).vertical -
+                84)
+            .clamp(220.0, 580.0);
     return BistreAnchoredPopover(
       anchorContext: widget.anchorKey?.currentContext ?? context,
       verticalAnchorContext: widget.verticalAnchorContext,
@@ -335,62 +334,60 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final rowMinH = (isTouchViewport(context) || isCompactViewport(context))
         ? 44.0
         : 36.0;
-    final highScale = MediaQuery.textScalerOf(context).scale(1) >= 1.75;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: (_, event) => _handleKey(event, items, optIdx),
       child: LayoutBuilder(
         builder: (_, box) {
-          final shortViewport = box.maxHeight < 320;
-          final scrollFooter = shortViewport || highScale;
-          final pinnedUnified = !scrollFooter && _openFilterMenu.isNotEmpty;
-          final unified = scrollFooter || pinnedUnified;
-          final list = _buildModelList(
-            theme,
-            l10n,
-            items: items,
-            optIdx: optIdx,
-            hlIdx: hlIdx,
-            unified: unified,
-            showProviderBadge: providerNames.length > 1,
-            rowMinHeight: rowMinH,
-            isActive: isActive,
+          final wideLedger = (box.maxWidth - 24) >= 320 && scale < 1.5;
+          final scrollFooter =
+              box.maxHeight < 380 || _openFilterMenu.isNotEmpty;
+          final slivers = <Widget>[
+            SliverToBoxAdapter(child: top),
+            if (_openFilterMenu.isEmpty)
+              if (items.isEmpty)
+                SliverToBoxAdapter(child: empty)
+              else
+                _buildModelSliver(
+                  theme,
+                  l10n,
+                  items: items,
+                  optIdx: optIdx,
+                  hlIdx: hlIdx,
+                  wideLedger: wideLedger,
+                  showProviderBadge: providerNames.length > 1,
+                  rowMinHeight: rowMinH,
+                  isActive: isActive,
+                ),
+            if (scrollFooter)
+              SliverPadding(
+                padding: BistreSpacing.only(b: BistreSpacing.s8),
+                sliver: SliverToBoxAdapter(child: footer),
+              ),
+          ];
+          final scrollView = BistreScrollbar(
+            controller: _listScroll,
+            thumbVisibility: true,
+            child: ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: CustomScrollView(
+                key: const Key('model_picker_list'),
+                controller: _listScroll,
+                shrinkWrap: !scrollFooter && items.length <= 10,
+                slivers: slivers,
+              ),
+            ),
           );
-          if (unified) {
-            final scrollBody = BistreScrollbar(
-              controller: _listScroll,
-              thumbVisibility: true,
-              child: ScrollEdgeFade(
-                fadeColor: theme.bgElevated,
-                child: SingleChildScrollView(
-                  controller: _listScroll,
-                  child: bistreColumn([
-                    top,
-                    if (_openFilterMenu.isEmpty) items.isEmpty ? empty : list,
-                    if (scrollFooter) footer,
-                  ]),
-                ),
-              ),
-            );
-            if (scrollFooter) return scrollBody;
-            return bistreColumn([Flexible(child: scrollBody), footer]);
-          }
+          if (scrollFooter) return scrollView;
           return bistreColumn([
-            top,
-            if (items.isEmpty)
-              empty
-            else
-              Flexible(
-                child: ConstrainedBox(
-                  key: const Key('model_picker_list_bounds'),
-                  constraints: const BoxConstraints(maxHeight: 320),
-                  child: ScrollEdgeFade(
-                    fadeColor: theme.bgElevated,
-                    child: list,
-                  ),
-                ),
+            Flexible(
+              child: KeyedSubtree(
+                key: const Key('model_picker_list_bounds'),
+                child: scrollView,
               ),
+            ),
             footer,
           ]);
         },

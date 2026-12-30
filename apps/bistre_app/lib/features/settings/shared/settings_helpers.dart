@@ -128,19 +128,26 @@ mixin SettingsControllerListenerMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Returns [child] directly when [embedded], or wrapped in a full-width padded [ScrollEdgeFade] scroll page.
+/// Returns [child] directly when [embedded], or wrapped in a `720 dp`-railed [ScrollEdgeFade] page.
 Widget settingsScrollPage(
   BuildContext context, {
   required Widget child,
+  ScrollController? controller,
   bool embedded = false,
   double bottom = 40,
-}) => embedded
-    ? child
-    : ScrollEdgeFade.singleChild(
-        fadeColor: BistreTheme.of(context).bgCanvas,
-        padding: settingsPagePadding(context, top: 22, bottom: bottom),
-        child: child,
-      );
+}) {
+  if (embedded) return child;
+  final railed = child.rail();
+  final scrolled = ScrollEdgeFade.singleChild(
+    controller: controller,
+    fadeColor: BistreTheme.of(context).bgCanvas,
+    padding: settingsPagePadding(context, top: 22, bottom: bottom),
+    child: railed,
+  );
+  return controller == null
+      ? scrolled
+      : SettingsScrollAnchorHost(controller: controller, child: scrolled);
+}
 
 /// Returns a guaranteed-unique Settings entity ID not present in [existingIds].
 String uniqueSettingsId(String prefix, Iterable<String> existingIds) {
@@ -270,7 +277,7 @@ class SettingsDirtyBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
-      SettingsEditorialPanel(
+      FolioSurface(
         tone: FolioTone.elevated,
         padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
         child: bistreWrap(
@@ -403,7 +410,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
                 ? 14.0
                 : 20.0,
             max: true,
-          ),
+          ).rail(),
         ),
       ),
     );
@@ -441,13 +448,10 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
               reduceMotionOverride: hubController.reduceMotionOverride,
               onToggle: () =>
                   toggleSubpage(items[i].$5, defaultExpanded: defaultExpanded),
-              childBuilder: (_) => Padding(
-                padding: BistreSpacing.steb(0, 12, 0, 16),
-                child: bistreColumn(
-                  buildPage(items[i].$5),
-                  spacing: spacing,
-                  max: true,
-                ),
+              childBuilder: (_) => bistreColumn(
+                buildPage(items[i].$5),
+                spacing: spacing,
+                max: true,
               ),
             ),
           ],

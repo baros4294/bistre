@@ -64,6 +64,12 @@ class _ComposerNoticeState extends State<ComposerNotice> {
   final LayerLink _modelPickerLink = LayerLink();
   final GlobalKey _modelPickerKey = GlobalKey();
 
+  @override
+  void dispose() {
+    _modelPickerCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _switchModelAndRetry(
     FolioController ctrl,
     String providerId,

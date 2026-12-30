@@ -18,11 +18,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
 import '../../shell/controller/mcp_permission_helpers.dart';
-import '../shared/settings_ledger_widgets.dart'
-    show
-        SettingsLtrMetricText,
-        SettingsRubricRow,
-        resolvePermissionPolicyRailColor;
+import '../shared/settings_ledger_widgets.dart' show SettingsLtrMetricText;
 import '../shared/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
 import 'mcp_token_row.dart';
@@ -206,11 +202,9 @@ class McpServerRow extends StatelessWidget {
       ),
     );
     if (!isTool) return row;
-    return SettingsRubricRow(
-      rubricKey: ValueKey<String>('mcp_tool_rail_${server.id}_$label'),
-      rubricColor: resolvePermissionPolicyRailColor(theme, effective),
-      rubricInset: 4,
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 0, 4),
+    return Padding(
+      key: ValueKey<String>('mcp_tool_rail_${server.id}_$label'),
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 4, 0, 4),
       child: row,
     );
   }
@@ -241,11 +235,9 @@ class McpServerRow extends StatelessWidget {
         : l10n.formatClockTime(
             DateTime.fromMillisecondsSinceEpoch(checkedAtMs!),
           );
-    return SettingsRubricRow(
-      rubricKey: ValueKey<String>('mcp_server_rail_${s.id}'),
-      rubricColor: theme.reducedEffects ? theme.borderControl : rawStatus,
-      rubricInset: 4,
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 0, 2),
+    return Padding(
+      key: ValueKey<String>('mcp_server_rail_${s.id}'),
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 2, 0, 2),
       child: LabelControlLayout(
         label: bistreColumn(
           [

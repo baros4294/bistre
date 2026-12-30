@@ -9,7 +9,6 @@ import '../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import 'folio_sidebar_pin_mark.dart' show SidebarPinMark;
 
 /// `16 x 16` inline bulk-selection checkbox that reveals smoothly
 /// via GPU-composited VSYNC transitions (`0 ms` snap under reduced motion).
@@ -46,26 +45,29 @@ class SidebarBulkCheckbox extends StatelessWidget {
       duration: BistreMotion.micro,
       reduceMotionOverride: reduceMotionOverride,
       child: BistreSpacing.only(e: 7).pad(
-        Semantics(
-          checked: checked,
-          child: BistreInteractive(
-            semanticsLabel: semanticsLabel,
-            showDefaultFocusRing: false,
-            onTap: onTap,
-            builder: (context, hovered, focused) => SizedBox.square(
-              dimension: 16 * iconScaleOf(context),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: fill ?? (hovered ? theme.hoverTint : null),
-                  borderRadius: const BorderRadius.all(Radius.circular(4)),
-                  border: Border.all(
-                    color: focused ? theme.accentBrass : border,
-                    width: focused ? 1.5 : 1.2,
+        AdaptiveTapTarget(
+          compact: true,
+          child: Semantics(
+            checked: checked,
+            child: BistreInteractive(
+              semanticsLabel: semanticsLabel,
+              showDefaultFocusRing: false,
+              onTap: onTap,
+              builder: (context, hovered, focused) => SizedBox.square(
+                dimension: 16 * iconScaleOf(context),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: fill ?? (hovered ? theme.hoverTint : null),
+                    borderRadius: const BorderRadius.all(Radius.circular(4)),
+                    border: Border.all(
+                      color: focused ? theme.accentBrass : border,
+                      width: focused ? 1.5 : 1.2,
+                    ),
                   ),
+                  child: checked
+                      ? Center(child: BistreUiIcon.check.glyph(10, checkColor))
+                      : null,
                 ),
-                child: checked
-                    ? Center(child: BistreUiIcon.check.glyph(10, checkColor))
-                    : null,
               ),
             ),
           ),
@@ -102,9 +104,6 @@ class SidebarBulkActionBar extends StatelessWidget {
   final VoidCallback onCancelDelete, onClear;
 
   Widget _buildBar(BistreThemeData theme, BistreLocalizationController l10n) {
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentWax;
     final barBg = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
@@ -117,16 +116,8 @@ class SidebarBulkActionBar extends StatelessWidget {
       color: barBg,
       child: bistreColumn([
         const FolioDivider(),
-        BistreSpacing.steb(10, 7, 6, 4).pad(
+        BistreSpacing.steb(12, 7, 6, 4).pad(
           bistreRow([
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: railColor,
-                borderRadius: const BorderRadius.all(Radius.circular(2)),
-              ),
-              child: const SizedBox(width: 2.5, height: 14),
-            ),
-            const SizedBox(width: 7),
             _buildSelectionLabel(theme, l10n).exp,
             bistreCloseButton(
               l10n.t(L10nKey.sidebarBulkClear),
@@ -188,13 +179,11 @@ class SidebarBulkActionBar extends StatelessWidget {
         label: l10n.t(
           allPinned ? L10nKey.sidebarBulkUnpin : L10nKey.sidebarBulkPin,
         ),
-        leading: SidebarPinMark(
-          pinned: allPinned,
-          size: 12,
-          color: enabled
+        leading: (allPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin).glyph(
+          12,
+          enabled
               ? (allPinned ? theme.accentBrass : theme.inkSecondary)
               : theme.inkMuted,
-          reduceMotionOverride: reduceMotionOverride,
         ),
         onTap: onTogglePin,
       ).exp,
@@ -293,25 +282,27 @@ class _BulkBarButton extends StatelessWidget {
             theme.bgSurface,
           )
         : null;
-    return BistreInteractive(
-      semanticsLabel: label,
-      onTap: enabled ? onTap : null,
-      showDefaultFocusRing: false,
-      builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: enabled && hovered ? theme.hoverTint : tint,
-          borderRadius: BistreRadius.chip,
-          border: focused
-              ? Border.all(color: theme.accentBrass, width: 1.5)
-              : null,
-        ),
-        child: BistreSpacing.xy(6, 6).pad(
-          bistreRow([
-            if (leading != null) ...[leading!, const SizedBox(width: 4)],
-            Flexible(
-              child: InkText.caption(label, color: fg, singleLine: true),
-            ),
-          ]),
+    return AdaptiveTapTarget(
+      child: BistreInteractive(
+        semanticsLabel: label,
+        onTap: enabled ? onTap : null,
+        showDefaultFocusRing: false,
+        builder: (_, hovered, focused) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: enabled && hovered ? theme.hoverTint : tint,
+            borderRadius: BistreRadius.chip,
+            border: focused
+                ? Border.all(color: theme.accentBrass, width: 1.5)
+                : null,
+          ),
+          child: BistreSpacing.xy(6, 6).pad(
+            bistreRow([
+              if (leading != null) ...[leading!, const SizedBox(width: 4)],
+              Flexible(
+                child: InkText.caption(label, color: fg, singleLine: true),
+              ),
+            ]),
+          ),
         ),
       ),
     );

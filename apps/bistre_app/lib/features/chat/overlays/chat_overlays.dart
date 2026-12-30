@@ -32,11 +32,15 @@ class TurnDetailsModal extends StatefulWidget {
     required this.node,
     required this.controller,
     required this.onClose,
+    this.visible = true,
+    this.onExitComplete,
   });
 
   final EngineNode node;
   final FolioController controller;
   final VoidCallback onClose;
+  final bool visible;
+  final VoidCallback? onExitComplete;
 
   @override
   State<TurnDetailsModal> createState() => _TurnDetailsModalState();
@@ -47,6 +51,9 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
 
   /// The raw provider metadata & exchange blocks are diagnostics: folded until asked for.
   bool _showRaw = false, _requestOpen = false, _responseOpen = false;
+  late String _prettyMetaCache = _formatPrettyMeta(
+    widget.node.providerMetaJson,
+  );
 
   /// What was sent and what came back, while core keeps them (replies since it started).
   late final Future<EngineRawExchange?>? _exchange =
@@ -54,13 +61,21 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       ? widget.controller.messageMutationController.rawExchangeFor(widget.node)
       : null;
 
-  String _prettyMeta() {
-    final raw = widget.node.providerMetaJson?.trim() ?? '';
+  static String _formatPrettyMeta(String? rawJson) {
+    final raw = rawJson?.trim() ?? '';
     if (raw.isEmpty) return '{}';
     try {
       return const JsonEncoder.withIndent('  ').convert(jsonDecode(raw));
     } on FormatException {
       return raw;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TurnDetailsModal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.node.providerMetaJson != widget.node.providerMetaJson) {
+      _prettyMetaCache = _formatPrettyMeta(widget.node.providerMetaJson);
     }
   }
 
@@ -71,7 +86,7 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final c = widget.controller;
     // The sources core parsed from the provider's response, not URLs scraped from text.
     final sources = c.threadBranchController.groundingFor(widget.node.id),
-        pretty = _prettyMeta(),
+        pretty = _prettyMetaCache,
         media = MediaQuery.sizeOf(context);
     final createdStamp = widget.node.createdAtMs > 0
         ? _l.formatIsoDateTime(
@@ -89,6 +104,8 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       ),
       closeLabel: _l.t(L10nKey.shellClose),
       onClose: widget.onClose,
+      visible: widget.visible,
+      onExitComplete: widget.onExitComplete,
       showDivider: true,
       reduceMotionOverride: c.reduceMotionOverride,
       maxWidth: (media.width * 0.92).clamp(280.0, 620.0),

@@ -109,7 +109,6 @@ Widget buildChatFileRow(
   EngineChatFile file, {
   required VoidCallback onOpen,
   required VoidCallback onShowInChat,
-  bool reduceMotionOverride = false,
 }) => BistreActionRow(
   builder: (ctx, hovered, hasFocusWithin) {
     final isDesktop = isStudioDesktopWidth(ctx);

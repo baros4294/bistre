@@ -1324,6 +1324,23 @@ Future<void> _recordBranchCompareBeat(
           reactionFrames: reactionFrames,
         );
 
+  if (!isMobile) {
+    final headerSwitcher = find.byKey(
+      const ValueKey<String>('shell.header_branch_switcher'),
+    );
+    if (headerSwitcher.evaluate().isNotEmpty) {
+      await tapTarget(
+        headerSwitcher,
+        fadeIn: true,
+        reactionFrames: _kReactionFrames,
+      );
+      await rec.animate(10);
+      await rec.hold(36);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await rec.animate(10);
+    }
+  }
+
   final counter = find.byKey(const ValueKey<String>('passage_branch_counter'));
   if (counter.evaluate().isEmpty) {
     await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 6);

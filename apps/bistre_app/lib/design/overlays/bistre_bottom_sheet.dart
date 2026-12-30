@@ -30,16 +30,19 @@ class BistreBottomSheet extends StatefulWidget {
     this.reduceMotionOverride = false,
     this.debugLabel = 'bottom_sheet',
     this.registerInPopoverRegistry = false,
+    this.visible = true,
+    this.onExitComplete,
   });
 
-  final VoidCallback? onDismiss;
+  final VoidCallback? onDismiss, onExitComplete;
   final Widget child;
   final Widget? header, footer;
   final bool showDivider,
       showFooterDivider,
       recessedHeader,
       reduceMotionOverride,
-      registerInPopoverRegistry;
+      registerInPopoverRegistry,
+      visible;
   final double? maxHeight;
   final List<double>? detents;
   final int initialDetentIndex;
@@ -315,14 +318,15 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final media = MediaQuery.of(context);
-    final keyboardBottom = media.viewInsets.bottom;
+    final viewportSize = MediaQuery.sizeOf(context);
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
     final availableH = math.max(
       180.0,
-      media.size.height - media.padding.top - keyboardBottom - 24.0,
+      viewportSize.height - topPadding - keyboardBottom - 24.0,
     );
     final capH = _resolveMaxHeight(availableH);
-    final constrainedTablet = media.size.width >= BistreBreakpoints.tablet;
+    final constrainedTablet = viewportSize.width >= BistreBreakpoints.tablet;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -429,6 +433,8 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
       debugLabel: widget.debugLabel,
       registerInPopoverRegistry: widget.registerInPopoverRegistry,
       onDismiss: widget.onDismiss,
+      visible: widget.visible,
+      onExitComplete: widget.onExitComplete,
       reduceMotionOverride: widget.reduceMotionOverride,
       alignment: AlignmentDirectional.bottomCenter,
       slideBeginOffset: const Offset(0, 1.0),

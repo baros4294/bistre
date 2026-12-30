@@ -150,9 +150,9 @@ BistreThemeData resolveBistreThemeData({
       : BistreThemeData.warmSepia;
   Color raw(String? hex, Color fallback) => _optHex(hex) ?? fallback;
   final rawHairline = raw(ct.borderHairline, base.borderHairline);
-  final rawControl =
-      _optHex(ct.borderHairline) ??
-      (customCanvas == null ? base.borderControl : fb.borderControl);
+  final rawControl = customCanvas == null
+      ? base.borderControl
+      : fb.borderControl;
   final hasCustomSurface = customCanvas != null || ct.inkPrimary != null;
   final solved = _solveThemeIfNeeded(
     base,
@@ -366,21 +366,21 @@ class BistreSyntaxPalette {
   );
   static final BistreSyntaxPalette githubLight = BistreSyntaxPalette._p(
     'github_light',
-    'FFF6F8FA,FF1F2328,FF57606A,FF0A3069,FFCF222E,FF0550AE,FF6639BA',
+    'FFF6F8FA,FF1F2328,FF57606A,FF0A3069,FF8A4F10,FF0550AE,FF6639BA',
   );
   static const BistreSyntaxPalette espressoAmber = BistreSyntaxPalette(
     id: 'espresso_amber',
     background: Color(0xFF141312),
     base: Color(0xFFE6E1DB),
     comment: Color(0xFF9C968F),
-    string: Color(0xFF86C49D),
-    keyword: Color(0xFFD6A675),
+    string: Color(0xFF8DCBA4),
+    keyword: Color(0xFFE5B583),
     typeOrNumber: Color(0xFFE5BC80),
     function: Color(0xFF88B8E6),
   );
   static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
     'slate_dark',
-    'FF141820,FFE6EDF3,FF919BA6,FFA5D6FF,FFFF7B72,FF79C0FF,FFD2A8FF',
+    'FF141820,FFE6EDF3,FF919BA6,FFA5D6FF,FFE0B078,FF79C0FF,FFD2A8FF',
   );
 
   static BistreSyntaxPalette forId(String id, {required bool isDark}) =>

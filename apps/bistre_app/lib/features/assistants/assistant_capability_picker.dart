@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -140,7 +138,8 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
     int safeIdx,
     KeyEvent event,
   ) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        isImeComposing(_searchCtrl.value)) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey, len = filtered.length;
@@ -251,7 +250,7 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
     bool highlighted,
   ) {
     final perm = widget.config.toolPermissions[item.key];
-    final (permLabel, permInk, railColor) = resolveAssistantPermPresentation(
+    final (permLabel, permInk) = resolveAssistantPermPresentation(
       theme,
       l10n,
       perm,
@@ -266,64 +265,46 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
         semanticsLabel: '${item.label}, $permLabel',
         builder: (_, hovered, focused) {
           final showWash = hovered || focused || highlighted;
-          final Color? activeRail = (railColor != null || showWash)
-              ? (theme.reducedEffects
-                    ? theme.borderControl
-                    : (railColor ?? theme.accentBrass))
-              : null;
-          return Stack(
-            children: [
-              EaseDecoration(
-                decoration: BoxDecoration(
-                  color: showWash ? theme.hoverTint : null,
-                  borderRadius: BistreRadius.chip,
-                ),
-                child: BistreSpacing.steb(10, 7, 8, 7).pad(
-                  bistreRow(
-                    [
-                      item.icon.glyph(
-                        13,
-                        isCustom ? permInk : theme.inkSecondary,
-                      ),
-                      bistreColumn([
-                        InkText.compact(
-                          item.label,
-                          color: theme.inkPrimary,
-                          fontWeight: isCustom
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          singleLine: true,
-                        ),
-                        InkText.caption(
-                          item.kindLabel,
-                          color: theme.inkMuted,
-                          singleLine: true,
-                        ),
-                      ], spacing: 1).exp,
-                      InkText.caption(
-                        permLabel,
-                        key: ValueKey<String>('assistant_cap_perm_${item.key}'),
-                        color: permInk,
-                        fontWeight: isCustom
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        singleLine: true,
-                      ),
-                    ],
-                    spacing: BistreSpacing.s8,
-                    max: true,
+          final fill = isCustom
+              ? theme.activeSelectionFill(theme.bgElevated)
+              : (showWash ? theme.hoverTint : null);
+          return EaseDecoration(
+            decoration: bistreBox(
+              color: fill,
+              radius: BistreRadius.control,
+              borderColor: isCustom && theme.reducedEffects
+                  ? theme.borderControl
+                  : null,
+            ),
+            child: BistreSpacing.steb(10, 8, 8, 8).pad(
+              bistreRow(
+                [
+                  item.icon.glyph(13, isCustom ? permInk : theme.inkSecondary),
+                  bistreColumn([
+                    InkText.compact(
+                      item.label,
+                      color: theme.inkPrimary,
+                      fontWeight: isCustom ? FontWeight.w600 : FontWeight.w500,
+                      singleLine: true,
+                    ),
+                    InkText.caption(
+                      item.kindLabel,
+                      color: theme.inkMuted,
+                      singleLine: true,
+                    ),
+                  ], spacing: 1).exp,
+                  InkText.caption(
+                    permLabel,
+                    key: ValueKey<String>('assistant_cap_perm_${item.key}'),
+                    color: permInk,
+                    fontWeight: isCustom ? FontWeight.w600 : FontWeight.w500,
+                    singleLine: true,
                   ),
-                ),
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
               ),
-              if (activeRail != null)
-                PositionedDirectional(
-                  start: 0,
-                  top: 4,
-                  bottom: 4,
-                  width: 2.5,
-                  child: ColoredBox(color: activeRail),
-                ),
-            ],
+            ),
           );
         },
       ),
@@ -418,9 +399,21 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
             textAlign: TextAlign.center,
             debounce: BistreLiveStatus.defaultDebounce,
           )
+        else if (filtered.length <= 12)
+          bistreColumn([
+            for (var i = 0; i < filtered.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              _buildCapabilityRow(
+                theme,
+                l10n,
+                filtered[i],
+                _keyboardNavigated && i == safeIdx,
+              ),
+            ],
+          ])
         else
           SizedBox(
-            height: math.min(filtered.length * 46.0, 204.0),
+            height: 280.0,
             child: ScrollEdgeFade(
               fadeColor: theme.bgElevated,
               child: ListView.separated(

@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -19,7 +17,7 @@ import 'palette_modal_frame.dart';
 export '../../../design/layout/fuzzy_search.dart'
     show buildFuzzyHighlightedLabel;
 
-/// Surface groups for the keyboard shortcuts navigation rail and filter dropdown.
+/// Surface groups for the keyboard shortcuts filter dropdown.
 enum ShortcutSection { all, navigation, composer, conversation, window }
 
 /// One searchable entry in the Keyboard Shortcuts Overlay directory.
@@ -223,119 +221,7 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
   ];
 }
 
-/// Vertical desktop section rail with tabular counts and a flush `2 px`
-/// directional start-edge selection bar.
-class ShortcutsSectionRail extends StatelessWidget {
-  const ShortcutsSectionRail({
-    super.key,
-    required this.selected,
-    required this.counts,
-    required this.onSelected,
-  });
-
-  final ShortcutSection selected;
-  final Map<ShortcutSection, int> counts;
-  final ValueChanged<ShortcutSection> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    return ColoredBox(
-      color: theme.bgSurface,
-      child: SizedBox(
-        width: 184,
-        child: SingleChildScrollView(
-          padding: const EdgeInsetsDirectional.symmetric(
-            horizontal: BistreSpacing.s8,
-            vertical: BistreSpacing.s12,
-          ),
-          child: bistreColumn([
-            for (final sec in ShortcutSection.values)
-              _buildRailRow(theme, l10n, sec),
-          ], spacing: 2),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRailRow(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    ShortcutSection sec,
-  ) {
-    final active = sec == selected;
-    final label = shortcutSectionLabel(l10n, sec);
-    final count = counts[sec] ?? 0;
-    return BistreInteractive(
-      key: ValueKey<String>('shortcuts_rail_${sec.name}'),
-      semanticsLabel: joinSemanticsLabel(label, '$count'),
-      selected: active,
-      onTap: () => onSelected(sec),
-      builder: (_, hovered, focused) {
-        final railColor = theme.reducedEffects
-            ? theme.borderControl
-            : theme.accentBrass;
-        final fill = active
-            ? BistreHsv.blendOver(
-                theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.09),
-                theme.bgSurface,
-              )
-            : (hovered ? theme.hoverTint : null);
-        return Stack(
-          children: [
-            EaseDecoration(
-              decoration: bistreBox(color: fill, radius: BistreRadius.control),
-              child: BistreSpacing.xy(10, 9).pad(
-                bistreRow(
-                  [
-                    InkText.compact(
-                      label,
-                      color: active ? theme.inkPrimary : theme.inkSecondary,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      singleLine: true,
-                    ).exp,
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 22),
-                      child: InkText.caption(
-                        '$count',
-                        color: active ? railColor : theme.inkMuted,
-                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                        tabularFigures: true,
-                        textAlign: TextAlign.end,
-                        textDirection: TextDirection.ltr,
-                        singleLine: true,
-                      ),
-                    ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  max: true,
-                ),
-              ),
-            ),
-            if (active || hovered || focused)
-              PositionedDirectional(
-                start: 1,
-                top: 6,
-                bottom: 6,
-                width: 2.5,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: active || focused
-                        ? railColor
-                        : railColor.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Compact vertical searchable dropdown section filter for Settings and narrow overlays.
+/// Compact vertical searchable dropdown section filter for Settings and overlays.
 Widget buildCompactSectionFilter({
   Key key = const ValueKey<String>('shortcuts_compact_section_filter'),
   required BistreLocalizationController l10n,
@@ -362,20 +248,14 @@ Widget buildCompactSectionFilter({
   ],
 );
 
-/// Single shortcut row with flush hairline styling, fuzzy match highlight,
-/// and live engraved keycap highlight.
+/// Single shortcut row with rounded-rectangle selection fill, fuzzy match
+/// highlight, and engraved keycap group.
 Widget buildShortcutDirectoryRow({
   required BuildContext context,
   required BistreThemeData theme,
   required ShortcutDirectoryEntry entry,
   required bool isSelected,
-  required bool showHeader,
-  required bool showTopDivider,
-  required String sectionLabel,
-  required int sectionCount,
   required String query,
-  required GlobalKey itemKey,
-  required GlobalKey tileKey,
   required VoidCallback onHoverEnter,
   required VoidCallback onTap,
   bool reduceMotionOverride = false,
@@ -386,8 +266,6 @@ Widget buildShortcutDirectoryRow({
       MediaQuery.sizeOf(context).width <= 380 ||
       textScaleOf(context) >= 1.25;
   return PaletteActionRow(
-    key: itemKey,
-    tileKey: tileKey,
     icon: entry.icon,
     iconColor: isSelected
         ? (theme.reducedEffects ? theme.inkPrimary : theme.accentBrass)
@@ -397,14 +275,6 @@ Widget buildShortcutDirectoryRow({
     query: query,
     isSelected: isSelected,
     stackTrailing: compactWrap,
-    header: showHeader
-        ? buildEditorialSectionHeader(
-            theme: theme,
-            label: sectionLabel,
-            count: sectionCount,
-            showTopDivider: showTopDivider,
-          )
-        : null,
     trailing: BistreKeycapGroup(
       combo: entry.combo,
       highlighted: isSelected,

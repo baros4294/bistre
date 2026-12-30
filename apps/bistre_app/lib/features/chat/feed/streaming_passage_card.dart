@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../settings/shared/settings_helpers.dart' show providerLabIcon;
 import '../../shell/controller/folio_controller.dart';
@@ -41,7 +40,7 @@ Widget buildStreamingPassageCard(
       if (prefs.showToolCards || e.status == 'awaiting_approval')
         ToolTimelineStep(entry: e),
   ];
-  final staticHeaderPrefix = bistreRow([
+  final headerPrefix = bistreRow([
     if (prefs.showModelIcon)
       providerLabIcon(provider, modelId: modelId, size: 16),
     Text(
@@ -54,16 +53,7 @@ Widget buildStreamingPassageCard(
         isRtl: Directionality.maybeOf(context) == TextDirection.rtl,
       ),
     ).flexible,
-    FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),
   ], spacing: BistreSpacing.s8);
-  final staticHeaderRow = bistreRow(
-    [
-      Flexible(flex: 0, child: staticHeaderPrefix),
-      InlineLiveRunStatus(controller: controller).exp,
-    ],
-    spacing: BistreSpacing.s12,
-    max: true,
-  );
   final liveStatusWidget = InlineLiveRunStatus(
     controller: controller,
     compactMetaOnly: true,
@@ -77,8 +67,15 @@ Widget buildStreamingPassageCard(
         builder: (context, nodeId, hasText, hasLiveThinking) {
           final hasActivity = combinedSteps.isNotEmpty || hasLiveThinking;
           final rawHeaderRow = hasActivity
-              ? Row(children: [staticHeaderPrefix.flexible])
-              : staticHeaderRow;
+              ? Row(children: [headerPrefix.flexible])
+              : bistreRow(
+                  [
+                    Flexible(flex: 0, child: headerPrefix),
+                    InlineLiveRunStatus(controller: controller).exp,
+                  ],
+                  spacing: BistreSpacing.s12,
+                  max: true,
+                );
           final headerRow = phone
               ? rawHeaderRow
               : ConstrainedBox(

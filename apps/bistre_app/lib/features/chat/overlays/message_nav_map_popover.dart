@@ -3,27 +3,31 @@ part of 'message_nav_rail.dart';
 /// Indexed navigable turn entry `(nodeIndex, displayNumber, node)` for [MessageNavMapPopover].
 typedef NavTurnEntry = (int nodeIndex, int displayNum, EngineNode node);
 
-/// Filterable `Message Map (N/N)` popover anchored beside [MessageNavRail], with
-/// cached fuzzy search, prompts-only filter, and keyboard listbox navigation.
+/// Filterable Thread DAG Map popover anchored beside [MessageNavRail], pairing
+/// clickable DAG branch lineage rows with exact node-reveal turn navigation.
 class MessageNavMapPopover extends StatefulWidget {
   const MessageNavMapPopover({
     super.key,
     required this.turns,
+    required this.dagProjection,
     required this.mapLink,
     required this.anchorContext,
     required this.reduceMotionOverride,
     this.branchSlotForNode,
     required this.onDismiss,
-    required this.onJumpToIndex,
+    required this.onJumpToNode,
+    this.onFocusBranch,
   });
 
   final List<NavTurnEntry> turns;
+  final ThreadDagProjection dagProjection;
   final LayerLink mapLink;
   final BuildContext? anchorContext;
   final bool reduceMotionOverride;
   final BranchSlotInfo? Function(String nodeId)? branchSlotForNode;
   final VoidCallback onDismiss;
-  final ValueChanged<int> onJumpToIndex;
+  final ValueChanged<String> onJumpToNode;
+  final ValueChanged<String>? onFocusBranch;
 
   @override
   State<MessageNavMapPopover> createState() => _MessageNavMapPopoverState();
@@ -70,19 +74,23 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
         : widget.turns;
     _searchIndex = FuzzySearchIndex<NavTurnEntry>(
       _scopedTurns,
-      fieldsOf: (e) => <String>['#${e.$2}', e.$3.role, e.$3.content],
+      fieldsOf: (e) => ['#${e.$2}', e.$3.role, plainPreview(e.$3.content)],
     );
   }
 
   List<NavTurnEntry> _filteredEntries() {
     final q = _filterCtrl.text.trim();
-    if (q.isEmpty) return _scopedTurns;
-    return _searchIndex?.search(q) ?? _scopedTurns;
+    return q.isEmpty ? _scopedTurns : (_searchIndex?.search(q) ?? _scopedTurns);
   }
 
-  void _jumpAndHide(int nodeIdx) {
+  void _jumpAndHide(String nodeId) {
     widget.onDismiss();
-    widget.onJumpToIndex(nodeIdx);
+    widget.onJumpToNode(nodeId);
+  }
+
+  void _selectBranchAndHide(String nodeId) {
+    widget.onDismiss();
+    (widget.onFocusBranch ?? widget.onJumpToNode)(nodeId);
   }
 
   KeyEventResult _handleMapKey(
@@ -111,22 +119,22 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.enter) {
-      _jumpAndHide(entries[_selectedRow].$1);
+      _jumpAndHide(entries[_selectedRow].$3.id);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }
 
   String _turnPreview(BistreLocalizationController l10n, EngineNode node) {
-    final raw = node.content.replaceAll('\n', ' ').trim();
-    return raw.isEmpty ? l10n.t(L10nKey.chatEmptyIntro) : raw;
+    final clean = plainPreview(node.content).replaceAll('\n', ' ').trim();
+    return clean.isEmpty ? l10n.t(L10nKey.chatEmptyIntro) : clean;
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final dir = Directionality.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context),
+        dir = Directionality.of(context);
     final entries = _filteredEntries();
     _selectedRow = entries.isEmpty
         ? 0
@@ -137,7 +145,7 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
       dir: dir,
       preferredWidth: 340,
       minBesideWidth: 200,
-      preferredMaxHeight: 420,
+      preferredMaxHeight: 460,
       gap: 10,
     );
     final s = BistreTypography.labelStrong(
@@ -188,6 +196,18 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
     );
   }
 
+  Widget? _buildBranchSection(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) => _filterCtrl.text.trim().isNotEmpty
+      ? null
+      : _buildNavMapBranchSection(
+          theme,
+          l10n,
+          widget.dagProjection.branches,
+          _selectBranchAndHide,
+        );
+
   Widget _buildSurface(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -226,23 +246,22 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
           trailingGap: 4,
         ),
         const SizedBox(height: 8),
-        QuillInput(
-          key: const ValueKey('message_nav_map_filter'),
+        BistreSearchField(
           controller: _filterCtrl,
           focusNode: _filterFocus,
+          inputKey: const ValueKey('message_nav_map_filter'),
           placeholder: filterHint,
-          semanticsLabel: filterHint,
-          maxLines: 1,
           compact: true,
-          submitOnEnter: false,
+          canvasBase: false,
           onChanged: (_) => setState(() => _selectedRow = 0),
           onSubmitted: () {
-            if (entries.isNotEmpty) _jumpAndHide(entries[_selectedRow].$1);
+            if (entries.isNotEmpty) _jumpAndHide(entries[_selectedRow].$3.id);
           },
         ),
         const SizedBox(height: 8),
         const FolioDivider(),
         const SizedBox(height: 4),
+        ?_buildBranchSection(theme, l10n),
         BistreListboxLiveAnnouncement(
           announcement: entries.isEmpty
               ? ''
@@ -288,22 +307,22 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
     required bool showRole,
     required bool showTime,
   }) {
-    final (nodeIdx, visibleNum, node) = entry;
+    final (_, visibleNum, node) = entry;
     final isUser = node.role == 'user', selected = rowIdx == _selectedRow;
     final turnNum = '#$visibleNum', preview = _turnPreview(l10n, node);
-    final roleLabel = l10n.t(
+    final role = l10n.t(
       isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
     );
     final hc = theme.reducedEffects;
-    final railColor = hc ? theme.borderControl : theme.accentBrass;
-    final timeLabel = showTime && node.createdAtMs > 0
+    final accent = hc ? theme.borderControl : theme.accentBrass;
+    final time = showTime && node.createdAtMs > 0
         ? l10n.formatClockTime(
             DateTime.fromMillisecondsSinceEpoch(node.createdAtMs),
           )
         : '';
-    final branchSlot = widget.branchSlotForNode?.call(node.id);
-    final branchLabel = (branchSlot != null && branchSlot.total > 1)
-        ? '${branchSlot.index + 1}/${branchSlot.total}'
+    final slot = widget.branchSlotForNode?.call(node.id);
+    final branch = (slot != null && slot.total > 1)
+        ? '${slot.index + 1}/${slot.total}'
         : '';
     Widget eyebrow(String text, Color color, {bool ltr = false}) => InkText(
       text,
@@ -315,73 +334,53 @@ class _MessageNavMapPopoverState extends State<MessageNavMapPopover> {
     );
 
     return BistreInteractive(
-      semanticsLabel: '$turnNum $roleLabel: $preview',
+      semanticsLabel: '$turnNum $role: $preview',
       selected: selected,
       onHoverChanged: (inside) {
         if (inside && _selectedRow != rowIdx) {
           setState(() => _selectedRow = rowIdx);
         }
       },
-      onTap: () => _jumpAndHide(nodeIdx),
-      builder: (_, hovered, focused) => ClipRRect(
-        borderRadius: BistreRadius.control,
-        child: Stack(
-          children: [
-            EaseDecoration(
-              decoration: BoxDecoration(
-                color: hovered || focused || selected ? theme.hoverTint : null,
-                borderRadius: BistreRadius.control,
-                border: rowIdx > 0 && !selected
-                    ? Border(
-                        top: BorderSide(
-                          color: hc
-                              ? theme.borderControl
-                              : theme.borderHairline,
-                        ),
-                      )
-                    : null,
-              ),
-              child: BistreSpacing.steb(10, 0, 8, 0).pad(
-                bistreRow(
-                  [
-                    eyebrow(
-                      turnNum,
-                      isUser ? railColor : theme.inkMuted,
-                      ltr: true,
-                    ).constrain(minWidth: 26),
-                    if (showRole)
-                      eyebrow(
-                        roleLabel,
-                        isUser ? railColor : theme.inkSecondary,
-                      ),
-                    InkText.caption(
-                      preview,
-                      color: theme.inkPrimary,
-                      fontWeight: selected ? FontWeight.w500 : null,
-                      singleLine: true,
-                    ).exp,
-                    if (branchLabel.isNotEmpty)
-                      bistreRow([
-                        BistreUiIcon.branchTree.glyph(10, railColor),
-                        eyebrow(branchLabel, railColor, ltr: true),
-                      ], spacing: 3),
-                    if (timeLabel.isNotEmpty)
-                      eyebrow(timeLabel, theme.inkMuted, ltr: true),
-                  ],
-                  spacing: 6,
-                  max: true,
-                ),
-              ),
-            ),
-            if (selected)
-              PositionedDirectional(
-                start: 0,
-                top: 4,
-                bottom: 4,
-                width: 2.5,
-                child: ColoredBox(color: railColor),
-              ),
-          ],
+      onTap: () => _jumpAndHide(node.id),
+      builder: (_, hovered, focused) => EaseDecoration(
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.activeSelectionFill(theme.bgElevated)
+              : (hovered || focused ? theme.hoverTint : null),
+          borderRadius: BistreRadius.control,
+          border: rowIdx > 0 && !selected
+              ? Border(
+                  top: BorderSide(
+                    color: hc ? theme.borderControl : theme.borderHairline,
+                  ),
+                )
+              : null,
+        ),
+        child: BistreSpacing.steb(10, 0, 8, 0).pad(
+          bistreRow(
+            [
+              eyebrow(
+                turnNum,
+                isUser || selected ? accent : theme.inkMuted,
+                ltr: true,
+              ).constrain(minWidth: 26),
+              if (showRole) eyebrow(role, isUser ? accent : theme.inkSecondary),
+              InkText.caption(
+                preview,
+                color: theme.inkPrimary,
+                fontWeight: selected ? FontWeight.w500 : null,
+                singleLine: true,
+              ).exp,
+              if (branch.isNotEmpty)
+                bistreRow([
+                  BistreUiIcon.branchTree.glyph(10, accent),
+                  eyebrow(branch, accent, ltr: true),
+                ], spacing: 3),
+              if (time.isNotEmpty) eyebrow(time, theme.inkMuted, ltr: true),
+            ],
+            spacing: 6,
+            max: true,
+          ),
         ),
       ),
     );

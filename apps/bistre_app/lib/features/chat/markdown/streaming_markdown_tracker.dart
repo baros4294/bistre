@@ -10,7 +10,7 @@ import '../../../bridge/api.dart'
         streamProjectorPushBinOrNull,
         streamProjectorResetIfAvailable;
 import '../../../bridge/display_frame.dart';
-import '../feed/content_direction.dart';
+import '../../../design/layout/content_direction.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 
 /// Thin Dart consumer of Rust's `bistre_protocol::StreamFrameProjector`.

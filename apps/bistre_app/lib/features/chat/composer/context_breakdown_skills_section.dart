@@ -1,22 +1,12 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-
-/// Displays skills that were disabled or excluded from automatic model invocation
-/// using the hairline ledger layout shared with `ContextBreakdownPanel`.
-///
-/// Automatically provides an instant fuzzy search input when skipped skills grow
-/// (`>= 4` entries) so unlimited skill catalogs stay scannable without chip soup.
-Widget buildContextNotSentSkillsSection(
-  BuildContext context,
-  List<EngineSkillStateEntry> skillsState,
-) => ContextNotSentSkillsSection(skillsState: skillsState);
 
 /// Stateful hairline ledger for not-sent/disabled skills with built-in fuzzy search.
 class ContextNotSentSkillsSection extends StatefulWidget {
@@ -38,12 +28,10 @@ class _ContextNotSentSkillsSectionState
   late List<EngineSkillStateEntry> _skipped;
   late FuzzySearchIndex<EngineSkillStateEntry> _index;
   String _query = '';
-  bool _searchFocused = false;
 
   @override
   void initState() {
     super.initState();
-    _searchFocus.addListener(_onFocusChange);
     _rebuild();
   }
 
@@ -55,17 +43,9 @@ class _ContextNotSentSkillsSectionState
 
   @override
   void dispose() {
-    _searchFocus
-      ..removeListener(_onFocusChange)
-      ..dispose();
+    _searchFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  void _onFocusChange() {
-    if (_searchFocused != _searchFocus.hasFocus && mounted) {
-      setState(() => _searchFocused = _searchFocus.hasFocus);
-    }
   }
 
   void _rebuild() {
@@ -99,35 +79,14 @@ class _ContextNotSentSkillsSectionState
       ),
       if (showSearch)
         BistreSpacing.only(b: 6).pad(
-          bistrePanel(
-            theme.bgSurface,
-            radius: BistreRadius.control,
-            border: _searchFocused
-                ? theme.accentBrass
-                : (theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.borderHairline),
-            padding: BistreSpacing.xy(10, 6),
-            child: bistreRow([
-              BistreUiIcon.search.glyph(
-                13,
-                _searchFocused ? theme.accentBrass : theme.inkMuted,
-              ),
-              const SizedBox(width: 8),
-              QuillInput(
-                key: const Key('context_skills_search_input'),
-                controller: _searchCtrl,
-                focusNode: _searchFocus,
-                placeholder: l10n.t(L10nKey.skillsTitle),
-                semanticsLabel: l10n.t(L10nKey.skillsTitle),
-                maxLines: 1,
-                submitOnEnter: false,
-                frameless: true,
-                compact: true,
-                onChanged: (v) => setState(() => _query = v),
-                onSubmitted: () {},
-              ).exp,
-            ], max: true),
+          BistreSearchField(
+            controller: _searchCtrl,
+            focusNode: _searchFocus,
+            inputKey: const Key('context_skills_search_input'),
+            placeholder: l10n.t(L10nKey.skillsTitle),
+            compact: true,
+            canvasBase: false,
+            onChanged: (v) => setState(() => _query = v),
           ),
         ),
       if (visible.isEmpty)

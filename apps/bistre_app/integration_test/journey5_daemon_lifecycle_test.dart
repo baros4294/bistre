@@ -29,7 +29,6 @@ Future<EngineProvider> _configureLoopbackProvider(
       walletDailyCeilingMicros: null,
       fontSizePx: 16,
       lineHeightBps: 16500,
-      readingWidthPx: 720,
       activeProviderId: provider.id,
       activeModelId: 'daemon-j5-model',
     ),

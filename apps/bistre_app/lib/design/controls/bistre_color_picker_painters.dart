@@ -1,25 +1,48 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
 
-final Paint _pickerGradientPaint = Paint();
+final Paint _pickerGradPaint = Paint();
 final Paint _pickerFillPaint = Paint();
 final Paint _pickerStrokePaint = Paint()..style = PaintingStyle.stroke;
 
-void _drawDirectionalGradient(
+void _drawLinearRamp(
   Canvas canvas,
   Rect rect,
   List<Color> colors,
-  TextDirection textDirection,
+  TextDirection dir,
 ) => canvas.drawRect(
   rect,
-  _pickerGradientPaint
+  _pickerGradPaint
     ..shader = LinearGradient(
       begin: AlignmentDirectional.centerStart,
       end: AlignmentDirectional.centerEnd,
       colors: colors,
-    ).createShader(rect, textDirection: textDirection),
+    ).createShader(rect, textDirection: dir),
 );
+
+/// Shared directional horizontal gradient painter for Hue and OKLCH lightness tracks.
+class LinearSpectrumPainter extends CustomPainter {
+  const LinearSpectrumPainter({
+    required this.colors,
+    required this.textDirection,
+  });
+
+  final List<Color> colors;
+  final TextDirection textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    _drawLinearRamp(canvas, Offset.zero & size, colors, textDirection);
+  }
+
+  @override
+  bool shouldRepaint(LinearSpectrumPainter oldDelegate) =>
+      oldDelegate.textDirection != textDirection ||
+      !listEquals(oldDelegate.colors, colors);
+}
 
 class SvGradientPainter extends CustomPainter {
   const SvGradientPainter({required this.hue, required this.textDirection});
@@ -29,9 +52,9 @@ class SvGradientPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.isFinite) return;
+    if (!size.isFinite || size.isEmpty) return;
     final rect = Offset.zero & size;
-    _drawDirectionalGradient(
+    _drawLinearRamp(
       canvas,
       rect,
       BistreHsv(hue: hue, saturation: 1, value: 1).svHorizontalColors(),
@@ -39,7 +62,7 @@ class SvGradientPainter extends CustomPainter {
     );
     canvas.drawRect(
       rect,
-      _pickerGradientPaint
+      _pickerGradPaint
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -68,30 +91,30 @@ class SvThumbPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.isFinite) return;
-    final xFrac = textDirection == TextDirection.rtl
-        ? 1.0 - saturation
-        : saturation;
-    final rawX = xFrac * size.width;
+    if (!size.isFinite || size.isEmpty) return;
+    final rawX =
+        (textDirection == TextDirection.rtl ? 1.0 - saturation : saturation) *
+        size.width;
     final rawY = (1.0 - value) * size.height;
     final center = Offset(
       size.width > 16 ? rawX.clamp(8.0, size.width - 8.0) : rawX,
       size.height > 16 ? rawY.clamp(8.0, size.height - 8.0) : rawY,
     );
-    canvas.drawCircle(
-      center,
-      7.5,
-      _pickerStrokePaint
-        ..color = thumbOuter
-        ..strokeWidth = 1.5,
-    );
-    canvas.drawCircle(
-      center,
-      6.0,
-      _pickerStrokePaint
-        ..color = thumbStroke
-        ..strokeWidth = 2.0,
-    );
+    canvas
+      ..drawCircle(
+        center,
+        7.5,
+        _pickerStrokePaint
+          ..color = thumbOuter
+          ..strokeWidth = 1.5,
+      )
+      ..drawCircle(
+        center,
+        6.0,
+        _pickerStrokePaint
+          ..color = thumbStroke
+          ..strokeWidth = 2.0,
+      );
   }
 
   @override
@@ -103,56 +126,6 @@ class SvThumbPainter extends CustomPainter {
       oldDelegate.textDirection != textDirection;
 }
 
-class HueSpectrumPainter extends CustomPainter {
-  const HueSpectrumPainter({required this.textDirection});
-
-  final TextDirection textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.isFinite) return;
-    _drawDirectionalGradient(
-      canvas,
-      Offset.zero & size,
-      BistreHsv.hueSpectrumColors(),
-      textDirection,
-    );
-  }
-
-  @override
-  bool shouldRepaint(HueSpectrumPainter oldDelegate) =>
-      oldDelegate.textDirection != textDirection;
-}
-
-class OklchLightnessPainter extends CustomPainter {
-  const OklchLightnessPainter({
-    required this.chroma,
-    required this.hue,
-    required this.textDirection,
-  });
-
-  final double chroma, hue;
-  final TextDirection textDirection;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.isFinite) return;
-    _drawDirectionalGradient(
-      canvas,
-      Offset.zero & size,
-      BistreHsv.oklchLightnessRampColors(chroma, hue),
-      textDirection,
-    );
-  }
-
-  @override
-  bool shouldRepaint(OklchLightnessPainter oldDelegate) =>
-      oldDelegate.chroma != chroma ||
-      oldDelegate.hue != hue ||
-      oldDelegate.textDirection != textDirection;
-}
-
-/// Shared 1D thumb painter for Hue and OKLCH lightness tracks (`fraction` in `0..1`).
 class LinearThumbPainter extends CustomPainter {
   const LinearThumbPainter({
     required this.fraction,
@@ -167,12 +140,16 @@ class LinearThumbPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.isFinite) return;
+    if (!size.isFinite || size.isEmpty) return;
     final t = fraction.clamp(0.0, 1.0);
     final x = (textDirection == TextDirection.rtl ? 1.0 - t : t) * size.width;
-    final center = Offset(x.clamp(8.0, size.width - 8.0), size.height / 2.0);
-    canvas.drawCircle(center, 7.5, _pickerFillPaint..color = thumbOuter);
-    canvas.drawCircle(center, 5.5, _pickerFillPaint..color = thumbStroke);
+    final center = Offset(
+      size.width > 16 ? x.clamp(8.0, size.width - 8.0) : x,
+      size.height / 2.0,
+    );
+    canvas
+      ..drawCircle(center, 7.5, _pickerFillPaint..color = thumbOuter)
+      ..drawCircle(center, 5.5, _pickerFillPaint..color = thumbStroke);
   }
 
   @override

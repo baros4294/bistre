@@ -4,6 +4,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../primitives/tap_target_expander.dart' show AdaptiveTapTarget;
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_focus_ring.dart';
@@ -12,8 +13,8 @@ import 'bistre_haptics.dart';
 export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
 export 'bistre_scrollbar.dart';
+export 'bistre_search_field.dart';
 export 'bistre_segmented_control.dart';
-export 'bistre_selection_frame.dart';
 export 'bistre_settings_section.dart';
 export 'bistre_status_mark.dart';
 export 'bistre_switch.dart';
@@ -249,110 +250,111 @@ class _BistreSliderState extends State<BistreSlider>
       }
     }
 
-    return Semantics(
-      slider: true,
-      label: widget.semanticsLabel,
-      value: widget.valueLabel ?? widget.value.toStringAsFixed(decimals),
-      increasedValue: incVal.toStringAsFixed(decimals),
-      decreasedValue: decVal.toStringAsFixed(decimals),
-      onIncrease: () => stepTo(incVal),
-      onDecrease: () => stepTo(decVal),
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: (n, e) => _handleKey(n, e, isRtl),
-        child: FocusableActionDetector(
-          onShowFocusHighlight: (v) => _setFlag(() => _focused = v),
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) => _setFlag(() => _hovered = true),
-            onExit: (_) => _setFlag(() => _hovered = false),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final trackW = constraints.maxWidth;
+    return AdaptiveTapTarget(
+      child: Semantics(
+        slider: true,
+        label: widget.semanticsLabel,
+        value: widget.valueLabel ?? widget.value.toStringAsFixed(decimals),
+        increasedValue: incVal.toStringAsFixed(decimals),
+        decreasedValue: decVal.toStringAsFixed(decimals),
+        onIncrease: () => stepTo(incVal),
+        onDecrease: () => stepTo(decVal),
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (n, e) => _handleKey(n, e, isRtl),
+          child: FocusableActionDetector(
+            onShowFocusHighlight: (v) => _setFlag(() => _focused = v),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => _setFlag(() => _hovered = true),
+              onExit: (_) => _setFlag(() => _hovered = false),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final trackW = constraints.maxWidth;
 
-                return Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: (_) {
-                    BistreFocusModality.markPointer();
-                    _syncThumbScale();
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (d) => widget.onChangeEnd?.call(
-                      _updateFromLocalOffset(
-                        d.localPosition.dx,
-                        trackW,
-                        isRtl,
-                        dragging: false,
-                      ),
-                    ),
-                    onHorizontalDragStart: (d) {
-                      setState(() => _dragging = true);
+                  return Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: (_) {
+                      BistreFocusModality.markPointer();
                       _syncThumbScale();
-                      _dragAt(d.localPosition.dx, trackW, isRtl);
                     },
-                    onHorizontalDragUpdate: (d) =>
-                        _dragAt(d.localPosition.dx, trackW, isRtl),
-                    onHorizontalDragEnd: (_) => _finishDrag(commit: true),
-                    onHorizontalDragCancel: () => _finishDrag(commit: false),
-                    child: RepaintBoundary(
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: BistreFocusModality.pointerSuppressed,
-                        builder: (context, _, _) {
-                          final showFocus =
-                              _focused && !BistreFocusModality.isSuppressed;
-                          return AnimatedBuilder(
-                            animation: _thumbScaleCtrl,
-                            builder: (_, _) => CustomPaint(
-                              size: Size(trackW, 30),
-                              painter: BistreSliderPainter(
-                                animation: _animFrac,
-                                dragFraction: _dragFraction,
-                                isRtl: isRtl,
-                                unset: widget.unset,
-                                thumbScale: _reduceMotion
-                                    ? _targetThumbScale
-                                    : _thumbScaleCtrl.value,
-                                trackColor: _hovered || _dragging
-                                    ? BistreHsv.blendOver(
-                                        theme.hoverTint,
-                                        theme.bgSurface,
-                                      )
-                                    : theme.bgSurface,
-                                trackBorder: _hovered || _dragging
-                                    ? theme.inkSecondary
-                                    : theme.borderControl,
-                                fillColor: theme.accentBrass,
-                                thumbFill: widget.unset
-                                    ? theme.bgCanvas
-                                    : theme.bgElevated,
-                                thumbBorder: showFocus || _dragging || _hovered
-                                    ? theme.accentBrass
-                                    : widget.unset
-                                    ? theme.inkMuted
-                                    : theme.inkSecondary,
-                                thumbBorderWidth: showFocus || _dragging
-                                    ? 2.2
-                                    : 1.6,
-                                shadow: widget.unset || theme.cardShadow.isEmpty
-                                    ? null
-                                    : theme.cardShadow.first,
-                                focusHaloColor: showFocus
-                                    ? dualFocusHaloColor(theme)
-                                    : null,
-                                focusRingColor: showFocus
-                                    ? calibratedFocusRingColor(theme)
-                                    : null,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (d) => widget.onChangeEnd?.call(
+                        _updateFromLocalOffset(
+                          d.localPosition.dx,
+                          trackW,
+                          isRtl,
+                          dragging: false,
+                        ),
+                      ),
+                      onHorizontalDragStart: (d) {
+                        setState(() => _dragging = true);
+                        _syncThumbScale();
+                        _dragAt(d.localPosition.dx, trackW, isRtl);
+                      },
+                      onHorizontalDragUpdate: (d) =>
+                          _dragAt(d.localPosition.dx, trackW, isRtl),
+                      onHorizontalDragEnd: (_) => _finishDrag(commit: true),
+                      onHorizontalDragCancel: () => _finishDrag(commit: false),
+                      child: RepaintBoundary(
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable:
+                              BistreFocusModality.pointerSuppressed,
+                          builder: (context, _, _) {
+                            final showFocus =
+                                _focused && !BistreFocusModality.isSuppressed;
+                            return AnimatedBuilder(
+                              animation: _thumbScaleCtrl,
+                              builder: (_, _) => CustomPaint(
+                                size: Size(trackW, 30),
+                                painter: BistreSliderPainter(
+                                  animation: _animFrac,
+                                  dragFraction: _dragFraction,
+                                  isRtl: isRtl,
+                                  unset: widget.unset,
+                                  thumbScale: _reduceMotion
+                                      ? _targetThumbScale
+                                      : _thumbScaleCtrl.value,
+                                  trackColor: _hovered || _dragging
+                                      ? BistreHsv.blendOver(
+                                          theme.hoverTint,
+                                          theme.bgSurface,
+                                        )
+                                      : theme.bgSurface,
+                                  trackBorder: _hovered || _dragging
+                                      ? theme.inkSecondary
+                                      : theme.borderControl,
+                                  fillColor: theme.accentBrass,
+                                  thumbFill: widget.unset
+                                      ? theme.bgCanvas
+                                      : theme.bgElevated,
+                                  thumbBorder:
+                                      showFocus || _dragging || _hovered
+                                      ? theme.accentBrass
+                                      : widget.unset
+                                      ? theme.inkMuted
+                                      : theme.inkSecondary,
+                                  thumbBorderWidth: showFocus || _dragging
+                                      ? 2.2
+                                      : 1.6,
+                                  focusHaloColor: showFocus
+                                      ? dualFocusHaloColor(theme)
+                                      : null,
+                                  focusRingColor: showFocus
+                                      ? calibratedFocusRingColor(theme)
+                                      : null,
+                                ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -376,7 +378,7 @@ class BistreSliderPainter extends CustomPainter {
     required this.thumbFill,
     required this.thumbBorder,
     required this.thumbBorderWidth,
-    required this.shadow,
+    this.shadow,
     this.focusHaloColor,
     this.focusRingColor,
   }) : super(repaint: animation);
@@ -389,7 +391,6 @@ class BistreSliderPainter extends CustomPainter {
   static const double trackInset = _thumbInset - _thumbSize / 2.0;
   static final Paint _fillPaint = Paint();
   static final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
-  static final Paint _shadowPaint = Paint();
 
   final Animation<double> animation;
   final double? dragFraction;
@@ -410,6 +411,7 @@ class BistreSliderPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
     final cy = size.height / 2.0, top = cy - _trackHeight / 2.0;
     const trackRadius = Radius.circular(_trackHeight / 2.0);
     final fraction = (dragFraction ?? animation.value).clamp(0.0, 1.0);
@@ -433,15 +435,6 @@ class BistreSliderPainter extends CustomPainter {
 
     final center = Offset(thumbCenterXForWidth(size.width), cy);
     final radius = (_thumbSize / 2.0) * thumbScale;
-    if (shadow case final s?) {
-      canvas.drawCircle(
-        center + s.offset,
-        radius,
-        _shadowPaint
-          ..color = s.color
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma),
-      );
-    }
     if (focusHaloColor case final halo?) {
       canvas
         ..drawCircle(

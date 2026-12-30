@@ -10,7 +10,6 @@ import '../layout/label_control_layout.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
-import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_haptics.dart';
 import 'bistre_interactive.dart';
@@ -76,12 +75,6 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   AnimationController? _pillAnim;
   Rect? _fromRect, _toRect;
   bool _gliding = false;
-  int? _pressedIndex;
-
-  void _setPressed(int? index) {
-    if (_pressedIndex != index && mounted)
-      setState(() => _pressedIndex = index);
-  }
 
   KeyEventResult _handleSegmentKey(BuildContext context, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -234,11 +227,9 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       8.0;
 
   static Color _pillBorder(BistreThemeData theme, {required bool active}) =>
-      active && theme.cardShadow.isEmpty
-      ? theme.borderControl
-      : (active && theme.isDark
-            ? theme.borderHairline
-            : theme.borderControl.withValues(alpha: 0));
+      active
+      ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
+      : theme.borderControl.withValues(alpha: 0);
 
   Widget _buildGlidingPill(BistreThemeData theme, AnimationController anim) =>
       Positioned.fill(
@@ -266,7 +257,6 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                             theme.bgElevated,
                             radius: BistreRadius.control,
                             border: _pillBorder(theme, active: true),
-                            boxShadow: theme.cardShadow,
                           ),
                         ),
                       ),
@@ -326,35 +316,16 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     double avail,
   ) {
     final fitsFull = totalContentW + _chromeFor(_kTilePadH, 4.0) <= avail;
-    final compactChrome = _chromeFor(_kCompactPadH, 2.0);
-    final fitScale =
-        !fitsFull && totalContentW + compactChrome > avail && totalContentW > 0
-        ? (widget.expand ? (avail - compactChrome) / totalContentW : 0.0)
-        : 1.0;
+    final fitsCompact = totalContentW + _chromeFor(_kCompactPadH, 2.0) <= avail;
     final padH = fitsFull ? _kTilePadH : _kCompactPadH;
-    if (fitScale < 0.70) {
+    // Never shrink the user's accessibility text scale: scroll horizontally if tight.
+    if (!fitsFull && !fitsCompact) {
       return ScrollEdgeFade.singleChild(
         axis: Axis.horizontal,
         child: _buildTrackRow(theme, contentW, padH, fitsFull, false),
       );
     }
-    final inner = _buildTrackRow(
-      theme,
-      contentW,
-      padH,
-      fitsFull,
-      widget.expand,
-    );
-    if (fitScale >= 1.0) return inner;
-    final mq =
-        context.getInheritedWidgetOfExactType<MediaQuery>()?.data ??
-        const MediaQueryData();
-    return MediaQuery(
-      data: mq.copyWith(
-        textScaler: TextScaler.linear(textScaleOf(context) * fitScale),
-      ),
-      child: inner,
-    );
+    return _buildTrackRow(theme, contentW, padH, fitsFull, widget.expand);
   }
 
   @override
@@ -432,8 +403,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           inMutuallyExclusiveGroup: true,
           semanticsLabel: option.label,
           pressScale: 1.0,
-          builder: (context, hovered, _) {
-            final pressed = _pressedIndex == index;
+          stateBuilder: (context, hovered, _, pressed) {
             final bg = showRestingPill
                 ? oklchSurfaceState(
                     theme.bgElevated,
@@ -444,39 +414,32 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 : (hovered || pressed
                       ? hoverPressTint(theme, pressed: pressed)
                       : null);
-            return Listener(
-              onPointerDown: option.enabled ? (_) => _setPressed(index) : null,
-              onPointerUp: (_) => _setPressed(null),
-              onPointerCancel: (_) => _setPressed(null),
-              child: EaseDecoration(
-                decoration: bistreBox(
-                  color: bg,
-                  radius: BistreRadius.control,
-                  borderColor: _pillBorder(theme, active: showRestingPill),
-                  boxShadow: showRestingPill && !pressed
-                      ? theme.cardShadow
-                      : null,
+            return EaseDecoration(
+              snap: pressed,
+              decoration: bistreBox(
+                color: bg,
+                radius: BistreRadius.control,
+                borderColor: _pillBorder(theme, active: showRestingPill),
+              ),
+              child: BistreSpacing.xy(padH, 4).pad(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 5,
+                  children: [
+                    ?option.leading,
+                    InkText.caption(
+                      option.label,
+                      color: labelColor,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      singleLine: true,
+                    ).flexible,
+                  ],
                 ),
-                child: BistreSpacing.xy(padH, 4).pad(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: 5,
-                    children: [
-                      ?option.leading,
-                      InkText.caption(
-                        option.label,
-                        color: labelColor,
-                        fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        singleLine: true,
-                      ).flexible,
-                    ],
-                  ),
-                ),
-              ).constrain(minHeight: 28),
-            );
+              ),
+            ).constrain(minHeight: 28);
           },
         ),
       ),

@@ -7,7 +7,7 @@ import '../../../design/motion/bistre_motion_widgets.dart'
     show CriticallyDampedMotionDriver;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -18,11 +18,8 @@ import 'branch_compare_views.dart';
 export '../../shell/controller/branch_compare_controller.dart'
     show BranchCompareViewMode;
 
-/// Full-bleed inline DAG branch comparison diff canvas rendered inside the Living Folio.
-///
-/// Replaces the legacy boxed pill card with vertical fuzzy-searchable A/B branch pickers,
-/// a GPU-composited swap control, ordered Rust line-diff markers, and a fixed 3-mode view
-/// switcher (`Diff-Highlight`, `Side-by-Side`, `Stacked`).
+/// Full-bleed in-place DAG branch comparison diff canvas rendered directly
+/// under [BranchJunctionBar] without duplicating the active turn above it.
 class BranchCompareCanvas extends StatefulWidget {
   const BranchCompareCanvas({
     super.key,
@@ -129,39 +126,18 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final hydrationError = widget.controller.compareHydrationErrorFor(
-      widget.parentKey,
-    );
-    if (hydrationError != null) {
+    if (widget.controller.compareHydrationErrorFor(widget.parentKey) != null) {
       return _buildErrorFallback(theme, l10n);
     }
 
     final siblings = widget.controller.siblingNodesFor(widget.parentKey);
-    if (siblings.length <= 1) return const SizedBox.shrink();
-
-    final baseIdx =
-        (widget.controller.compareBaseIndexFor(widget.parentKey) ??
-                widget.activeIndex)
-            .clamp(0, siblings.length - 1);
-    final frame = projectBranchCompare(
-      parentKey: widget.parentKey,
-      activeIndex: baseIdx,
-      compareIndex: widget.controller.compareSiblingIndexFor(widget.parentKey),
-      siblings: <BranchSiblingInput>[
-        for (final node in siblings)
-          BranchSiblingInput(
-            id: node.id,
-            role: node.role,
-            modelId: node.usageMeta?.modelId ?? '',
-            content: node.content,
-            createdAtMs: node.createdAtMs,
-            descendantCount: widget.controller.descendantCountFor(node.id),
-            inputTokens: node.usageMeta?.inputTokens ?? 0,
-            outputTokens: node.usageMeta?.outputTokens ?? 0,
-          ),
-      ],
+    final frame = widget.controller.branchCompareFrameFor(
+      widget.parentKey,
+      activeIndex: widget.activeIndex,
     );
-    if (frame.siblings.length <= 1) return const SizedBox.shrink();
+    if (siblings.length <= 1 || frame == null || frame.siblings.length <= 1) {
+      return const SizedBox.shrink();
+    }
 
     final safeBase = frame.activeIndex.clamp(0, siblings.length - 1);
     final safeCompare = frame.compareIndex.clamp(0, siblings.length - 1);
@@ -193,7 +169,6 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
                     color: theme.bgElevated,
                     borderRadius: BistreRadius.card,
                     border: Border.all(color: border),
-                    boxShadow: folioCardShadows(theme),
                   ),
                   child: ClipRRect(
                     borderRadius: const BorderRadius.all(
@@ -313,22 +288,17 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
     final baseActive = baseSummary.index == widget.activeIndex;
     final compareActive = compareSummary.index == widget.activeIndex;
     final reduce = widget.controller.reduceMotionOverride;
-    final dualPaneCtor = effectiveMode == BranchCompareViewMode.sideBySide
-        ? BranchSideBySideView.new
-        : BranchStackedView.new;
     final body = effectiveMode == BranchCompareViewMode.diffHighlight
         ? BranchDiffHighlightView(
             rows: frame.diffRows,
             fallbackContent: compareNode.content,
-            compareSummary: compareSummary,
-            compareIsActive: compareActive,
             reduceMotionOverride: reduce,
             onCopyCompare: () =>
                 widget.controller.copyText(compareNode.content),
-            onRestoreCompare: () => widget.onSelectBranch(compareSummary.index),
           )
-        : dualPaneCtor(
+        : BranchCompareDualView(
             controller: widget.controller,
+            sideBySide: effectiveMode == BranchCompareViewMode.sideBySide,
             baseNode: baseNode,
             compareNode: compareNode,
             baseSummary: baseSummary,
@@ -363,6 +333,135 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
         );
       },
       child: KeyedSubtree(key: _bodyKey, child: body),
+    );
+  }
+}
+
+/// Dual-pane branch comparison view rendering synchronized side-by-side plates
+/// or full-width stacked plates depending on [sideBySide].
+class BranchCompareDualView extends StatefulWidget {
+  const BranchCompareDualView({
+    super.key,
+    required this.controller,
+    required this.sideBySide,
+    required this.baseNode,
+    required this.compareNode,
+    required this.baseSummary,
+    required this.compareSummary,
+    required this.baseIsActive,
+    required this.compareIsActive,
+    this.maxPaneHeight = 520,
+    this.reduceMotionOverride = false,
+    this.onCopyBranch,
+    this.onRestoreBranch,
+  });
+
+  final FolioController controller;
+  final EngineNode baseNode, compareNode;
+  final BranchSiblingSummary baseSummary, compareSummary;
+  final bool sideBySide, baseIsActive, compareIsActive, reduceMotionOverride;
+  final double maxPaneHeight;
+  final ValueChanged<EngineNode>? onCopyBranch;
+  final ValueChanged<int>? onRestoreBranch;
+
+  @override
+  State<BranchCompareDualView> createState() => _BranchCompareDualViewState();
+}
+
+class _BranchCompareDualViewState extends State<BranchCompareDualView> {
+  final ScrollController _baseScroll = ScrollController(),
+      _compareScroll = ScrollController();
+  bool _syncing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _baseScroll.addListener(() => _syncScroll(_baseScroll, _compareScroll));
+    _compareScroll.addListener(() => _syncScroll(_compareScroll, _baseScroll));
+  }
+
+  @override
+  void dispose() {
+    _baseScroll.dispose();
+    _compareScroll.dispose();
+    super.dispose();
+  }
+
+  void _syncScroll(ScrollController src, ScrollController dst) {
+    if (_syncing || !src.hasClients || !dst.hasClients) return;
+    final srcMax = src.position.maxScrollExtent,
+        dstMax = dst.position.maxScrollExtent;
+    if (srcMax <= 0 || dstMax <= 0) return;
+    _syncing = true;
+    try {
+      dst.jumpTo((src.offset / srcMax).clamp(0.0, 1.0) * dstMax);
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  Widget _plate(
+    String key,
+    ScrollController? scroll,
+    EngineNode node,
+    BranchSiblingSummary summary,
+    bool active,
+  ) => buildBranchComparePlate(
+    widget.controller,
+    summary,
+    node,
+    isActive: active,
+    reduceMotionOverride: widget.reduceMotionOverride,
+    onCopyBranch: widget.onCopyBranch,
+    onRestoreBranch: widget.onRestoreBranch,
+    wrapBody: scroll == null
+        ? null
+        : (body) => SingleChildScrollView(
+            key: ValueKey(key),
+            controller: scroll,
+            child: body,
+          ).constrain(maxHeight: widget.maxPaneHeight),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.sideBySide) {
+      return bistreColumn([
+        _plate(
+          'branch_compare_stack_base',
+          null,
+          widget.baseNode,
+          widget.baseSummary,
+          widget.baseIsActive,
+        ),
+        _plate(
+          'branch_compare_stack_compare',
+          null,
+          widget.compareNode,
+          widget.compareSummary,
+          widget.compareIsActive,
+        ),
+      ], spacing: BistreSpacing.s12);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: BistreSpacing.s12,
+      children: [
+        _plate(
+          'branch_compare_scroll_base',
+          _baseScroll,
+          widget.baseNode,
+          widget.baseSummary,
+          widget.baseIsActive,
+        ).exp,
+        _plate(
+          'branch_compare_scroll_compare',
+          _compareScroll,
+          widget.compareNode,
+          widget.compareSummary,
+          widget.compareIsActive,
+        ).exp,
+      ],
     );
   }
 }

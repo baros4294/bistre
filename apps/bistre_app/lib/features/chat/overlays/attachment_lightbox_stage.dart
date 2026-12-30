@@ -3,8 +3,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/motion/bistre_motion_widgets.dart' show FolioFadeSlide;
-import '../../../design/motion/disclosure_reveal.dart'
-    show CriticallyDampedSpringSimulation;
+import '../../../design/motion/bistre_viewport_zoom_controller.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 export 'attachment_lightbox_inspector.dart'
@@ -18,43 +17,42 @@ const double kLightboxMinScale = 1.0;
 const double kLightboxMaxScale = 4.0;
 const double kLightboxZoomStep = 0.25;
 
-/// Imperative handle exposing zoom/reset actions from [LightboxImageStage] to
-/// keyboard shortcuts and the bottom instrument bar.
+/// Imperative handle forwarding zoom/reset controls from [AttachmentViewerModal]
+/// to the stage's [BistreViewportZoomController].
 class LightboxZoomController extends ChangeNotifier {
-  double _scale = 1.0;
+  BistreViewportZoomController? _bound;
   VoidCallback? _onZoomIn, _onZoomOut, _onReset;
 
-  double get scale => _scale;
-  int get percent => (_scale * 100).round();
-  bool get canZoomOut => _scale > kLightboxMinScale + 0.01;
-  bool get canZoomIn => _scale < kLightboxMaxScale - 0.01;
+  double get scale => _bound?.scale ?? 1.0;
+  int get percent => _bound?.percent ?? 100;
+  bool get canZoomOut => _bound?.canZoomOut ?? false;
+  bool get canZoomIn => _bound?.canZoomIn ?? true;
 
-  void _updateScale(double next) {
-    final clamped = next.clamp(0.5, 5.0);
-    if ((clamped - _scale).abs() < 0.005) return;
-    _scale = clamped;
-    notifyListeners();
-  }
-
-  void _bind(
-    VoidCallback onZoomIn,
-    VoidCallback onZoomOut,
-    VoidCallback onReset,
-  ) {
+  void _attach(
+    BistreViewportZoomController ctrl, {
+    required VoidCallback onZoomIn,
+    required VoidCallback onZoomOut,
+    required VoidCallback onReset,
+  }) {
+    _detach();
+    _bound = ctrl..addListener(notifyListeners);
     _onZoomIn = onZoomIn;
     _onZoomOut = onZoomOut;
     _onReset = onReset;
   }
 
-  void _unbind() => _onZoomIn = _onZoomOut = _onReset = null;
+  void _detach() {
+    _bound?.removeListener(notifyListeners);
+    _bound = null;
+    _onZoomIn = _onZoomOut = _onReset = null;
+  }
 
   void zoomIn() => _onZoomIn?.call();
   void zoomOut() => _onZoomOut?.call();
   void reset() => _onReset?.call();
 }
 
-/// Interactive image lightbox stage with smooth VSYNC spring-back when scale or
-/// pan exceeds bounds, double-tap zoom toggle, and decoded dimension probing.
+/// Interactive image lightbox stage backed by [BistreViewportZoomController].
 class LightboxImageStage extends StatefulWidget {
   const LightboxImageStage({
     super.key,
@@ -78,61 +76,45 @@ class LightboxImageStage extends StatefulWidget {
 
 class _LightboxImageStageState extends State<LightboxImageStage>
     with SingleTickerProviderStateMixin {
-  static const double _kZoomSpringStiffness = 340.0;
-
-  final TransformationController _transform = TransformationController();
-  late final AnimationController _springCtrl = AnimationController.unbounded(
+  late final BistreViewportZoomController _zoom = BistreViewportZoomController(
     vsync: this,
+    stiffness: 340.0,
   );
-  Matrix4Tween? _matrixTween;
   ImageStream? _dimStream;
   ImageStreamListener? _dimListener;
   Offset _doubleTapPos = Offset.zero;
   Size _viewportSize = Size.zero;
 
+  bool get _reduced => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
   @override
   void initState() {
     super.initState();
-    _transform.addListener(_onMatrixChanged);
-    _springCtrl.addListener(_onSpringTick);
-    _bindZoomController();
+    _attachZoom();
     _resolveDimensions();
-  }
-
-  void _snapActiveSpringIfReduced() {
-    if (_springCtrl.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      _springCtrl
-        ..stop()
-        ..value = 1.0;
-      _onSpringTick();
-    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _snapActiveSpringIfReduced();
+    _zoom.snapIfReduced(_reduced);
   }
 
   @override
   void didUpdateWidget(covariant LightboxImageStage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.zoomController != widget.zoomController) {
-      oldWidget.zoomController._unbind();
-      _bindZoomController();
+      oldWidget.zoomController._detach();
+      _attachZoom();
     }
     if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
-      _snapActiveSpringIfReduced();
+      _zoom.snapIfReduced(_reduced);
     }
     if (oldWidget.path != widget.path) {
-      _springCtrl.stop();
-      _matrixTween = null;
-      _transform.value = Matrix4.identity();
-      widget.zoomController._updateScale(1.0);
+      _zoom.resetImmediate();
       _resolveDimensions();
     }
   }
@@ -140,30 +122,19 @@ class _LightboxImageStageState extends State<LightboxImageStage>
   @override
   void dispose() {
     _clearDimListener();
-    widget.zoomController._unbind();
-    _springCtrl
-      ..removeListener(_onSpringTick)
-      ..dispose();
-    _transform
-      ..removeListener(_onMatrixChanged)
-      ..dispose();
+    widget.zoomController._detach();
+    _zoom.dispose();
     super.dispose();
   }
 
-  void _bindZoomController() => widget.zoomController._bind(
-    () => _stepZoom(kLightboxZoomStep),
-    () => _stepZoom(-kLightboxZoomStep),
-    () => _animateTo(Matrix4.identity()),
+  void _attachZoom() => widget.zoomController._attach(
+    _zoom,
+    onZoomIn: () =>
+        _zoom.zoomIn(reduced: _reduced, viewportSize: _viewportSize),
+    onZoomOut: () =>
+        _zoom.zoomOut(reduced: _reduced, viewportSize: _viewportSize),
+    onReset: () => _zoom.reset(reduced: _reduced),
   );
-
-  void _onMatrixChanged() =>
-      widget.zoomController._updateScale(_transform.value.getMaxScaleOnAxis());
-
-  void _onSpringTick() {
-    if (_matrixTween case final tween?) {
-      _transform.value = tween.lerp(_springCtrl.value.clamp(0.0, 1.0));
-    }
-  }
 
   void _clearDimListener() {
     if (_dimListener case final l?) _dimStream?.removeListener(l);
@@ -207,46 +178,6 @@ class _LightboxImageStageState extends State<LightboxImageStage>
     stream.addListener(listener);
   }
 
-  void _animateTo(Matrix4 target) {
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
-      _springCtrl.stop();
-      _matrixTween = null;
-      _transform.value = target;
-      return;
-    }
-    _matrixTween = Matrix4Tween(begin: _transform.value.clone(), end: target);
-    _springCtrl
-      ..stop()
-      ..value = 0.0;
-    _springCtrl
-        .animateWith(
-          CriticallyDampedSpringSimulation(
-            stiffness: _kZoomSpringStiffness,
-            start: 0.0,
-            end: 1.0,
-            velocity: 0.0,
-          ),
-        )
-        .ignore();
-  }
-
-  Matrix4 _matrixForScale(double nextScale, Offset focal) {
-    final clamped = nextScale.clamp(kLightboxMinScale, kLightboxMaxScale);
-    if (clamped <= kLightboxMinScale + 0.005) return Matrix4.identity();
-    final cur = _transform.value;
-    final curScale = cur.getMaxScaleOnAxis().clamp(0.5, 5.0);
-    final sceneX = (focal.dx - cur.storage[12]) / curScale;
-    final sceneY = (focal.dy - cur.storage[13]) / curScale;
-    return _clampedMatrix(
-      clamped,
-      focal.dx - sceneX * clamped,
-      focal.dy - sceneY * clamped,
-    );
-  }
-
   Matrix4 _clampedMatrix(double scale, double tx, double ty) {
     if (scale <= kLightboxMinScale + 0.005) return Matrix4.identity();
     final w = _viewportSize.width, h = _viewportSize.height;
@@ -259,33 +190,14 @@ class _LightboxImageStageState extends State<LightboxImageStage>
       ..setEntry(1, 3, clampedTy);
   }
 
-  void _stepZoom(double delta) {
-    final next = (_transform.value.getMaxScaleOnAxis() + delta).clamp(
-      kLightboxMinScale,
-      kLightboxMaxScale,
-    );
-    _animateTo(
-      _matrixForScale(
-        next,
-        Offset(_viewportSize.width / 2, _viewportSize.height / 2),
-      ),
-    );
-  }
-
-  void _handleDoubleTap() => _animateTo(
-    _transform.value.getMaxScaleOnAxis() > 1.15
-        ? Matrix4.identity()
-        : _matrixForScale(2.0, _doubleTapPos),
-  );
-
   void _handleInteractionEnd(ScaleEndDetails _) {
-    final m = _transform.value, s = m.getMaxScaleOnAxis();
+    final m = _zoom.transform.value, s = m.getMaxScaleOnAxis();
     final clamped = s.clamp(kLightboxMinScale, kLightboxMaxScale);
     final target = _clampedMatrix(clamped, m.storage[12], m.storage[13]);
     if ((s - clamped).abs() > 0.005 ||
         (m.storage[12] - target.storage[12]).abs() > 0.5 ||
         (m.storage[13] - target.storage[13]).abs() > 0.5) {
-      _animateTo(target);
+      _zoom.animateToMatrix(target, reduced: _reduced);
     }
   }
 
@@ -295,12 +207,15 @@ class _LightboxImageStageState extends State<LightboxImageStage>
       _viewportSize = constraints.biggest;
       return GestureDetector(
         onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
-        onDoubleTap: _handleDoubleTap,
+        onDoubleTap: () => _zoom.toggleDoubleTapZoom(
+          _doubleTapPos,
+          reduced: _reduced,
+          viewportSize: _viewportSize,
+        ),
         child: InteractiveViewer(
-          transformationController: _transform,
+          transformationController: _zoom.transform,
           minScale: 0.5,
           maxScale: 5.0,
-          onInteractionStart: (_) => _springCtrl.stop(),
           onInteractionEnd: _handleInteractionEnd,
           child: Center(
             child: Image(

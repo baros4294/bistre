@@ -5,12 +5,12 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/layout/plain_preview.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/plain_preview.dart';
 import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_sections.dart';
 
@@ -153,6 +153,7 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
       l10n: l10n,
       use24Hour: use24Hour,
     );
+    final branchCue = _resolveBranchCue(l10n);
     final touch =
         isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
     void jump() =>
@@ -194,6 +195,17 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
                               singleLine: true,
                             ),
                           ),
+                          if (branchCue != null) ...[
+                            InkText.caption('\u00B7', color: theme.inkMuted),
+                            Flexible(
+                              child: InkText.caption(
+                                branchCue,
+                                color: theme.inkSecondary,
+                                tabularFigures: true,
+                                singleLine: true,
+                              ),
+                            ),
+                          ],
                           if (stamp != null && stamp.isNotEmpty) ...[
                             InkText.caption('\u00B7', color: theme.inkMuted),
                             Flexible(
@@ -222,33 +234,25 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
                     visible: showActions,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
                     child: bistreRow([
-                      AdaptiveTapTarget(
-                        compact: true,
-                        child: BistreIconButton(
-                          key: ValueKey<String>(
-                            'sidebar_pinned_unpin_${node.id}',
-                          ),
-                          icon: BistreUiIcon.pinFilled,
-                          size: 12,
-                          dimension: 24,
-                          color: iconTint,
-                          semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
-                          onPressed: unpin,
+                      BistreIconButton(
+                        key: ValueKey<String>(
+                          'sidebar_pinned_unpin_${node.id}',
                         ),
+                        icon: BistreUiIcon.pinFilled,
+                        size: 12,
+                        dimension: 24,
+                        color: iconTint,
+                        semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
+                        onPressed: unpin,
                       ),
-                      AdaptiveTapTarget(
-                        compact: true,
-                        child: BistreIconButton(
-                          key: ValueKey<String>(
-                            'sidebar_pinned_jump_${node.id}',
-                          ),
-                          icon: BistreUiIcon.chevronEnd,
-                          size: 12,
-                          dimension: 24,
-                          color: active ? theme.accentBrass : iconTint,
-                          semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
-                          onPressed: jump,
-                        ),
+                      BistreIconButton(
+                        key: ValueKey<String>('sidebar_pinned_jump_${node.id}'),
+                        icon: BistreUiIcon.chevronEnd,
+                        size: 12,
+                        dimension: 24,
+                        color: active ? theme.accentBrass : iconTint,
+                        semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
+                        onPressed: jump,
                       ),
                     ], spacing: 2),
                   ),
@@ -261,5 +265,22 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
         );
       },
     );
+  }
+
+  String? _resolveBranchCue(BistreLocalizationController l10n) {
+    if (ctrl.activeThread?.id == node.threadId &&
+        ctrl.dagProjection.hasMultipleBranches) {
+      final branch = ctrl.dagProjection.branches
+          .where((b) => b.nodeId == node.id)
+          .firstOrNull;
+      if (branch != null) {
+        return l10n.t(L10nKey.chatBranchCompareSibling, {
+          'index': branch.branchNumber,
+        });
+      }
+      return null;
+    }
+    final title = ctrl.threadStore.findThread(node.threadId)?.title.trim();
+    return (title != null && title.isNotEmpty) ? title : null;
   }
 }

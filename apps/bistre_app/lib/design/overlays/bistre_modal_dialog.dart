@@ -305,6 +305,8 @@ class BistreModalDialog extends StatelessWidget {
     this.closeIconSize = 14,
     this.debugLabel = 'modal',
     this.registerInPopoverRegistry = false,
+    this.visible = true,
+    this.onExitComplete,
   });
 
   final String title, closeLabel, debugLabel;
@@ -312,7 +314,7 @@ class BistreModalDialog extends StatelessWidget {
   final Widget? headerTrailing, footer;
   final BistreUiIcon? icon;
   final Color? iconColor, accentRailColor;
-  final VoidCallback? onClose;
+  final VoidCallback? onClose, onExitComplete;
   final Widget child;
   final double maxWidth, closeIconSize;
   final double? maxHeight;
@@ -322,7 +324,8 @@ class BistreModalDialog extends StatelessWidget {
       showDivider,
       showFooterDivider,
       recessedHeader,
-      registerInPopoverRegistry;
+      registerInPopoverRegistry,
+      visible;
 
   List<Widget> _footerSlots(BistreThemeData theme, {required bool padFooter}) =>
       [
@@ -370,32 +373,13 @@ class BistreModalDialog extends StatelessWidget {
             child.flexible,
             ..._footerSlots(theme, padFooter: false),
           ], spacing: BistreSpacing.s12);
-    final surface = FolioSurface(
+    return FolioSurface(
       tone: FolioTone.elevated,
       borderColor: borderColor,
       borderRadius: BistreRadius.r14,
       padding: recessedHeader ? EdgeInsetsDirectional.zero : padding,
       boxShadow: theme.floatingShadow,
       child: body,
-    );
-    if (accentRailColor == null) return surface;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(BistreRadius.r14),
-      child: Stack(
-        children: [
-          surface,
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: 2.5,
-            child: ColoredBox(
-              key: const Key('bistre_modal_accent_rail'),
-              color: accentRailColor!,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -427,6 +411,8 @@ class BistreModalDialog extends StatelessWidget {
     if (isPhoneWidth(context)) {
       return BistreBottomSheet(
         onDismiss: onClose,
+        visible: visible,
+        onExitComplete: onExitComplete,
         header: header,
         footer: footer,
         showDivider: showDivider,
@@ -444,6 +430,8 @@ class BistreModalDialog extends StatelessWidget {
       debugLabel: debugLabel,
       registerInPopoverRegistry: registerInPopoverRegistry,
       onDismiss: onClose,
+      visible: visible,
+      onExitComplete: onExitComplete,
       reduceMotionOverride: reduceMotionOverride,
       child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
         GestureDetector(

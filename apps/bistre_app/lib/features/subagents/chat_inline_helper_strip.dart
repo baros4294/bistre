@@ -113,7 +113,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                   ).exp,
                   VSyncDisclosureChevron(
                     open: _open,
-                    size: 12,
+                    size: 16,
                     color: theme.inkMuted,
                     reduceMotionOverride:
                         widget.controller.reduceMotionOverride,
@@ -210,7 +210,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                               theme.reducedEffects,
                         )
                       else
-                        subagentStatusDot(statusColor, 7),
+                        bistreDot(statusColor, 7),
                       Flexible(
                         child: InkText.label(
                           profile,

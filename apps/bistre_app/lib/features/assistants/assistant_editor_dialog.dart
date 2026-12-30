@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -18,11 +17,10 @@ import 'assistant_icon_catalog.dart';
 import 'assistant_model_parameters_section.dart';
 import 'system_prompt_workbench.dart';
 
-/// Hairline-framed inspector dialog for creating or editing an assistant,
-/// pairing the System Prompt Workbench, Model/Sampling Parameters, and
-/// Unlimited-Item Capability/MCP Assignment surface in a responsive two-pane
-/// desktop layout that collapses cleanly to 320 dp mobile, 200% text scale,
-/// and Arabic RTL.
+/// Single-column hairline-framed dialog for creating or editing an assistant,
+/// pairing Identity, System Prompt Workbench, Model/Sampling Parameters, and
+/// Unlimited-Item Capability/MCP Assignment with smooth scrolling down to
+/// 320 dp mobile, 200% text scale, and Arabic RTL.
 class AssistantEditorDialog extends StatefulWidget {
   const AssistantEditorDialog({
     super.key,
@@ -263,9 +261,8 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
 
   Widget _buildIdentityAndPrompt(
     BistreThemeData theme,
-    BistreLocalizationController l10n, {
-    required bool wideSplit,
-  }) => bistreColumn([
+    BistreLocalizationController l10n,
+  ) => bistreColumn([
     buildAssistantLabeledField(
       theme,
       l10n.t(L10nKey.settingsAssistantsNameLabel),
@@ -314,13 +311,12 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       controller: _prompt,
       focusNode: _focus[2],
       initialPrompt: widget.initial?.systemPrompt ?? '',
-      wideSplit: wideSplit,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       onChanged: () => setState(() {}),
     ),
   ], spacing: BistreSpacing.s12);
 
-  Widget _buildRightPane(bool wideSplit) => bistreColumn([
+  Widget _buildModelAndCapabilities() => bistreColumn([
     AssistantModelParametersSection(
       controller: widget.controller,
       providerId: _providerId,
@@ -332,7 +328,6 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       tempFocus: _focus[4],
       maxTokensFocus: _focus[5],
       topPFocus: _focus[6],
-      wideSplit: wideSplit,
       samplingExpanded: _samplingExpanded,
       hasCustomSampling: _hasCustomSampling,
       tempValid: parseAssistantDecimalMilli(_temp.text, 2.0).$1,
@@ -399,7 +394,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         showDivider: true,
         recessedHeader: true,
         maxWidth: viewport.width >= 600
-            ? (viewport.width - 64).clamp(520.0, 980.0)
+            ? (viewport.width - 64).clamp(480.0, 640.0)
             : (viewport.width - 24).clamp(240.0, 520.0),
         maxHeight: (viewport.height - 56).clamp(320.0, 780.0),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -414,25 +409,15 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           onCancel: () => unawaited(_requestClose()),
           onSave: submit,
         ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final effectiveW = constraints.maxWidth / textScaleOf(context);
-            final wideSplit =
-                effectiveW >= 680 &&
-                !isPhoneWidth(context) &&
-                textScaleOf(context) < kHeaderStackTextScale;
-            return buildAssistantEditorScrollBody(
-              theme,
-              l10n,
-              wideSplit: wideSplit,
-              left: _buildIdentityAndPrompt(theme, l10n, wideSplit: wideSplit),
-              right: _buildRightPane(wideSplit),
-              saveFailed: _saveFailed,
-              lastDiagnosticKey: widget.controller.lastDiagnosticKey,
-              reduceMotionOverride: widget.controller.reduceMotionOverride,
-              onDismissError: () => setState(() => _saveFailed = false),
-            );
-          },
+        child: buildAssistantEditorScrollBody(
+          theme,
+          l10n,
+          identityAndPrompt: _buildIdentityAndPrompt(theme, l10n),
+          modelAndCapabilities: _buildModelAndCapabilities(),
+          saveFailed: _saveFailed,
+          lastDiagnosticKey: widget.controller.lastDiagnosticKey,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          onDismissError: () => setState(() => _saveFailed = false),
         ),
       ),
     );

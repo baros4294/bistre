@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
@@ -20,8 +21,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart'
     show cachedMcpToolsFor, updateMcpServerConfig;
-import '../feed/content_direction.dart';
-import '../model_picker/model_picker_metadata.dart' show activeRailDecoration;
 
 part 'composer_mcp_section.dart';
 

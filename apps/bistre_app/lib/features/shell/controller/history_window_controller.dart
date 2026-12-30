@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart' show visibleForTesting;
-
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import 'folio_controller.dart';
@@ -313,11 +311,10 @@ mixin HistoryWindowFacade on FolioControllerBase {
   EngineThreadSummary? get activeThreadSummary =>
       threadStore.activeThreadSummary;
   List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;
+  ThreadDagProjection get dagProjection => threadStore.dagProjection;
   List<EngineNode> get pinnedNodes => threadStore.pinnedNodes;
   EngineRenderProjection get renderProjection => threadStore.renderProjection;
   List<EngineTodoItemRecord> get activeTodos => threadStore.activeTodos;
-  @visibleForTesting
-  int get debugBranchIndexBuilds => 0;
   Future<bool> loadEarlierNodes() => historyWindowController.loadEarlierNodes();
   Future<void> loadEarlierUntil(bool Function() found) =>
       historyWindowController.loadEarlierUntil(found);

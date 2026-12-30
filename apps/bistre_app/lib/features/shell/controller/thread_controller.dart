@@ -159,7 +159,6 @@ class ThreadController extends _ThreadControllerBase with _ThreadMutations {
     for (final id in ids) {
       _ts.transitions.cancelForThread(id);
       _folio.cleanupThreadState(id);
-      _ts.openTabIds.remove(id);
       if (_ts.threadSnippets.remove(id) != null) snippetsChanged = true;
       if (_ts.archivedThreadIds.remove(id)) archivedChanged = true;
     }
@@ -223,7 +222,6 @@ class ThreadController extends _ThreadControllerBase with _ThreadMutations {
     final hadArchived = _ts.archivedThreadIds.isNotEmpty;
     ids.forEach(_folio.cleanupThreadState);
     _ts
-      ..openTabIds.clear()
       ..archivedThreadIds.clear()
       ..threadSnippets.clear()
       ..threads = const <EngineThread>[]

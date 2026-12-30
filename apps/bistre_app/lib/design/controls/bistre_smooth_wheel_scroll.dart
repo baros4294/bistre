@@ -7,12 +7,12 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
+import '../motion/disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 import '../theme/bistre_theme.dart';
 
 /// Pure-core critically damped spring integrator for discrete desktop wheel scroll.
 abstract final class SmoothWheelSpring {
   static const double stiffness = 260.0;
-  static final double omega = math.sqrt(stiffness);
   static const double maxStepSec = 0.05;
   static const double distanceTolerance = 0.5;
   static const double velocityTolerance = 15.0;
@@ -30,12 +30,18 @@ abstract final class SmoothWheelSpring {
       return (position: target, velocity: 0.0, settled: true);
     }
     final dt = dtSec.clamp(0.0, maxStepSec);
-    final y0 = position - target;
-    final b = velocity + omega * y0;
-    final yTerm = y0 + b * dt;
-    final decay = math.exp(-omega * dt);
-    var next = target + yTerm * decay;
-    var nextVel = (b - omega * yTerm) * decay;
+    final sim = CriticallyDampedSpringSimulation(
+      stiffness: stiffness,
+      start: position,
+      end: target,
+      velocity: velocity,
+      tolerance: const Tolerance(
+        distance: distanceTolerance,
+        velocity: velocityTolerance,
+      ),
+    );
+    var next = sim.x(dt);
+    var nextVel = sim.dx(dt);
     final dir = remaining.sign;
     if (dir != 0.0 && (next - target).sign == dir) {
       next = target;
@@ -55,12 +61,12 @@ abstract final class SmoothWheelSpring {
 class BistreSmoothWheelScroll extends StatefulWidget {
   const BistreSmoothWheelScroll({
     super.key,
-    required this.controller,
+    this.controller,
     required this.direction,
     required this.child,
   });
 
-  final ScrollController controller;
+  final ScrollController? controller;
   final AxisDirection direction;
   final Widget child;
 
@@ -75,12 +81,14 @@ class _BistreSmoothWheelScrollState extends State<BistreSmoothWheelScroll> {
   _SmoothWheelScrollActivity? _activeActivity;
 
   ScrollPosition? get _position {
-    if (!widget.controller.hasClients ||
-        widget.controller.positions.length != 1) {
-      return null;
+    final ctrl = widget.controller;
+    if (ctrl != null && ctrl.hasClients && ctrl.positions.length == 1) {
+      final pos = ctrl.position;
+      return pos.hasContentDimensions ? pos : null;
     }
-    final pos = widget.controller.position;
-    return pos.hasContentDimensions ? pos : null;
+    final scrollable = mounted ? Scrollable.maybeOf(context) : null;
+    final pos = scrollable?.position;
+    return pos != null && pos.hasContentDimensions ? pos : null;
   }
 
   _SmoothWheelScrollActivity? _liveActivityFor(ScrollPosition pos) {

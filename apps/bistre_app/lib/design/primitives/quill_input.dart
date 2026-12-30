@@ -212,15 +212,17 @@ class _QuillInputState extends State<QuillInput>
     final ringColor = hasError
         ? theme.statusErr
         : calibratedFocusRingColor(theme);
-    final focusShadow = _focused && !theme.reducedEffects
+    final focusShadow = _focused
         ? <BoxShadow>[
             BoxShadow(
-              color: ringColor.withValues(
-                alpha: softInset
-                    ? (theme.isDark ? 0.30 : 0.22)
-                    : (theme.isDark ? 0.24 : 0.16),
-              ),
-              spreadRadius: 1.5,
+              color: theme.reducedEffects
+                  ? ringColor
+                  : ringColor.withValues(
+                      alpha: softInset
+                          ? (theme.isDark ? 0.34 : 0.24)
+                          : (theme.isDark ? 0.28 : 0.20),
+                    ),
+              spreadRadius: theme.reducedEffects ? 1.5 : 1.25,
             ),
           ]
         : null;
@@ -234,7 +236,6 @@ class _QuillInputState extends State<QuillInput>
       borderColor: hasError
           ? theme.statusErr
           : (_focused ? focusBorder : restingBorder),
-      borderWidth: _focused ? 2.0 : 1.0,
       boxShadow: focusShadow,
     );
     final padded = BistreSpacing.only(

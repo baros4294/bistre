@@ -7,22 +7,12 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/folio_activity_indicators.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/folio_controller_base.dart';
-
-/// Formats a byte count into a compact human-readable label (e.g. `57 MB`).
-String formatLocalSttBytes(int bytes) {
-  if (bytes <= 0) return '0 MB';
-  const kb = 1024.0, mb = kb * 1024.0, gb = mb * 1024.0;
-  if (bytes >= gb) return '${(bytes / gb).toStringAsFixed(1)} GB';
-  if (bytes >= mb) return '${(bytes / mb).round()} MB';
-  return '${(bytes / kb).round()} KB';
-}
 
 /// Desktop-only offline speech-to-text model manager rendered inside
 /// Settings > Default models > Speech to text. Hidden on Android.
@@ -177,20 +167,16 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
     bool quiet = false,
     bool destructive = false,
     bool refreshSettings = false,
-  }) => AdaptiveTapTarget(
+  }) => EngravedButton(
+    key: key,
+    label: label,
     compact: true,
-    child: EngravedButton(
-      key: key,
-      label: label,
-      compact: true,
-      primary: primary,
-      quiet: quiet,
-      destructive: destructive,
-      onPressed: _busy
-          ? null
-          : () =>
-                unawaited(_runAction(action, refreshSettings: refreshSettings)),
-    ),
+    primary: primary,
+    quiet: quiet,
+    destructive: destructive,
+    onPressed: _busy
+        ? null
+        : () => unawaited(_runAction(action, refreshSettings: refreshSettings)),
   );
 
   Widget _buildModelStatus(
@@ -294,7 +280,7 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final selected = status.selectedModelId == model.id;
-    final sizeText = formatLocalSttBytes(
+    final sizeText = l10n.fileSize(
       model.installedBytes > 0 ? model.installedBytes : model.sizeBytes,
     );
     final actions = _buildModelActions(l10n, model, selected);
@@ -327,9 +313,7 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
 
     return Padding(
       key: ValueKey('local_stt_row_${model.id}'),
-      padding: const EdgeInsetsDirectional.symmetric(
-        vertical: BistreSpacing.s12,
-      ),
+      padding: BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12),
       child: LabelControlLayout(
         gap: BistreSpacing.s12,
         label: label,
@@ -358,7 +342,7 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
       children: [
         InkText.caption(
           t(L10nKey.settingsDefaultModelsSttLocalDiskUsage, {
-            'size': formatLocalSttBytes(status.totalDiskBytes),
+            'size': l10n.fileSize(status.totalDiskBytes),
           }),
           color: theme.inkMuted,
           tabularFigures: true,
@@ -386,7 +370,7 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
 
     return Padding(
       key: const ValueKey('local_stt_footer_row'),
-      padding: const EdgeInsetsDirectional.only(top: BistreSpacing.s12),
+      padding: BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12),
       child: loadedId == null
           ? summary
           : LabelControlLayout(
@@ -416,11 +400,7 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
       subtitle: t(L10nKey.settingsDefaultModelsSttLocalHint),
       children: [
         if (status != null) ...[
-          for (var i = 0; i < models.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            _buildModelRow(context, status, models[i]),
-          ],
-          if (models.isNotEmpty) const FolioDivider(),
+          for (final model in models) _buildModelRow(context, status, model),
           _buildFooterRow(context, status),
         ],
       ],

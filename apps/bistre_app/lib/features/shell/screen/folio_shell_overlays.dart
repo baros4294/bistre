@@ -4,7 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../app/listenable_selector.dart';
-import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
+import '../../../bridge/bistre_engine.dart'
+    show EngineAgentRun, EngineNode, EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -25,6 +26,7 @@ import '../chrome/thread_export_sheet.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
 import 'shell_layout_state.dart';
+import 'shell_overlay_host.dart';
 
 export '../../../app/listenable_selector.dart' show ListenableSelector;
 export 'folio_toast_overlay_host.dart' show buildFolioToastOverlay;
@@ -79,8 +81,8 @@ class DesktopBootShellScaffold extends StatelessWidget {
     final appTitle = l10n?.t(L10nKey.appTitle) ?? 'Bistre';
     final threadTitle = l10n?.t(L10nKey.shellThreadDefaultTitle) ?? 'New chat';
     final composerHint =
-        l10n?.t(L10nKey.composerPlaceholderAssistant, {'name': appTitle}) ??
-        'Message Bistre...';
+        l10n?.t(L10nKey.shellComposerMessageBistre) ??
+        'Ask anything, @ to mention, / for actions';
 
     final body = ColoredBox(
       color: theme.bgCanvas,
@@ -89,7 +91,10 @@ class DesktopBootShellScaffold extends StatelessWidget {
           final showSidebar = constraints.maxWidth >= 840.0;
           final showComposer = constraints.maxHeight >= 200;
           final sidebarW = math.min(
-            textScaledWidth(context, BistreSpacing.sidebarWidth),
+            textScaledWidth(
+              context,
+              BistreSpacing.sidebarDefaultWidthFor(constraints.maxWidth),
+            ),
             BistreSpacing.sidebarMaxWidth,
           );
           final mainArea = Column(
@@ -197,6 +202,8 @@ class DesktopBootShellScaffold extends StatelessWidget {
 }
 
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
+/// Every modal/drawer uses [ShellOverlayHost] or [PaletteOverlayHost] so exit
+/// transitions settle smoothly (`100 ms`, `0 ms` under reduced motion).
 Widget buildFolioModalOverlays({
   required FolioController controller,
   required bool canDockInspector,
@@ -206,143 +213,158 @@ Widget buildFolioModalOverlays({
   required void Function(EngineSearchHit hit, String query)
   onSelectGlobalSearchHit,
   String globalSearchInitialQuery = '',
-}) => Stack(
-  fit: StackFit.expand,
-  children: [
-    ListenableSelector<Object>(
-      listenable: controller.stores.modal,
-      selector: () => (
-        controller.settingsOpen,
-        controller.workbenchOpen,
-        controller.inspectedSubagentRun,
-        controller.commandPaletteOpen,
-        controller.prefs.globalSearchOpen,
-        controller.rewindMenuOpen,
-        controller.rewindCheckpointId,
-        controller.pinnedPanelOpen,
-        controller.inspectingTurnNode,
-        controller.previewingAttachment,
-        controller.previewingAttachments.length,
-        controller.previewingAttachmentIndex,
-        controller.reduceMotionOverride,
-      ),
-      builder: (context, _, _) => Stack(
-        fit: StackFit.expand,
-        children: [
-          ..._buildNavigationOverlays(
-            context,
-            controller,
-            canDockInspector: canDockInspector,
-            onTriggerFindInChat: onTriggerFindInChat,
-            onTriggerSearch: onTriggerSearch,
-            onToggleSidebar: onToggleSidebar,
-            onSelectGlobalSearchHit: onSelectGlobalSearchHit,
-            globalSearchInitialQuery: globalSearchInitialQuery,
-          ),
-          if (controller.pinnedPanelOpen)
-            PinnedRepliesModal(
-              controller: controller,
-              onClose: controller.closePinnedPanel,
-            ),
-          ...buildFolioDetailOverlays(
-            controller,
-            BistreLocalizations.of(context),
-          ),
-        ],
-      ),
-    ),
-    ShortcutsOverlayHost(
-      controller: controller,
-      onTriggerFindInChat: onTriggerFindInChat,
-      onTriggerSearch: onTriggerSearch,
-      onToggleSidebar: onToggleSidebar,
-    ),
-  ],
-);
-
-List<Widget> _buildNavigationOverlays(
-  BuildContext context,
-  FolioController ctrl, {
-  required bool canDockInspector,
-  required VoidCallback onTriggerFindInChat,
-  required VoidCallback onTriggerSearch,
-  required VoidCallback onToggleSidebar,
-  required void Function(EngineSearchHit hit, String query)
-  onSelectGlobalSearchHit,
-  required String globalSearchInitialQuery,
 }) {
-  final trailing = ShellLayoutSnapshot.resolve(
-    controller: ctrl,
+  final listenable = controller.stores.modal;
+  bool reduce() => controller.reduceMotionOverride;
+  ShellTrailingPanel trailing() => ShellLayoutSnapshot.resolve(
+    controller: controller,
     isWide: false,
     canDockInspector: canDockInspector,
   ).trailingPanel;
-  return <Widget>[
-    if (trailing case ShellTrailingWorkbench(docked: false))
-      FolioModalBackdrop(
-        debugLabel: 'workbench_drawer',
-        onDismiss: ctrl.closeWorkbench,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        alignment: AlignmentDirectional.centerEnd,
-        slideBeginOffset: const Offset(0.08, 0),
-        child: ListenableBuilder(
-          listenable: Listenable.merge([
-            ctrl.session,
-            ctrl.threadStore,
-            ctrl.prefs,
-          ]),
-          builder: (_, _) => RunsDockPanel(controller: ctrl),
-        ),
-      )
-    else if (trailing case ShellTrailingSubagent(:final run, docked: false))
-      SubagentLiveDrawer(
-        key: ValueKey<String>(effectiveSubRunId(run)),
-        controller: ctrl,
-        run: run,
-        onClose: ctrl.closeSubagentDrawer,
-      ),
-    CommandPaletteHost(
-      controller: ctrl,
-      onTriggerFindInChat: onTriggerFindInChat,
-      onTriggerSearch: onTriggerSearch,
-      onToggleSidebar: onToggleSidebar,
-      onTriggerExport: () => unawaited(
-        pushBistreModal(
-          context,
-          (c) => ThreadExportSheet(controller: ctrl, onClose: c),
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-        ),
-      ),
-    ),
-    if (ctrl.prefs.globalSearchOpen)
-      GlobalSearchModal(
-        controller: ctrl,
-        initialQuery: globalSearchInitialQuery,
-        onClose: ctrl.closeGlobalSearch,
-        onSelectHit: onSelectGlobalSearchHit,
-      ),
-    if (ctrl.rewindMenuOpen)
-      TurnRewindOverlay(
-        controller: ctrl,
-        checkpointId: ctrl.rewindCheckpointId,
-        onClose: ctrl.closeRewindMenu,
-      ),
-  ];
-}
 
-/// Turn Details and Attachment Viewer modal overlays hosted by `FolioShellScreen`.
-List<Widget> buildFolioDetailOverlays(
-  FolioController ctrl,
-  BistreLocalizationController l10n,
-) => <Widget>[
-  if (ctrl.inspectingTurnNode case final inspected?)
-    TurnDetailsModal(
-      node: inspected,
-      controller: ctrl,
-      onClose: ctrl.closeTurnDetails,
-    ),
-  if (ctrl.previewingAttachment case final att?)
-    _buildAttachmentViewerModal(ctrl, l10n, att),
-];
+  return Stack(
+    fit: StackFit.expand,
+    children: [
+      PaletteOverlayHost(
+        listenable: listenable,
+        isOpen: () =>
+            trailing() is ShellTrailingWorkbench && !trailing().isDocked,
+        reduceMotionOverride: reduce,
+        builder: (visible, onExitComplete) => FolioModalBackdrop(
+          debugLabel: 'workbench_drawer',
+          onDismiss: controller.closeWorkbench,
+          visible: visible,
+          onExitComplete: onExitComplete,
+          reduceMotionOverride: controller.reduceMotionOverride,
+          alignment: AlignmentDirectional.centerEnd,
+          slideBeginOffset: const Offset(0.08, 0),
+          child: RunsDockPanel(controller: controller),
+        ),
+      ),
+      ShellOverlayHost<EngineAgentRun>(
+        listenable: listenable,
+        resolvePayload: () => switch (trailing()) {
+          ShellTrailingSubagent(:final run, docked: false) => run,
+          _ => null,
+        },
+        reduceMotionOverride: reduce,
+        builder: (run, visible, onExitComplete) => SubagentLiveDrawer(
+          key: ValueKey<String>(effectiveSubRunId(run)),
+          controller: controller,
+          run: run,
+          visible: visible,
+          onExitComplete: onExitComplete,
+          onClose: controller.closeSubagentDrawer,
+        ),
+      ),
+      Builder(
+        builder: (ctx) => CommandPaletteHost(
+          controller: controller,
+          onTriggerFindInChat: onTriggerFindInChat,
+          onTriggerSearch: onTriggerSearch,
+          onToggleSidebar: onToggleSidebar,
+          onTriggerExport: () => unawaited(
+            pushBistreModal(
+              ctx,
+              (c) => ThreadExportSheet(controller: controller, onClose: c),
+              reduceMotionOverride: controller.reduceMotionOverride,
+            ),
+          ),
+        ),
+      ),
+      PaletteOverlayHost(
+        listenable: listenable,
+        isOpen: () => controller.prefs.globalSearchOpen,
+        reduceMotionOverride: reduce,
+        builder: (visible, onExitComplete) => GlobalSearchModal(
+          controller: controller,
+          initialQuery: globalSearchInitialQuery,
+          visible: visible,
+          onExitComplete: onExitComplete,
+          onClose: controller.closeGlobalSearch,
+          onSelectHit: onSelectGlobalSearchHit,
+        ),
+      ),
+      ShellOverlayHost<String>(
+        listenable: listenable,
+        resolvePayload: () => controller.rewindMenuOpen
+            ? (controller.rewindCheckpointId ?? '')
+            : null,
+        reduceMotionOverride: reduce,
+        builder: (cpId, visible, onExitComplete) => ShellSurfaceTransition(
+          visible: visible,
+          onExitComplete: onExitComplete,
+          reduceMotionOverride: controller.reduceMotionOverride,
+          animateEntrance: false,
+          beginOffset: Offset.zero,
+          child: TurnRewindOverlay(
+            controller: controller,
+            checkpointId: cpId.isEmpty ? null : cpId,
+            onClose: controller.closeRewindMenu,
+          ),
+        ),
+      ),
+      PaletteOverlayHost(
+        listenable: listenable,
+        isOpen: () => controller.pinnedPanelOpen,
+        reduceMotionOverride: reduce,
+        builder: (visible, onExitComplete) => ShellSurfaceTransition(
+          visible: visible,
+          onExitComplete: onExitComplete,
+          reduceMotionOverride: controller.reduceMotionOverride,
+          animateEntrance: false,
+          beginOffset: Offset.zero,
+          child: PinnedRepliesModal(
+            controller: controller,
+            onClose: controller.closePinnedPanel,
+          ),
+        ),
+      ),
+      ShellOverlayHost<EngineNode>(
+        listenable: listenable,
+        resolvePayload: () => controller.inspectingTurnNode,
+        reduceMotionOverride: reduce,
+        builder: (node, visible, onExitComplete) => ShellSurfaceTransition(
+          visible: visible,
+          onExitComplete: onExitComplete,
+          reduceMotionOverride: controller.reduceMotionOverride,
+          animateEntrance: false,
+          beginOffset: Offset.zero,
+          child: TurnDetailsModal(
+            node: node,
+            controller: controller,
+            onClose: controller.closeTurnDetails,
+          ),
+        ),
+      ),
+      ShellOverlayHost<ComposerAttachment>(
+        listenable: listenable,
+        resolvePayload: () => controller.previewingAttachment,
+        reduceMotionOverride: reduce,
+        builder: (att, visible, onExitComplete) => Builder(
+          builder: (ctx) => ShellSurfaceTransition(
+            visible: visible,
+            onExitComplete: onExitComplete,
+            reduceMotionOverride: controller.reduceMotionOverride,
+            animateEntrance: false,
+            beginOffset: Offset.zero,
+            child: _buildAttachmentViewerModal(
+              controller,
+              BistreLocalizations.of(ctx),
+              att,
+            ),
+          ),
+        ),
+      ),
+      ShortcutsOverlayHost(
+        controller: controller,
+        onTriggerFindInChat: onTriggerFindInChat,
+        onTriggerSearch: onTriggerSearch,
+        onToggleSidebar: onToggleSidebar,
+      ),
+    ],
+  );
+}
 
 Widget _buildAttachmentViewerModal(
   FolioController ctrl,

@@ -85,37 +85,36 @@ abstract final class BistreContrast {
     return (0xFF << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
   }
 
-  /// Distinct WCAG-checked, zero-red light/dark ARGB colors keyed by context breakdown segment kind.
+  /// Distinct WCAG-checked, zero-red archival light/dark ARGB colors keyed by context breakdown segment kind.
   static const Map<String, (int, int)> contextSegmentPalette =
       <String, (int, int)>{
-        'messages': (0xFF1D4ED8, 0xFF60A5FA),
-        'system_prompt': (0xFF6D28D9, 0xFFB084FC),
-        'built_in_tools': (0xFF755200, 0xFFF59E0B),
-        'mcp_tools': (0xFF0B5F58, 0xFF2DD4BF),
-        'project_instructions': (0xFF1A2E7A, 0xFF8C96FA),
-        'workspace_instructions': (0xFF5E3A20, 0xFFD9A066),
-        'workspace_rules': (0xFF9F3704, 0xFFFB923C),
-        'skills_index': (0xFF4A5C04, 0xFFA3E635),
-        'loaded_skills': (0xFF126330, 0xFF4ADE80),
-        'saved_memory': (0xFF86198F, 0xFFE879F9),
-        'attachments': (0xFF025A8C, 0xFF38BDF8),
-        'draft': (0xFF4A1888, 0xFFFDE047),
-        'deferred_mcp_tools': (0xFF273449, 0xFF94A3B8),
+        'messages': (0xFF2F5275, 0xFF89B5DF),
+        'system_prompt': (0xFF5E4466, 0xFFC6A6CF),
+        'built_in_tools': (0xFF765018, 0xFFDFB878),
+        'mcp_tools': (0xFF1E5E55, 0xFF7EC5B9),
+        'project_instructions': (0xFF3D4C6E, 0xFF99AED6),
+        'workspace_instructions': (0xFF5E3A20, 0xFFD9A97E),
+        'workspace_rules': (0xFF7C4A1E, 0xFFDFAB79),
+        'skills_index': (0xFF4E5B24, 0xFFB4C57D),
+        'loaded_skills': (0xFF285E41, 0xFF8DCBA4),
+        'saved_memory': (0xFF66415E, 0xFFCC9DC2),
+        'attachments': (0xFF25596D, 0xFF83BCD2),
+        'draft': (0xFF6E5620, 0xFFD9C280),
+        'deferred_mcp_tools': (0xFF4D555E, 0xFFA8B1BC),
       };
 
   static int contextSegmentArgb(String kind, {required bool isDark}) {
-    final pair = contextSegmentPalette[kind] ?? (0xFF475569, 0xFFA8B3C2);
+    final pair = contextSegmentPalette[kind] ?? (0xFF4D555E, 0xFFA8B1BC);
     return isDark ? pair.$2 : pair.$1;
   }
 
-  /// Distinct WCAG-checked, zero-red light/dark ARGB colors keyed by storage footprint category.
-  /// Spaced across sepia, teal, amber, and violet hues so adjacent segments stay clearly legible.
+  /// Distinct WCAG-checked, zero-red archival light/dark ARGB colors keyed by storage footprint category.
   static const Map<String, (int, int)> storageSegmentPalette =
       <String, (int, int)>{
-        'database': (0xFF57351C, 0xFFD29F7B),
-        'attachments': (0xFF0B5F58, 0xFF2DD4BF),
-        'cache': (0xFF8A5A00, 0xFFF59E0B),
-        'other': (0xFF6D28D9, 0xFFB084FC),
+        'database': (0xFF57351C, 0xFFE5B583),
+        'attachments': (0xFF1E5E55, 0xFF7EC5B9),
+        'cache': (0xFF765018, 0xFFDFB878),
+        'other': (0xFF5E4466, 0xFFC6A6CF),
       };
 
   static int storageSegmentArgb(String kind, {required bool isDark}) {
@@ -248,6 +247,38 @@ abstract final class BistreContrast {
     return (s(base), s(comment), s(string), s(keyword), s(typeOrNumber));
   }
 
+  /// Caps dark-mode primary ink against [bgCanvas] to `|Lc| <= maxApcaLc` (anti-halation)
+  /// while keeping `|Lc| >= minApcaLc` across every surface in [surfaces].
+  static int capDarkHalation(
+    int fgArgb,
+    int bgCanvas,
+    List<int> surfaces, {
+    double maxApcaLc = 90.0,
+    double minApcaLc = 75.0,
+  }) {
+    if (apcaAbsLc(fgArgb, bgCanvas) <= maxApcaLc) return fgArgb;
+    final src = BistreOklch.fromArgb(fgArgb);
+    final bg = BistreOklch.fromArgb(bgCanvas);
+    var lo = bg.l;
+    var hi = src.l;
+    var best = fgArgb;
+    for (var step = 0; step < 16; step++) {
+      final mid = (lo + hi) * 0.5;
+      final cand = BistreOklch(mid, src.c, src.h).toArgb();
+      final canvasLc = apcaAbsLc(cand, bgCanvas);
+      final minLc = minApcaAcross(cand, surfaces);
+      if (canvasLc > maxApcaLc) {
+        hi = mid;
+      } else if (minLc < minApcaLc) {
+        lo = mid;
+      } else {
+        best = cand;
+        lo = mid;
+      }
+    }
+    return best;
+  }
+
   /// Solves ink, accent, status, hairline, and control-border ARGB tokens across 4 surfaces.
   static BistreSolvedThemeTokens solveThemeTokens({
     required bool isDark,
@@ -272,29 +303,34 @@ abstract final class BistreContrast {
     final toward = isDark ? 0xFFFFFFFF : 0xFF000000;
     final minInk = highContrast ? 7.0 : 4.5;
     final baseSurfaces = <int>[bgCanvas, bgSurface, bgElevated];
-    final pri = ensureContrast(
+    var pri = ensureContrast(
       inkPrimary,
       baseSurfaces,
       towardArgb: toward,
       minRatio: highContrast ? 7.5 : 7.0,
-      minApcaLc: highContrast ? 75.0 : 60.0,
+      minApcaLc: 75.0,
     );
+    if (isDark && !highContrast) {
+      pri = capDarkHalation(pri, bgCanvas, baseSurfaces);
+    }
     final hover = highContrast
         ? (((isDark ? 0x24 : 0x1C) << 24) | (pri & 0x00FFFFFF))
         : (hasCustomSurface
               ? ((0x14 << 24) | (pri & 0x00FFFFFF))
               : baseHoverTint);
     final surfaces = <int>[...baseSurfaces, alphaBlend(hover, bgSurface)];
-    int solve(int c, [double? min]) => ensureContrast(
-      c,
-      surfaces,
-      towardArgb: toward,
-      minRatio: min ?? minInk,
-    );
-    final wax = solve(accentWax);
+    int solve(int c, {double? minRatio, double minApcaLc = 0.0}) =>
+        ensureContrast(
+          c,
+          surfaces,
+          towardArgb: toward,
+          minRatio: minRatio ?? minInk,
+          minApcaLc: minApcaLc,
+        );
+    final wax = solve(accentWax, minApcaLc: 60.0);
     final brass = isCustomAccent
         ? deriveSecondaryAccent(wax, surfaces, isDark: isDark, minRatio: minInk)
-        : solve(accentBrass);
+        : solve(accentBrass, minApcaLc: 60.0);
     final solvedHairline = highContrast
         ? ensureBorderContrast(borderHairline, baseSurfaces, isDark: isDark)
         : borderHairline;
@@ -306,14 +342,18 @@ abstract final class BistreContrast {
     );
     return (
       inkPrimary: pri,
-      inkSecondary: solve(inkSecondary, highContrast ? 7.0 : 5.5),
-      inkMuted: solve(inkMuted),
+      inkSecondary: solve(
+        inkSecondary,
+        minRatio: highContrast ? 7.0 : 5.5,
+        minApcaLc: 60.0,
+      ),
+      inkMuted: solve(inkMuted, minApcaLc: 45.0),
       accentWax: wax,
       onAccentWax: bestOnFill(wax, minRatio: highContrast ? 7.0 : 4.5),
       accentBrass: brass,
-      statusOk: solve(statusOk),
-      statusWarn: solve(statusWarn),
-      statusErr: solve(statusErr),
+      statusOk: solve(statusOk, minApcaLc: 60.0),
+      statusWarn: solve(statusWarn, minApcaLc: 60.0),
+      statusErr: solve(statusErr, minApcaLc: 60.0),
       borderHairline: solvedHairline,
       borderControl: solvedControl,
       hoverTint: hover,

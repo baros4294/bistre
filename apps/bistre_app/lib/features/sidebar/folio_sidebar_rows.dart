@@ -16,8 +16,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../assistants/assistant_icon_catalog.dart';
 import '../shell/controller/folio_controller.dart';
 
-export 'folio_sidebar_thread_tile.dart'
-    show SidebarPinMark, SidebarPinMarkPainter, ThreadListTile;
+export 'folio_sidebar_thread_tile.dart' show ThreadListTile;
 
 List<ContextMenuEntry> buildThreadContextMenuEntries({
   required BistreLocalizationController l10n,
@@ -106,6 +105,7 @@ Widget _sidebarRowFrame(
   required bool isSelected,
   required bool forceShowActions,
   required EdgeInsetsGeometry padding,
+  required double minContentHeight,
   required String semanticsLabel,
   required VoidCallback onTap,
   required Widget leading,
@@ -122,62 +122,39 @@ Widget _sidebarRowFrame(
             forceShowActions ||
             (isTouchPlatform && isSelected));
     final showSelectedChrome = isSelected && !suppressActiveChrome;
-    final selectedFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.10),
-            theme.bgSurface,
-          );
-    final selectedBorder = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.28 : 0.24);
-    final railColor = theme.reducedEffects
-        ? theme.inkPrimary
-        : theme.accentBrass;
+    final selectedFill = theme.activeSelectionFill(theme.bgSurface);
     return BistreFocusWithinRing(
       hasFocusWithin: hasFocusWithin,
-      borderRadius: BistreRadius.chip,
+      borderRadius: BistreRadius.control,
       child: EaseDecoration(
         decoration: bistreBox(
           color: showSelectedChrome
               ? selectedFill
               : (!isSelected && hovered ? theme.hoverTint : null),
-          radius: BistreRadius.chip,
-          borderColor: showSelectedChrome ? selectedBorder : null,
+          radius: BistreRadius.control,
+          borderColor: showSelectedChrome && theme.reducedEffects
+              ? theme.borderControl
+              : null,
         ),
-        child: Stack(
-          children: [
-            padding.pad(
-              bistreRow([
-                BistreInteractive(
-                  selected: isSelected,
-                  showDefaultFocusRing: false,
-                  semanticsLabel: semanticsLabel,
-                  shortcuts: _kEnterOnlyShortcut,
-                  onTap: onTap,
-                  builder: (_, _, _) => leading,
-                ).exp,
-                if (!hideActions)
-                  RestAccessibleActions(
-                    visible: showActions,
-                    child: bistreRow(actions),
-                  ),
-              ], max: true),
-            ),
-            if (showSelectedChrome)
-              PositionedDirectional(
-                start: 1,
-                top: 6,
-                bottom: 6,
-                width: 2.5,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: railColor,
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
-                  ),
+        child: padding.pad(
+          ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minContentHeight),
+            child: bistreRow([
+              BistreInteractive(
+                selected: isSelected,
+                showDefaultFocusRing: false,
+                semanticsLabel: semanticsLabel,
+                shortcuts: _kEnterOnlyShortcut,
+                onTap: onTap,
+                builder: (_, _, _) => leading,
+              ).exp,
+              if (!hideActions)
+                RestAccessibleActions(
+                  visible: showActions,
+                  child: bistreRow(actions),
                 ),
-              ),
-          ],
+            ], max: true),
+          ),
         ),
       ),
     );
@@ -213,6 +190,12 @@ class AssistantListTile extends StatefulWidget {
 
 class _AssistantListTileState extends State<AssistantListTile> {
   final FolioOverlayController _menu = FolioOverlayController();
+
+  @override
+  void dispose() {
+    _menu.dispose();
+    super.dispose();
+  }
 
   Widget _buildGlyph(BistreThemeData theme) => buildAssistantIconGlyph(
     context,
@@ -283,6 +266,8 @@ class _AssistantListTileState extends State<AssistantListTile> {
         l10n = BistreLocalizations.of(context);
     final hasActions =
         widget.onEdit != null || (widget.canDelete && widget.onDelete != null);
+    final touch =
+        isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
     return BistreSpacing.xy(0, 2).pad(
       ContextMenuRegion(
         entriesBuilder: () => _buildEntries(l10n),
@@ -298,28 +283,26 @@ class _AssistantListTileState extends State<AssistantListTile> {
               forceShowActions: (isTouchPlatform && hasActions) || menuOpen,
               hideActions: !hasActions,
               padding: BistreSpacing.steb(10, 7, 6, 7),
+              minContentHeight: touch ? 30.0 : 18.0,
               semanticsLabel: widget.assistant.name,
               onTap: widget.onTap,
               leading: _buildLeading(theme),
               actions: hasActions
                   ? [
-                      AdaptiveTapTarget(
-                        compact: true,
-                        child: BistreOverflowMenuButton(
-                          controller: _menu,
-                          semanticsLabel: joinSemanticsLabel(
-                            widget.assistant.name,
-                            l10n.t(L10nKey.chatActionMore),
-                          ),
-                          idleColor: theme.inkSecondary,
-                          reduceMotionOverride: widget.reduceMotionOverride,
-                          menuBuilder: (_, close) =>
-                              contextMenuEntryList(_buildEntries(l10n), (e) {
-                                if (e.destructive) BistreHaptics.destructive();
-                                close(immediate: true);
-                                e.onSelected!();
-                              }, autofocusFirst: true),
+                      BistreOverflowMenuButton(
+                        controller: _menu,
+                        semanticsLabel: joinSemanticsLabel(
+                          widget.assistant.name,
+                          l10n.t(L10nKey.chatActionMore),
                         ),
+                        idleColor: theme.inkSecondary,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                        menuBuilder: (_, close) =>
+                            contextMenuEntryList(_buildEntries(l10n), (e) {
+                              if (e.destructive) BistreHaptics.destructive();
+                              close(immediate: true);
+                              e.onSelected!();
+                            }, autofocusFirst: true),
                       ),
                     ]
                   : const <Widget>[],

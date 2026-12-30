@@ -8,7 +8,6 @@ import '../../../design/primitives/tap_target_expander.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../shared/settings_ledger_widgets.dart' show SettingsRubricRow;
 
 /// Maps a Rust `HookEventKind` string (PascalCase or snake_case) to its
 /// plain-language localized [L10nKey] trigger label.
@@ -45,7 +44,6 @@ class _WorkspaceHooksSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final rawStatus = hooks.approved ? theme.statusOk : theme.statusWarn;
-    final railColor = theme.reducedEffects ? theme.borderControl : rawStatus;
     final statusInk = BistreAccentOption.readableInk(
       rawStatus,
       <Color>[theme.bgCanvas],
@@ -62,12 +60,15 @@ class _WorkspaceHooksSection extends StatelessWidget {
           ),
         ),
         for (final hook in hooks.hooks)
-          _WorkspaceHookRow(l10n: l10n, hook: hook, railColor: railColor),
-        SettingsRubricRow(
-          rubricKey: const Key('workspace_hooks_status_rail'),
-          rubricColor: railColor,
-          rubricInset: 6,
-          padding: BistreSpacing.steb(12, 10, BistreSpacing.s4, 10),
+          _WorkspaceHookRow(l10n: l10n, hook: hook),
+        Padding(
+          key: const Key('workspace_hooks_status_rail'),
+          padding: BistreSpacing.steb(
+            BistreSpacing.s4,
+            10,
+            BistreSpacing.s4,
+            10,
+          ),
           child: LabelControlLayout(
             gap: 8,
             stackGap: 6,
@@ -105,26 +106,19 @@ class _WorkspaceHooksSection extends StatelessWidget {
 }
 
 class _WorkspaceHookRow extends StatelessWidget {
-  const _WorkspaceHookRow({
-    required this.l10n,
-    required this.hook,
-    required this.railColor,
-  });
+  const _WorkspaceHookRow({required this.l10n, required this.hook});
 
   final BistreLocalizationController l10n;
   final EngineWorkspaceHook hook;
-  final Color railColor;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return SettingsRubricRow(
-      rubricKey: ValueKey<String>(
+    return Padding(
+      key: ValueKey<String>(
         'workspace_hook_rail_${hook.event}_${hook.command}',
       ),
-      rubricColor: railColor,
-      rubricInset: 6,
-      padding: BistreSpacing.steb(12, 10, BistreSpacing.s4, 10),
+      padding: BistreSpacing.steb(BistreSpacing.s4, 10, BistreSpacing.s4, 10),
       child: bistreColumn(
         [
           InkText.label(

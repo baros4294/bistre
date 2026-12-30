@@ -106,7 +106,7 @@ void main() {
       BistreThemePreset.tryById('pure_black')!.theme.codeBg,
       const Color(0xFF0E0E0D),
     );
-    expect(BistreSyntaxPalette.slateDark.keyword, const Color(0xFFFF7B72));
+    expect(BistreSyntaxPalette.slateDark.keyword, const Color(0xFFE0B078));
     const a = BistreCustomThemeOverrides(bgCanvas: '#112233');
     const b = BistreCustomThemeOverrides(bgCanvas: '#112233');
     expect(a, equals(b));

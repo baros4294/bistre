@@ -8,6 +8,7 @@ import 'lazy_font_gate.dart';
 export 'bistre_decorations.dart'
     show
         BistreBreakpoints,
+        BistreWindowClass,
         ViewportLayoutAspect,
         ViewportLayoutData,
         ViewportLayoutScope,
@@ -16,8 +17,7 @@ export 'bistre_decorations.dart'
         isPhoneWidth,
         isTabletWidth,
         isTouchViewport,
-        kPhoneBreakpoint,
-        tonalAccentSurface;
+        kPhoneBreakpoint;
 export 'bistre_layout_tokens.dart';
 
 /// Dynamic typography and reading geometry owned by the end user.
@@ -206,7 +206,7 @@ class BistreTypography {
     config,
     (config.baseFontSizePx * 1.54).clamp(18.0, 36.0),
     1.28,
-    weight: FontWeight.w700,
+    weight: FontWeight.w600,
     letterSpacing: -0.45,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
@@ -343,7 +343,6 @@ class BistreMotion {
       arriving = open,
       leaving = close,
       travelling = accordion,
-      panelSlide = sidebar,
       pulsePeriod = Duration(milliseconds: 750),
       cursorPeriod = Duration(milliseconds: 700),
       progressIndeterminate = Duration(milliseconds: 1200),
@@ -373,61 +372,59 @@ class BistreMotion {
     velocity: 0.02,
   );
 
-  static Duration _dur(BuildContext c, bool o, Duration d) =>
-      shouldReduceMotion(c, reduceMotionOverride: o) ? Duration.zero : d;
+  /// Resolves [base] or [Duration.zero] when reduced motion is active.
+  static Duration duration(
+    BuildContext context,
+    Duration base, {
+    bool reduceMotionOverride = false,
+  }) => shouldReduceMotion(context, reduceMotionOverride: reduceMotionOverride)
+      ? Duration.zero
+      : base;
 
   static Duration pressDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => press;
-
   static Duration hoverDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, hover);
-
+  }) => duration(context, hover, reduceMotionOverride: reduceMotionOverride);
   static Duration microDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, micro);
-
+  }) => duration(context, hover, reduceMotionOverride: reduceMotionOverride);
   static Duration closeDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, close);
-
+  }) => duration(context, close, reduceMotionOverride: reduceMotionOverride);
   static Duration leaveDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, leaving);
-
+  }) => duration(context, close, reduceMotionOverride: reduceMotionOverride);
   static Duration openDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, open);
-
+  }) => duration(context, open, reduceMotionOverride: reduceMotionOverride);
   static Duration overlayDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, arriving);
-
+  }) => duration(context, open, reduceMotionOverride: reduceMotionOverride);
   static Duration accordionDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, accordion);
-
+  }) =>
+      duration(context, accordion, reduceMotionOverride: reduceMotionOverride);
   static Duration travellingDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, travelling);
-
+  }) =>
+      duration(context, accordion, reduceMotionOverride: reduceMotionOverride);
   static Duration sidebarDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, sidebar);
-
+  }) => duration(context, sidebar, reduceMotionOverride: reduceMotionOverride);
   static Duration panelDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
-  }) => _dur(context, reduceMotionOverride, panelSlide);
+  }) => duration(context, sidebar, reduceMotionOverride: reduceMotionOverride);
 }

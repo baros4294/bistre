@@ -210,10 +210,7 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     }
     final layout = _layout!;
     final canvasSize = layout.canvasSize;
-    final headerText = l10n.joinMeta([
-      l10n.t(L10nKey.chatMermaidDiagramTitle),
-      l10n.t(diagram.kindLabelKey),
-    ]);
+    final headerText = l10n.t(diagram.kindLabelKey);
     final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
     final canvasBg = theme.reducedEffects
         ? theme.bgCanvas
@@ -232,7 +229,6 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
       size: 13,
       dimension: artifactActionDimension(phone),
       active: _showSource,
-      deferChrome: true,
       semanticsLabel: l10n.t(L10nKey.modeCode),
       onPressed: () => setState(() => _showSource = !_showSource),
     );

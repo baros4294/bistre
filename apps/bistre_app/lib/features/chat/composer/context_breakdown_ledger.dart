@@ -73,12 +73,17 @@ collectContextBreakdownRows(
     barIndex: barIndex,
     onTap: onTap,
   );
+  String categoryLabel(String kind, int? count) =>
+      kind == 'messages' && (count == null || count <= 0)
+      ? tr(L10nKey.chatContextCatMessagesPlain)
+      : tr(contextCategoryLabelKey(kind), {'count': count ?? 0});
+
   var nextBarIdx = 0;
   return (
     primary: [
       for (final s in sent)
         mk(
-          tr(contextCategoryLabelKey(s.kind), {'count': s.count ?? 0}),
+          categoryLabel(s.kind, s.count),
           s.tokens,
           s.color,
           barIndex: nextBarIdx++,

@@ -38,6 +38,7 @@ class ContextBreakdownPanel extends StatefulWidget {
     required this.uploadedFilesCount,
     required this.onClose,
     this.overLimit = false,
+    this.reduceMotionOverride = false,
     this.onShorten,
     this.onOpenPrices,
     this.skillsState = const <EngineSkillStateEntry>[],
@@ -47,7 +48,7 @@ class ContextBreakdownPanel extends StatefulWidget {
   final EngineContextBreakdown breakdown;
   final int? limitTokens;
   final int sessionSpendMicros, uploadedFilesCount;
-  final bool overLimit;
+  final bool overLimit, reduceMotionOverride;
   final VoidCallback onClose;
   final VoidCallback? onShorten, onOpenPrices;
   final List<EngineSkillStateEntry> skillsState;
@@ -106,11 +107,11 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       transitionKey: _mcpPage,
       beginOffset: _mcpPage ? const Offset(0.06, 0) : const Offset(-0.06, 0),
       beginOpacity: 1.0,
+      reduceMotionOverride: widget.reduceMotionOverride,
       child: _mcpPage
-          ? buildContextMcpPage(
-              context,
-              widget.breakdown,
-              () => _setPage(false),
+          ? ContextMcpPage(
+              breakdown: widget.breakdown,
+              onBack: () => _setPage(false),
               onToggleTool: widget.onToggleMcpTool,
             )
           : _buildMain(),
@@ -153,6 +154,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         ],
         trackColor: trackColor,
         highContrast: theme.reducedEffects,
+        reduceMotionOverride: widget.reduceMotionOverride,
         highlightedIndex: _hoveredBarIndex,
       ),
       const SizedBox(height: 6),
@@ -169,7 +171,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         onHoverBarIndex: _setHoveredBar,
       ),
       if (widget.skillsState.isNotEmpty)
-        buildContextNotSentSkillsSection(context, widget.skillsState),
+        ContextNotSentSkillsSection(skillsState: widget.skillsState),
       if (widget.uploadedFilesCount > 0) ...[
         const FolioDivider(),
         BistreSpacing.symV(6).pad(
@@ -280,7 +282,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final costWidget = costItems.isEmpty
         ? null
         : InkText.caption(
-            l10n.joinMeta(costItems),
+            costItems.join(', '),
             color: theme.inkSecondary,
             tabularFigures: true,
           );

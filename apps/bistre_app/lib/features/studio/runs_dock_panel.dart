@@ -56,8 +56,14 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   String? _compareCandidateId;
   String? _loadedRequestThreadId;
 
+  late final Listenable _scopedListenable = Listenable.merge([
+    widget.controller.session,
+    widget.controller.threadStore,
+    widget.controller.stores.panes,
+  ]);
+
   @override
-  Listenable get listenedController => widget.controller;
+  Listenable get listenedController => _scopedListenable;
   @override
   void onListenedControllerChanged() {
     if (mounted) setState(_syncNextRequestForActiveThread);
@@ -378,15 +384,20 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       child: ColoredBox(
         color: theme.bgSurface,
         child: bistreColumn([
-          BistreSpacing.steb(14, 11, 8, 9).pad(
-            BistrePanelHeader(
-              title: l10n.t(L10nKey.studioTitle),
-              titleColor: theme.inkPrimary,
-              trailing: bistreCloseButton(
-                l10n.t(L10nKey.shellClose),
-                ctrl.closeWorkbench,
-                size: 14,
-                dimension: 30,
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: BistreSpacing.topBarHeight,
+            ),
+            child: BistreSpacing.steb(14, 8, 8, 8).pad(
+              BistrePanelHeader(
+                title: l10n.t(L10nKey.studioTitle),
+                titleColor: theme.inkPrimary,
+                trailing: bistreCloseButton(
+                  l10n.t(L10nKey.shellClose),
+                  ctrl.closeWorkbench,
+                  size: 14,
+                  dimension: 30,
+                ),
               ),
             ),
           ),

@@ -1,118 +1,125 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:vector_graphics/vector_graphics.dart' show PictureInfo;
 
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/engraved_icon.dart';
-import '../../../design/theme/bistre_theme.dart';
 import 'code_block_bands.dart' show CodeBandStore;
-import 'code_block_controller.dart'
-    show CodeActionKind, CodeActionSlot, CodeSurfaceConfig, CodeSurfaceEnv;
-import 'code_block_header_layout.dart' show CodeSurfaceChromeState;
+import 'code_block_controller.dart' show CodeSurfaceEnv;
+import 'code_block_gutter.dart' show CodeGutterLayout;
 import 'code_block_interaction.dart'
-    show
-        CodeChromeColors,
-        StreamingCodeMetrics,
-        paintCodeHorizontalScrollChrome;
+    show StreamingCodeMetrics, paintCodeHorizontalScrollChrome;
 
-export 'code_block_interaction.dart'
-    show CodeChromeColors, StreamingCodeMetrics;
+export 'code_block_interaction.dart' show StreamingCodeMetrics;
 
-part 'streaming_code_block_header_paint.dart';
-
-/// Paints the unified code card surface, tonal header strip, action buttons,
-/// divider, line-number gutter, selection highlights, syntax-highlighted bands,
-/// horizontal scroll fade/thumb, and hairline border directly on [canvas].
-({int codeBands, int gutterBands}) paintCodeBlockSurface(
+/// Paints the virtualized code body: recessed line-number gutter, selection
+/// highlights, culled syntax-highlighted bands, and horizontal scroll chrome.
+({int codeBands, int gutterBands}) paintCodeBlockBody(
   Canvas canvas,
   Offset offset,
   Size size, {
   required Paint fillPaint,
-  required Paint strokePaint,
   required CodeSurfaceEnv env,
-  required CodeSurfaceConfig config,
-  required CodeSurfaceChromeState chrome,
+  required Color gutterBg,
+  required CodeGutterLayout gutter,
   required CodeBandStore bandStore,
-  required BistreUiIcon icon,
-  required Map<String, PictureInfo?> pictures,
-  required CodeActionKind? hoveredAction,
   required double codeLeftX,
   required double scrollOffsetX,
   required double maxScrollExtentX,
   required List<Rect> selectionRects,
 }) {
-  if (!size.isFinite || size.isEmpty) {
-    return (codeBands: 0, gutterBands: 0);
-  }
-  final cardRect = offset & size;
+  if (!size.isFinite || size.isEmpty) return (codeBands: 0, gutterBands: 0);
+  final bodyRect = offset & size;
   final clip = canvas.getLocalClipBounds();
   if (clip.isEmpty ||
-      cardRect.bottom < clip.top ||
-      cardRect.top > clip.bottom ||
-      cardRect.right < clip.left ||
-      cardRect.left > clip.right) {
+      bodyRect.bottom < clip.top ||
+      bodyRect.top > clip.bottom ||
+      bodyRect.right < clip.left ||
+      bodyRect.left > clip.right) {
     return (codeBands: 0, gutterBands: 0);
   }
+
   final theme = env.theme;
-  final chromeColors = chrome.resolveColors(theme);
-  final cardRRect = BistreRadius.surface.toRRect(cardRect);
   final codeSurface = theme.codeCardSurface;
-  final suppressOuterFrame = config.hasExternalBody && !config.folded;
-  final borderColor = theme.reducedEffects
+  final dividerColor = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
+  final clipTop = math.max(clip.top, bodyRect.top);
+  final clipBottom = math.min(clip.bottom, bodyRect.bottom);
+  final bandStartY = offset.dy + StreamingCodeMetrics.codeV;
+  var paintedGutterBands = 0;
+  final gutterWidth = gutter.width;
 
-  canvas.save();
-  if (!suppressOuterFrame) {
-    canvas
-      ..clipRRect(cardRRect)
-      ..drawRRect(cardRRect, fillPaint..color = codeSurface);
-  }
-
-  final foldedClosed = config.hasExternalBody || config.foldProgress <= 0.001;
-  if (offset.dy <= clip.bottom && offset.dy + chrome.headerHeight >= clip.top) {
-    _paintHeader(
+  if (gutterWidth > 0.0) {
+    final visibleH = math.max(0.0, clipBottom - clipTop);
+    if (visibleH > 0.0) {
+      canvas
+        ..drawRect(
+          Rect.fromLTWH(offset.dx, clipTop, gutterWidth, visibleH),
+          fillPaint..color = gutterBg,
+        )
+        ..drawRect(
+          Rect.fromLTWH(
+            offset.dx + gutterWidth - StreamingCodeMetrics.gutterBorderW,
+            clipTop,
+            StreamingCodeMetrics.gutterBorderW,
+            visibleH,
+          ),
+          fillPaint..color = dividerColor,
+        );
+    }
+    paintedGutterBands = _paintCulledGutterBands(
       canvas,
-      offset,
-      size,
-      fillPaint: fillPaint,
-      strokePaint: strokePaint,
-      env: env,
-      config: config,
-      chrome: chrome,
-      chromeColors: chromeColors,
-      fullRadius: foldedClosed && !suppressOuterFrame,
-      icon: icon,
-      pictures: pictures,
-      hoveredAction: hoveredAction,
+      clipTop,
+      clipBottom,
+      x: offset.dx + StreamingCodeMetrics.gutterPadL,
+      startY: bandStartY,
+      gutter: gutter,
     );
   }
-  var painted = (codeBands: 0, gutterBands: 0);
-  if (!foldedClosed) {
-    painted = _paintBody(
+
+  final codeClipLeft = offset.dx + gutterWidth;
+  final codeClipWidth = math.max(0.0, size.width - gutterWidth);
+  canvas
+    ..save()
+    ..clipRect(
+      Rect.fromLTWH(codeClipLeft, offset.dy, codeClipWidth, size.height),
+    );
+
+  if (selectionRects.isNotEmpty) {
+    fillPaint.color = env.selectionColor;
+    for (var i = 0; i < selectionRects.length; i++) {
+      final shifted = selectionRects[i].shift(offset);
+      if (shifted.bottom < clipTop || shifted.top > clipBottom) continue;
+      canvas.drawRect(shifted, fillPaint);
+    }
+  }
+
+  final paintedCodeBands = _paintCulledCodeBands(
+    canvas,
+    clipTop,
+    clipBottom,
+    x: offset.dx + codeLeftX - scrollOffsetX,
+    offsetY: offset.dy,
+    startY: bandStartY,
+    bandStore: bandStore,
+  );
+
+  if (maxScrollExtentX > 0.5 && codeClipWidth > 24.0) {
+    paintCodeHorizontalScrollChrome(
       canvas,
-      offset,
-      size,
-      clipTop: math.max(clip.top, cardRect.top),
-      clipBottom: math.min(clip.bottom, cardRect.bottom),
-      fillPaint: fillPaint,
-      env: env,
-      chrome: chrome,
-      chromeColors: chromeColors,
-      bandStore: bandStore,
-      codeSurface: codeSurface,
-      codeLeftX: codeLeftX,
+      left: codeClipLeft,
+      top: offset.dy,
+      viewportW: codeClipWidth,
+      height: size.height,
       scrollOffsetX: scrollOffsetX,
       maxScrollExtentX: maxScrollExtentX,
-      selectionRects: selectionRects,
+      textScale: env.textScaler.scale(1.0),
+      theme: theme,
+      fadeColor: codeSurface,
+      fillPaint: fillPaint,
     );
   }
-  if (!suppressOuterFrame) {
-    canvas.drawRRect(cardRRect.deflate(0.5), strokePaint..color = borderColor);
-  }
   canvas.restore();
-  return painted;
+  return (codeBands: paintedCodeBands, gutterBands: paintedGutterBands);
 }
 
 int _paintCulledGutterBands(
@@ -121,11 +128,11 @@ int _paintCulledGutterBands(
   double clipBottom, {
   required double x,
   required double startY,
-  required CodeSurfaceChromeState chrome,
+  required CodeGutterLayout gutter,
 }) {
   var painted = 0;
   var y = startY;
-  final bands = chrome.gutterBands;
+  final bands = gutter.bands;
   for (var i = 0; i < bands.length; i++) {
     if (y > clipBottom) break;
     final band = bands[i];
@@ -136,10 +143,10 @@ int _paintCulledGutterBands(
     }
     y += h;
   }
-  if (chrome.hasActiveGutter &&
+  if (gutter.hasActive &&
       y <= clipBottom &&
-      y + chrome.activeGutterHeight >= clipTop) {
-    chrome.activeGutterPainter?.paint(canvas, Offset(x, y));
+      y + gutter.activeHeight >= clipTop) {
+    gutter.activePainter?.paint(canvas, Offset(x, y));
     painted++;
   }
   return painted;
@@ -188,127 +195,4 @@ int _paintCulledCodeBands(
     painted++;
   }
   return painted;
-}
-
-({int codeBands, int gutterBands}) _paintBody(
-  Canvas canvas,
-  Offset offset,
-  Size size, {
-  required double clipTop,
-  required double clipBottom,
-  required Paint fillPaint,
-  required CodeSurfaceEnv env,
-  required CodeSurfaceChromeState chrome,
-  required CodeChromeColors chromeColors,
-  required CodeBandStore bandStore,
-  required Color codeSurface,
-  required double codeLeftX,
-  required double scrollOffsetX,
-  required double maxScrollExtentX,
-  required List<Rect> selectionRects,
-}) {
-  final theme = env.theme;
-  final headerHeight = chrome.headerHeight;
-  final dividerTop = offset.dy + headerHeight;
-  final bodyTop = dividerTop + StreamingCodeMetrics.dividerH;
-  final bodyH = math.max(
-    0.0,
-    size.height - headerHeight - StreamingCodeMetrics.dividerH,
-  );
-  if (dividerTop > clipBottom || bodyTop + bodyH < clipTop) {
-    return (codeBands: 0, gutterBands: 0);
-  }
-  final dividerColor = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-
-  if (dividerTop + StreamingCodeMetrics.dividerH >= clipTop &&
-      dividerTop <= clipBottom) {
-    canvas.drawRect(
-      Rect.fromLTWH(
-        offset.dx,
-        dividerTop,
-        size.width,
-        StreamingCodeMetrics.dividerH,
-      ),
-      fillPaint..color = dividerColor,
-    );
-  }
-
-  final bandStartY = bodyTop + StreamingCodeMetrics.codeV;
-  var paintedGutterBands = 0;
-  final gutterWidth = chrome.gutterWidth;
-
-  if (gutterWidth > 0.0) {
-    final visibleTop = math.max(bodyTop, clipTop);
-    final visibleBottom = math.min(bodyTop + bodyH, clipBottom);
-    final visibleH = math.max(0.0, visibleBottom - visibleTop);
-    if (visibleH > 0.0) {
-      canvas
-        ..drawRect(
-          Rect.fromLTWH(offset.dx, visibleTop, gutterWidth, visibleH),
-          fillPaint..color = chromeColors.gutterBg,
-        )
-        ..drawRect(
-          Rect.fromLTWH(
-            offset.dx + gutterWidth - StreamingCodeMetrics.gutterBorderW,
-            visibleTop,
-            StreamingCodeMetrics.gutterBorderW,
-            visibleH,
-          ),
-          fillPaint..color = dividerColor,
-        );
-    }
-    paintedGutterBands = _paintCulledGutterBands(
-      canvas,
-      clipTop,
-      clipBottom,
-      x: offset.dx + StreamingCodeMetrics.gutterPadL,
-      startY: bandStartY,
-      chrome: chrome,
-    );
-  }
-
-  final codeClipLeft = offset.dx + gutterWidth;
-  final codeClipWidth = math.max(0.0, size.width - gutterWidth);
-  canvas
-    ..save()
-    ..clipRect(Rect.fromLTWH(codeClipLeft, bodyTop, codeClipWidth, bodyH));
-
-  if (selectionRects.isNotEmpty) {
-    fillPaint.color = env.selectionColor;
-    for (var i = 0; i < selectionRects.length; i++) {
-      final shifted = selectionRects[i].shift(offset);
-      if (shifted.bottom < clipTop || shifted.top > clipBottom) continue;
-      canvas.drawRect(shifted, fillPaint);
-    }
-  }
-
-  final paintedCodeBands = _paintCulledCodeBands(
-    canvas,
-    clipTop,
-    clipBottom,
-    x: offset.dx + codeLeftX - scrollOffsetX,
-    offsetY: offset.dy,
-    startY: bandStartY,
-    bandStore: bandStore,
-  );
-
-  if (maxScrollExtentX > 0.5 && codeClipWidth > 24.0) {
-    paintCodeHorizontalScrollChrome(
-      canvas,
-      left: codeClipLeft,
-      top: bodyTop,
-      viewportW: codeClipWidth,
-      height: bodyH,
-      scrollOffsetX: scrollOffsetX,
-      maxScrollExtentX: maxScrollExtentX,
-      textScale: env.textScaler.scale(1.0),
-      theme: theme,
-      fadeColor: codeSurface,
-      fillPaint: fillPaint,
-    );
-  }
-  canvas.restore();
-  return (codeBands: paintedCodeBands, gutterBands: paintedGutterBands);
 }

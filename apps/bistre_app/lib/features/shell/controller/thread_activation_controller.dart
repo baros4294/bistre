@@ -70,6 +70,7 @@ class ThreadActivationController {
                 showToolCards: requestedShowToolCards,
                 isStreaming: requestedIsStreaming,
                 includeThreadSummary: _prefs.workbenchOpen,
+                includeTreeOutline: true,
               ),
             )
           : Future<EngineThreadSnapshot?>.value(),
@@ -133,7 +134,6 @@ class ThreadActivationController {
     EngineBootSnapshot? snapshot,
   }) async {
     final token = _ts.transitions.beginSwitch(thread.id);
-    _ts.ensureOpenTab(thread.id);
     if (snapshot == null) {
       if (!deferExtras) _ses.contextUsageDeferred = false;
       unawaited(_folio.composerDraftController.flushPendingDraft());
@@ -239,6 +239,7 @@ class ThreadActivationController {
         showToolCards: requestedShowToolCards,
         isStreaming: requestedIsStreaming,
         includeThreadSummary: _prefs.workbenchOpen,
+        includeTreeOutline: true,
         searchQuery: query.isNotEmpty ? query : null,
       ),
     );
@@ -337,6 +338,9 @@ class ThreadActivationController {
         ),
       );
       _folio.agentRunController.maybeEnsureSubagentRunsLoaded();
+      if (_ts.treeOutline.isEmpty && _ts.visibleBranchNodes.isNotEmpty) {
+        unawaited(_folio.refreshTreeOutline());
+      }
     }
   }
 

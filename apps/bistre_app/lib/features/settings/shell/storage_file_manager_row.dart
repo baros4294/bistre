@@ -24,18 +24,6 @@ class StorageFileManagerRow extends StatefulWidget {
 
   final FolioController controller;
 
-  static Color categoryRubric(
-    BistreThemeData theme,
-    EngineStorageFileCategory category,
-  ) => switch (category) {
-    EngineStorageFileCategory.database => theme.accentWax,
-    EngineStorageFileCategory.attachments ||
-    EngineStorageFileCategory.media => theme.accentBrass,
-    EngineStorageFileCategory.updates ||
-    EngineStorageFileCategory.cache => theme.statusWarn,
-    EngineStorageFileCategory.other => theme.borderHairline,
-  };
-
   @override
   State<StorageFileManagerRow> createState() => _StorageFileManagerRowState();
 }
@@ -74,10 +62,8 @@ class _StorageFileManagerRowState extends State<StorageFileManagerRow> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     EngineStorageFileEntry f,
-  ) => SettingsRubricRow(
-    rubricColor: StorageFileManagerRow.categoryRubric(theme, f.category),
-    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 6),
-    rubricInset: 4,
+  ) => Padding(
+    padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 0, 6),
     child: bistreRow([
       bistreColumn(
         [
@@ -145,12 +131,11 @@ class _StorageFileManagerRowState extends State<StorageFileManagerRow> {
             )
           : bistreColumn([
               if (files.length > 4 || _query.isNotEmpty)
-                SettingsLedgerSearchField(
+                BistreSearchField(
                   controller: _searchCtrl,
                   focusNode: _searchFocus,
-                  query: _query,
                   inputKey: const Key('storage_files_search_input'),
-                  countKey: const Key('storage_files_match_count'),
+                  counterKey: const Key('storage_files_match_count'),
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
                   semanticsLabel: l10n.t(
                     L10nKey.settingsStorageFileManagerTitle,
@@ -159,6 +144,7 @@ class _StorageFileManagerRowState extends State<StorageFileManagerRow> {
                   visibleCount: visible.length,
                   totalCount: files.length,
                   compact: true,
+                  counterOutside: true,
                   onChanged: (v) => setState(() => _query = v),
                   onClear: () {
                     _searchCtrl.clear();
@@ -232,17 +218,14 @@ class StorageExportImportSection extends StatelessWidget {
     required String anchorKey,
     required String label,
     required Key rubricKey,
-    required Color rubricColor,
     required List<Widget> headerWidgets,
     required List<Widget> actions,
   }) => BistreSettingRow(
     anchorKey: anchorKey,
     label: label,
-    bottom: SettingsRubricRow(
-      rubricKey: rubricKey,
-      rubricColor: rubricColor,
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 0, 4),
-      rubricInset: 2,
+    bottom: Padding(
+      key: rubricKey,
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 4, 0, 4),
       child: bistreColumn(
         [...headerWidgets, BistreActionBar(secondary: actions)],
         spacing: 6,
@@ -287,7 +270,6 @@ class StorageExportImportSection extends StatelessWidget {
           anchorKey: 'updates.export_chats',
           label: tr(L10nKey.settingsStorageChatsDataLabel),
           rubricKey: const Key('data_ledger_chats_rubric'),
-          rubricColor: theme.accentWax,
           headerWidgets: [
             if (chatMetrics.isNotEmpty)
               bistreWrap(chatMetrics, spacing: 10, runSpacing: 2),
@@ -332,7 +314,6 @@ class StorageExportImportSection extends StatelessWidget {
           anchorKey: 'updates.export_settings',
           label: tr(L10nKey.settingsStorageSettingsDataLabel),
           rubricKey: const Key('data_ledger_settings_rubric'),
-          rubricColor: theme.accentBrass,
           headerWidgets: [
             SettingsLtrMetricText(
               snapshotStamp,

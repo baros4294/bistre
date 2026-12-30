@@ -99,7 +99,12 @@ Widget buildWorkbenchHeader(
   final metaChildren = <Widget>[
     for (var i = 0; i < headerMetaItems.length; i++) ...[
       if (i > 0)
-        ExcludeSemantics(child: InkText.caption('\u00B7', color: t.inkMuted)),
+        ExcludeSemantics(
+          child: ColoredBox(
+            color: t.reducedEffects ? t.borderControl : t.borderHairline,
+            child: const SizedBox(width: 1, height: 10),
+          ),
+        ),
       headerMetaItems[i],
     ],
   ];
@@ -323,7 +328,6 @@ Widget buildWorkbenchStageFileBar(
         dimension: 24,
         color: t.inkSecondary,
         copiedColor: t.statusOk,
-        deferChrome: true,
         semanticsLabel: l.t(L10nKey.chatActionCopy),
         copiedSemanticsLabel: l.t(L10nKey.toastCopied),
         onCopy: onCopyDiff,

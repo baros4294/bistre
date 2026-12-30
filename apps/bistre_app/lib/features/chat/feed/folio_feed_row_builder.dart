@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../app/listenable_selector.dart' show ListenableSelector;
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/plain_preview.dart';
+import '../../../design/layout/search_highlight_spans.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -15,8 +17,6 @@ import 'folio_message_cards.dart';
 import 'folio_passage_item.dart';
 import 'inline_branch_compare.dart';
 import 'jump_arrival_highlight.dart';
-import 'plain_preview.dart';
-import 'search_highlight_spans.dart';
 
 /// Shared per-build values hoisted out of `SliverList.builder` so each feed row
 /// avoids repeating provider/l10n lookups, MediaQuery reads, and callback closures.
@@ -31,6 +31,8 @@ class FolioFeedRowContext {
     required this.assistantName,
     required this.userName,
     required this.isPhoneTouch,
+    required this.hasMultipleBranches,
+    required this.lastBranchDelta,
     required this.revealNodeId,
     required this.revealKey,
     required this.revealCompare,
@@ -48,19 +50,16 @@ class FolioFeedRowContext {
   final BistreLocalizationController l10n;
   final EngineRenderProjection projection;
   final List<EngineRenderRow> rows;
-  final int itemCount;
+  final int itemCount, lastBranchDelta;
   final EngineProvider? activeProvider;
-  final String assistantName;
-  final String userName;
-  final bool isPhoneTouch;
-  final String? revealNodeId;
+  final String assistantName, userName;
+  final bool isPhoneTouch, hasMultipleBranches;
+  final String? revealNodeId, appendedRowKey;
   final GlobalKey revealKey;
   final bool revealCompare;
   final int revealSeq;
-  final String? appendedRowKey;
-  final ValueChanged<String> onReplyToPassage;
+  final ValueChanged<String> onReplyToPassage, onRewindCheckpoint;
   final VoidCallback? onFocusComposer;
-  final ValueChanged<String> onRewindCheckpoint;
   final Future<void> Function(String code, String language) onSaveCode;
   final void Function(String parentKey, int delta) onSelectBranch;
   final void Function(String parentKey, int index) onSelectBranchIndex;
@@ -91,18 +90,28 @@ Widget buildFolioFeedRow(
   }
   final special = _buildSpecialRow(rowCtx, row);
   if (special != null) return _wrapRowColumn(rowCtx, row, special);
+  final pager = row.branchPager;
+  final isSplitCompare =
+      pager != null &&
+      rowCtx.controller.isComparingBranch(pager.parentKey) &&
+      rowCtx.controller.compareViewModeFor(pager.parentKey) ==
+          BranchCompareViewMode.sideBySide;
   return _wrapRowColumn(
     rowCtx,
     row,
     _buildPassageRow(context, rowCtx, row, index),
+    maxWidthOverride: isSplitCompare ? BistreSpacing.compareRailMaxWidth : null,
+    isForkPoint: pager != null && pager.total > 1,
   );
 }
 
 Widget _wrapRowColumn(
   FolioFeedRowContext rowCtx,
   EngineRenderRow row,
-  Widget child,
-) {
+  Widget child, {
+  double? maxWidthOverride,
+  bool isForkPoint = false,
+}) {
   final isRevealTarget =
       !rowCtx.revealCompare &&
       rowCtx.revealNodeId != null &&
@@ -116,7 +125,13 @@ Widget _wrapRowColumn(
           child: child,
         )
       : child;
-  final wrapped = ReadingColumn(key: revealKey, child: body);
+  final wrapped = ReadingColumn(
+    key: revealKey,
+    maxWidthOverride: maxWidthOverride,
+    showDagSpine: rowCtx.hasMultipleBranches && maxWidthOverride == null,
+    isForkPoint: isForkPoint,
+    child: body,
+  );
   if (rowCtx.appendedRowKey != row.key) return wrapped;
   return FolioFadeSlide(
     key: ValueKey<String>('enter_${row.key}'),
@@ -134,6 +149,7 @@ Widget _buildStreamingRow(BuildContext context, FolioFeedRowContext rowCtx) {
   // Leaf-isolated live reply: only this subtree rebuilds/repaints per 16 ms delta batch.
   return RepaintBoundary(
     child: ReadingColumn(
+      showDagSpine: rowCtx.hasMultipleBranches,
       child: buildStreamingPassageCard(
         context,
         controller: ctrl,
@@ -167,6 +183,7 @@ Widget _buildBranchFoldBanner(FolioController ctrl, EngineRenderRow row) {
   return BranchFoldBannerCard(
     fold: fold,
     unfolding: ctrl.threadBranchController.isUnfoldingBranch(row.key),
+    reduceMotionOverride: ctrl.reduceMotionOverride,
     onUnfold: canUnfold
         ? () => unawaited(
             ctrl.threadBranchController.unfoldBranch(
@@ -241,33 +258,30 @@ Widget _buildPassageRow(
         );
   final isComparing =
       branchInfo != null && ctrl.isComparingBranch(branchInfo.parentKey);
-  final passageItem = _buildPassageItem(
-    rowCtx,
-    row,
-    node,
-    branchInfo,
-    isComparing,
-    index,
-  );
+  final isRtl = Directionality.of(context) == TextDirection.rtl;
+  final slideSign = rowCtx.lastBranchDelta == 0
+      ? 1.0
+      : rowCtx.lastBranchDelta.toDouble();
+  final branchOffset = Offset((isRtl ? -1.0 : 1.0) * slideSign * 0.035, 0);
+
   return bistreColumn([
     if (row.style.isPinnedContextStart)
       buildPinnedContextBanner(
         context,
         () => unawaited(ctrl.threadBranchController.toggleContextStartPin(id)),
       ),
-    ListenableSelector<SearchHighlightSpec?>(
-      listenable: ctrl.search,
-      selector: () => ctrl.search.highlightForNode(id),
-      builder: _wrapSearchHighlight,
-      child: branchInfo != null
-          ? FolioSwitchTransition(
-              transitionKey: id,
-              beginOffset: const Offset(0, 0.01),
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: passageItem,
-            )
-          : passageItem,
-    ),
+    if (branchInfo != null)
+      BranchJunctionBar(
+        controller: ctrl,
+        branch: branchInfo,
+        comparing: isComparing,
+        descendantCount: ctrl.descendantCountFor(id),
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        onDelta: (d) => rowCtx.onSelectBranch(branchInfo.parentKey, d),
+        onSelectIndex: (idx) =>
+            rowCtx.onSelectBranchIndex(branchInfo.parentKey, idx),
+        onToggleCompare: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
+      ),
     if (isComparing)
       FolioFadeSlide(
         key:
@@ -276,7 +290,7 @@ Widget _buildPassageRow(
                 row.matchesNodeId(rowCtx.revealNodeId!))
             ? rowCtx.revealKey
             : null,
-        beginOffset: const Offset(0, -0.04),
+        beginOffset: const Offset(0, -0.025),
         fade: true,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: BranchCompareCanvas(
@@ -287,6 +301,20 @@ Widget _buildPassageRow(
               rowCtx.onSelectBranchIndex(branchInfo.parentKey, idx),
           onClose: () => ctrl.toggleBranchCompare(branchInfo.parentKey),
         ),
+      )
+    else
+      ListenableSelector<SearchHighlightSpec?>(
+        listenable: ctrl.search,
+        selector: () => ctrl.search.highlightForNode(id),
+        builder: _wrapSearchHighlight,
+        child: branchInfo != null
+            ? FolioSwitchTransition(
+                transitionKey: id,
+                beginOffset: branchOffset,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                child: _buildPassageItem(rowCtx, row, node, true, index),
+              )
+            : _buildPassageItem(rowCtx, row, node, false, index),
       ),
   ]);
 }
@@ -295,8 +323,7 @@ Widget _buildPassageItem(
   FolioFeedRowContext rowCtx,
   EngineRenderRow row,
   EngineNode node,
-  BranchSlotInfo? branchInfo,
-  bool isComparing,
+  bool hasJunctionAbove,
   int index,
 ) {
   final ctrl = rowCtx.controller;
@@ -322,7 +349,7 @@ Widget _buildPassageItem(
     showTokenMetrics: ctrl.showTokenMetrics,
     prefs: ctrl.uiPrefs,
     isPinnedContextStart: row.style.isPinnedContextStart,
-    branchInfo: branchInfo,
+    hasJunctionAbove: hasJunctionAbove,
     showBottomDivider: row.style.showBottomDivider,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     // No hover on touch phones: the newest turns show their actions; desktop uses hover/focus reveal.
@@ -393,15 +420,5 @@ Widget _buildPassageItem(
         : null,
     onContinue: _asyncWhen(has('continue'), () => mutations.continueTurn(node)),
     onDelete: _asyncWhen(has('delete'), () => mutations.deleteMessageNode(id)),
-    onBranchDelta: branchInfo == null
-        ? null
-        : (d) => rowCtx.onSelectBranch(branchInfo.parentKey, d),
-    onBranchSelectIndex: branchInfo == null
-        ? null
-        : (idx) => rowCtx.onSelectBranchIndex(branchInfo.parentKey, idx),
-    isComparingBranch: isComparing,
-    onToggleBranchCompare: branchInfo == null
-        ? null
-        : () => ctrl.toggleBranchCompare(branchInfo.parentKey),
   );
 }

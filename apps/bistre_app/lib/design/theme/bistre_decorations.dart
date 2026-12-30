@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_focus_ring.dart' show calibratedFocusRingShadows;
 import 'bistre_theme.dart';
 
 export 'bistre_viewport.dart';
@@ -13,8 +14,6 @@ const double kRubricMarkWidth = 3,
 
 final Map<(int, int, int, int), Color> _dualFocusHaloCache =
     <(int, int, int, int), Color>{};
-final Map<(int, int), List<BoxShadow>> _dualFocusShadowCache =
-    <(int, int), List<BoxShadow>>{};
 final Map<(bool, bool, int, int, int), List<BoxShadow>> _keycapBevelCache =
     <(bool, bool, int, int, int), List<BoxShadow>>{};
 final Map<(int, bool, bool, int, int, int), List<BoxShadow>> _elevationCache =
@@ -49,37 +48,11 @@ Color dualFocusHaloColor(BistreThemeData theme) {
 Color focusRingColor(BistreThemeData theme) =>
     theme.reducedEffects ? theme.borderControl : theme.accentWax;
 
-/// Pure-Widgets dual-color focus ring (`BoxShadow` spread rings, zero `saveLayer`, W3C C40 / G195).
+/// Pure-Widgets APCA-calibrated dual-color focus ring (`BoxShadow` spread rings, zero `saveLayer`).
 List<BoxShadow> dualFocusRingShadows(
   BistreThemeData theme, {
   List<BoxShadow> baseShadows = const <BoxShadow>[],
-}) {
-  final ring = focusRingColor(theme);
-  final halo = dualFocusHaloColor(theme);
-  if (baseShadows.isEmpty) {
-    final key = (ring.toARGB32(), halo.toARGB32());
-    if (_dualFocusShadowCache[key] case final cached?) return cached;
-    return _cachePut(
-      _dualFocusShadowCache,
-      key,
-      List<BoxShadow>.unmodifiable(<BoxShadow>[
-        BoxShadow(
-          color: ring,
-          spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
-        ),
-        BoxShadow(color: halo, spreadRadius: kDualFocusInnerWidth),
-      ]),
-    );
-  }
-  return <BoxShadow>[
-    ...baseShadows,
-    BoxShadow(
-      color: ring,
-      spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
-    ),
-    BoxShadow(color: halo, spreadRadius: kDualFocusInnerWidth),
-  ];
-}
+}) => calibratedFocusRingShadows(theme, baseShadows: baseShadows);
 
 /// Subtle engraved bottom lip bevel for shortcut keycaps (empty in `reducedEffects` / High Contrast).
 List<BoxShadow> keycapBevelShadows(
@@ -130,7 +103,8 @@ List<BoxShadow> _ambientPair(
   ];
 }
 
-/// Multi-layer warm ambient elevation for the composer dock and anchored popovers.
+/// Tightened warm ambient elevation for the composer dock and anchored popovers
+/// (`blurRadius <= 16.0`, zero colored glow halos, empty in `reducedEffects`).
 List<BoxShadow> folioFloatingShadows(
   BistreThemeData theme, {
   bool focused = false,
@@ -152,25 +126,14 @@ List<BoxShadow> folioFloatingShadows(
     List<BoxShadow>.unmodifiable(<BoxShadow>[
       ..._ambientPair(
         theme,
-        near: (dark ? 0.38 : 0.045, dark ? 6 : 4, dark ? 2 : 1),
-        far: (
-          dark ? 0.54 : 0.08,
-          dark ? 28 : 18,
-          dark ? -6 : -4,
-          dark ? 14 : 8,
-        ),
+        near: (dark ? 0.34 : 0.045, dark ? 5 : 4, dark ? 2 : 1),
+        far: (dark ? 0.46 : 0.08, dark ? 16 : 14, dark ? -4 : -3, dark ? 8 : 6),
       ),
-      if (focused) ...<BoxShadow>[
+      if (focused)
         BoxShadow(
-          color: theme.accentBrass.withValues(alpha: dark ? 0.34 : 0.20),
-          spreadRadius: 2.0,
+          color: theme.accentBrass.withValues(alpha: dark ? 0.32 : 0.22),
+          spreadRadius: 1.5,
         ),
-        BoxShadow(
-          color: theme.accentBrass.withValues(alpha: dark ? 0.22 : 0.11),
-          blurRadius: dark ? 20 : 14,
-          offset: Offset(0, dark ? 4 : 2),
-        ),
-      ],
     ]),
   );
 }
@@ -252,17 +215,3 @@ Border menuFocusBorder(BistreThemeData theme, {required bool focused}) {
     Border.all(color: focused ? ring : ring.withValues(alpha: 0), width: 2),
   );
 }
-
-/// Tonal surface container used for active highlights without competing start-edge accent bars.
-Widget tonalAccentSurface(
-  BistreThemeData theme,
-  Widget child, {
-  EdgeInsetsGeometry? padding,
-}) => bistrePanel(
-  theme.accentWax.withValues(alpha: theme.isDark ? 0.11 : 0.07),
-  radius: BistreRadius.card,
-  border: theme.reducedEffects
-      ? theme.accentWax
-      : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.22),
-  child: padding?.pad(child) ?? child,
-);

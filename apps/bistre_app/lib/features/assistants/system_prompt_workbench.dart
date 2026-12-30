@@ -7,16 +7,14 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'assistant_editor_helpers.dart';
 
-/// Distraction-free System Prompt Workbench with directional start-edge rubric
-/// rail, clear/revert affordances, and a fixed-height tabular character/token
-/// colophon (zero vertical jump while typing).
-class SystemPromptWorkbench extends StatefulWidget {
+/// Distraction-free System Prompt Workbench with clear/revert affordances and
+/// a tabular character/token colophon.
+class SystemPromptWorkbench extends StatelessWidget {
   const SystemPromptWorkbench({
     super.key,
     required this.controller,
     required this.focusNode,
     required this.initialPrompt,
-    required this.wideSplit,
     required this.reduceMotionOverride,
     required this.onChanged,
   });
@@ -24,64 +22,28 @@ class SystemPromptWorkbench extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final String initialPrompt;
-  final bool wideSplit;
   final bool reduceMotionOverride;
   final VoidCallback onChanged;
 
-  @override
-  State<SystemPromptWorkbench> createState() => _SystemPromptWorkbenchState();
-}
-
-class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
-  bool _focused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focused = widget.focusNode.hasFocus;
-    widget.focusNode.addListener(_onFocusChange);
-  }
-
-  @override
-  void didUpdateWidget(covariant SystemPromptWorkbench oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.focusNode != widget.focusNode) {
-      oldWidget.focusNode.removeListener(_onFocusChange);
-      widget.focusNode.addListener(_onFocusChange);
-      _focused = widget.focusNode.hasFocus;
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.focusNode.removeListener(_onFocusChange);
-    super.dispose();
-  }
-
-  void _onFocusChange() {
-    final next = widget.focusNode.hasFocus;
-    if (_focused != next) setState(() => _focused = next);
-  }
-
   void _applyText(String next) {
-    widget.controller.value = TextEditingValue(
+    controller.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
     );
-    widget.onChanged();
+    onChanged();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final raw = widget.controller.text;
+    final raw = controller.text;
     final trimmed = raw.trim();
     final charCount = trimmed.length;
     final tokenEst = estimateAssistantPromptTokens(raw);
     final hasContent = charCount > 0;
-    final isModified = trimmed != widget.initialPrompt.trim();
-    final canRevert = widget.initialPrompt.trim().isNotEmpty && isModified;
+    final isModified = trimmed != initialPrompt.trim();
+    final canRevert = initialPrompt.trim().isNotEmpty && isModified;
     final metricsText = l10n.t(L10nKey.settingsAssistantsPromptMetrics, {
       'tokens': tokenEst,
       'chars': charCount,
@@ -110,8 +72,8 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
                       label: l10n.t(L10nKey.settingsAssistantsPromptRevert),
                       icon: BistreUiIcon.rewind,
                       compactTarget: false,
-                      reduceMotionOverride: widget.reduceMotionOverride,
-                      onTap: () => _applyText(widget.initialPrompt),
+                      reduceMotionOverride: reduceMotionOverride,
+                      onTap: () => _applyText(initialPrompt),
                     ),
                   if (hasContent)
                     buildAssistantQuietAction(
@@ -120,7 +82,7 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
                       label: l10n.t(L10nKey.settingsAssistantsPromptClear),
                       icon: BistreUiIcon.close,
                       compactTarget: false,
-                      reduceMotionOverride: widget.reduceMotionOverride,
+                      reduceMotionOverride: reduceMotionOverride,
                       onTap: () => _applyText(''),
                     ),
                 ],
@@ -137,14 +99,14 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
         ),
         QuillInput(
           key: const Key('assistant_editor_prompt_input'),
-          controller: widget.controller,
-          focusNode: widget.focusNode,
-          minLines: widget.wideSplit ? 10 : 4,
-          maxLines: widget.wideSplit ? 16 : 8,
+          controller: controller,
+          focusNode: focusNode,
+          minLines: 4,
+          maxLines: 10,
           submitOnEnter: false,
           semanticsLabel: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
           placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
-          onChanged: (_) => widget.onChanged(),
+          onChanged: (_) => onChanged(),
           onSubmitted: () {},
         ),
         SizedBox(

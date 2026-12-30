@@ -6,7 +6,9 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
+import '../../design/layout/content_direction.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/motion/bistre_motion_widgets.dart' show FolioProgressBar;
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -14,7 +16,6 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
 import 'studio_telemetry_widgets.dart';
 
@@ -96,7 +97,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
             const FolioDivider(),
             if (updatedIso.isNotEmpty)
               StudioTelemetryRow(
-                label: l10n.t(L10nKey.studioTabRuns),
+                label: l10n.t(L10nKey.studioTelemetryUpdated),
                 value: updatedIso,
               ),
             if (elapsed.isNotEmpty)
@@ -105,7 +106,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                 value: elapsed,
               ),
             StudioTelemetryRow(
-              label: l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
+              label: l10n.t(L10nKey.studioTelemetrySteps),
               value: stepSummary,
             ),
             StudioTelemetryRow(
@@ -153,7 +154,6 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
     required bool isActiveThread,
     required bool showStaticSelection,
     required Color activeFill,
-    required Color rubricColor,
     bool hovered = false,
     bool hasFocusWithin = false,
   }) {
@@ -175,11 +175,8 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
           ? theme.borderControl
           : (hasFocusWithin ? theme.accentBrass : null),
       padding: BistreSpacing.steb(8, 8, 6, 8),
-      child: StudioRubricRow(
-        rubricKey: ValueKey<String>('studio_run_rubric_${run.id}'),
-        rubricColor: rubricColor,
-        rubricVisible: !widget.railGliding || !isActiveThread,
-        rubricInset: 3.0,
+      child: Padding(
+        key: ValueKey<String>('studio_run_rubric_${run.id}'),
         padding: const EdgeInsetsDirectional.fromSTEB(10, 1, 2, 1),
         child: bistreColumn(
           [
@@ -223,7 +220,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                       child: VSyncDisclosureChevron(
                         open: _expanded,
                         vertical: true,
-                        size: 12,
+                        size: 16,
                         color: hov ? theme.inkPrimary : theme.inkMuted,
                         reduceMotionOverride:
                             widget.controller.reduceMotionOverride,
@@ -270,8 +267,11 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
             ),
             if (run.status == EngineRunStatus.running)
               BistreSpacing.only(s: 17, t: 3).pad(
-                StudioLiveHairlineRule(
+                FolioProgressBar(
+                  progress: -1,
                   color: theme.accentBrass,
+                  height: 2.0,
+                  borderless: true,
                   reduceMotionOverride: widget.controller.reduceMotionOverride,
                 ),
               ),
@@ -302,11 +302,6 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
         run.threadId.isNotEmpty && ctrl.activeThread?.id == run.threadId;
     final showStaticSelection = isActiveThread && !widget.railGliding;
     final activeFill = studioActiveSelectionFill(theme);
-    final rubricColor = theme.reducedEffects
-        ? theme.borderControl
-        : (showStaticSelection
-              ? theme.accentWax
-              : statusColor.withValues(alpha: 0.72));
 
     Widget row(BuildContext ctx, {bool hov = false, bool foc = false}) =>
         _buildRowBody(
@@ -322,7 +317,6 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
           isActiveThread: isActiveThread,
           showStaticSelection: showStaticSelection,
           activeFill: activeFill,
-          rubricColor: rubricColor,
           hovered: hov,
           hasFocusWithin: foc,
         );

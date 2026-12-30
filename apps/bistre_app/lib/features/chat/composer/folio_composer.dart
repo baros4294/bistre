@@ -8,8 +8,6 @@ import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart'
     show BistreListboxStep;
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/disclosure_reveal.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -20,13 +18,12 @@ import '../../shell/controller/folio_controller.dart';
 import '../overlays/turn_rewind_overlay.dart' show EmptyComposerEscapeTracker;
 import 'composer_add_control.dart';
 import 'composer_asides.dart';
+import 'composer_attachments_tray.dart';
 import 'composer_model_pill.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
-import 'composer_popover_anchor.dart';
 import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
-import 'composer_toolbar_layout.dart'
-    show ComposerToolbarLayout, ComposerTrayWrap;
+import 'composer_toolbar_layout.dart' show ComposerToolbarLayout;
 import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
@@ -55,8 +52,6 @@ class FolioComposer extends StatefulWidget {
 }
 
 class _FolioComposerState extends State<FolioComposer> {
-  bool _trayOpen = false;
-  final _compactFieldKey = GlobalKey();
   final _sheetKey = GlobalKey(debugLabel: 'composer_sheet');
   late final ComposerInputSession _session = ComposerInputSession(
     controller: widget.controller,
@@ -141,22 +136,10 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       );
 
-  String _resolvePlaceholder(BistreLocalizationController l10n) {
-    final ctrl = widget.controller;
-    final assistant = ctrl.activeAssistant;
-    final raw = ctrl.isStreaming
-        ? l10n.t(L10nKey.composerSteerPlaceholder)
-        : assistant != null &&
-              !(assistant.isBuiltin &&
-                  assistant.name.trim().toLowerCase() == 'default')
-        ? l10n.t(L10nKey.composerPlaceholderAssistant, {
-            'name': l10n.isolate(assistant.name),
-          })
-        : l10n.t(L10nKey.shellComposerMessageBistre);
-    return l10n.textDirection == TextDirection.rtl && !raw.contains('\u2066')
-        ? raw.replaceAll('Bistre', bidiIsolateLtr('Bistre'))
-        : raw;
-  }
+  String _resolvePlaceholder(BistreLocalizationController l10n) =>
+      widget.controller.isStreaming
+      ? l10n.t(L10nKey.composerSteerPlaceholder)
+      : l10n.t(L10nKey.shellComposerMessageBistre);
 
   Widget _buildInputField(
     BistreThemeData theme,
@@ -205,8 +188,6 @@ class _FolioComposerState extends State<FolioComposer> {
     );
   }
 
-  void _toggleTray() => setState(() => _trayOpen = !_trayOpen);
-
   Widget _buildSheetBody(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -220,10 +201,10 @@ class _FolioComposerState extends State<FolioComposer> {
     final composerField = _buildInputField(
       theme,
       l10n,
-      compact: compact,
+      compact: compact || shortCompact,
       scale: scale,
     );
-    final hPad = shortCompact ? 10.0 : (compact ? 14.0 : 20.0);
+    final hPad = shortCompact ? 12.0 : (compact ? 14.0 : 20.0);
     return bistreColumn([
       ValueListenableBuilder<bool>(
         valueListenable: _session.restoredDraftBannerVisible,
@@ -256,21 +237,20 @@ class _FolioComposerState extends State<FolioComposer> {
         ]),
       ),
       if (ctrl.attachments.isNotEmpty)
-        _bannerSlide(buildComposerAttachments(context, ctrl)),
+        _bannerSlide(ComposerAttachmentsTray(controller: ctrl)),
       BistreSpacing.steb(
         hPad,
-        shortCompact ? 9 : (compact ? 10 : 13),
+        shortCompact ? 5 : (compact ? 10 : 13),
         hPad,
-        shortCompact ? 7 : (compact ? 2 : 6),
-      ).pad(
-        shortCompact
-            ? _buildCompactRow(context, info, composerField)
-            : composerField,
+        shortCompact ? 1 : (compact ? 2 : 6),
+      ).pad(composerField),
+      _buildActionBar(
+        l10n,
+        info,
+        compact: compact,
+        short: shortCompact,
+        scale: scale,
       ),
-      if (shortCompact)
-        _buildCompactTray(context, info)
-      else
-        _buildActionBar(l10n, info, compact: compact, scale: scale),
     ]);
   }
 
@@ -303,12 +283,14 @@ class _FolioComposerState extends State<FolioComposer> {
         sheetKey: _sheetKey,
         child: ListenableBuilder(
           listenable: widget.focusNode,
-          builder: (ctx, child) => bistreComposerSheetHalo(
-            ctx,
+          builder: (ctx, child) => bistreComposerSheet(
             theme,
-            sheetKey: _sheetKey,
+            key: _sheetKey,
             focused: widget.focusNode.hasFocus,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
+            reduceMotionOverride: BistreMotion.shouldReduceMotion(
+              ctx,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+            ),
             child: child!,
           ),
           child: _buildSheetBody(
@@ -316,17 +298,17 @@ class _FolioComposerState extends State<FolioComposer> {
             l10n,
             ctrl.activeModelInfo,
             compact: compact,
-            shortCompact: compact && short,
+            shortCompact: short,
             scale: scale,
           ),
         ),
       ),
     );
     final outerH = compact ? 12.0 : 24.0;
-    final bottomMargin = (compact && (keyboardOpen || short)) ? 8.0 : 12.0;
+    final bottomMargin = short ? 4.0 : ((compact && keyboardOpen) ? 8.0 : 12.0);
     return BistreSpacing.steb(
       outerH,
-      short ? 6 : (scale >= kHeaderStackTextScale ? 8 : 6),
+      short ? 2 : (scale >= kHeaderStackTextScale ? 8 : 6),
       outerH,
       bottomMargin,
     ).pad(

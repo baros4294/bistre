@@ -143,147 +143,151 @@ class _ProviderDiagnosticsLedgerState extends State<ProviderDiagnosticsLedger> {
       container: true,
       label: l10n.t(L10nKey.settingsProviderDiagTitle),
       child: bistreColumn([
-        SettingsRubricRow(
+        KeyedSubtree(
           key: const Key('provider_diagnostics_ledger'),
-          rubricKey: const Key('provider_diagnostics_rubric'),
-          rubricColor: rubricColor,
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
-          child: bistreColumn([
-            LabelControlLayout(
-              minLabelWidth: 140,
-              gap: 8,
-              stackGap: 6,
-              label: bistreWrap(
-                [
-                  if (probing)
-                    StreamingPulseDot(
-                      key: const Key('provider_diagnostics_pulse'),
-                      color: theme.accentBrass,
-                      size: 7,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                    )
-                  else
-                    bistreDot(rubricColor, 6),
-                  InkText.caption(
-                    statusText,
-                    color: rubricColor,
-                    fontWeight: FontWeight.w600,
-                    singleLine: true,
-                  ),
-                  InkText.caption(
-                    transportLabel,
-                    color: _isHttps ? theme.statusOk : theme.statusWarn,
-                    singleLine: true,
-                  ),
-                  if (host.isNotEmpty)
-                    SettingsLtrMetricText(host, color: theme.inkMuted),
-                  if (probe?.latencyMs case final ms?)
+          child: Padding(
+            key: const Key('provider_diagnostics_rubric'),
+            padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 4, 8),
+            child: bistreColumn([
+              LabelControlLayout(
+                minLabelWidth: 140,
+                gap: 8,
+                stackGap: 6,
+                label: bistreWrap(
+                  [
+                    if (probing)
+                      StreamingPulseDot(
+                        key: const Key('provider_diagnostics_pulse'),
+                        color: theme.accentBrass,
+                        size: 7,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                      )
+                    else
+                      bistreDot(rubricColor, 6),
+                    InkText.caption(
+                      statusText,
+                      color: rubricColor,
+                      fontWeight: FontWeight.w600,
+                      singleLine: true,
+                    ),
+                    InkText.caption(
+                      transportLabel,
+                      color: _isHttps ? theme.statusOk : theme.statusWarn,
+                      singleLine: true,
+                    ),
+                    if (host.isNotEmpty)
+                      SettingsLtrMetricText(host, color: theme.inkMuted),
+                    if (probe?.latencyMs case final ms?)
+                      SettingsLtrMetricText(
+                        l10n.t(L10nKey.settingsProviderDiagLatency, {'ms': ms}),
+                        key: const Key('provider_diagnostics_latency'),
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w500,
+                      ),
                     SettingsLtrMetricText(
-                      l10n.t(L10nKey.settingsProviderDiagLatency, {'ms': ms}),
-                      key: const Key('provider_diagnostics_latency'),
-                      color: theme.inkPrimary,
-                      fontWeight: FontWeight.w500,
+                      l10n.t(L10nKey.settingsProviderDiagModelsCount, {
+                        'count': models,
+                      }),
+                      key: const Key('provider_diagnostics_models'),
+                      color: theme.inkSecondary,
                     ),
-                  SettingsLtrMetricText(
-                    l10n.t(L10nKey.settingsProviderDiagModelsCount, {
-                      'count': models,
-                    }),
-                    key: const Key('provider_diagnostics_models'),
-                    color: theme.inkSecondary,
-                  ),
-                ],
-                spacing: 8,
-                runSpacing: 4,
-                center: true,
-              ),
-              control: bistreWrap(
-                [
-                  SettingsQuietActionButton(
-                    key: const Key('provider_diagnostics_copy'),
-                    label: l10n.t(L10nKey.settingsProviderDiagCopy),
-                    confirmedLabel: l10n.t(L10nKey.chatActionCopied),
-                    icon: BistreUiIcon.copy,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onPressed: () => ctrl.copyText(
-                      _buildDiagnosticReport(context, l10n, probe),
+                  ],
+                  spacing: 8,
+                  runSpacing: 4,
+                  center: true,
+                ),
+                control: bistreWrap(
+                  [
+                    SettingsQuietActionButton(
+                      key: const Key('provider_diagnostics_copy'),
+                      label: l10n.t(L10nKey.settingsProviderDiagCopy),
+                      confirmedLabel: l10n.t(L10nKey.chatActionCopied),
+                      icon: BistreUiIcon.copy,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onPressed: () => ctrl.copyText(
+                        _buildDiagnosticReport(context, l10n, probe),
+                      ),
                     ),
-                  ),
-                  AdaptiveTapTarget(
-                    child: PressableArea(
-                      key: const Key('provider_diagnostics_toggle'),
-                      label: l10n.t(L10nKey.settingsProviderDiagTitle),
-                      expanded: _expanded,
-                      onPressed: () => setState(() => _expanded = !_expanded),
-                      child: Padding(
-                        padding: const EdgeInsetsDirectional.all(6),
-                        child: VSyncDisclosureChevron(
-                          open: _expanded,
-                          vertical: true,
-                          color: theme.inkMuted,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                    AdaptiveTapTarget(
+                      child: PressableArea(
+                        key: const Key('provider_diagnostics_toggle'),
+                        label: l10n.t(L10nKey.settingsProviderDiagTitle),
+                        expanded: _expanded,
+                        onPressed: () => setState(() => _expanded = !_expanded),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.all(6),
+                          child: VSyncDisclosureChevron(
+                            open: _expanded,
+                            vertical: true,
+                            color: theme.inkMuted,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-                spacing: 2,
-                runSpacing: 4,
-                center: true,
+                  ],
+                  spacing: 2,
+                  runSpacing: 4,
+                  center: true,
+                ),
               ),
-            ),
-            if (probing) ...[
-              const SizedBox(height: 6),
-              LiveHairlineActivityRule(
-                key: const Key('provider_diagnostics_activity_rule'),
-                color: theme.accentBrass,
+              if (probing) ...[
+                const SizedBox(height: 6),
+                FolioProgressBar(
+                  key: const Key('provider_diagnostics_activity_rule'),
+                  progress: -1,
+                  height: 2.0,
+                  borderless: true,
+                  color: theme.accentBrass,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  semanticsLabel: statusText,
+                ),
+              ],
+              DisclosureReveal(
+                open: _expanded,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                semanticsLabel: statusText,
-              ),
-            ],
-            DisclosureReveal(
-              open: _expanded,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              childBuilder: (_) => Padding(
-                key: const Key('provider_diagnostics_details'),
-                padding: const EdgeInsetsDirectional.only(top: 8),
-                child: bistreColumn([
-                  const FolioDivider(),
-                  _detailRow(
-                    theme,
-                    l10n.t(L10nKey.providerFieldBaseUrl),
-                    widget.resolvedEndpointUrl,
-                    ltr: true,
-                  ),
-                  const FolioDivider(),
-                  _detailRow(
-                    theme,
-                    l10n.t(L10nKey.settingsProviderApiFormat),
-                    widget.provider.dialect,
-                    ltr: true,
-                  ),
-                  if (checkedText != null) ...[
+                childBuilder: (_) => Padding(
+                  key: const Key('provider_diagnostics_details'),
+                  padding: const EdgeInsetsDirectional.only(top: 8),
+                  child: bistreColumn([
                     const FolioDivider(),
                     _detailRow(
                       theme,
-                      l10n.t(L10nKey.settingsProviderDiagCheckedAt),
-                      checkedText,
+                      l10n.t(L10nKey.providerFieldBaseUrl),
+                      widget.resolvedEndpointUrl,
                       ltr: true,
                     ),
-                  ],
-                  if (probe?.ok == false && probe?.diagnosticKey != null) ...[
                     const FolioDivider(),
                     _detailRow(
                       theme,
-                      l10n.t(L10nKey.settingsOtaTechnicalDetails),
-                      probe!.diagnosticKey!,
+                      l10n.t(L10nKey.settingsProviderApiFormat),
+                      widget.provider.dialect,
                       ltr: true,
-                      valueColor: theme.statusErr,
                     ),
-                  ],
-                ]),
+                    if (checkedText != null) ...[
+                      const FolioDivider(),
+                      _detailRow(
+                        theme,
+                        l10n.t(L10nKey.settingsProviderDiagCheckedAt),
+                        checkedText,
+                        ltr: true,
+                      ),
+                    ],
+                    if (probe?.ok == false && probe?.diagnosticKey != null) ...[
+                      const FolioDivider(),
+                      _detailRow(
+                        theme,
+                        l10n.t(L10nKey.settingsOtaTechnicalDetails),
+                        probe!.diagnosticKey!,
+                        ltr: true,
+                        valueColor: theme.statusErr,
+                      ),
+                    ],
+                  ]),
+                ),
               ),
-            ),
-          ]),
+            ]),
+          ),
         ),
         const FolioDivider(),
       ]),

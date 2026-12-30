@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/listenable_selector.dart';
-import '../../../app/shell_notifiers.dart' show ToastTone;
-import '../../../design/motion/folio_toast_banner.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -15,16 +14,18 @@ import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
 import '../../settings/mobile/mobile_settings_screen.dart';
 import '../../sidebar/folio_sidebar.dart';
+import '../chrome/header_branch_switcher.dart';
 import '../controller/folio_controller.dart';
-import 'boot_failed_page.dart';
+import 'folio_shell_parts.dart';
+import 'folio_toast_overlay_host.dart';
 import 'shell_layout_state.dart';
+import 'shell_overlay_host.dart';
 
 /// Lean Android workspace shell mounted by `lib/main_android.dart`.
 ///
-/// Excludes desktop-only `features/shell/chrome`, `features/studio`,
-/// `features/settings/shell`, and `features/settings/agent` from the Android AOT
-/// snapshot while keeping sidebar drawer, chat feed, composer, toast feedback,
-/// lean mobile settings, and Android system Back navigation intact.
+/// Shares chat-column layout, banners, toasts, and critically damped surface
+/// transitions with the desktop shell while excluding desktop-only Studio,
+/// Command Palette, and desktop Settings trees from the Android AOT snapshot.
 class FolioMobileShellScreen extends StatefulWidget {
   const FolioMobileShellScreen({super.key, required this.controller});
 
@@ -58,16 +59,18 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
   }
 
   Widget _buildHeader(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
     final title = ctrl.activeThread?.title.trim();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.borderHairline)),
-      ),
-      child: ConstrainedBox(
+    final resolvedTitle = title != null && title.isNotEmpty
+        ? title
+        : l10n.t(L10nKey.sidebarNewFolio);
+    final dag = ctrl.dagProjection;
+    return bistreColumn([
+      ConstrainedBox(
         constraints: const BoxConstraints(
           minHeight: BistreSpacing.topBarHeight,
         ),
@@ -84,12 +87,20 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
                 onPressed: _mobileSidebarCtrl.toggle,
               ),
             ),
-            InkText.title(
-              title != null && title.isNotEmpty
-                  ? title
-                  : l10n.t(L10nKey.sidebarNewFolio),
-              singleLine: true,
+            OwnDirection(
+              text: resolvedTitle,
+              child: InkText.title(resolvedTitle, singleLine: true),
             ).exp,
+            if (dag.hasMultipleBranches)
+              BistreIconButton(
+                key: const ValueKey<String>('mobile_header_branch_switcher'),
+                icon: BistreUiIcon.branchTree,
+                dimension: 34,
+                color: theme.accentBrass,
+                semanticsLabel: l10n.t(L10nKey.shellHeaderBranchSwitcher),
+                onPressed: () =>
+                    unawaited(showMobileBranchSwitcherSheet(context, ctrl)),
+              ),
             BistreIconButton(
               icon: BistreUiIcon.plus,
               dimension: 34,
@@ -102,47 +113,13 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
               semanticsLabel: l10n.t(L10nKey.settingsTitle),
               onPressed: ctrl.openSettings,
             ),
-          ], spacing: 6),
+          ], spacing: 4),
         ),
       ),
-    );
+      const FolioDivider(),
+      buildFolioShellBanners(theme, l10n, ctrl),
+    ]);
   }
-
-  Widget _buildToast(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) => ListenableBuilder(
-    listenable: ctrl.toast,
-    builder: (context, _) {
-      final stack = ctrl.toast.stack;
-      if (stack.isEmpty) return const SizedBox.shrink();
-      final toast = stack.last;
-      final base = l10n.t(toast.key, toast.args ?? const <String, Object?>{});
-      final detail = toast.detail?.trim();
-      final text = detail != null && detail.isNotEmpty
-          ? '$base ($detail)'
-          : base;
-      if (text.isEmpty) return const SizedBox.shrink();
-      return Positioned.fill(
-        child: FolioToastBanner(
-          key: ValueKey<int>(toast.id),
-          message: text,
-          dotColor: switch (toast.tone) {
-            ToastTone.ok => theme.statusOk,
-            ToastTone.warn => theme.statusWarn,
-            ToastTone.error => theme.statusErr,
-            ToastTone.info => theme.accentBrass,
-          },
-          assertive: toast.tone == ToastTone.error,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          dismissLabel: l10n.t(L10nKey.shellDismiss),
-          onDismiss: () =>
-              ctrl.toast.dismissById(toast.id, triggerExpire: true),
-        ),
-      );
-    },
-  );
 
   Widget _buildReadyShell(
     BuildContext context,
@@ -150,19 +127,22 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final feedLeaf = ListenableBuilder(
-      listenable: ctrl.stores.feed,
-      builder: (context, _) => FolioMessageFeed(
-        controller: ctrl,
-        onReplyToPassage: (s) {
-          ctrl.composerDraftController.replyToPassage(s);
-          _composerFocus.requestFocus();
-        },
-        onQuoteSelection: (quote) {
-          ctrl.composerDraftController.insertDraftText(quote);
-          _composerFocus.requestFocus();
-        },
-        onFocusComposer: _composerFocus.requestFocus,
+    void quote(ValueChanged<String> fn, String s) {
+      fn(s);
+      _composerFocus.requestFocus();
+    }
+
+    final feedLeaf = RepaintBoundary(
+      child: ListenableBuilder(
+        listenable: ctrl.stores.feed,
+        builder: (context, _) => FolioMessageFeed(
+          controller: ctrl,
+          onReplyToPassage: (s) =>
+              quote(ctrl.composerDraftController.replyToPassage, s),
+          onQuoteSelection: (s) =>
+              quote(ctrl.composerDraftController.quoteSelectedText, s),
+          onFocusComposer: _composerFocus.requestFocus,
+        ),
       ),
     );
     final composerLeaf = RepaintBoundary(
@@ -172,13 +152,26 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
             FolioComposer(controller: ctrl, focusNode: _composerFocus),
       ),
     );
+    final workspace = ListenableSelector<bool>(
+      listenable: ctrl.stores.workspace,
+      selector: () =>
+          !ctrl.hasConfiguredProvider &&
+          ctrl.visibleBranchNodes.isEmpty &&
+          !ctrl.isStreaming,
+      builder: (_, hideComposer, _) => buildShellChatColumn(
+        hideComposer: hideComposer,
+        feed: feedLeaf,
+        composer: composerLeaf,
+        controller: ctrl,
+      ),
+    );
     final chatBody = BistreScaffold(
       showHeaderDivider: false,
       header: ListenableBuilder(
         listenable: ctrl.stores.header,
-        builder: (context, _) => _buildHeader(theme, l10n, ctrl),
+        builder: (ctx, _) => _buildHeader(ctx, theme, l10n, ctrl),
       ),
-      body: bistreColumn([feedLeaf.exp, composerLeaf]),
+      body: workspace,
       footer: const SizedBox.shrink(),
     );
     final drawerHost = InteractiveSidebarHost(
@@ -211,18 +204,27 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
                 offstage: settingsOpen,
                 child: TickerMode(enabled: !settingsOpen, child: base!),
               ),
-              if (settingsOpen)
-                ListenableBuilder(
-                  listenable: ctrl.stores.settings,
-                  builder: (context, _) => MobileSettingsScreen(
-                    controller: ctrl,
-                    onRegisterBackHandler: (h) => _settingsBackHandler = h,
+              PaletteOverlayHost(
+                listenable: ctrl.stores.modal,
+                isOpen: () => ctrl.settingsOpen,
+                reduceMotionOverride: () => ctrl.reduceMotionOverride,
+                builder: (visible, onExitComplete) => ShellSurfaceTransition(
+                  visible: visible,
+                  onExitComplete: onExitComplete,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  child: ListenableBuilder(
+                    listenable: ctrl.stores.settings,
+                    builder: (context, _) => MobileSettingsScreen(
+                      controller: ctrl,
+                      onRegisterBackHandler: (h) => _settingsBackHandler = h,
+                    ),
                   ),
                 ),
+              ),
             ],
           ),
         ),
-        _buildToast(theme, l10n, ctrl),
+        buildFolioToastOverlay(theme, l10n, ctrl),
       ],
     );
   }

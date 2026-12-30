@@ -135,8 +135,8 @@ List<Widget> buildSingleTurnHeaderMeta(
   ];
 }
 
-/// Vertical turn selector rail inside [TurnRewindOverlay] with built-in fuzzy search
-/// for long threads and keyboard listbox navigation.
+/// Vertical turn selector rail inside [TurnRewindOverlay] with [BistreSearchField]
+/// fuzzy search and keyboard listbox navigation (zero left bar).
 class TurnRewindTurnRail extends StatefulWidget {
   const TurnRewindTurnRail({
     super.key,
@@ -205,8 +205,7 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
 
   @override
   Widget build(BuildContext context) {
-    final t = BistreTheme.of(context);
-    final l = BistreLocalizations.of(context);
+    final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final query = _searchCtrl.text.trim();
     final visible = query.isEmpty ? widget.turns : _index.search(query);
     return Focus(
@@ -235,24 +234,26 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
           ),
         ),
         if (widget.turns.length > 4) ...[
-          buildRailSearchInput(
-            t,
-            l,
-            fieldKey: const ValueKey('rewind_turn_search'),
-            controller: _searchCtrl,
-            focusNode: _searchFocus,
-            placeholder: l.t(L10nKey.chatNavFilterPlaceholder),
-            matchedCount: visible.length,
-            totalCount: widget.turns.length,
-            onChanged: (_) => setState(() {}),
-            onClear: () => setState(_searchCtrl.clear),
-            onSubmitted: () {
-              if (widget.submitting || visible.isEmpty) return;
-              final cur = visible.indexWhere(
-                (e) => e.turn.id == widget.selectedTurnId,
-              );
-              widget.onSelectTurn(visible[cur >= 0 ? cur : 0].turn.id);
-            },
+          BistreSpacing.xy(8, 6).pad(
+            BistreSearchField(
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              inputKey: const ValueKey('rewind_turn_search'),
+              placeholder: l.t(L10nKey.chatNavFilterPlaceholder),
+              visibleCount: visible.length,
+              totalCount: widget.turns.length,
+              compact: true,
+              canvasBase: false,
+              onChanged: (_) => setState(() {}),
+              onClear: () => setState(_searchCtrl.clear),
+              onSubmitted: () {
+                if (widget.submitting || visible.isEmpty) return;
+                final cur = visible.indexWhere(
+                  (e) => e.turn.id == widget.selectedTurnId,
+                );
+                widget.onSelectTurn(visible[cur >= 0 ? cur : 0].turn.id);
+              },
+            ),
           ),
           const FolioDivider(),
         ],
@@ -289,69 +290,46 @@ class _TurnRewindTurnRailState extends State<TurnRewindTurnRail> {
     final filesLabel = count > 0
         ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
         : null;
-    final selBg = BistreHsv.blendOver(
-      t.accentWax.withValues(alpha: t.isDark ? 0.16 : 0.09),
-      t.bgSurface,
-    );
-    final railColor = t.reducedEffects ? t.borderControl : t.accentWax;
+    final selBg = t.activeSelectionFill(t.bgSurface);
     return BistreSpacing.symV(1).pad(
       BistreInteractive(
         onTap: widget.submitting ? null : () => widget.onSelectTurn(id),
         semanticsLabel: joinSemanticsLabel(e.summary, filesLabel),
         selected: selected,
-        builder: (_, hov, focused) => ClipRRect(
-          borderRadius: BistreRadius.control,
-          child: Stack(
-            children: [
-              EaseDecoration(
-                decoration: BoxDecoration(
-                  color: selected
-                      ? selBg
-                      : (hov || focused ? t.hoverTint : null),
-                  borderRadius: BistreRadius.control,
-                  border: Border.all(
-                    color: selected
-                        ? (t.reducedEffects
-                              ? t.borderControl
-                              : t.accentWax.withValues(
-                                  alpha: t.isDark ? 0.28 : 0.20,
-                                ))
-                        : focused
-                        ? (t.reducedEffects ? t.borderControl : t.accentBrass)
-                        : const Color(0x00000000),
-                    width: focused && !selected ? 1.5 : 1.0,
+        builder: (_, hov, focused) => EaseDecoration(
+          decoration: BoxDecoration(
+            color: selected ? selBg : (hov || focused ? t.hoverTint : null),
+            borderRadius: BistreRadius.control,
+            border: Border.all(
+              color: selected
+                  ? (t.reducedEffects
+                        ? t.borderControl
+                        : t.accentWax.withValues(alpha: t.isDark ? 0.34 : 0.24))
+                  : focused
+                  ? (t.reducedEffects ? t.borderControl : t.accentBrass)
+                  : const Color(0x00000000),
+              width: focused && !selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: BistreSpacing.xy(10, 7).pad(
+            bistreRow(
+              [
+                InkText.compact(
+                  e.summary,
+                  color: selected ? t.inkPrimary : t.inkSecondary,
+                  fontWeight: selected ? FontWeight.w600 : null,
+                  singleLine: true,
+                ).exp,
+                if (filesLabel != null)
+                  InkText.caption(
+                    filesLabel,
+                    color: selected ? t.accentBrass : t.inkMuted,
+                    tabularFigures: true,
                   ),
-                ),
-                child: BistreSpacing.steb(selected ? 12 : 10, 7, 10, 7).pad(
-                  bistreRow(
-                    [
-                      InkText.compact(
-                        e.summary,
-                        color: selected ? t.inkPrimary : t.inkSecondary,
-                        fontWeight: selected ? FontWeight.w600 : null,
-                        singleLine: true,
-                      ).exp,
-                      if (filesLabel != null)
-                        InkText.caption(
-                          filesLabel,
-                          color: selected ? t.accentBrass : t.inkMuted,
-                          tabularFigures: true,
-                        ),
-                    ],
-                    spacing: 6,
-                    max: true,
-                  ),
-                ),
-              ),
-              if (selected)
-                PositionedDirectional(
-                  start: 0,
-                  top: 5,
-                  bottom: 5,
-                  width: 2.5,
-                  child: ColoredBox(color: railColor),
-                ),
-            ],
+              ],
+              spacing: 6,
+              max: true,
+            ),
           ),
         ),
       ),

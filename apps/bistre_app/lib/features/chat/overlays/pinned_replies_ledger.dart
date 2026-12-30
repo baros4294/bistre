@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
@@ -17,19 +17,22 @@ import '../../settings/agent/memory_ledger_facets.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'pinned_replies_row.dart';
 
-/// Hairline-separated ledger listing all pinned messages in the
-/// active conversation with fuzzy filtering, unlimited vertical searchable
-/// role/tag filtering, system-aware 24h/ISO timestamps, instant
-/// jump-to-message, and inline copy confirmation motion.
+/// Hairline-separated ledger listing all pinned messages in the active
+/// conversation with fuzzy filtering, vertical role/tag filtering, and
+/// jump-to-message navigation.
 class PinnedRepliesModal extends StatefulWidget {
   const PinnedRepliesModal({
     super.key,
     required this.controller,
     required this.onClose,
+    this.visible = true,
+    this.onExitComplete,
   });
 
   final FolioController controller;
   final VoidCallback onClose;
+  final bool visible;
+  final VoidCallback? onExitComplete;
 
   @override
   State<PinnedRepliesModal> createState() => _PinnedRepliesModalState();
@@ -38,7 +41,6 @@ class PinnedRepliesModal extends StatefulWidget {
 class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
   final TextEditingController _queryCtrl = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
-  bool _searchFocused = false;
   String _query = '';
   String _filterValue = kLedgerFilterAll;
   List<EngineNode> _indexedSource = const <EngineNode>[];
@@ -49,24 +51,10 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
   );
 
   @override
-  void initState() {
-    super.initState();
-    _queryFocus.addListener(_onSearchFocus);
-  }
-
-  @override
   void dispose() {
-    _queryFocus
-      ..removeListener(_onSearchFocus)
-      ..dispose();
+    _queryFocus.dispose();
     _queryCtrl.dispose();
     super.dispose();
-  }
-
-  void _onSearchFocus() {
-    if (_searchFocused != _queryFocus.hasFocus && mounted) {
-      setState(() => _searchFocused = _queryFocus.hasFocus);
-    }
   }
 
   void _syncIndex(List<EngineNode> pinned, BistreLocalizationController l10n) {
@@ -87,11 +75,6 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
     );
   }
 
-  void _clearSearch() {
-    _queryCtrl.clear();
-    setState(() => _query = '');
-  }
-
   void _clearAllFilters() {
     _queryCtrl.clear();
     setState(() {
@@ -106,72 +89,24 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
   }
 
   Widget _buildSearchBar(
-    BistreThemeData t,
     BistreLocalizationController l10n, {
     required List<BistreDropdownOption<String>> filterOptions,
     required String activeFilter,
     required int shown,
     required int total,
   }) {
-    final fill = _searchFocused || t.reducedEffects
-        ? t.bgElevated
-        : t.recessedSurfaceOn(t.bgElevated, lightDepth: 0.045);
-    final border = _searchFocused
-        ? t.accentBrass
-        : (t.reducedEffects ? t.borderControl : t.borderHairline);
     final isFiltering =
         _query.trim().isNotEmpty || activeFilter != kLedgerFilterAll;
-    final searchBox = EaseDecoration(
-      decoration: bistreBox(
-        color: fill,
-        radius: BistreRadius.control,
-        borderColor: border,
-        borderWidth: 1,
-      ),
-      child: BistreSpacing.xy(10, 6).pad(
-        bistreRow([
-          BistreUiIcon.search.glyph(
-            13,
-            _searchFocused ? t.accentBrass : t.inkMuted,
-          ),
-          const SizedBox(width: 8),
-          QuillInput(
-            key: const ValueKey<String>('pinned_ledger_search'),
-            controller: _queryCtrl,
-            focusNode: _queryFocus,
-            placeholder: l10n.t(L10nKey.chatNavFilterPlaceholder),
-            semanticsLabel: l10n.t(L10nKey.chatNavFilterPlaceholder),
-            maxLines: 1,
-            submitOnEnter: false,
-            frameless: true,
-            compact: true,
-            onChanged: (v) => setState(() => _query = v),
-            onSubmitted: () {},
-          ).exp,
-          if (isFiltering) ...[
-            const SizedBox(width: 8),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                '$shown / $total',
-                key: const Key('pinned_match_count'),
-                color: t.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-              ),
-            ),
-          ],
-          if (_query.isNotEmpty) ...[
-            const SizedBox(width: 4),
-            bistreCloseButton(
-              l10n.t(L10nKey.settingsClearSearch),
-              _clearSearch,
-              size: 12,
-              dimension: 24,
-            ),
-          ],
-        ], max: true),
-      ),
+    final searchBox = BistreSearchField(
+      controller: _queryCtrl,
+      focusNode: _queryFocus,
+      inputKey: const ValueKey<String>('pinned_ledger_search'),
+      counterKey: const Key('pinned_match_count'),
+      placeholder: l10n.t(L10nKey.chatNavFilterPlaceholder),
+      counterText: isFiltering ? '$shown / $total' : null,
+      compact: true,
+      canvasBase: false,
+      onChanged: (v) => setState(() => _query = v),
     );
     if (filterOptions.length <= 1) return searchBox;
     return bistreRow(
@@ -259,6 +194,8 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
           title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
           closeLabel: l10n.t(L10nKey.shellClose),
           onClose: widget.onClose,
+          visible: widget.visible,
+          onExitComplete: widget.onExitComplete,
           recessedHeader: true,
           showDivider: true,
           debugLabel: 'pinned_replies',
@@ -266,7 +203,7 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
           maxHeight: media.height * 0.78,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
           child: pinned.isEmpty
-              ? FolioEmptyState(
+              ? FolioEmptyState.compact(
                   key: const Key('pinned_replies_empty_state'),
                   icon: BistreUiIcon.pin,
                   title: l10n.t(L10nKey.chatPinnedEmpty),
@@ -275,7 +212,6 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
                 )
               : bistreColumn([
                   _buildSearchBar(
-                    t,
                     l10n,
                     filterOptions: filterOptions,
                     activeFilter: activeFilter,

@@ -47,6 +47,7 @@ enum _DmSlot {
 }
 
 class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
+  final ScrollController _scrollCtrl = ScrollController();
   final SettingsTextFields _fields = SettingsTextFields(_DmSlot.values.length);
 
   TextEditingController _ctrl(_DmSlot slot) => _fields.ctrl(slot);
@@ -112,6 +113,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
     _fields.dispose();
     super.dispose();
   }
@@ -157,22 +159,24 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
             'provider': l10n.isolate(globalProvider.name),
           });
 
-    List<Widget> followSlotRows({
+    Widget followSlotRow({
       required bool followGlobal,
       required String providerId,
       required _DmSlot slot,
       required DefaultModelsConfig Function(bool v) patchFollow,
       required DefaultModelsConfig Function(String pid) patchProvider,
       required DefaultModelsConfig Function(String mid) patchModel,
-    }) => <Widget>[
-      settingsToggleRow(
-        label: t(L10nKey.settingsDefaultModelsFollowGlobal),
-        description: followGlobal ? inherited : null,
+    }) => BistreSettingRow(
+      label: t(L10nKey.settingsDefaultModelsFollowGlobal),
+      description: followGlobal ? inherited : null,
+      trailing: BistreSwitch(
         value: followGlobal,
+        semanticsLabel: t(L10nKey.settingsDefaultModelsFollowGlobal),
         reduceMotionOverride: ctrl.reduceMotionOverride,
         onChanged: (v) => _patch(patchFollow(v)),
       ),
-      DisclosureReveal(
+      bottomSpacing: !followGlobal ? BistreSpacing.s12 : 0,
+      bottom: DisclosureReveal(
         open: !followGlobal,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         childBuilder: (_) => buildDefaultModelSlotRow(
@@ -185,7 +189,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           onSaveModel: () => _patch(patchModel(_ctrl(slot).text.trim())),
         ),
       ),
-    ];
+    );
 
     Widget optionalSlotSection({
       String? anchorKey,
@@ -221,6 +225,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
 
     return settingsScrollPage(
       context,
+      controller: _scrollCtrl,
       child: bistreColumn([
         SettingsPageHeader(title: t(L10nKey.settingsTabDefaultModels)),
         const SizedBox(height: BistreSpacing.s16),
@@ -280,7 +285,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         BistreSettingsSection(
           title: t(L10nKey.settingsDefaultModelsTitleHeading),
           children: [
-            ...followSlotRows(
+            followSlotRow(
               followGlobal: dm.titleFollowGlobal,
               providerId: dm.titleProviderId,
               slot: _DmSlot.titleModel,
@@ -332,7 +337,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               wrapInSection: false,
             ),
             HistoryLimitRow(controller: ctrl),
-            ...followSlotRows(
+            followSlotRow(
               followGlobal: dm.summaryFollowGlobal,
               providerId: dm.summaryProviderId,
               slot: _DmSlot.summaryModel,
@@ -346,7 +351,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         BistreSettingsSection(
           title: t(L10nKey.settingsDefaultModelsTranslationHeading),
           children: [
-            ...followSlotRows(
+            followSlotRow(
               followGlobal: dm.translationFollowGlobal,
               providerId: dm.translationProviderId,
               slot: _DmSlot.transModel,

@@ -86,6 +86,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   @override
   void dispose() {
     AnchoredPopoverRegistry.unregister(_dismiss);
+    _menu.dispose();
     _menuScope?.dispose();
     super.dispose();
   }
@@ -145,7 +146,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     AnchoredPopoverRegistry.unregister(_dismiss);
     final prev = _returnFocus;
     _returnFocus = null;
-    _menu.hideNow();
+    _menu.hide();
     action();
     restoreFocusNextFrame(prev, onlyIfUnclaimed: true);
   }
@@ -326,7 +327,7 @@ class ContextMenuRow extends StatelessWidget {
             theme.bgElevated,
           ], theme.inkPrimary)
         : rawBase;
-    final color = enabled ? base : base.withValues(alpha: base.a * 0.40);
+    final color = enabled ? base : theme.disabledInk;
     final compactTouch = ledger || isTouchPlatform || isTouchViewport(context);
     final showShortcut =
         !ledger && shortcut.isNotEmpty && !isPhoneWidth(context);
@@ -341,15 +342,21 @@ class ContextMenuRow extends StatelessWidget {
       shortcuts: _shortcuts,
       focusBorderRadius: ledger ? 0 : 6,
       insetFocusRing: true,
-      builder: (_, hovered, focused) {
+      stateBuilder: (_, hovered, focused, pressed) {
         final highlight = enabled && (hovered || focused);
-        final activeWash = ledger && active && !theme.reducedEffects
-            ? theme.hoverTint.withValues(alpha: theme.hoverTint.a * 0.55)
-            : theme.hoverTint.withValues(alpha: 0);
-        final row = EaseDecoration(
+        final activeFill = ledger && active
+            ? theme.activeSelectionFill(theme.bgElevated)
+            : null;
+        return EaseDecoration(
+          snap: pressed,
           decoration: BoxDecoration(
-            color: highlight ? theme.hoverTint : activeWash,
+            color: highlight || pressed
+                ? hoverPressTint(theme, pressed: pressed)
+                : activeFill,
             borderRadius: ledger ? BorderRadius.zero : BistreRadius.chip,
+            border: ledger && active && theme.reducedEffects
+                ? Border.all(color: theme.borderControl)
+                : null,
           ),
           child: rowPadding
               .pad(
@@ -376,24 +383,6 @@ class ContextMenuRow extends StatelessWidget {
               .constrain(
                 minHeight: compactTouch ? math.max(minTapTarget, 48.0) : 32.0,
               ),
-        );
-        if (!ledger || !active) return row;
-        return Stack(
-          children: [
-            row,
-            PositionedDirectional(
-              start: 0,
-              top: 0,
-              bottom: 0,
-              width: 2.5,
-              child: ColoredBox(
-                key: const Key('context_menu_row_active_rail'),
-                color: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.accentBrass,
-              ),
-            ),
-          ],
         );
       },
     );

@@ -5,8 +5,11 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/bistre_search_field.dart';
+import '../../../design/controls/branch_dag_stem.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/layout/plain_preview.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -18,6 +21,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller_models.dart'
     show BranchSlotInfo;
+import '../../shell/controller/thread_dag_projection.dart';
 
 part 'message_nav_map_popover.dart';
 
@@ -43,18 +47,19 @@ List<NavTurnEntry> navigableMessageTurns(
   ];
 }
 
-/// Floating vertical message navigation rail and filterable `Message Map (N/N)` popover.
+/// Calm 3-control hairline navigation rail (`Top`, `Thread DAG Map`, `Latest`)
+/// hosting the searchable [MessageNavMapPopover].
 class MessageNavRail extends StatefulWidget {
   const MessageNavRail({
     super.key,
     required this.nodes,
     this.renderRows,
+    this.dagProjection = ThreadDagProjection.empty,
     required this.visible,
     required this.onJumpTop,
-    required this.onJumpPrev,
-    required this.onJumpNext,
     required this.onJumpLatest,
-    required this.onJumpToIndex,
+    required this.onJumpToNode,
+    this.onFocusBranch,
     this.onHoverChanged,
     this.onFocusChanged,
     this.branchSlotForNode,
@@ -64,9 +69,11 @@ class MessageNavRail extends StatefulWidget {
 
   final List<EngineNode> nodes;
   final List<EngineRenderRow>? renderRows;
+  final ThreadDagProjection dagProjection;
   final bool visible, revealOnFocus, reduceMotionOverride;
-  final VoidCallback onJumpTop, onJumpPrev, onJumpNext, onJumpLatest;
-  final ValueChanged<int> onJumpToIndex;
+  final VoidCallback onJumpTop, onJumpLatest;
+  final ValueChanged<String> onJumpToNode;
+  final ValueChanged<String>? onFocusBranch;
   final ValueChanged<bool>? onHoverChanged, onFocusChanged;
   final BranchSlotInfo? Function(String nodeId)? branchSlotForNode;
 
@@ -171,6 +178,7 @@ class _MessageNavRailState extends State<MessageNavRail>
   @override
   void dispose() {
     _mapOverlay.openListenable.removeListener(_onMapOverlayChanged);
+    _mapOverlay.dispose();
     _controller
       ..removeStatusListener(_handleAnimationStatus)
       ..dispose();
@@ -181,44 +189,60 @@ class _MessageNavRailState extends State<MessageNavRail>
   void _toggleMap() =>
       _mapOverlay.isShowing ? _mapOverlay.hide() : _mapOverlay.show();
 
-  List<Widget> _railButtons(BistreLocalizationController l10n) {
-    final w = widget;
-    Widget btn(
-      BistreUiIcon icon,
-      L10nKey key,
-      VoidCallback onPressed, [
-      double size = 13,
-      bool? open,
-    ]) => BistreIconButton(
-      icon: icon,
-      size: size,
-      dimension: 28,
-      active: open,
-      expanded: open,
-      semanticsLabel: l10n.t(key),
-      onPressed: onPressed,
-    );
+  List<Widget> _railButtons(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final hasForks = widget.dagProjection.hasMultipleBranches;
+    final dotColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass;
     return [
-      btn(BistreUiIcon.chevronUp, L10nKey.chatNavTop, w.onJumpTop),
-      btn(BistreUiIcon.chevronStart, L10nKey.chatNavPrev, w.onJumpPrev, 12),
+      BistreIconButton(
+        icon: BistreUiIcon.chevronUp,
+        size: 13,
+        dimension: 28,
+        semanticsLabel: l10n.t(L10nKey.chatNavTop),
+        onPressed: widget.onJumpTop,
+      ),
       ValueListenableBuilder<bool>(
         valueListenable: _mapOverlay.openListenable,
-        builder: (_, open, _) => btn(
-          BistreUiIcon.branchTree,
-          L10nKey.chatNavMap,
-          _toggleMap,
-          13,
-          open,
+        builder: (_, open, _) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            BistreIconButton(
+              icon: BistreUiIcon.branchTree,
+              size: 13,
+              dimension: 28,
+              active: open,
+              expanded: open,
+              color: hasForks && !open ? dotColor : null,
+              semanticsLabel: l10n.t(L10nKey.chatNavMap),
+              onPressed: _toggleMap,
+            ),
+            if (hasForks && !open)
+              PositionedDirectional(
+                top: 4,
+                end: 4,
+                child: IgnorePointer(child: bistreDot(dotColor, 4)),
+              ),
+          ],
         ),
       ),
-      btn(BistreUiIcon.chevronEnd, L10nKey.chatNavNext, w.onJumpNext, 12),
-      btn(BistreUiIcon.chevronDown, L10nKey.chatJumpToLatest, w.onJumpLatest),
+      BistreIconButton(
+        icon: BistreUiIcon.chevronDown,
+        size: 13,
+        dimension: 28,
+        semanticsLabel: l10n.t(L10nKey.chatJumpToLatest),
+        onPressed: widget.onJumpLatest,
+      ),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
     if (_turns.length < 2) return const SizedBox.shrink();
+    final theme = BistreTheme.of(context);
     final showRail = _showRail;
     final dismissed = _controller.isDismissed;
     final dir = Directionality.of(context);
@@ -235,12 +259,14 @@ class _MessageNavRailState extends State<MessageNavRail>
               controller: _mapOverlay,
               overlayBuilder: (_) => MessageNavMapPopover(
                 turns: _turns,
+                dagProjection: widget.dagProjection,
                 mapLink: _mapLink,
                 anchorContext: _railKey.currentContext,
                 reduceMotionOverride: widget.reduceMotionOverride,
                 branchSlotForNode: widget.branchSlotForNode,
                 onDismiss: _mapOverlay.hide,
-                onJumpToIndex: widget.onJumpToIndex,
+                onJumpToNode: widget.onJumpToNode,
+                onFocusBranch: widget.onFocusBranch,
               ),
               child: Focus(
                 canRequestFocus: false,
@@ -256,11 +282,11 @@ class _MessageNavRailState extends State<MessageNavRail>
                       tone: FolioTone.elevated,
                       padding: BistreSpacing.xy(3, 4),
                       borderRadius: BistreRadius.r12,
-                      boxShadow: BistreTheme.of(context).cardShadow,
                       child: SingleChildScrollView(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: _railButtons(
+                            theme,
                             BistreLocalizations.of(context),
                           ),
                         ),
@@ -311,4 +337,104 @@ class _RenderRailPaintGate extends RenderProxyBox {
     if (_omitPaint) return;
     super.paint(context, offset);
   }
+}
+
+Widget? _buildNavMapBranchSection(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  List<ThreadDagBranch> branches,
+  ValueChanged<String> onSelectBranch,
+) {
+  if (branches.length < 2) return null;
+  final hc = theme.reducedEffects;
+  final accent = hc ? theme.borderControl : theme.accentBrass;
+  final trunk = hc
+      ? theme.borderControl
+      : theme.inkMuted.withValues(alpha: theme.isDark ? 0.55 : 0.48);
+  return bistreColumn([
+    BistreSpacing.only(b: 4).pad(
+      bistreRow([
+        BistreUiIcon.branchTree.glyph(11, accent),
+        InkText(
+          l10n.t(L10nKey.chatBranchesTitle),
+          role: InkTextRole.sectionEyebrow,
+          color: theme.inkSecondary,
+          singleLine: true,
+        ),
+      ], spacing: 5),
+    ),
+    SizedBox(
+      height: (branches.length * 30.0).clamp(30.0, 112.0),
+      child: ListView.builder(
+        itemCount: branches.length,
+        itemBuilder: (_, i) {
+          final b = branches[i];
+          final title = l10n.t(L10nKey.chatBranchCompareSibling, {
+            'index': b.forkIndex + 1,
+          });
+          final turns = l10n.t(L10nKey.chatBranchCompareTurns, {
+            'count': b.turnCount,
+          });
+          return BistreInteractive(
+            semanticsLabel: '$title ${b.label}',
+            selected: b.isActive,
+            onTap: () => onSelectBranch(b.nodeId),
+            builder: (_, hovered, focused) {
+              final bg = b.isActive
+                  ? theme.activeSelectionFill(theme.bgElevated)
+                  : (hovered || focused ? theme.hoverTint : null);
+              return bistrePanel(
+                bg,
+                radius: BistreRadius.chip,
+                child: BranchDagStemRow(
+                  isFirst: i == 0,
+                  isLast: i == branches.length - 1,
+                  isActive: b.isActive,
+                  isCompared: b.isCompared,
+                  startInset: 4,
+                  stemWidth: 16,
+                  contentGap: 6,
+                  trunkColor: trunk,
+                  activeColor: accent,
+                  nodeBgColor: bg ?? theme.bgElevated,
+                  child: BistreSpacing.xy(4, 4).pad(
+                    bistreRow(
+                      [
+                        InkText(
+                          title,
+                          role: InkTextRole.sectionEyebrow,
+                          color: b.isActive ? accent : theme.inkPrimary,
+                          singleLine: true,
+                        ),
+                        if (b.label.isNotEmpty)
+                          InkText.caption(
+                            b.label,
+                            color: theme.inkSecondary,
+                            singleLine: true,
+                          ).exp
+                        else
+                          const Spacer(),
+                        InkText(
+                          turns,
+                          role: InkTextRole.sectionEyebrow,
+                          color: theme.inkMuted,
+                          tabularFigures: true,
+                          singleLine: true,
+                        ),
+                      ],
+                      spacing: 6,
+                      max: true,
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    ),
+    const SizedBox(height: 6),
+    const FolioDivider(),
+    const SizedBox(height: 6),
+  ]);
 }

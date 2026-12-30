@@ -1,18 +1,17 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/rendering.dart';
 
-import '../../../design/primitives/bistre_icons.dart' show BistreUiIcon;
+import '../../../design/theme/bistre_theme.dart';
 import 'code_block_bands.dart';
 import 'code_block_controller.dart';
-import 'code_block_header_layout.dart';
+import 'code_block_gutter.dart';
 import 'code_block_interaction.dart';
 import 'code_block_selection.dart';
 import 'code_block_surface_layout.dart';
-import 'markdown_code_card.dart' show codeLanguageIcon;
 import 'streaming_code_block_paint.dart';
 
-/// Unified `RenderBox` serving both open streaming and committed code blocks.
-/// Keeps laid-out line bands alive across fence closure with zero widget swaps.
+/// Unified body `RenderBox` serving both open streaming and committed code
+/// blocks. Keeps laid-out line bands alive across fence closure with zero swaps.
 class RenderCodeBlockSurface extends RenderBox
     implements CodeBandSelectionHost {
   RenderCodeBlockSurface({
@@ -21,7 +20,6 @@ class RenderCodeBlockSurface extends RenderBox
   }) : _controller = controller,
        _config = config {
     _selection = CodeBlockSelectionDelegate(this);
-    _syncIconPictures();
     _syncContent(initial: true);
   }
 
@@ -29,20 +27,17 @@ class RenderCodeBlockSurface extends RenderBox
   CodeSurfaceConfig _config;
   late final CodeBlockSelectionDelegate _selection;
   final CodeBandStore _bandStore = CodeBandStore();
-  final CodeSurfaceChromeState _chrome = CodeSurfaceChromeState();
-  final CodeIconPictureCache _icons = CodeIconPictureCache();
+  final CodeGutterLayout _gutter = CodeGutterLayout();
   final CodeHorizontalScrollDelegate _hScroll = CodeHorizontalScrollDelegate();
   final CodeSurfaceLayout _layout = CodeSurfaceLayout();
   final Paint _fillPaint = Paint();
-  final Paint _strokePaint = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.0;
 
   bool _disposed = false;
   TextStyle? _cachedParentDefaultStyle, _cachedParentCodeStyle;
   bool _cachedParentBold = false;
-  String? _cachedIconLang;
-  BistreUiIcon _cachedLangIcon = BistreUiIcon.code;
+  BistreThemeData? _colorsTheme;
+  bool? _colorsReduced;
+  late Color _gutterBg, _gutterInk;
 
   @visibleForTesting
   int debugPerformLayoutCount = 0;
@@ -51,11 +46,9 @@ class RenderCodeBlockSurface extends RenderBox
   @visibleForTesting
   int debugLastPaintedGutterBands = 0;
   @visibleForTesting
-  int get debugHeaderLabelLayoutCount => _chrome.headerLabelLayoutCount;
+  int get debugGutterBandLayoutCount => _gutter.layoutCount;
   @visibleForTesting
-  int get debugGutterBandLayoutCount => _chrome.gutterBandLayoutCount;
-  @visibleForTesting
-  int debugGutterBandCount() => _chrome.gutterBands.length;
+  int debugGutterBandCount() => _gutter.bands.length;
   @visibleForTesting
   int get debugPainterDisposeCount => _bandStore.painterDisposeCount;
   @visibleForTesting
@@ -63,11 +56,9 @@ class RenderCodeBlockSurface extends RenderBox
   @visibleForTesting
   String debugActiveLineText() => _bandStore.activeLineText;
   @visibleForTesting
-  String debugHeaderLabel() => _chrome.headerLabel;
-  @visibleForTesting
   int debugLineCount() => _bandStore.totalLineCount;
   @visibleForTesting
-  double debugGutterWidth() => _chrome.gutterWidth;
+  double debugGutterWidth() => _gutter.width;
   @visibleForTesting
   double debugMaxScrollExtentX() => _hScroll.maxScrollExtentX;
   @visibleForTesting
@@ -77,8 +68,6 @@ class RenderCodeBlockSurface extends RenderBox
   @visibleForTesting
   bool debugWrapped() => _config.wrap;
   @visibleForTesting
-  bool debugFolded() => _config.folded;
-  @visibleForTesting
   String debugPlainText() => _controller.resolveFullCode();
 
   @override
@@ -86,12 +75,9 @@ class RenderCodeBlockSurface extends RenderBox
   @override
   int get totalSelectableChars => _bandStore.totalSelectableChars;
   @override
-  double get headerHeight => _chrome.headerHeight;
+  double get headerHeight => 0.0;
   @override
-  double get bodyTopY =>
-      _chrome.headerHeight +
-      StreamingCodeMetrics.dividerH +
-      StreamingCodeMetrics.codeV;
+  double get bodyTopY => StreamingCodeMetrics.codeV;
   @override
   double get codeLeftX => _layout.codeLeftX;
   @override
@@ -125,6 +111,27 @@ class RenderCodeBlockSurface extends RenderBox
 
   CodeSurfaceEnv get _effectiveEnv => _controller.env ?? _config.env;
 
+  void _ensureGutterColors(BistreThemeData theme) {
+    if (_colorsTheme == theme && _colorsReduced == theme.reducedEffects) return;
+    final codeSurface = theme.codeCardSurface;
+    _gutterBg = theme.reducedEffects
+        ? codeSurface
+        : theme.recessedSurfaceOn(
+            codeSurface,
+            lightDepth: 0.04,
+            darkDepth: 0.26,
+          );
+    _gutterInk = Color(
+      BistreContrast.solveSyntaxToken(
+        _gutterBg.toARGB32(),
+        (theme.reducedEffects ? theme.inkSecondary : theme.inkMuted).toARGB32(),
+        minRatio: theme.reducedEffects ? 7.0 : 4.5,
+      ),
+    );
+    _colorsTheme = theme;
+    _colorsReduced = theme.reducedEffects;
+  }
+
   TextStyle get _parentCodeStyle {
     final env = _effectiveEnv;
     final base = env.defaultStyle;
@@ -141,14 +148,6 @@ class RenderCodeBlockSurface extends RenderBox
       const TextStyle(fontWeight: FontWeight.bold),
     );
   }
-
-  BistreUiIcon _resolveLangIcon(String language) {
-    if (_cachedIconLang == language) return _cachedLangIcon;
-    _cachedIconLang = language;
-    return _cachedLangIcon = codeLanguageIcon(language);
-  }
-
-  bool _isAlive() => !_disposed && attached;
 
   void updateConfig({
     required CodeBlockController controller,
@@ -173,29 +172,7 @@ class RenderCodeBlockSurface extends RenderBox
         d.styleReset ||
         prev.wrap != config.wrap ||
         oldEnv.textScaler != nextEnv.textScaler;
-    final headerChanged =
-        textLayoutChanged ||
-        prev.folded != config.folded ||
-        prev.isSvg != config.isSvg ||
-        prev.previewSvg != config.previewSvg ||
-        prev.hasSaveAction != config.hasSaveAction ||
-        oldEnv.iconScale != nextEnv.iconScale ||
-        oldEnv.l10n?.currentCatalog != nextEnv.l10n?.currentCatalog ||
-        oldEnv.textDirection != nextEnv.textDirection;
-    final iconsChanged =
-        d.styleReset ||
-        d.copiedChanged ||
-        prev.isSvg != config.isSvg ||
-        prev.previewSvg != config.previewSvg ||
-        prev.hasSaveAction != config.hasSaveAction ||
-        oldEnv.wrapOverrides != nextEnv.wrapOverrides;
-    if (headerChanged) _chrome.labelDirty = true;
-    if (textLayoutChanged ||
-        prev.folded != config.folded ||
-        prev.hasExternalBody != config.hasExternalBody) {
-      _bandStore.gutterDirty = true;
-    }
-    if (iconsChanged) _syncIconPictures();
+    if (textLayoutChanged) _bandStore.gutterDirty = true;
     if (d.styleReset) {
       _bandStore.reset();
       _selection.clearSelection();
@@ -203,19 +180,11 @@ class RenderCodeBlockSurface extends RenderBox
     } else if (textLayoutChanged) {
       _bandStore.bandsNeedRelayout = true;
       _layout.invalidateBody();
-    } else if (headerChanged ||
-        prev.hasExternalBody != config.hasExternalBody) {
-      _layout.invalidateBody();
     }
     final effect = _syncContent(initial: false);
     if (effect == CodeSyncEffect.layout) _layout.invalidateBody();
     _syncRegistrar();
     _applySyncEffect(effect, d.layoutChanged, d.paintOnlyChanged);
-    if (headerChanged ||
-        d.copiedChanged ||
-        prev.hasExternalBody != config.hasExternalBody) {
-      markNeedsSemanticsUpdate();
-    }
   }
 
   void _applySyncEffect(CodeSyncEffect effect, bool layout, bool paint) {
@@ -240,12 +209,7 @@ class RenderCodeBlockSurface extends RenderBox
     if (effect == CodeSyncEffect.layout || styleReset || openChanged) {
       _layout.invalidateBody();
     }
-    if (openChanged || styleReset) {
-      _chrome.labelDirty = true;
-      _syncIconPictures();
-      _syncRegistrar();
-      markNeedsSemanticsUpdate();
-    }
+    if (openChanged || styleReset) _syncRegistrar();
     if (nextEnv.theme != _config.env.theme) {
       _config = _config.withEnv(nextEnv);
       _bandStore.reset();
@@ -264,42 +228,32 @@ class RenderCodeBlockSurface extends RenderBox
         _parentCodeStyle,
         initial: initial,
         wrap: _config.wrap,
-        folded: _config.folded,
+        folded: false,
         hasBoundedWidth: _layout.hasBoundedWidth,
         highlight: _config.highlight,
       );
 
   void _syncRegistrar() {
     _selection
-      ..registrar =
-          (!attached ||
-              _controller.isOpen ||
-              _config.folded ||
-              _config.hasExternalBody)
+      ..registrar = (!attached || _controller.isOpen)
           ? null
           : _effectiveEnv.selectionRegistrar
       ..syncContentPresence();
   }
 
-  void _syncIconPictures() => _icons.syncForSurface(
-    language: _controller.language,
-    isOpen: _controller.isOpen,
-    env: _effectiveEnv,
-    config: _config,
-    isAlive: _isAlive,
-    onLoaded: markNeedsPaint,
-  );
-
   @override
   void performLayout() {
     debugPerformLayoutCount++;
+    final env = _effectiveEnv;
+    _ensureGutterColors(env.theme);
     size = _layout.layout(
       constraints: constraints,
       controller: _controller,
       config: _config,
-      env: _effectiveEnv,
+      env: env,
       parentCodeStyle: _parentCodeStyle,
-      chrome: _chrome,
+      gutterInk: _gutterInk,
+      gutter: _gutter,
       bandStore: _bandStore,
       hScroll: _hScroll,
     );
@@ -315,19 +269,17 @@ class RenderCodeBlockSurface extends RenderBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final painted = paintCodeBlockSurface(
+    final env = _effectiveEnv;
+    _ensureGutterColors(env.theme);
+    final painted = paintCodeBlockBody(
       context.canvas,
       offset,
       size,
       fillPaint: _fillPaint,
-      strokePaint: _strokePaint,
-      env: _effectiveEnv,
-      config: _config,
-      chrome: _chrome,
+      env: env,
+      gutterBg: _gutterBg,
+      gutter: _gutter,
       bandStore: _bandStore,
-      icon: _resolveLangIcon(_controller.language),
-      pictures: _icons.pictures,
-      hoveredAction: _hScroll.hoveredAction,
       codeLeftX: _layout.codeLeftX,
       scrollOffsetX: _hScroll.scrollOffsetX,
       maxScrollExtentX: _hScroll.maxScrollExtentX,
@@ -342,40 +294,12 @@ class RenderCodeBlockSurface extends RenderBox
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) =>
-      _hScroll.handleEvent(
-        event,
-        chrome: _chrome,
-        onAction: _config.onAction,
-        onNeedsPaint: markNeedsPaint,
-      );
-
-  @override
-  void describeSemanticsConfiguration(SemanticsConfiguration config) {
-    super.describeSemanticsConfiguration(config);
-    config
-      ..isSemanticBoundary = true
-      ..textDirection = _effectiveEnv.textDirection;
-  }
-
-  @override
-  void assembleSemanticsNode(
-    SemanticsNode node,
-    SemanticsConfiguration config,
-    Iterable<SemanticsNode> children,
-  ) => _chrome.assembleSemantics(
-    parentNode: node,
-    parentConfig: config,
-    existingChildren: children,
-    env: _effectiveEnv,
-    surfaceSize: size,
-    showBody: !_config.folded && !_config.hasExternalBody,
-  );
+      _hScroll.handleEvent(event, onNeedsPaint: markNeedsPaint);
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _controller.addListener(_onControllerChanged);
-    _syncIconPictures();
     _syncRegistrar();
   }
 
@@ -390,7 +314,7 @@ class RenderCodeBlockSurface extends RenderBox
   void dispose() {
     _disposed = true;
     _selection.dispose();
-    _chrome.dispose();
+    _gutter.dispose();
     _bandStore.disposePainters();
     _bandStore.bands.clear();
     super.dispose();

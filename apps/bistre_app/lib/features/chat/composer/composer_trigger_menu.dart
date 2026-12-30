@@ -107,7 +107,7 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
             .dependOnInheritedWidgetOfExactType<BistreLocalizations>()
             ?.notifier
             ?.t(L10nKey.composerTriggerNavHint) ??
-        'Up/Down navigate · Enter select · Esc close';
+        'Up/Down navigate, Enter select, Esc close';
     Color recessed(double l, double d) => theme.reducedEffects
         ? theme.bgSurface
         : theme.recessedSurfaceOn(

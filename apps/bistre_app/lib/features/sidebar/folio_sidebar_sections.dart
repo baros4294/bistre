@@ -184,8 +184,7 @@ Widget sidebarSectionHeader(
   BistreSpacing.steb(11, isFirst ? 6 : 0, 10, 5).pad(
     bistreRow(
       [
-        if (isPinnedGroup)
-          SidebarPinMark(pinned: true, size: 10, color: theme.accentBrass),
+        if (isPinnedGroup) BistreUiIcon.pinFilled.glyph(10, theme.accentBrass),
         InkText(
           label,
           role: InkTextRole.sectionEyebrow,
@@ -271,30 +270,24 @@ Widget sidebarQuietFooter(
             onTap: () => onCloseThen(ctrl.openSettings),
           ).exp,
           if (showStudioButton)
-            AdaptiveTapTarget(
-              compact: true,
-              child: BistreIconButton(
-                icon: BistreUiIcon.server,
-                size: 15,
-                dimension: 30,
-                active: ctrl.workbenchOpen,
-                semanticsLabel: l10n.t(L10nKey.studioTitle),
-                onPressed: () => onCloseThen(ctrl.toggleWorkbench),
-              ),
-            ),
-          AdaptiveTapTarget(
-            compact: true,
-            child: BistreIconButton(
-              icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-              morphIcon: true,
+            BistreIconButton(
+              icon: BistreUiIcon.server,
               size: 15,
               dimension: 30,
-              color: theme.inkSecondary,
-              semanticsLabel: l10n.t(
-                ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
-              ),
-              onPressed: ctrl.toggleTheme,
+              active: ctrl.workbenchOpen,
+              semanticsLabel: l10n.t(L10nKey.studioTitle),
+              onPressed: () => onCloseThen(ctrl.toggleWorkbench),
             ),
+          BistreIconButton(
+            icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+            morphIcon: true,
+            size: 15,
+            dimension: 30,
+            color: theme.inkSecondary,
+            semanticsLabel: l10n.t(
+              ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
+            ),
+            onPressed: ctrl.toggleTheme,
           ),
         ],
         spacing: 4,

@@ -97,6 +97,7 @@ const List<(L10nKey, List<(String, L10nKey)>)> _kSurfaceGroups = [
 Widget _compactContrastLedger(Color fg, Color bg) => BistreColorContrastLedger(
   ratio: BistreAccentOption.contrastRatio(fg, bg),
   apcaLc: BistreAccentOption.apcaAbsLc(fg, bg),
+  isDarkSurface: bg.computeLuminance() < 0.18,
   compact: true,
 );
 

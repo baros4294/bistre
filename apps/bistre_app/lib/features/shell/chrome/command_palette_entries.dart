@@ -10,8 +10,8 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../assistants/assistant_icon_catalog.dart';
 import '../controller/folio_controller.dart';
 
-/// Projected command palette item across built-in actions, chats, assistants,
-/// and models.
+/// Projected command palette item across built-in/DAG actions, branches,
+/// chats, assistants, and models.
 typedef CommandPaletteEntry = ({
   String section,
   ActionSourceKind source,
@@ -37,12 +37,50 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
   final chatsSec = l10n.t(L10nKey.paletteSectionFolios);
   final assistantsSec = l10n.t(L10nKey.paletteSectionAssistants);
   final modelsSec = l10n.t(L10nKey.paletteSectionModels);
+  final dag = ctrl.dagProjection;
+  final hasThread = ctrl.activeThread != null;
+  final hasMessages = ctrl.visibleBranchNodes.isNotEmpty;
   final actionSpecs = <(BistreUiIcon, L10nKey, VoidCallback, String?)>[
     (
       BistreUiIcon.newChat,
       L10nKey.shortcutNewFolio,
       () => unawaited(ctrl.createNewFolio()),
       'new_chat',
+    ),
+    if (dag.hasMultipleBranches) ...[
+      (
+        BistreUiIcon.branchTree,
+        L10nKey.shellHeaderBranchSwitcher,
+        () {
+          final parentKey = dag.latestActiveForkParentKey;
+          if (parentKey != null) ctrl.selectSiblingBranch(parentKey, 1);
+        },
+        null,
+      ),
+      (
+        BistreUiIcon.branchTree,
+        L10nKey.chatBranchCompare,
+        ctrl.toggleLatestForkCompare,
+        null,
+      ),
+    ],
+    if (hasThread && hasMessages)
+      (BistreUiIcon.rewind, L10nKey.rewindTitle, ctrl.openRewindMenu, null),
+    if (hasThread)
+      (
+        BistreUiIcon.pin,
+        L10nKey.chatPinnedRepliesTitle,
+        ctrl.togglePinnedPanel,
+        null,
+      ),
+    (
+      BistreUiIcon.think,
+      L10nKey.shortcutTogglePlanMode,
+      () {
+        final next = ctrl.activeThreadMode == 'plan' ? 'act' : 'plan';
+        unawaited(ctrl.threadController.setActiveThreadMode(next));
+      },
+      'toggle_plan_mode',
     ),
     (
       BistreUiIcon.search,
@@ -53,9 +91,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
     (BistreUiIcon.chat, L10nKey.shortcutSearch, onTriggerSearch, 'search'),
     (BistreUiIcon.server, L10nKey.studioTitle, ctrl.toggleWorkbench, null),
     (BistreUiIcon.sidebar, L10nKey.shortcutSidebar, onToggleSidebar, 'sidebar'),
-    if (ctrl.activeThread != null &&
-        ctrl.visibleBranchNodes.isNotEmpty &&
-        onTriggerExport != null)
+    if (hasThread && hasMessages && onTriggerExport != null)
       (
         BistreUiIcon.exportIcon,
         L10nKey.paletteExportChat,
@@ -92,6 +128,22 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         shortcut: sid == null ? '' : ctrl.shortcutFor(sid),
         isKeyCombo: sid != null,
         onRun: onRun,
+      ),
+    for (final branch in dag.branches)
+      (
+        section: l10n.t(L10nKey.chatBranchesTitle),
+        source: ActionSourceKind.builtinCommand,
+        icon: BistreUiIcon.branchTree,
+        label: branch.label.isNotEmpty
+            ? '${l10n.t(L10nKey.chatBranchCompareSibling, {'index': branch.branchNumber})}: ${branch.label}'
+            : l10n.t(L10nKey.chatBranchCompareSibling, {
+                'index': branch.branchNumber,
+              }),
+        shortcut: l10n.t(L10nKey.chatBranchCompareTurns, {
+          'count': branch.turnCount,
+        }),
+        isKeyCombo: false,
+        onRun: () => ctrl.focusBranchNode(branch.nodeId),
       ),
     for (final thread in ctrl.threads)
       (

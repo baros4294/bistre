@@ -5,16 +5,18 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/content_direction.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/folio_surfaces.dart' show BistreScaffoldBody;
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/feed/content_direction.dart';
 import '../../subagents/chat_inline_helper_strip.dart';
+import '../chrome/header_branch_switcher.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
 
@@ -189,6 +191,10 @@ class HeaderTitleRow extends StatelessWidget {
               controller.threadController.togglePinThread(thread.id),
             ),
           ),
+        if (!compact &&
+            thread != null &&
+            controller.dagProjection.hasMultipleBranches)
+          HeaderBranchSwitcher(controller: controller),
         if (assistantName != null) _buildAssistantCue(theme, assistantName),
       ],
       spacing: 2,
@@ -240,32 +246,6 @@ class HeaderTitleRow extends StatelessWidget {
       ]),
     ),
   );
-}
-
-/// Interactive header model subtitle with a non-wrapping inline trailing chevron.
-class HeaderModelSubtitle extends StatelessWidget {
-  const HeaderModelSubtitle({
-    super.key,
-    required this.label,
-    required this.maxLines,
-  });
-
-  final String label;
-  final int maxLines;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return bistreRow([
-      InkText.caption(
-        label,
-        color: theme.inkSecondary,
-        maxLines: maxLines,
-        overflow: TextOverflow.ellipsis,
-      ).flexible,
-      BistreUiIcon.chevronDown.glyph(11, theme.inkMuted),
-    ], spacing: 4);
-  }
 }
 
 enum _ChatColumnSlot { feed, helper, composer }
@@ -330,7 +310,10 @@ Widget buildShellChatColumn({
   child: CustomMultiChildLayout(
     delegate: _ShellChatColumnDelegate(),
     children: [
-      LayoutId(id: _ChatColumnSlot.feed, child: feed),
+      LayoutId(
+        id: _ChatColumnSlot.feed,
+        child: BistreScaffoldBody(child: feed),
+      ),
       if (helperStrip != null)
         LayoutId(id: _ChatColumnSlot.helper, child: helperStrip)
       else if (controller case final ctrl?)

@@ -153,13 +153,9 @@ class StorageFootprintLedger extends StatelessWidget {
       for (var i = 0; i < segments.length; i++)
         if (segments[i].$3 > 0 || i == 0) ...[
           if (i > 0) const FolioDivider(),
-          SettingsRubricRow(
-            rubricKey: ValueKey('storage_rubric_${segments[i].$1}'),
-            rubricColor: theme.reducedEffects
-                ? theme.borderControl
-                : segments[i].$4,
+          Padding(
+            key: ValueKey('storage_rubric_${segments[i].$1}'),
             padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 0, 6),
-            rubricInset: 4,
             child: LayoutBuilder(
               builder: (context, box) {
                 final swatch = DecoratedBox(

@@ -123,6 +123,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
   @override
   void dispose() {
     _hoverTimer?.cancel();
+    _popover.dispose();
     super.dispose();
   }
 

@@ -3,9 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
-import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
-import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_decorations.dart';
@@ -14,9 +12,61 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../settings/shared/settings_helpers.dart' show providerLabIcon;
 
-export 'onboarding_provider_roster.dart';
+/// Brand header block for [ProviderQuickSetupCard] with first-line icon
+/// alignment under multi-line 200% text scale and Arabic RTL.
+Widget buildQuickSetupBrandHeader(
+  BuildContext context,
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required bool compact,
+}) {
+  final shieldColor = BistreAccentOption.readableInk(
+    theme.accentBrass,
+    <Color>[theme.bgSurface],
+    theme.inkPrimary,
+    minRatio: theme.reducedEffects ? 7.0 : 4.5,
+  );
+  final shield = BistreUiIcon.shield.glyph(13, shieldColor);
+  final scaledIcon = 13.0 * iconScaleOf(context);
+  final firstLineH =
+      (theme.typography.baseFontSizePx - 2.0).clamp(11.0, 22.0) *
+      1.4 *
+      textScaleOf(context);
+  final iconTop = ((firstLineH - scaledIcon) / 2).clamp(0.0, double.infinity);
 
-/// Searchable vertical provider dropdown + local/custom server option for [ProviderQuickSetupCard].
+  return bistreColumn([
+    bistreRow([
+      EngravedIcon(
+        assetPath: 'assets/icons/bistre_icon.vec',
+        semanticsLabel: l10n.t(L10nKey.appTitle),
+        size: compact ? 24 : 28,
+      ),
+      InkText.label(l10n.t(L10nKey.appTitle), color: theme.inkSecondary),
+    ], spacing: 10),
+    SizedBox(height: compact ? 10 : 14),
+    InkText(
+      l10n.t(L10nKey.providerSetupTitle),
+      role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
+      isHeader: true,
+    ),
+    const SizedBox(height: BistreSpacing.s8),
+    bistreRow(
+      [
+        compact ? BistreSpacing.only(t: iconTop).pad(shield) : shield,
+        InkText.caption(
+          l10n.t(L10nKey.providerSetupBody),
+          color: theme.inkSecondary,
+        ).flexible,
+      ],
+      spacing: 6,
+      crossAxisAlignment: compact
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+    ),
+  ], start: true);
+}
+
+/// Searchable vertical provider dropdown + local/custom server option.
 Widget buildQuickSetupProviderSelector(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
@@ -58,8 +108,57 @@ Widget buildQuickSetupProviderSelector(
   ),
 ], spacing: BistreSpacing.s8);
 
-/// Spatially stable inline error slot for [ProviderQuickSetupCard] framed with
-/// a crisp `1 px` hairline rounded-rectangle container.
+/// Labeled single-line credential input field with optional secret reveal toggle.
+Widget buildQuickSetupField(
+  BuildContext context, {
+  required TextEditingController controller,
+  required FocusNode focusNode,
+  required String keyName,
+  required L10nKey labelKey,
+  required String placeholder,
+  required String? errorText,
+  required ValueChanged<String> onChanged,
+  required VoidCallback onSubmitted,
+  bool? revealed,
+  String? toggleKey,
+  VoidCallback? onToggle,
+}) {
+  final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final label = l10n.t(labelKey);
+  return bistreColumn([
+    InkText.label(label, color: theme.inkPrimary),
+    QuillInput(
+      key: Key(keyName),
+      controller: controller,
+      focusNode: focusNode,
+      placeholder: placeholder,
+      semanticsLabel: label,
+      errorText: errorText,
+      obscureText: revealed == false,
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      trailing: onToggle == null
+          ? null
+          : BistreIconButton(
+              key: Key(toggleKey!),
+              icon: revealed! ? BistreUiIcon.eyeOff : BistreUiIcon.eye,
+              size: 16,
+              dimension: 28,
+              semanticsLabel: l10n.t(
+                revealed
+                    ? L10nKey.providerActionHideKey
+                    : L10nKey.providerActionShowKey,
+              ),
+              onPressed: onToggle,
+            ),
+    ),
+  ], spacing: BistreSpacing.s8);
+}
+
+/// Spatially stable inline error banner framed with a `1 px` hairline rounded container.
 Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
   if (message == null) return const SizedBox.shrink().constrain(minHeight: 20);
   final hairline = theme.reducedEffects
@@ -71,12 +170,11 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
           theme.statusErr.withValues(alpha: theme.isDark ? 0.08 : 0.045),
           theme.bgElevated,
         );
-  final minRatio = theme.reducedEffects ? 7.0 : 4.5;
   final errInk = BistreAccentOption.readableInk(
     theme.statusErr,
     <Color>[bg, theme.bgElevated],
     theme.inkPrimary,
-    minRatio: minRatio,
+    minRatio: theme.reducedEffects ? 7.0 : 4.5,
   );
   return DecoratedBox(
     key: const Key('quick_setup_error_banner'),
@@ -85,32 +183,17 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
       borderRadius: BistreRadius.card,
       border: Border.all(color: hairline),
     ),
-    child: BistreSpacing.steb(12, 8, 12, 8).pad(
-      Builder(
-        builder: (context) {
-          final scaledIcon = 14.0 * iconScaleOf(context);
-          final firstLineH =
-              (theme.typography.baseFontSizePx - 1.0).clamp(12.0, 24.0) *
-              1.44 *
-              textScaleOf(context);
-          final iconTop = ((firstLineH - scaledIcon) / 2).clamp(
-            0.0,
-            double.infinity,
-          );
-          return bistreRow(
-            [
-              BistreSpacing.only(t: iconTop)
-                  .pad(BistreUiIcon.info.glyph(14, errInk)),
-              Semantics(
-                liveRegion: true,
-                child: QuillInlineError(message: message),
-              ).exp,
-            ],
-            spacing: BistreSpacing.s8,
-            max: true,
-            crossAxisAlignment: CrossAxisAlignment.start,
-          );
-        },
+    child: BistreSpacing.xy(12, 8).pad(
+      bistreRow(
+        [
+          BistreUiIcon.info.glyph(14, errInk),
+          Semantics(
+            liveRegion: true,
+            child: QuillInlineError(message: message),
+          ).exp,
+        ],
+        spacing: BistreSpacing.s8,
+        max: true,
       ),
     ),
   ).constrain(minHeight: 20);
@@ -158,7 +241,6 @@ Widget buildQuickSetupFooterLink(
           color: fill,
           radius: BistreRadius.control,
           borderColor: border,
-          borderWidth: focused ? 2 : 1,
         ),
         child: pad.pad(
           bistreRow([
@@ -176,210 +258,53 @@ Widget buildQuickSetupFooterLink(
   ),
 );
 
-/// Closed 3-stage state machine for [OnboardingProgressRail].
-/// Step counter, progress fraction, and stage marks derive from one value so
-/// the progress bar never advances past the active step.
-enum OnboardingProgressStage {
-  awaitingCredentials(stepNumber: 1, barProgress: 0.34),
-  credentialValidationError(stepNumber: 1, barProgress: 0.34),
-  credentialsReady(stepNumber: 2, barProgress: 0.68),
-  verifying(stepNumber: 3, barProgress: null),
-  verificationError(stepNumber: 3, barProgress: 1.0);
-
-  const OnboardingProgressStage({
-    required this.stepNumber,
-    required this.barProgress,
-  });
-
-  final int stepNumber;
-  final double? barProgress;
-}
-
-/// Maps onboarding form flags to a single deterministic [OnboardingProgressStage].
-OnboardingProgressStage resolveOnboardingStage({
-  required bool hasCredentials,
-  required bool verifying,
-  required bool hasFieldError,
-  required bool hasRequestError,
-}) {
-  if (verifying) return OnboardingProgressStage.verifying;
-  if (hasRequestError) return OnboardingProgressStage.verificationError;
-  if (hasFieldError) return OnboardingProgressStage.credentialValidationError;
-  return hasCredentials
-      ? OnboardingProgressStage.credentialsReady
-      : OnboardingProgressStage.awaitingCredentials;
-}
-
-/// Architectural 3-stage hairline progress ledger communicating provider selection,
-/// credential readiness, and verification state without prose clutter.
-class OnboardingProgressRail extends StatelessWidget {
-  const OnboardingProgressRail({
-    super.key,
-    required this.stage,
-    required this.reduceMotionOverride,
-    this.compact = false,
-  });
-
-  final OnboardingProgressStage stage;
-  final bool reduceMotionOverride, compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
-    Color readable(Color c) => BistreAccentOption.readableInk(
-      c,
-      <Color>[theme.bgSurface, theme.bgElevated],
-      theme.inkPrimary,
-      minRatio: minRatio,
-    );
-    final stageProvider = l10n.t(L10nKey.providerSetupStepProvider);
-    final stageCredentials = l10n.t(L10nKey.providerSetupStepCredentials);
-    final stageVerify = l10n.t(L10nKey.providerSetupStepVerify);
-    final (
-      step2Shape,
-      step2Color,
-      step3Shape,
-      step3Color,
-      step3Active,
-      rawBarColor,
-      activeStage,
-    ) = switch (stage) {
-      OnboardingProgressStage.awaitingCredentials => (
-        BistreStatusShape.ring,
-        readable(theme.accentBrass),
-        BistreStatusShape.dash,
-        theme.inkMuted,
-        false,
-        theme.accentWax,
-        stageProvider,
-      ),
-      OnboardingProgressStage.credentialValidationError => (
-        BistreStatusShape.cross,
-        readable(theme.statusErr),
-        BistreStatusShape.dash,
-        theme.inkMuted,
-        false,
-        theme.statusErr,
-        stageProvider,
-      ),
-      OnboardingProgressStage.credentialsReady => (
-        BistreStatusShape.filledCheck,
-        readable(theme.statusOk),
-        BistreStatusShape.ring,
-        readable(theme.accentWax),
-        true,
-        theme.accentWax,
-        stageCredentials,
-      ),
-      OnboardingProgressStage.verifying => (
-        BistreStatusShape.filledCheck,
-        readable(theme.statusOk),
-        BistreStatusShape.dot,
-        readable(theme.accentBrass),
-        true,
-        theme.accentBrass,
-        stageVerify,
-      ),
-      OnboardingProgressStage.verificationError => (
-        BistreStatusShape.filledCheck,
-        readable(theme.statusOk),
-        BistreStatusShape.cross,
-        readable(theme.statusErr),
-        true,
-        theme.statusErr,
-        stageVerify,
-      ),
-    };
-    final barColor = theme.reducedEffects
-        ? theme.borderControl
-        : readable(rawBarColor);
-    final activeStep = stage.stepNumber;
-    final counter = '0$activeStep / 03';
-    final announcement = l10n.t(L10nKey.providerSetupStepAnnouncement, {
-      'step': activeStep,
-      'total': 3,
-      'stage': activeStage,
-    });
-
-    return Semantics(
-      liveRegion: true,
-      label: announcement,
-      excludeSemantics: true,
-      child: RepaintBoundary(
-        key: const Key('onboarding_progress_rail'),
-        child: bistreColumn([
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: InkText(
-              counter,
-              key: const Key('onboarding_step_counter'),
-              role: InkTextRole.sectionEyebrow,
-              color: readable(theme.accentBrass),
-              tabularFigures: true,
-              singleLine: true,
-            ),
+/// Responsive action footer for [ProviderQuickSetupCard].
+Widget buildQuickSetupFooter(
+  BistreThemeData theme,
+  BistreLocalizationController l10n, {
+  required bool compact,
+  required bool saving,
+  required bool verificationFailed,
+  required VoidCallback onSubmit,
+  required VoidCallback onSaveAnyway,
+  required VoidCallback onOpenProviders,
+}) => bistreWrap(
+  [
+    bistreWrap(
+      [
+        EngravedButton(
+          key: const Key('quick_setup_submit'),
+          label: saving
+              ? l10n.t(L10nKey.providerSetupVerifying)
+              : l10n.t(L10nKey.providerSetupCta),
+          primary: true,
+          onPressed: saving ? null : onSubmit,
+        ).constrain(minWidth: compact ? 0 : 148),
+        if (verificationFailed)
+          buildQuickSetupFooterLink(
+            theme,
+            const Key('quick_setup_save_anyway'),
+            l10n.t(L10nKey.providerSetupSaveWithoutVerifying),
+            saving ? null : onSaveAnyway,
+            flushStart: compact,
           ),
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: compact ? 8 : 12,
-              runSpacing: 6,
-              children: [
-                _stageNode(
-                  theme,
-                  label: stageProvider,
-                  shape: BistreStatusShape.filledCheck,
-                  color: readable(theme.statusOk),
-                  active: true,
-                ),
-                _stageNode(
-                  theme,
-                  label: stageCredentials,
-                  shape: step2Shape,
-                  color: step2Color,
-                  active: true,
-                ),
-                _stageNode(
-                  theme,
-                  label: stageVerify,
-                  shape: step3Shape,
-                  color: step3Color,
-                  active: step3Active,
-                ),
-              ],
-            ),
-          ),
-          FolioProgressBar(
-            progress: stage.barProgress,
-            color: barColor,
-            reduceMotionOverride: reduceMotionOverride,
-          ),
-        ], spacing: compact ? 6 : 7),
-      ),
-    );
-  }
-
-  Widget _stageNode(
-    BistreThemeData theme, {
-    required String label,
-    required BistreStatusShape shape,
-    required Color color,
-    required bool active,
-  }) => bistreRow([
-    BistreStatusMark(
-      shape: shape,
-      color: color,
-      innerColor: theme.onAccentWax,
-      size: 12,
+      ],
+      spacing: BistreSpacing.s12,
+      runSpacing: BistreSpacing.s8,
+      center: true,
     ),
-    InkText.caption(
-      label,
-      color: active ? theme.inkPrimary : theme.inkSecondary,
-      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-    ).flexible,
-  ], spacing: 6);
-}
+    buildQuickSetupFooterLink(
+      theme,
+      const Key('quick_setup_open_settings'),
+      l10n.t(L10nKey.providerSetupFullSettings),
+      onOpenProviders,
+      showChevron: true,
+      flushStart: compact,
+      flushEnd: !compact,
+    ),
+  ],
+  spacing: BistreSpacing.s16,
+  runSpacing: BistreSpacing.s12,
+  alignment: WrapAlignment.spaceBetween,
+  center: true,
+);

@@ -117,11 +117,14 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
         }
       },
       builder: (_, hovered, _) => DecoratedBox(
-        decoration: activeRailDecoration(
-          theme,
-          selected: active,
-          hovered: hovered,
-          highlighted: highlighted,
+        decoration: bistreBox(
+          color: active
+              ? theme.activeSelectionFill(theme.bgElevated)
+              : (hovered || highlighted ? theme.hoverTint : null),
+          radius: BistreRadius.chip,
+          borderColor: highlighted
+              ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+              : null,
         ),
         child: BistreSpacing.steb(8, 5, 4, 5).pad(
           LabelControlLayout(
@@ -170,8 +173,8 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final servers = widget.controller.mcpServers;
     final trimmed = _query.trim();
     final filtered = trimmed.isEmpty
@@ -215,28 +218,13 @@ class _ComposerMcpServersSectionState extends State<ComposerMcpServersSection> {
           max: true,
         ),
         if (servers.length > 4)
-          QuillInput(
-            key: const Key('composer_mcp_search'),
+          BistreSearchField(
             controller: _searchCtrl,
             focusNode: _searchFocus,
+            inputKey: const Key('composer_mcp_search'),
             placeholder: l10n.t(L10nKey.settingsAgentMcpSearchServers),
-            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchServers),
-            maxLines: 1,
             compact: true,
-            submitOnEnter: false,
-            leading: BistreUiIcon.search.glyph(12, theme.inkSecondary),
-            trailing: _query.isEmpty
-                ? null
-                : bistreCloseButton(
-                    l10n.t(L10nKey.settingsClearSearch),
-                    () => setState(() {
-                      _searchCtrl.clear();
-                      _query = '';
-                      _highlightedIndex = 0;
-                    }),
-                    size: 11,
-                    dimension: 20,
-                  ),
+            canvasBase: false,
             onSubmitted: () {
               if (filtered.isNotEmpty) _toggle(filtered[safeIdx]);
             },

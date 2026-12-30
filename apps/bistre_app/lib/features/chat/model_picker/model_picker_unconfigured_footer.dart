@@ -54,44 +54,19 @@ Widget _railTile(
   expanded: expanded,
   onHoverChanged: onHoverChanged,
   onTap: onTap,
-  builder: (_, hovered, focused) {
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentWax;
-    return ClipRRect(
-      borderRadius: BistreRadius.control,
-      child: Stack(
-        children: [
-          EaseDecoration(
-            decoration: activeRailDecoration(
-              theme,
-              selected: selected,
-              hovered: hovered,
-              highlighted: highlighted || focused,
-            ),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              heightFactor: 1,
-              child: BistreSpacing.only(
-                s: selected ? 12 : 10,
-                e: 8,
-                t: vPad,
-                b: vPad,
-              ).pad(child),
-            ).constrain(minHeight: minHeight),
-          ),
-          if (selected)
-            PositionedDirectional(
-              start: 0,
-              top: 5,
-              bottom: 5,
-              width: 2.5,
-              child: ColoredBox(color: railColor),
-            ),
-        ],
-      ),
-    );
-  },
+  builder: (_, hovered, focused) => EaseDecoration(
+    decoration: activeRailDecoration(
+      theme,
+      selected: selected,
+      hovered: hovered,
+      highlighted: highlighted || focused,
+    ),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      heightFactor: 1,
+      child: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad).pad(child),
+    ).constrain(minHeight: minHeight),
+  ),
 );
 
 /// Collapsed footer disclosure in [ModelPickerPopover] listing unconfigured (`!p.isReady`) providers.
@@ -285,8 +260,8 @@ Widget _buildModelNameText(
   );
 }
 
-/// Selectable ready-model row inside [ModelPickerPopover] with 2.5 px start-edge
-/// active rail, unboxed optical capability indicators, and aligned tabular ledger columns.
+/// Selectable ready-model row inside [ModelPickerPopover] with rounded-rect
+/// active surface fill, unboxed optical capability indicators, and aligned tabular ledger columns.
 Widget buildModelPickerOptionRow(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -294,6 +269,7 @@ Widget buildModelPickerOptionRow(
   required bool selected,
   required bool showProviderBadge,
   required VoidCallback onSelect,
+  bool wideLedger = true,
   bool highlighted = false,
   bool isFavorite = false,
   double minHeight = 36,
@@ -321,58 +297,51 @@ Widget buildModelPickerOptionRow(
           'provider': l10n.isolate(provider.name),
         })
       : modelId;
+  final showWide = wideLedger && wideLedgerWidget != null;
+  final sub = [
+    ...indicators,
+    if (!showWide && compactLedgerWidget != null) compactLedgerWidget,
+  ];
   return _railTile(
     theme,
     label,
     onSelect,
-    LayoutBuilder(
-      builder: (context, constraints) {
-        final wideLedger =
-            wideLedgerWidget != null &&
-            constraints.maxWidth >= 320 &&
-            textScaleOf(context) < 1.5;
-        final sub = [
-          ...indicators,
-          if (!wideLedger && compactLedgerWidget != null) compactLedgerWidget,
-        ];
-        return bistreRow(
-          [
-            BistreSpacing.only(t: sub.isNotEmpty ? 2 : 0)
-                .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
-            bistreColumn([
-              _buildModelNameText(theme, modelId, selected: selected),
-              if (sub.isNotEmpty)
-                BistreSpacing.only(t: 3)
-                    .pad(bistreWrap(sub, spacing: 8, runSpacing: 2)),
-            ]).exp,
-            if (wideLedger) wideLedgerWidget,
-            if (selected)
-              const BistreIcon.accent(BistreUiIcon.check, size: 13)
-            else if (wideLedger)
-              const SizedBox(width: 13),
-            if (onToggleFavorite != null)
-              AdaptiveTapTarget(
-                child: BistreIconButton(
-                  key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
-                  icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-                  size: 13,
-                  dimension: 26,
-                  color: isFavorite ? theme.accentBrass : theme.inkMuted,
-                  semanticsLabel: l10n.t(
-                    isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
-                    {'model': l10n.isolate(modelId)},
-                  ),
-                  onPressed: onToggleFavorite,
-                ),
+    bistreRow(
+      [
+        BistreSpacing.only(t: sub.isNotEmpty ? 2 : 0)
+            .pad(providerLabIcon(provider, modelId: modelId, size: 15)),
+        bistreColumn([
+          _buildModelNameText(theme, modelId, selected: selected),
+          if (sub.isNotEmpty)
+            BistreSpacing.only(t: 3)
+                .pad(bistreWrap(sub, spacing: 8, runSpacing: 2)),
+        ]).exp,
+        if (showWide) wideLedgerWidget,
+        if (selected)
+          const BistreIcon.accent(BistreUiIcon.check, size: 13)
+        else if (showWide)
+          const SizedBox(width: 13),
+        if (onToggleFavorite != null)
+          AdaptiveTapTarget(
+            child: BistreIconButton(
+              key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
+              icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+              size: 13,
+              dimension: 26,
+              color: isFavorite ? theme.accentBrass : theme.inkMuted,
+              semanticsLabel: l10n.t(
+                isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
+                {'model': l10n.isolate(modelId)},
               ),
-          ],
-          spacing: 8,
-          max: true,
-          crossAxisAlignment: sub.isNotEmpty
-              ? CrossAxisAlignment.start
-              : CrossAxisAlignment.center,
-        );
-      },
+              onPressed: onToggleFavorite,
+            ),
+          ),
+      ],
+      spacing: 8,
+      max: true,
+      crossAxisAlignment: sub.isNotEmpty
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
     ),
     selected: selected,
     highlighted: highlighted,

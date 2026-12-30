@@ -135,7 +135,7 @@ Widget buildComposerAttachmentRow(
             tabularFigures: true,
           ),
           if (sizeText.isNotEmpty) ...[
-            InkText.caption('\u00b7', color: theme.inkMuted, singleLine: true),
+            SizedBox(width: 1, height: 10, child: ColoredBox(color: hairline)),
             InkText.caption(
               sizeText,
               color: theme.inkMuted,
@@ -201,7 +201,6 @@ Widget buildComposerAttachmentRow(
                       size: 12,
                       dimension: 24,
                       color: actionInk,
-                      deferChrome: true,
                       semanticsLabel: l10n.t(L10nKey.subagentActionInspect),
                       onPressed: openPreview,
                     ),

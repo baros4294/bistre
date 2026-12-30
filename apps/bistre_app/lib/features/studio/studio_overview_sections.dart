@@ -158,75 +158,67 @@ class _StudioBackgroundTasksSectionState
             builder: (_, hovered, _) => bistrePanel(
               hovered ? theme.hoverTint : null,
               radius: BistreRadius.control,
-              child: StudioRubricRow(
-                rubricColor: statusColor.withValues(
-                  alpha: theme.reducedEffects ? 0.90 : 0.68,
-                ),
-                rubricInset: 6.0,
-                padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 4, 7),
-                child: bistreColumn(
-                  [
-                    bistreRow(
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 4, 7),
+              child: bistreColumn(
+                [
+                  bistreRow(
+                    [
+                      BistreStatusMark(
+                        shape: statusShape,
+                        color: statusColor,
+                        size: 9,
+                      ),
+                      InkText.compact(
+                        title,
+                        color: theme.inkPrimary,
+                        maxLines: expanded ? 3 : 1,
+                        overflow: TextOverflow.ellipsis,
+                      ).exp,
+                      VSyncDisclosureChevron(
+                        open: expanded,
+                        size: 16,
+                        color: expanded ? theme.inkSecondary : theme.inkMuted,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                      ),
+                    ],
+                    spacing: 8,
+                    max: true,
+                  ),
+                  BistreSpacing.only(s: 17).pad(
+                    bistreWrap(
                       [
-                        BistreStatusMark(
-                          shape: statusShape,
-                          color: statusColor,
-                          size: 9,
+                        InkText.caption(
+                          statusMeta,
+                          color: task.isRunning ? statusColor : theme.inkMuted,
+                          singleLine: true,
                         ),
-                        InkText.compact(
-                          title,
-                          color: theme.inkPrimary,
-                          maxLines: expanded ? 3 : 1,
-                          overflow: TextOverflow.ellipsis,
-                        ).exp,
-                        VSyncDisclosureChevron(
-                          open: expanded,
-                          size: 11,
-                          color: expanded ? theme.inkSecondary : theme.inkMuted,
-                          reduceMotionOverride: widget.reduceMotionOverride,
-                        ),
+                        if (elapsed.isNotEmpty)
+                          StudioLtrMetricText(
+                            elapsed,
+                            color: theme.inkSecondary,
+                            textAlign: TextAlign.end,
+                          ),
+                        if (task.exitCode != null)
+                          StudioLtrMetricText(
+                            'exit ${task.exitCode}',
+                            color: theme.inkMuted,
+                            textAlign: TextAlign.end,
+                          ),
+                        if (clock.isNotEmpty)
+                          StudioLtrMetricText(
+                            clock,
+                            color: theme.inkMuted,
+                            textAlign: TextAlign.end,
+                          ),
                       ],
                       spacing: 8,
-                      max: true,
+                      runSpacing: 2,
+                      center: true,
                     ),
-                    BistreSpacing.only(s: 17).pad(
-                      bistreWrap(
-                        [
-                          InkText.caption(
-                            statusMeta,
-                            color: task.isRunning
-                                ? statusColor
-                                : theme.inkMuted,
-                            singleLine: true,
-                          ),
-                          if (elapsed.isNotEmpty)
-                            StudioLtrMetricText(
-                              elapsed,
-                              color: theme.inkSecondary,
-                              textAlign: TextAlign.end,
-                            ),
-                          if (task.exitCode != null)
-                            StudioLtrMetricText(
-                              'exit ${task.exitCode}',
-                              color: theme.inkMuted,
-                              textAlign: TextAlign.end,
-                            ),
-                          if (clock.isNotEmpty)
-                            StudioLtrMetricText(
-                              clock,
-                              color: theme.inkMuted,
-                              textAlign: TextAlign.end,
-                            ),
-                        ],
-                        spacing: 8,
-                        runSpacing: 2,
-                        center: true,
-                      ),
-                    ),
-                  ],
-                  spacing: 2,
-                  start: true,
-                ),
+                  ),
+                ],
+                spacing: 2,
+                start: true,
               ),
             ),
           ).exp,

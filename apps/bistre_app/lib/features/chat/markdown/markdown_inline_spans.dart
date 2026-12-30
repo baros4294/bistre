@@ -4,10 +4,10 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/search_highlight_spans.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
-import '../feed/search_highlight_spans.dart';
 import 'citation_popover.dart';
 import 'math_folio_view.dart';
 

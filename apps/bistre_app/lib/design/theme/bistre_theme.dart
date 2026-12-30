@@ -29,56 +29,56 @@ class BistreAccentOption {
       id: 'brass',
       dayPrimary: Color(0xFF764A0E),
       dayBrass: Color(0xFF6F400F),
-      nightPrimary: Color(0xFFD8A875),
+      nightPrimary: Color(0xFFE5B581),
       nightBrass: Color(0xFFE5BC80),
     ),
     BistreAccentOption(
       id: 'wax',
       dayPrimary: Color(0xFF57351C),
       dayBrass: Color(0xFF794B0B),
-      nightPrimary: Color(0xFFD6A675),
+      nightPrimary: Color(0xFFE5B583),
       nightBrass: Color(0xFFE5BC80),
     ),
     BistreAccentOption(
       id: 'umber',
       dayPrimary: Color(0xFF643B21),
       dayBrass: Color(0xFF74491A),
-      nightPrimary: Color(0xFFD29F7B),
+      nightPrimary: Color(0xFFE7B38E),
       nightBrass: Color(0xFFE1B382),
     ),
     BistreAccentOption(
       id: 'ochre',
       dayPrimary: Color(0xFF795001),
       dayBrass: Color(0xFF714415),
-      nightPrimary: Color(0xFFE0B675),
+      nightPrimary: Color(0xFFE1B775),
       nightBrass: Color(0xFFE4C586),
     ),
     BistreAccentOption(
       id: 'pine',
       dayPrimary: Color(0xFF22583C),
       dayBrass: Color(0xFF245D48),
-      nightPrimary: Color(0xFF87C49D),
+      nightPrimary: Color(0xFF8ECBA3),
       nightBrass: Color(0xFF93D2B4),
     ),
     BistreAccentOption(
       id: 'cobalt',
       dayPrimary: Color(0xFF214A7C),
       dayBrass: Color(0xFF21557E),
-      nightPrimary: Color(0xFF81B4E9),
+      nightPrimary: Color(0xFF8EC2F7),
       nightBrass: Color(0xFF8EC6F0),
     ),
     BistreAccentOption(
       id: 'slate',
       dayPrimary: Color(0xFF3D4C5A),
       dayBrass: Color(0xFF415966),
-      nightPrimary: Color(0xFFA0B5C6),
+      nightPrimary: Color(0xFFABC1D2),
       nightBrass: Color(0xFFA8C5D4),
     ),
     BistreAccentOption(
       id: 'plum',
       dayPrimary: Color(0xFF62355C),
       dayBrass: Color(0xFF644169),
-      nightPrimary: Color(0xFFD09DCB),
+      nightPrimary: Color(0xFFE1ADDC),
       nightBrass: Color(0xFFD7AFDD),
     ),
   ];
@@ -175,7 +175,7 @@ class BistreThemeData {
   static BistreThemeData resolve({
     required bool isDark,
     String themeId = '',
-    String accentPreset = 'brass',
+    String accentPreset = 'preset',
     String customAccentHex = '',
     BistreTypographyConfig typography = BistreTypographyConfig.defaults,
     bool reducedEffects = false,
@@ -256,10 +256,10 @@ class BistreThemeData {
     inkPrimary: Color(0xFFE6E1DB),
     inkSecondary: Color(0xFFC0BBB5),
     inkMuted: Color(0xFFA39E98),
-    accentWax: Color(0xFFD6A675),
+    accentWax: Color(0xFFE5B583),
     onAccentWax: Color(0xFF161411),
     accentBrass: Color(0xFFE5BC80),
-    statusOk: Color(0xFF86C49D),
+    statusOk: Color(0xFF8DCBA4),
     statusWarn: Color(0xFFDFB173),
     statusErr: Color(0xFFFAA29A),
     borderHairline: Color(0x52E6E1DB),
@@ -278,17 +278,25 @@ class BistreThemeData {
       Color(BistreContrast.storageSegmentArgb(kind, isDark: isDark));
 
   Color get contextRingTrack =>
-      reducedEffects ? borderControl : Color(isDark ? 0xFF6E6860 : 0xFFB4AA9C);
+      reducedEffects ? borderControl : Color(isDark ? 0xFF827B72 : 0xFF9B9082);
 
   Color recessedSurfaceOn(
     Color hostSurface, {
     double lightDepth = 0.055,
     double darkDepth = 0.42,
-  }) => Color.lerp(
-    hostSurface,
-    isDark ? scrim.withValues(alpha: 1.0) : inkPrimary,
-    isDark ? darkDepth : lightDepth,
-  )!;
+  }) {
+    if (!isDark) {
+      return Color.lerp(hostSurface, inkPrimary, lightDepth)!;
+    }
+    final ok = BistreHsv.oklchFromColor(hostSurface);
+    // Near-black surfaces (Pure Black bgCanvas) lift slightly so wells stay perceptible;
+    // higher dark surfaces step down cleanly without colliding with bgCanvas.
+    final step = (darkDepth * 0.075).clamp(0.018, 0.045);
+    final nextL = ok.l < 0.16
+        ? (ok.l + 0.038).clamp(0.0, 1.0)
+        : (ok.l - step).clamp(0.08, 1.0);
+    return BistreHsv.oklchToColor(ok.withLightness(nextL));
+  }
 
   Color get bgRecessed => recessedSurfaceOn(bgSurface);
 
@@ -423,7 +431,7 @@ class BistreThemePreset {
     inkPrimary: Color(0xFFDEDAD4),
     inkSecondary: Color(0xFFBAB6B0),
     inkMuted: Color(0xFFA09B95),
-    accentWax: Color(0xFFD4A371),
+    accentWax: Color(0xFFE6B481),
     onAccentWax: Color(0xFF0A0908),
     accentBrass: Color(0xFFE5BC80),
     statusOk: Color(0xFF85C39C),

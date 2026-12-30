@@ -29,6 +29,7 @@ import '../controller/folio_controller.dart';
 import 'folio_shell_overlays.dart';
 import 'folio_shell_parts.dart';
 import 'shell_layout_state.dart';
+import 'shell_overlay_host.dart';
 
 part 'folio_shell_panes.dart';
 
@@ -427,14 +428,25 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                       ),
                     ),
                   ),
-                  if (settingsOpen)
-                    ListenableBuilder(
-                      listenable: ctrl.stores.settings,
-                      builder: (_, _) => SettingsWorkspace(
-                        controller: ctrl,
-                        onRegisterBackHandler: (h) => _settingsBackHandler = h,
-                      ),
-                    ),
+                  PaletteOverlayHost(
+                    listenable: ctrl.stores.modal,
+                    isOpen: () => ctrl.settingsOpen,
+                    reduceMotionOverride: () => ctrl.reduceMotionOverride,
+                    builder: (visible, onExitComplete) =>
+                        ShellSurfaceTransition(
+                          visible: visible,
+                          onExitComplete: onExitComplete,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          child: ListenableBuilder(
+                            listenable: ctrl.stores.settings,
+                            builder: (_, _) => SettingsWorkspace(
+                              controller: ctrl,
+                              onRegisterBackHandler: (h) =>
+                                  _settingsBackHandler = h,
+                            ),
+                          ),
+                        ),
+                  ),
                 ],
               );
             },
