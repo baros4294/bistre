@@ -1,8 +1,10 @@
 //! Combined `bistre_app + bistre-daemon` steady-state RSS telemetry and interactive
 //! local hardware probe (`bistre-tool perf --mode interactive`).
 
+use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
+use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -13,9 +15,11 @@ use crate::size_check::TargetPlatform;
 use super::process::{ProcessMemory, capture_daemon_memory, capture_process_memory};
 use super::report::{PerfMetric, evaluate_metric, parse_perf_markers};
 use super::seed::{PerfScratch, resolve_desktop_app_env, resolve_perf_binaries};
+use super::{PipeCollectors, PipeStream, spawn_pipe_collectors};
 
 const MIB: u64 = 1024 * 1024;
 const INTERACTIVE_BOOT_TIMEOUT_SECS: u64 = 45;
+const STDERR_TAIL_LIMIT: usize = 20;
 
 /// Combined steady-state memory footprint across `bistre_app` and `bistre-daemon`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +164,104 @@ fn append_process_steady_metrics(metrics: &mut Vec<PerfMetric>, prefix: &str, me
     }
 }
 
+fn push_pipe_line(
+    stream: PipeStream,
+    line: String,
+    combined: &mut String,
+    stderr_tail: &mut VecDeque<String>,
+) {
+    combined.push_str(&line);
+    combined.push('\n');
+    if stream == PipeStream::Stderr {
+        if stderr_tail.len() == STDERR_TAIL_LIMIT {
+            stderr_tail.pop_front();
+        }
+        stderr_tail.push_back(line);
+    }
+}
+
+fn has_chat_ready_marker(combined: &str, probe_file: &Path) -> bool {
+    if parse_perf_markers(combined).chat_ready_ms.is_some() {
+        return true;
+    }
+    read_string_opt(probe_file)
+        .is_some_and(|text| parse_perf_markers(&text).chat_ready_ms.is_some())
+}
+
+fn format_stderr_tail(stderr_tail: &VecDeque<String>) -> String {
+    stderr_tail
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn format_early_exit_error(status: ExitStatus, stderr_tail: &str) -> String {
+    if stderr_tail.is_empty() {
+        format!("interactive app exited early ({status}) before emitting chat_ready_ms")
+    } else {
+        format!(
+            "interactive app exited early ({status}) before emitting chat_ready_ms; stderr tail:\n{stderr_tail}"
+        )
+    }
+}
+
+fn format_timeout_error(timeout: Duration, stderr_tail: &str) -> String {
+    let secs = timeout.as_secs();
+    if stderr_tail.is_empty() {
+        format!("interactive app did not emit chat_ready_ms within {secs}s")
+    } else {
+        format!(
+            "interactive app did not emit chat_ready_ms within {secs}s; stderr tail:\n{stderr_tail}"
+        )
+    }
+}
+
+pub(super) fn wait_for_interactive_ready(
+    child: &mut Child,
+    collectors: PipeCollectors,
+    probe_file: &Path,
+    timeout: Duration,
+) -> Result<PipeCollectors, String> {
+    let deadline = Instant::now() + timeout;
+    let mut combined = String::new();
+    let mut stderr_tail = VecDeque::with_capacity(STDERR_TAIL_LIMIT);
+
+    while Instant::now() < deadline {
+        while let Ok((stream, line)) = collectors.try_recv() {
+            push_pipe_line(stream, line, &mut combined, &mut stderr_tail);
+        }
+        if has_chat_ready_marker(&combined, probe_file) {
+            return Ok(collectors);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                for (stream, line) in collectors.join_and_drain() {
+                    push_pipe_line(stream, line, &mut combined, &mut stderr_tail);
+                }
+                let tail = format_stderr_tail(&stderr_tail);
+                return Err(format_early_exit_error(status, &tail));
+            }
+            Ok(None) => {}
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                collectors.join();
+                return Err(format!("failed to poll interactive app status: {err}"));
+            }
+        }
+        sleep_ms(100);
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    for (stream, line) in collectors.join_and_drain() {
+        push_pipe_line(stream, line, &mut combined, &mut stderr_tail);
+    }
+    let tail = format_stderr_tail(&stderr_tail);
+    Err(format_timeout_error(timeout, &tail))
+}
+
 /// Runs a single local interactive steady-state probe: launches the release desktop app
 /// with the seeded workspace, waits for readiness, lets the user exercise real flows
 /// (or settles for `settle_secs`), then samples `bistre_app` and `bistre-daemon` together.
@@ -176,25 +278,9 @@ pub(super) fn run_interactive_perf(
 
     let mut child = spawn_piped(&app_path, &[], &env_refs)?;
     let pid = child.id();
-    let deadline = Instant::now() + Duration::from_secs(INTERACTIVE_BOOT_TIMEOUT_SECS);
-    let mut ready = false;
-    while Instant::now() < deadline {
-        if let Some(text) = read_string_opt(&probe_file)
-            && parse_perf_markers(&text).chat_ready_ms.is_some()
-        {
-            ready = true;
-            break;
-        }
-        sleep_ms(100);
-    }
-
-    if !ready {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!(
-            "interactive app did not emit chat_ready_ms within {INTERACTIVE_BOOT_TIMEOUT_SECS}s"
-        ));
-    }
+    let collectors = spawn_pipe_collectors(&mut child);
+    let timeout = Duration::from_secs(INTERACTIVE_BOOT_TIMEOUT_SECS);
+    let collectors = wait_for_interactive_ready(&mut child, collectors, &probe_file, timeout)?;
 
     if io::stdin().is_terminal() && settle_secs == 0 {
         let mut stderr = io::stderr().lock();
@@ -214,6 +300,7 @@ pub(super) fn run_interactive_perf(
 
     let _ = child.kill();
     let _ = child.wait();
+    collectors.join();
 
     evaluate_interactive_metrics(app_mem, daemon_mem)
 }
