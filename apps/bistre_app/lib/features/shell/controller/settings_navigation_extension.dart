@@ -89,6 +89,8 @@ mixin SettingsNavigationMixin
       prefs.pendingSettingsSectionKey = null;
 
   void _openSettingsAndNotify(SettingsTab tab) {
+    if (folio.inspectingTurnNode != null) folio.closeTurnDetails();
+    if (folio.previewingAttachment != null) folio.closeAttachmentPreview();
     unawaited(
       folio.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
     );

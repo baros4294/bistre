@@ -172,6 +172,8 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     reduceMotionOverride: widget.reduceMotionOverride,
   );
 
+  bool get _snap => _reduce || !TickerMode.valuesOf(context).enabled;
+
   @override
   void initState() {
     super.initState();
@@ -189,7 +191,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_reduce) {
+    if (_snap) {
       if (_opacity.isAnimating) _opacity.stop();
       _opacity.value = _closing ? 0 : 1;
       _started = true;
@@ -228,7 +230,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     final reopened = _overlayDepth == 0;
     if (reopened) _overlayDepth = HoverHint.beginOverlay();
     if ((_closing || reopened) && mounted) setState(() => _closing = false);
-    if (mounted && _reduce) {
+    if (mounted && _snap) {
       _opacity.value = 1;
     } else {
       _opacity.forward().ignore();
@@ -243,7 +245,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
 
   void _fadeOut(VoidCallback done) {
     if (_closing) return;
-    if (_reduce) {
+    if (_snap) {
       _endOverlay();
       done();
       return;

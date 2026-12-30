@@ -87,6 +87,10 @@ class UiPrefsStore extends ChangeNotifier {
         : null;
     commandPaletteOpen = false;
     shortcutsOverlayOpen = false;
+    globalSearchOpen = false;
+    pinnedPanelOpen = false;
+    rewindMenuOpen = false;
+    rewindCheckpointId = null;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
     settingsOpen = true;
