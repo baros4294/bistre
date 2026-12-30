@@ -343,9 +343,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       child: LayoutBuilder(
         builder: (_, box) {
           final shortViewport = box.maxHeight < 320;
-          final pinnedUnified =
-              !shortViewport && (highScale || _openFilterMenu.isNotEmpty);
-          final unified = shortViewport || pinnedUnified;
+          final scrollFooter = shortViewport || highScale;
+          final pinnedUnified = !scrollFooter && _openFilterMenu.isNotEmpty;
+          final unified = scrollFooter || pinnedUnified;
           final list = _buildModelList(
             theme,
             l10n,
@@ -368,12 +368,12 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   child: bistreColumn([
                     top,
                     if (_openFilterMenu.isEmpty) items.isEmpty ? empty : list,
-                    if (shortViewport) footer,
+                    if (scrollFooter) footer,
                   ]),
                 ),
               ),
             );
-            if (shortViewport) return scrollBody;
+            if (scrollFooter) return scrollBody;
             return bistreColumn([Flexible(child: scrollBody), footer]);
           }
           return bistreColumn([

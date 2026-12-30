@@ -246,9 +246,9 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       '$hitPct',
     );
     return LabelControlLayout(
-      gap: 8,
+      gap: 12,
       stackGap: 2,
-      minLabelWidth: 120,
+      minLabelWidth: 140,
       label: usage,
       control: InkText.caption(
         cacheText,
