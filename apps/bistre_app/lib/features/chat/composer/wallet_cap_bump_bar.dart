@@ -157,6 +157,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
       ),
       DisclosureReveal(
         open: _customOpen,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
         child: BistreSpacing.only(t: 8).pad(
           bistreWrap(
             [

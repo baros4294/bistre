@@ -7,6 +7,7 @@ import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/primitives/tap_target_expander.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -99,27 +100,30 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
             : theme.reducedEffects
             ? theme.bgSurface
             : theme.bgSurface.withValues(alpha: theme.isDark ? 0.38 : 0.45),
-        child: BistreSpacing.xy(14, 9).pad(
-          bistreRow(
-            [
-              InkText(
-                label,
-                role: InkTextRole.labelStrong,
-                color: theme.inkPrimary,
-                singleLine: true,
-                tabularFigures: true,
-              ).exp,
-              VSyncDisclosureChevron(
-                open: _open,
-                size: 12,
-                color: theme.inkMuted,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
+        child: BistreSpacing.xy(14, 9)
+            .pad(
+              bistreRow(
+                [
+                  InkText(
+                    label,
+                    role: InkTextRole.labelStrong,
+                    color: theme.inkPrimary,
+                    singleLine: true,
+                    tabularFigures: true,
+                  ).exp,
+                  VSyncDisclosureChevron(
+                    open: _open,
+                    size: 12,
+                    color: theme.inkMuted,
+                    reduceMotionOverride:
+                        widget.controller.reduceMotionOverride,
+                  ),
+                ],
+                spacing: 8,
+                max: true,
               ),
-            ],
-            spacing: 8,
-            max: true,
-          ),
-        ),
+            )
+            .constrain(minHeight: minTapTargetFor(context)),
       ),
     );
   }
@@ -129,24 +133,27 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     String label,
     VoidCallback? onTap, {
     bool destructive = false,
-  }) => BistreInteractive(
-    semanticsLabel: label,
-    focusBorderRadius: BistreRadius.r6,
-    onTap: onTap,
-    builder: (_, hovered, _) => bistrePanel(
-      hovered && onTap != null ? theme.hoverTint : const Color(0x00000000),
-      radius: BistreRadius.tiny,
-      border: theme.reducedEffects ? theme.borderControl : null,
-      padding: BistreSpacing.xy(8, 5),
-      child: InkText.caption(
-        label,
-        color: onTap == null
-            ? theme.inkMuted
-            : destructive
-            ? theme.statusErr
-            : theme.inkSecondary,
-        fontWeight: FontWeight.w500,
-        singleLine: true,
+  }) => AdaptiveTapTarget(
+    compact: true,
+    child: BistreInteractive(
+      semanticsLabel: label,
+      focusBorderRadius: BistreRadius.r6,
+      onTap: onTap,
+      builder: (_, hovered, _) => bistrePanel(
+        hovered && onTap != null ? theme.hoverTint : const Color(0x00000000),
+        radius: BistreRadius.tiny,
+        border: theme.reducedEffects ? theme.borderControl : null,
+        padding: BistreSpacing.xy(8, 5),
+        child: InkText.caption(
+          label,
+          color: onTap == null
+              ? theme.inkMuted
+              : destructive
+              ? theme.statusErr
+              : theme.inkSecondary,
+          fontWeight: FontWeight.w500,
+          singleLine: true,
+        ),
       ),
     ),
   );

@@ -16,6 +16,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
+import '../shared/settings_rows.dart' show buildSettingsSearchField;
 import 'app_skills_section.dart';
 import 'shared_memory_section.dart';
 import 'shared_schedule_section.dart';
@@ -152,17 +153,14 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           children: [
             if (skills.length > 3)
               BistreSpacing.xy(BistreSpacing.s4, 10).pad(
-                QuillInput(
-                  key: const Key('workspace_skills_search_input'),
+                buildSettingsSearchField(
+                  l10n,
+                  fieldKey: const Key('workspace_skills_search_input'),
                   controller: _skillSearchCtrl,
                   focusNode: _skillSearchFocus,
                   placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                  semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
-                  maxLines: 1,
-                  inset: true,
-                  submitOnEnter: false,
-                  onChanged: (v) => setState(() => _skillQuery = v),
-                  onSubmitted: () {},
+                  onChanged: () =>
+                      setState(() => _skillQuery = _skillSearchCtrl.text),
                 ),
               ),
             if (skills.isEmpty)

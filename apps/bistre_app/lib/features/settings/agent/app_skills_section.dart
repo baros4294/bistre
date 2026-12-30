@@ -12,7 +12,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_rows.dart' show SettingsInputActionBar;
+import '../shared/settings_rows.dart'
+    show SettingsInputActionBar, buildSettingsSearchField;
 
 /// Settings > Memory > Bistre's skills: the skills offered in every chat with tools
 /// on, installed from a GitHub link, a folder, or a zip or `SKILL.md` file (a reinstall
@@ -149,17 +150,13 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
         ),
         if (appSkills.length > 3)
           BistreSpacing.xy(BistreSpacing.s4, 10).pad(
-            QuillInput(
-              key: const Key('app_skills_search_input'),
+            buildSettingsSearchField(
+              l10n,
+              fieldKey: const Key('app_skills_search_input'),
               controller: _filterCtrl,
               focusNode: _filterFocus,
               placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-              semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
-              maxLines: 1,
-              inset: true,
-              submitOnEnter: false,
-              onChanged: (v) => setState(() => _filterQuery = v),
-              onSubmitted: () {},
+              onChanged: () => setState(() => _filterQuery = _filterCtrl.text),
             ),
           ),
         if (appSkills.isEmpty)
@@ -179,32 +176,35 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
         else
           for (final sk in filtered)
             BistreSpacing.xy(BistreSpacing.s4, 12).pad(
-              bistreRow([
-                bistreColumn([
-                  InkText.label(sk.name),
-                  if (sk.description.isNotEmpty)
-                    InkText.caption(
-                      sk.description,
-                      color: theme.inkSecondary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+              bistreRow(
+                [
+                  bistreColumn([
+                    InkText.label(sk.name),
+                    if (sk.description.isNotEmpty)
+                      InkText.caption(
+                        sk.description,
+                        color: theme.inkSecondary,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ], start: true).exp,
+                  buildSkillEnableSwitch(ctrl, l10n, sk.name),
+                  AdaptiveTapTarget(
+                    compact: true,
+                    child: BistreTwoPressConfirmButton.icon(
+                      key: ValueKey('skill_remove_${sk.path}'),
+                      semanticsLabel: l10n.t(L10nKey.skillsRemove, {
+                        'name': sk.name,
+                      }),
+                      confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+                      onConfirmed: () =>
+                          unawaited(ctrl.libraryController.removeAppSkill(sk)),
                     ),
-                ], start: true).exp,
-                buildSkillEnableSwitch(ctrl, l10n, sk.name),
-                const SizedBox(width: 6),
-                AdaptiveTapTarget(
-                  compact: true,
-                  child: BistreTwoPressConfirmButton.icon(
-                    key: ValueKey('skill_remove_${sk.path}'),
-                    semanticsLabel: l10n.t(L10nKey.skillsRemove, {
-                      'name': sk.name,
-                    }),
-                    confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
-                    onConfirmed: () =>
-                        unawaited(ctrl.libraryController.removeAppSkill(sk)),
                   ),
-                ),
-              ], max: true),
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
+              ),
             ),
       ],
     );
