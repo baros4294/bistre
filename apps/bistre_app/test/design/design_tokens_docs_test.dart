@@ -70,7 +70,7 @@ Map<String, Color> _designTableTokenMap(BistreThemeData t) => <String, Color>{
 void main() {
   final repoRoot = _resolveRepoRoot();
 
-  group('Design tokens and docs parity', () {
+  group('Design token docs parity', () {
     test(
       'docs/tokens/sepia_palettes.json matches BistreThemePreset.presets',
       () {
@@ -120,7 +120,7 @@ void main() {
       },
     );
 
-    test('docs/UI_DESIGN.md Light Bistre and Dark Bistre tokens match BistreThemeData', () {
+    test('docs/UI_DESIGN.md theme tokens match BistreThemeData', () {
       final md = File('${repoRoot.path}/docs/UI_DESIGN.md').readAsStringSync();
       final rowRe = RegExp(
         r'^- `([^`]+)`: Light Bistre `([^`]+)`[^,]*, Dark Bistre `([^`]+)`',
@@ -156,7 +156,7 @@ void main() {
       expect(mismatches, isEmpty, reason: mismatches.join('\n'));
     });
 
-    test('docs/UI_DESIGN.md radii and breakpoints match BistreRadius and BistreBreakpoints', () {
+    test('docs/UI_DESIGN.md layout geometry matches token constants', () {
       final md = File('${repoRoot.path}/docs/UI_DESIGN.md').readAsStringSync();
       final radiiMatch = RegExp(
         r'^- Radii \(`BistreRadius`\): (.+)$',
@@ -214,42 +214,39 @@ void main() {
       );
     });
 
-    test(
-      'Show, Don\'t Tell standard is codified and redundant keys stay removed',
-      () {
-        final uiDoc = File('${repoRoot.path}/docs/UI_DESIGN.md')
-            .readAsStringSync();
-        final skillDoc = File(
-          '${repoRoot.path}/.agents/skills/fullstack-architect/SKILL.md',
-        ).readAsStringSync();
-        final agentsDoc = File('${repoRoot.path}/AGENTS.md').readAsStringSync();
-        final enRaw = File('${repoRoot.path}/l10n/catalog/en.bistre-l10n.json')
-            .readAsStringSync();
-        final entries =
-            (jsonDecode(enRaw) as Map<String, Object?>)['entries']!
-                as Map<String, Object?>;
+    test('Show, Don\'t Tell standard codified with redundant keys removed', () {
+      final uiDoc = File('${repoRoot.path}/docs/UI_DESIGN.md')
+          .readAsStringSync();
+      final skillDoc = File(
+        '${repoRoot.path}/.agents/skills/fullstack-architect/SKILL.md',
+      ).readAsStringSync();
+      final agentsDoc = File('${repoRoot.path}/AGENTS.md').readAsStringSync();
+      final enRaw = File('${repoRoot.path}/l10n/catalog/en.bistre-l10n.json')
+          .readAsStringSync();
+      final entries =
+          (jsonDecode(enRaw) as Map<String, Object?>)['entries']!
+              as Map<String, Object?>;
 
-        expect(uiDoc, contains("## Show, Don't Tell"));
-        expect(skillDoc, contains("Show, don't tell:"));
-        expect(agentsDoc, contains("show-don't-tell"));
-        expect(uiDoc.contains('\u2014'), isFalse);
-        expect(skillDoc.contains('\u2014'), isFalse);
-        expect(agentsDoc.contains('\u2014'), isFalse);
+      expect(uiDoc, contains("## Show, Don't Tell"));
+      expect(skillDoc, contains("Show, don't tell:"));
+      expect(agentsDoc, contains("show-don't-tell"));
+      expect(uiDoc.contains('\u2014'), isFalse);
+      expect(skillDoc.contains('\u2014'), isFalse);
+      expect(agentsDoc.contains('\u2014'), isFalse);
 
-        const removedKeys = <String>[
-          'provider.add_subtitle',
-          'settings.general.shortcuts_hint',
-          'settings.engine.telemetry',
-          'settings.agent.mcp_empty_hint',
-          'settings.sleep.section_subtitle',
-          'chat.thinking_hint',
-          'chat.media_hint',
-          'chat.media.choice_hint',
-          'chat.media.default_hint',
-          'chat.effort.fixed_hint',
-        ];
-        expect(removedKeys.where(entries.containsKey), isEmpty);
-      },
-    );
+      const removedKeys = <String>[
+        'provider.add_subtitle',
+        'settings.general.shortcuts_hint',
+        'settings.engine.telemetry',
+        'settings.agent.mcp_empty_hint',
+        'settings.sleep.section_subtitle',
+        'chat.thinking_hint',
+        'chat.media_hint',
+        'chat.media.choice_hint',
+        'chat.media.default_hint',
+        'chat.effort.fixed_hint',
+      ];
+      expect(removedKeys.where(entries.containsKey), isEmpty);
+    });
   });
 }
