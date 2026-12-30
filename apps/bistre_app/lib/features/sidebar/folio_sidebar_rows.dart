@@ -290,7 +290,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
           behavior: HitTestBehavior.translucent,
           onLongPress: isTouchPlatform && hasActions ? _menu.show : null,
           child: ValueListenableBuilder<bool>(
-            valueListenable: _menu.openListenable,
+            valueListenable: _menu.mountedListenable,
             builder: (_, menuOpen, _) => _sidebarRowFrame(
               theme,
               isSelected: widget.isSelected,
