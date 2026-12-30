@@ -264,22 +264,22 @@ extension _FolioShellPanes on _FolioShellScreenState {
         max: true,
       ),
     );
-    Widget headerRow(bool stack) => ValueListenableBuilder<bool>(
+    final headerContent = ValueListenableBuilder<bool>(
       valueListenable: ctrl.sidebarOpenNotifier,
-      builder: (_, sidebarOpen, _) {
-        final trailing = ChatHeaderActions(
+      builder: (_, sidebarOpen, _) => LabelControlLayout(
+        label: leadingRow,
+        control: ChatHeaderActions(
           controller: ctrl,
           isWide: isWide,
           sidebarOpen: sidebarOpen,
           onToggleSearch: _toggleSearch,
-        );
-        return stack
-            ? bistreColumn([
-                leadingRow,
-                trailing.align(AlignmentDirectional.centerEnd),
-              ], spacing: 4)
-            : Row(spacing: gap, children: [leadingRow.exp, trailing]);
-      },
+        ),
+        gap: gap,
+        stackGap: 4,
+        minLabelWidth: 220,
+        alignStackedControlEnd: true,
+        forceStacked: isWide && scale >= kHeaderStackTextScale ? null : false,
+      ),
     );
     final hPad = tightPhone ? 8.0 : 16.0;
     return bistreColumn([
@@ -288,13 +288,10 @@ extension _FolioShellPanes on _FolioShellScreenState {
         constraints: BoxConstraints(
           minHeight: tightPhone ? 46.0 : BistreSpacing.topBarHeight,
         ),
-        child: BistreSpacing.xy(hPad, tightPhone ? 6.0 : 8.0).pad(
-          isWide && scale >= kHeaderStackTextScale
-              ? LayoutBuilder(
-                  builder: (_, c) => headerRow(c.maxWidth / scale < 600),
-                )
-              : headerRow(false),
-        ),
+        child: BistreSpacing.xy(
+          hPad,
+          tightPhone ? 6.0 : 8.0,
+        ).pad(headerContent),
       ),
       const FolioDivider(),
       ?_inlineFind.buildSlot(
