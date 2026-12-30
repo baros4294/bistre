@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # squash-merge verified PRs and delete merged head branches
-      pull-requests: write # approve Dependabot PRs and inspect PR metadata and reviews
+      pull-requests: write # approve blocked bot PRs and inspect PR metadata and reviews
       checks: read # verify CI check run succeeded on exact head SHA
       actions: write # dispatch CI on main when falling back to GITHUB_TOKEN
     steps:
@@ -79,10 +79,6 @@ jobs:
 
           HOLD_LABELS = frozenset({"do-not-merge", "hold", "wip", "no-automerge"})
           TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-          STITCH_BOTS = frozenset({"google-labs-stitch[bot]", "app/google-labs-stitch"})
-          ACTIONS_BOTS = frozenset({"github-actions[bot]", "app/github-actions"})
-          DEPENDABOT_BOTS = frozenset({"dependabot[bot]", "app/dependabot"})
-          PERMANENT_BRANCHES = frozenset({"main", "assets", "stitch/pr-assets"})
           MERGEABLE_STATES = frozenset({"clean", "has_hooks"})
           DECISIVE_REVIEWS = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
 
@@ -123,7 +119,7 @@ jobs:
 
           state = {
               "default_branch": "",
-              "token_owner": None,
+              "branch_protected": {},
               "deleted": set(),
               "failed_sha": {},
               "failed_prs": [],
@@ -137,8 +133,24 @@ jobs:
                   state["default_branch"] = out.strip() if rc == 0 and out.strip() else "main"
               return state["default_branch"]
 
-          def is_permanent_branch(branch: str) -> bool:
-              return branch in PERMANENT_BRANCHES or branch == default_branch()
+          def check_branch_protected(branch: str) -> str:
+              cached = state["branch_protected"].get(branch)
+              if cached is not None:
+                  return cached
+              rc, out, err = gh_retry(["api", f"repos/{repo}/branches/{encode_ref(branch)}"], check=False)
+              if rc != 0:
+                  if NOT_FOUND_RE.search(f"{err}\n{out}".lower()):
+                      return "missing"
+                  sys.stderr.write(f"WARNING: branch lookup failed for '{branch}': {err or out}\n")
+                  return "error"
+              try:
+                  protected = json.loads(out or "{}").get("protected")
+              except json.JSONDecodeError:
+                  sys.stderr.write(f"WARNING: invalid branch metadata for '{branch}'\n")
+                  return "error"
+              status = "unprotected" if protected is False else "protected"
+              state["branch_protected"][branch] = status
+              return status
 
           def find_hold_label(pr: dict) -> str:
               for lbl in pr.get("labels") or []:
@@ -152,24 +164,22 @@ jobs:
               if not branch or head_repo != repo:
                   print(f"Skipping branch '{branch}' ({ctx}): fork or empty.")
                   return False
-              if is_permanent_branch(branch):
-                  print(f"Skipping branch '{branch}' ({ctx}): refusing to delete permanent branch.")
+              if branch == default_branch():
+                  print(f"Skipping branch '{branch}' ({ctx}): refusing to delete default branch.")
                   return False
               if known_protected is True:
                   print(f"Skipping branch '{branch}' ({ctx}): branch is protected.")
                   return False
               enc = encode_ref(branch)
               if known_protected is None:
-                  rc, out, err = gh_retry(["api", f"repos/{repo}/branches/{enc}"], check=False)
-                  if rc != 0:
-                      if NOT_FOUND_RE.search(f"{err}\n{out}".lower()):
-                          print(f"Branch '{branch}' already deleted ({ctx}).")
-                          state["deleted"].add(branch)
-                          return True
-                      sys.stderr.write(f"WARNING: branch lookup failed for '{branch}' ({ctx}): {err or out}\n")
-                      return False
-                  if json.loads(out or "{}").get("protected"):
-                      print(f"Skipping branch '{branch}' ({ctx}): branch is protected.")
+                  status = check_branch_protected(branch)
+                  if status == "missing":
+                      print(f"Branch '{branch}' already deleted ({ctx}).")
+                      state["deleted"].add(branch)
+                      return True
+                  if status != "unprotected":
+                      if status == "protected":
+                          print(f"Skipping branch '{branch}' ({ctx}): branch is protected.")
                       return False
               rc, out, err = gh_retry(["api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{enc}"], check=False)
               if rc == 0 or REF_MISSING_RE.search(f"{err}\n{out}".lower()):
@@ -220,61 +230,63 @@ jobs:
                       latest[reviewer] = rev_state
               return any(st == "CHANGES_REQUESTED" for st in latest.values())
 
-          def is_eligible(pr: dict, pr_num: int, head_sha: str) -> tuple[bool, bool]:
-              head_ref = (pr.get("head") or {}).get("ref") or ""
-              author = (pr.get("user") or {}).get("login") or ""
+          def is_eligible(pr: dict, pr_num: int, head_sha: str, target_branch: str) -> tuple[bool, bool]:
+              head = pr.get("head") or {}
+              head_ref = head.get("ref") or ""
+              head_repo = (head.get("repo") or {}).get("full_name") or ""
+              base_ref = (pr.get("base") or {}).get("ref") or ""
+              user = pr.get("user") or {}
+              is_bot = str(user.get("type") or "") == "Bot"
               assoc = str(pr.get("author_association") or "").upper()
-              if not head_ref or is_permanent_branch(head_ref):
+              if not head_ref or head_ref == target_branch or base_ref != target_branch or head_repo != repo:
                   return False, False
-              if head_ref.startswith("dependabot/") and author in DEPENDABOT_BOTS:
-                  return True, True
-              if assoc in TRUSTED_ASSOCIATIONS:
-                  return True, False
-              if head_ref.startswith("stitch/") and author in STITCH_BOTS:
-                  return True, False
-              if (head_ref.startswith("chore/sync-goldens-") or head_ref == "chore/release-train") and author in ACTIONS_BOTS:
-                  return True, False
-              if head_ref == "chore/release-train" and used_custom:
-                  if state["token_owner"] is None:
-                      rc, out, _ = gh_retry(["api", "user", "--jq", '.login // ""'], check=False)
-                      if rc != 0:
-                          state["failed_sha"][pr_num] = head_sha
-                          state["failed_prs"].append(f"#{pr_num}")
-                          return False, False
-                      state["token_owner"] = out.strip()
-                  if state["token_owner"] and author == state["token_owner"]:
-                      return True, False
-              return False, False
+              if not (is_bot or assoc in TRUSTED_ASSOCIATIONS):
+                  return False, False
+              status = check_branch_protected(head_ref)
+              if status == "error":
+                  state["failed_sha"][pr_num] = head_sha
+                  state["failed_prs"].append(f"#{pr_num}")
+                  return False, False
+              if status != "unprotected":
+                  return False, False
+              return True, is_bot
 
-          def pr_snapshot_matches(detail: dict, head_sha: str) -> bool:
+          def pr_snapshot_matches(detail: dict, head_sha: str, target_branch: str) -> bool:
               head = detail.get("head") or {}
               return (
                   detail.get("state") == "open"
                   and not detail.get("draft")
-                  and (detail.get("base") or {}).get("ref") == "main"
+                  and (detail.get("base") or {}).get("ref") == target_branch
                   and (head.get("repo") or {}).get("full_name") == repo
                   and (head.get("sha") or "") == head_sha
                   and not find_hold_label(detail)
               )
 
-          def process_pr(pr: dict) -> None:
+          def process_pr(pr: dict, target_branch: str) -> None:
               pr_num = int(pr["number"])
               head = pr.get("head") or {}
               head_ref = head.get("ref") or ""
               head_sha = head.get("sha") or ""
               head_repo = (head.get("repo") or {}).get("full_name") or ""
-              author = (pr.get("user") or {}).get("login") or ""
-              if state["failed_sha"].get(pr_num) == head_sha:
+              user = pr.get("user") or {}
+              author = user.get("login") or ""
+              user_type = str(user.get("type") or "")
+              if not head_sha or state["failed_sha"].get(pr_num) == head_sha:
                   return
-              if pr.get("state") != "open" or pr.get("draft") or (pr.get("base") or {}).get("ref") != "main" or head_repo != repo:
+              if (
+                  pr.get("state") != "open"
+                  or pr.get("draft")
+                  or (pr.get("base") or {}).get("ref") != target_branch
+                  or head_repo != repo
+              ):
                   return
               hold = find_hold_label(pr)
               if hold:
                   print(f"PR #{pr_num} ({head_ref}) has hold label '{hold}'; skipping.")
                   return
-              eligible, is_dep = is_eligible(pr, pr_num, head_sha)
+              eligible, is_bot = is_eligible(pr, pr_num, head_sha, target_branch)
               if not eligible:
-                  print(f"PR #{pr_num} (branch '{head_ref}', author '{author}') not eligible for automerge; skipping.")
+                  print(f"PR #{pr_num} (branch '{head_ref}', author '{author}', type '{user_type}') not eligible; skipping.")
                   return
               rc, out, _ = gh_retry(
                   ["api", "--paginate", f"repos/{repo}/commits/{head_sha}/check-runs?check_name=ci-gate&per_page=100"],
@@ -297,16 +309,16 @@ jobs:
               detail = poll_pr_detail(pr_num, head_sha, pr if "mergeable_state" in pr else None)
               if detail is None:
                   return
-              if not pr_snapshot_matches(detail, head_sha):
+              if not pr_snapshot_matches(detail, head_sha, target_branch):
                   print(f"PR #{pr_num} ({head_ref}) state changed during poll; skipping.")
                   return
               mergeable = detail.get("mergeable")
               m_state = str(detail.get("mergeable_state") or "")
-              if is_dep and m_state == "blocked" and mergeable is not False:
+              if is_bot and m_state == "blocked" and mergeable is not False:
                   gh_retry(["pr", "review", str(pr_num), "--repo", repo, "--approve"], check=False)
                   detail = poll_pr_detail(pr_num, head_sha, None)
-                  if detail is None or not pr_snapshot_matches(detail, head_sha):
-                      print(f"PR #{pr_num} changed or failed poll after Dependabot approval; skipping.")
+                  if detail is None or not pr_snapshot_matches(detail, head_sha, target_branch):
+                      print(f"PR #{pr_num} changed or failed poll after bot approval; skipping.")
                       return
                   mergeable = detail.get("mergeable")
                   m_state = str(detail.get("mergeable_state") or "")
@@ -323,11 +335,11 @@ jobs:
                   state["failed_prs"].append(f"#{pr_num}")
                   return
               print(f"Squash-merged PR #{pr_num} ({head_ref} @ {head_sha}).")
-              delete_head_branch(head_ref, head_repo, f"PR #{pr_num}")
+              delete_head_branch(head_ref, head_repo, f"PR #{pr_num}", known_protected=False)
               state["merged"] += 1
               state["pass_merged"] += 1
 
-          def sweep_stale_branches() -> None:
+          def sweep_stale_branches(target_branch: str) -> None:
               max_b = int(os.environ.get("AUTOMERGE_SWEEP_MAX_BRANCHES", "25"))
               if max_b < 1:
                   raise SystemExit("ERROR: AUTOMERGE_SWEEP_MAX_BRANCHES must be >= 1")
@@ -338,7 +350,7 @@ jobs:
               inspected = deleted = 0
               for br in sorted(parse_json_pages(out), key=lambda b: b.get("name", "")):
                   name = br.get("name") or ""
-                  if not name or is_permanent_branch(name) or name in state["deleted"] or br.get("protected"):
+                  if not name or name == target_branch or name in state["deleted"] or br.get("protected") is not False:
                       continue
                   if inspected >= max_b:
                       print(f"Stale sweep: reached max inspected branches ({max_b}); stopping.")
@@ -354,6 +366,7 @@ jobs:
                   tip_sha = (br.get("commit") or {}).get("sha") or ""
                   if tip_sha and any(
                       p.get("merged_at")
+                      and (p.get("base") or {}).get("ref") == target_branch
                       and (p.get("head") or {}).get("ref") == name
                       and ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo
                       and (p.get("head") or {}).get("sha") == tip_sha
@@ -363,30 +376,32 @@ jobs:
                           deleted += 1
               print(f"Stale branch sweep complete (inspected={inspected}, deleted={deleted}).")
 
-          print(f"Starting automerge sweeper (event={event_name}, input_pr={input_pr or '<queue>'}).")
+          target_branch = default_branch()
+          print(f"Starting automerge sweeper (event={event_name}, target={target_branch}, input_pr={input_pr or '<queue>'}).")
           if input_pr:
               if not input_pr.isdigit():
                   raise SystemExit(f"ERROR: invalid pr_number '{input_pr}'")
               _, pr_raw, _ = gh_retry(["api", f"repos/{repo}/pulls/{input_pr}"])
-              process_pr(json.loads(pr_raw))
+              process_pr(json.loads(pr_raw), target_branch)
           else:
               max_passes = int(os.environ.get("AUTOMERGE_MAX_PASSES", "10"))
               if max_passes < 1:
                   raise SystemExit("ERROR: AUTOMERGE_MAX_PASSES must be >= 1")
+              base_q = urllib.parse.quote(target_branch, safe="")
               for _ in range(max_passes):
                   state["pass_merged"] = 0
-                  _, raw, _ = gh_retry(["api", "--paginate", f"repos/{repo}/pulls?state=open&base=main&per_page=100"])
+                  _, raw, _ = gh_retry(["api", "--paginate", f"repos/{repo}/pulls?state=open&base={base_q}&per_page=100"])
                   prs = sorted(parse_json_pages(raw), key=lambda p: int(p["number"]))
                   for pr in prs:
-                      process_pr(pr)
+                      process_pr(pr, target_branch)
                   if state["pass_merged"] == 0:
                       break
 
           if state["merged"] > 0 and not used_custom:
-              gh_retry(["workflow", "run", "ci.yml", "--repo", repo, "--ref", "main"])
-              print(f"Dispatched ci.yml on main after merging {state['merged']} PR(s).")
+              gh_retry(["workflow", "run", "ci.yml", "--repo", repo, "--ref", target_branch])
+              print(f"Dispatched ci.yml on {target_branch} after merging {state['merged']} PR(s).")
 
-          sweep_stale_branches()
+          sweep_stale_branches(target_branch)
           if state["failed_prs"]:
               raise SystemExit(f"ERROR: failed to merge PR(s): {' '.join(state['failed_prs'])}")
           PY

@@ -78,8 +78,10 @@ def _make_pr(
     *,
     state: str = "clean",
     repo: str = "owner/bistre",
+    base_ref: str = "main",
     draft: bool = False,
     assoc: str = "OWNER",
+    user_type: str = "User",
     labels: list[str] | None = None,
     mergeable: bool | None = None,
 ) -> dict:
@@ -90,9 +92,9 @@ def _make_pr(
         "draft": draft,
         "author_association": assoc,
         "labels": [{"name": lbl} for lbl in (labels or [])],
-        "base": {"ref": "main"},
+        "base": {"ref": base_ref},
         "head": {"ref": ref, "sha": sha, "repo": {"full_name": repo}},
-        "user": {"login": author},
+        "user": {"login": author, "type": user_type},
         "mergeable": resolved_mergeable,
         "mergeable_state": state,
     }
@@ -110,8 +112,6 @@ def save():
 
 if args[:2] == ["api", "repos/owner/bistre"] and "--jq" in args:
     print("main")
-elif args[:2] == ["api", "user"]:
-    print(st.get("token_owner", "owner"))
 elif args[0] == "api" and "pulls?state=open&base=main" in " ".join(args):
     print(json.dumps(st["open_prs"]))
 elif args[0] == "api" and "/check-runs?" in " ".join(args):
@@ -217,22 +217,39 @@ else:
 
 
 class WorkflowBehaviorTests(unittest.TestCase):
-    def test_automerge_trusted_owners_bots_fork_refusal(self) -> None:
+    def test_automerge_universal_owner_bot_fork_refusal(self) -> None:
+        wf_text = (WORKFLOWS_DIR / "automerge.yml").read_text(encoding="utf-8")
+        for forbidden in (
+            "google-labs-stitch",
+            "github-actions[bot]",
+            "dependabot[bot]",
+            "chore/sync-goldens",
+            "chore/release-train",
+            "dependabot/",
+            "stitch/",
+            "stitch/pr-assets",
+            "assets",
+            "PERMANENT_BRANCHES",
+        ):
+            self.assertNotIn(forbidden, wf_text)
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             _install_python_shim(root, "gh", _AUTOMERGE_STUB)
             state_path = root / "state.json"
             good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
-            shas = [c * 40 for c in "abcdefg"]
+            shas = [c * 40 for c in "abcdefghij"]
             state = {
                 "open_prs": [
                     _make_pr(10, "phase2/clean-sheet-dag-ui", shas[0], "owner", assoc="OWNER"),
-                    _make_pr(11, "feat/collab-fix", shas[1], "collab", assoc="COLLABORATOR"),
-                    _make_pr(12, "stitch/ui-fix", shas[2], "google-labs-stitch[bot]", assoc="CONTRIBUTOR"),
-                    _make_pr(13, "dependabot/cargo/serde-1", shas[3], "dependabot[bot]", state="blocked", assoc="CONTRIBUTOR"),
-                    _make_pr(14, "chore/release-train", shas[4], "github-actions[bot]", assoc="CONTRIBUTOR"),
-                    _make_pr(15, "phase2/fork-pr", shas[5], "ext", repo="fork/bistre", assoc="NONE"),
-                    _make_pr(16, "feat/untrusted", shas[6], "random-user", assoc="CONTRIBUTOR"),
+                    _make_pr(11, "feat/member-fix", shas[1], "member", assoc="MEMBER"),
+                    _make_pr(12, "feat/collab-fix", shas[2], "collab", assoc="COLLABORATOR"),
+                    _make_pr(13, "any/custom-bot-branch", shas[3], "custom-app[bot]", assoc="NONE", user_type="Bot"),
+                    _make_pr(14, "deps/update-serde", shas[4], "any-bot[bot]", state="blocked", assoc="CONTRIBUTOR", user_type="Bot"),
+                    _make_pr(15, "feat/fork-human", shas[5], "ext", repo="fork/bistre", assoc="NONE"),
+                    _make_pr(16, "feat/fork-bot", shas[6], "ext-bot[bot]", repo="fork/bistre", assoc="NONE", user_type="Bot"),
+                    _make_pr(17, "feat/fork-owner", shas[7], "owner", repo="fork/bistre", assoc="OWNER"),
+                    _make_pr(18, "feat/untrusted-human", shas[8], "random-user", assoc="CONTRIBUTOR"),
+                    _make_pr(19, "feat/owner-blocked", shas[9], "owner", state="blocked", assoc="OWNER"),
                 ],
                 "checks": {s: good_check for s in shas},
                 "approved": [], "merged": [], "deleted_refs": [], "dispatches": [], "calls": [],
@@ -245,10 +262,11 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             out = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertEqual(out["merged"], [10, 11, 12, 13, 14])
-            self.assertEqual(out["approved"], [13])
+            self.assertEqual(out["approved"], [14])
             self.assertEqual(len(out["dispatches"]), 1)
             self.assertIn("ci.yml", out["dispatches"][0])
             self.assertIn("phase2/clean-sheet-dag-ui", out["deleted_refs"])
+            self.assertIn("any/custom-bot-branch", out["deleted_refs"])
 
     def test_automerge_opt_outs_hold_labels_reviews_states(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -256,7 +274,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             _install_python_shim(root, "gh", _AUTOMERGE_STUB)
             state_path = root / "state.json"
             good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
-            shas = [c * 40 for c in "12345678"]
+            shas = [c * 40 for c in "1234567890"]
             state = {
                 "open_prs": [
                     _make_pr(30, "feat/hold-label", shas[0], "owner", labels=["Do-Not-Merge"]),
@@ -265,9 +283,14 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     _make_pr(33, "feat/unstable", shas[3], "owner", state="unstable"),
                     _make_pr(34, "feat/unknown", shas[4], "owner", state="unknown", mergeable=None),
                     _make_pr(35, "feat/has-hooks", shas[5], "owner", state="has_hooks", mergeable=True),
-                    _make_pr(36, "stitch/pr-assets", shas[6], "owner"),
+                    _make_pr(36, "release/protected", shas[6], "owner"),
                     _make_pr(37, "feat/draft", shas[7], "owner", draft=True),
+                    _make_pr(38, "main", shas[8], "owner"),
+                    _make_pr(39, "feat/non-default-base", shas[9], "owner", base_ref="release/v1"),
                 ],
+                "branch_meta": {
+                    "release/protected": {"name": "release/protected", "protected": True},
+                },
                 "checks": {s: good_check for s in shas},
                 "reviews": {
                     "31": [
@@ -289,7 +312,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             out = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertEqual(out["merged"], [32, 35])
-            self.assertNotIn("stitch/pr-assets", out["deleted_refs"])
+            self.assertNotIn("release/protected", out["deleted_refs"])
+            self.assertNotIn("main", out["deleted_refs"])
 
     def test_automerge_retries_conflict_isolation_stale_sweep(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -299,9 +323,9 @@ class WorkflowBehaviorTests(unittest.TestCase):
             good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
             state = {
                 "open_prs": [
-                    _make_pr(20, "stitch/fail-422", "1" * 40, "owner"),
-                    _make_pr(21, "stitch/retry-ok", "2" * 40, "owner"),
-                    _make_pr(22, "stitch/dirty", "3" * 40, "owner", state="dirty"),
+                    _make_pr(20, "feat/fail-422", "1" * 40, "owner"),
+                    _make_pr(21, "feat/retry-ok", "2" * 40, "owner"),
+                    _make_pr(22, "feat/dirty", "3" * 40, "owner", state="dirty"),
                 ],
                 "checks": {"1" * 40: good_check, "2" * 40: good_check, "3" * 40: good_check},
                 "merge_failures": {"20": ["HTTP 422: merge conflict"], "21": ["Base branch was modified"]},
@@ -309,24 +333,40 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     {"name": "main", "protected": True, "commit": {"sha": "9" * 40}},
                     {"name": "assets", "protected": False, "commit": {"sha": "a" * 40}},
                     {"name": "stitch/pr-assets", "protected": False, "commit": {"sha": "b" * 40}},
+                    {"name": "feat/other-base", "protected": False, "commit": {"sha": "c" * 40}},
+                    {"name": "feat/moved-tip", "protected": False, "commit": {"sha": "d" * 40}},
+                    {"name": "feat/reopened", "protected": False, "commit": {"sha": "e" * 40}},
                     {"name": "stitch/old-merged", "protected": False, "commit": {"sha": "7" * 40}},
                     {"name": "phase1/old-merged", "protected": False, "commit": {"sha": "6" * 40}},
                     {"name": "chore/release-train", "protected": False, "commit": {"sha": "5" * 40}},
                     {"name": "feat/empty-tip", "protected": False, "commit": {"sha": ""}},
-                    {"name": "stitch/protected", "protected": True, "commit": {"sha": "8" * 40}},
+                    {"name": "release/protected", "protected": True, "commit": {"sha": "8" * 40}},
                 ],
                 "branch_pulls": {
+                    "owner%3Astitch%2Fpr-assets": [
+                        {"state": "closed", "merged_at": None, "base": {"ref": "main"}, "head": {"ref": "stitch/pr-assets", "sha": "b" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    ],
+                    "owner%3Afeat%2Fother-base": [
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "release/v1"}, "head": {"ref": "feat/other-base", "sha": "c" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    ],
+                    "owner%3Afeat%2Fmoved-tip": [
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "feat/moved-tip", "sha": "0" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    ],
+                    "owner%3Afeat%2Freopened": [
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "feat/reopened", "sha": "e" * 40, "repo": {"full_name": "owner/bistre"}}},
+                        {"state": "open", "merged_at": None, "base": {"ref": "main"}, "head": {"ref": "feat/reopened", "sha": "e" * 40, "repo": {"full_name": "owner/bistre"}}},
+                    ],
                     "owner%3Astitch%2Fold-merged": [
-                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "stitch/old-merged", "sha": "7" * 40, "repo": {"full_name": "owner/bistre"}}}
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "stitch/old-merged", "sha": "7" * 40, "repo": {"full_name": "owner/bistre"}}}
                     ],
                     "owner%3Aphase1%2Fold-merged": [
-                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "phase1/old-merged", "sha": "6" * 40, "repo": {"full_name": "owner/bistre"}}}
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "phase1/old-merged", "sha": "6" * 40, "repo": {"full_name": "owner/bistre"}}}
                     ],
                     "owner%3Achore%2Frelease-train": [
-                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "chore/release-train", "sha": "5" * 40, "repo": {"full_name": "owner/bistre"}}}
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "chore/release-train", "sha": "5" * 40, "repo": {"full_name": "owner/bistre"}}}
                     ],
                     "owner%3Afeat%2Fempty-tip": [
-                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "head": {"ref": "feat/empty-tip", "sha": "4" * 40, "repo": {"full_name": "owner/bistre"}}}
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "feat/empty-tip", "sha": "4" * 40, "repo": {"full_name": "owner/bistre"}}}
                     ],
                 },
                 "approved": [], "merged": [], "deleted_refs": [], "dispatches": [], "calls": [],
@@ -343,10 +383,19 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertEqual(out["dispatches"], [])
             for expected in ("stitch/old-merged", "phase1/old-merged", "chore/release-train"):
                 self.assertIn(expected, out["deleted_refs"])
-            for protected in ("main", "assets", "stitch/pr-assets", "stitch/protected", "feat/empty-tip"):
-                self.assertNotIn(protected, out["deleted_refs"])
-            self.assertNotIn("owner%3Astitch%2Fpr-assets", out.get("queried_heads", []))
-            self.assertNotIn("owner%3Aassets", out.get("queried_heads", []))
+            for preserved in (
+                "main",
+                "assets",
+                "stitch/pr-assets",
+                "feat/other-base",
+                "feat/moved-tip",
+                "feat/reopened",
+                "release/protected",
+                "feat/empty-tip",
+            ):
+                self.assertNotIn(preserved, out["deleted_refs"])
+            self.assertNotIn("owner%3Amain", out.get("queried_heads", []))
+            self.assertNotIn("owner%3Arelease%2Fprotected", out.get("queried_heads", []))
 
     def test_publish_demo_assets_freshness_gate(self) -> None:
         with tempfile.TemporaryDirectory() as td:
