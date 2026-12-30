@@ -42,6 +42,12 @@ class FolioOverlay extends StatelessWidget {
 /// removing it (DESIGN §6: overlays never snap shut). [toggle] and Escape go through [hide];
 /// [hideNow] removes it at once. Reduce motion removes it at once too.
 class FolioOverlayController extends OverlayPortalController {
+  FolioOverlayController({this.onHidden});
+
+  /// Invoked after the overlay finishes fading out and is removed (or immediately
+  /// under reduced motion / [hideNow]).
+  final VoidCallback? onHidden;
+
   _FolioOverlayFadeState? _fade;
   final ValueNotifier<bool> _openNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _mountedNotifier = ValueNotifier<bool>(false);
@@ -68,11 +74,13 @@ class FolioOverlayController extends OverlayPortalController {
     if (fade == null || !isShowing) {
       super.hide();
       _mountedNotifier.value = false;
+      onHidden?.call();
       return;
     }
     fade._fadeOut(() {
       if (isShowing) super.hide();
       _mountedNotifier.value = false;
+      onHidden?.call();
     });
   }
 
@@ -83,6 +91,7 @@ class FolioOverlayController extends OverlayPortalController {
     _openNotifier.value = false;
     super.hide();
     _mountedNotifier.value = false;
+    onHidden?.call();
   }
 }
 

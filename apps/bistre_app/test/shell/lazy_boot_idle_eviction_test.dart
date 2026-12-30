@@ -83,8 +83,25 @@ void main() {
       expect(L10nKey.tryFromKey(''), isNull);
       expect(L10nKey.tryFromKey('0.before_first'), isNull);
       expect(L10nKey.tryFromKey('zzz.after_last'), isNull);
-      const enCat = BistreLocalizationController.embeddedEnglishCatalog;
+      final enCat = BistreLocalizationController.embeddedEnglishCatalog;
+      enCat.clearCache();
       expect(enCat.length, L10nKey.values.length);
+      expect(enCat.cachedEntryCount, 0);
+      final enCtrl = BistreLocalizationController();
+      addTearDown(enCtrl.dispose);
+      for (
+        var i = 0;
+        i < BistreLocaleCatalog.kMaxDecodedCacheEntries + 32;
+        i++
+      ) {
+        enCtrl.t(L10nKey.values[i]);
+      }
+      expect(enCat.cachedEntryCount, greaterThan(0));
+      expect(
+        enCat.cachedEntryCount,
+        lessThanOrEqualTo(BistreLocaleCatalog.kMaxDecodedCacheEntries),
+      );
+      enCtrl.clearDecodeCaches();
       expect(enCat.cachedEntryCount, 0);
       late BistreLocaleCatalog lazyCat;
       for (final code in kLazyLocaleAssets) {
@@ -251,7 +268,7 @@ void main() {
   );
 
   testWidgets(
-    'desktop post-settle and foreground idle compaction preserve visible icons, images, and GPU cache',
+    'desktop post-boot compaction fires memory pressure, clears image cache, trims GPU cache, drains frames, and restores GPU cap on interaction',
     (tester) async {
       IdleMemoryManager.instance.resetForTest();
       addTearDown(IdleMemoryManager.instance.resetForTest);
@@ -283,7 +300,6 @@ void main() {
       final order = <String>[];
       final maintenanceGate = Completer<void>();
       IdleMemoryManager.instance
-        ..isAndroidOverride = false
         ..waitForAndroidMaintenanceOverride = () async {
           order.add('wait_maintenance_start');
           await maintenanceGate.future;
@@ -298,6 +314,9 @@ void main() {
             }
         ..trimHostMemoryOverride = () async {
           order.add('trim_host');
+        }
+        ..waitForEngineDrainOverride = () async {
+          order.add('engine_drain');
         };
 
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -341,36 +360,19 @@ void main() {
       await _drainMicrotasks();
       await tester.pump();
 
-      // Foreground desktop post-settle compaction must NOT fire memoryPressure,
-      // slash Skia GPU cache, evict cached images, or dispose visible vector icons.
+      // Unified desktop post-boot compaction fires memoryPressure, clears imageCache,
+      // trims Skia GPU cache to idle cap, drains frames, and runs trailing reclaim
+      // while retaining mounted foreground vector icons.
       expect(order, <String>[
         'wait_maintenance_start',
         'wait_maintenance_done',
+        'memory_pressure',
+        'gpu_idle',
         'reclaim_engine',
         'trim_host',
+        'engine_drain',
+        'reclaim_engine',
       ]);
-      expect(PaintingBinding.instance.imageCache.currentSize, greaterThan(0));
-      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
-      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
-
-      // Foreground secondary evictIdleCaches() must also preserve live UI caches.
-      order.clear();
-      ctrl.lifecycleController.evictIdleCaches();
-      await _drainMicrotasks();
-      expect(order, <String>['reclaim_engine', 'trim_host']);
-      expect(PaintingBinding.instance.imageCache.currentSize, greaterThan(0));
-      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
-      expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isFalse);
-
-      // Hidden/paused eviction trims offscreen image cache & GPU cache, preserves
-      // mounted vector icons, and restores GPU cap on user interaction.
-      order.clear();
-      ctrl.lifecycleController.evictIdleCaches(
-        clearImageCache: true,
-        trimGpuCache: true,
-      );
-      await _drainMicrotasks();
-      expect(order, <String>['gpu_idle', 'reclaim_engine', 'trim_host']);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
       expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
       expect(IdleMemoryManager.instance.isGpuIdleTrimmed, isTrue);
@@ -394,7 +396,7 @@ void main() {
   );
 
   testWidgets(
-    'Android idle compaction waits for UI and Raster drain after trimHostMemory before final native purge',
+    'unified idle compaction waits for UI and Raster drain after trimHostMemory before final native purge',
     (tester) async {
       IdleMemoryManager.instance.resetForTest();
       addTearDown(IdleMemoryManager.instance.resetForTest);
@@ -402,7 +404,6 @@ void main() {
       final order = <String>[];
       final drainGate = Completer<void>();
       IdleMemoryManager.instance
-        ..isAndroidOverride = true
         ..notifyMemoryPressureOverride = () {
           order.add('memory_pressure');
         }
@@ -713,7 +714,7 @@ void main() {
   });
 
   testWidgets(
-    'IdleMemoryManager.runIdleCompaction preserves visible foreground EngravedIcon pictures while clearing transient caches',
+    'IdleMemoryManager.runIdleCompaction disposes unmounted EngravedIcon pictures while retaining mounted foreground pictures',
     (tester) async {
       final mgr = IdleMemoryManager.instance;
       mgr.resetForTest();
@@ -726,16 +727,27 @@ void main() {
         clearSyntaxHighlightCaches();
       });
 
+      const mountedPath = 'assets/icons/bistre_icon.vec';
+      const unmountedPath = 'assets/icons/ui/settings.vec';
+
       await tester.pumpWidget(
         const Directionality(
           textDirection: TextDirection.ltr,
-          child: Center(
-            child: EngravedIcon(
-              assetPath: 'assets/icons/bistre_icon.vec',
-              semanticsLabel: 'Bistre',
-              size: 20,
-              color: Color(0xFF222222),
-            ),
+          child: Row(
+            children: <Widget>[
+              EngravedIcon(
+                assetPath: mountedPath,
+                semanticsLabel: 'Bistre',
+                size: 20,
+                color: Color(0xFF222222),
+              ),
+              EngravedIcon(
+                assetPath: unmountedPath,
+                semanticsLabel: 'Settings',
+                size: 20,
+                color: Color(0xFF222222),
+              ),
+            ],
           ),
         ),
       );
@@ -743,10 +755,28 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump();
+      expect(EngravedIcon.pictureCacheLengthForTest, 2);
+      expect(EngravedIcon.cachedPicture(mountedPath), isNotNull);
+      expect(EngravedIcon.cachedPicture(unmountedPath), isNotNull);
+
+      // Unmount the second icon while keeping the foreground icon mounted.
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: EngravedIcon(
+              assetPath: mountedPath,
+              semanticsLabel: 'Bistre',
+              size: 20,
+              color: Color(0xFF222222),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
 
       MarkdownFrameCache.resolve('# Active\n\nTransient frame.');
       highlightCodeSpans('let y = 2;', BistreThemeData.warmSepia);
-      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
       expect(mgr.retainedCacheBytes, greaterThan(0));
       expect(mgr.transientCacheBytes, greaterThan(0));
 
@@ -758,14 +788,13 @@ void main() {
       );
       await tester.pump();
 
+      expect(tester.takeException(), isNull);
       expect(MarkdownFrameCache.debugEntries, 0);
       expect(debugCodeSpanCacheEntries, 0);
       expect(mgr.transientCacheBytes, 0);
-      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
-      expect(
-        EngravedIcon.cachedPicture('assets/icons/bistre_icon.vec'),
-        isNotNull,
-      );
+      expect(EngravedIcon.pictureCacheLengthForTest, 1);
+      expect(EngravedIcon.cachedPicture(mountedPath), isNotNull);
+      expect(EngravedIcon.cachedPicture(unmountedPath), isNull);
       expect(mgr.retainedCacheBytes, greaterThan(0));
     },
   );

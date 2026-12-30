@@ -158,14 +158,21 @@ fn codegen_emits_sparse_dynamic_keys_english_list_and_compressed_assets() -> Res
     let en_cat = catalogs.get("en").ok_or("missing en")?;
     let ar_cat = catalogs.get("ar").ok_or("missing ar")?;
 
-    let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat);
-    assert!(catalogs_dart.contains("const List<String> kEnglishMessages = <String>["));
-    assert!(catalogs_dart.contains("  'Alpha',"));
+    let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat)?;
+    assert!(catalogs_dart.contains("const String kEnglishMessagesGzipLatin1 ="));
+    assert!(catalogs_dart.contains("BL10 binary English message table"));
+    assert!(catalogs_dart.contains("\\x1f\\x8b"));
     assert!(!catalogs_dart.contains("ألفا"));
     assert!(catalogs_dart.contains("const Set<String> kLazyLocaleAssets = <String>{\n  'ar',\n};"));
 
     let gz_en = encode_locale_bin_gz(en_cat, en_cat)?;
     assert_ne!(gz_en.len(), 0);
+    let mut expected_literal = String::new();
+    super::codegen::write_latin1_bytes_literal(&mut expected_literal, &gz_en);
+    assert!(
+        catalogs_dart.contains(&expected_literal),
+        "kEnglishMessagesGzipLatin1 must embed the BL10 gzip payload"
+    );
 
     let gz_a = encode_locale_bin_gz(ar_cat, en_cat)?;
     let gz_b = encode_locale_bin_gz(ar_cat, en_cat)?;

@@ -256,7 +256,7 @@ void main() {
         expect(find.byType(ModelPickerPopover), findsOneWidget);
 
         await tester.tap(find.text('test-reasoning-model'));
-        await pumpFrames(tester, 2);
+        await pumpFrames(tester, 14);
 
         expect(find.byType(ModelPickerPopover), findsNothing);
         expect(find.byType(ComposerNotice), findsNothing);
@@ -542,6 +542,7 @@ void main() {
         expect(find.byType(ComposerNotice), findsOneWidget);
 
         await _tap(t, _btn(s.t(L10nKey.chatFixShorten)));
+        await pumpFrames(t, 14);
         expect(gw.callsTo('pruneThreadContext'), hasLength(1));
         expect(s.controller.contextBreakdown.value.totalSent, 400);
         expect(s.controller.lastDiagnosticKey, isNull);

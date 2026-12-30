@@ -262,7 +262,7 @@ void main() {
       await pumpFrames(t, 6);
       expect(find.byType(SubagentConflictSheet), findsOneWidget);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
-      await pumpFrames(t, 4);
+      await pumpFrames(t, 12);
 
       await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)).last);
       await pumpFrames(t, 4);

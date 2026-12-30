@@ -105,23 +105,20 @@ class AppearancePreviewCard extends StatelessWidget {
       SizedBox(height: compact ? 4 : 8),
       InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
     ], start: true);
-    final codeStrip = ClipRRect(
-      borderRadius: BistreRadius.control,
+    final codeStrip = SizedBox(
+      width: double.infinity,
       child: DecoratedBox(
         decoration: bistreBox(
           color: theme.codeCardSurface,
           radius: BistreRadius.control,
           borderColor: theme.reducedEffects ? theme.borderControl : null,
         ),
-        child: ScrollEdgeFade.singleChild(
-          axis: Axis.horizontal,
-          fadeColor: theme.codeCardSurface,
-          padding: BistreSpacing.sym(14, compact ? 8 : 11),
-          child: InkText(
+        child: BistreSpacing.sym(14, compact ? 8 : 11).pad(
+          InkText(
             _kPreviewCode,
             role: InkTextRole.codeBlock,
             color: theme.inkPrimary,
-            softWrap: false,
+            softWrap: true,
           ),
         ),
       ),
@@ -137,17 +134,20 @@ class AppearancePreviewCard extends StatelessWidget {
             : BistreSpacing.xy(BistreSpacing.s16, 16),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            if (constraints.maxWidth / textScaleOf(context) >= 640.0) {
-              return IntrinsicHeight(
-                child: Row(
-                  children: [
-                    Expanded(flex: 5, child: prose),
-                    BistreSpacing.xy(BistreSpacing.s16, 0).pad(
-                      SizedBox(width: 1, child: ColoredBox(color: cardBorder)),
+            final scale = textScaleOf(context);
+            if (constraints.maxWidth / scale >= 640.0) {
+              return Row(
+                children: [
+                  Expanded(flex: 5, child: prose),
+                  BistreSpacing.xy(BistreSpacing.s16, 0).pad(
+                    SizedBox(
+                      width: 1,
+                      height: (44.0 * scale).clamp(44.0, 88.0),
+                      child: ColoredBox(color: cardBorder),
                     ),
-                    Expanded(flex: 6, child: codeStrip),
-                  ],
-                ),
+                  ),
+                  Expanded(flex: 6, child: codeStrip),
+                ],
               );
             }
             return bistreColumn([

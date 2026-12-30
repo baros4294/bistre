@@ -217,9 +217,12 @@ class SubagentOverlayHost extends StatefulWidget {
 }
 
 class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
-  final _drawerCtrl = OverlayPortalController(),
-      _conflictCtrl = OverlayPortalController();
+  late final _drawerCtrl = FolioOverlayController(onHidden: _onDrawerHidden);
+  late final _conflictCtrl = FolioOverlayController(
+    onHidden: _onConflictHidden,
+  );
   bool _ownsDrawerOverlay = false;
+  EngineAgentRun? _lastDrawerRun;
   ({EngineAgentRun run, SubagentConflictDetails details, String resolvePrompt})?
   _conflictState;
   int _conflictSeq = 0;
@@ -252,7 +255,8 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
       _syncDrawerPortal();
     } else {
       panes.removeListener(_onPanesChanged);
-      if (_drawerCtrl.isShowing) _drawerCtrl.hide();
+      if (_drawerCtrl.isShowing) _drawerCtrl.hideNow();
+      _lastDrawerRun = null;
     }
   }
 
@@ -263,10 +267,28 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
   }
 
   void _syncDrawerPortal() {
-    final open = widget.controller.inspectedSubagentRun != null;
-    if (open != _drawerCtrl.isShowing) {
-      open ? _drawerCtrl.show() : _drawerCtrl.hide();
+    final run = widget.controller.inspectedSubagentRun;
+    if (run != null) {
+      _lastDrawerRun = run;
+      if (!_drawerCtrl.openListenable.value || !_drawerCtrl.isShowing) {
+        _drawerCtrl.show();
+      }
+    } else if (_drawerCtrl.openListenable.value || _drawerCtrl.isShowing) {
+      _drawerCtrl.hide();
     }
+  }
+
+  void _onDrawerHidden() {
+    if (!mounted || _drawerCtrl.isShowing) return;
+    if (widget.controller.inspectedSubagentRun != null) {
+      widget.controller.closeSubagentDrawer();
+    }
+    if (_lastDrawerRun != null) setState(() => _lastDrawerRun = null);
+  }
+
+  void _onConflictHidden() {
+    if (!mounted || _conflictCtrl.isShowing) return;
+    if (_conflictState != null) setState(() => _conflictState = null);
   }
 
   @override
@@ -279,8 +301,11 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
   void _closeConflict() {
     _conflictSeq++;
-    if (_conflictCtrl.isShowing) _conflictCtrl.hide();
-    if (mounted) setState(() => _conflictState = null);
+    if (_conflictCtrl.isShowing) {
+      _conflictCtrl.hide();
+    } else if (mounted && _conflictState != null) {
+      setState(() => _conflictState = null);
+    }
   }
 
   void openDrawer(EngineAgentRun run) =>
@@ -329,11 +354,11 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
         resolvePrompt: l10n.t(L10nKey.subagentConflictResolvePrompt),
       );
     });
-    if (!_conflictCtrl.isShowing) _conflictCtrl.show();
+    _conflictCtrl.show();
   }
 
   Widget _buildDrawerOverlay(BuildContext _) =>
-      switch (widget.controller.inspectedSubagentRun) {
+      switch (widget.controller.inspectedSubagentRun ?? _lastDrawerRun) {
         final run? => SubagentLiveDrawer(
           key: ValueKey<String>(effectiveSubRunId(run)),
           controller: widget.controller,
@@ -382,8 +407,10 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = widget.controller.reduceMotionOverride;
     final conflictOverlay = FolioOverlay(
       controller: _conflictCtrl,
+      reduceMotionOverride: reduceMotion,
       overlayBuilder: _buildConflictOverlay,
       child: widget.child,
     );
@@ -391,6 +418,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
         ? conflictOverlay
         : FolioOverlay(
             controller: _drawerCtrl,
+            reduceMotionOverride: reduceMotion,
             overlayBuilder: _buildDrawerOverlay,
             child: conflictOverlay,
           );

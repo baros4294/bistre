@@ -146,8 +146,7 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
       ),
       child: CompositedTransformTarget(
         link: _link,
-        child: TapTargetExpander(
-          minSize: minTapTarget,
+        child: AdaptiveTapTarget(
           child: MouseRegion(
             opaque: false,
             onEnter: (_) => _updateHover(pill: true),
