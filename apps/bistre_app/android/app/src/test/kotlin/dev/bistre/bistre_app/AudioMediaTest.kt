@@ -144,11 +144,11 @@ class AudioMediaTest {
         Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
 
         var capturedListener: android.speech.RecognitionListener? = null
-        val fakeRecognizer = object : android.speech.SpeechRecognizer() {
-            override fun setRecognitionListener(listener: android.speech.RecognitionListener?) {
+        val fakeRecognizer = object : AndroidSpeechDictation.RecognizerHandle {
+            override fun setRecognitionListener(listener: android.speech.RecognitionListener) {
                 capturedListener = listener
             }
-            override fun startListening(recognizerIntent: android.content.Intent?) {}
+            override fun startListening(intent: android.content.Intent) {}
             override fun stopListening() {}
             override fun cancel() {}
             override fun destroy() {}

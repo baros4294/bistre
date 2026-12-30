@@ -93,8 +93,7 @@ class ThreadController extends _ThreadControllerBase with _ThreadMutations {
     }
     if (target == null) return;
     if (_ts.activeThread?.id != target.id) {
-      _ses.chatState.dictationSeq++;
-      unawaited(_folio.voiceController.cancelDictation());
+      unawaited(_folio.voiceController.cancelDictation(force: true));
     }
     await _folio.guardVoid(() async {
       await _folio.threadActivationController.activateThread(target!);

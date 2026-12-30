@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueChanged, ValueNotifier, VoidCallback;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../platform/calm_chime.dart';
 import '../../../platform/host_bridge.dart';
 import 'folio_controller_models.dart';
 
@@ -35,6 +36,52 @@ class MediaVoiceStore extends ChangeNotifier {
   }
 
   static const String _kFallbackThreadKey = '__none__';
+  static const double _kAmplitudeDeadband = 0.008;
+
+  void setLiveVoiceTranscript(String text, {required bool isUser}) {
+    if (_disposed ||
+        (liveVoiceTranscript == text && liveVoiceTranscriptIsUser == isUser)) {
+      return;
+    }
+    liveVoiceTranscript = text;
+    liveVoiceTranscriptIsUser = isUser;
+    liveVoiceTranscriptNotifier.value++;
+  }
+
+  void setDictationPreview(String text) {
+    if (_disposed || dictationPreview == text) return;
+    dictationPreview = text;
+    liveVoiceTranscriptNotifier.value++;
+  }
+
+  void clearDictationUi({
+    bool endActive = false,
+    bool endTranscribing = false,
+  }) {
+    if (endActive) dictatingActive = false;
+    if (endTranscribing) dictatingTranscribing = false;
+    setDictationPreview('');
+  }
+
+  void pushVoiceAmplitude(double raw) {
+    if (_disposed) return;
+    final clamped = raw.clamp(0.0, 1.0);
+    final prev = voiceAmplitudeNotifier.value;
+    final smoothed = clamped > prev
+        ? prev + (clamped - prev) * 0.58
+        : prev * 0.72 + clamped * 0.28;
+    final next = smoothed < 0.01 ? 0.0 : smoothed;
+    if ((next - prev).abs() >= _kAmplitudeDeadband ||
+        (next == 0.0 && prev != 0.0)) {
+      voiceAmplitudeNotifier.value = next;
+    }
+  }
+
+  void resetVoiceAmplitude() {
+    if (!_disposed && voiceAmplitudeNotifier.value != 0.0) {
+      voiceAmplitudeNotifier.value = 0.0;
+    }
+  }
 
   final Map<String, List<ComposerAttachment>> attachmentsByThread =
       <String, List<ComposerAttachment>>{};
@@ -350,4 +397,196 @@ Future<Uint8List?> streamDictationMicPcm({
     return Uint8List(0);
   }
   return vad.flushTail() ?? Uint8List(0);
+}
+
+/// Reads OS dictation text while forwarding live partial results to [media].
+Future<String> readHostDictationWithPartials({
+  required MediaVoiceStore media,
+  required bool Function() isActive,
+  required String statusPrefix,
+}) async {
+  final detach = BistreHostBridge.attachDictationPartialListener((p) {
+    if (isActive()) media.setDictationPreview(p);
+  });
+  try {
+    final raw = !BistreHostBridge.canDictate && BistreHostBridge.canCaptureMic
+        ? '${statusPrefix}mic_unavailable'
+        : await BistreHostBridge.dictateVoiceOnce();
+    return (raw ?? '').trim();
+  } finally {
+    detach();
+  }
+}
+
+/// Tracks in-flight VAD speech segments in capture order so completed leading
+/// segments update the live preview immediately and commit in order on Stop.
+class DictationSegmentPipeline {
+  DictationSegmentPipeline({
+    required this.media,
+    required this.transcribeWav,
+    required this.isActive,
+    required this.onError,
+  });
+
+  final MediaVoiceStore media;
+  final Future<String> Function(Uint8List wav) transcribeWav;
+  final bool Function() isActive;
+  final void Function(Object error) onError;
+
+  final List<_DictationSegmentSlot> _slots = <_DictationSegmentSlot>[];
+  Object? lastError;
+
+  bool get isEmpty => _slots.isEmpty;
+  bool get hasPending => _slots.any((s) => !s.done);
+
+  void enqueuePcm(Uint8List pcm) {
+    if (!isActive()) return;
+    late final _DictationSegmentSlot slot;
+    slot = _DictationSegmentSlot(
+      _transcribePcm(pcm).then((text) {
+        slot
+          ..text = text
+          ..done = true;
+        if (isActive()) _refreshPreview();
+        return text;
+      }),
+    );
+    _slots.add(slot);
+  }
+
+  String takeReadyPrefix() {
+    final ready = <String>[];
+    for (final slot in _slots) {
+      if (!slot.done) break;
+      if (slot.committed) continue;
+      slot.committed = true;
+      final t = slot.text;
+      if (t != null && t.isNotEmpty) ready.add(t);
+    }
+    return ready.join(' ');
+  }
+
+  Future<String?> drain({void Function(String delta)? onCommitChunk}) async {
+    for (final slot in _slots) {
+      if (!slot.done) await slot.future;
+      if (!isActive()) return null;
+      if (onCommitChunk != null && !slot.committed) {
+        slot.committed = true;
+        final t = slot.text;
+        if (t != null && t.isNotEmpty) onCommitChunk(t);
+      }
+    }
+    final combined = _slots
+        .map((s) => s.text)
+        .whereType<String>()
+        .where((t) => t.isNotEmpty)
+        .join(' ')
+        .trim();
+    return combined.isEmpty ? null : combined;
+  }
+
+  static Future<({String? text, bool micFailed, bool noSpeech, Object? error})>
+  run({
+    required MediaVoiceStore media,
+    required Future<String> Function(Uint8List wav) transcribeWav,
+    required bool Function() isActive,
+    required Completer<bool> done,
+    required VoidCallback onCleared,
+    required VoidCallback onControlsChanged,
+    required void Function(Object error) onError,
+    void Function(String delta)? onCommitChunk,
+  }) =>
+      DictationSegmentPipeline(
+        media: media,
+        transcribeWav: transcribeWav,
+        isActive: isActive,
+        onError: onError,
+      ).runFallback(
+        done: done,
+        onCleared: onCleared,
+        onControlsChanged: onControlsChanged,
+        onCommitChunk: onCommitChunk,
+      );
+
+  Future<({String? text, bool micFailed, bool noSpeech, Object? error})>
+  runFallback({
+    required Completer<bool> done,
+    required VoidCallback onCleared,
+    required VoidCallback onControlsChanged,
+    void Function(String delta)? onCommitChunk,
+  }) async {
+    final tailPcm = await streamDictationMicPcm(
+      done: done,
+      isActive: isActive,
+      onCleared: onCleared,
+      onSegment: enqueuePcm,
+      onAmplitude: media.pushVoiceAmplitude,
+    );
+    media.resetVoiceAmplitude();
+    if (!isActive()) {
+      return (text: null, micFailed: false, noSpeech: false, error: null);
+    }
+    if (tailPcm == null) {
+      return (text: null, micFailed: true, noSpeech: false, error: null);
+    }
+    if (tailPcm.isNotEmpty) enqueuePcm(tailPcm);
+    if (isEmpty) {
+      return (text: null, micFailed: false, noSpeech: true, error: null);
+    }
+    final readyPrefix = takeReadyPrefix();
+    if (onCommitChunk != null && readyPrefix.isNotEmpty) {
+      onCommitChunk(readyPrefix);
+    }
+    if (hasPending && !media.dictatingTranscribing) {
+      media.dictatingTranscribing = true;
+      onControlsChanged();
+    }
+    final combined = await drain(onCommitChunk: onCommitChunk);
+    if (!isActive()) {
+      return (text: null, micFailed: false, noSpeech: false, error: null);
+    }
+    return (
+      text: combined,
+      micFailed: false,
+      noSpeech: combined == null && lastError == null,
+      error: combined == null ? lastError : null,
+    );
+  }
+
+  Future<String?> _transcribePcm(Uint8List pcm) async {
+    try {
+      final wav = CalmChime.allocateMonoPcm16Wav(
+        pcm.length,
+        sampleRateHz: 16000,
+      )..setRange(44, 44 + pcm.length, pcm);
+      final text = (await transcribeWav(wav)).trim();
+      if (!isActive()) return null;
+      return text.isEmpty ? null : text;
+    } catch (e) {
+      if (isActive()) {
+        lastError = e;
+        onError(e);
+      }
+      return null;
+    }
+  }
+
+  void _refreshPreview() {
+    final ready = <String>[];
+    for (final slot in _slots) {
+      if (!slot.done) break;
+      final t = slot.text;
+      if (t != null && t.isNotEmpty) ready.add(t);
+    }
+    media.setDictationPreview(ready.join(' '));
+  }
+}
+
+class _DictationSegmentSlot {
+  _DictationSegmentSlot(this.future);
+
+  final Future<String?> future;
+  bool done = false;
+  String? text;
+  bool committed = false;
 }
