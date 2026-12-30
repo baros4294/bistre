@@ -1,6 +1,10 @@
 name: Publish Demo Assets
 
 on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout in freshness gate; publishes only CI-verified refs/heads/main commits
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions: {}
@@ -10,8 +14,146 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check-freshness:
+    name: Check Demo Freshness
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # compare main against recorded source-sha on orphan assets branch
+    outputs:
+      should_run: ${{ steps.gate.outputs.should_run }}
+      source_sha: ${{ steps.gate.outputs.source_sha }}
+    steps:
+      - name: Check whether UI or demo paths changed since last assets publish
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          CURRENT_REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, shutil, subprocess
+
+          gh_bin = shutil.which("gh") or "gh"
+          repo = os.environ["REPO"]
+          event_name = os.environ["EVENT_NAME"]
+          out_path = os.environ["GITHUB_OUTPUT"]
+          SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+          TRAILER_RE = re.compile(r"^source-sha:\s*([0-9a-f]{40})\s*$", re.I | re.M)
+          LEGACY_RE = re.compile(r"\bfrom\s+([0-9a-f]{7,40})\b", re.I)
+
+          WATCHED_PREFIXES = (
+              "apps/bistre_app/lib/",
+              "apps/bistre_app/test/support/",
+              "l10n/",
+              "docs/tokens/",
+          )
+          WATCHED_FILES = frozenset({
+              "apps/bistre_app/test/demo_capture.dart",
+              "tools/assemble_demo_mp4.py",
+              "tools/_demo_mp4_audit.py",
+          })
+
+          def emit(should_run: bool, source_sha: str) -> None:
+              with open(out_path, "a", encoding="utf-8") as fh:
+                  fh.write(f"should_run={'true' if should_run else 'false'}\n")
+                  fh.write(f"source_sha={source_sha}\n")
+
+          def is_watched(path: str) -> bool:
+              return path in WATCHED_FILES or path.startswith(WATCHED_PREFIXES)
+
+          def gh_api(endpoint: str) -> tuple[int, str, str]:
+              proc = subprocess.run([gh_bin, "api", endpoint], capture_output=True, text=True)
+              return proc.returncode, proc.stdout, proc.stderr
+
+          if event_name == "workflow_dispatch":
+              if os.environ.get("CURRENT_REF") != "refs/heads/main" or os.environ.get("REF_TYPE") != "branch" or os.environ.get("TARGET_BRANCH") != "main":
+                  raise SystemExit("ERROR: publish-demo-assets.yml only supports refs/heads/main.")
+              sha = os.environ.get("GITHUB_SHA", "").strip()
+              if not SHA_RE.fullmatch(sha):
+                  raise SystemExit(f"ERROR: invalid main SHA '{sha}'")
+              print(f"Manual dispatch on main @ {sha[:7]}; running demo asset publish.")
+              emit(True, sha)
+              raise SystemExit(0)
+
+          run_sha = os.environ.get("WORKFLOW_RUN_SHA", "").strip()
+          if not SHA_RE.fullmatch(run_sha):
+              raise SystemExit(f"ERROR: invalid workflow_run SHA '{run_sha}'")
+          rc_m, out_m, err_m = gh_api(f"repos/{repo}/commits/main")
+          if rc_m != 0:
+              raise SystemExit(f"ERROR: failed to query main HEAD: {err_m or out_m}")
+          main_sha = str(json.loads(out_m).get("sha") or "").strip()
+          if main_sha != run_sha:
+              print(f"main moved past {run_sha[:7]} (HEAD is {main_sha[:7]}); deferring to newer CI run.")
+              emit(False, run_sha)
+              raise SystemExit(0)
+
+          rc_a, out_a, _ = gh_api(f"repos/{repo}/commits/assets")
+          if rc_a != 0:
+              print("No existing assets branch commit found; publishing fresh demo assets.")
+              emit(True, run_sha)
+              raise SystemExit(0)
+
+          assets_msg = str((json.loads(out_a).get("commit") or {}).get("message") or "")
+          match = TRAILER_RE.search(assets_msg) or LEGACY_RE.search(assets_msg)
+          if not match:
+              print("Existing assets commit lacks source-sha marker; publishing fresh demo assets.")
+              emit(True, run_sha)
+              raise SystemExit(0)
+
+          last_sha = match.group(1)
+          if run_sha.startswith(last_sha):
+              print(f"Demo assets already match main @ {run_sha[:7]}; skipping.")
+              emit(False, run_sha)
+              raise SystemExit(0)
+
+          rc_c, out_c, _ = gh_api(f"repos/{repo}/compare/{last_sha}...{run_sha}")
+          if rc_c != 0:
+              print(f"Compare {last_sha[:7]}...{run_sha[:7]} unavailable; failing open to publish.")
+              emit(True, run_sha)
+              raise SystemExit(0)
+
+          cmp_data = json.loads(out_c)
+          files = cmp_data.get("files") or []
+          if cmp_data.get("status") == "identical" or cmp_data.get("ahead_by", 0) == 0:
+              print(f"main @ {run_sha[:7]} has zero commits ahead of {last_sha[:7]}; skipping.")
+              emit(False, run_sha)
+              raise SystemExit(0)
+          if len(files) >= 300:
+              print(f"Compare {last_sha[:7]}...{run_sha[:7]} truncated at {len(files)} files; failing open to publish.")
+              emit(True, run_sha)
+              raise SystemExit(0)
+
+          matched = [str(f.get("filename") or "") for f in files if is_watched(str(f.get("filename") or ""))]
+          if not matched:
+              print(f"No watched UI/demo files changed in {last_sha[:7]}...{run_sha[:7]} ({len(files)} file(s)); skipping.")
+              emit(False, run_sha)
+              raise SystemExit(0)
+
+          sample = ", ".join(matched[:5])
+          print(f"Watched UI/demo files changed ({len(matched)} match(es), e.g. {sample}); publishing demo assets for {run_sha[:7]}.")
+          emit(True, run_sha)
+          PY
+
   prepare-ffi:
     name: Prepare Demo FFI
+    needs: [check-freshness]
+    if: needs.check-freshness.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -34,6 +176,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.check-freshness.outputs.source_sha }}
           fetch-depth: 1
           persist-credentials: false
       - name: Read pinned Flutter and Rust versions from ci.yml
@@ -67,12 +210,6 @@ jobs:
           CARGO_INCREMENTAL: "0"
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo build --locked -p bistre-ffi
-      - name: Save libbistre_ffi cache on cache miss
-        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
       - name: Upload libbistre_ffi artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -83,7 +220,8 @@ jobs:
 
   capture-demo:
     name: Capture Demo (${{ matrix.label }})
-    needs: [prepare-ffi]
+    needs: [check-freshness, prepare-ffi]
+    if: needs.check-freshness.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -100,6 +238,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.check-freshness.outputs.source_sha }}
+          fetch-depth: 1
           persist-credentials: false
       - name: Install ffmpeg and Python Pillow
         shell: bash
@@ -154,7 +294,8 @@ jobs:
 
   publish:
     name: Publish Demo Assets
-    needs: [prepare-ffi, capture-demo]
+    needs: [check-freshness, prepare-ffi, capture-demo]
+    if: needs.check-freshness.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -178,7 +319,7 @@ jobs:
           CURRENT_REF: ${{ github.ref }}
           REF_TYPE: ${{ github.ref_type }}
           TARGET_BRANCH: ${{ github.ref_name }}
-          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_SHA: ${{ needs.check-freshness.outputs.source_sha }}
         run: |
           set -euo pipefail
           if [ "$CURRENT_REF" != "refs/heads/main" ] || [ "$REF_TYPE" != "branch" ] || [ "$TARGET_BRANCH" != "main" ]; then
@@ -211,7 +352,7 @@ jobs:
           git -C "$tmp_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "$tmp_repo" add -- demos/bistre-demo-desktop.png demos/bistre-demo-mobile.png demos/bistre-demo-60fps.mp4 demos/bistre-demo-mobile-60fps.mp4 README.md
           short_sha="${SOURCE_SHA:0:7}"
-          git -C "$tmp_repo" commit -m "chore(assets): publish demo hero PNGs and CRF 1 1080p60 MP4s from ${short_sha}"
+          git -C "$tmp_repo" commit -m "chore(assets): publish demo hero PNGs and CRF 1 1080p60 MP4s from ${short_sha}" -m "source-sha: ${SOURCE_SHA}"
           auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
             git -C "$tmp_repo" push --force "https://github.com/${REPO}.git" "HEAD:refs/heads/assets"

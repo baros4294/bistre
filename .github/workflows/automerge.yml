@@ -1,10 +1,13 @@
 name: Automerge
 
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested allowlisted PR SHAs
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; acts only on API metadata of CI-tested same-repo PR SHAs
     workflows: ["CI"]
     types: [completed]
     branches-ignore: ["main"]
+  pull_request_target: # zizmor: ignore[dangerous-triggers] -- zero checkout; wakes sweeper when a same-repo PR becomes ready or unlabeled
+    branches: ["main"]
+    types: [ready_for_review, unlabeled]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -28,19 +31,24 @@ jobs:
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'pull_request' &&
         github.event.workflow_run.head_branch != 'main'
+      ) ||
+      (
+        github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        !github.event.pull_request.draft
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write # squash-merge verified PRs and delete head branch
-      pull-requests: write # approve Dependabot PRs and inspect PR metadata
+      contents: write # squash-merge verified PRs and delete merged head branches
+      pull-requests: write # approve Dependabot PRs and inspect PR metadata and reviews
       checks: read # verify CI check run succeeded on exact head SHA
       actions: write # dispatch CI on main when falling back to GITHUB_TOKEN
     steps:
       - name: Evaluate and squash-merge eligible PRs
         shell: bash
         env:
-          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret for unattended allowlisted PR automerge without checkout
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret for unattended trusted same-repo PR automerge without checkout
           GITHUB_FALLBACK_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
@@ -68,6 +76,15 @@ jobs:
           MERGE_RE = re.compile(r"base branch was modified|try the merge again|mergeability|still being computed")
           NOT_FOUND_RE = re.compile(r"http 404|not found")
           REF_MISSING_RE = re.compile(r"http 404|not found|reference does not exist")
+
+          HOLD_LABELS = frozenset({"do-not-merge", "hold", "wip", "no-automerge"})
+          TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+          STITCH_BOTS = frozenset({"google-labs-stitch[bot]", "app/google-labs-stitch"})
+          ACTIONS_BOTS = frozenset({"github-actions[bot]", "app/github-actions"})
+          DEPENDABOT_BOTS = frozenset({"dependabot[bot]", "app/dependabot"})
+          PERMANENT_BRANCHES = frozenset({"main", "assets", "stitch/pr-assets"})
+          MERGEABLE_STATES = frozenset({"clean", "has_hooks"})
+          DECISIVE_REVIEWS = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
 
           def gh_retry(args: list[str], *, check: bool = True) -> tuple[int, str, str]:
               for attempt in range(1, 4):
@@ -104,10 +121,15 @@ jobs:
           def encode_ref(branch: str) -> str:
               return "/".join(urllib.parse.quote(seg, safe="") for seg in branch.split("/"))
 
-          def is_sweepable(branch: str) -> bool:
-              return branch.startswith(("stitch/", "chore/sync-goldens-", "dependabot/"))
-
-          state = {"default_branch": "", "token_owner": None, "deleted": set(), "failed_sha": {}, "failed_prs": [], "merged": 0, "pass_merged": 0}
+          state = {
+              "default_branch": "",
+              "token_owner": None,
+              "deleted": set(),
+              "failed_sha": {},
+              "failed_prs": [],
+              "merged": 0,
+              "pass_merged": 0,
+          }
 
           def default_branch() -> str:
               if not state["default_branch"]:
@@ -115,12 +137,23 @@ jobs:
                   state["default_branch"] = out.strip() if rc == 0 and out.strip() else "main"
               return state["default_branch"]
 
+          def is_permanent_branch(branch: str) -> bool:
+              return branch in PERMANENT_BRANCHES or branch == default_branch()
+
+          def find_hold_label(pr: dict) -> str:
+              for lbl in pr.get("labels") or []:
+                  if isinstance(lbl, dict):
+                      name = str(lbl.get("name") or "").strip()
+                      if name.lower() in HOLD_LABELS:
+                          return name
+              return ""
+
           def delete_head_branch(branch: str, head_repo: str, ctx: str, known_protected: bool | None = None) -> bool:
               if not branch or head_repo != repo:
                   print(f"Skipping branch '{branch}' ({ctx}): fork or empty.")
                   return False
-              if branch in ("main", default_branch()):
-                  print(f"Skipping branch '{branch}' ({ctx}): refusing to delete default branch.")
+              if is_permanent_branch(branch):
+                  print(f"Skipping branch '{branch}' ({ctx}): refusing to delete permanent branch.")
                   return False
               if known_protected is True:
                   print(f"Skipping branch '{branch}' ({ctx}): branch is protected.")
@@ -146,7 +179,7 @@ jobs:
               sys.stderr.write(f"WARNING: failed to delete '{branch}' ({ctx}): {err or out}\n")
               return False
 
-          def poll_mergeability(pr_num: int, head_sha: str, initial: dict | None) -> tuple[bool | None, str] | None:
+          def poll_pr_detail(pr_num: int, head_sha: str, initial: dict | None) -> dict | None:
               detail = initial
               for attempt in range(4):
                   if detail is None:
@@ -156,35 +189,73 @@ jobs:
                           state["failed_prs"].append(f"#{pr_num}")
                           return None
                       detail = json.loads(out)
-                  m_state = detail.get("mergeable_state") or ""
+                  m_state = str(detail.get("mergeable_state") or "")
                   if m_state and m_state != "unknown":
-                      return detail.get("mergeable"), m_state
+                      return detail
                   if attempt == 3:
-                      return detail.get("mergeable"), m_state
+                      return detail
                   if m_state == "unknown":
                       time.sleep(retry_delay)
                   detail = None
               return None
 
-          def is_eligible(head_ref: str, author: str, pr_num: int, head_sha: str) -> tuple[bool, bool]:
-              if head_ref.startswith(("stitch/", "chore/sync-goldens-")):
-                  return True, False
-              if head_ref == "chore/release-train":
-                  if author in ("github-actions[bot]", "app/github-actions"):
-                      return True, False
-                  if used_custom:
-                      if state["token_owner"] is None:
-                          rc, out, _ = gh_retry(["api", "user", "--jq", '.login // ""'], check=False)
-                          if rc != 0:
-                              state["failed_sha"][pr_num] = head_sha
-                              state["failed_prs"].append(f"#{pr_num}")
-                              return False, False
-                          state["token_owner"] = out.strip()
-                      if state["token_owner"] and author == state["token_owner"]:
-                          return True, False
-              if head_ref.startswith("dependabot/") and author in ("dependabot[bot]", "app/dependabot"):
+          def has_changes_requested(pr_num: int, head_sha: str) -> bool | None:
+              rc, out, _ = gh_retry(
+                  ["api", "--paginate", f"repos/{repo}/pulls/{pr_num}/reviews?per_page=100"],
+                  check=False,
+              )
+              if rc != 0:
+                  state["failed_sha"][pr_num] = head_sha
+                  state["failed_prs"].append(f"#{pr_num}")
+                  return None
+              latest: dict[str, str] = {}
+              for rev in parse_json_pages(out):
+                  if not isinstance(rev, dict):
+                      continue
+                  rev_state = str(rev.get("state") or "").upper()
+                  if rev_state not in DECISIVE_REVIEWS:
+                      continue
+                  reviewer = str((rev.get("user") or {}).get("login") or "").lower()
+                  if reviewer:
+                      latest[reviewer] = rev_state
+              return any(st == "CHANGES_REQUESTED" for st in latest.values())
+
+          def is_eligible(pr: dict, pr_num: int, head_sha: str) -> tuple[bool, bool]:
+              head_ref = (pr.get("head") or {}).get("ref") or ""
+              author = (pr.get("user") or {}).get("login") or ""
+              assoc = str(pr.get("author_association") or "").upper()
+              if not head_ref or is_permanent_branch(head_ref):
+                  return False, False
+              if head_ref.startswith("dependabot/") and author in DEPENDABOT_BOTS:
                   return True, True
+              if assoc in TRUSTED_ASSOCIATIONS:
+                  return True, False
+              if head_ref.startswith("stitch/") and author in STITCH_BOTS:
+                  return True, False
+              if (head_ref.startswith("chore/sync-goldens-") or head_ref == "chore/release-train") and author in ACTIONS_BOTS:
+                  return True, False
+              if head_ref == "chore/release-train" and used_custom:
+                  if state["token_owner"] is None:
+                      rc, out, _ = gh_retry(["api", "user", "--jq", '.login // ""'], check=False)
+                      if rc != 0:
+                          state["failed_sha"][pr_num] = head_sha
+                          state["failed_prs"].append(f"#{pr_num}")
+                          return False, False
+                      state["token_owner"] = out.strip()
+                  if state["token_owner"] and author == state["token_owner"]:
+                      return True, False
               return False, False
+
+          def pr_snapshot_matches(detail: dict, head_sha: str) -> bool:
+              head = detail.get("head") or {}
+              return (
+                  detail.get("state") == "open"
+                  and not detail.get("draft")
+                  and (detail.get("base") or {}).get("ref") == "main"
+                  and (head.get("repo") or {}).get("full_name") == repo
+                  and (head.get("sha") or "") == head_sha
+                  and not find_hold_label(detail)
+              )
 
           def process_pr(pr: dict) -> None:
               pr_num = int(pr["number"])
@@ -197,9 +268,13 @@ jobs:
                   return
               if pr.get("state") != "open" or pr.get("draft") or (pr.get("base") or {}).get("ref") != "main" or head_repo != repo:
                   return
-              eligible, is_dep = is_eligible(head_ref, author, pr_num, head_sha)
+              hold = find_hold_label(pr)
+              if hold:
+                  print(f"PR #{pr_num} ({head_ref}) has hold label '{hold}'; skipping.")
+                  return
+              eligible, is_dep = is_eligible(pr, pr_num, head_sha)
               if not eligible:
-                  print(f"PR #{pr_num} (branch '{head_ref}', author '{author}') not in allowlist; skipping.")
+                  print(f"PR #{pr_num} (branch '{head_ref}', author '{author}') not eligible for automerge; skipping.")
                   return
               rc, out, _ = gh_retry(
                   ["api", "--paginate", f"repos/{repo}/commits/{head_sha}/check-runs?check_name=ci-gate&per_page=100"],
@@ -213,20 +288,31 @@ jobs:
               if not any(r.get("name") == "ci-gate" and r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs):
                   print(f"PR #{pr_num} ({head_sha}) lacks passing ci-gate; skipping.")
                   return
-              res = poll_mergeability(pr_num, head_sha, pr if "mergeable_state" in pr else None)
-              if res is None:
+              blocked_by_review = has_changes_requested(pr_num, head_sha)
+              if blocked_by_review is None:
                   return
-              mergeable, m_state = res
-              if m_state == "dirty" or mergeable is False or m_state == "behind" or (m_state == "blocked" and not is_dep):
-                  print(f"PR #{pr_num} ({head_ref} @ {head_sha}) skipped (mergeable={mergeable}, state={m_state}).")
+              if blocked_by_review:
+                  print(f"PR #{pr_num} ({head_ref}) has CHANGES_REQUESTED review; skipping.")
                   return
-              if is_dep:
+              detail = poll_pr_detail(pr_num, head_sha, pr if "mergeable_state" in pr else None)
+              if detail is None:
+                  return
+              if not pr_snapshot_matches(detail, head_sha):
+                  print(f"PR #{pr_num} ({head_ref}) state changed during poll; skipping.")
+                  return
+              mergeable = detail.get("mergeable")
+              m_state = str(detail.get("mergeable_state") or "")
+              if is_dep and m_state == "blocked" and mergeable is not False:
                   gh_retry(["pr", "review", str(pr_num), "--repo", repo, "--approve"], check=False)
-                  if m_state == "blocked":
-                      res = poll_mergeability(pr_num, head_sha, None)
-                      if res is None or res[1] in ("dirty", "behind", "blocked") or res[0] is False:
-                          print(f"PR #{pr_num} still not mergeable after Dependabot approval; skipping.")
-                          return
+                  detail = poll_pr_detail(pr_num, head_sha, None)
+                  if detail is None or not pr_snapshot_matches(detail, head_sha):
+                      print(f"PR #{pr_num} changed or failed poll after Dependabot approval; skipping.")
+                      return
+                  mergeable = detail.get("mergeable")
+                  m_state = str(detail.get("mergeable_state") or "")
+              if mergeable is not True or m_state not in MERGEABLE_STATES:
+                  print(f"PR #{pr_num} ({head_ref} @ {head_sha}) skipped (mergeable={mergeable}, state={m_state or 'empty'}).")
+                  return
               rc, _, err = gh_retry(
                   ["pr", "merge", str(pr_num), "--repo", repo, "--squash", "--delete-branch", "--match-head-commit", head_sha],
                   check=False,
@@ -252,9 +338,7 @@ jobs:
               inspected = deleted = 0
               for br in sorted(parse_json_pages(out), key=lambda b: b.get("name", "")):
                   name = br.get("name") or ""
-                  if not name or name in ("main", default_branch()) or not is_sweepable(name) or name in state["deleted"]:
-                      continue
-                  if br.get("protected"):
+                  if not name or is_permanent_branch(name) or name in state["deleted"] or br.get("protected"):
                       continue
                   if inspected >= max_b:
                       print(f"Stale sweep: reached max inspected branches ({max_b}); stopping.")
@@ -268,11 +352,11 @@ jobs:
                   if any(p.get("state") == "open" and (p.get("head") or {}).get("ref") == name for p in prs):
                       continue
                   tip_sha = (br.get("commit") or {}).get("sha") or ""
-                  if any(
+                  if tip_sha and any(
                       p.get("merged_at")
                       and (p.get("head") or {}).get("ref") == name
                       and ((p.get("head") or {}).get("repo") or {}).get("full_name") == repo
-                      and (not tip_sha or not (p.get("head") or {}).get("sha") or (p.get("head") or {}).get("sha") == tip_sha)
+                      and (p.get("head") or {}).get("sha") == tip_sha
                       for p in prs
                   ):
                       if delete_head_branch(name, repo, "stale merged sweep", known_protected=False):

@@ -76,10 +76,14 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Fetch base commit for diff planning
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: >-
+          github.event_name == 'pull_request' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -111,6 +115,17 @@ jobs:
               [ "$depth" -ge 320 ] && { git_fetch --unshallow origin || true; break; }
               depth=$((depth * 2))
             done
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" != "refs/heads/main" ] && [[ "$HEAD_SHA" =~ $valid_sha ]]; then
+            git_fetch --depth=2 origin refs/heads/main:refs/remotes/origin/main "$HEAD_SHA" || true
+            main_sha="$(git rev-parse --verify origin/main 2>/dev/null || true)"
+            if [[ "$main_sha" =~ $valid_sha ]]; then
+              depth=20
+              while ! git merge-base "$main_sha" "$HEAD_SHA" >/dev/null 2>&1; do
+                git_fetch --deepen="$depth" origin refs/heads/main:refs/remotes/origin/main "$HEAD_SHA" || break
+                [ "$depth" -ge 320 ] && { git_fetch --unshallow origin || true; break; }
+                depth=$((depth * 2))
+              done
+            fi
           fi
       - name: Plan affected jobs from changed paths
         id: plan

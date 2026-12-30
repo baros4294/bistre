@@ -307,11 +307,13 @@ fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String
     let good_wf = concat!(
         "name: Publish Demo Assets\n",
         "on:\n",
+        "  workflow_run:\n",
+        "    workflows: [\"CI\"]\n",
         "  workflow_dispatch:\n",
         "jobs:\n",
         "  publish:\n",
         "    steps:\n",
-        "      - run: echo refs/heads/main\n",
+        "      - run: echo refs/heads/main source-sha:\n",
         "      - run: flutter test test/demo_capture.dart\n",
         "      - run: python3 tools/assemble_demo_mp4.py --all\n",
         "      - run: echo bistre-demo-desktop.png bistre-demo-mobile.png bistre-demo-60fps.mp4 bistre-demo-mobile-60fps.mp4 refs/heads/assets\n",
@@ -356,6 +358,22 @@ fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String
                 && f.message.contains("auto-trigger")
         }),
         "expected push auto-trigger finding: {bad:?}"
+    );
+    assert!(
+        bad.iter().any(|f| {
+            f.rule == "showcase-asset-freshness"
+                && f.file == ".github/workflows/publish-demo-assets.yml"
+                && f.message.contains("workflow_run")
+        }),
+        "expected missing workflow_run finding: {bad:?}"
+    );
+    assert!(
+        bad.iter().any(|f| {
+            f.rule == "showcase-asset-freshness"
+                && f.file == ".github/workflows/publish-demo-assets.yml"
+                && f.message.contains("source-sha:")
+        }),
+        "expected missing source-sha finding: {bad:?}"
     );
     assert!(
         bad.iter().any(|f| {

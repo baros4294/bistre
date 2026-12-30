@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -55,19 +56,55 @@ def _valid_stream(*, width: int = 1920, height: int = 1080) -> dict[str, object]
     }
 
 
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+
 def _write_synthetic_png(
     path: Path, *, blank: bool, width: int = 32, height: int = 32, shift: int = 0
 ) -> None:
-    if audit.Image is None:
-        raise unittest.SkipTest("Pillow is required to generate synthetic PNG fixtures")
-    img = audit.Image.new("RGB", (width, height), (245, 240, 232))
-    if not blank:
-        pixels = img.load()
-        assert pixels is not None
-        for y in range(height):
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        if blank:
+            rows.extend(bytes((245, 240, 232)) * width)
+        else:
             for x in range(width):
-                pixels[x, y] = (32, 28, 24) if ((x + shift) // 4 + y // 4) % 2 == 0 else (235, 224, 206)
-    img.save(path, format="PNG")
+                rows.extend((32, 28, 24) if ((x + shift) // 4 + y // 4) % 2 == 0 else (235, 224, 206))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    payload = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", zlib.compress(bytes(rows)))
+        + _png_chunk(b"IEND", b"")
+    )
+    path.write_bytes(payload)
+
+
+def _decode_synthetic_rgb24(path: Path) -> bytes:
+    data = path.read_bytes()
+    pos, width, height, idat = 8, 0, 0, bytearray()
+    while pos + 8 <= len(data):
+        length, ctype = struct.unpack(">I4s", data[pos : pos + 8])
+        chunk = data[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            width, height = struct.unpack(">II", chunk[:8])
+        elif ctype == b"IDAT":
+            idat.extend(chunk)
+    raw = zlib.decompress(bytes(idat))
+    stride = 1 + width * 3
+    return b"".join(raw[row * stride + 1 : (row + 1) * stride] for row in range(height))
+
+
+def _fake_decode_tool(
+    cmd: list[str], *, binary_stdout: bool = False
+) -> subprocess.CompletedProcess[object]:
+    if binary_stdout and "-i" in cmd:
+        img_path = Path(cmd[cmd.index("-i") + 1])
+        return subprocess.CompletedProcess(cmd, 0, stdout=_decode_synthetic_rgb24(img_path), stderr=b"")
+    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
 
 class CommandConstructionTests(unittest.TestCase):
@@ -131,13 +168,13 @@ class SourceAuditTests(unittest.TestCase):
             _write_synthetic_png(root / "frame_0001.png", blank=True)
             _write_synthetic_png(root / "frame_0002.png", blank=False)
             with self.assertRaises(mod.DemoMp4Error) as ctx:
-                audit.audit_source_frames(root, start_number=0, frame_count=3)
+                audit.audit_source_frames(root, start_number=0, frame_count=3, run_tool=_fake_decode_tool)
             self.assertIn("blank source frame", str(ctx.exception))
 
             _write_synthetic_png(root / "frame_0001.png", blank=False)
             _write_synthetic_png(root / "frame_0002.png", blank=False, shift=4)
             with self.assertRaises(mod.DemoMp4Error) as ctx2:
-                audit.audit_source_frames(root, start_number=0, frame_count=3)
+                audit.audit_source_frames(root, start_number=0, frame_count=3, run_tool=_fake_decode_tool)
             self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
 
     def test_audit_source_frames_deduplicates_hardlinks(self) -> None:
@@ -159,7 +196,7 @@ class SourceAuditTests(unittest.TestCase):
                 return orig(image_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool, raw_bytes=raw_bytes)  # type: ignore[arg-type]
 
             with mock.patch.object(audit, "compute_image_max_stddev", side_effect=spy):
-                result = audit.audit_source_frames(root, start_number=0, frame_count=5)
+                result = audit.audit_source_frames(root, start_number=0, frame_count=5, run_tool=_fake_decode_tool)
             self.assertEqual(result["frame_count"], 5)
             self.assertEqual(len(calls), 2)
 
@@ -232,7 +269,9 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
             mp4.write_bytes(b"mp4")
             kf_dir = root / "kf"
 
-            def fake_ok(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
+            def fake_ok(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[object]:
+                if binary_stdout:
+                    return _fake_decode_tool(cmd, binary_stdout=True)
                 for arg in cmd:
                     if arg.endswith(".png"):
                         _write_synthetic_png(Path(arg), blank=False)
@@ -242,7 +281,9 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
             self.assertEqual([lbl for lbl, _, _ in results], ["start", "mid", "settled"])
             self.assertEqual(loop_diff, 0.0)
 
-            def fake_blank(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
+            def fake_blank(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[object]:
+                if binary_stdout:
+                    return _fake_decode_tool(cmd, binary_stdout=True)
                 for arg in cmd:
                     if arg.endswith(".png"):
                         _write_synthetic_png(Path(arg), blank=(Path(arg).name == "keyframe_mid.png"))
