@@ -100,6 +100,17 @@ void main() {
         find.byKey(const Key('composer_model_switcher')),
         find.byKey(const ValueKey('composer_send')),
       ]);
+
+      final phoneHarness = await ShellHarness.pump(
+        tester,
+        layout: ShellLayout.phone,
+      );
+      addTearDown(phoneHarness.dispose);
+      expectHorizontalCenterAlignment(tester, <Finder>[
+        find.byKey(const Key('composer_add_button')),
+        find.byKey(const Key('composer_model_switcher')),
+        find.byKey(const ValueKey('composer_send')),
+      ]);
     },
   );
 

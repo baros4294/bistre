@@ -92,13 +92,14 @@ class FloatingVoicePill extends StatelessWidget {
     final dividerColor = hc ? theme.borderControl : theme.borderHairline;
     final fallbackStatus = hasError
         ? l10n.tRawKey(vc.liveVoiceError!)
-        : l10n.t(
-            phase == VoiceAcousticPhase.connecting
-                ? L10nKey.composerLiveVoiceConnecting
-                : phase == VoiceAcousticPhase.paused
-                ? L10nKey.voicePillPaused
-                : L10nKey.voicePillListening,
-          );
+        : l10n.t(switch (phase) {
+            VoiceAcousticPhase.connecting =>
+              L10nKey.composerLiveVoiceConnecting,
+            VoiceAcousticPhase.transcribing => L10nKey.audioStateTranscribing,
+            VoiceAcousticPhase.paused => L10nKey.voicePillPaused,
+            VoiceAcousticPhase.listening ||
+            VoiceAcousticPhase.error => L10nKey.voicePillListening,
+          });
     final reduce = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -176,7 +177,15 @@ class FloatingVoicePill extends StatelessWidget {
           ),
         ],
         hairline(18, end: 4),
-        ..._buildPillActions(ctrl, theme, l10n, surfaceFill, isLive, hasError),
+        ..._buildPillActions(
+          ctrl,
+          theme,
+          l10n,
+          surfaceFill,
+          isLive,
+          hasError,
+          phase,
+        ),
       ]),
     );
 
@@ -212,6 +221,7 @@ List<Widget> _buildPillActions(
   Color surfaceFill,
   bool isLive,
   bool hasError,
+  VoiceAcousticPhase phase,
 ) {
   final vc = controller.voiceController;
   final secondaryInk = readableAudioInk(theme, theme.inkSecondary, surfaceFill);
@@ -234,6 +244,17 @@ List<Widget> _buildPillActions(
   );
 
   if (!isLive) {
+    if (phase == VoiceAcousticPhase.transcribing) {
+      return <Widget>[
+        iconBtn(
+          BistreUiIcon.close,
+          secondaryInk,
+          l10n.t(L10nKey.threadCancel),
+          () => unawaited(vc.cancelDictation()),
+          key: const Key('voice_pill_cancel_dictation'),
+        ),
+      ];
+    }
     final paused = vc.dictationPaused;
     return <Widget>[
       Flexible(

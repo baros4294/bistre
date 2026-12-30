@@ -121,7 +121,7 @@ extension _PassageActionBar on _PassageItemState {
         child: actionsWrap,
         builder: (_, hovered, child) => RestAccessibleActions(
           visible: baseShow || hovered,
-          collapseWhenHidden: false,
+          collapseWhenHidden: isAssistant && !phone,
           reduceMotionOverride: item.reduceMotionOverride,
           revealOffset: const Offset(0, 0.14),
           onFocusWithinChanged: _setActionFocusWithin,

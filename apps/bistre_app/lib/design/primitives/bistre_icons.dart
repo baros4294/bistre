@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'engraved_icon.dart';
@@ -231,12 +232,19 @@ class LabIcon extends StatelessWidget {
   final bool framed;
 
   /// Whether a custom icon file exists, checked once per path (never disk I/O on every build).
-  static final Map<String, bool> _existsCache = {};
+  static final BoundedByteLruCache<String, bool> _existsCache =
+      BoundedByteLruCache<String, bool>(
+        name: 'custom_icon_exists',
+        maxEntries: 128,
+        maxBytes: 16 * 1024,
+      );
 
   static bool _customIconExists(String path) {
     if (isWindowsUncPath(path)) return false;
-    if (_existsCache.length > 128) _existsCache.clear();
-    return _existsCache.putIfAbsent(path, () => File(path).existsSync());
+    if (_existsCache.get(path) case final cached?) return cached;
+    final exists = File(path).existsSync();
+    _existsCache.put(path, exists, bytes: path.length * 2 + 32);
+    return exists;
   }
 
   @override

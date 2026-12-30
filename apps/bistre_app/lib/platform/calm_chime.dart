@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'host_memory.dart' show BoundedByteLruCache;
+
 /// Semantic audio cues for Bistre's notification palette.
 enum NotificationCue {
   /// Warm rising open-fifth felt chime (G4 -> D5) for completed replies and preview.
@@ -179,8 +181,12 @@ abstract final class CalmChime {
     ),
   };
 
-  static final Map<NotificationCue, Uint8List> _cache =
-      <NotificationCue, Uint8List>{};
+  static final BoundedByteLruCache<NotificationCue, Uint8List> _cache =
+      BoundedByteLruCache<NotificationCue, Uint8List>(
+        name: 'calm_chime_wav',
+        maxEntries: NotificationCue.values.length,
+        maxBytes: 256 * 1024,
+      );
 
   /// Maps desktop alert kinds (`complete`, `approval`, `failure`) to semantic cues.
   static NotificationCue cueForAlertKind(String kind) => switch (kind) {
@@ -194,8 +200,12 @@ abstract final class CalmChime {
   static int durationMsFor(NotificationCue cue) => _specs[cue]!.durationMs;
 
   /// Returns the cached 16-bit mono PCM WAV bytes for [cue].
-  static Uint8List wavBytes([NotificationCue cue = NotificationCue.complete]) =>
-      _cache[cue] ??= _synthesize(_specs[cue]!);
+  static Uint8List wavBytes([NotificationCue cue = NotificationCue.complete]) {
+    if (_cache.get(cue) case final cached?) return cached;
+    final wav = _synthesize(_specs[cue]!);
+    _cache.put(cue, wav, bytes: wav.lengthInBytes);
+    return wav;
+  }
 
   /// Allocates a 16-bit mono PCM WAV buffer with a populated 44-byte RIFF/WAVE header.
   static Uint8List allocateMonoPcm16Wav(

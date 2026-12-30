@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import 'bistre_layout_tokens.dart';
 import 'bistre_theme.dart' show BistreTheme;
 import 'lazy_font_gate.dart';
@@ -110,7 +111,7 @@ class BistreTypography {
 
   static const _tabular = <FontFeature>[FontFeature.tabularFigures()];
   static const _d = BistreTypographyConfig.defaults;
-  static final Map<
+  static final BoundedByteLruCache<
     (
       int,
       BistreTypographyConfig,
@@ -127,7 +128,7 @@ class BistreTypography {
     TextStyle
   >
   _styleCache =
-      <
+      BoundedByteLruCache<
         (
           int,
           BistreTypographyConfig,
@@ -142,7 +143,7 @@ class BistreTypography {
           bool,
         ),
         TextStyle
-      >{};
+      >(name: 'typography_style', maxEntries: 64, maxBytes: 16 * 1024);
 
   static void clearCache() => _styleCache.clear();
 
@@ -172,8 +173,7 @@ class BistreTypography {
       monoReady,
       arabicReady,
     );
-    if (_styleCache[key] case final cached?) return cached;
-    if (_styleCache.length >= 64) _styleCache.clear();
+    if (_styleCache.get(key) case final cached?) return cached;
     final configured = (mono ? c.monoFontFamily : c.proseFontFamily).trim();
     final requested = configured.isEmpty
         ? (mono ? fontMono : fontProse)
@@ -181,7 +181,7 @@ class BistreTypography {
     final family = mono && requested == fontMono && !monoReady
         ? null
         : requested;
-    return _styleCache[key] = TextStyle(
+    final style = TextStyle(
       fontFamily: family,
       fontFamilyFallback: _resolveFallback(mono: mono),
       fontSize: size,
@@ -192,6 +192,8 @@ class BistreTypography {
       letterSpacing: isRtl && !mono ? 0.0 : letterSpacing,
       fontFeatures: tabularFigures ? _tabular : null,
     );
+    _styleCache.put(key, style, bytes: 192);
+    return style;
   }
 
   static TextStyle titleLarge(

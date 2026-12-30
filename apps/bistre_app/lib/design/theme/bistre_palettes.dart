@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../platform/host_memory.dart' show BoundedByteLruCache;
 import 'bistre_theme.dart';
 
 /// Parses a comma-separated list of 8-digit hex ARGB strings into [Color] values.
@@ -97,8 +98,12 @@ typedef _ThemeResolveKey = (
   bool,
 );
 
-final Map<_ThemeResolveKey, BistreThemeData> _resolvedThemeCache =
-    <_ThemeResolveKey, BistreThemeData>{};
+final BoundedByteLruCache<_ThemeResolveKey, BistreThemeData>
+_resolvedThemeCache = BoundedByteLruCache<_ThemeResolveKey, BistreThemeData>(
+  name: 'resolved_theme',
+  maxEntries: 8,
+  maxBytes: 8 * 1024,
+);
 
 /// Resolves a complete [BistreThemeData] from preset, accent, typography, and overrides.
 BistreThemeData resolveBistreThemeData({
@@ -123,8 +128,7 @@ BistreThemeData resolveBistreThemeData({
     customTheme,
     highContrast,
   );
-  if (_resolvedThemeCache[cacheKey] case final cached?) return cached;
-  if (_resolvedThemeCache.length >= 4) _resolvedThemeCache.clear();
+  if (_resolvedThemeCache.get(cacheKey) case final cached?) return cached;
   final base = BistreThemePreset.resolvePreset(themeId, isDark: isDark).theme;
   final ct = customTheme;
   final customCanvas = _optHex(ct.bgCanvas);
@@ -171,7 +175,7 @@ BistreThemeData resolveBistreThemeData({
     base.inkPrimary,
   );
   final accentBrass = tok(solved?.accentBrass, brassAccent);
-  return _resolvedThemeCache[cacheKey] = BistreThemeData(
+  final resolved = BistreThemeData(
     isDark: effectiveDark,
     bgCanvas: bgCanvas,
     bgSurface: bgSurface,
@@ -226,6 +230,8 @@ BistreThemeData resolveBistreThemeData({
                   ),
                 )),
   );
+  _resolvedThemeCache.put(cacheKey, resolved, bytes: 512);
+  return resolved;
 }
 
 /// HSV and OKLCH color-space helper and gradient stop provider for [BistreColorPicker].
@@ -386,15 +392,19 @@ class BistreSyntaxPalette {
         _ => isDark ? espressoAmber : sepiaWarm,
       };
 
-  static final Map<(String, int, double), BistreSyntaxPalette> _resolvedCache =
-      <(String, int, double), BistreSyntaxPalette>{};
+  static final BoundedByteLruCache<(String, int, double), BistreSyntaxPalette>
+  _resolvedCache =
+      BoundedByteLruCache<(String, int, double), BistreSyntaxPalette>(
+        name: 'syntax_palette',
+        maxEntries: 16,
+        maxBytes: 8 * 1024,
+      );
 
   /// Returns a palette whose tokens all satisfy WCAG >= [minRatio] on [surface].
   BistreSyntaxPalette resolvedOn(Color surface, {double minRatio = 4.5}) {
     final bg = surface.toARGB32();
     final key = (id, bg, minRatio);
-    if (_resolvedCache[key] case final cached?) return cached;
-    if (_resolvedCache.length >= 8) _resolvedCache.clear();
+    if (_resolvedCache.get(key) case final cached?) return cached;
     final solved = BistreContrast.solveSyntaxTokens(
       bg,
       base.toARGB32(),
@@ -409,7 +419,7 @@ class BistreSyntaxPalette {
       function.toARGB32(),
       minRatio: minRatio,
     );
-    return _resolvedCache[key] = BistreSyntaxPalette(
+    final palette = BistreSyntaxPalette(
       id: id,
       background: surface,
       base: Color(solved.$1),
@@ -419,5 +429,7 @@ class BistreSyntaxPalette {
       typeOrNumber: Color(solved.$5),
       function: Color(fn),
     );
+    _resolvedCache.put(key, palette, bytes: 192);
+    return palette;
   }
 }

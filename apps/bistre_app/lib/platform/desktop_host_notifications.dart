@@ -7,13 +7,20 @@ import '../bridge/api.dart' as core;
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'host_bridge.dart';
+import 'host_memory.dart' show BoundedByteLruCache;
 import 'target_platform.dart';
 
 /// Desktop alert formatting, quiet-hours checks, and notification dispatch.
 class DesktopHostNotifications {
   DesktopHostNotifications._();
 
-  static final Map<String, String> _lastFailureAlertKey = <String, String>{};
+  static final BoundedByteLruCache<String, String> _lastFailureAlertKey =
+      BoundedByteLruCache<String, String>(
+        name: 'desktop_failure_alert_key',
+        maxEntries: 128,
+        maxBytes: 16 * 1024,
+        evictOnIdle: false,
+      );
 
   static Future<bool> Function()? debugIsSystemQuietOverride;
 
@@ -24,13 +31,17 @@ class DesktopHostNotifications {
   static bool claimFailureAlert(String threadId, String key) {
     if (threadId.isEmpty) return false;
     final token = key.isEmpty ? 'error' : key;
-    if (_lastFailureAlertKey[threadId] == token) return false;
-    _lastFailureAlertKey[threadId] = token;
+    if (_lastFailureAlertKey.get(threadId) == token) return false;
+    _lastFailureAlertKey.put(
+      threadId,
+      token,
+      bytes: (threadId.length + token.length) * 2 + 32,
+    );
     return true;
   }
 
   static void clearFailureAlertForThread(String threadId) {
-    _lastFailureAlertKey.remove(threadId);
+    _lastFailureAlertKey.removeWhere((k) => k == threadId);
   }
 
   static String formatDesktopAlertBody({
