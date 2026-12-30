@@ -415,9 +415,7 @@ async fn active_daemon_stays_alive_for_bg_task_and_exits_after_finish()
             "run-bg-keepalive",
             cmd,
             Some("Keepalive bg task"),
-            0,
-            true,
-            true,
+            bistre_core::ShellLaunchMode::ImmediateBackground { is_daemon: true },
             &cancel,
         )
         .await?;

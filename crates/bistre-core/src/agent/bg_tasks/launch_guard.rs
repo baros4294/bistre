@@ -98,11 +98,13 @@ impl Drop for LaunchDropGuard<'_> {
             let storage = Arc::clone(&self.manager.storage);
             let events_tx = self.manager.events_tx.clone();
             let persist = move || {
-                note_write(
+                if note_write(
                     "bg_task_launch_abort",
                     storage.upsert_background_task(rec.clone()),
-                );
-                emit(&events_tx, EngineEvent::BackgroundTaskUpdated { task: rec });
+                ) == Some(true)
+                {
+                    emit(&events_tx, EngineEvent::BackgroundTaskUpdated { task: rec });
+                }
             };
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
                 drop(crate::task_spawn::spawn_blocking_on_erased(
@@ -126,13 +128,17 @@ pub(super) async fn persist_initial_and_emit_async(
         if aborted.load(Ordering::SeqCst) {
             return Ok(false);
         }
-        s.upsert_background_task(to_persist.clone())?;
+        if !s.upsert_background_task(to_persist.clone())? {
+            return Ok(false);
+        }
         persisted.store(true, Ordering::SeqCst);
         if aborted.load(Ordering::SeqCst) {
             let mut killed = to_persist;
             killed.status = BackgroundTaskStatus::Killed;
             killed.finished_at_ms = Some(utc_now_unix_ms());
-            s.upsert_background_task(killed)?;
+            if !s.upsert_background_task(killed)? {
+                tracing::debug!("launch abort kill skipped because task row was already terminal");
+            }
             return Ok(false);
         }
         Ok(true)

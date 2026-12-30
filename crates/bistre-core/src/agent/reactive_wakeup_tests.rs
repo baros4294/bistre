@@ -5,7 +5,7 @@ use bistre_protocol::{BackgroundTaskStatus, EngineEvent, GoalStatus, NodeRole, T
 use bistre_storage::StorageHandle;
 use tokio::sync::broadcast;
 
-use crate::bg_tasks::BackgroundTaskManager;
+use crate::bg_tasks::{BackgroundTaskManager, ShellLaunchMode};
 use crate::goal::{check_due_with_policy, load as load_goal, set_objective, update_live_status};
 
 #[tokio::test]
@@ -38,9 +38,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
             "run-1",
             cmd,
             Some("Delayed echo"),
-            200,
-            false,
-            false,
+            ShellLaunchMode::from_flags(None, None, Some(200)),
             &cancel,
         )
         .await;
@@ -80,9 +78,7 @@ async fn daemon_tasks_do_not_trigger_auto_wakeup_while_normal_tasks_do() {
             "run-1",
             daemon_cmd,
             Some("Dev server"),
-            40,
-            true,
-            true,
+            ShellLaunchMode::ImmediateBackground { is_daemon: true },
             &cancel,
         )
         .await;

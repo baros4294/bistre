@@ -63,9 +63,7 @@ async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> T
             "run-shutdown-bg",
             cmd,
             Some("Shutdown bg test"),
-            0,
-            true,
-            false,
+            crate::bg_tasks::ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         )
         .await?;

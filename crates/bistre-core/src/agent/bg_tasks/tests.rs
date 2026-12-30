@@ -158,9 +158,7 @@ async fn short_shell_command_completes_synchronously_without_backgrounding() -> 
             "run-1",
             "echo hello_sync",
             Some("Echo test"),
-            10_000,
-            false,
-            false,
+            ShellLaunchMode::from_flags(None, None, Some(10_000)),
             &cancel,
         )
         .await?;
@@ -189,9 +187,7 @@ async fn background_shell_task_persists_and_delivers_reactive_wakeup() -> TestRe
             "run-2",
             "echo wake_payload",
             Some("Background echo"),
-            0,
-            true,
-            false,
+            ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         )
         .await?;
@@ -244,9 +240,7 @@ async fn sync_wait_cancellation_kills_child_and_leaves_zero_active_tasks() -> Te
             "run-cancel",
             long_sleep_cmd(),
             Some("Cancel sleep"),
-            10_000,
-            false,
-            false,
+            ShellLaunchMode::from_flags(None, None, Some(10_000)),
             &cancel,
         )
         .await;
@@ -288,9 +282,7 @@ async fn sync_wait_timeout_auto_promotes_and_delivers_wakeup() -> TestResult {
             "run-promote",
             cmd,
             Some("Auto promote"),
-            40,
-            false,
-            false,
+            ShellLaunchMode::from_flags(None, None, Some(40)),
             &cancel,
         )
         .await?;
@@ -334,9 +326,7 @@ async fn kill_all_and_drain_flushes_final_killed_record_before_returning() -> Te
             "run-drain",
             long_sleep_cmd(),
             Some("Long sleep"),
-            0,
-            true,
-            false,
+            ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         )
         .await?;
@@ -566,9 +556,7 @@ fn force_background_launch_offloads_sqlite_writes_on_current_thread() -> TestRes
             "run-offload-force",
             "echo offload_force_ok",
             Some("Offload force"),
-            0,
-            true,
-            false,
+            ShellLaunchMode::ImmediateBackground { is_daemon: false },
             &cancel,
         ))
         .await??;
@@ -630,9 +618,7 @@ fn sync_promotion_offloads_sqlite_writes_on_current_thread() -> TestResult {
             "run-offload-promote",
             cmd,
             Some("Offload promote"),
-            40,
-            false,
-            false,
+            ShellLaunchMode::from_flags(None, None, Some(40)),
             &cancel,
         ));
         assert!(
@@ -828,9 +814,7 @@ async fn dropping_run_or_background_shell_during_initial_persist_cleans_up_task_
                 "run-drop-1",
                 long_sleep_cmd(),
                 Some("Drop during persist"),
-                0,
-                true,
-                false,
+                ShellLaunchMode::ImmediateBackground { is_daemon: false },
                 &cancel_task,
             )
             .await;
@@ -889,7 +873,7 @@ async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_boun
     );
 
     let huge_tail = "y".repeat(MAX_TASK_OUTPUT_TAIL_BYTES + 1024);
-    storage.upsert_background_task(BackgroundTaskRecord {
+    assert!(storage.upsert_background_task(BackgroundTaskRecord {
         id: "task_huge_tail".to_owned(),
         thread_id: thread.id.clone(),
         run_id: Some("run_huge".to_owned()),
@@ -902,7 +886,7 @@ async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_boun
         output_tail: huge_tail,
         output_overflow_path: Some("/outside/not-allowed.log".to_owned()),
         is_daemon: false,
-    })?;
+    })?);
 
     let loaded = mgr
         .read_task_output_for_thread(&thread.id, "task_huge_tail")?
@@ -915,6 +899,302 @@ async fn send_input_rejects_oversized_payload_and_read_output_enforces_tail_boun
             .first()
             .is_some_and(|r| r.output_tail.len() <= MAX_TASK_OUTPUT_TAIL_BYTES)
     );
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[cfg(feature = "desktop-host")]
+#[test]
+fn shell_launch_mode_normalizes_background_daemon_and_wait_flags() -> TestResult {
+    use std::num::NonZeroU64;
+
+    use crate::agent::shell_launch::ShellToolArgs;
+
+    assert_eq!(
+        ShellLaunchMode::from_flags(None, None, Some(0)),
+        ShellLaunchMode::ImmediateBackground { is_daemon: false }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(None, Some(true), None),
+        ShellLaunchMode::ImmediateBackground { is_daemon: true }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(Some(true), None, Some(5_000)),
+        ShellLaunchMode::ImmediateBackground { is_daemon: false }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(Some(true), Some(true), None),
+        ShellLaunchMode::ImmediateBackground { is_daemon: true }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(None, None, Some(250)),
+        ShellLaunchMode::SyncThenPromote {
+            wait_ms: NonZeroU64::new(250).ok_or("non-zero literal")?,
+        }
+    );
+    assert_eq!(
+        ShellLaunchMode::from_flags(Some(false), Some(false), None),
+        ShellLaunchMode::SyncThenPromote {
+            wait_ms: NonZeroU64::new(DEFAULT_SHELL_WAIT_MS).ok_or("non-zero default")?,
+        }
+    );
+
+    let zero_wait = ShellToolArgs::parse_json(r#"{"command":"echo hi","wait_ms":0}"#)?;
+    assert_eq!(
+        zero_wait.launch_mode(),
+        ShellLaunchMode::ImmediateBackground { is_daemon: false }
+    );
+    let daemon_only = ShellToolArgs::parse_json(r#"{"command":"echo hi","is_daemon":true}"#)?;
+    assert_eq!(
+        daemon_only.launch_mode(),
+        ShellLaunchMode::ImmediateBackground { is_daemon: true }
+    );
+    let positive_wait = ShellToolArgs::parse_json(r#"{"command":"echo hi","wait_ms":150}"#)?;
+    assert_eq!(
+        positive_wait.launch_mode(),
+        ShellLaunchMode::SyncThenPromote {
+            wait_ms: NonZeroU64::new(150).ok_or("non-zero literal")?,
+        }
+    );
+    Ok(())
+}
+
+#[cfg(feature = "desktop-host")]
+#[tokio::test]
+async fn zero_wait_ms_launches_immediate_background_persists_and_delivers_wakeup() -> TestResult {
+    use crate::agent::shell_launch::ShellToolArgs;
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_zero_wait.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_zero_wait",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, mut rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let notifier = mgr.wakeup_notifier(&thread.id);
+
+    let args = ShellToolArgs::parse_json(r#"{"command":"echo zero_wait_ok","wait_ms":0}"#)?;
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-zero-wait",
+            &args.command,
+            Some("Zero wait"),
+            args.launch_mode(),
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+    assert!(out.output_text.contains("Background task started:"));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(EngineEvent::BackgroundTaskUpdated { ref task })
+            if task.status == BackgroundTaskStatus::Running
+    ));
+
+    let mut wakeups = mgr.drain_wakeups(&thread.id);
+    if wakeups.is_empty() {
+        tokio::time::timeout(Duration::from_secs(5), notifier.notified()).await?;
+        wakeups = mgr.drain_wakeups(&thread.id);
+    }
+    let [wakeup] = wakeups.as_slice() else {
+        return Err(format!("expected 1 wakeup, got {}", wakeups.len()).into());
+    };
+    assert_eq!(wakeup.status, BackgroundTaskStatus::Completed);
+    assert!(wakeup.output_tail.contains("zero_wait_ok"));
+    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+
+    let stored = storage
+        .get_background_task(&wakeup.id)?
+        .ok_or("missing persisted zero-wait task")?;
+    assert_eq!(stored.status, BackgroundTaskStatus::Completed);
+    assert!(stored.finished_at_ms.is_some());
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[cfg(feature = "desktop-host")]
+#[tokio::test]
+async fn daemon_without_background_returns_immediately_persists_and_omits_wakeup() -> TestResult {
+    use std::time::Instant;
+
+    use crate::agent::shell_launch::ShellToolArgs;
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_daemon_only.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_daemon_only",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, _rx) = broadcast::channel(32);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+    let cancel = Arc::new(AtomicStopSignal::new());
+
+    let args = ShellToolArgs::parse_json(r#"{"command":"echo daemon_done","is_daemon":true}"#)?;
+    let started = Instant::now();
+    let out = mgr
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-daemon-only",
+            &args.command,
+            Some("Daemon only"),
+            args.launch_mode(),
+            &cancel,
+        )
+        .await?;
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(out.ok);
+    assert!(out.output_text.contains("Background task started:"));
+    assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+
+    assert!(mgr.drain_wakeups(&thread.id).is_empty());
+    let listed = mgr.list_tasks(Some(&thread.id), 10)?;
+    let [item] = listed.as_slice() else {
+        return Err(format!("expected 1 daemon task, got {}", listed.len()).into());
+    };
+    assert!(item.is_daemon);
+    assert_eq!(item.status, BackgroundTaskStatus::Completed);
+    assert!(item.finished_at_ms.is_some());
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[cfg(feature = "desktop-host")]
+#[test]
+fn promotion_race_with_child_exit_keeps_terminal_status_and_event_order() -> TestResult {
+    use crate::off_worker::test_util::{BlockingPoolGate, run_with_single_blocking_thread};
+
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("bg_promote_race.sqlite"))?;
+        let thread = storage.create_thread(
+            None,
+            "bg_promote_race",
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let (tx, mut rx) = broadcast::channel(64);
+        let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
+        let cancel = Arc::new(AtomicStopSignal::new());
+        let cmd = if cfg!(windows) {
+            "ping -n 2 127.0.0.1 > NUL && echo race_done"
+        } else {
+            "sleep 0.08 && echo race_done"
+        };
+
+        let gate = BlockingPoolGate::acquire()?;
+        let mut fut = Box::pin(mgr.run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-promote-race",
+            cmd,
+            Some("Promote race"),
+            ShellLaunchMode::from_flags(None, None, Some(20)),
+            &cancel,
+        ));
+        // Hold the blocking pool long enough for the child process to exit while promotion awaits SQLite.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut fut)
+                .await
+                .is_err()
+        );
+        gate.release().await?;
+
+        let out = fut.await?;
+        assert!(out.ok);
+        assert!(out.output_text.contains("Background task started:"));
+        assert!(mgr.wait_supervisors_idle(Duration::from_secs(5)).await);
+
+        let mut seen_terminal = false;
+        let mut statuses = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let EngineEvent::BackgroundTaskUpdated { task } = ev {
+                assert!(
+                    !(seen_terminal && task.status == BackgroundTaskStatus::Running),
+                    "Running event emitted after terminal event: {statuses:?}"
+                );
+                if task.status != BackgroundTaskStatus::Running {
+                    seen_terminal = true;
+                }
+                statuses.push(task.status);
+            }
+        }
+        assert!(seen_terminal);
+        assert_eq!(
+            statuses.last().copied(),
+            Some(BackgroundTaskStatus::Completed)
+        );
+
+        let listed = mgr.list_tasks(Some(&thread.id), 10)?;
+        let [item] = listed.as_slice() else {
+            return Err(format!("expected 1 listed task, got {}", listed.len()).into());
+        };
+        assert_eq!(item.status, BackgroundTaskStatus::Completed);
+        let read = mgr
+            .read_task_output(&item.id)?
+            .ok_or("missing read_task_output record")?;
+        assert_eq!(read.status, BackgroundTaskStatus::Completed);
+        let stored = storage
+            .get_background_task(&item.id)?
+            .ok_or("missing sqlite task record")?;
+        assert_eq!(stored.status, BackgroundTaskStatus::Completed);
+        storage.shutdown()?;
+        Ok(())
+    })
+}
+
+#[cfg(feature = "desktop-host")]
+#[tokio::test]
+async fn persist_and_emit_async_suppresses_event_when_monotonic_upsert_rejects_regression()
+-> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bg_suppress_event.sqlite"))?;
+    let thread = storage.create_thread(
+        None,
+        "bg_suppress_event",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (tx, mut rx) = broadcast::channel(16);
+
+    let terminal = BackgroundTaskRecord {
+        id: "task_terminal_1".to_owned(),
+        thread_id: thread.id.clone(),
+        run_id: Some("run_1".to_owned()),
+        label: "Terminal".to_owned(),
+        command: "echo done".to_owned(),
+        status: BackgroundTaskStatus::Completed,
+        is_daemon: false,
+        exit_code: Some(0),
+        output_tail: "done".to_owned(),
+        output_overflow_path: None,
+        started_at_ms: 1_000,
+        finished_at_ms: Some(2_000),
+    };
+    assert!(storage.upsert_background_task(terminal.clone())?);
+
+    let mut stale_running = terminal;
+    stale_running.status = BackgroundTaskStatus::Running;
+    stale_running.finished_at_ms = None;
+    supervisor::persist_and_emit_async(&storage, &tx, "bg_task_promote", stale_running).await;
+
+    assert!(rx.try_recv().is_err());
+    let stored = storage
+        .get_background_task("task_terminal_1")?
+        .ok_or("missing terminal row")?;
+    assert_eq!(stored.status, BackgroundTaskStatus::Completed);
     storage.shutdown()?;
     Ok(())
 }
