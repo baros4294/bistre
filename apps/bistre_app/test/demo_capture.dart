@@ -11,6 +11,7 @@
 /// Then publish the encoded MP4s and hero PNGs from `apps/bistre_app/build/demo_mp4/` to the orphan `assets` branch.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
@@ -28,7 +29,9 @@ import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
+import 'package:bistre_app/platform/host_bridge.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -123,6 +126,14 @@ const List<DemoCaptionCue> kDesktopDemoCaptions = <DemoCaptionCue>[
     'Read equations, tables, and diagrams inline',
   ),
   DemoCaptionCue('search', 'Find in the active chat or search all chats'),
+  DemoCaptionCue(
+    'branch_compare',
+    'Compare sibling branches inline with diff highlights',
+  ),
+  DemoCaptionCue(
+    'dictation',
+    'Speak offline to dictate directly into the composer',
+  ),
   DemoCaptionCue('live_voice', 'Talk hands-free with live voice transcripts'),
   DemoCaptionCue('studio', 'Inspect tasks, runs, prompts, and files in Studio'),
   DemoCaptionCue('command_menu', 'Jump to actions from the command menu'),
@@ -158,6 +169,14 @@ const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
   ),
   DemoCaptionCue('inline_find', 'Find matching text inside the current chat'),
   DemoCaptionCue('global_search', 'Search across every saved local chat'),
+  DemoCaptionCue(
+    'branch_compare',
+    'Compare sibling branches inline with diff highlights',
+  ),
+  DemoCaptionCue(
+    'dictation',
+    'Speak offline to dictate directly into the composer',
+  ),
   DemoCaptionCue('live_voice', 'Talk hands-free with live voice transcripts'),
   DemoCaptionCue('studio', 'Inspect tasks, runs, prompts, and files in Studio'),
   DemoCaptionCue('settings_general', 'Adjust general preferences and switches'),
@@ -357,6 +376,8 @@ BistreThemeData _resolveDemoTheme(FolioController ctrl) =>
       isDark: ctrl.isDark,
     ).theme;
 
+VoidCallback? _onDemoStopDictation;
+
 void _mockDemoDesktopHost(WidgetTester tester) {
   debugDesktopStartMicCaptureOverride = ({
     required onFrame,
@@ -367,6 +388,7 @@ void _mockDemoDesktopHost(WidgetTester tester) {
       true;
   debugDesktopStopPlaybackOverride = () async {};
   addTearDown(() {
+    _onDemoStopDictation = null;
     debugDesktopStartMicCaptureOverride = null;
     debugDesktopStopMicCaptureOverride = null;
     debugDesktopPlayWavOverride = null;
@@ -379,7 +401,9 @@ void _mockDemoDesktopHost(WidgetTester tester) {
       case 'playMediaFile':
       case 'playWavBytes':
       case 'stopAudioPlayback':
+        return true;
       case 'stopVoiceDictation':
+        _onDemoStopDictation?.call();
         return true;
       default:
         return null;
@@ -612,7 +636,14 @@ Future<void> _recordDesktopShowcase(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
-  await _glideAndTap(tester, rec, ptr, composerField, fadeIn: true);
+  await _glideAndTap(
+    tester,
+    rec,
+    ptr,
+    composerField,
+    fadeIn: true,
+    hoverVariant: DemoPointerVariant.ibeam,
+  );
   await _typeGradually(tester, rec, composerField, _kDemoPrompt);
   await rec.hold(36);
 
@@ -710,7 +741,22 @@ Future<void> _recordDesktopShowcase(
     await rec.animate(8);
   }
 
-  // Beat 8: Live Voice acoustic waveform & streaming transcript overlay.
+  // Beat 8: Spatial DAG Branch Navigator & Inline Branch Comparison.
+  await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'branch_compare');
+  await _recordBranchCompareBeat(tester, ctrl, l10n, rec, ptr, isMobile: false);
+
+  // Beat 9: Local Offline Dictation with live waveform & inline partial span.
+  await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'dictation');
+  await _recordLocalDictationBeat(
+    tester,
+    ctrl,
+    l10n,
+    rec,
+    ptr,
+    isMobile: false,
+  );
+
+  // Beat 10: Live Voice acoustic waveform & streaming transcript overlay.
   await ctrl.providerCatalogController.setActiveProviderAndModel(
     'openai',
     kTestChatModel,
@@ -1069,7 +1115,15 @@ Future<void> _recordMobileShowcase(
     await rec.animate(8);
   }
 
-  // Beat 7: Live Voice acoustic waveform & transcript overlay on mobile.
+  // Beat 7: Spatial DAG Branch Navigator & Inline Branch Comparison on mobile.
+  await _showCaptionCue(rec, cap, kMobileDemoCaptions, 'branch_compare');
+  await _recordBranchCompareBeat(tester, ctrl, l10n, rec, ptr, isMobile: true);
+
+  // Beat 8: Local Offline Dictation with live waveform & inline partial span.
+  await _showCaptionCue(rec, cap, kMobileDemoCaptions, 'dictation');
+  await _recordLocalDictationBeat(tester, ctrl, l10n, rec, ptr, isMobile: true);
+
+  // Beat 9: Live Voice acoustic waveform & transcript overlay on mobile.
   await ctrl.providerCatalogController.setActiveProviderAndModel(
     'openai',
     kTestChatModel,
@@ -1238,6 +1292,222 @@ Future<void> _recordMobileShowcase(
     initialThreads: initialThreads,
   );
   await rec.hold(_kFinalHeroHoldFrames);
+}
+
+Future<void> _recordBranchCompareBeat(
+  WidgetTester tester,
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+  _DemoRecorder rec,
+  DemoPointerController ptr, {
+  required bool isMobile,
+}) async {
+  Future<void> tapTarget(
+    Finder finder, {
+    bool fadeIn = false,
+    int reactionFrames = 18,
+  }) => isMobile
+      ? _touchTap(
+          tester,
+          rec,
+          ptr,
+          finder,
+          fadeIn: fadeIn,
+          reactionFrames: reactionFrames,
+        )
+      : _glideAndTap(
+          tester,
+          rec,
+          ptr,
+          finder,
+          fadeIn: fadeIn,
+          reactionFrames: reactionFrames,
+        );
+
+  final counter = find.byKey(const ValueKey<String>('passage_branch_counter'));
+  if (counter.evaluate().isEmpty) {
+    await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 6);
+  }
+  expect(counter, findsAtLeastNWidgets(1));
+  await tester.ensureVisible(counter.first);
+  await tester.pumpAndSettle();
+  // On mobile, ensure the branch counter sits above the composer and caption bar.
+  if (isMobile && tester.getCenter(counter.first).dy > 520) {
+    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 8);
+  }
+
+  await tapTarget(counter, fadeIn: true, reactionFrames: _kReactionFrames);
+  await rec.animate(10);
+  final popover = find.byKey(const ValueKey<String>('branch_navigator_ledger'));
+  expect(popover, findsOneWidget);
+  await rec.hold(54);
+
+  final popoverCompare = find.byKey(
+    const ValueKey<String>('branch_nav_compare_0'),
+  );
+  expect(popoverCompare, findsOneWidget);
+  if (!isMobile) {
+    final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(popoverCompare));
+    await tester.pump(_kFrameStep);
+    await tapTarget(popoverCompare);
+    await mouse.removePointer();
+  } else {
+    await tapTarget(popoverCompare);
+  }
+  await rec.animate(12);
+  final compareFrame = find.byKey(
+    const ValueKey<String>('branch_compare_canvas_frame'),
+  );
+  expect(compareFrame, findsOneWidget);
+  final closeCompare = find.descendant(
+    of: compareFrame,
+    matching: find.bySemanticsLabel(l10n.t(L10nKey.chatBranchCompareClose)),
+  );
+  expect(closeCompare, findsAtLeastNWidgets(1));
+  await tester.ensureVisible(closeCompare.first);
+  await tester.pumpAndSettle();
+  await rec.hold(60);
+
+  if (!isMobile) {
+    final splitBtn = find.descendant(
+      of: compareFrame,
+      matching: find.text(l10n.t(L10nKey.chatBranchCompareModeSplit)),
+    );
+    expect(splitBtn, findsOneWidget);
+    await tester.ensureVisible(splitBtn.first);
+    await tester.pumpAndSettle();
+    await tapTarget(splitBtn.first);
+    await rec.animate(10);
+    await rec.hold(60);
+  } else {
+    final stackedBtn = find.descendant(
+      of: compareFrame,
+      matching: find.text(l10n.t(L10nKey.chatBranchCompareModeStacked)),
+    );
+    if (stackedBtn.evaluate().isNotEmpty) {
+      await tester.ensureVisible(stackedBtn.first);
+      await tester.pumpAndSettle();
+      await tapTarget(stackedBtn.first);
+      await rec.animate(10);
+      await rec.hold(48);
+    }
+  }
+
+  await tester.ensureVisible(closeCompare.first);
+  await tester.pumpAndSettle();
+  await tapTarget(closeCompare.first);
+  await rec.animate(10);
+}
+
+Future<void> _recordLocalDictationBeat(
+  WidgetTester tester,
+  FolioController ctrl,
+  BistreLocalizationController l10n,
+  _DemoRecorder rec,
+  DemoPointerController ptr, {
+  required bool isMobile,
+}) async {
+  Future<void> tapTarget(
+    Finder finder, {
+    bool fadeIn = false,
+    int reactionFrames = 18,
+  }) => isMobile
+      ? _touchTap(
+          tester,
+          rec,
+          ptr,
+          finder,
+          fadeIn: fadeIn,
+          reactionFrames: reactionFrames,
+        )
+      : _glideAndTap(
+          tester,
+          rec,
+          ptr,
+          finder,
+          fadeIn: fadeIn,
+          reactionFrames: reactionFrames,
+        );
+
+  final dictateBtn = find.bySemanticsLabel(
+    l10n.t(L10nKey.composerVoiceDictate),
+  );
+  expect(dictateBtn, findsAtLeastNWidgets(1));
+
+  const finalTranscript = 'Verify WAL checkpoint latency under load';
+  const partials = <String>[
+    'Verify WAL',
+    'Verify WAL checkpoint latency',
+    finalTranscript,
+  ];
+  final completer = Completer<String?>();
+  ctrl.media.debugDictateHostOverride = () => completer.future;
+  _onDemoStopDictation = () {
+    if (!completer.isCompleted) {
+      completer.complete(finalTranscript);
+    }
+  };
+
+  final composerField = find.descendant(
+    of: find.byType(FolioComposer),
+    matching: find.byType(EditableText),
+  );
+  try {
+    await tapTarget(dictateBtn, fadeIn: true, reactionFrames: _kReactionFrames);
+    await rec.animate(10);
+    expect(find.byKey(const Key('floating_voice_strip')), findsOneWidget);
+
+    for (var i = 0; i < 66; i++) {
+      if (i == 6 || i == 26 || i == 46) {
+        final partial = partials[i == 6 ? 0 : (i == 26 ? 1 : 2)];
+        final encoded = const StandardMethodCodec().encodeMethodCall(
+          MethodCall('onDictationPartial', partial),
+        );
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              BistreHostBridge.channel.name,
+              encoded,
+              (_) {},
+            );
+      }
+      final t = i / 66.0;
+      final env = math.sin(t * math.pi);
+      final wave = 0.22 + 0.68 * env * (0.5 + 0.5 * math.sin(i * 0.45).abs());
+      ctrl.voiceController.voiceAmplitudeNotifier.value = wave.clamp(0.0, 1.0);
+      await rec.captureFrame();
+    }
+    expect(ctrl.voiceController.dictationPreview, equals(finalTranscript));
+    expect(
+      tester.widget<EditableText>(composerField.first).controller.text,
+      contains('Verify WAL'),
+    );
+    ctrl.voiceController.voiceAmplitudeNotifier.value = 0.08;
+    await rec.hold(24);
+
+    final stopBtn = find.bySemanticsLabel(l10n.t(L10nKey.voicePillStop));
+    expect(stopBtn, findsAtLeastNWidgets(1));
+    await tapTarget(stopBtn.first);
+    await rec.animate(10);
+    await rec.hold(36);
+    expect(
+      tester.widget<EditableText>(composerField.first).controller.text,
+      contains(finalTranscript),
+    );
+  } finally {
+    if (!completer.isCompleted) {
+      completer.complete(null);
+    }
+    _onDemoStopDictation = null;
+    ctrl.media.debugDictateHostOverride = null;
+  }
+
+  // Clear the dictated draft cleanly before the Live Voice beat.
+  if (composerField.evaluate().isNotEmpty) {
+    tester.widget<EditableText>(composerField.first).controller.clear();
+  }
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _recordLiveVoiceBeat(
@@ -1411,6 +1681,8 @@ Future<void> _restoreCleanWelcomeState(
   if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
   ctrl.closeGlobalSearch();
   ctrl.closeCommandPalette();
+  ctrl.threadStore.comparingBranchParents.clear();
+  await ctrl.voiceController.cancelDictation(force: true);
   await ctrl.voiceController.stopLiveVoice();
   await _switchThemeCleanly(tester, ctrl, 'day');
   gw.nodes.removeWhere((n) => n.threadId == welcomeThreadId);
@@ -1452,6 +1724,7 @@ Future<void> _glideAndTap(
   Finder finder, {
   bool fadeIn = false,
   int reactionFrames = _kReactionFrames,
+  DemoPointerVariant hoverVariant = DemoPointerVariant.hand,
   Future<void> Function()? action,
 }) async {
   if (reactionFrames > 0) {
@@ -1465,6 +1738,7 @@ Future<void> _glideAndTap(
   } else if (fadeIn && !ptr.visible) {
     ptr.showAt(target);
   }
+  ptr.setVariant(hoverVariant);
   await rec.hold(_kPreClickHoverFrames);
   await _clickEffect(rec, ptr, action ?? () => tester.tap(finder.first));
 }
@@ -1499,6 +1773,7 @@ Future<void> _glidePointer(
   required int steps,
   bool fadeIn = false,
 }) async {
+  ptr.setVariant(DemoPointerVariant.arrow);
   if (fadeIn && !ptr.visible) {
     ptr.showAt(ptr.position);
   }
