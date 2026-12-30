@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -113,12 +114,18 @@ class AppearancePreviewCard extends StatelessWidget {
           radius: BistreRadius.control,
           borderColor: theme.reducedEffects ? theme.borderControl : null,
         ),
-        child: BistreSpacing.sym(14, compact ? 8 : 11).pad(
-          InkText(
-            _kPreviewCode,
-            role: InkTextRole.codeBlock,
-            color: theme.inkPrimary,
-            softWrap: true,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: FocusableHorizontalScroller(
+            padding: BistreSpacing.sym(14, compact ? 8 : 11),
+            borderRadius: BistreRadius.control,
+            fadeColor: theme.codeCardSurface,
+            child: InkText(
+              _kPreviewCode,
+              role: InkTextRole.codeBlock,
+              color: theme.inkPrimary,
+              softWrap: false,
+            ),
           ),
         ),
       ),

@@ -277,7 +277,8 @@ class BistreThemeData {
   Color storageSegmentColor(String kind) =>
       Color(BistreContrast.storageSegmentArgb(kind, isDark: isDark));
 
-  Color get contextRingTrack => Color(isDark ? 0xFF4F4943 : 0xFFCAC0B2);
+  Color get contextRingTrack =>
+      reducedEffects ? borderControl : Color(isDark ? 0xFF6E6860 : 0xFFB4AA9C);
 
   Color recessedSurfaceOn(
     Color hostSurface, {

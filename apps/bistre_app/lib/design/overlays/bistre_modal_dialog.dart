@@ -272,7 +272,9 @@ class _BistreConfirmDialogState extends State<_BistreConfirmDialog> {
         alignment: WrapAlignment.end,
         center: true,
       ),
-      child: InkText.compact(widget.message, color: theme.inkSecondary),
+      child: SingleChildScrollView(
+        child: InkText.compact(widget.message, color: theme.inkSecondary),
+      ),
     );
   }
 }
@@ -400,26 +402,7 @@ class BistreModalDialog extends StatelessWidget {
   Widget? _buildHeaderIcon(BistreThemeData theme) {
     if (icon == null) return null;
     final tint = iconColor ?? theme.accentBrass;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.reducedEffects
-            ? theme.bgSurface
-            : BistreHsv.blendOver(
-                tint.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-                theme.bgElevated,
-              ),
-        borderRadius: BistreRadius.control,
-        border: Border.all(
-          color: theme.reducedEffects
-              ? theme.borderControl
-              : tint.withValues(alpha: theme.isDark ? 0.28 : 0.20),
-        ),
-      ),
-      child: SizedBox.square(
-        dimension: 28,
-        child: Center(child: BistreIcon(icon!, size: 15, color: tint)),
-      ),
-    );
+    return BistreIcon(icon!, size: 18, color: tint);
   }
 
   @override

@@ -176,6 +176,19 @@ class _AppearanceThemeTokenRow extends StatelessWidget {
     );
   }
 
+  Color _swatchBorder(Color liveColor) {
+    if (theme.reducedEffects) return theme.borderControl;
+    final onElevated =
+        BistreAccentOption.contrastRatio(
+          theme.borderControl,
+          theme.bgElevated,
+        ) >=
+        3.0;
+    final onSwatch =
+        BistreAccentOption.contrastRatio(theme.borderControl, liveColor) >= 3.0;
+    return onElevated && onSwatch ? theme.borderControl : theme.inkSecondary;
+  }
+
   Widget _buildTokenBody(
     BuildContext context, {
     required String label,
@@ -195,7 +208,7 @@ class _AppearanceThemeTokenRow extends StatelessWidget {
               child: bistrePanel(
                 liveColor,
                 radius: BistreRadius.chip,
-                border: theme.borderControl,
+                border: _swatchBorder(liveColor),
               ),
             ),
             const SizedBox(width: 10),

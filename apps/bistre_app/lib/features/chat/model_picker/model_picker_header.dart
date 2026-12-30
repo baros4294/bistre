@@ -154,25 +154,29 @@ extension _ModelPickerHeaderAndList on _ModelPickerPopoverState {
         ),
         if (multiProv || multiFam) ...[
           const SizedBox(height: 6),
-          bistreRow([
-            if (multiProv)
-              filterBtn(
-                'provider',
-                L10nKey.modelsFilterProviderLabel,
-                providerNames[_providerFilter] ??
-                    tr(L10nKey.chatModelAllProviders),
-                active: _providerFilter.isNotEmpty,
-              ),
-            if (multiFam)
-              filterBtn(
-                'family',
-                L10nKey.modelsFilterFamilyLabel,
-                _vendorFilter.isEmpty
-                    ? tr(L10nKey.chatModelAllFamilies)
-                    : _vendorFilter,
-                active: _vendorFilter.isNotEmpty,
-              ),
-          ], spacing: 6),
+          bistreRow(
+            [
+              if (multiProv)
+                filterBtn(
+                  'provider',
+                  L10nKey.modelsFilterProviderLabel,
+                  providerNames[_providerFilter] ??
+                      tr(L10nKey.chatModelAllProviders),
+                  active: _providerFilter.isNotEmpty,
+                ),
+              if (multiFam)
+                filterBtn(
+                  'family',
+                  L10nKey.modelsFilterFamilyLabel,
+                  _vendorFilter.isEmpty
+                      ? tr(L10nKey.chatModelAllFamilies)
+                      : _vendorFilter,
+                  active: _vendorFilter.isNotEmpty,
+                ),
+            ],
+            spacing: 6,
+            max: true,
+          ),
           if (multiProv)
             drawer(
               'provider',

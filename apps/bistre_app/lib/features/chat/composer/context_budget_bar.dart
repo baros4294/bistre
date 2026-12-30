@@ -121,7 +121,7 @@ class _ContextBudgetMeterState extends State<ContextBudgetMeter>
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: widget.height,
+    height: widget.highContrast ? math.max(widget.height, 4.0) : widget.height,
     width: double.infinity,
     child: RepaintBoundary(
       child: AnimatedBuilder(

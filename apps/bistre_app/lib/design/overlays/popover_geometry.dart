@@ -62,7 +62,7 @@ abstract final class PopoverGeometry {
       usableBottom - anchorBottom - margin - verticalGap,
     );
     final openBelow = preferBelow
-        ? (spaceBelow >= math.min(preferredMaxHeight, 280.0) ||
+        ? (spaceBelow >= math.min(preferredMaxHeight, 360.0) ||
               spaceBelow >= spaceAbove)
         : preferAbove
         ? spaceAbove < 140.0 && spaceBelow > spaceAbove
