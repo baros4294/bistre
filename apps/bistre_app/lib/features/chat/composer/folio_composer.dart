@@ -242,7 +242,7 @@ class _FolioComposerState extends State<FolioComposer> {
         hPad,
         shortCompact ? 5 : (compact ? 10 : 13),
         hPad,
-        shortCompact ? 1 : (compact ? 2 : 6),
+        shortCompact ? 1 : (compact ? 4 : 6),
       ).pad(composerField),
       _buildActionBar(
         l10n,

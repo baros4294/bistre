@@ -371,6 +371,7 @@ Widget buildComposerContextGauge(
   builder: (context, usage, _) => ContextGaugeRing(
     usage: usage,
     limitTokens: ctrl.activeContextLimitOrFetch,
+    size: compact ? 16 : 18,
     sessionSpendMicros: ctrl.activeThreadSpendMicros,
     uploadedFilesCount: ctrl.attachments.length,
     showLabel: !compact,

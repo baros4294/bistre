@@ -2,6 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/branch_compare_wire.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart'
     show BistreAnchoredPopover;
+import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/branch_compare_views.dart';
 import 'package:bistre_app/features/chat/feed/branch_junction_bar.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -13,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'ui_guard_helpers.dart';
 
 const Size _kDesktop1440 = Size(1440, 900);
 const String _kUnifiedPlaceholder = 'Ask anything, @ to mention, / for actions';
@@ -264,4 +266,54 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Guard 22: mobile composer stays single-row across phone widths', (
+    tester,
+  ) async {
+    final phone = await ShellHarness.pump(
+      tester,
+      layout: ShellLayout.phone,
+      gateway: _seedBranchedGateway(),
+    );
+    addTearDown(phone.dispose);
+
+    final controls = <Finder>[
+      find.byKey(const Key('composer_add_button')),
+      find.byKey(const Key('composer_model_switcher')),
+      find.byType(ContextGaugeRing),
+      find.byKey(const ValueKey('composer_send')),
+    ];
+
+    for (final size in const <Size>[Size(360, 780), Size(320, 640)]) {
+      configureTestView(tester, size);
+      await tester.pumpAndSettle();
+      expectHorizontalCenterAlignment(
+        tester,
+        controls,
+        reason:
+            'Mobile composer bar at ${size.width.toInt()} dp must fit one row',
+      );
+    }
+
+    configureTestView(tester, const Size(390, 844), textScale: 2.0);
+    await tester.pumpAndSettle();
+    expectHorizontalCenterAlignment(
+      tester,
+      controls,
+      reason: 'Mobile composer bar at 390 dp / 200% text must fit one row',
+    );
+
+    configureTestView(tester, const Size(320, 640), textScale: 2.0);
+    await tester.pumpAndSettle();
+    final addRect = tester.getRect(controls[0]);
+    final gaugeRect = tester.getRect(controls[2]);
+    final sendRect = tester.getRect(controls[3]);
+    expect(gaugeRect.top, greaterThan(addRect.bottom - 2.0));
+    expect(
+      (gaugeRect.center.dy - sendRect.center.dy).abs(),
+      lessThanOrEqualTo(1.5),
+    );
+    expect((gaugeRect.left - addRect.left).abs(), lessThanOrEqualTo(2.0));
+    expect(tester.takeException(), isNull);
+  });
 }
