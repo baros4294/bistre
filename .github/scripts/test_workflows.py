@@ -312,11 +312,12 @@ class WorkflowBehaviorTests(unittest.TestCase):
             (bin_dir / "rustup").chmod(0o755)
             gh_env = root / "github.env"
             (root / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.99.0"\n', encoding="utf-8")
+            inst_env = {k: v for k, v in os.environ.items() if k not in ("RUST_VERSION", "RUST_TOOLCHAIN_FILE")}
+            inst_env["PATH"] = f"{bin_dir.as_posix()}:{os.environ.get('PATH', '')}" if os.name != "nt" else f"{bin_dir};{os.environ.get('PATH', '')}"
+            inst_env["GITHUB_ENV"] = gh_env.as_posix()
             r_inst = subprocess.run(
                 [bash, (SCRIPTS_DIR / "install-rust.sh").as_posix(), "--component", "clippy", "--target", "aarch64-linux-android"],
-                cwd=root,
-                env={**os.environ, "PATH": f"{bin_dir.as_posix()}:{os.environ.get('PATH', '')}" if os.name != "nt" else f"{bin_dir};{os.environ.get('PATH', '')}", "GITHUB_ENV": gh_env.as_posix()},
-                capture_output=True, text=True,
+                cwd=root, env=inst_env, capture_output=True, text=True,
             )
             self.assertEqual(r_inst.returncode, 0, r_inst.stderr)
             self.assertIn("RUSTUP_TOOLCHAIN=1.99.0", gh_env.read_text(encoding="utf-8"))

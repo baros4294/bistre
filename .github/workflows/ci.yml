@@ -798,7 +798,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll" ]; then
-            export BISTRE_FFI_LIB="$(cygpath -m "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll")"
+            BISTRE_FFI_LIB="$(cygpath -m "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll")"
+            export BISTRE_FFI_LIB
           else
             export BISTRE_FFI_LIB="${GITHUB_WORKSPACE}/target/debug/libbistre_ffi.so"
           fi
@@ -999,10 +1000,11 @@ jobs:
             set -euo pipefail
             pids=(); logs=()
             if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f "$daemon_bin" ] && [ -f "$ffi_lib" ]; then
-              [ "$platform" = "linux" ] && chmod 0755 "$daemon_bin"
+              if [ "$platform" = "linux" ]; then chmod 0755 "$daemon_bin"; fi
               echo "Using cached release daemon and FFI binaries."
             else
-              extra_args=(); [ "$platform" = "linux" ] && extra_args=(--check-symbols)
+              extra_args=()
+              if [ "$platform" = "linux" ]; then extra_args=(--check-symbols); fi
               bash .github/scripts/build-desktop-release.sh rust --platform "$platform" "${extra_args[@]}" >"${par_dir}/desktop-rust.log" 2>&1 &
               pids+=($!); logs+=("${par_dir}/desktop-rust.log")
             fi
@@ -1019,7 +1021,7 @@ jobs:
             for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
             for lf in "${logs[@]}"; do cat "$lf"; done
             [ "$rc" -eq 0 ] || exit "$rc"
-            [ "$platform" = "linux" ] && chmod 0755 "$tool_bin"
+            if [ "$platform" = "linux" ]; then chmod 0755 "$tool_bin"; fi
           ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
           bash .github/scripts/build-desktop-release.sh flutter --platform "$platform" >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
           rc_rust=0; wait "$pid_rust" || rc_rust=$?
@@ -1043,7 +1045,7 @@ jobs:
           echo "$health_json"
           echo "$health_json" | grep -q '"wal_mode_active":true'
           echo "$health_json" | grep -q '"status_key":"diag.ok"'
-          [ "$platform" = "linux" ] && bash .github/scripts/build-desktop-release.sh verify-elf
+          if [ "$platform" = "linux" ]; then bash .github/scripts/build-desktop-release.sh verify-elf; fi
       - name: Save cached desktop release Rust binaries on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1421,7 +1423,7 @@ jobs:
             if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" != "true" ] || [ ! -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
               bash .github/scripts/run-android-emulator-perf.sh --build-floor-apk "${ci_dir}/coloredbox-floor-x86_64-release.apk"
             fi
-            (cd apps/bistre_app/android && ./gradlew --stop >/dev/null 2>&1 || true)
+            (cd apps/bistre_app/android && { ./gradlew --stop >/dev/null 2>&1 || true; })
           ) >"$apk_log" 2>&1 & pid_apk=$!
           rc_apk=0; wait "$pid_apk" || rc_apk=$?
           rc_emu=0; wait "$pid_emu" || rc_emu=$?
@@ -1483,7 +1485,7 @@ jobs:
         run: |
           set -euo pipefail
           for script in packaging/linux/*.sh; do
-            [ -f "$script" ] && bash -n "$script"
+            if [ -f "$script" ]; then bash -n "$script"; fi
           done
           grep -q 'deb_version=.*~' packaging/linux/build-packages.sh
           appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml
@@ -1743,7 +1745,9 @@ jobs:
           deleted=0
           while IFS= read -r cid; do
             [ -n "$cid" ] || continue
-            gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1 && deleted=$((deleted + 1)) || true
+            if gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+            fi
           done < <(jq -r '.delete_ids[]' <<<"$plan_json")
           echo "Pruned ${deleted} cache entries: ${plan_json}"
 

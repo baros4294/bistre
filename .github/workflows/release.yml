@@ -921,6 +921,8 @@ jobs:
           deleted=0
           while IFS= read -r cid; do
             [ -n "$cid" ] || continue
-            gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1 && deleted=$((deleted + 1)) || true
+            if gh api -X DELETE "repos/${REPO}/actions/caches/${cid}" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+            fi
           done < <(jq -r '.delete_ids[]' <<<"$plan_json")
           echo "Pruned ${deleted} cache entries: ${plan_json}"
