@@ -12,6 +12,7 @@ from typing import Dict, Iterable, Sequence
 
 PLAN_KEYS = (
     "rust",
+    "bistre_tool",
     "workflow_checks",
     "packaging",
     "flutter",
@@ -70,6 +71,7 @@ def is_non_guarded_doc(path: str) -> bool:
 def _full_plan(*, include_windows: bool, nightly_audit: bool) -> Dict[str, bool]:
     return {
         "rust": True,
+        "bistre_tool": True,
         "workflow_checks": True,
         "packaging": True,
         "flutter": True,
@@ -105,12 +107,14 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
             elif "windows" in f:
                 plan["windows_rust"] = plan["windows_desktop"] = True
         if f in ROOT_CARGO_FILES or f.startswith((".cargo/", ".config/")):
-            for k in ("rust", "workflow_checks", "flutter", "android_clippy", "callgrind"):
+            for k in ("rust", "bistre_tool", "workflow_checks", "flutter", "android_clippy", "callgrind"):
                 plan[k] = True
             if f in ANDROID_APK_CARGO_FILES or f.startswith((".cargo/", ".config/")):
                 plan["android_apk"] = True
         if f.startswith(("crates/", "tools/bistre-tool/")):
             plan["rust"] = True
+            if f.startswith("tools/bistre-tool/"):
+                plan["bistre_tool"] = True
             if f.startswith("crates/"):
                 plan["flutter"] = True
         if f.startswith(ANDROID_RUST_PREFIXES):

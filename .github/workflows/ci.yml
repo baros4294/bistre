@@ -49,6 +49,7 @@ jobs:
       contents: read # checkout repository history to plan affected jobs
     outputs:
       rust: ${{ steps.plan.outputs.rust }}
+      bistre_tool: ${{ steps.plan.outputs.bistre_tool }}
       workflow_checks: ${{ steps.plan.outputs.workflow_checks }}
       packaging: ${{ steps.plan.outputs.packaging }}
       flutter: ${{ steps.plan.outputs.flutter }}
@@ -183,15 +184,13 @@ jobs:
           [ -s "$changed" ] || fallback
           python3 .github/scripts/ci_planner.py "${base_args[@]}" --changed-file "$changed"
 
-  linux-rust:
-    name: Linux Rust
+  linux-rust-lint:
+    name: Linux Rust Lint
     needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      CARGO_PROFILE_TEST_DEBUG: "0"
     permissions:
-      contents: read # checkout repository for guards, workflow security, packaging validation, Rust lints, and tests
+      contents: read # checkout repository for guards, workflow security, packaging validation, and Rust lints
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -216,19 +215,6 @@ jobs:
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: zizmor@1.33.1
-      - name: Restore cached mold linker packages
-        id: mold-cache
-        if: needs.plan.outputs.rust == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mold-debs
-          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Install mold fast linker
-        if: needs.plan.outputs.rust == 'true'
-        shell: bash
-        env:
-          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
-        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
       - name: Restore cached MinGW packages
         id: mingw-cache
         if: needs.plan.outputs.rust == 'true'
@@ -245,16 +231,16 @@ jobs:
       - name: Setup Rust toolchain for bistre-tool fallback
         if: needs.plan.outputs.rust != 'true' && steps.tool-bin-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-      - name: Setup Rust toolchain, unified Linux cache, and Rust CLI tools
+      - name: Setup Rust toolchain, Linux lint cache, and cargo-deny
         if: needs.plan.outputs.rust == 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: rustfmt,clippy
           target: x86_64-pc-windows-gnu
-          cache-shared-key: rust-linux-dev-v1-ubuntu-24.04
+          cache-shared-key: rust-linux-lint-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
-          install-tools: cargo-nextest@0.9.152,cargo-deny@0.22.0
+          install-tools: cargo-deny@0.22.0
       - name: Run repo guards, workflow checks, and packaging validation
         shell: bash
         env:
@@ -321,17 +307,12 @@ jobs:
             [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ] && fail=$rc
           done
           exit "$fail"
-      - name: Run Linux Rust fmt, deny, FFI isolation, clippy, Windows cross-clippy, and nextest
+      - name: Run Linux Rust fmt, deny, FFI isolation, clippy, and Windows cross-clippy
         if: needs.plan.outputs.rust == 'true'
         shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          GITHUB_REF: ${{ github.ref }}
-          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
         run: |
           set -euo pipefail
-          par_dir="${RUNNER_TEMP}/rust-fast-par"
+          par_dir="${RUNNER_TEMP}/rust-lint-par"
           rm -rf "$par_dir"; mkdir -p "$par_dir"
           cargo fmt --all -- --check >"${par_dir}/fmt.log" 2>&1 & pid_fmt=$!
           cargo deny --locked check >"${par_dir}/deny.log" 2>&1 & pid_deny=$!
@@ -345,26 +326,11 @@ jobs:
           done
           [ "$fail" -eq 0 ] || exit "$fail"
 
-          nextest_profile="ci-fast"
-          heavy_args=()
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
-            nextest_profile="ci"
-            heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
-          fi
-
           echo "::group::Clippy Linux and Windows cross-check"
           cargo clippy --locked --workspace --features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests" --all-targets -- -D warnings
           cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
           cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings
           cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
-          echo "::endgroup::"
-
-          echo "::group::Rust nextest suite (workspace and FFI in-process)"
-          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace
-          cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "${PR_SCOPED_DISPATCH:-false}" != "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; }; then
-            cargo test --doc --locked --workspace
-          fi
           echo "::endgroup::"
       - name: Save cached bistre-tool binary on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.tool-bin-cache.outputs.cache-hit != 'true'
@@ -378,18 +344,88 @@ jobs:
         with:
           path: ~/.local/share/bistre-ci-security-tools
           key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
-      - name: Save cached mold linker packages on main
-        if: needs.plan.outputs.rust == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.mold-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mold-debs
-          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Save cached MinGW packages on main
         if: needs.plan.outputs.rust == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bistre-mingw-debs
           key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
+
+  linux-rust-test:
+    name: Linux Rust Test
+    needs: [plan]
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    permissions:
+      contents: read # checkout repository for sharded Linux Rust nextest and doctest suites
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Restore cached mold linker packages
+        id: mold-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install mold fast linker
+        shell: bash
+        env:
+          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
+      - name: Setup Rust toolchain, Linux test cache, and cargo-nextest
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          cache-shared-key: rust-linux-test-v1-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
+          install-tools: cargo-nextest@0.9.152
+      - name: Run sharded Linux Rust nextest suite
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
+          SHARD: ${{ matrix.shard }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+        run: |
+          set -euo pipefail
+          nextest_profile="ci-fast"
+          heavy_args=()
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
+            nextest_profile="ci"
+            heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
+          fi
+
+          echo "::group::Rust workspace nextest shard ${SHARD}/2"
+          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace --exclude bistre-tool --partition "hash:${SHARD}/2"
+          echo "::endgroup::"
+
+          if [ "$SHARD" = "2" ]; then
+            echo "::group::Rust FFI in-process nextest suite"
+            cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
+            echo "::endgroup::"
+            if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "${PR_SCOPED_DISPATCH:-false}" != "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; }; then
+              echo "::group::Rust workspace doctests"
+              cargo test --doc --locked --workspace --exclude bistre-tool
+              echo "::endgroup::"
+            fi
+          fi
+      - name: Save cached mold linker packages on main
+        if: matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.mold-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
 
   linux-flutter:
     name: Linux Flutter
@@ -1048,6 +1084,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
           NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+          RUN_BISTRE_TOOL: ${{ needs.plan.outputs.bistre_tool }}
         run: |
           set -euo pipefail
           nextest_profile="ci-fast"
@@ -1057,7 +1094,10 @@ jobs:
             heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
           fi
           echo "::group::Windows nextest suite"
-          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace
+          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace --exclude bistre-tool
+          if [ "${RUN_BISTRE_TOOL:-false}" = "true" ]; then
+            cargo nextest run --locked --profile "$nextest_profile" -p bistre-tool
+          fi
           cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
           echo "::endgroup::"
           if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
@@ -1275,7 +1315,8 @@ jobs:
     if: always()
     needs:
       - plan
-      - linux-rust
+      - linux-rust-lint
+      - linux-rust-test
       - linux-flutter
       - linux-android-lint-test
       - linux-android-apk
@@ -1285,7 +1326,9 @@ jobs:
       - nightly-release-audit
     env:
       RES_PLAN: ${{ needs.plan.result }}
-      RES_LINUX_RUST: ${{ needs.linux-rust.result }}
+      RES_LINUX_RUST_LINT: ${{ needs.linux-rust-lint.result }}
+      PLAN_LINUX_RUST_TEST: ${{ needs.plan.outputs.rust }}
+      RES_LINUX_RUST_TEST: ${{ needs.linux-rust-test.result }}
       PLAN_LINUX_FLUTTER: ${{ needs.plan.outputs.flutter }}
       RES_LINUX_FLUTTER: ${{ needs.linux-flutter.result }}
       PLAN_LINUX_ANDROID_LINT_TEST: ${{ needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true' }}
@@ -1308,7 +1351,8 @@ jobs:
           import os, pathlib, sys
           rows = [
               ("plan", True, os.environ.get("RES_PLAN", "")),
-              ("linux-rust", True, os.environ.get("RES_LINUX_RUST", "")),
+              ("linux-rust-lint", True, os.environ.get("RES_LINUX_RUST_LINT", "")),
+              ("linux-rust-test", os.environ.get("PLAN_LINUX_RUST_TEST") == "true", os.environ.get("RES_LINUX_RUST_TEST", "")),
               ("linux-flutter", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_FLUTTER", "")),
               ("linux-android-lint-test", os.environ.get("PLAN_LINUX_ANDROID_LINT_TEST") == "true", os.environ.get("RES_LINUX_ANDROID_LINT_TEST", "")),
               ("linux-android-apk", os.environ.get("PLAN_LINUX_ANDROID_APK") == "true", os.environ.get("RES_LINUX_ANDROID_APK", "")),

@@ -857,6 +857,38 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIn("linux-android-apk", {j for js in writers.values() for j in js})
         self.assertIn("linux-android-apk", {j for js in rust_writers.values() for j in js})
 
+        self.assertNotIn("linux-rust", ci["jobs"])
+        self.assertIn("linux-rust-lint", ci["jobs"])
+        self.assertIn("linux-rust-test", ci["jobs"])
+        lint_job = ci["jobs"]["linux-rust-lint"]
+        test_job = ci["jobs"]["linux-rust-test"]
+        self.assertEqual(lint_job["name"], "Linux Rust Lint")
+        self.assertEqual(test_job["name"], "Linux Rust Test")
+        self.assertEqual((test_job.get("strategy") or {}).get("fail-fast"), False)
+        self.assertEqual(((test_job.get("strategy") or {}).get("matrix") or {}).get("shard"), [1, 2])
+        for step in test_job.get("steps") or []:
+            uses = str(step.get("uses") or "")
+            if "actions/cache/save@" in uses:
+                self.assertIn("matrix.shard == 1", str(step.get("if") or ""))
+            if "./.github/actions/setup-rust" in uses:
+                self.assertIn("matrix.shard == 1", str((step.get("with") or {}).get("cache-save-if") or ""))
+                self.assertNotIn("components", step.get("with") or {})
+                self.assertNotIn("target", step.get("with") or {})
+                self.assertNotIn("cargo-deny", str((step.get("with") or {}).get("install-tools") or ""))
+        lint_text = yaml.safe_dump(lint_job)
+        test_text = yaml.safe_dump(test_job)
+        test_runs = "\n".join(str(s.get("run") or "") for s in (test_job.get("steps") or []))
+        self.assertNotIn("mold-debs", lint_text)
+        self.assertNotIn("cargo-nextest", lint_text)
+        self.assertNotIn("mingw-debs", test_text)
+        self.assertNotIn("x86_64-pc-windows-gnu", test_text)
+        self.assertNotIn("bistre-tool-bin", test_text)
+        self.assertIn("--workspace --exclude bistre-tool --partition", test_runs)
+        self.assertIn("cargo test --doc --locked --workspace --exclude bistre-tool", test_runs)
+        win_rust_runs = "\n".join(str(s.get("run") or "") for s in (ci["jobs"]["windows-rust"].get("steps") or []))
+        self.assertIn("--workspace --exclude bistre-tool", win_rust_runs)
+        self.assertIn("-p bistre-tool", win_rust_runs)
+
     def test_prefer_windows_bsdtar_script(self) -> None:
         bash = _bash()
         script = SCRIPTS_DIR / "prefer-windows-bsdtar.sh"
