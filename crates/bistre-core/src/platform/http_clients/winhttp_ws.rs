@@ -128,14 +128,14 @@ impl<H: WsHandleBackend> CloseableWsHandle<H> {
 }
 
 /// Active `WinHTTP` WebSocket session for `wss://` live voice sessions on Windows.
-pub(crate) struct WsSession<H: WsHandleBackend, C, S> {
+pub(super) struct WsSession<H: WsHandleBackend, C, S> {
     ws: Arc<CloseableWsHandle<H>>,
     _conn: C,
     _session: S,
 }
 
 #[cfg(windows)]
-pub(crate) type WinHttpWsSession = WsSession<WinHttpHandle, WinHttpHandle, WinHttpHandle>;
+pub(crate) struct WinHttpWsSession(WsSession<WinHttpHandle, WinHttpHandle, WinHttpHandle>);
 
 impl<H: WsHandleBackend, C, S> Drop for WsSession<H, C, S> {
     fn drop(&mut self) {
@@ -145,7 +145,7 @@ impl<H: WsHandleBackend, C, S> Drop for WsSession<H, C, S> {
 
 impl<H: WsHandleBackend, C, S> WsSession<H, C, S> {
     /// Sends a UTF-8 text WebSocket message via `WinHttpWebSocketSend`.
-    pub(crate) async fn send_text(&self, text: String) -> BistreResult<()> {
+    pub(super) async fn send_text(&self, text: String) -> BistreResult<()> {
         let ws = Arc::clone(&self.ws);
         crate::task_spawn::spawn_blocking_erased(move || send_ws_message(&ws, text.as_bytes()))
             .await
@@ -153,7 +153,7 @@ impl<H: WsHandleBackend, C, S> WsSession<H, C, S> {
     }
 
     /// Sends a WebSocket close frame via `WinHttpWebSocketClose`.
-    pub(crate) async fn send_close(&self) -> BistreResult<()> {
+    pub(super) async fn send_close(&self) -> BistreResult<()> {
         let ws = Arc::clone(&self.ws);
         crate::task_spawn::spawn_blocking_erased(move || ws.close_normal())
             .await
@@ -161,7 +161,7 @@ impl<H: WsHandleBackend, C, S> WsSession<H, C, S> {
     }
 
     /// Spawns a blocking reader loop forwarding `WinHTTP` WebSocket frames to `tx`.
-    pub(crate) fn spawn_reader(
+    pub(super) fn spawn_reader(
         &self,
         tx: mpsc::Sender<WsReaderMsg>,
     ) -> crate::task_spawn::ErasedJoinHandle<()> {
@@ -188,6 +188,26 @@ impl<H: WsHandleBackend, C: Send + Sync + 'static, S: Send + Sync + 'static>
 
     fn send_close(&mut self) -> crate::media::live_voice::TransportFut<'_> {
         Box::pin(Self::send_close(self))
+    }
+}
+
+#[cfg(windows)]
+impl crate::media::live_voice::LiveFrameTransport for WinHttpWsSession {
+    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<tokio::task::AbortHandle> {
+        Some(self.0.spawn_reader(tx).abort_handle())
+    }
+
+    fn send_text(&mut self, text: String) -> crate::media::live_voice::TransportFut<'_> {
+        Box::pin(self.0.send_text(text))
+    }
+
+    /// `WinHTTP` answers WebSocket Ping frames natively inside `WinHttpWebSocketReceive`.
+    fn send_pong(&mut self, _payload: Vec<u8>) -> crate::media::live_voice::TransportFut<'_> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn send_close(&mut self) -> crate::media::live_voice::TransportFut<'_> {
+        Box::pin(self.0.send_close())
     }
 }
 
@@ -227,11 +247,11 @@ fn connect_winhttp_ws_blocking(
     let request = open_request(&conn, "GET", path_and_query, true)
         .map_err(|_| crate::tool_spill::err_provider("live_tls"))?;
     let ws = upgrade_ws_request(&request, headers, timeout)?;
-    Ok(WsSession {
+    Ok(WinHttpWsSession(WsSession {
         ws: Arc::new(CloseableWsHandle::new(ws)),
         _conn: conn,
         _session: session,
-    })
+    }))
 }
 
 #[cfg(windows)]
