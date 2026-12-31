@@ -1,7 +1,7 @@
 //! Unit tests and multi-step preparation benchmarks for [`super::engine_runs_step`].
 
 use crate::providers::AtomicStopSignal;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -24,30 +24,17 @@ use crate::tests::test_support::{self, TEST_CHAT_MODEL};
 use crate::turn_context::StreamServices;
 use crate::{InProcessEngine, broadcast};
 
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
-struct StepCounters {
-    append_agent_prompt: usize,
-    resolve_catalog: usize,
-    full_branch_tokens: usize,
-    schema_tokens: usize,
-}
-
 thread_local! {
-    static COUNTERS: Cell<StepCounters> = Cell::new(StepCounters::default());
     static ACTIVE_CATALOG_THREAD_ID: RefCell<Option<String>> = const { RefCell::new(None) };
-}
-
-fn bump(f: impl FnOnce(&mut StepCounters)) {
-    COUNTERS.with(|c| {
-        let mut v = c.get();
-        f(&mut v);
-        c.set(v);
-    });
 }
 
 static APPEND_AGENT_PROMPT_BY_THREAD: LazyLock<Mutex<HashMap<String, usize>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static RESOLVE_CATALOG_BY_THREAD: LazyLock<Mutex<HashMap<String, usize>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static FULL_BRANCH_TOKENS_BY_THREAD: LazyLock<Mutex<HashMap<String, usize>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static SCHEMA_TOKENS_BY_THREAD: LazyLock<Mutex<HashMap<String, usize>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(super) fn with_catalog_thread_id<T>(thread_id: &str, f: impl FnOnce() -> T) -> T {
@@ -77,9 +64,7 @@ fn read_resolve_catalog_for_thread(thread_id: &str) -> usize {
         .unwrap_or(0)
 }
 
-pub(crate) fn note_append_agent_prompt_context() {
-    bump(|v| v.append_agent_prompt += 1);
-}
+pub(crate) fn note_append_agent_prompt_context() {}
 
 pub(crate) fn note_append_agent_prompt_for_thread(thread_id: &str) {
     let mut map = bistre_protocol::lock_or_recover(
@@ -108,7 +93,6 @@ fn read_append_agent_prompt_for_thread(thread_id: &str) -> usize {
 }
 
 pub(crate) fn note_resolve_turn_tool_catalog_strict() {
-    bump(|v| v.resolve_catalog += 1);
     ACTIVE_CATALOG_THREAD_ID.with(|cell| {
         if let Some(tid) = cell.borrow().as_deref() {
             let mut map = bistre_protocol::lock_or_recover(
@@ -121,19 +105,54 @@ pub(crate) fn note_resolve_turn_tool_catalog_strict() {
 }
 
 pub(crate) fn note_full_branch_token_estimate() {
-    bump(|v| v.full_branch_tokens += 1);
+    ACTIVE_CATALOG_THREAD_ID.with(|cell| {
+        if let Some(tid) = cell.borrow().as_deref() {
+            let mut map = bistre_protocol::lock_or_recover(
+                &FULL_BRANCH_TOKENS_BY_THREAD,
+                "full_branch_tokens_by_thread",
+            );
+            *map.entry(tid.to_owned()).or_insert(0) += 1;
+        }
+    });
 }
 
 pub(crate) fn note_schema_tokens_scan() {
-    bump(|v| v.schema_tokens += 1);
+    ACTIVE_CATALOG_THREAD_ID.with(|cell| {
+        if let Some(tid) = cell.borrow().as_deref() {
+            let mut map = bistre_protocol::lock_or_recover(
+                &SCHEMA_TOKENS_BY_THREAD,
+                "schema_tokens_by_thread",
+            );
+            *map.entry(tid.to_owned()).or_insert(0) += 1;
+        }
+    });
 }
 
-fn reset_counters() {
-    COUNTERS.with(|c| c.set(StepCounters::default()));
+fn reset_step_token_counts_for_thread(thread_id: &str) {
+    bistre_protocol::lock_or_recover(
+        &FULL_BRANCH_TOKENS_BY_THREAD,
+        "full_branch_tokens_by_thread",
+    )
+    .remove(thread_id);
+    bistre_protocol::lock_or_recover(&SCHEMA_TOKENS_BY_THREAD, "schema_tokens_by_thread")
+        .remove(thread_id);
 }
 
-fn read_counters() -> StepCounters {
-    COUNTERS.with(Cell::get)
+fn read_full_branch_tokens_for_thread(thread_id: &str) -> usize {
+    bistre_protocol::lock_or_recover(
+        &FULL_BRANCH_TOKENS_BY_THREAD,
+        "full_branch_tokens_by_thread",
+    )
+    .get(thread_id)
+    .copied()
+    .unwrap_or(0)
+}
+
+fn read_schema_tokens_for_thread(thread_id: &str) -> usize {
+    bistre_protocol::lock_or_recover(&SCHEMA_TOKENS_BY_THREAD, "schema_tokens_by_thread")
+        .get(thread_id)
+        .copied()
+        .unwrap_or(0)
 }
 
 struct StepTestHarness {
@@ -363,9 +382,9 @@ async fn multi_step_prepare_step_benchmark_counts() -> Result<(), Box<dyn std::e
     let harness = StepTestHarness::new(40, 12)?;
     let mut run = harness.durable_run();
     let _warmup = crate::compaction::estimate_tokens_for_text("warmup");
-    reset_counters();
     reset_append_agent_prompt_for_thread(&harness.thread_id);
     reset_resolve_catalog_for_thread(&harness.thread_id);
+    reset_step_token_counts_for_thread(&harness.thread_id);
     let mut first_prompt = String::new();
     for step_idx in 0..10 {
         let prepared = prepare_ready(&mut run).await?;
@@ -375,12 +394,11 @@ async fn multi_step_prepare_step_benchmark_counts() -> Result<(), Box<dyn std::e
             assert_eq!(prepared.effective_system_prompt, first_prompt);
         }
     }
-    let counts = read_counters();
     assert_ne!(first_prompt, "");
     assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 1);
     assert_eq!(read_resolve_catalog_for_thread(&harness.thread_id), 1);
-    assert_eq!(counts.full_branch_tokens, 0);
-    assert_eq!(counts.schema_tokens, 10);
+    assert_eq!(read_full_branch_tokens_for_thread(&harness.thread_id), 0);
+    assert_eq!(read_schema_tokens_for_thread(&harness.thread_id), 10);
     Ok(())
 }
 
@@ -389,7 +407,6 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
 -> Result<(), Box<dyn std::error::Error>> {
     let harness = StepTestHarness::new(4, 2)?;
     let mut run = harness.durable_run();
-    reset_counters();
     reset_append_agent_prompt_for_thread(&harness.thread_id);
     let step1 = prepare_ready(&mut run).await?;
     let act_tokens = crate::compaction::estimate_tokens_for_text(&step1.effective_system_prompt);
@@ -402,7 +419,6 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
         Some((ThreadMode::Act, act_tokens))
     );
 
-    reset_counters();
     reset_append_agent_prompt_for_thread(&harness.thread_id);
     let step2 = prepare_ready(&mut run).await?;
     assert_eq!(read_append_agent_prompt_for_thread(&harness.thread_id), 0);
@@ -415,7 +431,6 @@ async fn thread_mode_switch_rebuilds_frozen_prompt_base_tokens()
             ..ThreadPatch::default()
         },
     )?;
-    reset_counters();
     reset_append_agent_prompt_for_thread(&harness.thread_id);
     let step3 = prepare_ready(&mut run).await?;
     let plan_tokens = crate::compaction::estimate_tokens_for_text(&step3.effective_system_prompt);
@@ -464,7 +479,6 @@ async fn history_open_available_matches_compacted_non_compacted()
     let mut run = harness.durable_run();
     run.current_parent_id = t1.clone();
 
-    reset_counters();
     reset_resolve_catalog_for_thread(&harness.thread_id);
     let non_compacted = prepare_ready(&mut run).await?;
     assert_eq!(read_resolve_catalog_for_thread(&harness.thread_id), 1);

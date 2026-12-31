@@ -437,3 +437,88 @@ async fn cursor_gap_epoch_reset_replay_once_preserving_live_content() -> TestRes
     ));
     Ok(())
 }
+
+#[test]
+fn latest_event_cursor_and_live_no_gap_delivery_use_zero_blocking_hops() -> TestResult {
+    use std::future::Future;
+    use std::task::Waker;
+
+    use crate::off_worker::test_util::{BlockingPoolGate, run_with_single_blocking_thread};
+
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let engine =
+            InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+        let thread =
+            engine
+                .storage
+                .create_thread(None, "InlineCursor", ThreadMode::Act, None, None)?;
+        let node = engine.storage.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "inline fast path".to_owned(),
+            None,
+        )?;
+        let source = CountingEventSource::new(&engine);
+        let mut rx = source.subscribe_events();
+        let mut state = active_cursor(&source, 900).await?;
+        let mut writer = CountingWriter::new();
+        let mut scratch = Vec::new();
+
+        crate::events::emit_logged(
+            &engine.storage,
+            &engine.events_tx,
+            Some(thread.id),
+            EngineEvent::NodeCommitted { node },
+        );
+        let env = rx.recv_envelope().await?;
+
+        // Occupy the sole blocking thread and quiesce the SQLite read pool so any off_worker hop
+        // or SQLite checkout would return Pending or deadlock.
+        let gate = BlockingPoolGate::acquire()?;
+        let quiesce = engine.storage().quiesce_read_pool();
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        let mut cur_fut = engine.latest_event_cursor();
+        let cur_poll = Pin::as_mut(&mut cur_fut).poll(&mut cx);
+        let cur = match cur_poll {
+            Poll::Ready(res) => res?,
+            Poll::Pending => {
+                drop(quiesce);
+                gate.release().await?;
+                return Err("latest_event_cursor spawned a blocking job".into());
+            }
+        };
+        assert_eq!(cur.cursor, 1);
+
+        let deliver_poll = {
+            let mut deliver_fut = Box::pin(deliver_live_logged_event(
+                &source,
+                &mut writer,
+                900,
+                &mut state,
+                env,
+                &mut scratch,
+            ));
+            Pin::as_mut(&mut deliver_fut).poll(&mut cx)
+        };
+        drop(quiesce);
+        gate.release().await?;
+        match deliver_poll {
+            Poll::Ready(res) => res?,
+            Poll::Pending => {
+                return Err(
+                    "deliver_live_logged_event spawned a blocking job on no-gap path".into(),
+                );
+            }
+        }
+        assert_eq!(state, EventStreamCursor::new(900, 1));
+        assert_eq!(source.replay_calls(), 0);
+        assert_eq!(writer.flush_calls, 1);
+        let frames = decode_all_frames(writer.bytes, 1).await?;
+        assert_eq!(frames.len(), 1);
+        Ok(())
+    })
+}
