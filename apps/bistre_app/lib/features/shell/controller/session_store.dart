@@ -84,9 +84,6 @@ class SessionStore extends ChangeNotifier
   final ValueNotifier<int> feedRevision = ValueNotifier<int>(0);
   final ValueNotifier<int> sidebarRunRevision = ValueNotifier<int>(0);
   final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
-  final ValueNotifier<({String? subRunId, int rev})>
-  subagentTranscriptRevision = ValueNotifier((subRunId: null, rev: 0));
-  int _subagentRev = 0;
 
   static ToolActivityEntry entryFromApproval(
     ToolApprovalRequestedEvent event,
@@ -187,9 +184,6 @@ class SessionStore extends ChangeNotifier
           );
   }
 
-  @override
-  void onConnectivityRestored() => bumpSubagentTranscriptRevision();
-
   void applyDiagnosticEvent(
     DiagnosticRaisedEvent event,
     String? activeTid,
@@ -230,14 +224,6 @@ class SessionStore extends ChangeNotifier
   void notifySidebarRun() => _bump(sidebarRunRevision);
   void notifyComposer() => _bump(composerRevision);
 
-  void bumpSubagentTranscriptRevision([String? subRunId]) {
-    if (disposed) return;
-    subagentTranscriptRevision.value = (
-      subRunId: (subRunId != null && subRunId.isNotEmpty) ? subRunId : null,
-      rev: ++_subagentRev,
-    );
-  }
-
   void notify() {
     if (!disposed) notifyListeners();
   }
@@ -249,7 +235,6 @@ class SessionStore extends ChangeNotifier
     feedRevision.dispose();
     sidebarRunRevision.dispose();
     composerRevision.dispose();
-    subagentTranscriptRevision.dispose();
     disposeDiagnostics();
     disposeRunProjection();
     eventReconnectTimer?.cancel();

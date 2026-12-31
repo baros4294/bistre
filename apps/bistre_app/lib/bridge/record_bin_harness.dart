@@ -6,59 +6,6 @@ import 'engine_harness_records.dart';
 import 'engine_thread_records.dart' show EnginePowerGuardStatus;
 import 'snapshot_bin_fields.dart' show readRiskTierBin;
 
-EngineSubagentTranscriptIndexRow _readTranscriptIndexRow(BinReader r) =>
-    EngineSubagentTranscriptIndexRow(
-      step: r.readU32(),
-      eventType: r.readString(),
-      toolName: r.readOptString(),
-      status: r.readString(),
-      charLen: r.readU32(),
-      errorFlag: r.readBool(),
-      targetSummary: r.readOptString(),
-    );
-
-EngineSubagentTranscriptEntry _readTranscriptEntry(BinReader r) =>
-    EngineSubagentTranscriptEntry(
-      id: r.readString(),
-      step: r.readU32(),
-      role: r.readString(),
-      content: r.readString(),
-      toolName: r.readOptString(),
-      status: r.readString(),
-      createdAtMs: r.readI64(),
-      truncated: r.readBool(),
-    );
-
-EngineSubagentTranscriptSlice _readSubagentTranscriptSlice(BinReader r) =>
-    EngineSubagentTranscriptSlice(
-      subRunId: r.readString(),
-      mode: r.readString(),
-      totalEntries: r.readU32(),
-      nextCursor: r.readOptU32(),
-      indexRows: r.readList(_readTranscriptIndexRow),
-      entries: r.readList(_readTranscriptEntry),
-    );
-
-EngineSubagentTranscriptSlice decodeSubagentTranscriptSliceBin(
-  Uint8List bytes,
-) => decodeBinFull(bytes, _readSubagentTranscriptSlice);
-
-EngineSubagentControlResult _readSubagentControlResult(BinReader r) =>
-    EngineSubagentControlResult(
-      subRunId: r.readString(),
-      action: r.readString(),
-      ok: r.readBool(),
-      status: r.readString(),
-      heldBy: r.readOptString(),
-      stopReason: r.readOptString(),
-      mailboxSeq: r.readOptI64(),
-      message: r.readString(),
-      inspect: r.readOpt(_readSubagentTranscriptSlice),
-    );
-
-EngineSubagentControlResult decodeSubagentControlResultBin(Uint8List bytes) =>
-    decodeBinFull(bytes, _readSubagentControlResult);
-
 EngineSkillStateEntry _readSkillStateEntry(BinReader r) =>
     EngineSkillStateEntry(
       slug: r.readString(),

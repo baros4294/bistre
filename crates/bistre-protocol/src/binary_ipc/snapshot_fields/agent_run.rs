@@ -96,7 +96,6 @@ pub(crate) fn write_projected_agent_run(
     w.write_i64(run.created_at_ms);
     w.write_i64(run.updated_at_ms);
     w.write_u32(run.spawn_depth);
-    w.opt_str(run.sub_run_id.as_deref())?;
     w.opt_str(run.worktree_owner.as_deref())?;
     w.opt_str(run.held_by.as_deref())?;
     w.opt_str(run.stop_reason.as_deref())?;
@@ -126,7 +125,6 @@ pub(crate) fn read_projected_agent_run(r: &mut BinReader<'_>) -> WireResult<Agen
         created_at_ms: r.i64()?,
         updated_at_ms: r.i64()?,
         spawn_depth: r.u32()?,
-        sub_run_id: r.opt_string()?,
         worktree_owner: r.opt_string()?,
         held_by: r.opt_string()?,
         stop_reason: r.opt_string()?,

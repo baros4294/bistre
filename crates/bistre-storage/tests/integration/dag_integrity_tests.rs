@@ -222,7 +222,6 @@ fn write_identical_non_message_nodes(storage: &StorageHandle, thread_id: &str) -
             role: NodeRole::User,
             content: "shared root".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         10,
@@ -542,7 +541,6 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
             role: NodeRole::User,
             content: "after-fold".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         20,
@@ -616,7 +614,6 @@ fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
             role: NodeRole::User,
             content: "tail-msg".to_owned(),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         60,
@@ -664,7 +661,6 @@ fn msg_payload(role: NodeRole, text: &str) -> NodePayload {
         role,
         content: text.to_owned(),
         provider_meta_json: None,
-        sub_run_id: None,
         legacy_node_id: None,
     }
 }

@@ -175,7 +175,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "list_tree_outline",
     "list_unread_done_summary",
     "thread_history_rev",
-    "list_subagent_transcript",
     "list_skills_state",
     "resolve_context_mentions",
     "list_todos_for_branch",

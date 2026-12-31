@@ -192,7 +192,6 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL,
     spawn_depth INTEGER NOT NULL DEFAULT 0,
-    sub_run_id TEXT,
     worktree_owner TEXT CHECK (worktree_owner IS NULL OR worktree_owner IN ('cron', 'subagent')),
     held_by TEXT CHECK (held_by IS NULL OR held_by IN ('user', 'parent', 'system')),
     stop_reason TEXT,
@@ -204,7 +203,6 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_status_updated ON agent_runs (status, 
 CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_updated ON agent_runs (thread_id, updated_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_thread_status ON agent_runs (thread_id, status, created_at_ms DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_updated ON agent_runs (updated_at_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_sub_run_id ON agent_runs (sub_run_id) WHERE sub_run_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS agent_run_chunks (
     run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
@@ -351,36 +349,15 @@ CREATE TABLE IF NOT EXISTS tool_execution_intents (
 );
 CREATE INDEX IF NOT EXISTS idx_tool_execution_intents_state ON tool_execution_intents (state, updated_at_ms);
 
-CREATE TABLE IF NOT EXISTS subagent_transcript_nodes (
-    rowid INTEGER PRIMARY KEY,
-    id TEXT UNIQUE NOT NULL,
-    sub_run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
-    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-    role TEXT NOT NULL,
-    content TEXT NOT NULL,
-    provider_meta_json TEXT,
-    created_at_ms INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_subagent_transcript_run ON subagent_transcript_nodes (sub_run_id, rowid ASC);
-CREATE INDEX IF NOT EXISTS idx_subagent_transcript_thread ON subagent_transcript_nodes (thread_id, rowid ASC);
-
-CREATE TABLE IF NOT EXISTS subagent_mailbox (
-    id TEXT PRIMARY KEY,
-    sub_run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
-    seq INTEGER NOT NULL,
-    sender TEXT NOT NULL CHECK (sender IN ('user', 'parent')),
-    delivery_mode TEXT NOT NULL CHECK (delivery_mode IN ('next_step', 'interrupt', 'continue')),
-    content TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    consumed_at INTEGER,
-    consumed_by_step INTEGER,
-    UNIQUE (sub_run_id, seq)
-);
-CREATE INDEX IF NOT EXISTS idx_subagent_mailbox_pending ON subagent_mailbox (sub_run_id, consumed_at, seq ASC);
-
 CREATE TRIGGER IF NOT EXISTS nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
 CREATE TRIGGER IF NOT EXISTS nodes_au AFTER UPDATE OF content ON nodes WHEN OLD.content IS NOT NEW.content BEGIN INSERT INTO nodes_fts(nodes_fts, rowid, content) VALUES('delete', old.rowid, old.content); INSERT INTO nodes_fts(rowid, content) VALUES (new.rowid, new.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); END;
 CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE OF key, content ON memory_entries WHEN OLD.key IS NOT NEW.key OR OLD.content IS NOT NEW.content BEGIN INSERT INTO memory_entries_fts(memory_entries_fts, rowid, key, content) VALUES('delete', old.rowid, old.key, old.content); INSERT INTO memory_entries_fts(rowid, key, content) VALUES (new.rowid, new.key, new.content); END;
 "#;
+
+pub(crate) const MIGRATION_V1_TO_V2_DROP_SQL: &str = r"
+DROP TABLE IF EXISTS subagent_transcript_nodes;
+DROP TABLE IF EXISTS subagent_mailbox;
+DROP INDEX IF EXISTS idx_agent_runs_sub_run_id;
+";

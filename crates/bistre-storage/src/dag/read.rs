@@ -142,7 +142,7 @@ pub(crate) fn try_fast_decode_message_payload(
     provider_meta_json: Option<&str>,
     payload_json: &str,
 ) -> Option<NodePayload> {
-    // Canonical key order: content, kind, legacy_node_id, provider_meta_json, role, sub_run_id.
+    // Canonical key order: content, kind, legacy_node_id, provider_meta_json, role.
     if !payload_json.starts_with("{\"content\":\"") {
         return None;
     }
@@ -181,7 +181,6 @@ pub(crate) fn try_fast_decode_message_payload(
         role,
         content: content.to_owned(),
         provider_meta_json: provider_meta_json.map(str::to_owned),
-        sub_run_id: None,
         legacy_node_id,
     })
 }

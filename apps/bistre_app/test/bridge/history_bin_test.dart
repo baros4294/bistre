@@ -264,7 +264,6 @@ void main() {
         ..i64(1700000000000)
         ..i64(1700000000002)
         ..u32(1)
-        ..optStr('sub-1')
         ..optStr('owner-1')
         ..optStr('user')
         ..optStr('max_steps')
@@ -293,7 +292,6 @@ void main() {
     expect(run.costMicros, 420);
     expect(run.errorKey, 'diag.err');
     expect(run.spawnDepth, 1);
-    expect(run.subRunId, 'sub-1');
     expect(run.heldBy, 'user');
     expect(run.stopReason, 'max_steps');
 
@@ -338,7 +336,6 @@ void main() {
           ..i64(1000)
           ..i64(1000)
           ..u32(0)
-          ..optStr(null)
           ..optStr(null)
           ..optStr(null)
           ..optStr(null)

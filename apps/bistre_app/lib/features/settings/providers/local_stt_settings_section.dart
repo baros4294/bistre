@@ -370,6 +370,9 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
                   .firstOrNull
                   ?.displayLabel ??
               loadedId);
+    final actionErrorText = _actionError == null
+        ? null
+        : l10n.resolveDiagnosticText(_actionError!);
     final summary = bistreColumn(
       [
         InkText.caption(
@@ -386,10 +389,10 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
             }),
             color: theme.inkSecondary,
           ),
-        if (_actionError case final err?)
+        if (actionErrorText case final msg?)
           BistreLiveStatus(
-            announcement: err,
-            child: InkText.caption(err, color: theme.statusErr),
+            announcement: msg,
+            child: InkText.caption(msg, color: theme.statusErr),
           ),
       ],
       spacing: BistreSpacing.s4,

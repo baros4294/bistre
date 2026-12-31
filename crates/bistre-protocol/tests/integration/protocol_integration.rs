@@ -6,11 +6,11 @@ use bistre_protocol::{
     BackgroundTaskStatus, BistreError, ContextMentionKind, DiagnosticKey, EngineEvent, GoalStatus,
     MoneyMicros, NodeRole, ProviderDialect, RewindFileAction, RewindMode, RpcMutabilityKind,
     RunStatus, RunStepKind, ServiceTier, SettingId, SpendPurpose, SteeringLane,
-    StorageFileCategory, SubagentControlAction, SubagentInspectMode, SubagentTranscriptIndexRow,
-    ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy, VaultState,
-    atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
-    normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
-    resolve_base_url, resolve_endpoint, resolve_under_data_dir, run_machine::RunKind,
+    StorageFileCategory, ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset,
+    UnattendedPolicy, VaultState, atomic_write_bytes, build_search_snippet, classify_rpc_method,
+    is_loopback_url, normalize_path_lexical, project_node_meta_single_pass,
+    relativize_under_data_dir, resolve_base_url, resolve_endpoint, resolve_under_data_dir,
+    run_machine::RunKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -249,8 +249,6 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "SpendPurpose",
         "SteeringLane",
         "StorageFileCategory",
-        "SubagentControlAction",
-        "SubagentInspectMode",
         "ThreadMode",
         "TodoProofKind",
         "TodoStatus",
@@ -296,10 +294,6 @@ fn default_enums_decode_unknown_safely() -> TestResult {
     );
     assert_eq!(decode_unknown::<SpendPurpose>()?, SpendPurpose::Chat);
     assert_eq!(
-        decode_unknown::<SubagentInspectMode>()?,
-        SubagentInspectMode::Index
-    );
-    assert_eq!(
         decode_unknown::<bistre_protocol::LocalSttModelTier>()?,
         bistre_protocol::LocalSttModelTier::Balanced
     );
@@ -343,10 +337,6 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
         bistre_protocol::RollbackAction::Unknown
     );
     assert_eq!(decode_unknown::<RunKind>()?, RunKind::Unknown);
-    assert_eq!(
-        decode_unknown::<SubagentControlAction>()?,
-        SubagentControlAction::Unknown
-    );
     assert_eq!(
         serde_json::from_str::<EngineEvent>(r#"{"kind":"future_event_v99"}"#)?,
         EngineEvent::Unknown
@@ -412,17 +402,6 @@ fn nested_events_decode_unknown_enums() -> TestResult {
         node,
         EngineEvent::NodeCommitted { node } if node.role == NodeRole::Unknown
     ));
-
-    let sub: EngineEvent = serde_json::from_str(
-        r#"{"kind":"subagent_transcript_updated","thread_id":"t1","parent_run_id":"r1","sub_run_id":"sr1","role":"future_role","content":"ok","step_index":1}"#,
-    )?;
-    assert!(matches!(
-        sub,
-        EngineEvent::SubagentTranscriptUpdated {
-            role: NodeRole::Unknown,
-            ..
-        }
-    ));
     Ok(())
 }
 
@@ -448,7 +427,6 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
             role: NodeRole::Assistant,
             content: "hi".to_owned(),
             provider_meta_json: Some("{}".to_owned()),
-            sub_run_id: Some("sr1".to_owned()),
             legacy_node_id: None,
         },
         NodePayload::Plan {
@@ -594,37 +572,10 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
 }
 
 #[test]
-fn subagent_transcript_index_row_target_summary_round_trip() -> TestResult {
-    let with_target = SubagentTranscriptIndexRow {
-        step: 1,
-        event_type: "tool_call".to_owned(),
-        tool_name: Some("read".to_owned()),
-        status: "completed".to_owned(),
-        char_len: 120,
-        error_flag: false,
-        target_summary: Some("crates/bistre-storage/src/wal.rs".to_owned()),
-    };
-    let encoded = serde_json::to_string(&with_target)?;
-    let decoded: SubagentTranscriptIndexRow = serde_json::from_str(&encoded)?;
-    assert_eq!(decoded, with_target);
-
-    let omitted: SubagentTranscriptIndexRow = serde_json::from_str(
-        r#"{"step":2,"event_type":"tool_call","tool_name":"edit","status":"completed","char_len":260,"error_flag":false}"#,
-    )?;
-    assert_eq!(omitted.target_summary, None);
-
-    let explicit_null: SubagentTranscriptIndexRow = serde_json::from_str(
-        r#"{"step":3,"event_type":"tool_call","tool_name":null,"status":"ok","char_len":10,"error_flag":false,"target_summary":null}"#,
-    )?;
-    assert_eq!(explicit_null.target_summary, None);
-    Ok(())
-}
-
-#[test]
 fn strict_protocol_enum_parsers_roundtrip_reject_invalid_values() -> TestResult {
     use bistre_protocol::{
-        ContextMentionKind, GoalStatus, NodeKind, ServiceTier, StorageFileCategory,
-        SubagentControlAction, SubagentInspectMode, TodoStatus, ToolApprovalDecision,
+        ContextMentionKind, GoalStatus, NodeKind, ServiceTier, StorageFileCategory, TodoStatus,
+        ToolApprovalDecision,
     };
 
     for preset in [
@@ -761,26 +712,6 @@ fn strict_protocol_enum_parsers_roundtrip_reject_invalid_values() -> TestResult 
     }
     assert_eq!(NodeKind::try_parse("corrupt_kind"), None);
     assert!(NodeKind::try_from("corrupt_kind").is_err());
-
-    for action in [
-        SubagentControlAction::Stop,
-        SubagentControlAction::Continue,
-        SubagentControlAction::Steer,
-        SubagentControlAction::Inspect,
-    ] {
-        assert_eq!(SubagentControlAction::try_from(action.as_str())?, action);
-    }
-    assert!(SubagentControlAction::try_from("explode").is_err());
-
-    assert_eq!(
-        SubagentInspectMode::try_from("slice")?,
-        SubagentInspectMode::Slice
-    );
-    assert_eq!(
-        SubagentInspectMode::try_from("index")?,
-        SubagentInspectMode::Index
-    );
-    assert!(SubagentInspectMode::try_from("dump_all").is_err());
 
     Ok(())
 }

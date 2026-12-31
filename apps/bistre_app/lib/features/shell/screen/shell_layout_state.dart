@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/bistre_engine.dart' show EngineAgentRun;
 import '../../../design/controls/resize_divider.dart'
     show ResizeDivider, ResizePaneSide;
 import '../../../design/motion/sidebar_drawer_host.dart'
@@ -41,13 +40,11 @@ sealed class ShellTrailingPanel {
   bool get isDocked => switch (this) {
     ShellTrailingNone() => false,
     ShellTrailingWorkbench(:final docked) => docked,
-    ShellTrailingSubagent(:final docked) => docked,
   };
 
   bool get isModalOverlay => switch (this) {
     ShellTrailingNone() => false,
     ShellTrailingWorkbench(:final docked) => !docked,
-    ShellTrailingSubagent(:final docked) => !docked,
   };
 }
 
@@ -57,12 +54,6 @@ final class ShellTrailingNone extends ShellTrailingPanel {
 
 final class ShellTrailingWorkbench extends ShellTrailingPanel {
   const ShellTrailingWorkbench({required this.docked});
-  final bool docked;
-}
-
-final class ShellTrailingSubagent extends ShellTrailingPanel {
-  const ShellTrailingSubagent({required this.run, required this.docked});
-  final EngineAgentRun run;
   final bool docked;
 }
 
@@ -94,11 +85,8 @@ class ShellLayoutSnapshot {
     required bool canDockInspector,
   }) {
     final settingsOpen = controller.settingsOpen;
-    final subagent = controller.inspectedSubagentRun;
     final trailingPanel = settingsOpen
         ? const ShellTrailingNone()
-        : subagent != null
-        ? ShellTrailingSubagent(run: subagent, docked: canDockInspector)
         : controller.workbenchOpen
         ? ShellTrailingWorkbench(docked: canDockInspector)
         : const ShellTrailingNone();
@@ -138,7 +126,6 @@ enum ShellBackAction {
   settingsSubpage,
   closeSettings,
   dismissModal,
-  closeSubagent,
   closeWorkbench,
   closeSearch,
   closeMobileDrawer,
@@ -153,7 +140,6 @@ ShellBackAction resolveShellBackAction({
   required bool settingsOpen,
   required bool hasSettingsSubpage,
   required bool hasActiveModal,
-  required bool subagentOpen,
   required bool workbenchOpen,
   required bool searchPanelOpen,
   required bool mobileDrawerOpen,
@@ -166,7 +152,6 @@ ShellBackAction resolveShellBackAction({
         : ShellBackAction.closeSettings;
   }
   if (hasActiveModal) return ShellBackAction.dismissModal;
-  if (subagentOpen) return ShellBackAction.closeSubagent;
   if (workbenchOpen) return ShellBackAction.closeWorkbench;
   if (searchPanelOpen) return ShellBackAction.closeSearch;
   if (mobileDrawerOpen) return ShellBackAction.closeMobileDrawer;
@@ -217,7 +202,6 @@ class ShellNavigationCoordinator {
       InteractiveSidebarController();
   final ValueNotifier<double?> sidebarWidth = ValueNotifier<double?>(null);
   final ValueNotifier<double?> workbenchWidth = ValueNotifier<double?>(null);
-  final ValueNotifier<double?> subagentWidth = ValueNotifier<double?>(null);
 
   bool _lastIsWide = true;
   bool _lastCanDockInspector = false;
@@ -264,7 +248,6 @@ class ShellNavigationCoordinator {
       settingsOpen: ctrl.settingsOpen,
       hasSettingsSubpage: false,
       hasActiveModal: hasShellModalOverlayOpen(ctrl),
-      subagentOpen: includeDesktopPanels && ctrl.inspectedSubagentRun != null,
       workbenchOpen: includeDesktopPanels && ctrl.workbenchOpen,
       searchPanelOpen: includeDesktopPanels && ctrl.searchPanelOpen,
       mobileDrawerOpen: !wide && mobileDrawer.isOpenOrOpening,
@@ -291,8 +274,6 @@ class ShellNavigationCoordinator {
         if (settingsBackHandler?.call() != true) ctrl.closeSettings();
       case ShellBackAction.dismissModal:
         ctrl.dismissActiveModal();
-      case ShellBackAction.closeSubagent:
-        ctrl.closeSubagentDrawer();
       case ShellBackAction.closeWorkbench:
         ctrl.closeWorkbench();
       case ShellBackAction.closeSearch:
@@ -311,7 +292,6 @@ class ShellNavigationCoordinator {
     mobileDrawer.dispose();
     sidebarWidth.dispose();
     workbenchWidth.dispose();
-    subagentWidth.dispose();
   }
 }
 

@@ -26,6 +26,7 @@ class ProviderModelConfigSubpage extends StatefulWidget {
     required this.config,
     required this.onBack,
     required this.onSaveOverride,
+    this.onAutoSaveOverride,
     this.configLoaded = true,
   });
 
@@ -35,6 +36,8 @@ class ProviderModelConfigSubpage extends StatefulWidget {
   final ModelConfigOverride config;
   final VoidCallback onBack;
   final ValueChanged<ModelConfigOverride> onSaveOverride;
+  final void Function(ModelConfigOverride override, {bool fromDeactivate})?
+  onAutoSaveOverride;
   final bool configLoaded;
 
   @override
@@ -42,8 +45,8 @@ class ProviderModelConfigSubpage extends StatefulWidget {
       _ProviderModelConfigSubpageState();
 }
 
-class _ProviderModelConfigSubpageState
-    extends State<ProviderModelConfigSubpage> {
+class _ProviderModelConfigSubpageState extends State<ProviderModelConfigSubpage>
+    with SettingsDraftLifecycleMixin<ProviderModelConfigSubpage> {
   static const List<L10nKey> _priceLabels = [
     L10nKey.settingsModelPriceInput,
     L10nKey.settingsModelPriceOutput,
@@ -69,11 +72,17 @@ class _ProviderModelConfigSubpageState
   final List<L10nKey?> _errors = List<L10nKey?>.filled(_fieldCount, null);
   String _outputKind = '';
   EngineModelCatalogInfo? _catalogInfo;
-  bool _hasUserEdits = false, _fillingCatalog = false;
+  bool _fillingCatalog = false;
   int _lookupEpoch = 0;
 
   List<TextEditingController> get _ctrls => _fields.ctrls;
   List<FocusNode> get _focus => _fields.focus;
+
+  @override
+  Iterable<TextEditingController> get draftControllers => _ctrls;
+
+  @override
+  Iterable<FocusNode> get draftFocusNodes => _focus;
 
   void _clearAllErrors() => _errors.fillRange(0, _errors.length, null);
 
@@ -108,7 +117,7 @@ class _ProviderModelConfigSubpageState
     }
     _outputKind = c.outputKind;
     _catalogInfo = _cachedCatalogInfo();
-    _hasUserEdits = false;
+    clearDraftDirty();
     _clearAllErrors();
   }
 
@@ -130,7 +139,7 @@ class _ProviderModelConfigSubpageState
     }
     if (switched ||
         (!oldWidget.configLoaded && widget.configLoaded) ||
-        (!_hasUserEdits && oldWidget.config != widget.config)) {
+        (canSyncDraftFromExternal && oldWidget.config != widget.config)) {
       _syncFromConfig();
     } else if (_catalogInfo == null) {
       _catalogInfo = _cachedCatalogInfo();
@@ -195,12 +204,12 @@ class _ProviderModelConfigSubpageState
         }
       }
       _catalogInfo = info;
+      markDraftDirty();
       _clearAllErrors();
     });
   }
 
-  void _save() {
-    if (!widget.configLoaded) return;
+  (ModelConfigOverride?, List<L10nKey?>) _validateOverride() {
     final ctxLimit = parsePositiveSettingsInt(_ctrls[0].text);
     final outLimit = parsePositiveSettingsInt(_ctrls[1].text);
     final errs = List<L10nKey?>.filled(_errors.length, null);
@@ -212,14 +221,8 @@ class _ProviderModelConfigSubpageState
         errs[i] = L10nKey.settingsModelInvalidPrice;
       }
     }
-    final firstBad = errs.indexWhere((e) => e != null);
-    if (firstBad != -1) {
-      setState(() => _errors.setAll(0, errs));
-      _focus[firstBad].requestFocus();
-      return;
-    }
-    if (_errors.any((e) => e != null)) setState(_clearAllErrors);
-    widget.onSaveOverride(
+    if (errs.any((e) => e != null)) return (null, errs);
+    return (
       ModelConfigOverride(
         contextLimit: ctxLimit!,
         maxOutputTokens: outLimit!,
@@ -231,7 +234,41 @@ class _ProviderModelConfigSubpageState
         reasoningPerMillion: _ctrls[7].text.trim(),
         outputKind: _outputKind,
       ),
+      errs,
     );
+  }
+
+  @override
+  void onCommitDraft({required bool fromDeactivate}) {
+    if (!isDraftDirty || !widget.configLoaded) return;
+    final (override, errs) = _validateOverride();
+    if (override == null) {
+      if (!fromDeactivate && mounted) setState(() => _errors.setAll(0, errs));
+      return;
+    }
+    clearDraftDirty();
+    if (!fromDeactivate && mounted && _errors.any((e) => e != null)) {
+      setState(_clearAllErrors);
+    }
+    if (widget.onAutoSaveOverride case final autoSave?) {
+      autoSave(override, fromDeactivate: fromDeactivate);
+    } else {
+      widget.onSaveOverride(override);
+    }
+  }
+
+  void _save() {
+    if (!widget.configLoaded) return;
+    final (override, errs) = _validateOverride();
+    final firstBad = errs.indexWhere((e) => e != null);
+    if (override == null) {
+      setState(() => _errors.setAll(0, errs));
+      _focus[firstBad].requestFocus();
+      return;
+    }
+    clearDraftDirty();
+    if (_errors.any((e) => e != null)) setState(_clearAllErrors);
+    widget.onSaveOverride(override);
   }
 
   ProviderFieldRow _fieldRow(
@@ -246,7 +283,7 @@ class _ProviderModelConfigSubpageState
     placeholder: l10n.t(ph),
     errorText: _errors[i] == null ? null : l10n.t(_errors[i]!),
     onChanged: (_) {
-      _hasUserEdits = true;
+      markDraftDirty();
       if (_errors[i] != null) setState(() => _errors[i] = null);
     },
     onSubmitted: _save,
@@ -295,7 +332,7 @@ class _ProviderModelConfigSubpageState
             searchable: true,
             reduceMotionOverride: widget.controller.reduceMotionOverride,
             onSelected: (v) => setState(() {
-              _hasUserEdits = true;
+              markDraftDirty();
               _outputKind = v;
             }),
             options: settingsDropdownOptions(l10n, _outputKinds),

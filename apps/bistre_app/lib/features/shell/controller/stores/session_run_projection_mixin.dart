@@ -226,7 +226,6 @@ mixin SessionRunProjectionMixin {
               partialTextBuffer: r.partialTextBuffer,
               partialThinkingBuffer: r.partialThinkingBuffer,
               spawnDepth: r.spawnDepth,
-              subRunId: r.subRunId,
               worktreeOwner: r.worktreeOwner,
               heldBy: r.heldBy,
               stopReason: r.stopReason,

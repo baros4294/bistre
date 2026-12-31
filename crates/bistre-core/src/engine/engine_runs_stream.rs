@@ -9,12 +9,14 @@ use bistre_protocol::{BistreError, BistreResult, TrustPreset, lock_or_recover};
 use bistre_storage::wal_maintenance::{ChunkKind, StagedChunkWrite, WAL_FLUSH_BYTES_HARD};
 
 use super::engine_runs::{DurableRun, PreparedStep};
+use super::engine_runs_outcome::{ReplyCommitCtx, commit_reply_if_nonempty_sync};
 use crate::engine::crash_resume::classify_incomplete;
 use crate::engine::run_machine::interpreter::compute_retry_backoff;
 use crate::engine::run_machine::{RunEvent, RunMachineState};
 use crate::engine::stream_stitch::HopLeadingEdgeBuffer;
-use crate::events::{emit, note_write};
+use crate::events::{emit, emit_diag_logged, note_write};
 use crate::turn_context::{DELTA_FRAME, emit_delta};
+use crate::wallet::SpendReservation;
 use crate::{Arc, EngineEvent, providers};
 use bistre_protocol::run_machine::IncompleteReason;
 
@@ -79,9 +81,9 @@ impl DurableRun<'_> {
         if batch.is_empty() {
             return;
         }
-        match self.storage.append_agent_run_chunks_queued(batch.clone()) {
-            Ok(true) => {}
-            Ok(false) => {
+        match self.storage.append_agent_run_chunks_queued(batch) {
+            Ok(None) => {}
+            Ok(Some(batch)) => {
                 let now = Instant::now();
                 let mut last =
                     lock_or_recover(&self.last_wal_backpressure_warn, "wal_backpressure_warn");
@@ -292,166 +294,250 @@ impl DurableRun<'_> {
         (outcome, elapsed_ms)
     }
 
-    pub(super) fn handle_stream_err(
+    pub(super) async fn handle_stream_err(
         &mut self,
         state: &RunMachineState,
         step: &mut PreparedStep,
         (request_id, step_rec_id, elapsed_ms): (&str, Option<&str>, i64),
         err: BistreError,
     ) -> RunEvent {
-        drop(step.reservation.take());
-        drop(step.surcharge_reservation.take());
-        if !self.stop_signal.is_stopped()
+        let try_overflow = !self.stop_signal.is_stopped()
             && err.key == bistre_protocol::DiagnosticKey::ProviderContextOverflow
-            && self.overflow_compacted_step != Some(state.step_index)
-        {
+            && self.overflow_compacted_step != Some(state.step_index);
+        if try_overflow {
             self.overflow_compacted_step = Some(state.step_index);
-            match crate::turn_context::force_fold_active_branch(
-                self.storage,
-                self.thread_id,
-                &self.current_parent_id,
-                self.services.now_unix_ms(),
-            ) {
-                Ok(Some(committed_head)) => {
-                    committed_head
-                        .to_hex()
-                        .as_str()
-                        .clone_into(&mut self.current_parent_id);
-                    self.disable_chain_next_step = true;
-                    self.accumulated_res = None;
-                    self.reset_turn_wal();
-                    self.complete_error_step(
-                        step_rec_id,
-                        bistre_protocol::RunStepStatus::Compacting,
-                        &err,
-                        elapsed_ms,
-                        None,
-                    );
-                    return RunEvent::ContextCompacted;
-                }
-                Ok(None) => {}
-                Err(fold_err) => {
-                    crate::events::warn_err(&fold_err, "overflow compaction fold failed");
-                }
+        }
+        let retry_budget = (!self.stop_signal.is_stopped())
+            .then_some((state.retry_attempt, state.config.max_transport_retries));
+        let job = StreamErrJob {
+            commit: self.reply_commit_ctx(Some(step), request_id, elapsed_ms),
+            step_rec_id: step_rec_id.map(str::to_owned),
+            reservation: step.reservation.take(),
+            surcharge_reservation: step.surcharge_reservation.take(),
+            try_overflow,
+            retry_budget,
+            retry_started: self.retry_started,
+            state_cancelled: state.cancelled,
+            state_incomplete_reason: state.incomplete_reason,
+            any_cost_known: self.any_cost_known,
+            accumulated_res: self.accumulated_res.take(),
+            err,
+        };
+        let joined = crate::off_worker::blocking(move || Ok(complete_stream_err_sync(job))).await;
+        match joined {
+            Ok(StreamErrOutcome::OverflowCompacted { committed_head }) => {
+                committed_head
+                    .to_hex()
+                    .as_str()
+                    .clone_into(&mut self.current_parent_id);
+                self.disable_chain_next_step = true;
+                self.accumulated_res = None;
+                self.reset_turn_wal();
+                RunEvent::ContextCompacted
+            }
+            Ok(StreamErrOutcome::Retry {
+                wait_ms,
+                retry_started,
+                accumulated_res,
+                err,
+            }) => {
+                self.retry_started = retry_started;
+                self.accumulated_res = accumulated_res.map(|res| *res);
+                self.pending_retry_err = Some(err.clone());
+                RunEvent::stream_failed(err.key, err.detail_code, Some(wait_ms))
+            }
+            Ok(StreamErrOutcome::PartialCommitted {
+                reason,
+                retry_started,
+            }) => {
+                self.retry_started = retry_started;
+                self.resume_paused = false;
+                self.reset_turn_wal();
+                RunEvent::StreamInterruptedPartial { reason }
+            }
+            Ok(StreamErrOutcome::Failed { retry_started, err }) => {
+                self.retry_started = retry_started;
+                self.resume_paused = false;
+                RunEvent::stream_failed(err.key, err.detail_code, None)
+            }
+            Err(join_err) => {
+                let (key, detail) = (join_err.key, join_err.detail_code.clone());
+                note_write::<()>("handle_stream_err", Err(join_err));
+                self.resume_paused = false;
+                RunEvent::stream_failed(key, detail, None)
             }
         }
-        // Transport retry arm precedes `accumulated_res.is_some()` so transient 429/5xx on
-        // continuation hops retry without dropping progress or bumping `auto_continue_count`.
-        if !self.stop_signal.is_stopped()
-            && let Some(wait_ms) = compute_retry_backoff(
-                &err,
-                state.retry_attempt,
-                state.config.max_transport_retries,
-                &mut self.retry_started,
-                self.run_id,
-            )
-        {
-            self.complete_error_step(
-                step_rec_id,
-                bistre_protocol::RunStepStatus::Retrying,
-                &err,
-                elapsed_ms,
-                Some(wait_ms),
-            );
-            self.pending_retry_err = Some(err.clone());
-            return RunEvent::stream_failed(err.key, err.detail_code, Some(wait_ms));
-        }
-        self.resume_paused = false;
-        if let Some(partial) = self.accumulated_res.take() {
-            let reason = self.commit_partial_on_err(
-                state,
-                step,
-                request_id,
-                step_rec_id,
-                elapsed_ms,
-                &err,
-                partial,
-            );
-            return RunEvent::StreamInterruptedPartial { reason };
-        }
-        self.complete_error_step(
-            step_rec_id,
-            bistre_protocol::RunStepStatus::Failed,
-            &err,
-            elapsed_ms,
-            None,
-        );
-        RunEvent::stream_failed(err.key, err.detail_code, None)
     }
+}
 
-    fn commit_partial_on_err(
-        &mut self,
-        state: &RunMachineState,
-        step: &PreparedStep,
-        request_id: &str,
-        step_rec_id: Option<&str>,
-        elapsed_ms: i64,
-        err: &BistreError,
-        mut partial: providers::StreamOutcome,
-    ) -> IncompleteReason {
-        partial.disposition = if state.cancelled || partial.is_cancelled() {
+struct StreamErrJob {
+    commit: ReplyCommitCtx,
+    step_rec_id: Option<String>,
+    reservation: Option<SpendReservation>,
+    surcharge_reservation: Option<SpendReservation>,
+    try_overflow: bool,
+    retry_budget: Option<(u32, u32)>,
+    retry_started: Option<Instant>,
+    state_cancelled: bool,
+    state_incomplete_reason: Option<IncompleteReason>,
+    any_cost_known: bool,
+    accumulated_res: Option<providers::StreamOutcome>,
+    err: BistreError,
+}
+
+enum StreamErrOutcome {
+    OverflowCompacted {
+        committed_head: bistre_protocol::NodeId,
+    },
+    Retry {
+        wait_ms: u64,
+        retry_started: Option<Instant>,
+        accumulated_res: Option<Box<providers::StreamOutcome>>,
+        err: BistreError,
+    },
+    PartialCommitted {
+        reason: IncompleteReason,
+        retry_started: Option<Instant>,
+    },
+    Failed {
+        retry_started: Option<Instant>,
+        err: BistreError,
+    },
+}
+
+fn complete_stream_err_sync(mut job: StreamErrJob) -> StreamErrOutcome {
+    drop(job.reservation.take());
+    drop(job.surcharge_reservation.take());
+    let step_id = job.step_rec_id.as_deref();
+    if job.try_overflow {
+        match crate::turn_context::force_fold_active_branch(
+            &job.commit.storage,
+            &job.commit.thread_id,
+            &job.commit.parent_id,
+            job.commit.services.now_unix_ms(),
+        ) {
+            Ok(Some(committed_head)) => {
+                complete_error_step_sync(
+                    &job.commit.storage,
+                    step_id,
+                    bistre_protocol::RunStepStatus::Compacting,
+                    &job.err,
+                    job.commit.elapsed_ms,
+                    None,
+                );
+                return StreamErrOutcome::OverflowCompacted { committed_head };
+            }
+            Ok(None) => {}
+            Err(fold_err) => {
+                crate::events::warn_err(&fold_err, "overflow compaction fold failed");
+            }
+        }
+    }
+    // Transport retry arm precedes `accumulated_res.is_some()` so transient 429/5xx on
+    // continuation hops retry without dropping progress or bumping `auto_continue_count`.
+    if let Some((retry_attempt, max_transport_retries)) = job.retry_budget
+        && let Some(wait_ms) = compute_retry_backoff(
+            &job.err,
+            retry_attempt,
+            max_transport_retries,
+            &mut job.retry_started,
+            &job.commit.run_id,
+        )
+    {
+        complete_error_step_sync(
+            &job.commit.storage,
+            step_id,
+            bistre_protocol::RunStepStatus::Retrying,
+            &job.err,
+            job.commit.elapsed_ms,
+            Some(wait_ms),
+        );
+        return StreamErrOutcome::Retry {
+            wait_ms,
+            retry_started: job.retry_started,
+            accumulated_res: job.accumulated_res.map(Box::new),
+            err: job.err,
+        };
+    }
+    if let Some(mut partial) = job.accumulated_res {
+        partial.disposition = if job.state_cancelled || partial.is_cancelled() {
             crate::wire_stream::StreamDisposition::Cancelled
         } else {
             crate::wire_stream::StreamDisposition::Interrupted
         };
-        self.complete_error_step(
-            step_rec_id,
+        complete_error_step_sync(
+            &job.commit.storage,
+            step_id,
             bistre_protocol::RunStepStatus::Incomplete,
-            err,
-            elapsed_ms,
+            &job.err,
+            job.commit.elapsed_ms,
             None,
         );
-        let reason = state
-            .incomplete_reason
+        let reason = job
+            .state_incomplete_reason
             .or_else(|| classify_incomplete(&partial))
             .unwrap_or(IncompleteReason::StreamInterrupted);
-        self.emit_diagnostic_logged(
+        emit_diag_logged(
+            &job.commit.storage,
+            &job.commit.events_tx,
+            Some(job.commit.thread_id.clone()),
             reason.diagnostic_key(),
             reason.detail_code().map(ToOwned::to_owned),
         );
-        drop(self.commit_reply_if_nonempty(
-            Some(step),
-            request_id,
-            elapsed_ms,
-            self.any_cost_known,
+        drop(commit_reply_if_nonempty_sync(
+            &job.commit,
+            job.any_cost_known,
             &mut partial,
             true,
             None,
         ));
-        self.reset_turn_wal();
-        reason
+        return StreamErrOutcome::PartialCommitted {
+            reason,
+            retry_started: job.retry_started,
+        };
     }
+    complete_error_step_sync(
+        &job.commit.storage,
+        step_id,
+        bistre_protocol::RunStepStatus::Failed,
+        &job.err,
+        job.commit.elapsed_ms,
+        None,
+    );
+    StreamErrOutcome::Failed {
+        retry_started: job.retry_started,
+        err: job.err,
+    }
+}
 
-    fn complete_error_step(
-        &self,
-        id: Option<&str>,
-        status: bistre_protocol::RunStepStatus,
-        err: &BistreError,
-        ms: i64,
-        retry_ms: Option<u64>,
-    ) {
-        #[derive(serde::Serialize)]
-        struct ErrorStepOutput<'a> {
-            error: &'a str,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            retry_in_ms: Option<u64>,
-        }
-        if let Some(id) = id {
-            let out = match serde_json::to_string(&ErrorStepOutput {
-                error: err.key.as_key(),
-                retry_in_ms: retry_ms,
-            }) {
-                Ok(json) => json,
-                Err(ser_err) => {
-                    tracing::warn!(%ser_err, "failed to serialize error step output");
-                    "{}".to_owned()
-                }
-            };
-            note_write(
-                "run_step_complete",
-                self.storage
-                    .complete_run_step(id.to_owned(), status, out, ms),
-            );
-        }
+fn complete_error_step_sync(
+    storage: &bistre_storage::StorageHandle,
+    id: Option<&str>,
+    status: bistre_protocol::RunStepStatus,
+    err: &BistreError,
+    ms: i64,
+    retry_ms: Option<u64>,
+) {
+    #[derive(serde::Serialize)]
+    struct ErrorStepOutput<'a> {
+        error: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        retry_in_ms: Option<u64>,
+    }
+    if let Some(id) = id {
+        let out = match serde_json::to_string(&ErrorStepOutput {
+            error: err.key.as_key(),
+            retry_in_ms: retry_ms,
+        }) {
+            Ok(json) => json,
+            Err(ser_err) => {
+                tracing::warn!(%ser_err, "failed to serialize error step output");
+                "{}".to_owned()
+            }
+        };
+        note_write(
+            "run_step_complete",
+            storage.complete_run_step(id.to_owned(), status, out, ms),
+        );
     }
 }

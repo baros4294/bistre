@@ -410,13 +410,9 @@ async fn serve_unknown_sequenced_frames(listener: tokio::net::UnixListener) {
             protocol_version: IPC_PROTOCOL_VERSION,
             daemon_epoch: 42,
             cursor: 11,
-            event: Some(EngineEvent::SubagentMailboxUpdated {
+            event: Some(EngineEvent::SteeringQueueChanged {
                 thread_id: "t1".to_owned(),
-                sub_run_id: "sub-1".to_owned(),
-                seq: 3,
-                sender: "parent".to_owned(),
-                delivery_mode: "queued".to_owned(),
-                consumed: false,
+                pending_count: 3,
             }),
         },
         DaemonEventFrame {
@@ -471,7 +467,10 @@ async fn forward_frames_survives_unknown_event() -> TestResult {
     assert_eq!(first_seq.event_seq, Some(11));
     assert!(matches!(
         first_seq.event,
-        EngineEvent::SubagentMailboxUpdated { seq: 3, .. }
+        EngineEvent::SteeringQueueChanged {
+            pending_count: 3,
+            ..
+        }
     ));
 
     let second_seq = tokio::time::timeout(Duration::from_secs(2), seq_rx.recv()).await??;
@@ -483,7 +482,7 @@ async fn forward_frames_survives_unknown_event() -> TestResult {
     ));
 
     let plain = tokio::time::timeout(Duration::from_secs(2), rx.recv()).await??;
-    assert!(matches!(plain, EngineEvent::SubagentMailboxUpdated { .. }));
+    assert!(matches!(plain, EngineEvent::SteeringQueueChanged { .. }));
 
     shutdown_tx.send(true)?;
     tokio::time::timeout(Duration::from_secs(1), follower).await??;

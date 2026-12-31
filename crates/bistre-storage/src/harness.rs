@@ -16,7 +16,7 @@ pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 macro_rules! agent_run_select_sql {
     ($suffix:literal) => {
         concat!(
-            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs",
+            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs",
             $suffix
         )
     };
@@ -89,7 +89,6 @@ impl StorageHandle {
             created_at_ms: now,
             updated_at_ms: now,
             spawn_depth: 0,
-            sub_run_id: None,
             worktree_owner: None,
             held_by: None,
             stop_reason: None,
@@ -108,17 +107,20 @@ impl StorageHandle {
     }
 
     /// Non-blocking FIFO group-commit chunk writer for SSE streaming checkpoints (`Schema v15`).
-    /// Returns `Ok(true)` if accepted into the writer queue.
+    /// Returns `Ok(None)` when accepted into the writer queue, or `Ok(Some(batch))` when the
+    /// queue is full so the caller can restage without cloning on the happy path.
     pub fn append_agent_run_chunks_queued(
         &self,
-        batch: Vec<crate::wal_maintenance::StagedChunkWrite>,
-    ) -> BistreResult<bool> {
+        mut batch: Vec<crate::wal_maintenance::StagedChunkWrite>,
+    ) -> BistreResult<Option<Vec<crate::wal_maintenance::StagedChunkWrite>>> {
         if batch.is_empty() {
-            return Ok(true);
+            return Ok(None);
         }
-        self.try_write_queued("agent_run_chunks", move |c| {
-            crate::wal_maintenance::write_staged_chunks(c, &batch, now_unix_ms())
-        })
+        let accepted = self.try_write_queued_with("agent_run_chunks", || {
+            let chunks = std::mem::take(&mut batch);
+            move |c| crate::wal_maintenance::write_staged_chunks(c, &chunks, now_unix_ms())
+        })?;
+        Ok((!accepted).then_some(batch))
     }
 
     /// Blocking group-commit flush for final streaming chunks before step completion.

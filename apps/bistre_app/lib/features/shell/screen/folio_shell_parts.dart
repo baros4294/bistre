@@ -14,7 +14,6 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../subagents/chat_inline_helper_strip.dart';
 import '../chrome/header_branch_switcher.dart';
 import '../chrome/inline_title_editor.dart';
 import '../controller/folio_controller.dart';
@@ -308,7 +307,6 @@ Widget buildShellChatColumn({
   required bool hideComposer,
   required Widget feed,
   required Widget composer,
-  FolioController? controller,
   Widget? helperStrip,
 }) => RepaintBoundary(
   child: CustomMultiChildLayout(
@@ -319,15 +317,7 @@ Widget buildShellChatColumn({
         child: BistreScaffoldBody(child: feed),
       ),
       if (helperStrip != null)
-        LayoutId(id: _ChatColumnSlot.helper, child: helperStrip)
-      else if (controller case final ctrl?)
-        LayoutId(
-          id: _ChatColumnSlot.helper,
-          child: ListenableBuilder(
-            listenable: ctrl.stores.header,
-            builder: (_, _) => ChatInlineHelperStrip(controller: ctrl),
-          ),
-        ),
+        LayoutId(id: _ChatColumnSlot.helper, child: helperStrip),
       if (!hideComposer)
         LayoutId(
           id: _ChatColumnSlot.composer,

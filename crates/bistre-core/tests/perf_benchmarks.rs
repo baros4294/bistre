@@ -576,7 +576,6 @@ fn append_dag_turns(
             role,
             content: format!("Payload {tag} line #{i:04} {}", "data ".repeat(24)),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         };
         let parents = parent.into_iter().collect();
@@ -978,7 +977,6 @@ fn seed_scaling_thread(
             role: NodeRole::User,
             content: format!("dag-root-{tag}"),
             provider_meta_json: None,
-            sub_run_id: None,
             legacy_node_id: None,
         },
         1,
@@ -993,7 +991,6 @@ fn seed_scaling_thread(
                 role: NodeRole::Assistant,
                 content: format!("target-{tag}-{i}"),
                 provider_meta_json: None,
-                sub_run_id: None,
                 legacy_node_id: None,
             },
             10 + i,
@@ -1010,7 +1007,6 @@ fn seed_scaling_thread(
                 role: NodeRole::Assistant,
                 content: format!("noise-{tag}-{i}: {pad}"),
                 provider_meta_json: None,
-                sub_run_id: None,
                 legacy_node_id: None,
             },
             1_000 + i64::try_from(i).unwrap_or(0),

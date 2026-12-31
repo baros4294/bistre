@@ -145,7 +145,6 @@ mixin _SessionPostBootHydration on _SessionLifecycleBase {
       final changed = _ses.agentRuns.isNotEmpty;
       _ses.fullAgentRunsLoaded = false;
       if (activeChanged) _folio.notify(StoreMask.run);
-      _folio.agentRunController.maybeEnsureSubagentRunsLoaded();
       final hydrateWorkspaceNow =
           !deferSecondary || _ses.pendingHostHandoffs.isNotEmpty;
       final activeGen = _folio.threadEpoch;

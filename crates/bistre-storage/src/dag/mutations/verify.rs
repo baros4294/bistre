@@ -218,7 +218,6 @@ mod tests {
                 role: NodeRole::User,
                 content: text.to_owned(),
                 provider_meta_json: None,
-                sub_run_id: None,
                 legacy_node_id: None,
             },
             ts,

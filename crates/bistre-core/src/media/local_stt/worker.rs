@@ -181,6 +181,22 @@ impl LocalSttWorker {
         self.evict_active_locked(&mut guard).await;
     }
 
+    /// Shuts down the loaded worker and reclaims OS heap pages when `model_id` is active.
+    pub(crate) async fn unload_if_model(&self, model_id: &str) {
+        let mut guard = self.state.lock().await;
+        let matches = guard
+            .active
+            .as_ref()
+            .is_some_and(|slot| slot.model_id == model_id);
+        if !matches {
+            return;
+        }
+        if let Some(timer) = guard.idle_timer.take() {
+            timer.abort();
+        }
+        self.evict_active_locked(&mut guard).await;
+    }
+
     async fn evict_active_locked(&self, guard: &mut WorkerState) {
         if let Some(mut old) = guard.active.take() {
             old.handle.shutdown().await;

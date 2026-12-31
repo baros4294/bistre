@@ -15,6 +15,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
 import '../shared/settings_rows.dart'
     show
+        AutoCommitSettingsField,
         SettingsInputActionBar,
         kSettingsTrailingDropdownWidth,
         settingsDropdownOptions;
@@ -76,21 +77,28 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
     if (_urlCtrl.text != nextUrl) _urlCtrl.text = nextUrl;
   }
 
-  Future<void> _saveCurrentUrl() async {
+  Future<void> _persistEndpoint(String nextEndpoint) async {
+    await widget.controller.setWebSearchEndpoint(nextEndpoint);
+    if (mounted) _lastSyncedEndpoint = widget.controller.webSearchEndpoint;
+  }
+
+  bool _commitCurrentUrl({required bool fromDeactivate}) {
+    if (_selectedMode != 'searxng' && _selectedMode != 'custom') return true;
     final clean = _urlCtrl.text.trim();
     if (clean.isNotEmpty && !isValidSettingsHttpUrl(clean)) {
-      setState(() => _urlInvalid = true);
-      return;
+      if (!fromDeactivate && mounted) setState(() => _urlInvalid = true);
+      return false;
     }
-    if (_urlInvalid) setState(() => _urlInvalid = false);
-    if (_selectedMode == 'searxng' || _selectedMode == 'custom') {
-      await widget.controller.setWebSearchEndpoint(
-        _selectedMode == 'searxng' && clean.isNotEmpty
-            ? 'searxng:$clean'
-            : clean,
-      );
-      if (mounted) _lastSyncedEndpoint = widget.controller.webSearchEndpoint;
+    if (!fromDeactivate && _urlInvalid && mounted) {
+      setState(() => _urlInvalid = false);
     }
+    final nextEndpoint = _selectedMode == 'searxng' && clean.isNotEmpty
+        ? 'searxng:$clean'
+        : clean;
+    if (nextEndpoint != widget.controller.webSearchEndpoint) {
+      unawaited(_persistEndpoint(nextEndpoint));
+    }
+    return true;
   }
 
   void _onModeSelected(String next) {
@@ -124,63 +132,73 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
     final showUrlInput =
         _selectedMode == 'searxng' || _selectedMode == 'custom';
     final reduceMotion = widget.controller.reduceMotionOverride;
+    final syncedUrl = _parse(widget.controller.webSearchEndpoint).$2;
 
-    return BistreSettingsSection(
-      anchorKey: 'agent.web_search',
-      children: [
-        BistreSpacing.xy(BistreSpacing.s4, 12).pad(
-          LabelControlLayout(
-            clampedTrailing: true,
-            label: bistreRow([
-              const BistreIcon.accent(BistreUiIcon.globe),
-              SettingsPageHeader(
-                title: l10n.t(L10nKey.settingsAgentWebSearch),
-                role: InkTextRole.titleMedium,
-              ).flexible,
-            ], spacing: 8),
-            control: BistreDropdown<String>(
-              key: const ValueKey('web_search_provider_dropdown'),
-              semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
-              minTriggerWidth: kSettingsTrailingDropdownWidth,
-              expand: true,
-              searchable: true,
-              reduceMotionOverride: reduceMotion,
-              selected: _selectedMode,
-              restoreFocusOnlyIfUnclaimed: true,
-              onSelected: _onModeSelected,
-              options: settingsDropdownOptions(l10n, const [
-                ('off', L10nKey.settingsAppearanceOff),
-                ('auto', L10nKey.settingsAgentWebFree),
-                ('searxng', L10nKey.settingsAgentWebSearxng),
-                ('custom', L10nKey.settingsAgentWebCustom),
-              ]),
+    return AutoCommitSettingsField(
+      controller: _urlCtrl,
+      focusNode: _urlFocus,
+      syncedValue: syncedUrl,
+      autoSync: !_urlInvalid,
+      commitEnabled: showUrlInput,
+      onCommit: _commitCurrentUrl,
+      builder: (context, markDirty) => BistreSettingsSection(
+        anchorKey: 'agent.web_search',
+        children: [
+          BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+            LabelControlLayout(
+              clampedTrailing: true,
+              label: bistreRow([
+                const BistreIcon.accent(BistreUiIcon.globe),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsAgentWebSearch),
+                  role: InkTextRole.titleMedium,
+                ).flexible,
+              ], spacing: 8),
+              control: BistreDropdown<String>(
+                key: const ValueKey('web_search_provider_dropdown'),
+                semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
+                minTriggerWidth: kSettingsTrailingDropdownWidth,
+                expand: true,
+                searchable: true,
+                reduceMotionOverride: reduceMotion,
+                selected: _selectedMode,
+                restoreFocusOnlyIfUnclaimed: true,
+                onSelected: _onModeSelected,
+                options: settingsDropdownOptions(l10n, const [
+                  ('off', L10nKey.settingsAppearanceOff),
+                  ('auto', L10nKey.settingsAgentWebFree),
+                  ('searxng', L10nKey.settingsAgentWebSearxng),
+                  ('custom', L10nKey.settingsAgentWebCustom),
+                ]),
+              ),
             ),
           ),
-        ),
-        DisclosureReveal(
-          open: showUrlInput,
-          reduceMotionOverride: reduceMotion,
-          childBuilder: (_) => BistreSpacing.xy(BistreSpacing.s4, 12).pad(
-            SettingsInputActionBar(
-              controller: _urlCtrl,
-              focusNode: _urlFocus,
-              placeholder: _selectedMode == 'searxng'
-                  ? l10n.t(L10nKey.settingsAgentWebSearxngPlaceholder)
-                  : l10n.t(L10nKey.providerFieldBaseUrl),
-              errorText: _urlInvalid
-                  ? l10n.t(L10nKey.settingsAgentInvalidUrl)
-                  : null,
-              actionLabel: l10n.t(L10nKey.threadSave),
-              submitOnEnter: true,
-              technical: true,
-              onChanged: (_) {
-                if (_urlInvalid) setState(() => _urlInvalid = false);
-              },
-              onSubmit: () => unawaited(_saveCurrentUrl()),
+          DisclosureReveal(
+            open: showUrlInput,
+            reduceMotionOverride: reduceMotion,
+            childBuilder: (_) => BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+              SettingsInputActionBar(
+                controller: _urlCtrl,
+                focusNode: _urlFocus,
+                placeholder: _selectedMode == 'searxng'
+                    ? l10n.t(L10nKey.settingsAgentWebSearxngPlaceholder)
+                    : l10n.t(L10nKey.providerFieldBaseUrl),
+                errorText: _urlInvalid
+                    ? l10n.t(L10nKey.settingsAgentInvalidUrl)
+                    : null,
+                actionLabel: l10n.t(L10nKey.threadSave),
+                submitOnEnter: true,
+                technical: true,
+                onChanged: (_) {
+                  markDirty();
+                  if (_urlInvalid) setState(() => _urlInvalid = false);
+                },
+                onSubmit: () => _commitCurrentUrl(fromDeactivate: false),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

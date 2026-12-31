@@ -84,7 +84,6 @@ EngineAgentRun _readAgentRun(BinReader r) {
     createdAtMs: r.readI64(),
     updatedAtMs: r.readI64(),
     spawnDepth: r.readU32(),
-    subRunId: r.readOptString(),
     worktreeOwner: r.readOptString(),
     heldBy: r.readOptString(),
     stopReason: r.readOptString(),

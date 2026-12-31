@@ -26,8 +26,8 @@ fn extra_binary_rpc_table_matches_bin_extra_wire_tags_is_disjoint() {
     );
     assert_eq!(
         extra_set.len(),
-        45,
-        "expected 45 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
+        43,
+        "expected 43 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
     );
 
     let tagged_names = bin_extra_rpc_method_names();

@@ -10640,13 +10640,6 @@
       "max_chars": 18,
       "placeholders": {}
     },
-    "shell.resize_drawer": {
-      "message": "تغيير عرض درج المساعد",
-      "context": "Accessible label for the resizable split-pane divider on the docked subagent drawer",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "shell.resize_hint": {
       "message": "اسحب أو استخدم أسهم اليسار واليمين لتغيير العرض، أو اضغط Enter أو انقر مرتين لإعادة التعيين",
       "context": "Accessible hint for a resizable split-pane divider",
@@ -11781,83 +11774,11 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "subagent.action.continue": {
-      "message": "متابعة",
-      "context": "Button to continue a stopped or interrupted subagent",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "subagent.action.inspect": {
       "message": "فحص",
       "context": "Button to open the live transcript drawer for a subagent",
       "tone": "concise_action",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "subagent.action.interrupt_continue": {
-      "message": "مقاطعة",
-      "context": "Button to interrupt a running subagent and continue with new guidance",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.action.redirect": {
-      "message": "إعادة توجيه",
-      "context": "Button to send guidance and resume a stopped subagent",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.action.steer": {
-      "message": "إرسال في الخطوة التالية",
-      "context": "Button to queue steering guidance for a running subagent at its next step",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.action.stop": {
-      "message": "إيقاف",
-      "context": "Button to stop a running subagent",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "subagent.actor.you": {
-      "message": "أنت",
-      "context": "Attribution badge showing a message or control action came from the user",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "subagent.approval.banner": {
-      "message": "يطلب المساعد {name} موافقة على {tool}",
-      "context": "Live announcement when a subagent awaits approval for a tool call",
-      "tone": "calm_editorial",
-      "max_chars": 90,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Worker"
-        },
-        "tool": {
-          "type": "string",
-          "example": "edit_file"
-        }
-      }
-    },
-    "subagent.composer.placeholder_running": {
-      "message": "وجّه هذا المساعد...",
-      "context": "Input placeholder when steering a running subagent",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.composer.placeholder_stopped": {
-      "message": "أعد توجيه المساعد...",
-      "context": "Input placeholder when redirecting a stopped or finished subagent",
-      "tone": "calm_editorial",
-      "max_chars": 48,
       "placeholders": {}
     },
     "subagent.conflict.no_diff": {
@@ -11867,184 +11788,11 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "subagent.control.continued": {
-      "message": "تمت المتابعة",
-      "context": "Subagent drawer status note after continuing a helper run",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.control.held_by_user": {
-      "message": "بانتظار متابعتك",
-      "context": "Subagent drawer status note when a helper is held waiting for user continuation",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.control.queued_interrupt": {
-      "message": "تمت جدولة المقاطعة",
-      "context": "Subagent drawer status note when an interrupt steering message is queued",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.control.queued_next_step": {
-      "message": "في الانتظار للخطوة التالية",
-      "context": "Subagent drawer status note when a steering message is queued for the next step",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.control.stopped_by_parent": {
-      "message": "أوقفه المنسّق",
-      "context": "Subagent status note or stop reason when stopped by the parent orchestrator",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.control.stopped_by_user": {
-      "message": "أوقفته أنت",
-      "context": "Subagent status note or stop reason when stopped by the user",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.control.updated": {
-      "message": "تم تحديث المساعد",
-      "context": "Generic fallback status note after a subagent control action",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.drawer.close": {
-      "message": "إغلاق درج المساعد",
-      "context": "Accessible label for button closing the live subagent drawer",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.drawer.empty_steps": {
-      "message": "بانتظار خطوات المساعد...",
-      "context": "Empty state inside the live subagent transcript drawer",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "subagent.drawer.expand_step": {
-      "message": "تحميل تفاصيل الخطوة",
-      "context": "Accessible action label to load full details for one subagent step",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.drawer.step_label": {
-      "message": "الخطوة {step}",
-      "context": "Label for one step row in the subagent transcript index",
-      "tone": "diagnostic",
-      "max_chars": 20,
-      "placeholders": {
-        "step": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
-    "subagent.drawer.title": {
-      "message": "سجل المساعد",
-      "context": "Header title of the live subagent transcript drawer",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.drawer.truncated": {
-      "message": "تم اختصار المخرجات للعرض.",
-      "context": "Indicator shown when a subagent transcript slice was trimmed to stay bounded",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.event.assistant": {
-      "message": "رد المساعد",
-      "context": "Subagent transcript step label for an assistant reply without a tool call",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.event.compaction_summary": {
-      "message": "ملخص السياق",
-      "context": "Subagent transcript step label for a context compaction summary entry",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.event.step": {
-      "message": "خطوة نشاط",
-      "context": "Fallback label for an unrecognized subagent transcript event type",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.event.system": {
-      "message": "ملاحظة النظام",
-      "context": "Subagent transcript step label for a system note entry",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.event.tool_call": {
-      "message": "استدعاء أداة",
-      "context": "Subagent transcript step label for a tool call without an explicit tool name",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "subagent.event.tool_result": {
       "message": "نتيجة الأداة",
       "context": "Subagent transcript step label for a tool result without an explicit tool name",
       "tone": "calm_editorial",
       "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.event.user": {
-      "message": "رسالة المستخدم",
-      "context": "Subagent transcript step label for a user message entry",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.held_by.orchestrator": {
-      "message": "المحادثة الرئيسية",
-      "context": "Attribution badge showing the main assistant paused or owns the subagent",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.held_by.user": {
-      "message": "أوقفته أنت",
-      "context": "Attribution badge showing the user stopped the subagent",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.profile.explore": {
-      "message": "استكشاف (للقراءة فقط)",
-      "context": "Subagent profile badge for read-only exploration",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.profile.verifier": {
-      "message": "مدقّق (للقراءة فقط)",
-      "context": "Subagent profile badge for blind read-only verification",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.profile.worker": {
-      "message": "منفّذ (معزول)",
-      "context": "Subagent profile badge for worktree-isolated editing",
-      "tone": "calm_editorial",
-      "max_chars": 28,
       "placeholders": {}
     },
     "subagent.status.awaiting_approval": {
@@ -12054,25 +11802,11 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "subagent.status.completed": {
-      "message": "مكتمل",
-      "context": "Subagent lifecycle status: finished cleanly",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "subagent.status.conflict_preserved": {
       "message": "تم حفظ التعارض",
       "context": "Subagent lifecycle status: worktree preserved due to merge conflict",
       "tone": "calm_editorial",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.status.failed": {
-      "message": "فشل",
-      "context": "Subagent lifecycle status: ended with an error",
-      "tone": "calm_editorial",
-      "max_chars": 20,
       "placeholders": {}
     },
     "subagent.status.interrupted": {
@@ -12089,43 +11823,12 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "subagent.status.running": {
-      "message": "قيد التشغيل",
-      "context": "Subagent lifecycle status: currently active",
-      "tone": "calm_editorial",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "subagent.status.stopped": {
       "message": "متوقف",
       "context": "Subagent lifecycle status: paused or stopped",
       "tone": "calm_editorial",
       "max_chars": 20,
       "placeholders": {}
-    },
-    "subagent.strip.header": {
-      "message": "المساعدون في هذه المحادثة · {count} نشط",
-      "context": "Header of the collapsible inline helper strip docked above the chat composer",
-      "tone": "calm_editorial",
-      "max_chars": 56,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "2"
-        }
-      }
-    },
-    "subagent.wakeup.finished": {
-      "message": "انتهى المساعد · {name}",
-      "context": "Quiet feed note when a delegated helper completes and wakes the main chat",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {
-        "name": {
-          "type": "string",
-          "example": "Explore (read-only)"
-        }
-      }
     },
     "thread.archive": {
       "message": "أرشفة المحادثة",

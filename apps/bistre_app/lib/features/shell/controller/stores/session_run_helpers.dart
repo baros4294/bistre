@@ -62,7 +62,7 @@ bool isSubagentRunId(String runId, List<EngineAgentRun> agentRuns) =>
     runId.isNotEmpty &&
     agentRuns.any(
       (r) =>
-          (r.id == runId || r.subRunId == runId) &&
+          r.id == runId &&
           ((r.parentRunId?.isNotEmpty ?? false) || r.spawnDepth > 0),
     );
 

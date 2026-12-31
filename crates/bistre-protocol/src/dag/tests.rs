@@ -16,7 +16,6 @@ fn msg_payload(role: NodeRole, content: &str) -> NodePayload {
         role,
         content: content.to_owned(),
         provider_meta_json: None,
-        sub_run_id: None,
         legacy_node_id: None,
     }
 }
@@ -247,7 +246,6 @@ fn canonical_encoding_matches_serde_json_single_shot_node_id() -> TestResult {
             role: NodeRole::User,
             content: tricky.clone(),
             provider_meta_json: Some(r#"{"k":"v\n"}"#.to_owned()),
-            sub_run_id: Some("sub-1".to_owned()),
             legacy_node_id: Some("leg-1".to_owned()),
         },
         NodePayload::BranchFold {

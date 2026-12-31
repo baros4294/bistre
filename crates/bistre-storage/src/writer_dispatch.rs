@@ -116,6 +116,20 @@ impl StorageHandle {
         label: &'static str,
         f: impl FnOnce(&mut Connection) -> BistreResult<()> + Send + 'static,
     ) -> BistreResult<bool> {
+        self.try_write_queued_with(label, || f)
+    }
+
+    /// Enqueues a lazily constructed write closure onto the single-writer actor without blocking.
+    /// `make_op` runs only after confirming the writer queue has capacity, so callers retain
+    /// ownership of any payload when the queue is full.
+    pub(crate) fn try_write_queued_with<F>(
+        &self,
+        label: &'static str,
+        make_op: impl FnOnce() -> F,
+    ) -> BistreResult<bool>
+    where
+        F: FnOnce(&mut Connection) -> BistreResult<()> + Send + 'static,
+    {
         if self.shared.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
@@ -126,36 +140,41 @@ impl StorageHandle {
             return Ok(false);
         }
         let db_path = Arc::clone(&self.db_path);
-        let task: WriteTask = Box::new(move |slot_res| {
-            let conn_slot = match slot_res {
-                Ok(slot) => slot,
-                Err(err) => {
-                    tracing::warn!(
-                        op = label,
-                        key = err.key.as_key(),
-                        "dropping queued sqlite write after deferred pragma setup failed"
-                    );
-                    return;
-                }
-            };
-            let Some(conn) = conn_slot.as_mut() else {
-                tracing::warn!(
-                    op = label,
-                    "dropping queued sqlite write on poisoned writer"
-                );
-                return;
-            };
-            if let Err(err) = f(conn) {
-                maybe_reopen_writer(conn, &err, &db_path);
-                tracing::warn!(
-                    op = label,
-                    key = err.key.as_key(),
-                    "queued sqlite write failed"
-                );
-            }
-        });
-        self.writer
-            .try_enqueue(task, &self.db_path, &self.read_pool)
+        self.writer.try_enqueue_with(
+            move || {
+                let f = make_op();
+                Box::new(move |slot_res| {
+                    let conn_slot = match slot_res {
+                        Ok(slot) => slot,
+                        Err(err) => {
+                            tracing::warn!(
+                                op = label,
+                                key = err.key.as_key(),
+                                "dropping queued sqlite write after deferred pragma setup failed"
+                            );
+                            return;
+                        }
+                    };
+                    let Some(conn) = conn_slot.as_mut() else {
+                        tracing::warn!(
+                            op = label,
+                            "dropping queued sqlite write on poisoned writer"
+                        );
+                        return;
+                    };
+                    if let Err(err) = f(conn) {
+                        maybe_reopen_writer(conn, &err, &db_path);
+                        tracing::warn!(
+                            op = label,
+                            key = err.key.as_key(),
+                            "queued sqlite write failed"
+                        );
+                    }
+                })
+            },
+            &self.db_path,
+            &self.read_pool,
+        )
     }
 }
 

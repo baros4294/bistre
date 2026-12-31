@@ -202,8 +202,7 @@ pub struct DaemonEventFrame {
 }
 
 /// Engine event paired with its optional daemon envelope metadata (`daemon_epoch`, `event_seq`).
-/// Preserves monotonic daemon cursor ordering separately from payload fields like
-/// `SubagentMailboxUpdated.seq`.
+/// Preserves monotonic daemon cursor ordering separately from payload fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ThinDeserialize)]
 pub struct SequencedEngineEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
