@@ -143,7 +143,7 @@ pub(super) fn capture_worker_loop<B: AudioBackend>(
                 }
             }
             Err(err) => {
-                if !stop_flag.load(Ordering::Acquire) {
+                if !stop_flag.swap(true, Ordering::AcqRel) {
                     let _keep = on_event(MicEvent::Error(err));
                 }
                 break;
