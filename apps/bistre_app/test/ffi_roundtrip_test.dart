@@ -905,6 +905,7 @@ _streamOneLoopbackTurn(
   for (final mutation in <EngineSettingMutation>[
     const EngineSettingMutation.textValue('theme', 'night'),
     const EngineSettingMutation.textValue('locale', 'vi'),
+    const EngineSettingMutation.boolValue('wallet_unlimited', true),
     const EngineSettingMutation.intValue('font_size_px', 18),
     const EngineSettingMutation.intValue('reading_width_px', 880),
     EngineSettingMutation.textValue('active_provider_id', custom.id),
