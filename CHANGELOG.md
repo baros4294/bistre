@@ -2,6 +2,12 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.2.1
+
+### Fixed
+
+- dismiss open overlays and popovers and complete overlay fade-out when opening Settings so Settings remains interactive (#1358)
+
 ## v3.2.0
 
 ### Added
