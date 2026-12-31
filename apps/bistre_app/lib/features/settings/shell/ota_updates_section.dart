@@ -41,45 +41,50 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
     with SettingsControllerListenerMixin<OtaUpdatesSection> {
   static const String _kDefaultRepoSlug = 'baros4294/bistre';
 
-  String _syncedFeedUrl = '';
   bool _showOtaDetails = false, _feedUrlInvalid = false;
 
   TextEditingController get _feedUrlCtrl => widget.feedUrlCtrl;
   FocusNode get _feedUrlFocus => widget.feedUrlFocus;
+
+  String get _desiredFeedUrl {
+    final raw = widget.controller.settings.otaFeedUrl;
+    return raw.isEmpty ? _kDefaultRepoSlug : raw;
+  }
 
   @override
   Listenable get listenedController => widget.controller.prefs;
 
   @override
   void onListenedControllerChanged() {
-    if (mounted) _syncFeedUrl();
+    if (mounted) setState(() {});
   }
 
   @override
   void initState() {
     super.initState();
-    _syncFeedUrl(force: _feedUrlCtrl.text.isEmpty);
+    if (_feedUrlCtrl.text.isEmpty && !isImeComposing(_feedUrlCtrl.value)) {
+      _feedUrlCtrl.text = _desiredFeedUrl;
+    }
   }
 
-  @override
-  void didUpdateWidget(covariant OtaUpdatesSection oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncFeedUrl(force: !identical(oldWidget.controller, widget.controller));
-  }
-
-  void _syncFeedUrl({bool force = false}) {
-    if (!force &&
-        (_feedUrlFocus.hasFocus || isImeComposing(_feedUrlCtrl.value))) {
-      return;
+  bool _commitFeedUrl({required bool fromDeactivate}) {
+    final url = _feedUrlCtrl.text.trim();
+    if (!isValidOtaFeedInput(url)) {
+      if (!fromDeactivate && mounted) setState(() => _feedUrlInvalid = true);
+      return false;
     }
-    final raw = widget.controller.settings.otaFeedUrl;
-    final desired = raw.isEmpty ? _kDefaultRepoSlug : raw;
-    if (force || (desired != _syncedFeedUrl && _syncedFeedUrl.isNotEmpty)) {
-      _syncedFeedUrl = desired;
-      if (_feedUrlCtrl.text != desired) _feedUrlCtrl.text = desired;
-    } else if (_syncedFeedUrl.isEmpty) {
-      _syncedFeedUrl = desired;
+    if (!fromDeactivate && _feedUrlInvalid && mounted) {
+      setState(() => _feedUrlInvalid = false);
     }
+    if (url != widget.controller.settings.otaFeedUrl) {
+      unawaited(
+        widget.controller.applySettingMutation(
+          EngineSettingMutation.textValue('ota_feed_url', url),
+          quiet: true,
+        ),
+      );
+    }
+    return true;
   }
 
   Future<void> _saveFeedAndCheck() async {
@@ -346,39 +351,48 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
           excludeRowIds: const {'ota_feed_url'},
           wrapInSection: false,
         ),
-        SettingsInputRow(
-          anchorKey: 'updates.feed_url',
-          label: tr(L10nKey.settingsOtaFeedUrl),
-          description: tr(L10nKey.settingsOtaRepoHint),
+        AutoCommitSettingsField(
           controller: _feedUrlCtrl,
           focusNode: _feedUrlFocus,
-          placeholder: tr(L10nKey.placeholderOwnerRepo),
-          technical: true,
-          errorText: _feedUrlInvalid
-              ? tr(L10nKey.settingsOtaInvalidFeedUrl)
-              : null,
-          onChanged: (_) =>
-              _feedUrlInvalid ? setState(() => _feedUrlInvalid = false) : null,
-          onSubmitted: () => unawaited(_saveFeedAndCheck()),
-          bottomExtra: _compactBtn(
-            context,
-            L10nKey.settingsAppearanceFontReset,
-            () {
-              setState(() {
-                _feedUrlCtrl.text = _kDefaultRepoSlug;
-                _feedUrlInvalid = false;
-              });
-              unawaited(
-                ctrl.applySettingMutation(
-                  const EngineSettingMutation.textValue(
-                    'ota_feed_url',
-                    _kDefaultRepoSlug,
-                  ),
-                  quiet: true,
-                ),
-              );
+          syncedValue: _desiredFeedUrl,
+          autoSync: !_feedUrlInvalid,
+          onCommit: _commitFeedUrl,
+          builder: (context, markDirty) => SettingsInputRow(
+            anchorKey: 'updates.feed_url',
+            label: tr(L10nKey.settingsOtaFeedUrl),
+            description: tr(L10nKey.settingsOtaRepoHint),
+            controller: _feedUrlCtrl,
+            focusNode: _feedUrlFocus,
+            placeholder: tr(L10nKey.placeholderOwnerRepo),
+            technical: true,
+            errorText: _feedUrlInvalid
+                ? tr(L10nKey.settingsOtaInvalidFeedUrl)
+                : null,
+            onChanged: (_) {
+              markDirty();
+              if (_feedUrlInvalid) setState(() => _feedUrlInvalid = false);
             },
-          ).align(AlignmentDirectional.centerEnd),
+            onSubmitted: () => unawaited(_saveFeedAndCheck()),
+            bottomExtra: _compactBtn(
+              context,
+              L10nKey.settingsAppearanceFontReset,
+              () {
+                setState(() {
+                  _feedUrlCtrl.text = _kDefaultRepoSlug;
+                  _feedUrlInvalid = false;
+                });
+                unawaited(
+                  ctrl.applySettingMutation(
+                    const EngineSettingMutation.textValue(
+                      'ota_feed_url',
+                      _kDefaultRepoSlug,
+                    ),
+                    quiet: true,
+                  ),
+                );
+              },
+            ).align(AlignmentDirectional.centerEnd),
+          ),
         ),
       ],
     );

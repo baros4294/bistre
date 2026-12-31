@@ -81,7 +81,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       _customAmountInvalid = false;
       _customSelected = !isPreset;
     });
-    _customAmountCtrl.text = formatMicrosUsd(micros, includeSymbol: false);
+    if (!isImeComposing(_customAmountCtrl.value)) {
+      _customAmountCtrl.text = formatMicrosUsd(micros, includeSymbol: false);
+    }
     unawaited(
       widget.controller.applySettingMutation(
         EngineSettingMutation.intValue('wallet_daily_ceiling_micros', micros),
@@ -89,17 +91,41 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     );
   }
 
-  void _applyCustomAmount() {
+  bool _commitCustomAmount({required bool fromDeactivate, bool force = false}) {
+    if (!force && widget.controller.settings.isWalletUnlimited) return true;
     final parsed = FolioController.parseUsdToMicros(_customAmountCtrl.text);
     if (parsed == null || parsed <= 0) {
-      return setState(() => _customAmountInvalid = true);
+      if (!fromDeactivate && mounted) {
+        setState(() => _customAmountInvalid = true);
+      }
+      return false;
+    }
+    if (!force &&
+        parsed == widget.controller.settings.walletDailyCeilingMicros) {
+      if (!fromDeactivate && _customAmountInvalid && mounted) {
+        setState(() => _customAmountInvalid = false);
+      }
+      return true;
+    }
+    if (fromDeactivate) {
+      unawaited(
+        widget.controller.applySettingMutation(
+          EngineSettingMutation.intValue('wallet_daily_ceiling_micros', parsed),
+        ),
+      );
+      return true;
     }
     _applyCap(parsed);
+    return true;
   }
+
+  void _applyCustomAmount() =>
+      _commitCustomAmount(fromDeactivate: false, force: true);
 
   Widget _buildDailyLimitInput(
     BuildContext context,
     BistreLocalizationController l10n,
+    VoidCallback markDirty,
   ) => bistreWrap(
     [
       SizedBox(
@@ -121,6 +147,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
           textDirection: TextDirection.ltr,
           technical: true,
           onChanged: (_) {
+            markDirty();
             if (_customAmountInvalid) {
               setState(() => _customAmountInvalid = false);
             }
@@ -155,12 +182,9 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     final l10n = BistreLocalizations.of(context);
     final s = ctrl.settings, isUnlimited = s.isWalletUnlimited;
     final capMicros = s.walletDailyCeilingMicros;
-    if (capMicros != null &&
-        !_customAmountFocus.hasFocus &&
-        !_customAmountInvalid) {
-      final synced = formatMicrosUsd(capMicros, includeSymbol: false);
-      if (_customAmountCtrl.text != synced) _customAmountCtrl.text = synced;
-    }
+    final syncedCap = capMicros != null
+        ? formatMicrosUsd(capMicros, includeSymbol: false)
+        : (_customAmountCtrl.text.isEmpty ? '10.00' : _customAmountCtrl.text);
     final rtl = l10n.textDirection == TextDirection.rtl;
     final dailySpend = ctrl.walletDailySpendMicros;
     final spentStr = formatMicrosUsd(dailySpend, isolateLtr: rtl);
@@ -173,118 +197,127 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
     final spendBadgeLabel = isUnlimited ? spentStr : '$spentStr / $capStr';
     final percentLabel = isUnlimited ? null : '${(ratio * 100).round()}%';
 
-    return settingsScrollPage(
-      context,
-      controller: _scrollCtrl,
-      child: bistreColumn([
-        BudgetTodaySpendCard(
-          spendBadgeLabel: spendBadgeLabel,
-          percentLabel: percentLabel,
-          isUnlimited: isUnlimited,
-          ratio: ratio,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-        ),
-        SchemaSettingsSheet(
-          controller: ctrl,
-          sectionIds: const ['trust.budget', 'trust.prices'],
-          excludeRowIds: isUnlimited
-              ? const {'wallet_daily_ceiling_micros'}
-              : const <String>{},
-          suppressDescriptionRowIds: const {'pricing_auto_refresh'},
-          customRowBuilders: {
-            'wallet_unlimited': (_) => settingsToggleRow(
-              anchorKey: 'trust.unlimited',
-              label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
-              value: isUnlimited,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              onChanged: (unlimited) {
-                if (unlimited) {
-                  setState(() => _customAmountInvalid = false);
-                  unawaited(
-                    ctrl.applySettingMutation(
-                      const EngineSettingMutation.boolValue(
-                        'wallet_unlimited',
-                        true,
+    return AutoCommitSettingsField(
+      controller: _customAmountCtrl,
+      focusNode: _customAmountFocus,
+      syncedValue: syncedCap,
+      autoSync: capMicros != null && !_customAmountInvalid,
+      commitEnabled: !isUnlimited,
+      onCommit: _commitCustomAmount,
+      builder: (context, markDirty) => settingsScrollPage(
+        context,
+        controller: _scrollCtrl,
+        child: bistreColumn([
+          BudgetTodaySpendCard(
+            spendBadgeLabel: spendBadgeLabel,
+            percentLabel: percentLabel,
+            isUnlimited: isUnlimited,
+            ratio: ratio,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+          ),
+          SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const ['trust.budget', 'trust.prices'],
+            excludeRowIds: isUnlimited
+                ? const {'wallet_daily_ceiling_micros'}
+                : const <String>{},
+            suppressDescriptionRowIds: const {'pricing_auto_refresh'},
+            customRowBuilders: {
+              'wallet_unlimited': (_) => settingsToggleRow(
+                anchorKey: 'trust.unlimited',
+                label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
+                value: isUnlimited,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onChanged: (unlimited) {
+                  if (unlimited) {
+                    setState(() => _customAmountInvalid = false);
+                    unawaited(
+                      ctrl.applySettingMutation(
+                        const EngineSettingMutation.boolValue(
+                          'wallet_unlimited',
+                          true,
+                        ),
                       ),
-                    ),
-                  );
-                } else {
-                  final parsed =
-                      FolioController.parseUsdToMicros(
-                        _customAmountCtrl.text,
-                      ) ??
-                      10000000;
-                  _applyCap(parsed > 0 ? parsed : 10000000);
-                }
-              },
-            ),
-            'wallet_daily_ceiling_micros': (ctx) {
-              final isPreset = _quickCaps.any((p) => p.$1 == capMicros);
-              final showCustom =
-                  _customSelected || (capMicros != null && !isPreset);
-              return BistreSettingRow(
-                anchorKey: 'trust.daily_limit',
-                label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                clampedTrailing: true,
-                trailing: BistreDropdown<int?>(
-                  key: const ValueKey('budget_quick_cap_dropdown'),
-                  semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                  expand: true,
-                  searchable: true,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  selected: showCustom ? null : capMicros,
-                  onSelected: (micros) {
-                    if (micros != null) {
-                      _applyCap(micros);
-                    } else {
-                      setState(() {
-                        _customSelected = true;
-                        _customAmountInvalid = false;
-                      });
-                      restoreFocusNextFrame(_customAmountFocus);
-                    }
-                  },
-                  options: [
-                    BistreDropdownOption<int?>(
-                      value: null,
-                      label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                    ),
-                    for (final preset in _quickCaps)
+                    );
+                  } else {
+                    final parsed =
+                        FolioController.parseUsdToMicros(
+                          _customAmountCtrl.text,
+                        ) ??
+                        10000000;
+                    _applyCap(parsed > 0 ? parsed : 10000000);
+                  }
+                },
+              ),
+              'wallet_daily_ceiling_micros': (ctx) {
+                final isPreset = _quickCaps.any((p) => p.$1 == capMicros);
+                final showCustom =
+                    _customSelected || (capMicros != null && !isPreset);
+                return BistreSettingRow(
+                  anchorKey: 'trust.daily_limit',
+                  label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                  clampedTrailing: true,
+                  trailing: BistreDropdown<int?>(
+                    key: const ValueKey('budget_quick_cap_dropdown'),
+                    semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                    expand: true,
+                    searchable: true,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    selected: showCustom ? null : capMicros,
+                    onSelected: (micros) {
+                      if (micros != null) {
+                        _applyCap(micros);
+                      } else {
+                        setState(() {
+                          _customSelected = true;
+                          _customAmountInvalid = false;
+                        });
+                        restoreFocusNextFrame(_customAmountFocus);
+                      }
+                    },
+                    options: [
                       BistreDropdownOption<int?>(
-                        value: preset.$1,
-                        label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                        value: null,
+                        label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                       ),
-                  ],
-                ),
-                bottomSpacing: showCustom ? BistreSpacing.s12 : 0,
-                bottom: DisclosureReveal(
-                  open: showCustom,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  childBuilder: (_) => _buildDailyLimitInput(ctx, l10n),
-                ),
-              );
+                      for (final preset in _quickCaps)
+                        BistreDropdownOption<int?>(
+                          value: preset.$1,
+                          label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                        ),
+                    ],
+                  ),
+                  bottomSpacing: showCustom ? BistreSpacing.s12 : 0,
+                  bottom: DisclosureReveal(
+                    open: showCustom,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    childBuilder: (_) =>
+                        _buildDailyLimitInput(ctx, l10n, markDirty),
+                  ),
+                );
+              },
             },
-          },
-          rowBottomBuilders: {
-            'pricing_auto_refresh': (_) => EngravedButton(
-              key: const Key('safety_refresh_prices_btn'),
-              label: l10n.t(L10nKey.settingsPricesRefreshNow),
-              compact: true,
-              icon: BistreUiIcon.refresh,
-              onPressed: () => unawaited(ctrl.refreshPrices()),
-            ).align(AlignmentDirectional.centerStart),
-          },
-        ),
-        WalletSpendBreakdownSection(controller: ctrl),
-        SchemaSettingsSheet(
-          controller: ctrl,
-          sectionIds: const ['trust.privacy', 'trust.preset'],
-          suppressDescriptionRowIds: const {
-            'provider_stateless_default',
-            'mask_window_title',
-          },
-        ),
-      ], spacing: BistreSpacing.s24),
+            rowBottomBuilders: {
+              'pricing_auto_refresh': (_) => EngravedButton(
+                key: const Key('safety_refresh_prices_btn'),
+                label: l10n.t(L10nKey.settingsPricesRefreshNow),
+                compact: true,
+                icon: BistreUiIcon.refresh,
+                onPressed: () => unawaited(ctrl.refreshPrices()),
+              ).align(AlignmentDirectional.centerStart),
+            },
+          ),
+          WalletSpendBreakdownSection(controller: ctrl),
+          SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const ['trust.privacy', 'trust.preset'],
+            suppressDescriptionRowIds: const {
+              'provider_stateless_default',
+              'mask_window_title',
+            },
+          ),
+        ], spacing: BistreSpacing.s24),
+      ),
     );
   }
 }
