@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 
 import '../../platform/host_memory.dart'
     show BoundedByteLruCache, IdleMemoryManager;
 import '../theme/lazy_font_gate.dart' show CodeHighlightGate;
+import 'vector_path_decoder.dart';
 
 /// Optional inherited tint override for monochrome `EngravedIcon`s (e.g. disabled buttons)
 /// so icons adopt muted ink directly without `ColorFiltered` `saveLayer` overhead.
@@ -27,15 +31,16 @@ class BistreIconTintScope extends InheritedWidget {
       color != oldWidget.color;
 }
 
-/// Releases cached vector pictures (called on idle / OS memory pressure).
+/// Releases cached vector assets (called on idle / OS memory pressure).
 void clearEngravedVectorPictureCache() {
-  _EngravedIconState.clearPictureCache();
+  _EngravedIconState.clearAssetCache();
 }
 
-/// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled
-/// `.vec` (`vector_graphics`) icons. Draws crisp mathematical vector paths directly at
-/// native display DPR (avoiding `VectorGraphic`'s default low-res raster cache & bilinear blur)
-/// while supporting both monochrome ink tinting and full-color AI lab marks.
+/// 9. `EngravedIcon`: Direct single-pass vector path renderer for pre-compiled
+/// `.vec` (`vector_graphics_codec`) icons. Decodes monochrome and solid-fill icons
+/// into immutable `ui.Path` command lists for direct `canvas.drawPath` tinting with
+/// zero `saveLayer` passes, and renders complex gradient/clip marks via cached
+/// untinted `ui.Picture`.
 class EngravedIcon extends StatefulWidget {
   const EngravedIcon({
     super.key,
@@ -49,45 +54,87 @@ class EngravedIcon extends StatefulWidget {
   final double size;
   final Color? color;
 
-  /// Releases cached vector pictures (called on idle or OS memory pressure).
+  /// Releases cached vector assets (called on idle or OS memory pressure).
   static void clearPictureCache() => clearEngravedVectorPictureCache();
-
-  /// Loads and caches a `.vec` [PictureInfo] for direct `RenderBox` canvas painting.
-  static Future<PictureInfo?> loadPicture(
-    String assetPath, [
-    BuildContext? context,
-  ]) => _EngravedIconState.loadPicture(assetPath, context);
 
   /// Waits for any currently in-flight `.vec` asset decodes to complete.
   static Future<void> waitForPendingLoads() =>
       _EngravedIconState.waitForPendingLoads();
 
+  /// Returns whether [assetPath] is currently cached in memory.
+  @visibleForTesting
+  static bool debugIsCached(String assetPath) =>
+      _EngravedIconState._assetCache.peek(assetPath) != null;
+
+  /// Returns whether [assetPath] decoded to direct single-pass `ui.Path` geometry.
+  @visibleForTesting
+  static bool debugIsPathCached(String assetPath) =>
+      _EngravedIconState._assetCache.peek(assetPath) is _VectorPathAsset;
+
   @override
   State<EngravedIcon> createState() => _EngravedIconState();
 }
 
+sealed class _CachedVectorAsset {
+  const _CachedVectorAsset();
+
+  Size get viewBox;
+  int get estimatedBytes;
+  void dispose();
+}
+
+final class _VectorPathAsset extends _CachedVectorAsset {
+  const _VectorPathAsset(this.decoded);
+
+  final DecodedVectorPaths decoded;
+
+  @override
+  Size get viewBox => decoded.viewBox;
+
+  @override
+  int get estimatedBytes => decoded.estimatedBytes;
+
+  @override
+  void dispose() {}
+}
+
+final class _VectorPictureAsset extends _CachedVectorAsset {
+  const _VectorPictureAsset(this.pictureInfo);
+
+  final PictureInfo pictureInfo;
+
+  @override
+  Size get viewBox => pictureInfo.size;
+
+  @override
+  int get estimatedBytes => 4 * 1024;
+
+  @override
+  void dispose() {
+    _EngravedIconState._runWhenIdle(pictureInfo.picture.dispose);
+  }
+}
+
 class _EngravedIconState extends State<EngravedIcon> {
-  static const int _kMaxPictureEntries = 64;
-  static const int _kEstimatedPictureBytes = 4 * 1024;
-  static const int _kMaxPictureBytes =
-      _kMaxPictureEntries * _kEstimatedPictureBytes;
+  static const int _kMaxAssetEntries = 72;
+  static const int _kMaxAssetBytes = _kMaxAssetEntries * 4 * 1024;
 
-  static final BoundedByteLruCache<String, PictureInfo> _pictureCache =
-      _createPictureCache();
+  static final BoundedByteLruCache<String, _CachedVectorAsset> _assetCache =
+      _createAssetCache();
   static final Map<String, int> _mountedPathCounts = <String, int>{};
-  static final Map<String, Future<PictureInfo?>> _inFlight =
-      <String, Future<PictureInfo?>>{};
-  static int _pictureGeneration = 0;
+  static final Map<String, Future<_CachedVectorAsset?>> _inFlight =
+      <String, Future<_CachedVectorAsset?>>{};
+  static int _assetGeneration = 0;
 
-  static BoundedByteLruCache<String, PictureInfo> _createPictureCache() {
-    final cache = BoundedByteLruCache<String, PictureInfo>(
+  static BoundedByteLruCache<String, _CachedVectorAsset> _createAssetCache() {
+    final cache = BoundedByteLruCache<String, _CachedVectorAsset>(
       name: 'engraved_vector_pictures',
-      maxEntries: _kMaxPictureEntries,
-      maxBytes: _kMaxPictureBytes,
+      maxEntries: _kMaxAssetEntries,
+      maxBytes: _kMaxAssetBytes,
       evictOnIdle: false,
-      onEvict: _disposePictureWhenIdle,
+      onEvict: _disposeAsset,
     );
-    IdleMemoryManager.instance.registerCacheClearHook(_evictUnmountedPictures);
+    IdleMemoryManager.instance.registerCacheClearHook(_evictUnmountedAssets);
     return cache;
   }
 
@@ -104,10 +151,8 @@ class _EngravedIconState extends State<EngravedIcon> {
     }
   }
 
-  /// Disposes cached `PictureInfo` entries whose mounted widget count is zero
-  /// while retaining mounted foreground icons.
-  static void _evictUnmountedPictures() {
-    _pictureCache.removeWhere((path) => (_mountedPathCounts[path] ?? 0) <= 0);
+  static void _evictUnmountedAssets() {
+    _assetCache.removeWhere((path) => (_mountedPathCounts[path] ?? 0) <= 0);
   }
 
   static void _runWhenIdle(VoidCallback action) {
@@ -118,38 +163,49 @@ class _EngravedIconState extends State<EngravedIcon> {
     }
   }
 
-  static void _disposePictureWhenIdle(PictureInfo info) {
-    _runWhenIdle(info.picture.dispose);
+  static void _disposeAsset(_CachedVectorAsset asset) => asset.dispose();
+
+  static void clearAssetCache() {
+    _assetGeneration++;
+    _assetCache.clear();
   }
 
-  /// Disposes every cached `PictureInfo`, deferring via `addPostFrameCallback`
-  /// when called during an active paint frame so live painters never draw a
-  /// disposed `ui.Picture`.
-  static void clearPictureCache() {
-    _pictureGeneration++;
-    _pictureCache.clear();
-  }
-
-  static void _putPicture(String path, PictureInfo loaded) {
-    _pictureCache.put(path, loaded, bytes: _kEstimatedPictureBytes);
+  static void _putAsset(String path, _CachedVectorAsset loaded) {
+    _assetCache.put(path, loaded, bytes: loaded.estimatedBytes);
   }
 
   static Future<void> waitForPendingLoads() async {
     for (var pass = 0; pass < 4 && _inFlight.isNotEmpty; pass++) {
-      await Future.wait<PictureInfo?>(_inFlight.values.toList(growable: false));
+      await Future.wait<_CachedVectorAsset?>(
+        _inFlight.values.toList(growable: false),
+      );
     }
   }
 
-  static Future<PictureInfo?> loadPicture(
+  static Future<_CachedVectorAsset?> _loadAsset(
     String path, [
     BuildContext? context,
   ]) async {
-    final cached = _pictureCache.get(path);
+    final cached = _assetCache.get(path);
     if (cached != null) return cached;
+    final bundle = context != null
+        ? DefaultAssetBundle.of(context)
+        : rootBundle;
     return _inFlight.putIfAbsent(path, () async {
       try {
-        final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
-        _putPicture(path, loaded);
+        final bytes = await bundle.load(path);
+        final decoded = tryDecodeDirectVectorPaths(bytes);
+        if (decoded != null) {
+          final loaded = _VectorPathAsset(decoded);
+          _putAsset(path, loaded);
+          return loaded;
+        }
+        final pictureInfo = await vg.loadPicture(
+          _InMemoryBytesLoader(path, bytes),
+          null,
+        );
+        final loaded = _VectorPictureAsset(pictureInfo);
+        _putAsset(path, loaded);
         return loaded;
       } on Object catch (err) {
         debugPrint('[bistre] vector icon load failed ($path): $err');
@@ -160,9 +216,9 @@ class _EngravedIconState extends State<EngravedIcon> {
     });
   }
 
-  PictureInfo? _pictureInfo;
-  String? _picturePath, _loadedPath, _retainedPath;
-  int _pictureGen = -1;
+  _CachedVectorAsset? _asset;
+  String? _assetPath, _loadedPath, _retainedPath;
+  int _assetGen = -1;
   bool _waitingBootGate = false;
 
   void _attachBootGate() {
@@ -180,7 +236,7 @@ class _EngravedIconState extends State<EngravedIcon> {
   void _onBootGateReady() {
     if (!CodeHighlightGate.isReady) return;
     _detachBootGate();
-    if (mounted) _syncPicture();
+    if (mounted) _syncAsset();
   }
 
   @override
@@ -193,7 +249,7 @@ class _EngravedIconState extends State<EngravedIcon> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _syncPicture();
+    _syncAsset();
   }
 
   @override
@@ -206,8 +262,8 @@ class _EngravedIconState extends State<EngravedIcon> {
       _retainMountedPath(widget.assetPath);
     }
     if (oldWidget.assetPath != widget.assetPath ||
-        _pictureGen != _pictureGeneration) {
-      _syncPicture();
+        _assetGen != _assetGeneration) {
+      _syncAsset();
     }
   }
 
@@ -222,28 +278,27 @@ class _EngravedIconState extends State<EngravedIcon> {
     super.dispose();
   }
 
-  void _syncPicture() {
+  void _syncAsset() {
     final path = widget.assetPath;
     if (_loadedPath == path &&
-        _picturePath == path &&
-        _pictureInfo != null &&
-        _pictureGen == _pictureGeneration &&
-        identical(_pictureCache.peek(path), _pictureInfo)) {
+        _assetPath == path &&
+        _asset != null &&
+        _assetGen == _assetGeneration &&
+        identical(_assetCache.peek(path), _asset)) {
       return;
     }
     _loadedPath = path;
-    final cached = _pictureCache.get(path);
+    final cached = _assetCache.get(path);
     if (cached != null) {
       _detachBootGate();
-      _pictureInfo = cached;
-      _picturePath = path;
-      _pictureGen = _pictureGeneration;
+      _asset = cached;
+      _assetPath = path;
+      _assetGen = _assetGeneration;
       return;
     }
-    // Clear stale picture before async load so prior assetPath never poisons raster cache.
-    _pictureInfo = null;
-    _picturePath = null;
-    _pictureGen = -1;
+    _asset = null;
+    _assetPath = null;
+    _assetGen = -1;
     if (!CodeHighlightGate.isReady) {
       _attachBootGate();
       return;
@@ -252,20 +307,20 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 
   Future<void> _loadAndApply(String path) async {
-    final info = await loadPicture(path, context);
-    if (info == null || !mounted || widget.assetPath != path) return;
-    if (!identical(_pictureCache.peek(path), info)) return;
+    final loaded = await _loadAsset(path, context);
+    if (loaded == null || !mounted || widget.assetPath != path) return;
+    if (!identical(_assetCache.peek(path), loaded)) return;
     setState(() {
-      _pictureInfo = info;
-      _picturePath = path;
-      _pictureGen = _pictureGeneration;
+      _asset = loaded;
+      _assetPath = path;
+      _assetGen = _assetGeneration;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final info = _pictureCache.peek(widget.assetPath);
-    if (info == null) {
+    final asset = _assetCache.peek(widget.assetPath);
+    if (asset == null) {
       if (!CodeHighlightGate.isReady) {
         _attachBootGate();
       } else if (!_inFlight.containsKey(widget.assetPath)) {
@@ -281,16 +336,16 @@ class _EngravedIconState extends State<EngravedIcon> {
         child: placeholder,
       );
     }
-    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final dpr = View.maybeOf(context)?.devicePixelRatio ?? 1.0;
     final effectiveColor = BistreIconTintScope.maybeOf(context) ?? widget.color;
     final Widget vector = SizedBox.square(
       dimension: widget.size,
       child: CustomPaint(
         size: Size.square(widget.size),
-        painter: _VectorPicturePainter(
+        painter: _VectorAssetPainter(
           assetPath: widget.assetPath,
-          pictureInfo: info,
-          pictureGeneration: _pictureGeneration,
+          asset: asset,
+          assetGeneration: _assetGeneration,
           devicePixelRatio: dpr,
           color: effectiveColor,
         ),
@@ -301,25 +356,25 @@ class _EngravedIconState extends State<EngravedIcon> {
   }
 }
 
-final Paint _vectorTintPaint = Paint();
+final Paint _vectorPathPaint = Paint()..isAntiAlias = true;
 
-void _paintVectorPicture(
+Color _applyTintColor(Color tint, Color original) =>
+    original.a >= 1.0 ? tint : tint.withValues(alpha: tint.a * original.a);
+
+void _paintVectorAsset(
   Canvas canvas,
   Size size, {
   required String assetPath,
-  required PictureInfo pictureInfo,
-  required int pictureGeneration,
+  required _CachedVectorAsset asset,
+  required int assetGeneration,
   required double devicePixelRatio,
   Color? color,
 }) {
-  if (pictureGeneration != _EngravedIconState._pictureGeneration ||
-      !identical(
-        _EngravedIconState._pictureCache.peek(assetPath),
-        pictureInfo,
-      )) {
+  if (assetGeneration != _EngravedIconState._assetGeneration ||
+      !identical(_EngravedIconState._assetCache.peek(assetPath), asset)) {
     return;
   }
-  final srcSize = pictureInfo.size;
+  final srcSize = asset.viewBox;
   if (!size.isFinite ||
       size.isEmpty ||
       srcSize.width <= 0 ||
@@ -337,60 +392,80 @@ void _paintVectorPicture(
   final sx = dst.width / srcSize.width;
   final sy = dst.height / srcSize.height;
 
-  if (color != null) {
-    _vectorTintPaint.colorFilter = ColorFilter.mode(color, BlendMode.srcIn);
-    canvas
-      ..saveLayer(
-        Rect.fromLTWH(snappedDx, snappedDy, dst.width, dst.height),
-        _vectorTintPaint,
-      )
-      ..translate(snappedDx, snappedDy)
-      ..scale(sx, sy)
-      ..drawPicture(pictureInfo.picture)
-      ..restore();
-    return;
-  }
-
   canvas
     ..save()
     ..translate(snappedDx, snappedDy)
-    ..scale(sx, sy)
-    ..drawPicture(pictureInfo.picture)
-    ..restore();
+    ..scale(sx, sy);
+  switch (asset) {
+    case _VectorPathAsset(:final decoded):
+      for (final cmd in decoded.commands) {
+        _vectorPathPaint
+          ..style = cmd.style
+          ..blendMode = cmd.blendMode
+          ..color = color != null
+              ? _applyTintColor(color, cmd.color)
+              : cmd.color;
+        if (cmd.style == PaintingStyle.stroke) {
+          _vectorPathPaint
+            ..strokeWidth = cmd.strokeWidth
+            ..strokeCap = cmd.strokeCap
+            ..strokeJoin = cmd.strokeJoin
+            ..strokeMiterLimit = cmd.strokeMiterLimit;
+        }
+        canvas.drawPath(cmd.path, _vectorPathPaint);
+      }
+    case _VectorPictureAsset(:final pictureInfo):
+      canvas.drawPicture(pictureInfo.picture);
+  }
+  canvas.restore();
 }
 
-class _VectorPicturePainter extends CustomPainter {
-  const _VectorPicturePainter({
+class _VectorAssetPainter extends CustomPainter {
+  const _VectorAssetPainter({
     required this.assetPath,
-    required this.pictureInfo,
-    required this.pictureGeneration,
+    required this.asset,
+    required this.assetGeneration,
     required this.devicePixelRatio,
     this.color,
   });
 
   final String assetPath;
-  final PictureInfo pictureInfo;
-  final int pictureGeneration;
+  final _CachedVectorAsset asset;
+  final int assetGeneration;
   final double devicePixelRatio;
   final Color? color;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
-    _paintVectorPicture(
+    _paintVectorAsset(
       canvas,
       size,
       assetPath: assetPath,
-      pictureInfo: pictureInfo,
-      pictureGeneration: pictureGeneration,
+      asset: asset,
+      assetGeneration: assetGeneration,
       devicePixelRatio: devicePixelRatio,
       color: color,
     );
   }
 
   @override
-  bool shouldRepaint(_VectorPicturePainter oldDelegate) =>
-      !identical(oldDelegate.pictureInfo, pictureInfo) ||
+  bool shouldRepaint(_VectorAssetPainter oldDelegate) =>
+      !identical(oldDelegate.asset, asset) ||
       oldDelegate.color != color ||
       oldDelegate.devicePixelRatio != devicePixelRatio;
+}
+
+class _InMemoryBytesLoader extends BytesLoader {
+  const _InMemoryBytesLoader(this.assetPath, this.bytes);
+
+  final String assetPath;
+  final ByteData bytes;
+
+  @override
+  Future<ByteData> loadBytes(BuildContext? context) =>
+      SynchronousFuture<ByteData>(bytes);
+
+  @override
+  String toString() => '_InMemoryBytesLoader($assetPath)';
 }
