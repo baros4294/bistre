@@ -10,6 +10,7 @@ import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../shell/chrome/chat_header_actions.dart' show formatHeaderTooltip;
 import '../shell/controller/folio_controller.dart';
 
 /// Exhaustive interaction state machine for [FolioSidebar].
@@ -99,6 +100,7 @@ sealed class SidebarInteractionMode {
         true,
       ),
     SidebarBulkSelectMode() => (const SidebarBrowseMode(), true),
+    SidebarDeleteConfirmMode() => (const SidebarBrowseMode(), true),
     _ => (this, false),
   };
 }
@@ -161,6 +163,7 @@ Widget buildSidebarBrandHeader(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required VoidCallback onNewChat,
+  String newChatShortcut = '',
   VoidCallback? onCloseSidebar,
 }) => ConstrainedBox(
   constraints: const BoxConstraints(minHeight: BistreSpacing.topBarHeight),
@@ -180,10 +183,11 @@ Widget buildSidebarBrandHeader(
         color: theme.inkPrimary,
         semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
         tooltip: onCloseSidebar == null
-            ? l10n.t(L10nKey.shellTooltipWithShortcut, {
-                'label': l10n.t(L10nKey.sidebarNewFolio),
-                'shortcut': 'Ctrl+N',
-              })
+            ? formatHeaderTooltip(
+                l10n,
+                l10n.t(L10nKey.sidebarNewFolio),
+                newChatShortcut,
+              )
             : l10n.t(L10nKey.sidebarNewFolio),
         onPressed: onNewChat,
       ),

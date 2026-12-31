@@ -50,11 +50,25 @@ sealed class ShellTrailingPanel {
 
 final class ShellTrailingNone extends ShellTrailingPanel {
   const ShellTrailingNone();
+
+  @override
+  bool operator ==(Object other) => other is ShellTrailingNone;
+
+  @override
+  int get hashCode => (ShellTrailingNone).hashCode;
 }
 
 final class ShellTrailingWorkbench extends ShellTrailingPanel {
   const ShellTrailingWorkbench({required this.docked});
   final bool docked;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ShellTrailingWorkbench && other.docked == docked;
+
+  @override
+  int get hashCode => Object.hash(ShellTrailingWorkbench, docked);
 }
 
 /// True when any shell modal overlay is open.
@@ -163,11 +177,15 @@ ShellBackAction resolveShellEscapeAction({
   required bool hasAnchoredPopover,
   required bool settingsOpen,
   required bool hasSettingsSubpage,
+  required bool hasActiveModal,
   required bool mobileDrawerOpen,
 }) {
   if (hasAnchoredPopover) return ShellBackAction.dismissPopover;
   if (settingsOpen && hasSettingsSubpage) {
     return ShellBackAction.settingsSubpage;
+  }
+  if (!settingsOpen && hasActiveModal) {
+    return ShellBackAction.dismissModal;
   }
   if (!settingsOpen && mobileDrawerOpen) {
     return ShellBackAction.closeMobileDrawer;
