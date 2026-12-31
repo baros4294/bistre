@@ -18,6 +18,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import '../shell/screen/folio_shell_parts.dart' show resolveThreadDisplayTitle;
 import 'folio_sidebar_bulk_bar.dart';
 import 'folio_sidebar_rows.dart';
 
@@ -110,8 +111,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
         isConfirmingDelete: widget.isConfirmingDelete,
       );
 
-  Widget _buildTitleText(BistreThemeData theme) {
-    final title = widget.thread.title;
+  Widget _buildTitleText(BistreThemeData theme, String title) {
     final role = widget.isSelected || widget.isBulkSelected
         ? InkTextRole.labelStrong
         : InkTextRole.bodyCompact;
@@ -158,8 +158,8 @@ class _ThreadListTileState extends State<ThreadListTile> {
     return InkText(title, role: role, color: baseColor, singleLine: true);
   }
 
-  Widget _buildLeading(BistreThemeData theme) => bistreColumn([
-    OwnDirection(text: widget.thread.title, child: _buildTitleText(theme)),
+  Widget _buildLeading(BistreThemeData theme, String title) => bistreColumn([
+    OwnDirection(text: title, child: _buildTitleText(theme, title)),
     if (widget.subtitle case final sub? when sub.isNotEmpty)
       InkText.caption(sub, color: theme.inkMuted, singleLine: true),
   ], start: true);
@@ -232,7 +232,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final title = widget.thread.title;
+    final title = resolveThreadDisplayTitle(widget.thread, l10n);
     final restingMeta = _buildRestingMeta(theme);
 
     final touchViewport =
@@ -241,6 +241,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
 
     final actionRow = BistreActionRow(
       selected: widget.isSelected,
+      repaintBoundary: true,
       builder: (_, hovered, hasFocusWithin) {
         final showActions =
             !widget.selectionMode &&
@@ -295,7 +296,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                     semanticsLabel: joinSemanticsLabel(title, widget.subtitle),
                     shortcuts: _kThreadEnterShortcut,
                     onTap: widget.onTap,
-                    builder: (_, _, _) => _buildLeading(theme),
+                    builder: (_, _, _) => _buildLeading(theme, title),
                   ).exp,
                   if (widget.runState != ThreadRunState.idle)
                     _ThreadRunMark(state: widget.runState),

@@ -23,8 +23,6 @@ abstract class _ThreadStoreState extends ChangeNotifier {
 
   static final RegExp _kWhitespaceRe = RegExp(r'\s+');
 
-  Future<void> overrideSaveChain = Future<void>.value();
-
   String defaultThreadTitle;
   final Set<String> defaultTitles;
 
@@ -150,22 +148,6 @@ abstract class _ThreadStoreState extends ChangeNotifier {
   final ValueNotifier<({String threadId, int rev})> threadLiveRevision =
       ValueNotifier<({String threadId, int rev})>((threadId: '', rev: 0));
   int _liveRevSeq = 0;
-
-  Future<void> runSerializedOverride(Future<void> Function() op) async {
-    final prev = overrideSaveChain;
-    final done = Completer<void>();
-    overrideSaveChain = done.future;
-    await prev;
-    if (_disposed) {
-      done.complete();
-      return;
-    }
-    try {
-      await op();
-    } finally {
-      if (!done.isCompleted) done.complete();
-    }
-  }
 
   void bumpThreadRevision(String threadId) {
     if (_disposed || threadId.isEmpty) return;

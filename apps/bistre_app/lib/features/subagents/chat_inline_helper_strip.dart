@@ -177,9 +177,6 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     ]);
     final summary = l10n.joinMeta([statusLabel, metrics]);
     void inspect() => SubagentOverlayCoordinator.openDrawer(context, run);
-    final runBtns = approvals.isEmpty
-        ? buildSubagentRunButtons(context, widget.controller, run)
-        : const <Widget>[];
     final hairlineColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -241,7 +238,6 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
             if (approvals.isEmpty)
               bistreWrap(
                 [
-                  if (runBtns.length > 1) runBtns.first,
                   _stripTextAction(
                     theme,
                     l10n.t(L10nKey.subagentActionInspect),

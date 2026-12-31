@@ -201,6 +201,91 @@ class DesktopBootShellScaffold extends StatelessWidget {
   }
 }
 
+/// Cross-platform chat modal overlay stack shared by desktop and Android shells.
+List<Widget> buildSharedChatModalOverlays({
+  required FolioController controller,
+  required void Function(EngineSearchHit hit, String query)
+  onSelectGlobalSearchHit,
+  String globalSearchInitialQuery = '',
+}) {
+  final listenable = controller.stores.modal;
+  bool reduce() => controller.reduceMotionOverride;
+  return <Widget>[
+    PaletteOverlayHost(
+      listenable: listenable,
+      isOpen: () => controller.prefs.globalSearchOpen,
+      reduceMotionOverride: reduce,
+      builder: (visible, onExitComplete) => GlobalSearchModal(
+        controller: controller,
+        initialQuery: globalSearchInitialQuery,
+        visible: visible,
+        onExitComplete: onExitComplete,
+        onClose: controller.closeGlobalSearch,
+        onSelectHit: onSelectGlobalSearchHit,
+      ),
+    ),
+    ShellOverlayHost<String>(
+      listenable: listenable,
+      resolvePayload: () => controller.rewindMenuOpen
+          ? (controller.rewindCheckpointId ?? '')
+          : null,
+      reduceMotionOverride: reduce,
+      builder: (cpId, visible, onExitComplete) => FolioPresence(
+        visible: visible,
+        animateEntrance: false,
+        onExitComplete: onExitComplete,
+        reduceMotionOverride: controller.reduceMotionOverride,
+        child: TurnRewindOverlay(
+          controller: controller,
+          checkpointId: cpId.isEmpty ? null : cpId,
+          onClose: controller.closeRewindMenu,
+        ),
+      ),
+    ),
+    PaletteOverlayHost(
+      listenable: listenable,
+      isOpen: () => controller.pinnedPanelOpen,
+      reduceMotionOverride: reduce,
+      builder: (visible, onExitComplete) => PinnedRepliesModal(
+        controller: controller,
+        visible: visible,
+        onExitComplete: onExitComplete,
+        onClose: controller.closePinnedPanel,
+      ),
+    ),
+    ShellOverlayHost<EngineNode>(
+      listenable: listenable,
+      resolvePayload: () => controller.inspectingTurnNode,
+      reduceMotionOverride: reduce,
+      builder: (node, visible, onExitComplete) => TurnDetailsModal(
+        node: node,
+        controller: controller,
+        visible: visible,
+        onExitComplete: onExitComplete,
+        onClose: controller.closeTurnDetails,
+      ),
+    ),
+    ShellOverlayHost<ComposerAttachment>(
+      listenable: listenable,
+      resolvePayload: () => controller.previewingAttachment,
+      reduceMotionOverride: reduce,
+      builder: (att, visible, onExitComplete) => Builder(
+        builder: (ctx) => FolioPresence(
+          visible: visible,
+          animateEntrance: false,
+          onExitComplete: onExitComplete,
+          reduceMotionOverride: controller.reduceMotionOverride,
+          child: _buildAttachmentViewerModal(
+            controller,
+            BistreLocalizations.of(ctx),
+            att,
+          ),
+        ),
+      ),
+    ),
+  ];
+}
+
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
 /// Every modal/drawer uses [ShellOverlayHost] or [PaletteOverlayHost] so exit
 /// transitions settle smoothly (`100 ms`, `0 ms` under reduced motion).
@@ -272,89 +357,10 @@ Widget buildFolioModalOverlays({
           ),
         ),
       ),
-      PaletteOverlayHost(
-        listenable: listenable,
-        isOpen: () => controller.prefs.globalSearchOpen,
-        reduceMotionOverride: reduce,
-        builder: (visible, onExitComplete) => GlobalSearchModal(
-          controller: controller,
-          initialQuery: globalSearchInitialQuery,
-          visible: visible,
-          onExitComplete: onExitComplete,
-          onClose: controller.closeGlobalSearch,
-          onSelectHit: onSelectGlobalSearchHit,
-        ),
-      ),
-      ShellOverlayHost<String>(
-        listenable: listenable,
-        resolvePayload: () => controller.rewindMenuOpen
-            ? (controller.rewindCheckpointId ?? '')
-            : null,
-        reduceMotionOverride: reduce,
-        builder: (cpId, visible, onExitComplete) => ShellSurfaceTransition(
-          visible: visible,
-          onExitComplete: onExitComplete,
-          reduceMotionOverride: controller.reduceMotionOverride,
-          animateEntrance: false,
-          beginOffset: Offset.zero,
-          child: TurnRewindOverlay(
-            controller: controller,
-            checkpointId: cpId.isEmpty ? null : cpId,
-            onClose: controller.closeRewindMenu,
-          ),
-        ),
-      ),
-      PaletteOverlayHost(
-        listenable: listenable,
-        isOpen: () => controller.pinnedPanelOpen,
-        reduceMotionOverride: reduce,
-        builder: (visible, onExitComplete) => ShellSurfaceTransition(
-          visible: visible,
-          onExitComplete: onExitComplete,
-          reduceMotionOverride: controller.reduceMotionOverride,
-          animateEntrance: false,
-          beginOffset: Offset.zero,
-          child: PinnedRepliesModal(
-            controller: controller,
-            onClose: controller.closePinnedPanel,
-          ),
-        ),
-      ),
-      ShellOverlayHost<EngineNode>(
-        listenable: listenable,
-        resolvePayload: () => controller.inspectingTurnNode,
-        reduceMotionOverride: reduce,
-        builder: (node, visible, onExitComplete) => ShellSurfaceTransition(
-          visible: visible,
-          onExitComplete: onExitComplete,
-          reduceMotionOverride: controller.reduceMotionOverride,
-          animateEntrance: false,
-          beginOffset: Offset.zero,
-          child: TurnDetailsModal(
-            node: node,
-            controller: controller,
-            onClose: controller.closeTurnDetails,
-          ),
-        ),
-      ),
-      ShellOverlayHost<ComposerAttachment>(
-        listenable: listenable,
-        resolvePayload: () => controller.previewingAttachment,
-        reduceMotionOverride: reduce,
-        builder: (att, visible, onExitComplete) => Builder(
-          builder: (ctx) => ShellSurfaceTransition(
-            visible: visible,
-            onExitComplete: onExitComplete,
-            reduceMotionOverride: controller.reduceMotionOverride,
-            animateEntrance: false,
-            beginOffset: Offset.zero,
-            child: _buildAttachmentViewerModal(
-              controller,
-              BistreLocalizations.of(ctx),
-              att,
-            ),
-          ),
-        ),
+      ...buildSharedChatModalOverlays(
+        controller: controller,
+        onSelectGlobalSearchHit: onSelectGlobalSearchHit,
+        globalSearchInitialQuery: globalSearchInitialQuery,
       ),
       ShortcutsOverlayHost(
         controller: controller,

@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../app/listenable_selector.dart';
 import '../../../design/layout/content_direction.dart';
+import '../../../design/motion/bistre_motion_widgets.dart'
+    show FolioSurfaceDeck;
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -12,20 +14,20 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/folio_composer.dart';
 import '../../chat/feed/folio_message_feed.dart';
-import '../../settings/mobile/mobile_settings_screen.dart';
+import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../chrome/header_branch_switcher.dart';
 import '../controller/folio_controller.dart';
+import 'folio_shell_overlays.dart' show buildSharedChatModalOverlays;
 import 'folio_shell_parts.dart';
 import 'folio_toast_overlay_host.dart';
 import 'shell_layout_state.dart';
-import 'shell_overlay_host.dart';
 
 /// Lean Android workspace shell mounted by `lib/main_android.dart`.
 ///
-/// Shares chat-column layout, banners, toasts, and critically damped surface
-/// transitions with the desktop shell while excluding desktop-only Studio,
-/// Command Palette, and desktop Settings trees from the Android AOT snapshot.
+/// Shares chat-column layout, banners, toasts, unified Settings, cross-platform
+/// chat modals, and critically damped surface transitions with the desktop shell
+/// while excluding desktop-only Studio and Command Palette trees from Android AOT.
 class FolioMobileShellScreen extends StatefulWidget {
   const FolioMobileShellScreen({super.key, required this.controller});
 
@@ -64,10 +66,7 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    final title = ctrl.activeThread?.title.trim();
-    final resolvedTitle = title != null && title.isNotEmpty
-        ? title
-        : l10n.t(L10nKey.sidebarNewFolio);
+    final resolvedTitle = resolveThreadDisplayTitle(ctrl.activeThread, l10n);
     final dag = ctrl.dagProjection;
     return bistreColumn([
       ConstrainedBox(
@@ -174,55 +173,58 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
       body: workspace,
       footer: const SizedBox.shrink(),
     );
-    final drawerHost = InteractiveSidebarHost(
-      controller: _mobileSidebarCtrl,
-      gestureEnabled: !ctrl.settingsOpen,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      sidebarBuilder: (context) => ListenableBuilder(
-        listenable: ctrl.stores.sidebar,
-        builder: (context, _) => FolioSidebar(
-          controller: ctrl,
-          width: double.infinity,
-          onSelectThreadComplete: _mobileSidebarCtrl.close,
-          onCloseSidebar: _mobileSidebarCtrl.close,
-        ),
+    final drawerHost = ListenableSelector<(bool, bool)>(
+      listenable: ctrl.stores.modal,
+      selector: () => (
+        !ctrl.settingsOpen && !hasShellModalOverlayOpen(ctrl),
+        ctrl.reduceMotionOverride,
       ),
       child: ColoredBox(color: theme.bgCanvas, child: chatBody),
+      builder: (_, drawerState, body) => InteractiveSidebarHost(
+        controller: _mobileSidebarCtrl,
+        gestureEnabled: drawerState.$1,
+        reduceMotionOverride: drawerState.$2,
+        sidebarBuilder: (context) => ListenableBuilder(
+          listenable: ctrl.stores.sidebar,
+          builder: (context, _) => FolioSidebar(
+            controller: ctrl,
+            width: double.infinity,
+            onSelectThreadComplete: _mobileSidebarCtrl.close,
+            onCloseSidebar: _mobileSidebarCtrl.close,
+          ),
+        ),
+        child: body!,
+      ),
     );
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        ListenableSelector<bool>(
+        ListenableSelector<(bool, bool)>(
           listenable: ctrl.stores.modal,
-          selector: () => ctrl.settingsOpen,
-          child: drawerHost,
-          builder: (context, settingsOpen, base) => Stack(
-            fit: StackFit.expand,
-            children: [
-              Offstage(
-                offstage: settingsOpen,
-                child: TickerMode(enabled: !settingsOpen, child: base!),
-              ),
-              PaletteOverlayHost(
-                listenable: ctrl.stores.modal,
-                isOpen: () => ctrl.settingsOpen,
-                reduceMotionOverride: () => ctrl.reduceMotionOverride,
-                builder: (visible, onExitComplete) => ShellSurfaceTransition(
-                  visible: visible,
-                  onExitComplete: onExitComplete,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  child: ListenableBuilder(
-                    listenable: ctrl.stores.settings,
-                    builder: (context, _) => MobileSettingsScreen(
-                      controller: ctrl,
-                      onRegisterBackHandler: (h) => _settingsBackHandler = h,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          selector: () => (
+            ctrl.settingsOpen,
+            ctrl.settingsOpen || hasShellModalOverlayOpen(ctrl),
           ),
+          child: drawerHost,
+          builder: (context, state, base) => FolioSurfaceDeck.overlay(
+            base: base!,
+            overlayOpen: state.$1,
+            excludeBaseSubtree: state.$2,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            overlayBuilder: (_) => ListenableBuilder(
+              listenable: ctrl.stores.settings,
+              builder: (context, _) => SettingsWorkspace(
+                controller: ctrl,
+                onRegisterBackHandler: (h) => _settingsBackHandler = h,
+              ),
+            ),
+          ),
+        ),
+        ...buildSharedChatModalOverlays(
+          controller: ctrl,
+          onSelectGlobalSearchHit: (hit, _) =>
+              unawaited(ctrl.revealNode(hit.threadId, hit.nodeId)),
         ),
         buildFolioToastOverlay(theme, l10n, ctrl),
       ],

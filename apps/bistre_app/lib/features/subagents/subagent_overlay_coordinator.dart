@@ -123,48 +123,33 @@ EngravedButton buildSubagentControlButton(
   onPressed: busy ? null : onPressed,
 );
 
-/// Shared Inspect + optional Review conflict buttons for timeline, wakeup, strip, and Studio rows.
+/// Shared Inspect action button for timeline, wakeup, strip, and Studio rows.
+///
+/// [onReviewConflict] is retained as a no-op parameter until chat timeline rows
+/// drop the retired conflict callback.
 List<Widget> buildSubagentInspectButtons(
   BistreLocalizationController l10n,
   VoidCallback onInspect, {
   VoidCallback? onReviewConflict,
-  L10nKey reviewLabelKey = L10nKey.subagentConflictOpen,
-  bool conflictFirst = true,
-}) {
-  EngravedButton btn(L10nKey k, VoidCallback fn, [bool pri = false]) =>
-      EngravedButton(
-        label: l10n.t(k),
-        compact: true,
-        primary: pri,
-        onPressed: fn,
-      );
-  final inspect = btn(L10nKey.subagentActionInspect, onInspect);
-  final conflict = onReviewConflict == null
-      ? null
-      : btn(reviewLabelKey, onReviewConflict, true);
-  return conflictFirst ? [?conflict, inspect] : [inspect, ?conflict];
-}
+}) => <Widget>[
+  EngravedButton(
+    label: l10n.t(L10nKey.subagentActionInspect),
+    compact: true,
+    onPressed: onInspect,
+  ),
+];
 
-/// Shared Inspect + optional Review conflict buttons bound directly to [run].
+/// Shared Inspect action button bound directly to [run].
 List<Widget> buildSubagentRunButtons(
   BuildContext context,
   FolioController ctrl,
-  EngineAgentRun run, {
-  bool conflictFirst = true,
-}) {
-  final a = _runActions(context, run);
-  return buildSubagentInspectButtons(
-    BistreLocalizations.of(context),
-    a.onInspect,
-    conflictFirst: conflictFirst,
-    onReviewConflict: a.onReviewConflict,
-    reviewLabelKey: run.isReviewPending
-        ? L10nKey.subagentReviewOpen
-        : L10nKey.subagentConflictOpen,
-  );
-}
+  EngineAgentRun run,
+) => buildSubagentInspectButtons(
+  BistreLocalizations.of(context),
+  _runActions(context, run).onInspect,
+);
 
-/// Renders a subagent wakeup note with direct Inspect and Review conflict actions.
+/// Renders a subagent wakeup note with a direct Inspect action.
 Widget? buildSubagentWakeupNote(
   BuildContext context,
   FolioController ctrl,

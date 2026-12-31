@@ -90,7 +90,6 @@ class SidebarPinnedList extends StatelessWidget {
       padding: kSidebarListPadding,
       scrollCacheExtent: const ScrollCacheExtent.pixels(160),
       addAutomaticKeepAlives: false,
-      addRepaintBoundaries: false,
       itemCount: entries.length,
       itemBuilder: (_, index) => switch (entries[index]) {
         _PinnedThreadsHeader(:final count) => sidebarSectionHeader(

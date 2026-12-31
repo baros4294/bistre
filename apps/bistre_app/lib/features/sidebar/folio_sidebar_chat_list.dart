@@ -61,32 +61,25 @@ extension _FolioSidebarChatList on _FolioSidebarState {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    void openEditor({EngineAssistant? initial}) => unawaited(
-      pushBistreModal(
-        context,
-        (onClose) => AssistantEditorDialog(
-          controller: ctrl,
-          initial: initial,
-          onClose: onClose,
-        ),
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-      ),
-    );
-
+    final filtered = _filteredAssistants(ctrl, l10n);
     return AssistantDirectoryPane(
       controller: ctrl,
+      assistants: filtered,
+      hasFilter: _assistantQuery.trim().isNotEmpty,
+      canDelete: ctrl.assistants.length > 1,
+      onClearSearch: _clearAssistantFilter,
       onSelectAssistant: (a) {
         unawaited(ctrl.assistantCatalogController.selectAssistant(a.id));
         widget.onSelectThreadComplete();
       },
-      onCreateAssistant: openEditor,
-      onEditAssistant: (a) => openEditor(initial: a),
+      onCreateAssistant: () => _openAssistantEditor(context, ctrl),
+      onEditAssistant: (a) => _openAssistantEditor(context, ctrl, initial: a),
       onDeleteAssistant: (a) => unawaited(() async {
         final confirmed = await showBistreConfirmDialog(
           context,
           title: l10n.t(L10nKey.settingsAssistantsDeleteAction),
           message: l10n.t(L10nKey.settingsAssistantsDeleteNamed, {
-            'name': a.name,
+            'name': resolveAssistantDisplayName(a, l10n),
           }),
           confirmLabel: l10n.t(L10nKey.settingsAssistantsDeleteAction),
           cancelLabel: l10n.t(L10nKey.threadCancel),

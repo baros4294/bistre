@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../bridge/bistre_engine.dart' show EngineAssistant;
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
@@ -17,6 +18,20 @@ import '../settings/shared/settings_ledger_widgets.dart'
     show resolveAgentPermissionBaseColor;
 import '../shell/controller/folio_controller.dart';
 import '../shell/controller/mcp_permission_helpers.dart';
+
+/// Resolves the localized display name for [assistant], translating the
+/// built-in `'default_assistant'` when its stored name is empty or `'Default'`.
+String resolveAssistantDisplayName(
+  EngineAssistant assistant,
+  BistreLocalizationController l10n,
+) {
+  final trimmed = assistant.name.trim();
+  if (assistant.id == 'default_assistant' &&
+      (trimmed.isEmpty || trimmed == 'Default')) {
+    return l10n.t(L10nKey.settingsAssistantsPermDefault);
+  }
+  return trimmed.isEmpty ? assistant.name : trimmed;
+}
 
 /// Formats integer milli-units (`700 -> '0.7'`, `1000 -> '1'`, `null -> ''`).
 String formatAssistantMilli(int? milli) {

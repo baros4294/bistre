@@ -190,58 +190,70 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     BistreLocalizationController l10n,
   ) {
     final compact = isPhoneWidth(context);
-    return BistreSpacing.xy(compact ? 12 : 16, 12).pad(
-      bistreRow([
-        BistreUiIcon.keyboard.glyph(16, theme.accentWax),
-        const SizedBox(width: 10),
-        InkText.title(
-          l10n.t(L10nKey.shortcutsOverlayTitle),
-          singleLine: true,
-        ).exp,
-        const SizedBox(width: 8),
-        if (compact)
-          BistreIconButton(
-            key: const ValueKey<String>('shortcuts_overlay_customize'),
-            icon: BistreUiIcon.settings,
-            size: 14,
-            dimension: 32,
-            semanticsLabel: l10n.t(L10nKey.shortcutsCustomize),
-            onPressed: _openCustomize,
-          )
-        else
-          AdaptiveTapTarget(
-            child: BistreInteractive(
+    final headerBg = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(
+            theme.bgElevated,
+            lightDepth: 0.032,
+            darkDepth: 0.15,
+          );
+    return ColoredBox(
+      color: headerBg,
+      child: BistreSpacing.xy(compact ? 12 : 16, 12).pad(
+        bistreRow([
+          BistreUiIcon.keyboard.glyph(16, theme.accentWax),
+          const SizedBox(width: 10),
+          InkText(
+            l10n.t(L10nKey.shortcutsOverlayTitle),
+            role: compact ? InkTextRole.titleMedium : InkTextRole.titleLarge,
+            isHeader: true,
+            singleLine: true,
+          ).exp,
+          const SizedBox(width: 8),
+          if (compact)
+            BistreIconButton(
               key: const ValueKey<String>('shortcuts_overlay_customize'),
+              icon: BistreUiIcon.settings,
+              size: 14,
+              dimension: 32,
               semanticsLabel: l10n.t(L10nKey.shortcutsCustomize),
-              onTap: _openCustomize,
-              builder: (_, hovered, _) => DecoratedBox(
-                decoration: bistreBox(
-                  color: hovered ? theme.hoverTint : null,
-                  radius: BistreRadius.control,
-                ),
-                child: BistreSpacing.xy(8, 6).pad(
-                  bistreRow([
-                    BistreUiIcon.settings.glyph(13, theme.inkSecondary),
-                    const SizedBox(width: 6),
-                    InkText.label(
-                      l10n.t(L10nKey.shortcutsCustomize),
-                      color: theme.inkSecondary,
-                      singleLine: true,
-                    ),
-                  ]),
+              onPressed: _openCustomize,
+            )
+          else
+            AdaptiveTapTarget(
+              child: BistreInteractive(
+                key: const ValueKey<String>('shortcuts_overlay_customize'),
+                semanticsLabel: l10n.t(L10nKey.shortcutsCustomize),
+                onTap: _openCustomize,
+                builder: (_, hovered, _) => DecoratedBox(
+                  decoration: bistreBox(
+                    color: hovered ? theme.hoverTint : null,
+                    radius: BistreRadius.control,
+                  ),
+                  child: BistreSpacing.xy(8, 6).pad(
+                    bistreRow([
+                      BistreUiIcon.settings.glyph(13, theme.inkSecondary),
+                      const SizedBox(width: 6),
+                      InkText.label(
+                        l10n.t(L10nKey.shortcutsCustomize),
+                        color: theme.inkSecondary,
+                        singleLine: true,
+                      ),
+                    ]),
+                  ),
                 ),
               ),
             ),
+          const SizedBox(width: 4),
+          bistreCloseButton(
+            l10n.t(L10nKey.shellDismiss),
+            widget.controller.closeShortcutsOverlay,
+            key: const ValueKey<String>('shortcuts_overlay_close'),
+            size: 14,
+            dimension: 32,
           ),
-        const SizedBox(width: 4),
-        bistreCloseButton(
-          l10n.t(L10nKey.shellDismiss),
-          widget.controller.closeShortcutsOverlay,
-          key: const ValueKey<String>('shortcuts_overlay_close'),
-          size: 14,
-          dimension: 32,
-        ),
-      ], max: true),
+        ], max: true),
+      ),
     );
   }
 

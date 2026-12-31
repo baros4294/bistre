@@ -325,8 +325,6 @@ Widget buildFolioShellBanners(
           ctrl.installingUpdate ||
           ctrl.pendingUpdateVersion != null ||
           (ctrl.updateCheck?.updateAvailable ?? false));
-  final hasAnyBanner =
-      hasConnectivityBanner || inSafeMode || hasCrash || hasUpdateActivity;
   final reduceMotion = ctrl.reduceMotionOverride;
   return bistreColumn([
     _LazyShellBannerSlot(
@@ -383,6 +381,5 @@ Widget buildFolioShellBanners(
         ctrl,
         suppressed: hasCrash || inSafeMode || hasConnectivityBanner,
       ),
-    if (hasAnyBanner) const FolioDivider(),
   ]);
 }

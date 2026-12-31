@@ -78,12 +78,13 @@ mixin SettingsNavigationMixin
   void toggleSearchPanel() {
     prefs.searchPanelOpen = !prefs.searchPanelOpen;
     if (!prefs.searchPanelOpen) folio.search.clear();
-    folio.notify(StoreMask.prefs | dismissSettingsForChatMask());
+    folio.notify(StoreMask.panel | dismissSettingsForChatMask());
   }
 
   void _setGlobalSearch(bool open) => _setBoolFlag(
     prefs.globalSearchOpen != open,
     () => prefs.globalSearchOpen = open,
+    StoreMask.panel,
   );
   void openGlobalSearch() => _setGlobalSearch(true);
   void closeGlobalSearch() => _setGlobalSearch(false);
@@ -102,7 +103,7 @@ mixin SettingsNavigationMixin
     );
     prefs.settingsTab = tab;
     if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-    folio.notify(StoreMask.panel);
+    folio.notify(StoreMask.panel | StoreMask.settingsPanel);
   }
 
   void openSettings([SettingsTab? tab]) {
@@ -134,7 +135,9 @@ mixin SettingsNavigationMixin
     prefs.settingsOpen = false;
     final hadDiag = session.settingsDiagnostic != null;
     session.clearSettingsDiagnostic();
-    return StoreMask.panel | (hadDiag ? StoreMask.session : 0);
+    return StoreMask.panel |
+        StoreMask.settingsPanel |
+        (hadDiag ? StoreMask.session : 0);
   }
 
   /// Clears open Settings state during chat-surface navigation once booted,
@@ -151,7 +154,7 @@ mixin SettingsNavigationMixin
     if (prefs.settingsTab == tab && prefs.settingsOpen) return;
     prefs.settingsTab = tab;
     if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
-    folio.notify(StoreMask.panel);
+    folio.notify(StoreMask.panel | StoreMask.settingsPanel);
   }
 
   void togglePinnedPanel() {
@@ -164,7 +167,7 @@ mixin SettingsNavigationMixin
         folio.threadBranchController.loadThreadKvExtras(tid, folio.threadEpoch),
       );
     }
-    folio.notify(StoreMask.prefs);
+    folio.notify(StoreMask.panel);
   }
 
   void closePinnedPanel() => prefs.pinnedPanelOpen ? togglePinnedPanel() : null;
@@ -172,11 +175,13 @@ mixin SettingsNavigationMixin
   void clearHighlightedSetting() => _setBoolFlag(
     prefs.highlightedSettingKey != null,
     () => prefs.highlightedSettingKey = null,
+    StoreMask.settingsPanel,
   );
 
   void _setCommandPalette(bool open) => _setBoolFlag(
     prefs.commandPaletteOpen != open,
     () => prefs.commandPaletteOpen = open,
+    StoreMask.panel,
   );
   void toggleCommandPalette() => _setCommandPalette(!prefs.commandPaletteOpen);
   void closeCommandPalette() => _setCommandPalette(false);
@@ -185,7 +190,7 @@ mixin SettingsNavigationMixin
       _setBoolFlag(prefs.shortcutsOverlayOpen != open, () {
         prefs.shortcutsOverlayOpen = open;
         if (open) prefs.commandPaletteOpen = false;
-      });
+      }, StoreMask.panel);
   void toggleShortcutsOverlay() =>
       _setShortcutsOverlay(!prefs.shortcutsOverlayOpen);
   void openShortcutsOverlay() => _setShortcutsOverlay(true);
@@ -194,7 +199,7 @@ mixin SettingsNavigationMixin
   void closeRewindMenu() => _setBoolFlag(prefs.rewindMenuOpen, () {
     prefs.rewindMenuOpen = false;
     prefs.rewindCheckpointId = null;
-  });
+  }, StoreMask.panel);
 
   bool get rewindMenuOpen => prefs.rewindMenuOpen;
   String? get rewindCheckpointId => prefs.rewindCheckpointId;
@@ -203,6 +208,7 @@ mixin SettingsNavigationMixin
   void setStudioFilesFilter(String filter) => _setBoolFlag(
     prefs.studioFilesFilter != filter,
     () => prefs.studioFilesFilter = filter,
+    StoreMask.panel,
   );
 
   void openStudioDiff() {
@@ -214,7 +220,7 @@ mixin SettingsNavigationMixin
       ..inspectedSubagentRun = null;
     unawaited(folio.refreshCheckpoints());
     unawaited(folio.refreshThreadSummary());
-    folio.notify(StoreMask.prefs);
+    folio.notify(StoreMask.panel);
   }
 
   void openRewindMenu({String? checkpointId}) {
@@ -223,7 +229,7 @@ mixin SettingsNavigationMixin
       ..rewindMenuOpen = true
       ..rewindCheckpointId = checkpointId
       ..commandPaletteOpen = false;
-    folio.notify(StoreMask.prefs);
+    folio.notify(StoreMask.panel);
   }
 
   bool get workbenchOpen => prefs.workbenchOpen;

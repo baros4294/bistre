@@ -306,8 +306,6 @@ mixin HistoryWindowFacade on FolioControllerBase {
   bool get hasEarlierNodes => threadStore.hasEarlierNodes;
   bool get hasMoreThreads => threadStore.hasMoreThreads;
   bool get loadingMoreThreads => threadStore.loadingMoreThreads;
-  bool isNodePinned(String nodeId) =>
-      threadStore.pinnedNodeIds.contains(nodeId);
   EngineThreadSummary? get activeThreadSummary =>
       threadStore.activeThreadSummary;
   List<EngineTreeOutlineNode> get treeOutline => threadStore.treeOutline;

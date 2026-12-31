@@ -193,11 +193,6 @@ class AssistantCatalogController {
     },
   );
 
-  Future<void> setAssistantGreeting(String assistantId, String text) =>
-      _folio.guardVoid(
-        () => _gw.setKvMeta('$kGreetingKvPrefix$assistantId', text.trim()),
-      );
-
   AssistantToolConfig assistantToolsFor(String assistantId) =>
       _cat.assistantTools[assistantId] ?? AssistantToolConfig.empty;
 

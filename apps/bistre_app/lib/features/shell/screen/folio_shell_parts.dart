@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/content_direction.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/folio_surfaces.dart' show BistreScaffoldBody;
@@ -95,6 +94,18 @@ class HeaderPressable extends StatelessWidget {
   }
 }
 
+/// Localizes empty or default `'New chat'` thread titles via [L10nKey.shellThreadDefaultTitle].
+String resolveThreadDisplayTitle(
+  EngineThread? thread,
+  BistreLocalizationController l10n,
+) {
+  final raw = thread?.title.trim() ?? '';
+  if (raw.isEmpty || raw == 'New chat') {
+    return l10n.t(L10nKey.shellThreadDefaultTitle);
+  }
+  return raw;
+}
+
 /// Editable chat title with inline Regenerate title and Pin controls in the top header.
 class HeaderTitleRow extends StatelessWidget {
   const HeaderTitleRow({
@@ -111,18 +122,18 @@ class HeaderTitleRow extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final thread = active;
-    final title = thread?.title ?? '';
-    final titleDir = contentDirection(title);
+    final displayTitle = resolveThreadDisplayTitle(thread, l10n);
+    final titleDir = contentDirection(displayTitle);
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
     final assistantName = _resolveAssistantCue(context, compact, thread);
     return bistreRow(
       [
         InlineTitleEditor(
-          // One editor per chat (and per Settings visit): switching ends
-          // an edit without saving it into the next chat.
-          key: ValueKey('${thread?.id}|${controller.settingsOpen}'),
-          title: title,
+          // One editor per chat: switching threads ends an edit without
+          // saving it into the next chat, while visiting Settings preserves it.
+          key: ValueKey<String?>(thread?.id),
+          title: displayTitle,
           placeholder: l10n.t(L10nKey.threadRenamePlaceholder),
           onRename: (next) {
             if (thread != null) {
@@ -136,24 +147,17 @@ class HeaderTitleRow extends StatelessWidget {
             semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
             cursor: SystemMouseCursors.text,
             onPressed: thread != null ? startEditing : null,
-            child: FolioSwitchTransition(
-              transitionKey: thread?.id ?? '__empty__',
-              beginOffset: const Offset(0, 0.08),
-              beginOpacity: 0.25,
-              duration: BistreMotion.micro,
-              reduceMotionOverride: controller.reduceMotionOverride,
-              child: OwnDirection(
-                text: title,
-                child: InkText(
-                  thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
-                  role: InkTextRole.titleMedium,
-                  singleLine: true,
-                  softWrap: false,
-                  textAlign:
-                      titleDir != null && titleDir != Directionality.of(context)
-                      ? TextAlign.end
-                      : TextAlign.start,
-                ),
+            child: OwnDirection(
+              text: displayTitle,
+              child: InkText(
+                displayTitle,
+                role: InkTextRole.titleMedium,
+                singleLine: true,
+                softWrap: false,
+                textAlign:
+                    titleDir != null && titleDir != Directionality.of(context)
+                    ? TextAlign.end
+                    : TextAlign.start,
               ),
             ),
           ).flexible,

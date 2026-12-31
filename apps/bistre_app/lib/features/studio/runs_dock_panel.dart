@@ -363,18 +363,12 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final showFooter =
         ctrl.workbenchTab == WorkbenchTab.work &&
         (isAwake || needsBatteryAction);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final slideSign =
-        (ctrl.workbenchTab == WorkbenchTab.files ? 1.0 : -1.0) *
-        (isRtl ? -1.0 : 1.0);
-
-    final body = FolioSwitchTransition(
-      transitionKey: ctrl.workbenchTab,
-      beginOffset: Offset(0.03 * slideSign, 0),
-      beginOpacity: 0.15,
-      duration: BistreMotion.arriving,
+    final body = FolioSurfaceDeck.indexed(
+      index: ctrl.workbenchTab.index,
+      itemCount: WorkbenchTab.values.length,
+      slidePixels: 6.0,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      child: switch (ctrl.workbenchTab) {
+      itemBuilder: (_, index) => switch (WorkbenchTab.values[index]) {
         WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
         WorkbenchTab.files => ChatFilesTab(controller: ctrl),
       },

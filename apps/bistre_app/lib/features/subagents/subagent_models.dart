@@ -119,25 +119,6 @@ EngineAgentRun? resolveSubagentRunForWakeup(
       pick((r) => _textMentionsRun(node.content, r));
 }
 
-/// Metadata displayed in the 3-Way Diff & Conflict Preview Sheet.
-class SubagentConflictDetails {
-  const SubagentConflictDetails({
-    required this.subRunId,
-    required this.unifiedDiff,
-    required this.filesChanged,
-    required this.testStatus,
-    this.worktreePath,
-    this.isReviewPending = false,
-    this.previewErrorKey,
-  });
-
-  final String subRunId, unifiedDiff, testStatus;
-  final List<String> filesChanged;
-  final String? worktreePath;
-  final L10nKey? previewErrorKey;
-  final bool isReviewPending;
-}
-
 /// Maps a subagent's mode / isolation fields to its plain-word profile label.
 L10nKey subagentProfileKey(EngineAgentRun run) {
   final m = run.mode.toLowerCase();
@@ -261,22 +242,6 @@ L10nKey? _tryStopReasonKey(String? raw) => switch (raw?.trim().toLowerCase()) {
 L10nKey subagentStopReasonKey(String? raw) =>
     _tryStopReasonKey(raw) ?? L10nKey.subagentStopReasonUnknown;
 
-/// Maps a worktree conflict apply failure message to a localized [L10nKey].
-L10nKey subagentConflictApplyFailureKey(String raw) =>
-    L10nKey.tryFromKey(raw.trim()) ??
-    _tryStopReasonKey(raw) ??
-    L10nKey.subagentConflictApplyFailed;
-
-/// Resolves a conflict sheet check status string to localized copy.
-String localizeSubagentCheckStatus(BistreLocalizationController l, String raw) {
-  final t = raw.trim();
-  if (_tryStopReasonKey(t) ?? L10nKey.tryFromKey(t) case final k?)
-    return l.t(k);
-  return (t.isEmpty || t.startsWith('diag.') || t.contains('_'))
-      ? l.t(L10nKey.subagentStopReasonUnknown)
-      : t;
-}
-
 /// Resolves a caught error's diagnostic key through [L10nKey.tryFromKey].
 L10nKey subagentDiagKey(Object error) =>
     L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(error).trim()) ??
@@ -316,80 +281,4 @@ String formatSubagentClockTimestamp(
   return l10n.textDirection == TextDirection.rtl
       ? l10n.isolateLtr(formatted)
       : formatted;
-}
-
-/// Extracts unique changed file paths from a unified diff string.
-List<String> parseChangedFilesFromDiff(String diff) => {
-  for (final l in diff.split('\n'))
-    if (l.startsWith('+++ b/'))
-      l.substring(6).trim()
-    else if (l.startsWith('diff --git '))
-      if (l.split(' ') case [_, _, _, final b, ...] when b.startsWith('b/'))
-        b.substring(2).trim(),
-}.where((p) => p.isNotEmpty).toList();
-
-String? _normalizeDiffPath(String raw) {
-  var p = raw.trim();
-  if (p.isEmpty || p == '/dev/null') return null;
-  if (p.startsWith('a/') || p.startsWith('b/')) p = p.substring(2);
-  return p.isEmpty ? null : p;
-}
-
-/// Splits a multi-file unified diff into per-file diff sections keyed by normalized path.
-Map<String, String> parseUnifiedDiffSections(String diff) {
-  final trimmed = diff.trim();
-  if (trimmed.isEmpty) return const <String, String>{};
-  final lines = trimmed.split('\n');
-  final sections = <String, String>{};
-  final buf = <String>[];
-  String? curPath;
-
-  void flush() {
-    if (buf.isEmpty) return;
-    final path = curPath ?? _firstDiffPath(buf);
-    if (path != null && path.isNotEmpty) {
-      final text = buf.join('\n');
-      sections[path] = sections.containsKey(path)
-          ? '${sections[path]}\n$text'
-          : text;
-    }
-    buf.clear();
-    curPath = null;
-  }
-
-  for (var i = 0; i < lines.length; i++) {
-    final l = lines[i];
-    final isGitStart = l.startsWith('diff --git ');
-    final isMinusStart =
-        l.startsWith('--- ') &&
-        buf.isNotEmpty &&
-        !buf.last.startsWith('diff --git ') &&
-        !buf.last.startsWith('index ') &&
-        !buf.last.startsWith('new file ') &&
-        !buf.last.startsWith('deleted file ');
-    if ((isGitStart && buf.isNotEmpty) || isMinusStart) flush();
-    buf.add(l);
-    if (isGitStart) {
-      final parts = l.split(' ');
-      if (parts.length >= 4) curPath = _normalizeDiffPath(parts[3]);
-    } else if (l.startsWith('+++ ')) {
-      curPath = _normalizeDiffPath(l.substring(4)) ?? curPath;
-    } else if (l.startsWith('--- ') && curPath == null) {
-      curPath = _normalizeDiffPath(l.substring(4));
-    }
-  }
-  flush();
-  return sections;
-}
-
-String? _firstDiffPath(List<String> lines) {
-  for (final l in lines) {
-    if (l.startsWith('+++ ')) {
-      if (_normalizeDiffPath(l.substring(4)) case final p?) return p;
-    }
-    if (l.startsWith('--- ')) {
-      if (_normalizeDiffPath(l.substring(4)) case final p?) return p;
-    }
-  }
-  return null;
 }

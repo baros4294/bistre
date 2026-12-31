@@ -155,9 +155,6 @@ class ThreadWorkspaceController {
     );
   }
 
-  Future<void> addWorkspaceFolder(String path) =>
-      addAndActivateWorkspaceFolder(path);
-
   Future<void> removeWorkspaceFolder(String path) {
     final clean = path.trim();
     final next = _ts.workspaceFolders.where((f) => f != clean).toList();
@@ -232,7 +229,7 @@ class ThreadWorkspaceController {
     _prefs.rewindMenuOpen = false;
     _prefs.rewindCheckpointId = null;
     _folio.showToast(L10nKey.rewindToastDone);
-    _folio.notify(StoreMask.thread | StoreMask.prefs);
+    _folio.notify(StoreMask.thread | StoreMask.panel);
   }
 
   EngineInspectedRequest? get inspectedRequest => _ts.inspectedRequest;

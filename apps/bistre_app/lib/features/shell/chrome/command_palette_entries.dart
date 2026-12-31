@@ -7,8 +7,11 @@ import '../../../bridge/action_stream.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../assistants/assistant_editor_helpers.dart'
+    show resolveAssistantDisplayName;
 import '../../assistants/assistant_icon_catalog.dart';
 import '../controller/folio_controller.dart';
+import '../screen/folio_shell_parts.dart' show resolveThreadDisplayTitle;
 
 /// Projected command palette item across built-in/DAG actions, branches,
 /// chats, assistants, and models.
@@ -150,7 +153,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         section: chatsSec,
         source: ActionSourceKind.thread,
         icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.chat,
-        label: thread.title,
+        label: resolveThreadDisplayTitle(thread, l10n),
         shortcut: '',
         isKeyCombo: false,
         onRun: () => unawaited(ctrl.selectThread(thread.id)),
@@ -160,7 +163,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         section: assistantsSec,
         source: ActionSourceKind.assistant,
         icon: resolveAssistantIcon(assistant.iconSlug),
-        label: assistant.name,
+        label: resolveAssistantDisplayName(assistant, l10n),
         shortcut: assistant.roleSubtitle,
         isKeyCombo: false,
         onRun: () => unawaited(

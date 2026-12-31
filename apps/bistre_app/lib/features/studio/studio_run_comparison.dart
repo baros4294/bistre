@@ -153,19 +153,13 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
         '${line('Baseline', base)}\n${line('Candidate', cand)}\n'
         'Delta: ${formatStudioDeltaMs(l10n, cand.durationMs - base.durationMs)}'
         ' | ${formatStudioDeltaUsd(l10n, cand.run.costMicros - base.run.costMicros)}';
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
     await widget.controller.copyText(summary);
     if (!mounted) return;
     _copiedResetTimer?.cancel();
     setState(() => _copiedTelemetry = true);
-    if (!reduced) {
-      _copiedResetTimer = Timer(const Duration(milliseconds: 1200), () {
-        if (mounted) setState(() => _copiedTelemetry = false);
-      });
-    }
+    _copiedResetTimer = Timer(BistreMotion.copiedFeedback, () {
+      if (mounted) setState(() => _copiedTelemetry = false);
+    });
   }
 
   Widget _buildPickerStrip(

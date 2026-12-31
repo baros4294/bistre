@@ -38,6 +38,7 @@ class UiPrefsStore extends ChangeNotifier {
   bool sidebarOpen = true;
   final ValueNotifier<bool> sidebarOpenNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<int> panelRevision = ValueNotifier<int>(0);
+  final ValueNotifier<int> settingsRevision = ValueNotifier<int>(0);
   bool workbenchOpen = false;
   WorkbenchTab workbenchTab = WorkbenchTab.work;
   EngineAgentRun? inspectedSubagentRun;
@@ -172,6 +173,11 @@ class UiPrefsStore extends ChangeNotifier {
     panelRevision.value++;
   }
 
+  void notifySettingsPanel() {
+    if (_disposed) return;
+    settingsRevision.value++;
+  }
+
   Future<void> hydrateCustomFonts() async {
     Future<String> resolve(String path, String family, String fallback) async {
       if (path.isNotEmpty) {
@@ -201,6 +207,7 @@ class UiPrefsStore extends ChangeNotifier {
     _disposed = true;
     sidebarOpenNotifier.dispose();
     panelRevision.dispose();
+    settingsRevision.dispose();
     sidebarFilterQuery.dispose();
     toast.dispose();
     if (_appearanceCreated) appearance.dispose();

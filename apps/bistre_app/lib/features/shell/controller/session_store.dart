@@ -80,7 +80,6 @@ class SessionStore extends ChangeNotifier
   final ValueNotifier<int> feedRevision = ValueNotifier<int>(0);
   final ValueNotifier<int> sidebarRunRevision = ValueNotifier<int>(0);
   final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
-  final ValueNotifier<int> bootRevision = ValueNotifier<int>(0);
   final ValueNotifier<({String? subRunId, int rev})>
   subagentTranscriptRevision = ValueNotifier((subRunId: null, rev: 0));
   int _subagentRev = 0;
@@ -231,7 +230,6 @@ class SessionStore extends ChangeNotifier
   void notifyFeed() => _bump(feedRevision);
   void notifySidebarRun() => _bump(sidebarRunRevision);
   void notifyComposer() => _bump(composerRevision);
-  void notifyBoot() => _bump(bootRevision);
 
   void bumpSubagentTranscriptRevision([String? subRunId]) {
     if (disposed) return;
@@ -252,7 +250,6 @@ class SessionStore extends ChangeNotifier
     feedRevision.dispose();
     sidebarRunRevision.dispose();
     composerRevision.dispose();
-    bootRevision.dispose();
     subagentTranscriptRevision.dispose();
     disposeDiagnostics();
     disposeRunProjection();

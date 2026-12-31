@@ -117,9 +117,8 @@ class PaletteOverlayHost extends StatelessWidget {
 }
 
 /// Critically damped GPU-composited open/close transition (`140 ms` in / `100 ms`
-/// out, `0 ms` snap under reduced motion) for full-surface overlays (Settings)
-/// and modals that animate their own entrance (`animateEntrance: false`).
-class ShellSurfaceTransition extends StatefulWidget {
+/// out, `0 ms` snap under reduced motion) delegated to [FolioPresence].
+class ShellSurfaceTransition extends StatelessWidget {
   const ShellSurfaceTransition({
     super.key,
     required this.visible,
@@ -136,109 +135,12 @@ class ShellSurfaceTransition extends StatefulWidget {
   final Widget child;
 
   @override
-  State<ShellSurfaceTransition> createState() => _ShellSurfaceTransitionState();
-}
-
-class _ShellSurfaceTransitionState extends State<ShellSurfaceTransition>
-    with SingleTickerProviderStateMixin {
-  late final CriticallyDampedMotionDriver _driver =
-      CriticallyDampedMotionDriver(
-        vsync: this,
-        initialValue: widget.animateEntrance ? 0.0 : 1.0,
-        onSettled: (t) {
-          if (t <= 0.0 && !_exitNotified && mounted && !widget.visible) {
-            _exitNotified = true;
-            widget.onExitComplete();
-          }
-        },
-      );
-  late final Animation<Offset> _slide = Tween<Offset>(
-    begin: widget.beginOffset,
-    end: Offset.zero,
-  ).animate(_driver.animation);
-  bool _exitNotified = false;
-  bool _started = false;
-
-  bool get _reduced => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
+  Widget build(BuildContext context) => FolioPresence(
+    visible: visible,
+    animateEntrance: animateEntrance,
+    beginOffset: beginOffset,
+    reduceMotionOverride: reduceMotionOverride,
+    onExitComplete: onExitComplete,
+    child: child,
   );
-
-  void _sync() {
-    if (_reduced) {
-      _driver.snapTo(widget.visible ? 1.0 : 0.0);
-      _started = true;
-      if (widget.visible) {
-        _exitNotified = false;
-      } else if (!_exitNotified) {
-        _exitNotified = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !widget.visible) widget.onExitComplete();
-        });
-      }
-      return;
-    }
-    if (!widget.visible) {
-      if (_driver.target != 0.0 || _driver.value > 0.0) {
-        _driver.animateTo(0.0, reduced: false);
-      }
-      return;
-    }
-    _exitNotified = false;
-    if (!_started) {
-      _started = true;
-      if (widget.animateEntrance) {
-        _driver.animateTo(1.0, reduced: false);
-      } else {
-        _driver.snapTo(1.0);
-      }
-    } else if (_driver.target != 1.0) {
-      _driver.animateTo(1.0, reduced: false);
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(covariant ShellSurfaceTransition oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  @override
-  void dispose() {
-    _driver.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final exiting = !widget.visible;
-    final body = IgnorePointer(
-      ignoring: exiting,
-      child: ExcludeFocus(
-        excluding: exiting,
-        child: ExcludeSemantics(excluding: exiting, child: widget.child),
-      ),
-    );
-    if (_reduced) return body;
-    final layer = widget.beginOffset != Offset.zero
-        ? SlideTransition(
-            position: _slide,
-            textDirection: Directionality.maybeOf(context),
-            child: body,
-          )
-        : body;
-    return RepaintBoundary(
-      child: FadeTransition(
-        opacity: _driver.animation,
-        alwaysIncludeSemantics: !exiting,
-        child: layer,
-      ),
-    );
-  }
 }

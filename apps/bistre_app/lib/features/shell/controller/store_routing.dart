@@ -16,6 +16,7 @@ abstract final class StoreMask {
   static const int catalog = 1 << 5, composerCatalog = 1 << 6, media = 1 << 7;
   static const int prefs = 1 << 8, appearance = 1 << 9;
   static const int contextUsage = 1 << 10, panel = 1 << 11;
+  static const int settingsPanel = 1 << 12;
 
   static const int run = session | feed | sidebarRun | composerSession;
   static const int threadSwitch = thread | run;
@@ -51,6 +52,7 @@ final class ShellStoreBindings {
         (StoreMask.media, media.notify),
         (StoreMask.prefs, () => prefs.notify(syncAppearance: false)),
         (StoreMask.panel, prefs.notifyPanel),
+        (StoreMask.settingsPanel, prefs.notifySettingsPanel),
       ],
       feed = Listenable.merge([
         thread,
@@ -87,7 +89,7 @@ final class ShellStoreBindings {
       modal = Listenable.merge([prefs, prefs.panelRevision, media]),
       settings = Listenable.merge([
         prefs,
-        prefs.panelRevision,
+        prefs.settingsRevision,
         catalog,
         session.settingsDiagnosticRevision,
       ]),

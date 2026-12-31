@@ -149,7 +149,7 @@ class ThreadSearchController {
     _prefs.globalSearchOpen = false;
     if (trimmed.isNotEmpty) _prefs.searchPanelOpen = true;
     _folio.notify(
-      StoreMask.prefs | _folio.settingsController.dismissSettingsForChatMask(),
+      StoreMask.panel | _folio.settingsController.dismissSettingsForChatMask(),
     );
     await _folio.threadBranchController.revealNode(threadId, nodeId);
     if (_ses.disposed || trimmed.isEmpty) return;
