@@ -407,10 +407,8 @@ impl LocalSttManager {
                 "in-flight download task join error during remove"
             );
         }
-        if self.worker.active_model_id().as_deref() == Some(spec.id) {
-            self.worker.unload().await;
-        }
         let _file_guard = slot.file_lock.lock().await;
+        self.worker.unload_if_model(spec.id).await;
         let data_dir = self.data_dir.clone();
         let removed = crate::task_spawn::spawn_blocking_erased(move || {
             remove_model_files_confined(&data_dir, &spec)
@@ -435,6 +433,8 @@ impl LocalSttManager {
                 .clone(),
         };
         let spec = *self.resolve_spec(&model_id)?;
+        let slot = self.slot_for(spec.id);
+        let _file_guard = slot.file_lock.lock().await;
         let model_path = self.installed_model_path(&spec)?;
         let text = self
             .worker
