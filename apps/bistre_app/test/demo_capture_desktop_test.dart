@@ -90,7 +90,7 @@ Future<void> _recordDesktopShowcase(
     await tester.sendKeyDownEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await rec.animate(16);
+    await rec.animate(30);
     await rec.hold(24);
   }
 

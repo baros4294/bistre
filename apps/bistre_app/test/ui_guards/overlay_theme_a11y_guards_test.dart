@@ -1,4 +1,5 @@
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/overlays/popover_geometry.dart';
@@ -168,6 +169,20 @@ void main() {
           ),
         );
         expect(codeScroll, findsOneWidget);
+        expect(
+          find.ancestor(
+            of: find.descendant(
+              of: find.byKey(
+                const ValueKey<String>('appearance_preview_surface'),
+              ),
+              matching: find.byType(ScrollEdgeFade),
+            ),
+            matching: find.byWidgetPredicate(
+              (w) => w is ClipRRect && w.borderRadius == BistreRadius.control,
+            ),
+          ),
+          findsOneWidget,
+        );
       }
     }
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));

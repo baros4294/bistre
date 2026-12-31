@@ -188,6 +188,18 @@ class _FocusableHorizontalScrollerState
     );
     if (hasFadeScrollbar) {
       final highContrast = BistreTheme.of(context).reducedEffects;
+      final faded = ScrollEdgeFade(
+        axis: Axis.horizontal,
+        fadeColor: widget.fadeColor,
+        controller: _ctrl,
+        child: BistreScrollbar(
+          controller: _ctrl,
+          thumbVisibility: highContrast ? _canScroll : (_hovered || _focused),
+          hovered: _hovered,
+          scrollbarOrientation: ScrollbarOrientation.bottom,
+          child: scrollView,
+        ),
+      );
       scrollView = MouseRegion(
         opaque: false,
         onEnter: (_) {
@@ -196,18 +208,9 @@ class _FocusableHorizontalScrollerState
         onExit: (_) {
           if (_hovered) setState(() => _hovered = false);
         },
-        child: ScrollEdgeFade(
-          axis: Axis.horizontal,
-          fadeColor: widget.fadeColor,
-          controller: _ctrl,
-          child: BistreScrollbar(
-            controller: _ctrl,
-            thumbVisibility: highContrast ? _canScroll : (_hovered || _focused),
-            hovered: _hovered,
-            scrollbarOrientation: ScrollbarOrientation.bottom,
-            child: scrollView,
-          ),
-        ),
+        child: widget.borderRadius != null
+            ? ClipRRect(borderRadius: widget.borderRadius!, child: faded)
+            : faded,
       );
     }
     if (!_everOverflowed) {

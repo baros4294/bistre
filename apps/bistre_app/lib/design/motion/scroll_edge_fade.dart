@@ -170,7 +170,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final reduced = _reduce(context);
-    final extent = (_extentPx * textScaleOf(context)).clamp(_extentPx, 48.0);
+    final extent = (_extentPx * textScaleOf(context)).clamp(_extentPx, 26.0);
     final horizontal = widget.axis == Axis.horizontal;
     final solid = (widget.fadeColor ?? theme.bgSurface).withValues(alpha: 1);
     final clear = solid.withValues(alpha: 0);
@@ -256,7 +256,7 @@ void paintHorizontalScrollEdgeFade(
   required double textScale,
   required Color fadeColor,
 }) {
-  final extent = (22.0 * textScale).clamp(22.0, 48.0);
+  final extent = (22.0 * textScale).clamp(22.0, 26.0);
   final solid = fadeColor.withValues(alpha: 1.0);
   final clear = solid.withValues(alpha: 0.0);
   final w = extent < viewportWidth ? extent : viewportWidth;

@@ -236,12 +236,15 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final media = MediaQuery.sizeOf(context);
+    final maxDesktopH = MediaQuery.textScalerOf(context).scale(1) >= 1.5
+        ? 656.0
+        : 580.0;
     final usableHeight =
         (media.height -
                 MediaQuery.viewInsetsOf(context).bottom -
                 MediaQuery.paddingOf(context).vertical -
                 84)
-            .clamp(220.0, 580.0);
+            .clamp(220.0, maxDesktopH);
     final body = ListenableBuilder(
       listenable: _ctrl.stores.modelPicker,
       builder: (ctx, _) => _buildBody(ctx, theme, l10n),
