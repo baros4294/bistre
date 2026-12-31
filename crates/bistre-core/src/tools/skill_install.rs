@@ -471,7 +471,7 @@ mod tests {
         )?;
         install_from_path(data.path(), &zip_path)?;
         assert_eq!(
-            std::fs::read_to_string(folder.join(SKILL_FILE))?,
+            bistre_protocol::read_bounded_to_string(&folder.join(SKILL_FILE), 16 * 1024 * 1024)?,
             "---\nname: code review\n---\nv2"
         );
         assert!(std::fs::metadata(folder.join("notes.txt")).is_ok_and(|m| m.is_file()));

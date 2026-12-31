@@ -46,7 +46,10 @@ mod unix_bench {
     }
 
     fn read_vm_hwm_kib() -> Option<u64> {
-        let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        let Ok(status) = bistre_protocol::read_bounded_to_string(
+            std::path::Path::new("/proc/self/status"),
+            16 * 1024 * 1024,
+        ) else {
             return None;
         };
         for line in status.lines() {

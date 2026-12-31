@@ -255,7 +255,10 @@ async fn run_approval_case(
     assert_eq!(statuses.last().copied(), Some(RunStatus::Completed));
     assert_eq!(env.assistant_text()?, case.expected_assistant_text);
     assert_eq!(
-        std::fs::read_to_string(env.ws_path()?.join("target.txt"))?,
+        bistre_protocol::read_bounded_to_string(
+            &env.ws_path()?.join("target.txt"),
+            16 * 1024 * 1024
+        )?,
         case.expected_file_content
     );
     env.shutdown().await

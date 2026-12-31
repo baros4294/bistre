@@ -275,7 +275,10 @@ async fn worker_subagent_strict_ask_triggers_approval_unattended_skip() -> TestR
         .await?;
     assert!(approver.await?);
     assert!(out.ok);
-    assert_eq!(std::fs::read_to_string(fx.ws.join("approved.txt"))?, "ok\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&fx.ws.join("approved.txt"), 16 * 1024 * 1024)?,
+        "ok\n"
+    );
     assert_eq!(fx.engine.pending_tool_approvals().await?.len(), 0);
     let nodes = fx.engine.storage.list_nodes(&fx.thread_id)?;
     assert!(!nodes.iter().any(|n| n.role == NodeRole::Tool));
@@ -1221,7 +1224,7 @@ async fn subagent_interactive_approval_reissues_monotonically_without() -> TestR
         assert!(approver.await?);
         assert!(out.ok);
         assert_eq!(
-            std::fs::read_to_string(sub_dir.join(file_name))?,
+            bistre_protocol::read_bounded_to_string(&sub_dir.join(file_name), 16 * 1024 * 1024)?,
             expected_body
         );
     }

@@ -166,7 +166,7 @@ async fn shutdown_inner_awaits_stdio_mcp_graceful_exit_before_returning() -> Tes
     crate::mcp_stdio::unprotect_test_stdio_session(&server.id);
 
     engine.shutdown().await?;
-    let note_text = std::fs::read_to_string(&notes)?;
+    let note_text = bistre_protocol::read_bounded_to_string(&notes, 16 * 1024 * 1024)?;
     assert!(
         note_text.contains("eof"),
         "stdio MCP server must exit and flush eof before shutdown_inner returns"

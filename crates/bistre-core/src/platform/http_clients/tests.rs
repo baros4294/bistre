@@ -347,7 +347,7 @@ fn http_clients_gzip_stay_within_prod_sloc_fn_budgets() -> TestResult {
 
     let mut violations = Vec::new();
     for (label, path) in &files {
-        let source = fs::read_to_string(path)?;
+        let source = bistre_protocol::read_bounded_to_string(path, 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&source);
         if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
             violations.push(format!(

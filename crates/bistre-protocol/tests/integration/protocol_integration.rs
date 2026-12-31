@@ -65,7 +65,10 @@ fn atomic_io_path_normalization_data_dir_relativization_work() -> TestResult {
     let dir = tempdir()?;
     let target = dir.path().join("state.json");
     atomic_write_bytes(&target, br#"{"ok":true}"#)?;
-    assert_eq!(std::fs::read(&target)?, br#"{"ok":true}"#);
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&target, 64)?,
+        br#"{"ok":true}"#
+    );
 
     let norm = normalize_path_lexical(Path::new("/a/b/../c/./d.txt"));
     assert_eq!(norm, Path::new("/a/c/d.txt"));
@@ -145,7 +148,7 @@ fn scan_unit_deserialize_enums(src_dir: &Path) -> Result<Vec<(String, bool)>, st
     files.sort();
     let mut found = Vec::new();
     for path in files {
-        let text = std::fs::read_to_string(&path)?;
+        let text = bistre_protocol::read_bounded_to_string(&path, 4 * 1024 * 1024)?;
         let lines: Vec<&str> = text.lines().collect();
         for (idx, line) in lines.iter().enumerate() {
             let trimmed = line.trim();

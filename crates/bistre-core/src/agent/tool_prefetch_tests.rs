@@ -536,7 +536,7 @@ fn tool_prefetch_prod_files_stay_within_450_sloc_budget() -> TestResult {
         "src/agent/tool_prefetch.rs",
         "src/agent/tool_prefetch/plan.rs",
     ] {
-        let src = std::fs::read_to_string(manifest.join(rel))?;
+        let src = bistre_protocol::read_bounded_to_string(&manifest.join(rel), 16 * 1024 * 1024)?;
         let sloc = src
             .lines()
             .filter(|l| {

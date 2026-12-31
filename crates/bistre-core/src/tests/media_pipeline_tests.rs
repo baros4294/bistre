@@ -393,7 +393,7 @@ async fn media_fallback_runs_audio_concurrently_dedups_preserves_order()
 fn parse_ffmpeg_log(log_path: &Path) -> Result<(usize, usize), Box<dyn std::error::Error>> {
     let mut events = Vec::new();
     let mut starts = 0_usize;
-    for line in std::fs::read_to_string(log_path)?.lines() {
+    for line in bistre_protocol::read_bounded_to_string(log_path, 16 * 1024 * 1024)?.lines() {
         let mut p = line.split_whitespace();
         let kind = p.next().unwrap_or("");
         let ts = match p.nth(1).map(str::parse::<u64>) {

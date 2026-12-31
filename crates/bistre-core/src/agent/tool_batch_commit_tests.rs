@@ -214,7 +214,8 @@ async fn pre_dispatch_failure_fail_closed_non_idempotent_fail_open()
         .await?;
 
     assert!(outcome.any_succeeded);
-    let disk_contents = std::fs::read_to_string(fx.ws.join("file_1.txt"))?;
+    let disk_contents =
+        bistre_protocol::read_bounded_to_string(&fx.ws.join("file_1.txt"), 16 * 1024 * 1024)?;
     assert_eq!(disk_contents, "contents of file 1\n");
 
     let nodes = fx.engine.storage.list_nodes(&fx.thread_id)?;

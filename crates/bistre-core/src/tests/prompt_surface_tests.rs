@@ -111,7 +111,8 @@ fn prompt_surface_prefix_is_pinned_stable_per_dialect() -> Result<(), Box<dyn st
             }
             bistre_protocol::atomic_write_bytes(&path, rendered.as_bytes())?;
         }
-        let golden = std::fs::read_to_string(&path)?.replace("\r\n", "\n");
+        let golden =
+            bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?.replace("\r\n", "\n");
         assert_eq!(
             rendered,
             golden,

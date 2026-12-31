@@ -319,7 +319,7 @@ fn structural_capability_sandbox_invariants_hold() -> Result<(), Box<dyn std::er
         let path = entry.path();
         if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let src = std::fs::read_to_string(&path)?;
+            let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
             tool_batch_files.push((name, src));
         }
     }

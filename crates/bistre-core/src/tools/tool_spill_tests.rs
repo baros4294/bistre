@@ -209,7 +209,7 @@ fn write_blob_atomically_enforces_filename_confinement_utf8() -> TestResult {
         .first()
         .map(std::fs::DirEntry::path)
         .ok_or("missing spilled file")?;
-    let saved_text = std::fs::read_to_string(&saved_path)?;
+    let saved_text = bistre_protocol::read_bounded_to_string(&saved_path, 16 * 1024 * 1024)?;
     assert!(saved_text.len() <= 17);
     assert!(utf8_body.starts_with(&saved_text));
     Ok(())

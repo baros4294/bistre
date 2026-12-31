@@ -354,7 +354,10 @@ mod tests {
         let ok_file = dir.path().join("private.dat");
         crate::write_atomic_restricted(&ok_file, b"ok")?;
         crate::pipe_identity::restrict_path_owner_only(&ok_file)?;
-        assert_eq!(std::fs::read(&ok_file)?, b"ok");
+        assert_eq!(
+            bistre_protocol::read_bounded_bytes(&ok_file, 16 * 1024 * 1024)?,
+            b"ok"
+        );
         Ok(())
     }
 

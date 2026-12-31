@@ -43,6 +43,9 @@ pub struct WorkspaceIndex {
     pub(crate) crate_test_modules: BTreeSet<String>,
     pub(crate) orphan_refs: BTreeMap<String, Vec<String>>,
     pub(crate) crate_rust_idents: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) app_settings_fields: Vec<settings_checks::AppSettingFieldMeta>,
+    pub(crate) settings_ui_anchors: BTreeSet<String>,
+    pub(crate) c_abi_exports: BTreeMap<String, Vec<orphan_checks::c_abi::CAbiExport>>,
 }
 
 impl WorkspaceIndex {
@@ -103,6 +106,9 @@ impl WorkspaceIndex {
             crate_test_modules: BTreeSet::new(),
             orphan_refs: BTreeMap::new(),
             crate_rust_idents: BTreeMap::new(),
+            app_settings_fields: Vec::new(),
+            settings_ui_anchors: BTreeSet::new(),
+            c_abi_exports: BTreeMap::new(),
         }
     }
 
@@ -110,6 +116,9 @@ impl WorkspaceIndex {
         let mut mod_decls = BTreeMap::new();
         let mut orphan_refs = BTreeMap::new();
         let mut crate_rust_idents = BTreeMap::new();
+        let mut app_settings_fields = Vec::new();
+        let mut settings_ui_anchors = BTreeSet::new();
+        let mut c_abi_exports = BTreeMap::new();
 
         for (rel, src) in &self.files {
             if !is_rs_file(rel) || !(rel.starts_with("crates/") || rel.starts_with("tools/")) {
@@ -127,12 +136,24 @@ impl WorkspaceIndex {
                 if let Some(idents) = settings_checks::extract_crate_idents(rel, &ast) {
                     crate_rust_idents.insert(rel.clone(), idents);
                 }
+                if let Some(fields) = settings_checks::extract_app_settings_meta(rel, &ast) {
+                    app_settings_fields = fields;
+                }
+                if let Some(anchors) = settings_checks::extract_settings_ui_anchors(rel, &ast) {
+                    settings_ui_anchors.extend(anchors);
+                }
+                if let Some(exports) = orphan_checks::c_abi::extract_c_abi_exports(rel, &ast) {
+                    c_abi_exports.insert(rel.clone(), exports);
+                }
             }
         }
 
         self.crate_test_modules = compute_test_modules_from_decls(&mod_decls);
         self.orphan_refs = orphan_refs;
         self.crate_rust_idents = crate_rust_idents;
+        self.app_settings_fields = app_settings_fields;
+        self.settings_ui_anchors = settings_ui_anchors;
+        self.c_abi_exports = c_abi_exports;
     }
 
     /// Returns cached UTF-8 contents for `rel`, if tracked and readable.
