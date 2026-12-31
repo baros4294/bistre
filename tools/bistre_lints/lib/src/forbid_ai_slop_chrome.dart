@@ -31,10 +31,42 @@ import 'package:bistre_lints/src/target_path.dart';
 ///    (`FolioSurface.callout`, `BistreRadius.card`/`chip`) with uniform `1 px`
 ///    hairline borders is allowed.
 abstract final class ForbidAiSlopChromeRule {
+  static const String ruleName = 'bistre_forbid_ai_slop_chrome';
+
   static const BistreLintCode code = BistreLintCode(
-    'bistre_forbid_ai_slop_chrome',
-    'AI-slop UI chrome detected (gratuitous gradient, heavy/raw BoxShadow glow, nested bordered box-in-box, decorative emoji in UI copy, or standalone colorized left-border blockquote/callout bar without rounded-rectangle corners).',
-    correctionMessage: 'Use stepped Sepia Book tonal surfaces, pair colorized left-border accents with rounded-rectangle corners (or use rounded-rectangle FolioSurface.callout containers with uniform 1px borderHairline borders), pre-compiled .vec icons, and approved theme shadow tokens (see docs/UI_DESIGN.md).',
+    ruleName,
+    'Forbidden UI chrome: gratuitous gradients, heavy/raw BoxShadow glows, nested bordered boxes, decorative emoji, and standalone colorized left-border bars violate Bistre surface grammar.',
+    correctionMessage: 'Use stepped tonal surfaces, rounded-rectangle containers with 1px borderHairline borders, pre-compiled .vec icons, and approved theme shadow tokens (see docs/UI_DESIGN.md).',
+  );
+
+  static const BistreLintCode gradientCode = BistreLintCode(
+    ruleName,
+    'Gratuitous UI gradient: gradients outside the audited fade/HSV shader allowlist break flat stepped tonal surfaces.',
+    correctionMessage: 'Use stepped BistreThemeData tonal fills instead of BoxDecoration gradients or Linear/Radial/SweepGradient (see docs/UI_DESIGN.md).',
+  );
+
+  static const BistreLintCode shadowCode = BistreLintCode(
+    ruleName,
+    'Heavy or raw BoxShadow glow: inline shadows with blurRadius > 16, spreadRadius > 4, or raw Color(...) literals introduce neon chrome.',
+    correctionMessage: 'Reuse approved elevation shadows from bistre_decorations.dart or theme tokens within blur <= 16 and spread <= 4 (see docs/UI_DESIGN.md).',
+  );
+
+  static const BistreLintCode nestedBorderCode = BistreLintCode(
+    ruleName,
+    'Nested bordered box-in-box: wrapping a bordered DecoratedBox, Container, or FolioSurface directly inside another bordered box creates visual clutter.',
+    correctionMessage: 'Remove the inner border (e.g. FolioSurface(bordered: false)) or separate sections with FolioDivider hairlines (see docs/UI_DESIGN.md).',
+  );
+
+  static const BistreLintCode emojiCode = BistreLintCode(
+    ruleName,
+    'Decorative emoji in UI copy: emoji codepoints in Flutter UI strings break consistent vector iconography.',
+    correctionMessage: 'Remove the decorative emoji and render a pre-compiled .vec icon via BistreUiIcon (see docs/UI_DESIGN.md).',
+  );
+
+  static const BistreLintCode blockquoteBorderCode = BistreLintCode(
+    ruleName,
+    'Standalone colorized left-border bar: left/start borders wider than 1.5 dp or colorized accent bars without rounded-rectangle corners violate surface grammar.',
+    correctionMessage: 'Pair colorized left-border accents with rounded-rectangle corners or use FolioSurface.callout with a 1px borderHairline border (see docs/UI_DESIGN.md).',
   );
 
   static const double _maxInlineShadowBlur = 16.0;
@@ -84,8 +116,9 @@ abstract final class ForbidAiSlopChromeRule {
     return false;
   }
 
-  /// Pure helper for unit tests and plugin visitor.
-  static bool isCallViolation(
+  /// Pure helper returning the specific sub-rule [BistreLintCode] on violation,
+  /// or `null` when compliant.
+  static BistreLintCode? findCallViolation(
     AstNode node,
     ArgumentList args, {
     Set<String>? importPrefixes,
@@ -93,29 +126,29 @@ abstract final class ForbidAiSlopChromeRule {
   }) {
     final prefixes = importPrefixes ?? collectImportPrefixes(node);
     final target = extractCallTarget(node, prefixes);
-    if (target == null) return false;
+    if (target == null) return null;
     final relPath = filePath == null ? null : repoRelativePath(filePath);
 
     if (target.typeName == 'BoxDecoration' &&
         hasNonNullNamedArg(args, 'gradient') &&
         !_allowedGradientFiles.contains(relPath)) {
-      return true;
+      return gradientCode;
     }
 
     if (_gradientTypes.contains(target.typeName) &&
         !_allowedGradientFiles.contains(relPath)) {
-      return true;
+      return gradientCode;
     }
 
     if (target.typeName == 'BoxShadow' &&
         !_allowedShadowTokenFiles.contains(relPath) &&
         _isHeavyOrRawShadow(args, prefixes)) {
-      return true;
+      return shadowCode;
     }
 
     if (_isBorderedBoxNode(node, args, prefixes) &&
         _hasDirectBorderedChild(args, prefixes)) {
-      return true;
+      return nestedBorderCode;
     }
 
     if ((target.typeName == 'Border' &&
@@ -134,11 +167,26 @@ abstract final class ForbidAiSlopChromeRule {
               'end',
               prefixes,
             ))) {
-      return true;
+      return blockquoteBorderCode;
     }
 
-    return false;
+    return null;
   }
+
+  /// Convenience predicate for unit tests.
+  static bool isCallViolation(
+    AstNode node,
+    ArgumentList args, {
+    Set<String>? importPrefixes,
+    String? filePath,
+  }) =>
+      findCallViolation(
+        node,
+        args,
+        importPrefixes: importPrefixes,
+        filePath: filePath,
+      ) !=
+      null;
 
   static bool _isHeavyOrRawShadow(ArgumentList args, Set<String> prefixes) {
     for (final arg in args.arguments) {

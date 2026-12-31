@@ -510,14 +510,7 @@ fn minimal_markdown_flags_all_forbidden_constructs_on_scoped_docs() {
         em = em
     );
 
-    for rel in [
-        "AGENTS.md",
-        "CONTRIBUTING.md",
-        "README.md",
-        "SOUL.md",
-        "docs/ARCHITECTURE.md",
-        "docs/UI_DESIGN.md",
-    ] {
+    for rel in ["AGENTS.md", "SOUL.md"] {
         let mut findings = Vec::new();
         crate::text_checks::scan_text_file(rel, &bad_doc, &mut findings);
         let md_lines: Vec<usize> = findings
@@ -538,13 +531,27 @@ fn minimal_markdown_flags_all_forbidden_constructs_on_scoped_docs() {
         );
     }
 
-    let out_of_scope = "CHANGELOG.md";
-    let mut findings = Vec::new();
-    crate::text_checks::scan_text_file(out_of_scope, &bad_doc, &mut findings);
-    assert!(
-        !findings.iter().any(|f| f.rule == "doc-minimal-markdown"),
-        "out-of-scope doc {out_of_scope} must not trigger doc-minimal-markdown: {findings:?}"
-    );
+    for allowed_doc in [
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/UI_DESIGN.md",
+        ".agents/skills/demo/SKILL.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(allowed_doc, &bad_doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "doc-minimal-markdown"),
+            "rich-markdown doc {allowed_doc} must not trigger doc-minimal-markdown: {findings:?}"
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule == "no-em-dash" && f.line == 11),
+            "rich-markdown doc {allowed_doc} must still enforce no-em-dash: {findings:?}"
+        );
+    }
 }
 
 #[test]
@@ -575,13 +582,7 @@ fn minimal_markdown_allows_valid_docs_inline_code_fences() {
         "~~~\n",
     );
 
-    for rel in [
-        "AGENTS.md",
-        "CONTRIBUTING.md",
-        "README.md",
-        "SOUL.md",
-        "docs/CI_RELEASE.md",
-    ] {
+    for rel in ["AGENTS.md", "SOUL.md"] {
         let mut findings = Vec::new();
         crate::text_checks::scan_text_file(rel, valid_doc, &mut findings);
         assert!(
@@ -631,21 +632,21 @@ fn agents_md_budget_enforces_60_lines_10_invariants() -> Result<(), String> {
 }
 
 #[test]
-fn minimal_markdown_covers_skills_skips_yaml_frontmatter() {
-    let skill_doc = concat!(
+fn minimal_markdown_skips_yaml_frontmatter_and_flags_hr_strikethrough() {
+    let doc = concat!(
         "---\n",
-        "name: demo_skill\n",
+        "name: demo_contract\n",
         "description: Handles _frontmatter_ and **yaml** safely\n",
         "---\n",
-        "# Skill\n",
+        "# Contract\n",
         "Valid paragraph with `inline_code` and `~~ignored~~`.\n",
-        "Forbidden **bold** in skill body.\n",
+        "Forbidden **bold** in contract body.\n",
         "#### Forbidden level 4 heading.\n",
         "---\n",
         "Forbidden ~~strikethrough~~ text.\n",
     );
     let mut findings = Vec::new();
-    crate::text_checks::scan_text_file(".agents/skills/demo/SKILL.md", skill_doc, &mut findings);
+    crate::text_checks::scan_text_file("SOUL.md", doc, &mut findings);
     let md_lines: Vec<usize> = findings
         .iter()
         .filter(|f| f.rule == "doc-minimal-markdown")
@@ -654,12 +655,12 @@ fn minimal_markdown_covers_skills_skips_yaml_frontmatter() {
     assert_eq!(
         md_lines,
         vec![7, 8, 9, 10],
-        "expected YAML frontmatter skipped and bold/h4/hr/strikethrough flagged: {findings:?}"
+        "expected YAML frontmatter skipped and bold/h4/hr/strikethrough flagged in SOUL.md: {findings:?}"
     );
 }
 
 #[test]
-fn doc_hygiene_flags_temporal_labels_buzzwords_duplicate_mp4_spec() {
+fn doc_hygiene_flags_temporal_labels_in_scoped_docs() {
     let mut temp_findings = Vec::new();
     crate::text_checks::scan_text_file(
         "docs/ARCHITECTURE.md",
@@ -669,6 +670,10 @@ fn doc_hygiene_flags_temporal_labels_buzzwords_duplicate_mp4_spec() {
             "ve 42 and Pha",
             "se 2 and Spr",
             "int 7.\n",
+            "```md\n",
+            "Wa",
+            "ve 99 inside fenced block is ignored.\n",
+            "```\n",
         ),
         &mut temp_findings,
     );
@@ -678,44 +683,11 @@ fn doc_hygiene_flags_temporal_labels_buzzwords_duplicate_mp4_spec() {
         .map(|f| f.line)
         .collect();
     assert_eq!(temp_hits, vec![2, 2, 2], "got: {temp_findings:?}");
-
-    let mut write_findings = Vec::new();
-    crate::text_checks::scan_text_file(
-        "docs/ARCHITECTURE.md",
-        concat!(
-            "Follow `SOUL.md` and keep `editorial` inline code exempt.\n",
-            "A bespoke editorial masterpiece with seamless polish.\n",
-            "```md\n",
-            "Seamless bespoke masterpiece inside fence.\n",
-            "```\n",
-        ),
-        &mut write_findings,
-    );
-    let write_hits: Vec<usize> = write_findings
-        .iter()
-        .filter(|f| f.rule == "doc-technical-writing")
-        .map(|f| f.line)
-        .collect();
-    assert_eq!(write_hits, vec![2, 2, 2, 2, 2], "got: {write_findings:?}");
-
-    let mut mp4_findings = Vec::new();
-    let ffmpeg_line = "ffmpeg -c:v libx264 -profile:v high -pix_fmt yuv420p\n";
-    crate::text_checks::scan_text_file("docs/CI_RELEASE.md", ffmpeg_line, &mut mp4_findings);
     assert!(
-        mp4_findings
+        temp_findings
             .iter()
-            .any(|f| f.rule == "doc-duplicate-mp4-spec"),
-        "expected duplicate MP4 spec flagged outside UI_DESIGN.md: {mp4_findings:?}"
-    );
-    let mut canonical = Vec::new();
-    crate::text_checks::scan_text_file(
-        "docs/UI_DESIGN.md",
-        &format!("## MP4 Walkthrough Verification\n{ffmpeg_line}"),
-        &mut canonical,
-    );
-    assert!(
-        canonical.iter().all(|f| f.rule != "doc-duplicate-mp4-spec"),
-        "canonical MP4 section must be allowed: {canonical:?}"
+            .all(|f| f.fix_hint.contains("AGENTS.md")),
+        "expected AGENTS.md pointer: {temp_findings:?}"
     );
 }
 

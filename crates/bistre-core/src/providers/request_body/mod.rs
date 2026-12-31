@@ -135,7 +135,6 @@ pub(crate) struct StreamFallbackInput<'a, 'o, S> {
 
 /// Builds the primary dialect-specific streaming request only (never eagerly serializes fallback).
 #[expect(
-    clippy::too_many_arguments,
     clippy::needless_pass_by_value,
     reason = "Explicit immutable parameters keep wire serialization pure and preserve the public signature."
 )]

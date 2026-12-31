@@ -1,4 +1,5 @@
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/overlays/popover_geometry.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -10,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_helpers.dart';
+import 'ui_guard_helpers.dart';
 
 void main() {
   test('PopoverGeometry flips tall preferBelow menu above cramped edge', () {
@@ -172,46 +174,67 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('Settings dropdown column keeps uniform width on desktop', (
+  testWidgets('Guard 2: Settings dropdown column aligns width, chevrons', (
     tester,
   ) async {
-    await pumpFresh(
-      tester,
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            settingsDropdownRow<String>(
-              dropdownKey: const ValueKey('guard_dd_one'),
-              label: 'Color mode',
-              selected: 'day',
-              options: const [
-                BistreDropdownOption(value: 'day', label: 'Light Bistre'),
-                BistreDropdownOption(value: 'night', label: 'Dark Bistre'),
+    for (final dir in <TextDirection>[TextDirection.ltr, TextDirection.rtl]) {
+      await pumpFresh(
+        tester,
+        Directionality(
+          textDirection: dir,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                settingsDropdownRow<String>(
+                  dropdownKey: const ValueKey('guard_dd_one'),
+                  label: 'Color mode',
+                  selected: 'day',
+                  options: const [
+                    BistreDropdownOption(value: 'day', label: 'Light Bistre'),
+                    BistreDropdownOption(value: 'night', label: 'Dark Bistre'),
+                  ],
+                  onSelected: (_) {},
+                ),
+                settingsDropdownRow<String>(
+                  dropdownKey: const ValueKey('guard_dd_two'),
+                  label: 'Accent color',
+                  selected: 'brass',
+                  options: const [
+                    BistreDropdownOption(
+                      value: 'brass',
+                      label: 'Burnished Brass',
+                    ),
+                    BistreDropdownOption(value: 'pine', label: 'Pine'),
+                  ],
+                  onSelected: (_) {},
+                ),
               ],
-              onSelected: (_) {},
             ),
-            settingsDropdownRow<String>(
-              dropdownKey: const ValueKey('guard_dd_two'),
-              label: 'Accent color',
-              selected: 'brass',
-              options: const [
-                BistreDropdownOption(value: 'brass', label: 'Burnished Brass'),
-                BistreDropdownOption(value: 'pine', label: 'Pine'),
-              ],
-              onSelected: (_) {},
-            ),
-          ],
+          ),
         ),
-      ),
-      size: const Size(1440, 900),
-      settle: true,
-    );
+        size: const Size(1440, 900),
+        settle: true,
+      );
 
-    final r1 = tester.getRect(find.byKey(const ValueKey('guard_dd_one')));
-    final r2 = tester.getRect(find.byKey(const ValueKey('guard_dd_two')));
-    expect((r1.width - r2.width).abs(), lessThanOrEqualTo(0.5));
-    expect((r1.right - r2.right).abs(), lessThanOrEqualTo(0.5));
+      final dd1 = find.byKey(const ValueKey('guard_dd_one'));
+      final dd2 = find.byKey(const ValueKey('guard_dd_two'));
+      expectUniformColumnControls(
+        tester,
+        <Finder>[dd1, dd2],
+        chevrons: <Finder>[
+          find.descendant(
+            of: dd1,
+            matching: find.byType(VSyncDisclosureChevron),
+          ),
+          find.descendant(
+            of: dd2,
+            matching: find.byType(VSyncDisclosureChevron),
+          ),
+        ],
+        isRtl: dir == TextDirection.rtl,
+      );
+    }
   });
 }

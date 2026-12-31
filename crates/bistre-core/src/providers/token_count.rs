@@ -47,10 +47,6 @@ fn count_headers(dialect: ProviderDialect, options: &StreamRequestOptions<'_>) -
     headers
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep count-request construction pure and aligned with request_body."
-)]
 fn build_count_payload_and_key(
     provider: &ProviderProfile,
     model: &str,
@@ -171,10 +167,6 @@ async fn send_count_request(
 
 /// Synchronously looks up an already-cached exact input token count for the request payload
 /// without performing any network I/O.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters mirror build_count_wire_request."
-)]
 pub(crate) fn lookup_cached_input_tokens(
     cache: &ExactTokenCountCache,
     provider: &ProviderProfile,
@@ -205,10 +197,6 @@ pub(crate) fn lookup_cached_input_tokens(
 
 /// Counts exact input tokens via the provider's official endpoint with bounded TTL/LRU caching
 /// and graceful `None` fallback on errors, timeouts, unauthenticated states, or unsupported dialects.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters match stream_completion and avoid hidden global state."
-)]
 pub(crate) async fn count_exact_input_tokens(
     client: &HttpClient,
     cache: &ExactTokenCountCache,
@@ -237,10 +225,6 @@ pub(crate) async fn count_exact_input_tokens(
     .await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit timeout parameter enables deterministic timeout fallback tests."
-)]
 pub(crate) async fn count_exact_input_tokens_with_timeout(
     client: &HttpClient,
     cache: &ExactTokenCountCache,

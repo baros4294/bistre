@@ -6,7 +6,7 @@ use quote::ToTokens;
 use syn::Attribute;
 
 pub(crate) use predicates::{
-    find_banned_brand, has_literal_store_true, is_hardcoded_model_literal, is_secret_field,
+    has_literal_store_true, is_hardcoded_model_literal, is_secret_field,
     is_without_rowid_large_table,
 };
 

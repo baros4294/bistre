@@ -55,7 +55,7 @@ class SettingsSubpageHeader extends StatelessWidget {
           focusNode: headingFocusNode,
         ).exp,
       ],
-      if (trailing case final extra?) extra,
+      ?trailing,
     ], max: true);
   }
 }
@@ -221,7 +221,7 @@ class SettingsLabeledInput extends StatelessWidget {
     this.errorText,
     this.hasError = false,
     this.textDirection,
-    this.technical = false,
+    required this.technical,
   });
 
   final String label, placeholder;
@@ -279,7 +279,7 @@ class SettingsInputActionBar extends StatelessWidget {
     this.narrowMaxLines = 1,
     this.extraActions = const [],
     this.textDirection,
-    this.technical = false,
+    required this.technical,
   });
 
   final TextEditingController controller;
@@ -373,7 +373,7 @@ class SettingsInputRow extends StatelessWidget {
     this.onSubmitted,
     this.anchorKey,
     this.textDirection,
-    this.technical = false,
+    required this.technical,
   });
 
   final String label, placeholder;

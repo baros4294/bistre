@@ -66,8 +66,8 @@ fn scan_forbidden_l10n_key_name(rel: &str, src: &str, findings: &mut Vec<Finding
                     rel,
                     line_number_at(src, i),
                     "i18n-no-enum-name",
-                    "Accessing `.name` on `L10nKey` prevents Dart AOT enum name tree-shaking.",
-                    "Use a static fallback string or numeric `key.index` instead of `.name`.",
+                    "AOT tree-shaking blocked: accessing `.name` on `L10nKey` retains every enum name string in release binaries.",
+                    "Use a static fallback string or numeric `key.index` instead of `.name` (see `docs/UI_DESIGN.md`).",
                 ));
             }
             i = end.max(i + 1);
@@ -83,8 +83,10 @@ fn scan_forbidden_l10n_key_name(rel: &str, src: &str, findings: &mut Vec<Finding
                     rel,
                     line_number_at(src, i),
                     "i18n-no-enum-name",
-                    format!("Accessing `.name` on `L10nKey` variable `{ident}` prevents Dart AOT enum name tree-shaking."),
-                    "Use a static fallback string or numeric `key.index` instead of `.name`.",
+                    format!(
+                        "AOT tree-shaking blocked: accessing `.name` on `L10nKey` variable `{ident}` retains every enum name string in release binaries."
+                    ),
+                    "Use a static fallback string or numeric `key.index` instead of `.name` (see `docs/UI_DESIGN.md`).",
                 ));
             }
             i = end;
@@ -247,9 +249,9 @@ fn validate_direct_t_args(
                     line,
                     "i18n-callsite-placeholders",
                     format!(
-                        "Call to `L10nKey.{ident}` (`{key}`) omits required placeholder(s) {expected:?}."
+                        "Missing localization placeholders: call to `L10nKey.{ident}` (`{key}`) omits required placeholder(s) {expected:?}."
                     ),
-                    "Pass a placeholder map containing every required ICU placeholder name.",
+                    "Pass a placeholder map containing every required ICU placeholder name (see `docs/UI_DESIGN.md`).",
                 ));
             }
         }
@@ -277,9 +279,9 @@ fn validate_direct_t_args(
             line,
             "i18n-callsite-placeholders",
             format!(
-                "Call to zero-placeholder key `L10nKey.{first_ident}` (`{key}`) passes unexpected placeholder arguments."
+                "Unexpected localization arguments: zero-placeholder key `L10nKey.{first_ident}` (`{key}`) received placeholder arguments."
             ),
-            "Remove the second argument when calling a zero-placeholder localization key.",
+            "Remove the second argument when calling a zero-placeholder localization key (see `docs/UI_DESIGN.md`).",
         ));
     }
 }
@@ -311,9 +313,9 @@ fn validate_keys_against_map(
                 line,
                 "i18n-callsite-placeholders",
                 format!(
-                    "Call to zero-placeholder key `L10nKey.{ident}` (`{key}`) passes an unexpected placeholder map."
+                    "Unexpected localization map: zero-placeholder key `L10nKey.{ident}` (`{key}`) received a placeholder map."
                 ),
-                "Remove the placeholder map argument for zero-placeholder localization keys.",
+                "Remove the placeholder map argument for zero-placeholder localization keys (see `docs/UI_DESIGN.md`).",
             ));
         }
         return;
@@ -335,9 +337,9 @@ fn validate_keys_against_map(
             line,
             "i18n-callsite-placeholders",
             format!(
-                "Call to `L10nKey.{ident}` (`{key}`) passes unknown/extra placeholder(s) {unexpected:?} (provided {provided:?}, expected {expected:?})."
+                "Unknown localization placeholders: call to `L10nKey.{ident}` (`{key}`) passes extra placeholder(s) {unexpected:?} (provided {provided:?}, expected {expected:?})."
             ),
-            "Remove extra or misspelled placeholder keys so they match l10n/catalog/en.bistre-l10n.json.",
+            "Remove extra or misspelled placeholder keys to match `l10n/catalog/en.bistre-l10n.json` (see `docs/UI_DESIGN.md`).",
         ));
     }
 }
@@ -371,9 +373,9 @@ fn report_missing_placeholders(
                 line,
                 "i18n-callsite-placeholders",
                 format!(
-                    "Call to `L10nKey.{ident}` (`{key}`) is missing placeholder(s) {missing:?} (provided {provided:?}, expected {expected:?})."
+                    "Missing localization placeholders: call to `L10nKey.{ident}` (`{key}`) omits {missing:?} (provided {provided:?}, expected {expected:?})."
                 ),
-                "Align the call-site placeholder map keys with l10n/catalog/en.bistre-l10n.json.",
+                "Align the call-site placeholder map keys with `l10n/catalog/en.bistre-l10n.json` (see `docs/UI_DESIGN.md`).",
             ));
         }
     }

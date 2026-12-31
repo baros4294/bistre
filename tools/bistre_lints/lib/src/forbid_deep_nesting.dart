@@ -14,7 +14,7 @@ abstract final class ForbidDeepNestingRule {
 
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_deep_nesting',
-    'Control-flow nesting exceeds the maximum allowed depth of 6.',
+    'Excessive control-flow nesting: nesting depth exceeds 6 levels and hurts readability and maintainability.',
     correctionMessage: 'Flatten control flow with early returns, guard clauses, or extract a focused helper (see SOUL.md and docs/ARCHITECTURE.md).',
   );
 

@@ -1,17 +1,16 @@
 //! Consolidated Bistre developer CLI library (`bistre-tool`).
 //!
-//! Provides Rust AST safety lints, fast text hygiene (zero em-dash, banned approximation
-//! phrasing, credential scan), FFI and crate-boundary isolation checks, i18n catalog
+//! Provides Rust AST safety lints, fast text hygiene (zero em-dash, credential scan,
+//! deprecated shims), FFI and crate-boundary isolation checks, i18n catalog
 //! validation/generation, Android 16 KiB ELF/APK verification, workflow config parity
 //! guards, and unified app version management.
 
 mod allowlist_checks;
 mod apk_zip;
 pub mod asset_checks;
-pub(crate) mod async_blocking;
+pub(crate) mod async_rpc_checks;
 mod attr_checks;
 mod checks;
-pub mod color_checks;
 pub mod doc_checks;
 pub mod elf;
 mod fs_read_checks;
@@ -21,15 +20,13 @@ mod host_guards_native;
 pub mod i18n;
 pub mod io_util;
 mod json_dom_checks;
-pub mod lints_registry_checks;
-pub mod naming_checks;
 pub mod orphan_checks;
 pub mod perf;
 pub mod release_prepare;
+pub(crate) mod rust_boundary_checks;
 mod scan_util;
 pub mod settings_checks;
 pub mod size_check;
-pub mod slop_checks;
 pub mod text_checks;
 pub mod verify_apk;
 pub mod version;
@@ -80,10 +77,7 @@ impl Finding {
 
 pub use allowlist_checks::check_stale_guard_allowlists;
 #[cfg(test)]
-pub(crate) use allowlist_checks::{
-    check_allowlist_dirs, check_allowlist_paths, check_dart_lint_allowlists,
-};
-pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
+pub(crate) use allowlist_checks::{check_allowlist_paths, check_dart_lint_allowlists};
 pub use workspace::WorkspaceIndex;
 pub(crate) use workspace::normalize_posix_rel;
 
@@ -149,7 +143,6 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         idx.orphan_refs = stage.meta.orphan_refs;
         idx.crate_rust_idents = stage.meta.crate_rust_idents;
 
-        naming_checks::check_repo_file_names(&idx.tracked_paths, &mut findings);
         if !staged {
             orphan_checks::check_orphaned_rust_files(&idx, &mut findings);
             settings_checks::check_dead_app_settings_fields(&idx, &mut findings);
@@ -220,12 +213,11 @@ fn run_fast_repo_checks(idx: &WorkspaceIndex) -> Vec<Finding> {
     text_checks::check_rust_toolchain_sync(idx, &mut findings);
     doc_checks::verify_readme_toolchain_parity(idx, &mut findings);
     text_checks::check_analysis_options_excludes(idx, &mut findings);
+    text_checks::check_bistre_lints_plugin_disabled(idx, &mut findings);
     check_stale_guard_allowlists(idx, &mut findings);
-    lints_registry_checks::check_bistre_lints_registry_sync(idx, &mut findings);
     doc_checks::check_doc_links(idx, &mut findings);
     doc_checks::check_doc_refs(idx, &mut findings);
     workflow_checks::run_all_workflow_checks(idx, &mut findings);
-    color_checks::check_bistre_palette_colors(idx, &mut findings);
     asset_checks::check_flutter_assets(idx, &mut findings);
     orphan_checks::check_dead_c_abi_exports(idx, &mut findings);
     settings_checks::check_settings_ui_parity(idx, &mut findings);
@@ -247,13 +239,11 @@ fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
     let is_rust_workspace =
         workspace::is_rs_file(rel) && (rel.starts_with("crates/") || rel.starts_with("tools/"));
     if !is_rust_workspace {
-        naming_checks::scan_history_noise_with_ast(rel, text, None, &mut out.findings);
         return;
     }
 
     match syn::parse_file(text) {
         Ok(ast) => {
-            naming_checks::scan_history_noise_with_ast(rel, text, Some(&ast), &mut out.findings);
             if let Some(src_rel) = orphan_checks::crate_src_root(rel) {
                 let refs = orphan_checks::collect_referenced_files(&src_rel, rel, &ast);
                 out.orphan_refs.push((rel.to_owned(), refs));
@@ -276,14 +266,13 @@ fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
             }
         }
         Err(err) => {
-            naming_checks::scan_history_noise_with_ast(rel, text, None, &mut out.findings);
             if rel.starts_with("crates/") {
                 out.findings.push(Finding::error(
                     rel,
                     err.span().start().line,
                     "rust-parse-error",
-                    format!("Failed to parse Rust file with syn: {err}"),
-                    "Fix the Rust syntax error before running checks.",
+                    format!("Rust AST parse failed: `syn` could not parse file ({err})."),
+                    "Fix the Rust syntax error before running checks (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }
@@ -408,8 +397,8 @@ fn run_formatting_check(repo_root: &Path) -> Vec<Finding> {
                 "Cargo.toml",
                 1,
                 "rustfmt",
-                format!("Rust formatting drift detected: {detail}"),
-                "Run `cargo fmt --all`.",
+                format!("Rust formatting drift: `cargo fmt --all -- --check` reported {detail}."),
+                "Run `cargo fmt --all` (see `docs/CI_RELEASE.md`).",
             ));
         }
         Err(err) => {
@@ -417,8 +406,8 @@ fn run_formatting_check(repo_root: &Path) -> Vec<Finding> {
                 "Cargo.toml",
                 1,
                 "rustfmt",
-                format!("Failed to run cargo fmt: {err}"),
-                "Ensure rustfmt is installed.",
+                format!("Rustfmt invocation failed: could not execute `cargo fmt` ({err})."),
+                "Install `rustfmt` via rustup and re-run `just check` (see `docs/CI_RELEASE.md`).",
             ));
         }
     }
@@ -452,8 +441,8 @@ pub fn lint_source_map(sources: &BTreeMap<String, String>) -> Vec<Finding> {
                     rel,
                     line,
                     "rust-parse-error",
-                    format!("Failed to parse Rust file with syn: {err}"),
-                    "Fix the Rust syntax error before running checks.",
+                    format!("Rust AST parse failed: `syn` could not parse file ({err})."),
+                    "Fix the Rust syntax error before running checks (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }

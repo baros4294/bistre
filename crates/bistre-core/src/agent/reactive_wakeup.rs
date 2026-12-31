@@ -121,10 +121,6 @@ fn has_pending_steering(storage: &StorageHandle, thread_id: &str) -> bool {
 /// async subagents remain active, and finally `goal_check` rehook only when zero tasks are
 /// active and the reply ended normally.
 #[cfg(feature = "desktop-host")]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Coordinates steering, reactive background task suspension, and goal-check handoff."
-)]
 pub(crate) async fn resolve_turn_continuation(
     storage: &StorageHandle,
     services: &StreamServices,
@@ -242,10 +238,6 @@ pub(crate) async fn resolve_turn_continuation(
 }
 
 #[cfg(not(feature = "desktop-host"))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Matches desktop-host continuation signature without background-task polling."
-)]
 pub(crate) async fn resolve_turn_continuation(
     storage: &StorageHandle,
     _services: &StreamServices,

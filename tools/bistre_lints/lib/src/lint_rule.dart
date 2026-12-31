@@ -25,7 +25,8 @@ final class LintViolation {
   final int column;
   final BistreLintCode code;
 
-  String format() => '$filePath:$line:$column [${code.name}] ${code.message}';
+  String format() =>
+      '$filePath:$line:$column [${code.name}] ${code.message} ${code.correctionMessage}';
 
   static int compare(LintViolation a, LintViolation b) {
     final fileCmp = a.filePath.compareTo(b.filePath);

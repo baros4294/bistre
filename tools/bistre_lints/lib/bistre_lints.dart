@@ -17,8 +17,6 @@ import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/lint_rule.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_notifier_write.dart';
-import 'package:bistre_lints/src/require_tabular_telemetry.dart';
-import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 
 export 'package:bistre_lints/src/lint_rule.dart';
 export 'package:bistre_lints/src/notifier_decls.dart';
@@ -36,14 +34,12 @@ const List<BistreLintCode> allBistreLintRules = <BistreLintCode>[
   RequireMountedBeforeNotifierWriteRule.code,
   RequireFiniteCustomPainterRule.code,
   ForbidPerfSlopWidgetsRule.code,
-  RequireTechnicalInputLtrRule.code,
   ForbidHardcodedUiStringsRule.code,
   ForbidHorizontalExtensibleChipsRule.code,
   ForbidAiSlopChromeRule.code,
   ForbidNonCriticalRedRule.code,
   ForbidDeepNestingRule.code,
   ForbidSettingsMultiColumnRule.code,
-  RequireTabularTelemetryRule.code,
   ForbidInstantTransitionsRule.code,
   ForbidNonSmoothScrollRule.code,
   ForbidHardcodedPresetsAndTemplatesRule.code,

@@ -49,10 +49,6 @@ pub(super) fn speculative_verify_needs_interpreter(
 /// Resolves direct-argv shell approval context (auto-approval decision and whether
 /// "Always allow <prefix>" may be offered) for a single tool call.
 #[cfg(feature = "desktop-host")]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Internal approval-gate helper forwarding already-validated execute_tool_batch inputs."
-)]
 #[must_use]
 pub(crate) fn resolve_shell_approval_context(
     storage: &StorageHandle,
@@ -107,10 +103,6 @@ pub(crate) fn resolve_shell_approval_context(
 }
 
 #[cfg(not(feature = "desktop-host"))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Internal approval-gate helper forwarding already-validated execute_tool_batch inputs."
-)]
 #[must_use]
 pub(crate) fn resolve_shell_approval_context(
     _storage: &StorageHandle,
@@ -141,10 +133,6 @@ pub(crate) fn resolve_shell_approval_context(
 
 /// Async authorization-path wrapper that offloads blocking SQLite (`kv_meta`) and
 /// `fs::canonicalize` / executable resolution onto Tokio's blocking pool via `task_spawn`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Internal approval-gate helper forwarding already-validated execute_tool_batch inputs."
-)]
 pub(crate) async fn resolve_shell_approval_context_off_worker(
     storage: &Arc<StorageHandle>,
     tool_name: &str,

@@ -1,4 +1,5 @@
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 
 /// Shared AST helpers resolving import prefixes (`import '...' as w;`) consistently
 /// across standalone AOT CLI scans and unit tests (`parseString` unresolved AST).
@@ -120,4 +121,44 @@ bool isRawColorExpression(Expression expr, Set<String> prefixes) {
     }
   }
   return false;
+}
+
+/// Returns true when [root] contains a constructor or function invocation whose
+/// resolved target type name belongs to [typeNames].
+bool containsCallTarget(
+  AstNode root,
+  Set<String> typeNames,
+  Set<String> prefixes,
+) {
+  final finder = _CallTargetFinder(typeNames, prefixes);
+  root.accept(finder);
+  return finder.found;
+}
+
+class _CallTargetFinder extends RecursiveAstVisitor<void> {
+  _CallTargetFinder(this.typeNames, this.prefixes);
+
+  final Set<String> typeNames;
+  final Set<String> prefixes;
+  bool found = false;
+
+  void _check(AstNode node) {
+    if (found) return;
+    final t = extractCallTarget(node, prefixes);
+    if (t != null && typeNames.contains(t.typeName)) {
+      found = true;
+    }
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    _check(node);
+    if (!found) super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    _check(node);
+    if (!found) super.visitMethodInvocation(node);
+  }
 }

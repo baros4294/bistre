@@ -1,10 +1,14 @@
-//! Guard verifying every `pub` field on `AppSettings` in `crates/bistre-protocol/src/settings.rs`
-//! has at least one reference in production Rust (`crates/` excluding `settings.rs` and
-//! `settings/`) or camelCase reference in production Dart (`apps/bistre_app/lib/`).
+//! Guards verifying `AppSettings` in `crates/bistre-protocol/src/settings.rs`:
+//! 1. `dead-settings-field`: every `pub` field has at least one reference in production Rust or Dart.
+//! 2. `settings-ui-parity`: every `pub` field carries an explicit `#[setting(ui_key = "...")]` or
+//!    `#[setting(internal = "<reason>")]` classification, and every `ui_key` resolves to a live
+//!    settings UI anchor in `crates/bistre-protocol/src/settings_ui/` or
+//!    `apps/bistre_app/lib/features/settings/shared/settings_search_entries.dart`.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::ToTokens;
 
 use crate::Finding;
@@ -14,6 +18,9 @@ use crate::workspace::WorkspaceIndex;
 
 const SETTINGS_RS_REL: &str = "crates/bistre-protocol/src/settings.rs";
 const SETTINGS_DIR_PREFIX: &str = "crates/bistre-protocol/src/settings/";
+const SETTINGS_UI_DIR_PREFIX: &str = "crates/bistre-protocol/src/settings_ui/";
+const SETTINGS_SEARCH_DART_REL: &str =
+    "apps/bistre_app/lib/features/settings/shared/settings_search_entries.dart";
 const ENGINE_SETTINGS_DART_REL: &str = "apps/bistre_app/lib/bridge/engine_settings_record.dart";
 
 /// Parses `pub struct AppSettings` in `crates/bistre-protocol/src/settings.rs` and reports any
@@ -76,9 +83,9 @@ fn report_dead_fields(
                 *line,
                 "dead-settings-field",
                 format!(
-                    "AppSettings field `{field}` (Dart `{dart_field}`) has zero references in production Rust (`crates/`) or Dart (`apps/bistre_app/lib/`) code."
+                    "Unused AppSettings field: `{field}` (Dart `{dart_field}`) has zero production references in Rust or Dart."
                 ),
-                "Delete the dead field from `AppSettings` and `EngineSettings` to remove unused complexity, or wire a production reader/writer (see `AGENTS.md` invariant 3).",
+                "Delete the dead field from `AppSettings` and `EngineSettings`, or wire a production reader/writer (see `AGENTS.md` invariant 3).",
             ));
         }
     }
@@ -86,16 +93,155 @@ fn report_dead_fields(
 
 /// Verifies every `pub` field on `AppSettings` in `crates/bistre-protocol/src/settings.rs`
 /// carries an explicit `#[setting(ui_key = "...")]` or `#[setting(internal = "<reason>")]`
-/// classification so no persisted setting can silently ship without UI parity or rationale.
+/// classification and that every `ui_key` matches a real settings UI anchor.
 pub fn check_settings_ui_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    if let Some(settings_src) = idx.get(SETTINGS_RS_REL)
-        && let Ok(settings_ast) = syn::parse_file(settings_src)
-    {
-        check_settings_ui_parity_ast(&settings_ast, findings);
+    let Some(settings_src) = idx.get(SETTINGS_RS_REL) else {
+        return;
+    };
+    let Ok(settings_ast) = syn::parse_file(settings_src) else {
+        return;
+    };
+    let live_anchors = collect_live_settings_anchors(idx);
+    check_settings_ui_parity_ast(&settings_ast, &live_anchors, findings);
+}
+
+fn collect_live_settings_anchors(idx: &WorkspaceIndex) -> BTreeSet<String> {
+    let mut anchors = BTreeSet::new();
+
+    for (rel, src) in &idx.files {
+        if rel.starts_with(SETTINGS_UI_DIR_PREFIX)
+            && Path::new(rel)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+            && !is_rust_test_filename(rel)
+            && let Ok(ast) = syn::parse_file(src)
+        {
+            collect_rust_item_anchors(&ast.items, &mut anchors);
+        }
+    }
+
+    if let Some(dart_src) = idx.get(SETTINGS_SEARCH_DART_REL) {
+        extract_dart_anchor_strings(dart_src, &mut anchors);
+    }
+
+    anchors
+}
+
+fn collect_rust_item_anchors(items: &[syn::Item], out: &mut BTreeSet<String>) {
+    for item in items {
+        if item_has_cfg_test(item) {
+            continue;
+        }
+        if let syn::Item::Mod(item_mod) = item
+            && let Some((_, inner)) = &item_mod.content
+        {
+            collect_rust_item_anchors(inner, out);
+            continue;
+        }
+        collect_stream_anchors(item.to_token_stream(), out);
     }
 }
 
-fn check_settings_ui_parity_ast(settings_ast: &syn::File, findings: &mut Vec<Finding>) {
+fn collect_stream_anchors(stream: TokenStream, out: &mut BTreeSet<String>) {
+    let tokens: Vec<TokenTree> = stream.into_iter().collect();
+    for (idx, tt) in tokens.iter().enumerate() {
+        if let TokenTree::Ident(id) = tt {
+            if id == "anchor"
+                && matches!(tokens.get(idx + 1), Some(TokenTree::Punct(p)) if p.as_char() == ':')
+                && let Some(TokenTree::Literal(lit)) = tokens.get(idx + 2)
+                && let Ok(str_lit) = syn::parse_str::<syn::LitStr>(&lit.to_string())
+            {
+                out.insert(str_lit.value());
+            } else if id == "toggle"
+                && let Some(TokenTree::Group(group)) = tokens.get(idx + 1)
+                && group.delimiter() == Delimiter::Parenthesis
+                && let Some(anchor) = extract_second_str_arg(group.stream())
+            {
+                out.insert(anchor);
+            }
+        }
+        if let TokenTree::Group(group) = tt {
+            collect_stream_anchors(group.stream(), out);
+        }
+    }
+}
+
+fn extract_second_str_arg(stream: TokenStream) -> Option<String> {
+    let mut arg_idx = 0usize;
+    let mut second_tokens = Vec::new();
+    for tt in stream {
+        if matches!(&tt, TokenTree::Punct(p) if p.as_char() == ',') {
+            arg_idx += 1;
+            if arg_idx > 1 {
+                break;
+            }
+            continue;
+        }
+        if arg_idx == 1 {
+            second_tokens.push(tt);
+        }
+    }
+    if let [TokenTree::Literal(lit)] = second_tokens.as_slice()
+        && let Ok(str_lit) = syn::parse_str::<syn::LitStr>(&lit.to_string())
+    {
+        return Some(str_lit.value());
+    }
+    None
+}
+
+fn extract_dart_anchor_strings(src: &str, out: &mut BTreeSet<String>) {
+    let bytes = src.as_bytes();
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        let next_comment = skip_c_comment(bytes, i);
+        if next_comment > i {
+            i = next_comment;
+            continue;
+        }
+        if b == b'\'' || b == b'"' {
+            let quote = b;
+            let start = i + 1;
+            i = start;
+            while let Some(&ch) = bytes.get(i) {
+                if ch == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if ch == quote {
+                    if let Some(lit) = src.get(start..i)
+                        && is_anchor_key(lit)
+                    {
+                        out.insert(lit.to_owned());
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+}
+
+fn is_anchor_key(s: &str) -> bool {
+    s.contains('.')
+        && !s.starts_with('.')
+        && !s.ends_with('.')
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_'))
+}
+
+enum SettingClass {
+    UiKey(String),
+    Internal,
+}
+
+fn check_settings_ui_parity_ast(
+    settings_ast: &syn::File,
+    live_anchors: &BTreeSet<String>,
+    findings: &mut Vec<Finding>,
+) {
     for item in &settings_ast.items {
         let syn::Item::Struct(item_struct) = item else {
             continue;
@@ -116,14 +262,30 @@ fn check_settings_ui_parity_ast(settings_ast: &syn::File, findings: &mut Vec<Fin
             let raw = ident.to_string();
             let name = raw.strip_prefix("r#").unwrap_or(&raw);
             let line = ident.span().start().line;
-            if let Err(msg) = validate_setting_classification(&field.attrs, name) {
-                findings.push(Finding::error(
-                    SETTINGS_RS_REL,
-                    line,
-                    "settings-ui-parity",
-                    msg,
-                    "Annotate every `AppSettings` field with `#[setting(ui_key = \"<anchor_key>\")]` (and mount it in Flutter Settings UI) or `#[setting(internal = \"<reason>\")]` (see `AGENTS.md` invariant 4).",
-                ));
+            match validate_setting_classification(&field.attrs, name) {
+                Err(msg) => {
+                    findings.push(Finding::error(
+                        SETTINGS_RS_REL,
+                        line,
+                        "settings-ui-parity",
+                        msg,
+                        "Annotate every `AppSettings` field with `#[setting(ui_key = \"<anchor>\")]` (matching a live settings UI anchor) or `#[setting(internal = \"<reason>\")]` (see `AGENTS.md` invariant 4 and `docs/UI_DESIGN.md`).",
+                    ));
+                }
+                Ok(SettingClass::UiKey(ui_key)) => {
+                    if !live_anchors.contains(&ui_key) {
+                        findings.push(Finding::error(
+                            SETTINGS_RS_REL,
+                            line,
+                            "settings-ui-parity",
+                            format!(
+                                "Unresolved setting UI anchor: `AppSettings.{name}` references `ui_key = \"{ui_key}\"` which does not exist in `settings_ui/` or `settings_search_entries.dart`."
+                            ),
+                            "Mount the setting with a matching `anchor` in `crates/bistre-protocol/src/settings_ui/` (or `settings_search_entries.dart`) or fix the `ui_key` typo (see `AGENTS.md` invariant 4 and `docs/UI_DESIGN.md`).",
+                        ));
+                    }
+                }
+                Ok(SettingClass::Internal) => {}
             }
         }
     }
@@ -132,7 +294,8 @@ fn check_settings_ui_parity_ast(settings_ast: &syn::File, findings: &mut Vec<Fin
 fn validate_setting_classification(
     attrs: &[syn::Attribute],
     field_name: &str,
-) -> Result<(), String> {
+) -> Result<SettingClass, String> {
+    let mut ui_key: Option<String> = None;
     let mut ui_keys = 0usize;
     let mut internals = 0usize;
 
@@ -145,9 +308,11 @@ fn validate_setting_classification(
             parsed_any = true;
             if meta.path.is_ident("ui_key") {
                 let value: syn::LitStr = meta.value()?.parse()?;
-                if value.value().trim().is_empty() {
+                let trimmed = value.value().trim().to_owned();
+                if trimmed.is_empty() {
                     return Err(meta.error("ui_key must be a non-empty string"));
                 }
+                ui_key = Some(trimmed);
                 ui_keys += 1;
                 Ok(())
             } else if meta.path.is_ident("internal") {
@@ -163,23 +328,24 @@ fn validate_setting_classification(
         });
         if let Err(err) = parse_res {
             return Err(format!(
-                "AppSettings field `{field_name}` has invalid `#[setting(...)]` attribute: {err}."
+                "Invalid setting classification: `AppSettings.{field_name}` has malformed `#[setting(...)]` attribute ({err})."
             ));
         }
         if !parsed_any {
             return Err(format!(
-                "AppSettings field `{field_name}` has empty `#[setting()]` attribute."
+                "Invalid setting classification: `AppSettings.{field_name}` has an empty `#[setting()]` attribute."
             ));
         }
     }
 
-    match (ui_keys, internals) {
-        (1, 0) | (0, 1) => Ok(()),
-        (0, 0) => Err(format!(
-            "AppSettings field `{field_name}` is missing `#[setting(ui_key = \"...\")]` or `#[setting(internal = \"<reason>\")]`."
+    match (ui_keys, internals, ui_key) {
+        (1, 0, Some(key)) => Ok(SettingClass::UiKey(key)),
+        (0, 1, None) => Ok(SettingClass::Internal),
+        (0, 0, _) => Err(format!(
+            "Missing setting classification: `AppSettings.{field_name}` lacks `#[setting(ui_key = \"...\")]` or `#[setting(internal = \"<reason>\")]`."
         )),
         _ => Err(format!(
-            "AppSettings field `{field_name}` must declare exactly one `#[setting(ui_key = \"...\")]` or `#[setting(internal = \"<reason>\")]` classification."
+            "Conflicting setting classification: `AppSettings.{field_name}` must declare exactly one `ui_key` or `internal` entry."
         )),
     }
 }

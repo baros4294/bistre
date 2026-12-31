@@ -8,8 +8,8 @@ import 'package:bistre_lints/src/notifier_decls.dart';
 abstract final class RequireMountedBeforeNotifierWriteRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_require_mounted_before_notifier_write',
-    'ValueNotifier.value assignment after await requires a `_disposed` or `mounted` guard.',
-    correctionMessage: 'Check `if (_disposed) return;` or `if (!mounted) return;` after `await` before writing `.value =`.',
+    'Unguarded ValueNotifier write after await: assigning .value without a mounted or !_disposed check can throw after widget or controller disposal.',
+    correctionMessage: 'Check `if (_disposed) return;` or `if (!mounted) return;` after `await` before assigning `.value =` (see docs/ARCHITECTURE.md).',
   );
 
   /// Pure helper returning all unguarded `.value =` assignments after `await` in an async block.
@@ -92,12 +92,85 @@ abstract final class RequireMountedBeforeNotifierWriteRule {
     return finder.found;
   }
 
-  static final RegExp _lifecycleGuardRe = RegExp(
-    r'\b(_disposed|disposed|mounted)\b',
-  );
+  static _LifecycleGuardKind? _classifyLifecycleGuard(Expression cond) {
+    var expr = cond;
+    while (expr is ParenthesizedExpression) {
+      expr = expr.expression;
+    }
+    if (expr is PrefixExpression && expr.operator.lexeme == '!') {
+      return switch (_classifyLifecycleGuard(expr.operand)) {
+        _LifecycleGuardKind.exitsWhenDead => _LifecycleGuardKind.aliveInThen,
+        _LifecycleGuardKind.aliveInThen => _LifecycleGuardKind.exitsWhenDead,
+        null => null,
+      };
+    }
+    if (expr is BinaryExpression) {
+      final op = expr.operator.lexeme;
+      if (op == '||') {
+        final left = _classifyLifecycleGuard(expr.leftOperand);
+        final right = _classifyLifecycleGuard(expr.rightOperand);
+        if (left == _LifecycleGuardKind.exitsWhenDead ||
+            right == _LifecycleGuardKind.exitsWhenDead) {
+          return _LifecycleGuardKind.exitsWhenDead;
+        }
+        return null;
+      }
+      if (op == '&&') {
+        final left = _classifyLifecycleGuard(expr.leftOperand);
+        final right = _classifyLifecycleGuard(expr.rightOperand);
+        if (left == _LifecycleGuardKind.aliveInThen ||
+            right == _LifecycleGuardKind.aliveInThen) {
+          return _LifecycleGuardKind.aliveInThen;
+        }
+        return null;
+      }
+      if (op == '==' || op == '!=') {
+        return _classifyBoolEquality(expr.leftOperand, expr.rightOperand, op);
+      }
+      return null;
+    }
+    return _classifyLifecycleLeaf(expr);
+  }
 
-  static bool _isDisposeOrMountedCondition(Expression cond) {
-    return _lifecycleGuardRe.hasMatch(cond.toSource());
+  static _LifecycleGuardKind? _classifyBoolEquality(
+    Expression left,
+    Expression right,
+    String op,
+  ) {
+    Expression? target;
+    bool? expected;
+    if (right is BooleanLiteral) {
+      target = left;
+      expected = right.value;
+    } else if (left is BooleanLiteral) {
+      target = right;
+      expected = left.value;
+    }
+    if (target == null || expected == null) return null;
+    final leaf = _classifyLifecycleLeaf(target);
+    if (leaf == null) return null;
+    final matchesTrue = op == '==' ? expected : !expected;
+    if (matchesTrue) return leaf;
+    return leaf == _LifecycleGuardKind.aliveInThen
+        ? _LifecycleGuardKind.exitsWhenDead
+        : _LifecycleGuardKind.aliveInThen;
+  }
+
+  static _LifecycleGuardKind? _classifyLifecycleLeaf(Expression expr) {
+    String? ident;
+    if (expr is SimpleIdentifier) {
+      ident = expr.name;
+    } else if (expr is PrefixedIdentifier) {
+      ident = expr.identifier.name;
+    } else if (expr is PropertyAccess) {
+      ident = expr.propertyName.name;
+    }
+    if (ident == null) return null;
+    if (ident == 'mounted') return _LifecycleGuardKind.aliveInThen;
+    if (ident == '_disposed' || ident == 'disposed' || ident == 'isDisposed') {
+      return _LifecycleGuardKind.exitsWhenDead;
+    }
+    return null;
   }
 
   static bool _alwaysExits(Statement stmt) {
@@ -112,6 +185,8 @@ abstract final class RequireMountedBeforeNotifierWriteRule {
   }
 }
 
+enum _LifecycleGuardKind { exitsWhenDead, aliveInThen }
+
 class _AsyncBlockTracker {
   _AsyncBlockTracker(this.knownNotifierNames);
 
@@ -122,23 +197,42 @@ class _AsyncBlockTracker {
     var seenAwait = afterAwait;
     for (final stmt in stmts) {
       if (stmt is IfStatement) {
-        final guardsLifecycle =
-            RequireMountedBeforeNotifierWriteRule._isDisposeOrMountedCondition(
+        final guardKind =
+            RequireMountedBeforeNotifierWriteRule._classifyLifecycleGuard(
               stmt.expression,
             );
-        if (guardsLifecycle &&
+        if (guardKind == _LifecycleGuardKind.exitsWhenDead &&
             RequireMountedBeforeNotifierWriteRule._alwaysExits(
               stmt.thenStatement,
             )) {
-          // `if (_disposed) return;` or `if (!mounted) return;` clears the await hazard!
-          seenAwait = false;
+          // `if (_disposed) return;` or `if (!mounted) return;` clears the await hazard.
+          _scanNested(stmt.thenStatement, afterAwait: seenAwait);
+          if (stmt.elseStatement != null) {
+            _scanNested(stmt.elseStatement!, afterAwait: false);
+          }
+          seenAwait =
+              stmt.elseStatement != null &&
+              RequireMountedBeforeNotifierWriteRule._containsAwait(
+                stmt.elseStatement!,
+              );
           continue;
         }
-        if (guardsLifecycle) {
+        if (guardKind == _LifecycleGuardKind.aliveInThen) {
           // `if (mounted) { notifier.value = ...; }`: safe inside thenStatement until another await.
           _scanNested(stmt.thenStatement, afterAwait: false);
           if (stmt.elseStatement != null) {
             _scanNested(stmt.elseStatement!, afterAwait: seenAwait);
+          }
+          if (RequireMountedBeforeNotifierWriteRule._containsAwait(stmt)) {
+            seenAwait = true;
+          }
+          continue;
+        }
+        if (guardKind == _LifecycleGuardKind.exitsWhenDead) {
+          // `if (!mounted) { ... } else { notifier.value = ...; }`: alive only in elseStatement.
+          _scanNested(stmt.thenStatement, afterAwait: seenAwait);
+          if (stmt.elseStatement != null) {
+            _scanNested(stmt.elseStatement!, afterAwait: false);
           }
           if (RequireMountedBeforeNotifierWriteRule._containsAwait(stmt)) {
             seenAwait = true;

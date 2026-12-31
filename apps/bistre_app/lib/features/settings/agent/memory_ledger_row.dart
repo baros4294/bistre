@@ -272,7 +272,7 @@ class MemoryLedgerRow extends StatelessWidget {
         bistreColumn(
           [
             selectableProse,
-            if (meta != null) meta,
+            ?meta,
             Align(alignment: AlignmentDirectional.centerEnd, child: actions),
           ],
           spacing: 4,
@@ -283,11 +283,7 @@ class MemoryLedgerRow extends StatelessWidget {
 
     return rowPadding.pad(
       bistreRow([
-        bistreColumn(
-          [selectableProse, if (meta != null) meta],
-          spacing: 4,
-          start: true,
-        ).exp,
+        bistreColumn([selectableProse, ?meta], spacing: 4, start: true).exp,
         RestAccessibleActions(
           visible: showActions,
           child: BistreSpacing.only(s: BistreSpacing.s8).pad(actions),

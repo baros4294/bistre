@@ -315,10 +315,6 @@ fn build_initial_machine_state(
     state
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Entrypoint constructing DurableRun from engine spawn state."
-)]
 pub(crate) async fn execute_durable_stream_loop(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,

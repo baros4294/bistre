@@ -141,10 +141,6 @@ impl HostActionBroker {
 
     /// Emits `EngineEvent::HostActionRequested` for an Android Termux shell command and returns
     /// bounded output (Spec 04 / Spec 06).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit run context and command bounds keep Android Termux shell dispatch testable."
-    )]
     pub(crate) async fn execute_termux_shell(
         &self,
         events_tx: &broadcast::Sender<crate::BroadcastEvent>,

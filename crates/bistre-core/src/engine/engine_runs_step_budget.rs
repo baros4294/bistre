@@ -11,10 +11,6 @@ use crate::turn_context::{PromptBudget, reserve_paid_request};
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 
 impl DurableRun<'_> {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Exact token lookup takes the step's prepared prompt, tools, and precomputed stream prefs."
-    )]
     pub(super) fn cached_exact_step_tokens(
         &self,
         prov_adv: &ProviderAdvancedPrefs,

@@ -169,10 +169,6 @@ async fn finalize_gemini_upload(
 }
 
 /// Uploads an oversized attachment to `OpenAI` or Anthropic `/v1/files`, returning its `file_id`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Public upload entrypoint preserving explicit transport, key, path, and cache inputs."
-)]
 pub async fn upload_provider_file_api(
     client: &crate::http_clients::HttpClient,
     dialect: ProviderDialect,
@@ -273,10 +269,6 @@ pub async fn prepare_anthropic_image_delivery(
 }
 
 /// Pre-uploads attachments for the active dialect concurrently under a bounded semaphore.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Public pre-upload entrypoint preserving explicit transport, history, and storage inputs."
-)]
 pub async fn preupload_attachments_for_dialect(
     client: &crate::http_clients::HttpClient,
     dialect: ProviderDialect,

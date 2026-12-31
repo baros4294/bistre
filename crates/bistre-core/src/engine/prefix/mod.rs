@@ -55,10 +55,6 @@ impl FrozenPrefixState {
     /// Reuses the frozen tool catalog for `mode` (keeping live safety/workspace policy), runs
     /// turn + dynamic tool offers without mutating frozen manifests, and returns
     /// `(catalog, branch_tokens, schema_tokens, notices)`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Coordinates frozen tool catalog reuse and schema token accounting."
-    )]
     pub(crate) fn build_step_tool_catalog(
         &mut self,
         storage: &StorageHandle,

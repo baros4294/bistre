@@ -72,9 +72,9 @@ fn run_cargo_tree(repo_root: &Path, args: &[&str], label: &str) -> Result<String
     let out = run_cmd("cargo", args, repo_root)?;
     if !out.status.success() {
         return Err(format!(
-            "cargo {} ({label}) failed: {}",
+            "Dependency graph query failed: `cargo {}` ({label}) exited non-zero ({}). Fix Cargo manifest or lockfile errors and re-run `bistre-tool ffi-isolation` (see `docs/ARCHITECTURE.md`).",
             args.join(" "),
-            String::from_utf8_lossy(&out.stderr)
+            String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -144,14 +144,14 @@ fn check_core_boundaries(repo_root: &Path) -> Result<(), String> {
     for &pkg in CORE_BOUNDARY_PACKAGES {
         if !seen_pkgs.contains(pkg) {
             errs.push(format!(
-                "cargo tree output omitted expected core boundary crate `{pkg}`"
+                "Core boundary check incomplete: `cargo tree` omitted expected workspace crate `{pkg}`. Verify workspace membership in `Cargo.toml` (see `docs/ARCHITECTURE.md`)."
             ));
         }
     }
     for (pkg, leaked) in leaks_by_pkg {
         let joined: Vec<&str> = leaked.into_iter().collect();
         errs.push(format!(
-            "crate `{pkg}` leaked forbidden dependencies: {}",
+            "Core crate boundary leak: `{pkg}` depends on forbidden crates ({}). Remove UI, FFI, or third-party TLS dependencies from `{pkg}` (see `docs/ARCHITECTURE.md`).",
             joined.join(", ")
         ));
     }
@@ -174,7 +174,7 @@ fn check_desktop_ffi_default(repo_root: &Path) -> Result<(), String> {
         .collect();
     if !leaked.is_empty() {
         return Err(format!(
-            "desktop bistre-ffi (default features) leaked forbidden dependencies: {}",
+            "Desktop FFI isolation leak: `bistre-ffi` (default features) pulled forbidden heavy crates ({}). Gate engine/storage dependencies behind `in-process-engine` (see `docs/ARCHITECTURE.md`).",
             leaked.join(", ")
         ));
     }
@@ -190,7 +190,7 @@ fn check_desktop_ffi_normal(repo_root: &Path) -> Result<(), String> {
     let http_leaks = find_http_tls_icu_leaks(&normal_tree);
     if !http_leaks.is_empty() {
         return Err(format!(
-            "bistre-ffi normal dependency graph leaked HTTP/TLS/ICU4X dependencies: {}",
+            "Desktop FFI dependency leak: `bistre-ffi` normal graph pulled HTTP/TLS/ICU4X crates ({}). Use OS-native transports instead of Rust HTTP/TLS/ICU stacks (see `docs/ARCHITECTURE.md`).",
             http_leaks.join(", ")
         ));
     }
@@ -215,7 +215,7 @@ fn check_ffi_in_process_host(repo_root: &Path) -> Result<(), String> {
     let leaks = find_http_tls_icu_leaks(&tree);
     if !leaks.is_empty() {
         return Err(format!(
-            "bistre-ffi (in-process-engine) leaked HTTP/TLS/ICU4X dependencies: {}",
+            "In-process FFI dependency leak: `bistre-ffi --features in-process-engine` pulled HTTP/TLS/ICU4X crates ({}). Route network I/O through OS-native HTTP shims (see `docs/ARCHITECTURE.md`).",
             leaks.join(", ")
         ));
     }
@@ -269,7 +269,7 @@ fn check_android_ffi(repo_root: &Path) -> Result<(), String> {
     }
     if !leaked.is_empty() {
         return Err(format!(
-            "android bistre-ffi (in-process-engine) leaked forbidden dependencies: {}",
+            "Android FFI dependency leak: `aarch64-linux-android` `bistre-ffi` pulled forbidden crates or features ({}). Gate desktop-only dependencies behind `desktop-host` or non-Android targets (see `docs/ARCHITECTURE.md`).",
             leaked.join(", ")
         ));
     }
@@ -290,7 +290,7 @@ fn check_daemon_normal(repo_root: &Path) -> Result<(), String> {
     leaked.extend(find_http_tls_icu_leaks(&tree));
     if !leaked.is_empty() {
         return Err(format!(
-            "bistre-daemon production dependency graph leaked forbidden dependencies: {}",
+            "Daemon dependency leak: `bistre-daemon` production graph pulled forbidden crates ({}). Remove regex/glob/HTTP/TLS/ICU bloat from production dependencies (see `docs/ARCHITECTURE.md`).",
             leaked.join(", ")
         ));
     }

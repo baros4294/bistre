@@ -339,10 +339,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       builder: (context, _) {
         final proj = widget.controller.settingsProjection;
         final sections = widget.sectionIds != null
-            ? [
-                for (final id in widget.sectionIds!)
-                  if (proj.sectionById(id) case final sec?) sec,
-              ]
+            ? [for (final id in widget.sectionIds!) ?proj.sectionById(id)]
             : proj.sections;
         final widgets = <Widget>[];
         for (final sec in sections) {

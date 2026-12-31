@@ -99,6 +99,10 @@ fn prompt_surface_prefix_is_pinned_stable_per_dialect() -> Result<(), Box<dyn st
             first, later,
             "{dialect:?}: the prefix changed as the chat grew"
         );
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Golden fixture formatting in unit tests keeps diffs human-readable."
+        )]
         let rendered = format!("{}\n", serde_json::to_string_pretty(&first)?);
         let path = golden_path(dialect);
         if update {

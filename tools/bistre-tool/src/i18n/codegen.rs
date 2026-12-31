@@ -213,8 +213,8 @@ pub(super) fn check_generated_artifacts(
             GENERATED_KEYS_DART,
             1,
             "i18n-drift",
-            "Generated Dart keys and sparse dynamic key table are out of date.",
-            "Run `just i18n-gen` and commit the updated file.",
+            "Stale i18n artifact: generated Dart keys and sparse dynamic key table are out of date.",
+            "Run `just i18n-gen` and commit the updated file (see `docs/UI_DESIGN.md`).",
         ));
     }
 
@@ -226,8 +226,8 @@ pub(super) fn check_generated_artifacts(
                     GENERATED_CATALOGS_DART,
                     1,
                     "i18n-drift",
-                    "Generated Dart localization asset registry is out of date.",
-                    "Run `just i18n-gen` and commit the updated file.",
+                    "Stale i18n artifact: generated Dart localization asset registry is out of date.",
+                    "Run `just i18n-gen` and commit the updated file (see `docs/UI_DESIGN.md`).",
                 ));
             }
         }
@@ -236,8 +236,8 @@ pub(super) fn check_generated_artifacts(
                 GENERATED_CATALOGS_DART,
                 1,
                 "i18n-encode",
-                format!("Failed to render embedded English catalog: {err}"),
-                "Fix the English catalog encoding error and re-run `just i18n-gen`.",
+                format!("Catalog encoding failed: embedded English catalog could not be rendered ({err})."),
+                "Fix the English catalog encoding error and re-run `just i18n-gen` (see `docs/UI_DESIGN.md`).",
             ));
         }
     }
@@ -267,9 +267,9 @@ fn check_locale_bin_assets(
                         1,
                         "i18n-drift",
                         format!(
-                            "Generated compressed locale asset `{rel}` is missing or out of date."
+                            "Stale i18n artifact: compressed locale asset `{rel}` is missing or out of date."
                         ),
-                        "Run `just i18n-gen` and commit the updated asset.",
+                        "Run `just i18n-gen` and commit the updated asset (see `docs/UI_DESIGN.md`).",
                     ));
                 }
             }
@@ -278,8 +278,8 @@ fn check_locale_bin_assets(
                     &rel,
                     1,
                     "i18n-encode",
-                    format!("Failed to encode compressed locale asset: {err}"),
-                    "Fix the catalog entries and re-run `just i18n-gen`.",
+                    format!("Catalog encoding failed: compressed locale asset could not be encoded ({err})."),
+                    "Fix the catalog entries and re-run `just i18n-gen` (see `docs/UI_DESIGN.md`).",
                 ));
             }
         }
@@ -296,8 +296,10 @@ fn check_locale_bin_assets(
                     &rel,
                     1,
                     "i18n-drift",
-                    format!("Stale compressed locale asset `{rel}` has no matching catalog."),
-                    "Delete the stale asset and run `just i18n-gen`.",
+                    format!(
+                        "Orphaned i18n artifact: compressed locale asset `{rel}` has no matching catalog."
+                    ),
+                    "Delete the stale asset and run `just i18n-gen` (see `docs/UI_DESIGN.md`).",
                 ));
             }
         }

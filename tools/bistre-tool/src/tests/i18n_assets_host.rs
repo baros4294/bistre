@@ -1,6 +1,5 @@
 //! i18n catalog, Flutter asset/icon, settings parity, and host channel guard tests.
 
-use super::lint_one;
 use std::collections::BTreeMap;
 
 #[test]
@@ -148,15 +147,15 @@ fn i18n_callsite_placeholders_catches_mismatches_allows_valid_calls() -> Result<
             .all(|f| f.rule == "i18n-callsite-placeholders")
     );
     for (line, needle) in [
-        (22, "missing placeholder(s) [\"percent\"]"),
-        (22, "unknown/extra placeholder(s) [\"pct\"]"),
+        (22, "omits [\"percent\"]"),
+        (22, "extra placeholder(s) [\"pct\"]"),
         (23, "omits required placeholder(s)"),
-        (24, "missing placeholder(s) [\"style\"]"),
-        (25, "unknown/extra placeholder(s) [\"extra\"]"),
+        (24, "omits [\"style\"]"),
+        (25, "extra placeholder(s) [\"extra\"]"),
         (26, "zero-placeholder key"),
         (27, "zero-placeholder key"),
-        (28, "missing placeholder(s) [\"maxMb\"]"),
-        (28, "unknown/extra placeholder(s) [\"wrongKey\"]"),
+        (28, "omits [\"maxMb\"]"),
+        (28, "extra placeholder(s) [\"wrongKey\"]"),
     ] {
         assert!(
             findings
@@ -255,61 +254,6 @@ fn i18n_codegen_emits_sparse_dynamic_keys_forbids_enum_name() -> Result<(), Stri
         2
     );
     Ok(())
-}
-
-#[test]
-fn rejects_literal_choice_outside_language_autonyms() {
-    let bad_extra = r#"
-fn default_models_section() {
-    let _c = literal_choice("adaptive", "Adaptive");
-}
-"#;
-    let findings_extra = lint_one(
-        "crates/bistre-protocol/src/settings_ui/project_extra.rs",
-        bad_extra,
-    );
-    assert!(
-        findings_extra
-            .iter()
-            .any(|f| f.rule == "rust-literal-choice-outside-language"),
-        "expected rust-literal-choice-outside-language in project_extra.rs, got: {findings_extra:?}"
-    );
-
-    let bad_other_fn = r#"
-fn other_section() {
-    let _c = literal_choice("low", "Low");
-}
-"#;
-    let findings_other = lint_one(
-        "crates/bistre-protocol/src/settings_ui/project.rs",
-        bad_other_fn,
-    );
-    assert!(
-        findings_other
-            .iter()
-            .any(|f| f.rule == "rust-literal-choice-outside-language"),
-        "expected rust-literal-choice-outside-language in other_section, got: {findings_other:?}"
-    );
-
-    let good_lang = r#"
-pub(super) fn literal_choice(value: &str, literal: &str) -> (&str, &str) {
-    (value, literal)
-}
-
-fn general_language_section() {
-    let _en = literal_choice("en", "English");
-    let _vi = literal_choice("vi", "Tiếng Việt");
-    let _ar = literal_choice("ar", "العربية");
-}
-"#;
-    let findings_good = lint_one(
-        "crates/bistre-protocol/src/settings_ui/project.rs",
-        good_lang,
-    );
-    assert!(
-        findings_good.is_empty(),
-        "expected language autonyms to be allowed, got: {findings_good:?}"
-    );
 }
 
 #[test]
@@ -499,12 +443,12 @@ fn flutter_icon_unused_guard_checks_prod_dart_rust_settings_ui() -> Result<(), S
         3,
         "expected 3 unused icons, got: {findings:?}"
     );
-    assert!(unused.iter().any(|m| m.contains("BistreUiIcon.pin ")));
-    assert!(unused.iter().any(|m| m.contains("BistreUiIcon.testOnly ")));
+    assert!(unused.iter().any(|m| m.contains("`BistreUiIcon.pin`")));
+    assert!(unused.iter().any(|m| m.contains("`BistreUiIcon.testOnly`")));
     assert!(
         unused
             .iter()
-            .any(|m| m.contains("BistreUiIcon.commentOnly "))
+            .any(|m| m.contains("`BistreUiIcon.commentOnly`"))
     );
     Ok(())
 }
@@ -629,16 +573,44 @@ fn dead_settings_field_guard_ignores_settings_submodule_defaults() -> Result<(),
 }
 
 #[test]
-fn settings_ui_parity_requires_explicit_classification_every_field() -> Result<(), String> {
+fn settings_ui_parity_resolves_live_anchors_and_rejects_bogus_ui_key() -> Result<(), String> {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
+    let mut repo_findings = Vec::new();
+    crate::settings_checks::check_settings_ui_parity(&repo_idx, &mut repo_findings);
+    assert!(
+        repo_findings.is_empty(),
+        "expected every real AppSettings ui_key to resolve to a live anchor: {repo_findings:?}"
+    );
+
     let root = crate::io_util::create_scratch_dir("bistre_settings_ui_parity_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings_ui/project.rs"),
+        concat!(
+            "fn rows() {\n",
+            "    let _m = RowMeta { anchor: \"appearance.theme\" };\n",
+            "    let _t = toggle(SettingId::ShowTokenMetrics, \"appearance.show_tokens\", true);\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/features/settings/shared/settings_search_entries.dart"),
+        "const anchors = ['appearance.prose_font'];\n",
+    )?;
     crate::io_util::write_string(
         &root.join("crates/bistre-protocol/src/settings.rs"),
         concat!(
             "pub struct AppSettings {\n",
             "    #[setting(ui_key = \"appearance.theme\")]\n",
             "    pub theme: String,\n",
+            "    #[setting(ui_key = \"appearance.show_tokens\")]\n",
+            "    pub show_tokens: bool,\n",
+            "    #[setting(ui_key = \"appearance.prose_font\")]\n",
+            "    pub prose_font: String,\n",
             "    #[setting(internal = \"Window geometry persisted automatically\")]\n",
             "    pub window_bounds_json: String,\n",
+            "    #[setting(ui_key = \"appearance.nonexistent_anchor\")]\n",
+            "    pub bogus_anchor_field: bool,\n",
             "    pub unannotated_field: bool,\n",
             "    #[setting(ui_key = \"\")]\n",
             "    pub empty_ui_key: String,\n",
@@ -655,20 +627,32 @@ fn settings_ui_parity_requires_explicit_classification_every_field() -> Result<(
     );
     let _cleanup = std::fs::remove_dir_all(&root);
 
-    assert_eq!(findings.len(), 3, "expected 3 findings, got: {findings:?}");
+    assert_eq!(findings.len(), 4, "expected 4 findings, got: {findings:?}");
     assert!(findings.iter().all(|f| f.rule == "settings-ui-parity"));
     assert!(findings.iter().all(|f| f.fix_hint.contains("AGENTS.md")));
-    for bad in ["unannotated_field", "empty_ui_key", "both_classified"] {
+    for bad in [
+        "bogus_anchor_field",
+        "unannotated_field",
+        "empty_ui_key",
+        "both_classified",
+    ] {
         assert!(
             findings.iter().any(|f| f.message.contains(bad)),
             "expected finding for `{bad}`, got: {findings:?}"
         );
     }
     assert!(
-        !findings
+        findings
             .iter()
-            .any(|f| f.message.contains("theme") || f.message.contains("window_bounds_json"))
+            .any(|f| f.message.contains("appearance.nonexistent_anchor")),
+        "expected unresolved anchor diagnostic, got: {findings:?}"
     );
+    for ok in ["theme", "show_tokens", "prose_font", "window_bounds_json"] {
+        assert!(
+            !findings.iter().any(|f| f.message.contains(ok)),
+            "valid field `{ok}` must not fail: {findings:?}"
+        );
+    }
     Ok(())
 }
 

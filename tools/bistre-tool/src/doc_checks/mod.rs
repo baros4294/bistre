@@ -1,4 +1,4 @@
-//! Documentation link, `just` recipe, repository path, writing, and minimal-markdown checks.
+//! Documentation link, `just` recipe, repository path, temporal-label, and minimal-markdown checks.
 
 pub(crate) mod hygiene;
 mod minimal_markdown;
@@ -10,8 +10,7 @@ use crate::Finding;
 use crate::workspace::WorkspaceIndex;
 
 pub(crate) use hygiene::{
-    extract_rust_toolchain_channel, is_scoped_doc, scan_bistre_tool_subcommands,
-    scan_duplicate_mp4_ffmpeg_spec, scan_technical_writing, scan_temporal_labels,
+    extract_rust_toolchain_channel, scan_bistre_tool_subcommands, scan_temporal_labels,
     verify_readme_toolchain_parity,
 };
 pub(crate) use minimal_markdown::scan_minimal_markdown;
@@ -52,8 +51,8 @@ fn validate_doc_target(
             rel,
             line_no,
             "doc-link",
-            format!("Broken relative link `{target}`."),
-            "Update or remove the broken relative link (see AGENTS.md invariant 8 and CONTRIBUTING.md).",
+            format!("Broken documentation link: relative target `{target}` does not exist."),
+            "Update or remove the broken relative link (see `AGENTS.md` invariant 8).",
         ));
     }
 }

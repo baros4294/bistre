@@ -1,7 +1,7 @@
 //! AST guards for `serde_json::Value` usage in runtime crates:
-//! 1. Hot-path `serde_json::from_str::<Value>` / `from_slice::<Value>` DOM parsing in guarded
-//!    context, provider wire-decode, MCP transport, attachment, and protocol modules.
-//! 2. Production `serde_json::to_value`, `serde_json::from_value`, and `serde_json::json!`
+//! 1. Crate-wide production ban on `serde_json::from_str::<Value>` / `from_slice::<Value>`
+//!    DOM parsing across `crates/`, with an audited 4-file dynamic-JSON boundary allowlist.
+//! 2. Production ban on `serde_json::to_value`, `serde_json::from_value`, and `serde_json::json!`
 //!    (plus bare `json!` and `use serde_json::{to_value, from_value, json}`) across `crates/`.
 
 use syn::spanned::Spanned;
@@ -10,67 +10,22 @@ use crate::Finding;
 use crate::checks::path_to_string;
 
 const RULE: &str = "no-hot-path-json-dom";
-const FIX_HINT: &str = "Deserialize into a minimal typed `#[derive(Deserialize)]` struct, `&RawValue`, or streaming `serde::de::Visitor` instead of building a `serde_json::Value` DOM.";
+const FIX_HINT: &str = "Deserialize into a minimal typed `#[derive(Deserialize)]` struct, `&RawValue`, or streaming `serde::de::Visitor` instead of building a `serde_json::Value` DOM (see `docs/ARCHITECTURE.md`).";
 const PROD_VALUE_API_RULE: &str = "no-prod-serde-json-value-api";
-const VALUE_CONV_FIX_HINT: &str = "Use `bistre_protocol::to_json_value`, `bistre_protocol::from_json_value`, or direct typed serde (`serde_json::to_string` / `serde_json::from_str`) instead.";
-const JSON_MACRO_FIX_HINT: &str = "Construct `serde_json::Map` / `serde_json::Value` directly or serialize a typed struct instead of invoking `json!`.";
+const VALUE_CONV_FIX_HINT: &str = "Use `bistre_protocol::to_json_value`, `bistre_protocol::from_json_value`, or direct typed serde (`serde_json::to_string` / `serde_json::from_str`) instead (see `docs/ARCHITECTURE.md`).";
+const JSON_MACRO_FIX_HINT: &str = "Construct `serde_json::Map` / `serde_json::Value` directly or serialize a typed struct instead of invoking `json!` (see `docs/ARCHITECTURE.md`).";
 
-pub(crate) const GUARDED_HOT_PATH_PREFIXES: &[&str] = &[
-    "crates/bistre-core/src/context/",
-    "crates/bistre-core/src/providers/wire_decode_gemini/",
-    "crates/bistre-core/src/providers/wire_decode_openai/",
-    "crates/bistre-core/src/providers/wire_decode_anthropic/",
-];
-
-pub(crate) const GUARDED_HOT_PATH_FILES: &[&str] = &[
-    "crates/bistre-core/src/providers/capability_cache.rs",
-    "crates/bistre-core/src/mcp/mcp_listen.rs",
-    "crates/bistre-core/src/mcp/mcp_listen_wire.rs",
-    "crates/bistre-core/src/mcp/http_transport.rs",
-    "crates/bistre-core/src/mcp/stdio_io.rs",
-    "crates/bistre-core/src/mcp/stdio_framing.rs",
-    "crates/bistre-core/src/media/attachment_storage.rs",
-    "crates/bistre-core/src/media/attachment_cache.rs",
-    "crates/bistre-core/src/media/attachment_multipart.rs",
-    "crates/bistre-core/src/media/stt_billing/resolution.rs",
-    "crates/bistre-core/src/steering.rs",
-    "crates/bistre-core/src/tools/web_search.rs",
-    "crates/bistre-core/src/tools/shell_progress.rs",
-    "crates/bistre-core/src/engine/durability.rs",
-    "crates/bistre-core/src/ota/ota_manifest.rs",
-    "crates/bistre-core/src/agent/agent_context/mod.rs",
-    "crates/bistre-core/src/agent/goal/checks.rs",
-    "crates/bistre-core/src/agent/tool_batch/parent.rs",
-    "crates/bistre-core/src/agent/tool_batch/parent_commit.rs",
-    "crates/bistre-core/src/catalog/registry_parse.rs",
-    "crates/bistre-core/src/catalog/registry_parse_lenient.rs",
-    "crates/bistre-core/src/mcp/mcp_tasks.rs",
-    "crates/bistre-core/src/mcp/sanitize.rs",
-    "crates/bistre-core/src/mcp/sanitize_output.rs",
-    "crates/bistre-core/src/daemon/host_rpc.rs",
-    "crates/bistre-core/src/daemon/local_ipc_decode.rs",
-    "crates/bistre-core/src/daemon/daemon_handshake.rs",
-    "crates/bistre-core/src/tools/tool_call_ids.rs",
-    "crates/bistre-protocol/src/stage_handoff.rs",
-    "crates/bistre-protocol/src/hybrid_search.rs",
-    "crates/bistre-protocol/src/run_machine/stream_stitch.rs",
-    "crates/bistre-protocol/src/export_format/mod.rs",
-    "crates/bistre-protocol/src/export.rs",
-    "crates/bistre-protocol/src/settings_ui/mutation_extra.rs",
-    "crates/bistre-protocol/src/events/stream_cursor.rs",
+/// Narrow audited allowlist of production files handling open-ended user/tool JSON payloads
+/// that legitimately require a dynamic `serde_json::Value` DOM.
+pub(crate) const ALLOWED_JSON_DOM_FILES: &[&str] = &[
+    "crates/bistre-core/src/agent/agent_tools/mod.rs",
+    "crates/bistre-core/src/agent/agent_tools/wire_tool.rs",
+    "crates/bistre-core/src/providers/custom_headers.rs",
+    "crates/bistre-core/src/providers/privacy_policy.rs",
 ];
 
 fn is_guarded_file(rel: &str) -> bool {
-    GUARDED_HOT_PATH_PREFIXES
-        .iter()
-        .any(|prefix| rel.starts_with(prefix))
-        || GUARDED_HOT_PATH_FILES.iter().any(|&entry| {
-            rel == entry
-                || entry.strip_suffix(".rs").is_some_and(|stem| {
-                    rel.strip_prefix(stem)
-                        .is_some_and(|rest| rest.starts_with('/'))
-                })
-        })
+    rel.starts_with("crates/") && !ALLOWED_JSON_DOM_FILES.contains(&rel)
 }
 
 fn is_serde_json_parse_callee(callee: &str) -> bool {
@@ -117,8 +72,8 @@ fn path_has_value_turbofish(path: &syn::Path) -> bool {
     })
 }
 
-/// Rejects hot-path `serde_json::from_str::<Value>` / `from_slice::<Value>` calls in guarded
-/// modules and unqualified `to_value(...)` / `from_value(...)` calls across `crates/`.
+/// Rejects production `serde_json::from_str::<Value>` / `from_slice::<Value>` calls outside
+/// `ALLOWED_JSON_DOM_FILES` and unqualified `to_value(...)` / `from_value(...)` calls across `crates/`.
 pub(crate) fn check_hot_path_json_dom_call(
     rel: &str,
     ep: &syn::ExprPath,
@@ -135,7 +90,7 @@ pub(crate) fn check_hot_path_json_dom_call(
             ep.span().start().line,
             RULE,
             format!(
-                "Hot-path JSON DOM parse `{callee}::<Value>(...)` allocates a full `serde_json::Value` tree."
+                "Hot-path JSON DOM parse: `{callee}::<Value>(...)` allocates a full `serde_json::Value` tree outside the audited allowlist."
             ),
             FIX_HINT,
         ));
@@ -143,7 +98,7 @@ pub(crate) fn check_hot_path_json_dom_call(
 }
 
 /// Rejects typed local bindings such as `let val: Value = serde_json::from_str(raw)?;`
-/// when the call omits turbofish in guarded production modules.
+/// when the call omits turbofish in production modules outside `ALLOWED_JSON_DOM_FILES`.
 pub(crate) fn check_hot_path_json_dom_local(
     rel: &str,
     local: &syn::Local,
@@ -167,7 +122,7 @@ pub(crate) fn check_hot_path_json_dom_local(
             local.span().start().line,
             RULE,
             format!(
-                "Hot-path JSON DOM parse via typed binding `{callee}(...)` into `serde_json::Value`."
+                "Hot-path JSON DOM parse: typed binding `{callee}(...)` allocates a full `serde_json::Value` tree outside the audited allowlist."
             ),
             FIX_HINT,
         ));
@@ -210,7 +165,9 @@ pub(crate) fn check_prod_serde_json_value_use(
                 rel,
                 line,
                 PROD_VALUE_API_RULE,
-                format!("Imports `{prefix}::{ident}` in production code."),
+                format!(
+                    "JSON Value API bloat: production code imports `{prefix}::{ident}` which monomorphizes Value serde paths."
+                ),
                 VALUE_CONV_FIX_HINT,
             ));
         } else if prefix == "serde_json" && ident == "json" {
@@ -218,7 +175,7 @@ pub(crate) fn check_prod_serde_json_value_use(
                 rel,
                 line,
                 PROD_VALUE_API_RULE,
-                "Imports `serde_json::json` macro in production code.",
+                "JSON Value API bloat: production code imports `serde_json::json` macro.",
                 JSON_MACRO_FIX_HINT,
             ));
         }
@@ -248,7 +205,7 @@ pub(crate) fn check_prod_serde_json_value_path(
             ep.span().start().line,
             PROD_VALUE_API_RULE,
             format!(
-                "Production code references `{path}`, which monomorphizes `serde_json::Value` serializer/deserializer paths."
+                "JSON Value API bloat: production code references `{path}`, monomorphizing `serde_json::Value` serializer/deserializer paths."
             ),
             VALUE_CONV_FIX_HINT,
         ));
@@ -273,7 +230,7 @@ fn check_prod_serde_json_value_call(
             ep.span().start().line,
             PROD_VALUE_API_RULE,
             format!(
-                "Production code calls `{callee}(...)`, which monomorphizes `serde_json::Value` serializer/deserializer paths."
+                "JSON Value API bloat: production code calls `{callee}(...)`, monomorphizing `serde_json::Value` serializer/deserializer paths."
             ),
             VALUE_CONV_FIX_HINT,
         ));
@@ -297,7 +254,7 @@ pub(crate) fn check_prod_serde_json_json_macro(
             mac.span().start().line,
             PROD_VALUE_API_RULE,
             format!(
-                "Production code invokes `{name}!`, which monomorphizes `serde_json::value::Serializer`."
+                "JSON Value API bloat: production code invokes `{name}!`, monomorphizing `serde_json::value::Serializer`."
             ),
             JSON_MACRO_FIX_HINT,
         ));

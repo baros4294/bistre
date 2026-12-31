@@ -145,10 +145,6 @@ pub(super) async fn generate(
     .await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Passes resolved media routing context into the single boxed branch future."
-)]
 #[inline(never)]
 fn select_generate_future<'a>(
     turn: &'a MediaTurn<'a>,

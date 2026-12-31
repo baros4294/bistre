@@ -7,8 +7,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidUiKitsRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_ui_kits',
-    'Importing Material, Cupertino, third-party state/UI kits, or HTTP/SQL libraries is forbidden in Bistre.',
-    correctionMessage: 'Import package:flutter/widgets.dart, compose from Bistre Ink Primitives, and delegate HTTP/SQL to Rust via BistreEngineGateway.',
+    'Forbidden UI kit or direct transport import: Material, Cupertino, third-party state frameworks, and direct HTTP/SQL packages violate the thin Flutter boundary.',
+    correctionMessage: 'Import package:flutter/widgets.dart, compose from Bistre Ink Primitives, and route HTTP/SQL through BistreEngineGateway (see docs/ARCHITECTURE.md).',
   );
 
   static const List<String> forbiddenPrefixes = <String>[

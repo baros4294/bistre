@@ -240,7 +240,7 @@ class BistreActionBar extends MultiChildRenderObjectWidget {
     this.primary,
     this.secondary = const <Widget>[],
     this.spacing = BistreSpacing.s8,
-  }) : super(children: <Widget>[if (primary != null) primary, ...secondary]);
+  }) : super(children: <Widget>[?primary, ...secondary]);
 
   final Widget? primary;
   final List<Widget> secondary;

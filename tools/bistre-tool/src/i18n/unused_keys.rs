@@ -65,9 +65,9 @@ pub(super) fn check_unused_keys_with_refs(
             1,
             "i18n-unused-key",
             format!(
-                "Localization key `{key}` (`L10nKey.{ident}`) is not referenced in production Dart, Rust, or Android code."
+                "Unused localization key: `{key}` (`L10nKey.{ident}`) has zero references in production Dart, Rust, or Android code."
             ),
-            "Remove the dead key from all l10n catalogs and run `just i18n-gen`, or document its dynamic prefix in `tools/bistre-tool/src/i18n/unused_keys.rs`.",
+            "Remove the dead key from all l10n catalogs and run `just i18n-gen`, or document its dynamic prefix in `tools/bistre-tool/src/i18n/unused_keys.rs` (see `docs/UI_DESIGN.md`).",
         ));
     }
 }

@@ -15,7 +15,7 @@ Mobile (1080x2340, 60 fps): [Watch mobile 1080p60 MP4 demo](https://github.com/b
 
 ## Download
 
-Verify signed updates offline in Settings > Data.
+Verify signed desktop updates offline in Settings > Data (Android direct APKs verify against the pinned release signing certificate via the OS installer).
 
 - Windows (`x64`): [Installer (`-setup.exe`)](https://github.com/baros4294/bistre/releases/download/v3.2.2/bistre-v3.2.2-windows-x64-setup.exe), [Portable `.zip`](https://github.com/baros4294/bistre/releases/download/v3.2.2/bistre-v3.2.2-windows-x64.zip), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.2.2/sha256sums-windows-x64.txt). Per-user install with native Win11 DWM frame (unsigned; SmartScreen may prompt).
 - Android (`arm64-v8a`): [APK (`.apk`)](https://github.com/baros4294/bistre/releases/download/v3.2.2/bistre-v3.2.2-android-arm64.apk), [SHA-256](https://github.com/baros4294/bistre/releases/download/v3.2.2/sha256sums-android-arm64.txt). 16 KB ELF alignment, Keystore vault, and foreground service for live runs.

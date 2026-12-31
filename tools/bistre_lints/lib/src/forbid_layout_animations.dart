@@ -2,7 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/lint_rule.dart';
 
-/// Mechanically enforces DESIGN.md Section 6: animate GPU transforms locked to display
+/// Mechanically enforces `docs/UI_DESIGN.md`: animate GPU transforms locked to display
 /// vsync (`AnimationController`/`Ticker`/`SchedulerBinding`), never implicit layout animations,
 /// offscreen `saveLayer` widgets (`Opacity`, `AnimatedOpacity`, `BackdropFilter`,
 /// `ColorFiltered`, `ShaderMask`, `Clip.antiAliasWithSaveLayer`), or fixed-interval
@@ -10,8 +10,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidLayoutAnimationsRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_layout_animations',
-    'Implicit layout-mutating animation, expensive saveLayer widget/clip, or non-vsync design timer is forbidden in Bistre.',
-    correctionMessage: 'Use vsync GPU transforms, direct color alpha tinting, DisclosureReveal, or Clip.hardEdge/antiAlias.',
+    'Forbidden layout animation or offscreen saveLayer: implicit layout animations, saveLayer widgets/clips, raw OverlayEntry outside lib/design/, and non-vsync design timers hurt frame pacing.',
+    correctionMessage: 'Use vsync GPU transforms, direct color alpha tinting, DisclosureReveal, FolioOverlay, or Clip.hardEdge/antiAlias (see docs/UI_DESIGN.md).',
   );
 
   static const Set<String> forbiddenWidgets = <String>{

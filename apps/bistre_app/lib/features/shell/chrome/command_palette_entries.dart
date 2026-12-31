@@ -194,10 +194,7 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
     limit: math.max(1, all.length),
     items: inputs,
   );
-  return <CommandPaletteEntry>[
-    for (final item in proj.items)
-      if (byId[item.id] case final entry?) entry,
-  ];
+  return <CommandPaletteEntry>[for (final item in proj.items) ?byId[item.id]];
 }
 
 Iterable<CommandPaletteEntry> _modelEntries(

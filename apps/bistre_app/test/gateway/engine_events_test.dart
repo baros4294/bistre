@@ -551,13 +551,16 @@ void main() {
       );
       expect((ready as AndroidVaultKeyReady).bytes, keyBytes);
 
-      messenger.setMockMethodCallHandler(channel, (_) async {
-        throw PlatformException(
-          code: 'vault_key_permanently_invalidated',
-          message: 'Biometric change invalidated key',
-          details: <String, Object?>{'permanent': true},
-        );
-      });
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) => Future<Object?>.error(
+          PlatformException(
+            code: 'vault_key_permanently_invalidated',
+            message: 'Biometric change invalidated key',
+            details: <String, Object?>{'permanent': true},
+          ),
+        ),
+      );
       final perm = await obtainAndroidVaultKey(
         isAndroidOverride: true,
         channelOverride: channel,
@@ -567,13 +570,16 @@ void main() {
       expect(permFail.permanent, isTrue);
       expect(permFail.diagnosticDetail, contains('permanent'));
 
-      messenger.setMockMethodCallHandler(channel, (_) async {
-        throw PlatformException(
-          code: 'vault_key_transient_failure',
-          message: 'Keystore temporarily locked',
-          details: <String, Object?>{'permanent': false},
-        );
-      });
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) => Future<Object?>.error(
+          PlatformException(
+            code: 'vault_key_transient_failure',
+            message: 'Keystore temporarily locked',
+            details: <String, Object?>{'permanent': false},
+          ),
+        ),
+      );
       final trans = await obtainAndroidVaultKey(
         isAndroidOverride: true,
         channelOverride: channel,

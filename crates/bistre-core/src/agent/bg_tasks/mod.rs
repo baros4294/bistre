@@ -159,10 +159,6 @@ impl BackgroundTaskManager {
     /// `SyncThenPromote` returns output synchronously if the command finishes within `wait_ms`,
     /// or promotes it through the supervisor into a persisted background task.
     #[cfg(feature = "desktop-host")]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit immutable run context, command, launch mode, and cancel signal."
-    )]
     pub async fn run_or_background_shell(
         &self,
         root_path: &Path,
@@ -187,10 +183,6 @@ impl BackgroundTaskManager {
     }
 
     #[cfg(not(feature = "desktop-host"))]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit immutable run context, command, launch mode, and cancel signal."
-    )]
     pub async fn run_or_background_shell(
         &self,
         _root_path: &Path,

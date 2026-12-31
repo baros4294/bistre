@@ -45,8 +45,8 @@ pub(super) fn load_catalogs(
             CATALOG_DIR,
             1,
             "i18n-catalog",
-            "Missing l10n/catalog directory.",
-            "Restore l10n/catalog/*.bistre-l10n.json.",
+            "Missing localization directory: `l10n/catalog` does not exist.",
+            "Restore `l10n/catalog/*.bistre-l10n.json` (see `docs/UI_DESIGN.md`).",
         ));
         return catalogs;
     }
@@ -67,8 +67,8 @@ pub(super) fn load_catalogs(
                 rel,
                 1,
                 "i18n-read",
-                "Failed to read localization catalog.",
-                "Ensure the file is valid UTF-8.",
+                "Catalog read failed: localization catalog could not be read as UTF-8.",
+                "Ensure the localization catalog is valid UTF-8 (see `docs/UI_DESIGN.md`).",
             ));
             continue;
         };
@@ -81,8 +81,8 @@ pub(super) fn load_catalogs(
                     rel,
                     1,
                     "i18n-parse",
-                    format!("Invalid catalog JSON: {err}"),
-                    "Fix the JSON syntax or schema in the catalog.",
+                    format!("Invalid catalog JSON: schema or syntax error ({err})."),
+                    "Fix the JSON syntax or schema in the catalog (see `docs/UI_DESIGN.md`).",
                 ));
             }
         }
@@ -102,10 +102,10 @@ pub(super) fn validate_catalog_header(
             1,
             "i18n-locale",
             format!(
-                "Catalog locale `{}` does not match filename `{locale}`.",
+                "Catalog locale mismatch: header `{}` does not match filename `{locale}`.",
                 cat.locale
             ),
-            "Align the `locale` field with the catalog filename.",
+            "Align the `locale` field with the catalog filename (see `docs/UI_DESIGN.md`).",
         ));
     }
     if cat.direction != "ltr" && cat.direction != "rtl" {
@@ -114,10 +114,10 @@ pub(super) fn validate_catalog_header(
             1,
             "i18n-direction",
             format!(
-                "Invalid direction `{}` (expected `ltr` or `rtl`).",
+                "Invalid text direction: `{}` is neither `ltr` nor `rtl`.",
                 cat.direction
             ),
-            "Set `direction` to `ltr` or `rtl`.",
+            "Set `direction` to `ltr` or `rtl` (see `docs/UI_DESIGN.md`).",
         ));
     }
 }
@@ -136,8 +136,8 @@ pub(super) fn validate_catalog_entries(
                 rel,
                 1,
                 "i18n-missing-key",
-                format!("Missing key `{key}` in `{locale}` catalog."),
-                "Add the translation key to match en.bistre-l10n.json.",
+                format!("Missing translation key: `{key}` is absent from `{locale}` catalog."),
+                "Add the translation key to match `en.bistre-l10n.json` and run `just i18n-gen` (see `docs/UI_DESIGN.md`).",
             ));
         }
     }
@@ -148,8 +148,10 @@ pub(super) fn validate_catalog_entries(
                 rel,
                 1,
                 "i18n-extra-key",
-                format!("Extra key `{key}` in `{locale}` catalog not present in `en`."),
-                "Remove stale keys or add them to en.bistre-l10n.json first.",
+                format!(
+                    "Extra translation key: `{key}` in `{locale}` catalog is absent from `en`."
+                ),
+                "Remove stale keys or add them to `en.bistre-l10n.json` first (see `docs/UI_DESIGN.md`).",
             ));
             continue;
         }
@@ -162,6 +164,19 @@ pub(super) fn validate_catalog_entries(
             findings,
         );
     }
+}
+
+/// Returns true if `text` contains a decorative emoji codepoint.
+#[must_use]
+pub(crate) fn contains_decorative_emoji(text: &str) -> bool {
+    text.chars().any(|c| {
+        let cp = c as u32;
+        (0x1F300..=0x1FAFF).contains(&cp)
+            || (0x1F000..=0x1F2FF).contains(&cp)
+            || (0x2600..=0x26FF).contains(&cp)
+            || (0x2700..=0x27BF).contains(&cp)
+            || cp == 0xFE0F
+    })
 }
 
 fn validate_single_entry(
@@ -177,19 +192,27 @@ fn validate_single_entry(
             rel,
             1,
             "i18n-empty",
-            format!("Empty message for key `{key}`."),
-            "Provide a non-empty localized message.",
+            format!("Empty translation message: key `{key}` has blank text."),
+            "Provide a non-empty localized message (see `docs/UI_DESIGN.md`).",
         ));
         return;
     }
-    crate::slop_checks::scan_l10n_message(rel, key, &entry.message, findings);
+    if contains_decorative_emoji(&entry.message) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            "no-decorative-emoji",
+            format!("Decorative emoji forbidden: localization key `{key}` contains an emoji glyph."),
+            "Remove decorative emoji and use pre-compiled `.vec` icons from `BistreUiIcon` (see `docs/UI_DESIGN.md`).",
+        ));
+    }
     if !has_balanced_icu_braces(&entry.message) {
         findings.push(Finding::error(
             rel,
             1,
             "i18n-icu-syntax",
-            format!("Unbalanced ICU braces in `{key}`."),
-            "Fix the ICU message syntax.",
+            format!("Invalid ICU syntax: unbalanced braces in `{key}`."),
+            "Balance `{` and `}` braces in the ICU message (see `docs/UI_DESIGN.md`).",
         ));
         return;
     }
@@ -203,9 +226,9 @@ fn validate_single_entry(
             1,
             "i18n-placeholders",
             format!(
-                "Placeholder mismatch in `{key}`: expected {expected_ph:?}, got {actual_ph:?}."
+                "Placeholder mismatch: `{key}` expected {expected_ph:?} but got {actual_ph:?}."
             ),
-            "Keep the exact ICU placeholder names used in en.bistre-l10n.json.",
+            "Keep the exact ICU placeholder names used in `en.bistre-l10n.json` (see `docs/UI_DESIGN.md`).",
         ));
     }
 
@@ -217,9 +240,9 @@ fn validate_single_entry(
                 1,
                 "i18n-placeholder-meta",
                 format!(
-                    "Key `{key}` message placeholders {actual_ph:?} differ from `placeholders` metadata {declared:?}."
+                    "Placeholder metadata drift: `{key}` message placeholders {actual_ph:?} differ from declared {declared:?}."
                 ),
-                "Keep `placeholders` metadata aligned with `{name}` tokens in `message`.",
+                "Align `placeholders` metadata with `{name}` tokens in `message` (see `docs/UI_DESIGN.md`).",
             ));
         }
     }
@@ -236,8 +259,8 @@ fn check_arabic_plural(rel: &str, key: &str, msg: &str, findings: &mut Vec<Findi
                 rel,
                 1,
                 "i18n-arabic-plural",
-                format!("Arabic plural key `{key}` is missing CLDR form `{label}`."),
-                "Include zero, one, two, few, many, and other branches for Arabic plurals.",
+                format!("Incomplete Arabic plural: `{key}` is missing CLDR form `{label}`."),
+                "Include zero, one, two, few, many, and other branches for Arabic plurals (see `docs/UI_DESIGN.md`).",
             ));
         }
     }
@@ -253,8 +276,8 @@ pub(super) fn check_diagnostic_key_parity(
             PROTOCOL_LIB_RS,
             1,
             "i18n-diag-parity",
-            "Missing crates/bistre-protocol/src/lib.rs.",
-            "Restore crates/bistre-protocol/src/lib.rs.",
+            "Missing protocol crate root: `crates/bistre-protocol/src/lib.rs` is absent.",
+            "Restore `crates/bistre-protocol/src/lib.rs` (see `docs/ARCHITECTURE.md`).",
         ));
         return;
     };
@@ -279,9 +302,9 @@ pub(super) fn check_diagnostic_key_parity(
                 idx + 1,
                 "i18n-diag-parity",
                 format!(
-                    "DiagnosticKey `{diag_key}` is missing from l10n/catalog/en.bistre-l10n.json."
+                    "Untranslated DiagnosticKey: `{diag_key}` is missing from `l10n/catalog/en.bistre-l10n.json`."
                 ),
-                "Add the diagnostic key to all l10n catalogs and run `just i18n-gen`.",
+                "Add the diagnostic key to all l10n catalogs and run `just i18n-gen` (see `docs/ARCHITECTURE.md` and `docs/UI_DESIGN.md`).",
             ));
         }
     }

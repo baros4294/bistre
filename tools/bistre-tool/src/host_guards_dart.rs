@@ -9,6 +9,14 @@ use crate::host_guards_native::{
     tokenize_code,
 };
 
+pub(crate) const DEFAULT_DESKTOP_HOST_FILES: &[&str] = &[
+    "host_bridge.dart",
+    "desktop_host.dart",
+    "desktop_host_helpers.dart",
+    "file_transfer_host.dart",
+    "android_host_contract.dart",
+];
+
 #[derive(Debug, Clone)]
 pub(crate) struct DartInvocation {
     pub(crate) file: String,
@@ -138,16 +146,10 @@ pub(crate) fn parse_dart_platform_invocations(
 ) {
     let toks = tokenize_code(src, true);
     let vars = parse_channel_var_bindings(&toks, consts);
-    let default_desktop = matches!(
-        Path::new(rel).file_name().and_then(|n| n.to_str()),
-        Some(
-            "host_bridge.dart"
-                | "desktop_host.dart"
-                | "desktop_host_helpers.dart"
-                | "file_transfer_host.dart"
-                | "android_host_contract.dart"
-        )
-    );
+    let default_desktop = Path::new(rel)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| DEFAULT_DESKTOP_HOST_FILES.contains(&name));
     let ctx = DartParseCtx {
         rel,
         toks: &toks,

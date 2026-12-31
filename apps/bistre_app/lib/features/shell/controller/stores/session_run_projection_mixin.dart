@@ -191,7 +191,7 @@ mixin SessionRunProjectionMixin {
     for (final tid in <String>{
       ...prevActiveThreads,
       ...backgroundTurns.keys,
-      if (liveTurn.value?.threadId case final liveTid?) liveTid,
+      ?liveTurn.value?.threadId,
     }) {
       if (!nextActiveThreads.contains(tid)) _cleanupEndedRun(tid, now: now);
     }

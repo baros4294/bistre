@@ -265,10 +265,6 @@ pub(crate) async fn transcribe_local_ephemeral_wav(
 /// Transcribes an ephemeral in-memory WAV clip (desktop dictation fallback) through an
 /// audio-capable provider with audio-duration Wallet Shield billing and zero disk persistence.
 #[cfg(test)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable dictation STT parameters keep billing and transport isolated."
-)]
 pub(crate) async fn transcribe_ephemeral_wav(
     storage: &Arc<StorageHandle>,
     client: &crate::http_clients::HttpClient,

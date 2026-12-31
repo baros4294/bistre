@@ -4,11 +4,23 @@ import 'package:bistre_lints/bistre_lints.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('allBistreLintRules registers 20 unique bistre_* rules', () {
-    expect(allBistreLintRules, hasLength(20));
+  test('allBistreLintRules registers 18 unique rules with doc pointers', () {
+    expect(allBistreLintRules, hasLength(18));
     final names = allBistreLintRules.map((c) => c.name).toSet();
-    expect(names, hasLength(20));
+    expect(names, hasLength(18));
     expect(names.every((n) => n.startsWith('bistre_')), isTrue);
+    for (final rule in allBistreLintRules) {
+      expect(
+        rule.message,
+        contains(': '),
+        reason: '${rule.name} message must use <Failure>: <Cause>. format',
+      );
+      expect(
+        rule.correctionMessage,
+        contains('(see '),
+        reason: '${rule.name} correctionMessage must cite canonical owning doc',
+      );
+    }
   });
 
   test(
@@ -111,14 +123,23 @@ final okInTest = Alignment.topLeft;
     final violations = await runBistreLintsOnPaths(<String>[tmp.path]);
     expect(violations, hasLength(3));
     expect(violations.map((v) => v.format()).toList(), <Matcher>[
-      contains(
-        'apps/bistre_app/lib/bad_widget.dart:1:1 [bistre_forbid_ui_kits]',
+      allOf(
+        contains(
+          'apps/bistre_app/lib/bad_widget.dart:1:1 [bistre_forbid_ui_kits]',
+        ),
+        contains('(see docs/ARCHITECTURE.md).'),
       ),
-      contains(
-        'apps/bistre_app/lib/bad_widget.dart:2:11 [bistre_forbid_non_directional_geometry]',
+      allOf(
+        contains(
+          'apps/bistre_app/lib/bad_widget.dart:2:11 [bistre_forbid_non_directional_geometry]',
+        ),
+        contains('(see docs/UI_DESIGN.md).'),
       ),
-      contains(
-        'apps/bistre_app/test/widget_test.dart:1:1 [bistre_forbid_ui_kits]',
+      allOf(
+        contains(
+          'apps/bistre_app/test/widget_test.dart:1:1 [bistre_forbid_ui_kits]',
+        ),
+        contains('(see docs/ARCHITECTURE.md).'),
       ),
     ]);
   });

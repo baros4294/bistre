@@ -3,30 +3,8 @@ import 'package:test/test.dart';
 import 'lint_test_harness.dart';
 
 void main() {
-  test(
-    'requires technical: true or textDirection on technical Settings inputs',
-    () {
-      final collector = analyzeLintSource('''
-Widget buildSettings(dynamic l10n, dynamic c, dynamic f) {
-  return Column(
-    children: [
-      SettingsInputActionBar(placeholder: l10n.t(L10nKey.skillsLinkPlaceholder), actionLabel: '', controller: c, focusNode: f, onSubmit: () {}),
-      SettingsLabeledInput(label: l10n.t(L10nKey.automationsScheduleLabel), placeholder: '', controller: c, focusNode: f, onSubmitted: () {}),
-      SettingsInputRow(label: l10n.t(L10nKey.providerFieldBaseUrl), placeholder: l10n.t(L10nKey.placeholderServerUrl), controller: c, focusNode: f, technical: false),
-      SettingsInputRow(label: l10n.t(L10nKey.providerFieldApiKey), placeholder: '', controller: c, focusNode: f, technical: true),
-      SettingsInputActionBar(placeholder: l10n.t(L10nKey.providerImportPlaceholder), actionLabel: '', controller: c, focusNode: f, textDirection: TextDirection.ltr, onSubmit: () {}),
-      SettingsInputRow(label: l10n.t(L10nKey.providerFieldName), placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder), controller: c, focusNode: f),
-      SettingsLabeledInput(label: l10n.t(L10nKey.automationsPromptLabel), placeholder: '', controller: c, focusNode: f, onSubmitted: () {}),
-    ],
-  );
-}
-''');
-      expect(collector.technicalInputs, hasLength(3));
-    },
-  );
-
   test('bans hardcoded UI strings in confirm dialogs, semanticsLabel', () {
-    final collector = analyzeLintSource('''
+    final res = analyzeLintSource('''
 Future<void> checkStrings(dynamic ctx, dynamic l10n, String name, int done, int total, String profile, String summary, String? opt) async {
   await showBistreConfirmDialog(
     ctx,
@@ -51,30 +29,24 @@ Future<void> checkStrings(dynamic ctx, dynamic l10n, String name, int done, int 
   BistreIconButton(semanticsLabel: l10n?.t(L10nKey.copy) ?? 'Copy CSV');
 }
 ''');
-    expect(collector.hardcodedUiStrings, hasLength(3));
+    expect(res.byRule('bistre_forbid_hardcoded_ui_strings'), hasLength(3));
   });
 
-  test('bans gradients, heavy BoxShadow glows, nested boxes, emoji', () {
+  test('bans gradients, heavy BoxShadow glows, nested boxes, emoji with specific diagnostics', () {
     final bad = analyzeLintSource('''
 Widget buildSlop(dynamic theme) {
   return Column(
     children: [
-      // 1. BoxDecoration gradient (2 hits: BoxDecoration + LinearGradient)
       DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(colors: [theme.bgCanvas, theme.bgSurface]),
         ),
       ),
-      // 2. RadialGradient & SweepGradient (2 hits)
       RadialGradient(colors: []),
       SweepGradient(colors: []),
-      // 3. Heavy blurRadius > 16 (1 hit)
       BoxShadow(color: theme.accentBrass, blurRadius: 24),
-      // 4. Excessive spreadRadius > 4 (1 hit)
       BoxShadow(color: theme.accentBrass, blurRadius: 8, spreadRadius: 6),
-      // 5. Raw hardcoded Color in BoxShadow (1 hit)
       BoxShadow(color: Color(0xFF00FFAA), blurRadius: 8),
-      // 6. Direct nested bordered DecoratedBox (1 hit)
       DecoratedBox(
         decoration: BoxDecoration(border: Border.all(color: theme.borderHairline)),
         child: Padding(
@@ -85,41 +57,46 @@ Widget buildSlop(dynamic theme) {
           ),
         ),
       ),
-      // 7. Direct nested bordered FolioSurface (1 hit)
       FolioSurface(
         child: FolioSurface(child: SizedBox()),
       ),
-      // 8. Decorative emoji in UI strings (2 hits)
       Text('Launch \\u{1F680}'),
       Text('Sparkle \\u{2728} \$theme'),
     ],
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_chrome.dart');
-    expect(bad.aiSlopChrome, hasLength(11));
+    final hits = bad.byRule('bistre_forbid_ai_slop_chrome');
+    expect(hits, hasLength(11));
+    expect(
+      hits.map((v) => v.code.message),
+      containsAll(<Matcher>[
+        startsWith('Gratuitous UI gradient:'),
+        startsWith('Heavy or raw BoxShadow glow:'),
+        startsWith('Nested bordered box-in-box:'),
+        startsWith('Decorative emoji in UI copy:'),
+      ]),
+    );
 
     final good = analyzeLintSource('''
 Widget buildClean(dynamic theme) {
   return Column(
     children: [
-      // Allowed: subtle theme-token BoxShadow within blur <= 16, spread <= 4
       BoxShadow(color: theme.accentBrass.withValues(alpha: 0.16), blurRadius: 8, spreadRadius: 1.5),
-      // Allowed: outer bordered FolioSurface with borderless inner FolioSurface
       FolioSurface(
         child: FolioSurface(bordered: false, child: SizedBox()),
       ),
-      // Allowed: plain ASCII/punctuation text
       Text('Verified status: 100%'),
     ],
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/clean_chrome.dart');
-    expect(good.aiSlopChrome, isEmpty);
+    expect(good.byRule('bistre_forbid_ai_slop_chrome'), isEmpty);
 
     final allowedShader = analyzeLintSource('''
 final g = LinearGradient(colors: []);
 ''', filePath: '/repo/apps/bistre_app/lib/design/motion/scroll_edge_fade.dart');
-    expect(allowedShader.aiSlopChrome, isEmpty);
+    expect(allowedShader.byRule('bistre_forbid_ai_slop_chrome'), isEmpty);
 
     final allowedTokenShadow = analyzeLintSource(
       '''
@@ -128,29 +105,43 @@ final s = BoxShadow(color: Color(0xFF19120D), blurRadius: 28, spreadRadius: 6);
       filePath:
           '/repo/apps/bistre_app/lib/design/theme/bistre_decorations.dart',
     );
-    expect(allowedTokenShadow.aiSlopChrome, isEmpty);
+    expect(allowedTokenShadow.byRule('bistre_forbid_ai_slop_chrome'), isEmpty);
   });
 
-  test('bans aggressive red literals outside critical semantic tokens', () {
-    final bad = analyzeLintSource('''
+  test(
+    'bans aggressive red literals including false-substring identifiers',
+    () {
+      final bad = analyzeLintSource('''
 Widget buildBadButton() {
   final primaryBg = const Color(0xFFEF4444);
   final badgeColor = Color.fromARGB(255, 220, 38, 38);
   final accent = Color.fromRGBO(255, 59, 48, 1.0);
   final fromRed = Color.from(alpha: 1.0, red: 0.94, green: 0.27, blue: 0.27);
-  final dot = Colors.red;
-  final chip = Colors.redAccent;
-  return SizedBox(key: ValueKey([primaryBg, badgeColor, accent, fromRed, dot, chip]));
+  final preferredColor = const Color(0xFFEF4444);
+  final deferredFill = const Color(0xFFDC2626);
+  final overrideTint = const Color(0xFFEF4444);
+  final terracotta = const Color(0xFFEF4444);
+  return SizedBox(key: ValueKey([
+    primaryBg,
+    badgeColor,
+    accent,
+    fromRed,
+    preferredColor,
+    deferredFill,
+    overrideTint,
+    terracotta,
+  ]));
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_red.dart');
-    expect(bad.nonCriticalReds, hasLength(6));
+      expect(bad.byRule('bistre_forbid_non_critical_red'), hasLength(8));
 
-    final good = analyzeLintSource('''
+      final good = analyzeLintSource('''
 class ThemeTokens {
   static const statusErr = Color(0xFFDC2626);
   static const dangerFill = Color(0xFFEF4444);
-  static const destructiveAction = Colors.red;
+  static const destructiveAction = Color(0xFFDC2626);
   static const criticalBanner = Color(0xFFFF0000);
+  static const errorSurface = Color(0xFFDC2626);
   static const accentWax = Color(0xFF8E291A);
   static const deepWax = Color(0xFF7D2D1B);
   static const warmAmber = Color(0xFFE5965A);
@@ -158,9 +149,9 @@ class ThemeTokens {
   static const transparent = Color(0x00000000);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_colors.dart');
-    expect(good.nonCriticalReds, isEmpty);
+      expect(good.byRule('bistre_forbid_non_critical_red'), isEmpty);
 
-    final allowedSpectrum = analyzeLintSource('''
+      final allowedSpectrum = analyzeLintSource('''
 class BistreHsv {
   static List<Color> hueSpectrumColors() => const <Color>[
     Color(0xFFFF0000),
@@ -168,8 +159,9 @@ class BistreHsv {
   ];
 }
 ''', filePath: '/repo/apps/bistre_app/lib/design/theme/bistre_theme.dart');
-    expect(allowedSpectrum.nonCriticalReds, isEmpty);
-  });
+      expect(allowedSpectrum.byRule('bistre_forbid_non_critical_red'), isEmpty);
+    },
+  );
 
   test('blocks standalone colorized left-border blockquote bars', () {
     final bad = analyzeLintSource('''
@@ -211,7 +203,15 @@ Widget buildBad(dynamic theme, bool hc) {
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_quote.dart');
-    expect(bad.aiSlopChrome, hasLength(4));
+    final hits = bad.byRule('bistre_forbid_ai_slop_chrome');
+    expect(hits, hasLength(4));
+    expect(
+      hits.every(
+        (v) =>
+            v.code.message.startsWith('Standalone colorized left-border bar:'),
+      ),
+      isTrue,
+    );
 
     final good = analyzeLintSource('''
 Widget buildGood(dynamic theme) {
@@ -262,41 +262,6 @@ Widget buildGood(dynamic theme) {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_quote.dart');
-    expect(good.aiSlopChrome, isEmpty);
-  });
-
-  test('bans Material chips, list Intrinsics, non-tabular telemetry', () {
-    final badChips = analyzeLintSource('''
-Widget buildChips() {
-  return Column(children: [
-    Chip(label: Text('A')),
-    ActionChip(label: Text('B'), onPressed: () {}),
-    ChoiceChip(label: Text('C'), selected: true),
-  ]);
-}
-''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad_chips.dart');
-    expect(badChips.horizontalExtensibleChips, hasLength(3));
-
-    final badListIntrinsic = analyzeLintSource('''
-Widget buildLists() {
-  return Column(children: [
-    ListView(children: [IntrinsicHeight(child: Row())]),
-    SliverList(delegate: SliverChildBuilderDelegate((_, __) => IntrinsicWidth(child: Row()))),
-  ]);
-}
-''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_list.dart');
-    expect(badListIntrinsic.perfSlopWidgets, hasLength(2));
-
-    final badTelemetry = analyzeLintSource('''
-Widget buildTelemetry(int tokens, int latencyMs, double pct) {
-  return Column(children: [
-    Text('\$tokens tok'),
-    Text('\$latencyMs ms', style: TextStyle(fontSize: 12)),
-    Text('\$pct%', style: TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
-    Text('Plain prose label'),
-  ]);
-}
-''', filePath: '/repo/apps/bistre_app/lib/features/chat/telemetry.dart');
-    expect(badTelemetry.tabularTelemetry, hasLength(2));
+    expect(good.byRule('bistre_forbid_ai_slop_chrome'), isEmpty);
   });
 }

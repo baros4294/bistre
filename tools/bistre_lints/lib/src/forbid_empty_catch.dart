@@ -7,9 +7,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidEmptyCatchRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_empty_catch',
-    'Error handler silently discards failures.',
-    correctionMessage:
-        'Propagate the error or log it through a named error handler.',
+    'Silent error discard: empty catch, broad silent-return catch, or silent catchError swallows failures.',
+    correctionMessage: 'Propagate the failure or record a typed diagnostic through an error handler (see AGENTS.md).',
   );
 
   static const Set<String> _broadCatchTypes = <String>{

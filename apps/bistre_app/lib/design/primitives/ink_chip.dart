@@ -73,7 +73,7 @@ class InkChip extends StatelessWidget {
                 widthFactor: 1,
                 heightFactor: 1,
                 child: bistreRow([
-                  if (leading case final lead?) lead,
+                  ?leading,
                   InkText.caption(
                     label,
                     color: selected ? theme.inkPrimary : theme.inkSecondary,

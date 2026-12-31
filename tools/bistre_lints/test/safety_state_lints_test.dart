@@ -4,7 +4,7 @@ import 'lint_test_harness.dart';
 
 void main() {
   test('bans Material, Cupertino, state frameworks, HTTP/SQL imports', () {
-    final collector = analyzeLintSource('''
+    final res = analyzeLintSource('''
 import 'package:flutter/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
@@ -13,20 +13,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import 'package:sqflite/sqflite.dart';
+export 'package:flutter/material.dart';
 ''');
-    expect(collector.forbiddenImports, <String>[
-      'package:flutter/material.dart',
-      'package:flutter/cupertino.dart',
-      'package:material_ui/material_ui.dart',
-      'package:flutter_localizations/flutter_localizations.dart',
-      'package:flutter_riverpod/flutter_riverpod.dart',
-      'package:dio/dio.dart',
-      'package:sqflite/sqflite.dart',
-    ]);
+    expect(res.byRule('bistre_forbid_ui_kits'), hasLength(8));
   });
 
   test('catches empty catches, silent null returns, empty catchError', () {
-    final collector = analyzeLintSource('''
+    final res = analyzeLintSource('''
 Future<Object?> bad(Future<Object?> f, void Function(Object) log) async {
   try { await f; } catch (_) {}
   try { await f; } catch (_) { return null; }
@@ -42,11 +35,11 @@ Future<Object?> bad(Future<Object?> f, void Function(Object) log) async {
   return null;
 }
 ''');
-    expect(collector.emptyCatches, hasLength(8));
+    expect(res.byRule('bistre_forbid_empty_catch'), hasLength(8));
   });
 
   test('catches silent false/empty returns in broad catches', () {
-    final collector = analyzeLintSource('''
+    final res = analyzeLintSource('''
 Future<Object?> silentReturns(Future<Object?> f, void Function(Object) log) async {
   try { await f; } catch (_) { return false; }
   try { await f; } on Exception { return []; }
@@ -67,11 +60,13 @@ Future<Object?> silentReturns(Future<Object?> f, void Function(Object) log) asyn
   return null;
 }
 ''');
-    expect(collector.emptyCatches, hasLength(10));
+    expect(res.byRule('bistre_forbid_empty_catch'), hasLength(10));
   });
 
-  test('quarantines dart:io *Sync calls in lib/features/**', () {
-    final collector = analyzeLintSource('''
+  test(
+    'quarantines dart:io *Sync calls outside audited bootstrap/host files',
+    () {
+      const snippet = '''
 void badFeatureIo(dynamic file) {
   if (file.existsSync()) {
     final s = file.readAsStringSync();
@@ -83,65 +78,132 @@ Future<void> goodAsyncIo(dynamic file) async {
     await file.readAsString();
   }
 }
-''');
-    expect(collector.syncIoCalls, hasLength(3));
-  });
+''';
+      expect(
+        analyzeLintSource(snippet).byRule('bistre_forbid_sync_io_in_features'),
+        hasLength(3),
+      );
+      expect(
+        analyzeLintSource(
+          snippet,
+          filePath:
+              '/repo/apps/bistre_app/lib/design/primitives/bistre_icons.dart',
+        ).byRule('bistre_forbid_sync_io_in_features'),
+        hasLength(3),
+      );
+      expect(
+        analyzeLintSource(
+          snippet,
+          filePath: '/repo/apps/bistre_app/lib/platform/crash_recorder.dart',
+        ).byRule('bistre_forbid_sync_io_in_features'),
+        isEmpty,
+      );
+    },
+  );
 
-  test('forbids undisposed ui.ImmutableBuffer, TextPainter', () {
-    final collector = analyzeLintSource('''
+  test('forbids undisposed ui.ImmutableBuffer, TextPainter, direct codecs', () {
+    final res = analyzeLintSource('''
 import 'dart:ui' as ui;
 
-Future<void> bad(dynamic bytes) async {
-  final buf = await ui.ImmutableBuffer.fromUint8List(bytes);
+Future<void> bad(dynamic bytes, dynamic buf) async {
+  final b = await ui.ImmutableBuffer.fromUint8List(bytes);
   final tp = TextPainter(text: TextSpan(text: 'x'))..layout();
+  final codec = await ui.instantiateImageCodecWithSize(buf);
+  final desc = await ui.ImageDescriptor.encoded(buf);
+  desc.dispose();
 }
 
 Future<void> good(dynamic bytes) async {
   final buf = await ui.ImmutableBuffer.fromUint8List(bytes);
   try {
-    final tp = TextPainter(text: TextSpan(text: 'x'))..layout();
+    final desc = await ui.ImageDescriptor.encoded(buf);
     try {
-      tp.width;
+      final tp = TextPainter(text: TextSpan(text: 'x'))..layout();
+      try {
+        tp.width;
+      } finally {
+        tp.dispose();
+      }
     } finally {
-      tp.dispose();
+      desc.dispose();
     }
   } finally {
     buf.dispose();
   }
 }
 ''');
-    expect(collector.undisposedResources, hasLength(2));
+    expect(res.byRule('bistre_forbid_undisposed_resources'), hasLength(4));
   });
 
   test(
-    'requires disposed or mounted guard after await before notifier write',
+    'requires correctly polarized mounted/disposed guard before notifier write',
     () {
-      final collector = analyzeLintSource('''
-Future<void> badWrite(Future<int> fut, dynamic countNotifier) async {
+      final res = analyzeLintSource('''
+Future<void> badUnguarded(Future<int> fut, dynamic countNotifier) async {
   final n = await fut;
   countNotifier.value = n;
 }
 
-Future<void> goodGuardReturn(Future<int> fut, dynamic countNotifier, bool _disposed) async {
+Future<void> badInvertedReturnMounted(Future<int> fut, dynamic countNotifier, bool mounted) async {
   final n = await fut;
-  if (_disposed) return;
+  if (mounted) return;
   countNotifier.value = n;
 }
 
-Future<void> goodGuardIf(Future<int> fut, dynamic countNotifier, bool mounted) async {
+Future<void> badInvertedReturnNotDisposed(Future<int> fut, dynamic countNotifier, bool _disposed) async {
   final n = await fut;
-  if (mounted) {
+  if (!_disposed) return;
+  countNotifier.value = n;
+}
+
+Future<void> badInvertedIfBranch(Future<int> fut, dynamic countNotifier, bool mounted) async {
+  final n = await fut;
+  if (!mounted) {
     countNotifier.value = n;
   }
 }
+
+Future<void> goodGuards(Future<int> fut, dynamic countNotifier, bool _disposed, bool mounted) async {
+  final n = await fut;
+  if (!mounted || _disposed) return;
+  countNotifier.value = n;
+  final m = await fut;
+  if (mounted && !_disposed) {
+    countNotifier.value = m;
+  }
+  final k = await fut;
+  if (!mounted) {
+    return;
+  } else {
+    countNotifier.value = k;
+  }
+  final p = await fut;
+  if (_disposed) {
+    // skip dead branch
+  } else {
+    countNotifier.value = p;
+  }
+}
 ''');
-      expect(collector.unguardedNotifierWrites, hasLength(1));
+      expect(
+        res.byRule('bistre_require_mounted_before_notifier_write'),
+        hasLength(4),
+      );
     },
   );
 
-  test('requires .isFinite check inside CustomPainter.paint', () {
-    final collector = analyzeLintSource('''
+  test('requires .isFinite check inside every CustomPainter.paint', () {
+    final res = analyzeLintSource('''
 class BadPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint());
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class BistreSliderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint());
@@ -160,37 +222,7 @@ class GoodPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 ''');
-    expect(collector.nonFinitePainters, hasLength(1));
-  });
-
-  test('bans direct instantiateImageCodecWithSize, undisposed descriptors', () {
-    final collector = analyzeLintSource('''
-import 'dart:ui' as ui;
-
-Future<void> badCodec(dynamic buf) async {
-  final codec = await ui.instantiateImageCodecWithSize(buf);
-}
-
-Future<void> badDescriptorNoTry(dynamic buf) async {
-  final desc = await ui.ImageDescriptor.encoded(buf);
-  desc.dispose();
-}
-
-Future<void> goodDescriptor(dynamic bytes) async {
-  final buf = await ui.ImmutableBuffer.fromUint8List(bytes);
-  try {
-    final desc = await ui.ImageDescriptor.encoded(buf);
-    try {
-      desc.width;
-    } finally {
-      desc.dispose();
-    }
-  } finally {
-    buf.dispose();
-  }
-}
-''');
-    expect(collector.undisposedResources, hasLength(2));
+    expect(res.byRule('bistre_require_finite_custom_painter'), hasLength(2));
   });
 
   test('bans control-flow nesting deeper than 6 levels', () {
@@ -215,8 +247,8 @@ void deeplyNested(bool a, bool b, List<int> items, int mode) {
     }
   }
 }
-''', filePath: '/repo/apps/bistre_app/lib/features/chat/deep.dart');
-    expect(bad.deepNesting, hasLength(1));
+''');
+    expect(bad.byRule('bistre_forbid_deep_nesting'), hasLength(1));
 
     final good = analyzeLintSource('''
 int flatWithGuards(bool a, bool b, List<int> items, int mode) {
@@ -257,39 +289,36 @@ int flatWithGuards(bool a, bool b, List<int> items, int mode) {
   }
   return 0;
 }
-''', filePath: '/repo/apps/bistre_app/lib/features/chat/flat.dart');
-    expect(good.deepNesting, isEmpty);
+''');
+    expect(good.byRule('bistre_forbid_deep_nesting'), isEmpty);
   });
 
-  test('bans hardcoded extra provider preset URLs, prompt templates', () {
-    final bad = analyzeLintSource('''
+  test(
+    'bans hardcoded provider base URLs in Flutter lib without name denylist',
+    () {
+      final bad = analyzeLintSource('''
+const String openaiUrl = 'https://api.openai.com/v1';
+const String openrouterUrl = 'https://openrouter.ai/api/v1';
 const String deepseekUrl = 'https://api.deepseek.com/v1';
 const String ollamaUrl = 'http://127.0.0.1:11434/v1';
-const List<String> starterTemplates = <String>['Coding', 'Writing'];
-List<String> _templateOptions() => const <String>[];
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad_presets.dart');
-    expect(bad.hardcodedPresetsAndTemplates, hasLength(4));
+      expect(
+        bad.byRule('bistre_forbid_hardcoded_presets_and_templates'),
+        hasLength(4),
+      );
 
-    final good = analyzeLintSource(
-      '''
-const List<String> builtInProviders = <String>[
-  'https://openrouter.ai/api/v1',
-  'https://api.openai.com/v1',
-  'https://api.anthropic.com/v1',
-  'https://generativelanguage.googleapis.com/v1beta',
-];
-''',
-      filePath:
-          '/repo/apps/bistre_app/lib/features/settings/good_providers.dart',
-    );
-    expect(good.hardcodedPresetsAndTemplates, isEmpty);
-
-    final enforcedWorkbench = analyzeLintSource(
-      '''
+      final good = analyzeLintSource(
+        '''
 List<String> _templateOptions() => const <String>[];
+const String docsUrl = 'https://example.invalid/docs';
 ''',
-      filePath: '/repo/apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart',
-    );
-    expect(enforcedWorkbench.hardcodedPresetsAndTemplates, hasLength(1));
-  });
+        filePath:
+            '/repo/apps/bistre_app/lib/features/settings/good_providers.dart',
+      );
+      expect(
+        good.byRule('bistre_forbid_hardcoded_presets_and_templates'),
+        isEmpty,
+      );
+    },
+  );
 }

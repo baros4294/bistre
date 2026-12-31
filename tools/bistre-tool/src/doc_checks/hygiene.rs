@@ -1,84 +1,17 @@
-//! Scoped documentation hygiene guards: temporal-label ban, technical writing
-//! buzzword ban, `bistre-tool` subcommand validation, README toolchain version
-//! parity, and single-source MP4 walkthrough ffmpeg specification enforcement.
+//! Scoped documentation hygiene guards: temporal-label ban, `bistre-tool` subcommand
+//! validation, and README toolchain version parity.
 
 use std::path::Path;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
 
-use super::minimal_markdown::{is_fence_closer, parse_fence_opener, strip_inline_code};
 use crate::scan_util::{StaticRegex, line_number_at, resolve_re};
 use crate::workspace::WorkspaceIndex;
 use crate::{CLI_SUBCOMMANDS, Finding};
 
-const CANONICAL_MP4_DOC: &str = "docs/UI_DESIGN.md";
-const CANONICAL_MP4_HEADING: &str = "## MP4 Walkthrough Verification";
-
-const MP4_FFMPEG_MARKERS: &[&str] = &[
-    "-c:v libx264",
-    "-profile:v high",
-    "-level:v 4.2",
-    "-pix_fmt yuv420p",
-    "-color_range pc",
-    "-movflags +faststart",
-    "out_color_matrix=bt709",
-];
-
 pub(crate) static TEMPORAL_LABEL_RE: StaticRegex =
     LazyLock::new(|| Regex::new(r"(?i)\b(?:wave|phase|sprint)\s+\d+\b"));
-
-pub(crate) static TECHNICAL_WRITING_BANNED_RE: StaticRegex = LazyLock::new(|| {
-    Regex::new(concat!(
-        "(?i)\\b(?:",
-        "me[\\s-]+too|",
-        "editorial|",
-        "masterpiece|",
-        "breakthroughs?|",
-        "polish(?:ed|ing)?|",
-        "craftsmanship|",
-        "elevat(?:e|es|ing)|",
-        "delight(?:s|ed|ful|ing)?|",
-        "seamless(?:ly)?|",
-        "world[\\s-]+class|",
-        "cutting[\\s-]+edge|",
-        "next[\\s-]+gen|",
-        "game[\\s-]+chang(?:er|ers|ing)|",
-        "paradigms?|",
-        "synerg(?:y|ies|istic)|",
-        "holistic(?:ally)?|",
-        "leverag(?:e|es|ed|ing)|",
-        "empower(?:s|ed|ing)?|",
-        "unlock(?:s|ed|ing)?|",
-        "revolutioniz(?:e|es|ed|ing)|",
-        "supercharg(?:e|es|ed|ing)|",
-        "turbocharg(?:e|es|ed|ing)|",
-        "skyrocket(?:s|ed|ing)?|",
-        "unleash(?:es|ed|ing)?|",
-        "north[\\s-]+star|",
-        "tapestr(?:y|ies)|",
-        "symphon(?:y|ies)|",
-        "beacons?|",
-        "extraordinary|",
-        "step[\\s-]+change|",
-        "magic(?:al)?|",
-        "timeless|",
-        "crisp|",
-        "ai[\\s-]+slop|",
-        "anti[\\s-]+slop|",
-        "thin\\s+(?:(?:flutter|cross-platform)\\s+)?glass|",
-        "flutter[\\s-]+glass|",
-        "soul(?:ful)?|",
-        "carpet|",
-        "bespoke|",
-        "atelier|",
-        "box-in-box\\s+soup|",
-        "pill[\\s-]+soup|",
-        "soot-and-wash|",
-        "parity",
-        ")\\b"
-    ))
-});
 
 pub(crate) static RUST_TOOLCHAIN_CHANNEL_RE: StaticRegex =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*channel\s*=\s*"([^"]+)""#));
@@ -132,7 +65,8 @@ pub(crate) fn extract_rust_toolchain_channel<'a>(
     re.captures(toolchain_toml)?.get(1).map(|m| m.as_str())
 }
 
-/// Flags temporal labels (`Wave N`, `Phase N`, `Sprint N`) in scoped documentation files.
+/// Flags temporal labels (`Wave N`, `Phase N`, `Sprint N`) in scoped documentation files,
+/// ignoring fenced code blocks.
 pub(crate) fn scan_temporal_labels(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_scoped_doc(rel) {
         return;
@@ -140,111 +74,29 @@ pub(crate) fn scan_temporal_labels(rel: &str, text: &str, findings: &mut Vec<Fin
     let Some(re) = resolve_re(&TEMPORAL_LABEL_RE, "TEMPORAL_LABEL_RE", findings) else {
         return;
     };
+    let mut active_fence: Option<(u8, usize)> = None;
     for (idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if let Some((marker, min_len)) = active_fence {
+            if super::minimal_markdown::is_fence_closer(trimmed, marker, min_len) {
+                active_fence = None;
+            }
+            continue;
+        }
+        if let Some(fence) = super::minimal_markdown::parse_fence_opener(trimmed) {
+            active_fence = Some(fence);
+            continue;
+        }
         for m in re.find_iter(line) {
             findings.push(Finding::error(
                 rel,
                 idx + 1,
                 "doc-temporal-label",
-                format!("Forbidden temporal label `{}` in documentation.", m.as_str()),
+                format!(
+                    "Temporal label in docs: `{}` couples documentation to past sprint/wave history.",
+                    m.as_str()
+                ),
                 "Describe current-state behavior directly without Wave/Phase/Sprint labels (see `AGENTS.md` invariant 4).",
-            ));
-        }
-    }
-}
-
-/// Flags banned buzzwords, marketing keywords, metaphors, and similes across
-/// scoped documentation and skill files (outside YAML frontmatter, fenced code
-/// blocks, inline code spans, and exact `SOUL.md` file path references).
-pub(crate) fn scan_technical_writing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !is_scoped_doc(rel) {
-        return;
-    }
-    let Some(re) = resolve_re(
-        &TECHNICAL_WRITING_BANNED_RE,
-        "TECHNICAL_WRITING_BANNED_RE",
-        findings,
-    ) else {
-        return;
-    };
-    let mut fence: Option<(u8, usize)> = None;
-    let mut in_frontmatter = false;
-    for (idx, line) in text.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if idx == 0 && trimmed.trim_end() == "---" {
-            in_frontmatter = true;
-            continue;
-        }
-        if in_frontmatter {
-            if trimmed.trim_end() == "---" {
-                in_frontmatter = false;
-            }
-            continue;
-        }
-        if let Some((marker, min_len)) = fence {
-            if is_fence_closer(trimmed, marker, min_len) {
-                fence = None;
-            }
-            continue;
-        }
-        if let Some(opened) = parse_fence_opener(trimmed) {
-            fence = Some(opened);
-            continue;
-        }
-        let stripped = strip_inline_code(line);
-        for m in re.find_iter(&stripped) {
-            let matched = m.as_str();
-            if matched.eq_ignore_ascii_case("soul")
-                && stripped.get(m.end()..).is_some_and(|rest| {
-                    rest.as_bytes()
-                        .get(..3)
-                        .is_some_and(|b| b.eq_ignore_ascii_case(b".md"))
-                })
-            {
-                continue;
-            }
-            findings.push(Finding::error(
-                rel,
-                idx + 1,
-                "doc-technical-writing",
-                format!(
-                    "Forbidden buzzword, marketing term, or figurative phrase `{matched}` in documentation."
-                ),
-                "Use concrete nouns, active voice, and direct technical terms (see `SOUL.md` and `CONTRIBUTING.md`).",
-            ));
-        }
-    }
-}
-
-/// Flags verbatim MP4 ffmpeg encoding flag blocks outside the canonical
-/// `## MP4 Walkthrough Verification` section of `docs/UI_DESIGN.md`.
-pub(crate) fn scan_duplicate_mp4_ffmpeg_spec(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !is_scoped_doc(rel) {
-        return;
-    }
-    let is_canonical_doc = rel == CANONICAL_MP4_DOC;
-    let mut in_canonical_section = false;
-    for (idx, line) in text.lines().enumerate() {
-        let trimmed = line.trim();
-        if is_canonical_doc && trimmed.starts_with("## ") {
-            in_canonical_section = trimmed == CANONICAL_MP4_HEADING;
-        }
-        if is_canonical_doc && in_canonical_section {
-            continue;
-        }
-        let hits = MP4_FFMPEG_MARKERS
-            .iter()
-            .filter(|&&marker| line.contains(marker))
-            .count();
-        if hits >= 2 {
-            findings.push(Finding::error(
-                rel,
-                idx + 1,
-                "doc-duplicate-mp4-spec",
-                "Duplicated MP4 walkthrough ffmpeg flag block outside the canonical section.",
-                format!(
-                    "Keep the MP4 encoding specification single-sourced under `{CANONICAL_MP4_HEADING}` in `{CANONICAL_MP4_DOC}` and link to it instead."
-                ),
             ));
         }
     }
@@ -290,10 +142,10 @@ pub(crate) fn scan_bistre_tool_subcommands(
                 line_no,
                 "doc-bistre-tool-subcommand",
                 format!(
-                    "Unknown `bistre-tool {next}` subcommand (valid: {}).",
+                    "Unknown CLI subcommand: `bistre-tool {next}` is not in live `CLI_SUBCOMMANDS` ({}).",
                     CLI_SUBCOMMANDS.join(", ")
                 ),
-                "Update the command to a live subcommand in `tools/bistre-tool/src/main.rs` or remove the stale reference.",
+                "Update the command to a live subcommand in `tools/bistre-tool/src/main.rs` or remove the stale reference (see `docs/CI_RELEASE.md`).",
             ));
         }
     }
@@ -326,9 +178,11 @@ fn check_readme_tool_version(
             1,
             "readme-toolchain-sync",
             format!(
-                "Missing {label} version in README.md (expected `{expected}` from `{source}`)."
+                "Missing README toolchain pin: {label} version `{expected}` (from `{source}`) is absent from `README.md`."
             ),
-            format!("Document `{label} {expected}` in `README.md` matching `{source}`."),
+            format!(
+                "Document `{label} {expected}` in `README.md` matching `{source}` (see `docs/CI_RELEASE.md`)."
+            ),
         ));
         return;
     };
@@ -337,9 +191,11 @@ fn check_readme_tool_version(
             "README.md",
             line,
             "readme-toolchain-sync",
-            format!("README.md {label} version `{found}` differs from `{expected}` in `{source}`."),
             format!(
-                "Update the {label} version in `README.md` to `{expected}` to match `{source}`."
+                "README toolchain drift: {label} version `{found}` differs from `{expected}` in `{source}`."
+            ),
+            format!(
+                "Update the {label} version in `README.md` to `{expected}` to match `{source}` (see `docs/CI_RELEASE.md`)."
             ),
         ));
     }

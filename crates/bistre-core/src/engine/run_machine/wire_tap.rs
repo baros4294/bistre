@@ -360,10 +360,6 @@ pub(crate) fn record_wire_exchange(
 
 /// Records one completed tool dispatch into `recorder`, enforcing `private_requests`
 /// fail-closed and redacting `summary`, `output_text`, `diff_text`, and error details.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit tool metadata, outcome, cancellation, and privacy gate at the recording boundary."
-)]
 pub(crate) fn record_tool_outcome(
     recorder: &Arc<Mutex<ReplayRecorder>>,
     call: &StoredToolCall,

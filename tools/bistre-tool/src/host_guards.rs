@@ -23,7 +23,8 @@ const BANNED_WORKING_SET_SYMBOLS: &[&str] = &[
     "fl_engine_notify_low_memory_warning",
 ];
 
-const AUDITED_WORKING_SET_TRIM_FILE: &str = "apps/bistre_app/windows/runner/host_dispatch.cpp";
+pub(crate) const AUDITED_WORKING_SET_TRIM_FILE: &str =
+    "apps/bistre_app/windows/runner/host_dispatch.cpp";
 
 pub(crate) const CH_DESKTOP_HOST: &str = "bistre/desktop_host";
 pub(crate) const CH_POWER_GUARD: &str = "dev.bistre.app/power_guard";
@@ -146,9 +147,9 @@ pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>
                     idx + 1,
                     "no-working-set-purge",
                     format!(
-                        "Forbidden working-set purge or foreground low-memory warning `{symbol}` in production source."
+                        "Working-set purge forbidden: `{symbol}` forces OS page eviction or foreground low-memory warnings."
                     ),
-                    "Use allocator-only compaction (`_heapmin`/`HeapCompact` on Windows, `malloc_trim(0)` on Linux) instead of purging process working sets or broadcasting foreground low-memory warnings.",
+                    "Use allocator-only compaction (`_heapmin`/`HeapCompact` on Windows, `malloc_trim(0)` on Linux) instead of purging process working sets (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }
@@ -255,12 +256,12 @@ pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec
                     inv.line,
                     "host-channel-method-parity",
                     format!(
-                        "MethodChannel `{}` method `{}` invoked in Dart is not handled by {}.",
+                        "Missing native channel handler: MethodChannel `{}` method `{}` invoked in Dart is unhandled by {}.",
                         inv.channel,
                         inv.method,
                         host.label()
                     ),
-                    "Implement the method in the missing native host handler or, if genuinely OS-specific, add an audited entry to `DESKTOP_HOST_PLATFORM_ALLOWLIST` in `tools/bistre-tool/src/host_guards.rs`.",
+                    "Implement the method in the missing native host handler or add an audited entry to `DESKTOP_HOST_PLATFORM_ALLOWLIST` in `tools/bistre-tool/src/host_guards.rs` (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }

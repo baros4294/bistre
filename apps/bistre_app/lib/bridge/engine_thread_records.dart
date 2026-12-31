@@ -341,7 +341,7 @@ mixin FrbSearchRpcMixin {
     String? role,
     int? createdAfterMs,
     int? createdBeforeMs,
-  }) async {
+  }) {
     final filtered =
         workspaceId != null ||
         role != null ||

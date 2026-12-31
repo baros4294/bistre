@@ -77,7 +77,7 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     theme: 'sepia',
     textScale: 2.0,
     fixtures: seedContextAndSkills,
-    prepare: (s) async => s.ctrl.memoryCronController
+    prepare: (s) => s.ctrl.memoryCronController
         .refreshMemorySkillsAndCron()
         .then((_) => s.tap(find.byType(ContextGaugeRing))),
   );

@@ -115,8 +115,8 @@ pub(crate) fn scan_just_invocations(
                 rel,
                 line_no,
                 rule,
-                format!("Unknown `just {next}` recipe (not defined in root `justfile`)."),
-                "Update the command to an existing root `justfile` recipe or remove the stale reference (see docs/CI_RELEASE.md).",
+                format!("Unknown just recipe: `just {next}` is not defined in root `justfile`."),
+                "Update the command to an existing root `justfile` recipe or remove the stale reference (see `docs/CI_RELEASE.md`).",
             ));
         }
     }
@@ -223,8 +223,10 @@ fn scan_repo_paths(
                 rel,
                 line_no,
                 "doc-path",
-                format!("Referenced repo path `{normalized}` does not exist (`{static_prefix}`)."),
-                "Update or remove the stale repository path so docs stay synced with the codebase (see AGENTS.md invariant 8).",
+                format!(
+                    "Stale documentation path: `{normalized}` does not exist (`{static_prefix}`)."
+                ),
+                "Update or remove the stale repository path so docs stay synced with the codebase (see `AGENTS.md` invariant 8).",
             ));
         }
     }
@@ -271,9 +273,9 @@ fn check_agents_md_budget(rel: &str, text: &str, findings: &mut Vec<Finding>) {
             1,
             "agents-md-budget",
             format!(
-                "AGENTS.md exceeds budget ({line_count} lines, {byte_count} bytes, {invariant_count} invariants; limit <= {AGENTS_MD_MAX_LINES} lines, <= {AGENTS_MD_MAX_BYTES} bytes, and <= {AGENTS_MD_MAX_INVARIANTS} invariants)."
+                "AGENTS.md budget exceeded: {line_count} lines, {byte_count} bytes, {invariant_count} invariants exceed limit (<= {AGENTS_MD_MAX_LINES} lines, <= {AGENTS_MD_MAX_BYTES} bytes, <= {AGENTS_MD_MAX_INVARIANTS} invariants)."
             ),
-            "Keep AGENTS.md concise (see AGENTS.md header) and move detailed rationale or procedures into `docs/*.md` or `.agents/skills/*/SKILL.md`.",
+            "Trim `AGENTS.md` and move detailed procedures into `docs/*.md` or `.agents/skills/*/SKILL.md` (see `AGENTS.md`).",
         ));
     }
 }

@@ -47,10 +47,6 @@ impl SpendReservation {
 
     /// [`Self::reserve`] with the chat's own cap checked in the same transaction, booked under
     /// `purpose`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one reservation needs every ledger dimension at once"
-    )]
     pub(crate) fn reserve_with_chat_cap(
         storage: &Arc<StorageHandle>,
         thread_id: Option<String>,

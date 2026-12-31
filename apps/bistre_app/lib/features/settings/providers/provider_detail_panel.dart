@@ -373,6 +373,7 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
             controller: fields.ctrl(ProviderFormField.name),
             focusNode: fields.node(ProviderFormField.name),
             placeholder: l10n.t(L10nKey.providerFieldNamePlaceholder),
+            technical: false,
             onChanged: (_) => widget.onFieldChanged(),
             onSubmitted: () => unawaited(widget.onSaveConfig()),
           ),

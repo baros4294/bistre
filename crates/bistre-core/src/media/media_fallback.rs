@@ -91,10 +91,6 @@ impl FallbackPlanCfg {
 
 /// Applies audio transcription and video keyframe extraction fallbacks to `history` in place
 /// (ephemeral outbound copy only) for attachments unsupported natively by `(dialect, reads)`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable fallback inputs avoid bundling unrelated transport state."
-)]
 pub(crate) async fn prepare_history_media_fallbacks(
     storage: &Arc<StorageHandle>,
     client: &crate::http_clients::HttpClient,

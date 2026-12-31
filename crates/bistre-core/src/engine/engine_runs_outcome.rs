@@ -310,10 +310,6 @@ impl DurableRun<'_> {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Shared atomic assistant reply commit wrapper on DurableRun."
-    )]
     pub(super) fn commit_reply_if_nonempty(
         &mut self,
         step: Option<&PreparedStep>,

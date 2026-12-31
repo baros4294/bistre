@@ -284,10 +284,6 @@ fn resume_paused_transfers(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Internal driver command dispatch keeping run_multi_driver concise."
-)]
 fn handle_driver_cmd(
     lib: &'static CurlLib,
     multi: &SafeMulti,

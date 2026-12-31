@@ -7,12 +7,12 @@ use crate::io_util;
 use crate::scan_util::{count_newlines, skip_c_comment};
 use crate::workspace::WorkspaceIndex;
 use crate::{
-    AUDITED_BLOCK_IN_PLACE_FILES, AUDITED_UNSAFE_FILES, Finding, async_blocking, json_dom_checks,
-    text_checks,
+    AUDITED_UNSAFE_FILES, Finding, host_guards, host_guards_dart, json_dom_checks,
+    rust_boundary_checks, text_checks,
 };
 
-/// Verifies every static file-path and directory-prefix entry in `bistre-tool`'s own guard
-/// allowlists and `tools/bistre_lints/lib/src/*.dart` allowlists exists under `idx.repo_root`.
+/// Verifies every static file-path entry in `bistre-tool`'s own guard allowlists and
+/// `tools/bistre_lints/lib/src/*.dart` allowlists exists under `idx.repo_root`.
 pub fn check_stale_guard_allowlists(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     check_static_allowlists(&idx.repo_root, findings);
     check_dart_lint_allowlists(idx, findings);
@@ -40,18 +40,20 @@ fn check_static_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/async_blocking/mod.rs",
-        "AUDITED_BLOCK_IN_PLACE_FILES",
-        AUDITED_BLOCK_IN_PLACE_FILES.iter().copied(),
+        "tools/bistre-tool/src/rust_boundary_checks.rs",
+        "AUDITED_PROTOCOL_PARSE_TYPES",
+        rust_boundary_checks::AUDITED_PROTOCOL_PARSE_TYPES
+            .iter()
+            .map(|&(path, _)| path),
         findings,
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/async_blocking/boundary_checks.rs",
-        "AUDITED_PROTOCOL_PARSE_TYPES",
-        async_blocking::AUDITED_PROTOCOL_PARSE_TYPES
+        "tools/bistre-tool/src/rust_boundary_checks.rs",
+        "PRESETS_BASELINE_ALLOWLIST",
+        rust_boundary_checks::PRESETS_BASELINE_ALLOWLIST
             .iter()
-            .map(|&(path, _)| path),
+            .copied(),
         findings,
     );
     check_allowlist_paths(
@@ -70,23 +72,27 @@ fn check_static_allowlists(repo_root: &Path, findings: &mut Vec<Finding>) {
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/async_blocking/boundary_checks.rs",
-        "PRESETS_BASELINE_ALLOWLIST",
-        async_blocking::PRESETS_BASELINE_ALLOWLIST.iter().copied(),
-        findings,
-    );
-    check_allowlist_dirs(
-        repo_root,
         "tools/bistre-tool/src/json_dom_checks.rs",
-        "GUARDED_HOT_PATH_PREFIXES",
-        json_dom_checks::GUARDED_HOT_PATH_PREFIXES.iter().copied(),
+        "ALLOWED_JSON_DOM_FILES",
+        json_dom_checks::ALLOWED_JSON_DOM_FILES.iter().copied(),
         findings,
     );
     check_allowlist_paths(
         repo_root,
-        "tools/bistre-tool/src/json_dom_checks.rs",
-        "GUARDED_HOT_PATH_FILES",
-        json_dom_checks::GUARDED_HOT_PATH_FILES.iter().copied(),
+        "tools/bistre-tool/src/host_guards.rs",
+        "AUDITED_WORKING_SET_TRIM_FILE",
+        [host_guards::AUDITED_WORKING_SET_TRIM_FILE],
+        findings,
+    );
+    let desktop_host_paths: Vec<String> = host_guards_dart::DEFAULT_DESKTOP_HOST_FILES
+        .iter()
+        .map(|name| format!("apps/bistre_app/lib/platform/{name}"))
+        .collect();
+    check_allowlist_paths(
+        repo_root,
+        "tools/bistre-tool/src/host_guards_dart.rs",
+        "DEFAULT_DESKTOP_HOST_FILES",
+        desktop_host_paths.iter().map(String::as_str),
         findings,
     );
 }
@@ -107,35 +113,11 @@ fn check_dart_lint_file_allowlists(
                 owner_file,
                 line_num,
                 "stale-guard-allowlist",
-                format!("Dart lint file `{owner_file}` references missing file `{rel}`."),
                 format!(
-                    "Remove the stale `{rel}` path from `{owner_file}` or update it to the new path."
+                    "Stale guard allowlist: Dart lint `{owner_file}` references missing file `{rel}`."
                 ),
-            ));
-        }
-    }
-}
-
-pub(crate) fn check_allowlist_dirs<'a>(
-    repo_root: &Path,
-    owner_file: &str,
-    list_name: &str,
-    dirs: impl IntoIterator<Item = &'a str>,
-    findings: &mut Vec<Finding>,
-) {
-    let mut seen = BTreeSet::new();
-    for rel in dirs {
-        if !seen.insert(rel) {
-            continue;
-        }
-        if !io_util::path_is_dir(&repo_root.join(rel)) {
-            findings.push(Finding::error(
-                owner_file,
-                1,
-                "stale-guard-allowlist",
-                format!("Allowlist `{list_name}` references missing directory `{rel}`."),
                 format!(
-                    "Remove the stale `{rel}` entry from `{list_name}` in `{owner_file}` or update it to the new directory."
+                    "Remove stale `{rel}` from `{owner_file}` or update it to the moved path (see `docs/CI_RELEASE.md`)."
                 ),
             ));
         }
@@ -159,9 +141,11 @@ pub(crate) fn check_allowlist_paths<'a>(
                 owner_file,
                 1,
                 "stale-guard-allowlist",
-                format!("Allowlist `{list_name}` references missing file `{rel}`."),
                 format!(
-                    "Remove the stale `{rel}` entry from `{list_name}` in `{owner_file}` or update it to the new path."
+                    "Stale guard allowlist: `{list_name}` references missing file `{rel}`."
+                ),
+                format!(
+                    "Remove stale `{rel}` from `{list_name}` in `{owner_file}` or update it to the moved path (see `docs/CI_RELEASE.md`)."
                 ),
             ));
         }

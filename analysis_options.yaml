@@ -7,30 +7,39 @@ analyzer:
     avoid_dynamic_calls: error
     avoid_print: error
     avoid_unused_constructor_parameters: error
+    avoid_web_libraries_in_flutter: error
+    await_only_futures: error
     cancel_subscriptions: error
     close_sinks: error
+    control_flow_in_finally: error
     dead_code: error
+    depend_on_referenced_packages: error
     deprecated_member_use: error
     discarded_futures: error
     document_ignores: error
+    hash_and_equals: error
     invalid_annotation_target: error
     literal_only_boolean_expressions: error
-    missing_return: error
     must_be_immutable: error
     must_call_super: error
     no_duplicate_case_values: error
     no_logic_in_create_state: error
     no_self_assignments: error
+    null_closures: error
+    recursive_getters: error
     throw_in_finally: error
     unawaited_futures: error
     unnecessary_ignore: error
     unnecessary_overrides: error
     unnecessary_statements: error
+    unrelated_type_equality_checks: error
     unused_element: error
     unused_field: error
     unused_import: error
     unused_local_variable: error
     use_build_context_synchronously: error
+    valid_regexps: error
+    void_checks: error
   exclude:
     - apps/bistre_app/lib/l10n/l10n_keys.g.dart
     - "**/build/**"
@@ -42,18 +51,26 @@ linter:
     - avoid_empty_else
     - avoid_print
     - avoid_redundant_argument_values
+    - avoid_relative_lib_imports
     - avoid_returning_null_for_void
     - avoid_slow_async_io
     - avoid_type_to_string
     - avoid_unnecessary_containers
     - avoid_unused_constructor_parameters
     - avoid_void_async
+    - avoid_web_libraries_in_flutter
+    - await_only_futures
     - cancel_subscriptions
     - close_sinks
     - collection_methods_unrelated_type
+    - control_flow_in_finally
+    - depend_on_referenced_packages
     - directives_ordering
     - discarded_futures
     - document_ignores
+    - empty_statements
+    - exhaustive_cases
+    - hash_and_equals
     - literal_only_boolean_expressions
     - no_adjacent_strings_in_list
     - no_duplicate_case_values
@@ -61,6 +78,8 @@ linter:
     - no_self_assignments
     - no_wildcard_variable_uses
     - noop_primitive_operations
+    - null_check_on_nullable_type_parameter
+    - null_closures
     - only_throw_errors
     - prefer_const_constructors
     - prefer_const_constructors_in_immutables
@@ -72,12 +91,15 @@ linter:
     - prefer_is_empty
     - prefer_is_not_empty
     - prefer_single_quotes
+    - recursive_getters
     - sized_box_for_whitespace
     - sort_child_properties_last
+    - strict_top_level_inference
     - test_types_in_equals
     - throw_in_finally
+    - type_literal_in_constant_pattern
     - unawaited_futures
-    - unnecessary_await_in_return
+    - unnecessary_async
     - unnecessary_brace_in_string_interps
     - unnecessary_breaks
     - unnecessary_const
@@ -93,11 +115,18 @@ linter:
     - unnecessary_string_escapes
     - unnecessary_string_interpolations
     - unnecessary_this
+    - unnecessary_to_list_in_spreads
+    - unrelated_type_equality_checks
     - use_build_context_synchronously
     - use_colored_box
     - use_decorated_box
+    - use_full_hex_values_for_flutter_colors
     - use_key_in_widget_constructors
     - use_named_constants
+    - use_null_aware_elements
+    - use_rethrow_when_possible
     - use_string_buffers
     - use_super_parameters
     - use_to_and_as_if_applicable
+    - valid_regexps
+    - void_checks

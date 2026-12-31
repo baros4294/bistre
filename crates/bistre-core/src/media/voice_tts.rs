@@ -19,10 +19,6 @@ const TTS_REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
 /// Body-read timeout for a TTS audio stream.
 const TTS_BODY_READ_TIMEOUT: Duration = Duration::from_mins(1);
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable HTTP parameters keep TTS key-rotation POST pure and testable."
-)]
 async fn post_tts_with_rotation(
     http: &crate::http_clients::HttpClient,
     url: &str,
@@ -152,10 +148,6 @@ struct GeminiTtsInlineData<'a> {
     mime_type: Option<Cow<'a, str>>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep Gemini TTS serialization pure and testable."
-)]
 pub(super) async fn synthesize_gemini_tts(
     http: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
@@ -284,10 +276,6 @@ pub(super) fn build_openai_tts_body<'a>(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep OpenAI TTS serialization pure and testable."
-)]
 pub(super) async fn synthesize_openai_tts(
     http: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,

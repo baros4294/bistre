@@ -106,6 +106,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
   void _rewindCheckpoint(String checkpointId) =>
       widget.controller.openRewindMenu(checkpointId: checkpointId);
 
+  Future<void> _saveCodeBlock(String code, String language) =>
+      widget.controller.threadTransferController.saveCodeBlock(
+        code,
+        language,
+        saveTitle: BistreLocalizations.of(context).t(L10nKey.chatCodeSave),
+      );
+
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
@@ -274,7 +281,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
 
     final itemCount =
         rows.length + (ctrl.isStreaming && !hasStreamingRow ? 1 : 0);
-    final saveTitle = l10n.t(L10nKey.chatCodeSave);
     final rowCtx = FolioFeedRowContext(
       controller: ctrl,
       l10n: l10n,
@@ -296,11 +302,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       onReplyToPassage: widget.onReplyToPassage,
       onFocusComposer: widget.onFocusComposer,
       onRewindCheckpoint: _rewindCheckpoint,
-      onSaveCode: (c, l) => ctrl.threadTransferController.saveCodeBlock(
-        c,
-        l,
-        saveTitle: saveTitle,
-      ),
+      onSaveCode: _saveCodeBlock,
       onSelectBranch: _coordinator.selectBranchAndClamp,
       onSelectBranchIndex: _coordinator.selectBranchIndexAndClamp,
     );

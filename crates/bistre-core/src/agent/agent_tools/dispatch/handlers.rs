@@ -41,10 +41,6 @@ pub(super) async fn dispatch_goal_complete_with_event(
     Ok(out)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Forwards verified capability claims and run context to the selected boxed tool future."
-)]
 #[inline(never)]
 pub(super) fn select_async_tool_future<'a>(
     storage: &'a Arc<StorageHandle>,

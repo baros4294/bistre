@@ -1,7 +1,7 @@
 //! Declarative version propagation and verification across all versioned repository surfaces.
 
 mod verify;
-mod write;
+pub(crate) mod write;
 
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};

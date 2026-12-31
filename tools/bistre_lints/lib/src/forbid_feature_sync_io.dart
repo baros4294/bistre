@@ -6,8 +6,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidSyncIoInFeaturesRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_sync_io_in_features',
-    'Synchronous dart:io filesystem call is forbidden inside apps/bistre_app/lib/**.',
-    correctionMessage: 'Use async dart:io APIs or move host I/O to Rust bistre-core; never call *Sync filesystem methods on the UI isolate.',
+    'Synchronous UI-isolate filesystem I/O: *Sync dart:io calls block frame rendering inside apps/bistre_app/lib/**.',
+    correctionMessage: 'Use async dart:io APIs or move host I/O to Rust bistre-core instead of calling *Sync filesystem methods (see docs/ARCHITECTURE.md).',
   );
 
   static const Set<String> forbiddenSyncMethods = <String>{
@@ -37,10 +37,9 @@ abstract final class ForbidSyncIoInFeaturesRule {
     'identicalSync',
   };
 
-  /// Monotonically shrinking pre-2E baseline for untouched non-feature `*Sync` files.
-  /// `lib/features/**` has ZERO allowlisted files.
+  /// Monotonically shrinking allowlist for audited bootstrap/platform `*Sync` files.
+  /// `lib/features/**` and `lib/design/**` have ZERO allowlisted files.
   static const Set<String> _pre2eSyncIoAllowlist = <String>{
-    'apps/bistre_app/lib/design/primitives/bistre_icons.dart',
     'apps/bistre_app/lib/app/bistre_app_bootstrap.dart',
     'apps/bistre_app/lib/platform/crash_recorder.dart',
     'apps/bistre_app/lib/platform/desktop_host.dart',

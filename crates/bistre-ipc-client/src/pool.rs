@@ -153,10 +153,6 @@ impl IpcMuxPool {
 
     /// Sends one pre-serialized JSON RPC carrying a raw binary body over binary IPC framing
     /// (`FrameKind::RpcRequestBin`) without base64 or JSON encoding of `binary_body`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors call_raw_json with one borrowed binary_body slice"
-    )]
     pub async fn call_raw_bin(
         &self,
         request_id: u64,

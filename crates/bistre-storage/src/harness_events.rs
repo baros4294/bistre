@@ -16,10 +16,6 @@ use super::spill_step_output;
 
 impl StorageHandle {
     /// Records a journaled execution step with deterministic idempotency key.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit step journal columns mapped cleanly into run_steps table."
-    )]
     pub fn record_run_step(
         &self,
         run_id: String,

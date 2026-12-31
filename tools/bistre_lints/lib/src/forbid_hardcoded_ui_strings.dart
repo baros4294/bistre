@@ -7,8 +7,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidHardcodedUiStringsRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_hardcoded_ui_strings',
-    'Hardcoded multi-word UI string literal must be localized via L10nKey.',
-    correctionMessage: 'Add a key to l10n/catalog/*.bistre-l10n.json, run `just i18n-gen`, and use `l10n.t(L10nKey....)`.',
+    'Unlocalized UI string literal: multi-word English literals in semanticsLabel or confirm dialog messages bypass localization.',
+    correctionMessage: 'Add a key to l10n/catalog/*.bistre-l10n.json, run `just i18n-gen`, and read it with `l10n.t(L10nKey....)` (see docs/UI_DESIGN.md).',
   );
 
   static final RegExp _alphaWord = RegExp(r'[A-Za-z]{2,}');

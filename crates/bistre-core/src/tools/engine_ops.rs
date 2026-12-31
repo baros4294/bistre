@@ -47,7 +47,6 @@ pub(crate) use with_rewind_rpc_table;
 
 macro_rules! rewind_trait {
     ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        #[expect(clippy::too_many_arguments, reason = "Matches JSON-RPC wire signature for execute_rewind.")]
         pub trait EngineRewindClient: Send + Sync { $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>>;)* }
     };
 }

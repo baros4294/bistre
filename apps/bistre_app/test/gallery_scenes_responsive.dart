@@ -101,7 +101,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
     locale: 'ar',
     theme: 'sepia',
     fixtures: seedContextAndSkills,
-    prepare: (s) async => s.ctrl.memoryCronController
+    prepare: (s) => s.ctrl.memoryCronController
         .refreshMemorySkillsAndCron()
         .then((_) => s.tap(find.byType(ContextGaugeRing))),
   );

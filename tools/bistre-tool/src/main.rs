@@ -121,7 +121,7 @@ fn emit_findings(findings: &[Finding], json: bool) -> Result<usize, String> {
         for f in findings {
             writeln!(
                 out,
-                "{}:{}: [{}] {} ({})",
+                "{}:{}: [{}] {} {}",
                 f.file, f.line, f.rule, f.message, f.fix_hint
             )
             .map_err(|e| format!("stdout write failed: {e}"))?;

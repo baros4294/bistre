@@ -289,6 +289,7 @@ class _SchemaTextRowState extends State<SchemaTextRow> {
     placeholder: widget.placeholder ?? widget.label,
     obscureText: _c.secret,
     textDirection: _c.technicalLtr ? TextDirection.ltr : null,
+    technical: _c.technicalLtr,
     onSubmitted: () => unawaited(_commitEdit()),
   );
 }

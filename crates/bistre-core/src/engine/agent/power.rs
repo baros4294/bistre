@@ -110,6 +110,10 @@ impl InProcessEngine {
             && let Ok(handle) = tokio::runtime::Handle::try_current()
             && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
         {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Audited synchronous OS suspend callback bridge waiting for worker quiesce."
+            )]
             tokio::task::block_in_place(|| {
                 handle.block_on(wait_for_quiesce(waiters));
             });

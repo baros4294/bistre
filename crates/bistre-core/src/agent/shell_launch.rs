@@ -194,10 +194,6 @@ pub fn build_shell_or_direct_command(
 /// - `TrustPreset::Strict` NEVER allows `chat_granted` or `ToolPermission::Allow` to bypass approval.
 /// - `shell` commands requiring a shell interpreter (`sh -c`/`cmd /C`/PowerShell) require explicit
 ///   user approval even when `shell` permission is `Allow`, except under `UnchainedSandbox`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit orthogonal policy inputs keep approval evaluation pure and testable."
-)]
 #[must_use]
 pub(crate) fn should_auto_approve_tool(
     tool_name: &str,
@@ -279,10 +275,6 @@ impl ShellToolArgs {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context for Android Termux shell execution."
-)]
 pub(super) async fn dispatch_android_shell(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
@@ -321,10 +313,6 @@ pub(super) async fn dispatch_android_shell(
 }
 
 #[cfg(feature = "desktop-host")]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context for shell dispatch with progress and backgrounding."
-)]
 pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
@@ -411,10 +399,6 @@ pub(super) async fn dispatch_shell_tool(
 }
 
 #[cfg(not(feature = "desktop-host"))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context matching desktop dispatch_shell_tool signature."
-)]
 pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,

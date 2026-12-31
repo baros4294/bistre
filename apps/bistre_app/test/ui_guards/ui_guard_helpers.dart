@@ -1,8 +1,52 @@
 import 'dart:math' as math;
 
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+
+/// Shared branched-conversation stub gateway for rendered UI guard tests.
+RecordingStubGateway seedBranchedGateway({bool withAssistant = false}) {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  if (withAssistant) {
+    gw.assistants.add(
+      const EngineAssistant(
+        id: 'ast-rust',
+        name: 'Rust Architect',
+        roleSubtitle: 'Systems architecture',
+        systemPrompt: 'Focus on correctness.',
+        defaultMode: 'act',
+        badgeCode: 'RA',
+        isBuiltin: false,
+        createdAtMs: 1000,
+      ),
+    );
+  }
+  final thread = gw.seedThread(title: 'WAL checkpoint design');
+  final user = gw.seedNode(
+    threadId: thread.id,
+    role: 'user',
+    content: 'How should we keep SQLite WAL checkpoints fast?',
+  );
+  gw.seedNode(
+    threadId: thread.id,
+    parentId: user.id,
+    role: 'assistant',
+    content: 'Keep one dedicated writer thread behind a bounded channel.',
+    meta: const {'model_id': kTestChatModel},
+  );
+  gw.seedNode(
+    threadId: thread.id,
+    parentId: user.id,
+    role: 'assistant',
+    content: 'Use WAL with PRAGMA synchronous = NORMAL for short readers.',
+    meta: const {'model_id': kTestProModel},
+  );
+  return gw;
+}
 
 /// Guard 1: Asserts that every sibling control in an action bar shares the
 /// same vertical center within [maxDelta] logical pixels (default `1.5 dp`).
@@ -31,7 +75,7 @@ void expectHorizontalCenterAlignment(
 }
 
 /// Guard 2: Asserts that stacked column controls (for example Settings
-/// dropdowns) share uniform widths and right edges within [maxDelta] logical
+/// dropdowns) share uniform widths and trailing edges within [maxDelta] logical
 /// pixels (default `0.5 dp`), and that any trailing chevron sits strictly on
 /// the trailing half of its control.
 void expectUniformColumnControls(
@@ -194,5 +238,82 @@ void expectNoStandaloneColorizedBlockquoteBars(
     reason:
         reason ??
         'Standalone colorized left-border bars without rounded-rectangle corners found: $violations',
+  );
+}
+
+final RegExp _numericTelemetryRe = RegExp(
+  r'\d+(?:\.\d+)?\s*(?:%|ms\b|s\b|tok\b|tokens\b|k\b|M\b|KB\b|MB\b|GB\b|KiB\b|MiB\b)|\$\d|\d+\s*/\s*\d+',
+);
+
+bool _hasTabularFigures(TextStyle? style) =>
+    style?.fontFeatures?.any((f) => f.feature == 'tnum' && f.value == 1) ??
+    false;
+
+/// Walks every rendered [RenderParagraph] under [root] and returns the count of
+/// matched numeric telemetry spans alongside any spans missing
+/// `FontFeature.tabularFigures()`.
+({int matched, List<String> violations}) inspectRenderedTabularTelemetry(
+  WidgetTester tester,
+  Finder root,
+) {
+  var matched = 0;
+  final violations = <String>[];
+
+  void visitSpan(InlineSpan span, TextStyle? inherited) {
+    final effective = inherited == null
+        ? span.style
+        : inherited.merge(span.style);
+    if (span is TextSpan) {
+      final text = span.text;
+      if (text != null && _numericTelemetryRe.hasMatch(text)) {
+        matched++;
+        if (!_hasTabularFigures(effective)) {
+          violations.add(
+            'Rendered telemetry "$text" is missing FontFeature.tabularFigures()',
+          );
+        }
+      }
+      final children = span.children;
+      if (children != null) {
+        for (final child in children) {
+          visitSpan(child, effective);
+        }
+      }
+    }
+  }
+
+  final seen = <RenderParagraph>{};
+
+  void visitElement(Element el) {
+    final ro = el.renderObject;
+    if (ro is RenderParagraph && seen.add(ro)) {
+      visitSpan(ro.text, null);
+    }
+    el.visitChildren(visitElement);
+  }
+
+  for (final el in root.evaluate()) {
+    visitElement(el);
+  }
+  return (matched: matched, violations: violations);
+}
+
+/// Asserts that [root] renders at least one numeric telemetry [RenderParagraph]
+/// and every rendered numeric telemetry span resolves `FontFeature.tabularFigures()`.
+void expectRenderedTabularTelemetry(
+  WidgetTester tester,
+  Finder root, {
+  String? reason,
+}) {
+  final result = inspectRenderedTabularTelemetry(tester, root);
+  expect(
+    result.matched,
+    greaterThan(0),
+    reason: reason ?? 'Expected at least one rendered numeric telemetry span.',
+  );
+  expect(
+    result.violations,
+    isEmpty,
+    reason: reason ?? result.violations.join('; '),
   );
 }

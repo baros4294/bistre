@@ -5,20 +5,34 @@ import 'package:bistre_lints/src/target_path.dart';
 
 /// Enforces Bistre's dark brown soot-and-sepia pigment palette and critical-only
 /// red rule in `apps/bistre_app/lib/**`:
-/// - Forbids `Colors.red` and `Colors.redAccent` outside critical/destructive
-///   semantic contexts.
-/// - Forbids raw `Color(0x...)`, `Color.fromARGB(...)`, and `Color.fromRGBO(...)`
-///   literals with aggressive/vivid red hues outside critical/destructive
-///   semantic contexts (such as `statusErr`, `danger`, `destructive`, `error`,
-///   `critical`) and outside `BistreHsv.hueSpectrumColors` in `bistre_theme.dart`.
+/// - Forbids raw `Color(0x...)`, `Color.fromARGB(...)`, `Color.fromRGBO(...)`,
+///   and `Color.from(...)` literals with aggressive/vivid red hues outside
+///   critical/destructive semantic contexts (word segments such as `err`,
+///   `error`, `danger`, `destructive`, `critical`, `fatal`, `alert`) and
+///   outside `BistreHsv.hueSpectrumColors` in `bistre_theme.dart`.
 abstract final class ForbidNonCriticalRedRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_non_critical_red',
-    'Aggressive or decorative red color literal detected outside a critical/destructive semantic token.',
-    correctionMessage: 'Preserve Bistre dark brown soot-and-sepia pigment tokens and reserve red strictly for critical/destructive states such as theme.statusErr (see docs/UI_DESIGN.md).',
+    'Non-critical red color literal: vivid red outside critical or destructive semantic tokens violates the sepia soot-brown palette.',
+    correctionMessage: 'Use BistreThemeData sepia/brass/wax pigment tokens and reserve red strictly for critical/destructive tokens such as theme.statusErr (see docs/UI_DESIGN.md).',
   );
 
-  static const Set<String> _forbiddenRedMembers = <String>{'red', 'redAccent'};
+  static final RegExp _identWordRe = RegExp(
+    r'[A-Z]+(?=[A-Z][a-z]|$)|[A-Z]?[a-z]+|[0-9]+',
+  );
+
+  static const Set<String> _criticalWords = <String>{
+    'err',
+    'error',
+    'errors',
+    'danger',
+    'dangerous',
+    'destructive',
+    'critical',
+    'fatal',
+    'alert',
+    'alerts',
+  };
 
   /// Returns true when an enclosing identifier marks a critical, error, or
   /// destructive semantic token (or the HSV color-picker spectrum helper).
@@ -49,9 +63,8 @@ abstract final class ForbidNonCriticalRedRule {
         }
       }
       if (ident != null) {
-        final lower = ident.toLowerCase();
-        if (_isCriticalIdentifier(lower)) return true;
-        if (isTheme && lower == 'huespectrumcolors') return true;
+        if (_isCriticalIdentifier(ident)) return true;
+        if (isTheme && ident.toLowerCase() == 'huespectrumcolors') return true;
       }
       cur = cur.parent;
       depth++;
@@ -59,13 +72,14 @@ abstract final class ForbidNonCriticalRedRule {
     return false;
   }
 
-  static bool _isCriticalIdentifier(String lower) =>
-      lower.contains('err') ||
-      lower.contains('danger') ||
-      lower.contains('destructive') ||
-      lower.contains('critical') ||
-      lower.contains('fatal') ||
-      lower.contains('alert');
+  static bool _isCriticalIdentifier(String ident) {
+    for (final m in _identWordRe.allMatches(ident)) {
+      if (_criticalWords.contains(m.group(0)!.toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Calibrated RGB/HSL predicate matching aggressive/vivid red hues while
   /// allowing Bistre's archival sealing-wax (`#8E291A`, `#7D2D1B`, `#E87F6D`)
@@ -102,7 +116,8 @@ abstract final class ForbidNonCriticalRedRule {
         lightness <= 0.68;
   }
 
-  /// Checks `Color(...)`, `Color.fromARGB(...)`, and `Color.fromRGBO(...)` calls.
+  /// Checks `Color(...)`, `Color.fromARGB(...)`, `Color.fromRGBO(...)`, and
+  /// `Color.from(...)` calls.
   static bool isCallViolation(
     AstNode node,
     ArgumentList args, {
@@ -117,22 +132,6 @@ abstract final class ForbidNonCriticalRedRule {
     final argb = _extractArgb(target.ctorName, args);
     if (argb == null) return false;
     return isAggressiveRedArgb(argb.$1, argb.$2, argb.$3, argb.$4);
-  }
-
-  /// Checks `Colors.red` / `Colors.redAccent` member accesses.
-  static bool isMemberViolation(
-    AstNode node, {
-    Set<String>? importPrefixes,
-    String? filePath,
-  }) {
-    final prefixes = importPrefixes ?? collectImportPrefixes(node);
-    final member = extractMemberAccess(node, prefixes);
-    if (member == null) return false;
-    if (member.typeName != 'Colors' ||
-        !_forbiddenRedMembers.contains(member.memberName)) {
-      return false;
-    }
-    return !isCriticalOrSpectrumContext(node, filePath: filePath);
   }
 
   static (int, int, int, int)? _extractArgb(
