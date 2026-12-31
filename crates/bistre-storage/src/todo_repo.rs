@@ -262,12 +262,12 @@ impl StorageHandle {
     }
 }
 
-pub(crate) fn list_todos_for_branch_on(
+pub(crate) fn resolve_todos_for_branch_on(
     conn: &Connection,
     thread_id: &str,
     head_node_id: Option<&str>,
+    items: Vec<TodoItemRecord>,
 ) -> BistreResult<Vec<TodoItemRecord>> {
-    let items = list_todos_on(conn, thread_id)?;
     if items.is_empty()
         || !items
             .iter()
@@ -281,4 +281,13 @@ pub(crate) fn list_todos_for_branch_on(
     };
     let branch_ids = crate::thread_queries::list_branch_node_ids_on(conn, thread_id, head)?;
     Ok(resolve_branch_todos(items, &branch_ids))
+}
+
+pub(crate) fn list_todos_for_branch_on(
+    conn: &Connection,
+    thread_id: &str,
+    head_node_id: Option<&str>,
+) -> BistreResult<Vec<TodoItemRecord>> {
+    let items = list_todos_on(conn, thread_id)?;
+    resolve_todos_for_branch_on(conn, thread_id, head_node_id, items)
 }

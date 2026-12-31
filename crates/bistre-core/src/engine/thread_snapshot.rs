@@ -55,9 +55,9 @@ fn build_thread_snapshot(
         has_earlier: raw.has_earlier_nodes,
     };
     let render_projection = project_thread_render_rows(&proj_input);
+    drop(raw.nodes);
     Ok(ThreadSnapshot {
         thread_id: raw.thread_id,
-        nodes: raw.nodes,
         has_earlier_nodes: raw.has_earlier_nodes,
         thread_spend_micros: raw.thread_spend_micros,
         history_rev: raw.history_rev,

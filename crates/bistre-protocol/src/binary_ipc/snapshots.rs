@@ -113,7 +113,6 @@ impl ProjectedBootSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedThreadSnapshot {
     pub thread_id: String,
-    pub nodes: Vec<ProjectedNodeRecord>,
     pub has_earlier_nodes: bool,
     pub thread_spend_micros: Option<i64>,
     pub history_rev: i64,
@@ -144,11 +143,6 @@ impl ProjectedThreadSnapshot {
     pub fn into_thread_snapshot(self) -> ThreadSnapshot {
         ThreadSnapshot {
             thread_id: self.thread_id,
-            nodes: self
-                .nodes
-                .into_iter()
-                .map(ProjectedNodeRecord::into_node_record)
-                .collect(),
             has_earlier_nodes: self.has_earlier_nodes,
             thread_spend_micros: self.thread_spend_micros,
             history_rev: self.history_rev,
@@ -399,7 +393,6 @@ fn decode_thread_snapshot_wire(bytes: &[u8]) -> WireResult<ProjectedThreadSnapsh
     r.finish_ok()?;
     Ok(ProjectedThreadSnapshot {
         thread_id,
-        nodes: Vec::new(),
         has_earlier_nodes,
         thread_spend_micros,
         history_rev,
