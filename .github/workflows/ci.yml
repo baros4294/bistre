@@ -484,7 +484,7 @@ jobs:
           archive_dir="${RUNNER_TEMP}/linux-nextest-archives"
 
           echo "::group::Rust workspace nextest shard ${SHARD}/2"
-          cargo nextest run --profile "$nextest_profile" \
+          cargo-nextest nextest run --profile "$nextest_profile" \
             --archive-file "${archive_dir}/workspace.tar.zst" \
             --workspace-remap . \
             --extract-to . \
@@ -494,7 +494,7 @@ jobs:
 
           if [ "$SHARD" = "2" ]; then
             echo "::group::Rust FFI in-process nextest suite"
-            cargo nextest run --profile "$nextest_profile" \
+            cargo-nextest nextest run --profile "$nextest_profile" \
               --archive-file "${archive_dir}/ffi-inproc.tar.zst" \
               --workspace-remap . \
               --extract-to . \
@@ -1285,7 +1285,7 @@ jobs:
           archive_dir="${RUNNER_TEMP}/windows-nextest-archives"
 
           echo "::group::Windows nextest shard ${SHARD}/2"
-          cargo nextest run --profile "$nextest_profile" \
+          cargo-nextest nextest run --profile "$nextest_profile" \
             --archive-file "${archive_dir}/workspace.tar.zst" \
             --workspace-remap . \
             --extract-to . \
@@ -1296,7 +1296,7 @@ jobs:
           if [ "$SHARD" = "2" ]; then
             if [ "${RUN_BISTRE_TOOL:-false}" = "true" ]; then
               echo "::group::Windows bistre-tool nextest suite"
-              cargo nextest run --profile "$nextest_profile" \
+              cargo-nextest nextest run --profile "$nextest_profile" \
                 --archive-file "${archive_dir}/bistre-tool.tar.zst" \
                 --workspace-remap . \
                 --extract-to . \
@@ -1304,7 +1304,7 @@ jobs:
               echo "::endgroup::"
             fi
             echo "::group::Windows FFI in-process nextest suite"
-            cargo nextest run --profile "$nextest_profile" \
+            cargo-nextest nextest run --profile "$nextest_profile" \
               --archive-file "${archive_dir}/ffi-inproc.tar.zst" \
               --workspace-remap . \
               --extract-to . \
