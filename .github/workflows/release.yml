@@ -39,42 +39,129 @@ jobs:
           SHA: ${{ github.sha }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
-          set -euo pipefail
-          transient='(429|500|502|503|504)|too many requests|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|\beof\b'
-          delay="${RELEASE_CI_RETRY_DELAY_SECONDS:-5}"
-          out=""
-          for attempt in 1 2 3; do
-            rc=0
-            out="$(gh run list --repo "$REPO" --workflow ci.yml --commit "$SHA" --status success --limit 100 --json event,headBranch --jq '[.[] | select(.headBranch == "main" and (.event == "push" or .event == "workflow_dispatch"))] | length' 2>&1)" || rc=$?
-            [ "$rc" -eq 0 ] && break
-            echo "$out" >&2
-            if [ "$attempt" -lt 3 ] && printf '%s' "${out,,}" | grep -Eq "$transient"; then
-              sleep "$delay"; continue
-            fi
-            exit "$rc"
-          done
-          if [ "${out:-0}" -eq 0 ]; then
-            echo "ERROR: no full CI run passed on ${SHA}; start one with: gh workflow run ci.yml --ref <branch>" >&2
-            exit 1
-          fi
-          if [ "$REF_TYPE" = "tag" ]; then
-            rel_out=""
-            for attempt in 1 2 3; do
-              rc=0
-              rel_out="$(gh api --paginate "repos/${REPO}/releases?per_page=100" 2>&1)" || rc=$?
-              [ "$rc" -eq 0 ] && break
-              echo "$rel_out" >&2
-              if [ "$attempt" -lt 3 ] && printf '%s' "${rel_out,,}" | grep -Eq "$transient"; then
-                sleep "$delay"; continue
-              fi
-              exit "$rc"
-            done
-            pub_ids="$(printf '%s' "$rel_out" | jq -sr --arg tag "$RELEASE_TAG" '[add[]? | select(.tag_name == $tag and (.draft | not)) | .id] | map(tostring) | join(", ")')"
-            if [ -n "$pub_ids" ]; then
-              echo "ERROR: published GitHub Release already exists for ${RELEASE_TAG} (${pub_ids}); refusing to run tag release." >&2
-              exit 1
-            fi
-          fi
+          python3 - <<'PY'
+          import json, os, re, shutil, subprocess, sys, time
+
+          gh_bin = shutil.which("gh") or "gh"
+          repo = os.environ["REPO"]
+          sha = os.environ["SHA"]
+          ref_type = os.environ.get("REF_TYPE", "")
+          release_tag = os.environ.get("RELEASE_TAG", "")
+          retry_delay = float(os.environ.get("RELEASE_CI_RETRY_DELAY_SECONDS", "5"))
+
+          REQUIRED_CI_JOBS = (
+              "Linux Rust Lint",
+              "Linux Rust Test (1)",
+              "Linux Rust Test (2)",
+              "Linux Flutter Test",
+              "Linux Desktop",
+              "Linux Android Lint & Test",
+              "Linux Android APK",
+              "Linux Callgrind",
+              "Windows Rust",
+              "Windows Desktop",
+              "ci-gate",
+          )
+          HTTP_NET_RE = re.compile(
+              r"(?:^|[^a-z0-9#/])(?:429|500|502|503|504)(?:[^a-z0-9/]|$)|too many requests|bad gateway|"
+              r"service unavailable|gateway timeout|internal server error|connection reset|connection refused|"
+              r"broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|"
+              r"no such host|(?:^|[^a-z0-9])eof(?:[^a-z0-9]|$)"
+          )
+
+          def gh_retry(args: list[str]) -> str:
+              for attempt in range(1, 4):
+                  proc = subprocess.run([gh_bin, *args], capture_output=True, text=True)
+                  if proc.returncode == 0:
+                      return proc.stdout
+                  err_lc = f"{proc.stderr}\n{proc.stdout}".lower()
+                  if attempt < 3 and HTTP_NET_RE.search(err_lc):
+                      time.sleep(retry_delay)
+                      continue
+                  sys.stderr.write(proc.stderr or proc.stdout)
+                  raise SystemExit(proc.returncode)
+              raise AssertionError("unreachable")
+
+          def parse_json_pages(raw: str) -> list:
+              items, dec, idx, n = [], json.JSONDecoder(), 0, len(raw)
+              while idx < n:
+                  while idx < n and raw[idx].isspace():
+                      idx += 1
+                  if idx >= n:
+                      break
+                  obj, idx = dec.raw_decode(raw, idx)
+                  items.extend(obj if isinstance(obj, list) else [obj])
+              return items
+
+          def missing_required_jobs(run_id: int) -> list[str]:
+              raw = gh_retry(["api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"])
+              jobs = [
+                  j
+                  for page in parse_json_pages(raw)
+                  if isinstance(page, dict)
+                  for j in (page.get("jobs") or [])
+                  if isinstance(j, dict)
+              ]
+              passed = {
+                  str(j.get("name") or "")
+                  for j in jobs
+                  if j.get("conclusion") == "success" and j.get("status", "completed") == "completed"
+              }
+              return [name for name in REQUIRED_CI_JOBS if name not in passed]
+
+          runs_raw = gh_retry(
+              ["api", "--paginate", f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&head_sha={sha}&per_page=100"]
+          )
+          runs = [
+              r
+              for page in parse_json_pages(runs_raw)
+              if isinstance(page, dict)
+              for r in (page.get("workflow_runs") or [])
+              if isinstance(r, dict)
+              and r.get("head_branch", "main") == "main"
+              and r.get("event") in ("push", "workflow_dispatch", "schedule")
+              and r.get("status") == "completed"
+              and r.get("conclusion") == "success"
+              and r.get("id") is not None
+          ]
+          runs.sort(key=lambda r: int(r["id"]), reverse=True)
+
+          verified_run_id = None
+          latest_failure: tuple[int, list[str]] | None = None
+          for run in runs:
+              run_id = int(run["id"])
+              missing = missing_required_jobs(run_id)
+              if not missing:
+                  verified_run_id = run_id
+                  break
+              if latest_failure is None:
+                  latest_failure = (run_id, missing)
+
+          if verified_run_id is None:
+              if latest_failure is not None:
+                  run_id, missing = latest_failure
+                  raise SystemExit(
+                      f"ERROR: no full CI run passed on {sha}; passing main run {run_id} is missing required jobs: "
+                      f"{', '.join(missing)}. Dispatch a full CI run with: gh workflow run ci.yml --ref main -f full=true"
+                  )
+              raise SystemExit(
+                  f"ERROR: no full CI run passed on {sha}; dispatch a full CI run with: "
+                  f"gh workflow run ci.yml --ref main -f full=true"
+              )
+
+          if ref_type == "tag":
+              rel_raw = gh_retry(["api", "--paginate", f"repos/{repo}/releases?per_page=100"])
+              pub_ids = [
+                  str(r["id"])
+                  for r in parse_json_pages(rel_raw)
+                  if isinstance(r, dict) and r.get("tag_name") == release_tag and not r.get("draft")
+              ]
+              if pub_ids:
+                  raise SystemExit(
+                      f"ERROR: published GitHub Release already exists for {release_tag} ({', '.join(pub_ids)}); "
+                      f"refusing to run tag release."
+                  )
+          PY
 
   build-release-tools:
     name: Build Release Tools (linux-x64)
@@ -450,7 +537,7 @@ jobs:
 
   build-android:
     name: Build Android APK (arm64)
-    needs: [ci]
+    needs: [ci, build-release-tools]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -496,11 +583,10 @@ jobs:
           cache-all-crates: true
           save-if: false
           cache-bin: false
-      - name: Restore cached bistre-tool binary (read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped bistre-tool binary
-          path: target/release/bistre-tool
-          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tools-linux-x64
+          path: release-tools
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Android Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -549,9 +635,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p unsigned
+          chmod 0755 release-tools/bistre-tool
           src="apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk"
-          [ -x "./target/release/bistre-tool" ] || cargo build --locked --release -p bistre-tool
-          ./target/release/bistre-tool verify-apk "$src"
+          ./release-tools/bistre-tool verify-apk "$src"
           cp "$src" "unsigned/bistre-${RELEASE_TAG}-android-arm64.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -699,14 +785,16 @@ jobs:
     permissions:
       contents: read # minimal read permission for artifact smoke testing
     steps:
+      - name: Checkout CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
       - name: Exclude smoke directories from Windows Defender
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ((Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
-            $paths = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:RUNNER_TOOL_CACHE) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
-            if ($paths.Count -gt 0) { Add-MpPreference -ExclusionPath $paths }
-          }
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bistre-windows-x64
