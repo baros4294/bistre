@@ -58,7 +58,8 @@ jobs:
               "Linux Android Lint & Test",
               "Linux Android APK",
               "Linux Callgrind",
-              "Windows Rust",
+              "Windows Rust (1)",
+              "Windows Rust (2)",
               "Windows Desktop",
               "ci-gate",
           )
@@ -408,6 +409,9 @@ jobs:
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash .github/scripts/install-rust.sh --component rust-src
+      - name: Prefer native Windows bsdtar for cache restore
+        shell: bash
+        run: bash .github/scripts/prefer-windows-bsdtar.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v4-windows-2025 cache; --locked build
           shared-key: rust-desktop-release-v4-windows-2025
@@ -423,9 +427,6 @@ jobs:
       - name: Ensure unzip shim on Windows runners
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
-      - name: Prefer native Windows bsdtar for cache restore
-        shell: bash
-        run: bash .github/scripts/prefer-windows-bsdtar.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- restores main-scoped pruned Windows Flutter SDK and pub caches; pubspec.lock enforced
           flutter-version: ${{ env.FLUTTER_VERSION }}
