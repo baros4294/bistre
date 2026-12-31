@@ -233,7 +233,7 @@ fn seeded_malformed_db_bitflip_fails_closed() -> TestResult {
     let dir = tempdir()?;
     let base_path = dir.path().join("baseline.sqlite");
     seed_populated_db(&base_path)?;
-    let baseline_bytes = std::fs::read(&base_path)?;
+    let baseline_bytes = bistre_protocol::read_bounded_bytes(&base_path, 16 * 1024 * 1024)?;
     assert!(baseline_bytes.len() >= 4096);
 
     let mut rng = SeededRng::new(cfg.seed);
