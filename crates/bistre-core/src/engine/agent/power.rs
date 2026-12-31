@@ -12,7 +12,7 @@ const MS_PER_DAY: i64 = 86_400_000;
 
 impl InProcessEngine {
     #[cfg(any(test, feature = "replay-harness"))]
-    pub(super) fn engine_now_unix_ms(&self) -> i64 {
+    pub(crate) fn engine_now_unix_ms(&self) -> i64 {
         if let Some(clock) = self.replay.clock.as_ref() {
             return clock.now_unix_ms();
         }
@@ -24,7 +24,7 @@ impl InProcessEngine {
         clippy::unused_self,
         reason = "Matches the replay-harness method signature for callers."
     )]
-    pub(super) fn engine_now_unix_ms(&self) -> i64 {
+    pub(crate) fn engine_now_unix_ms(&self) -> i64 {
         crate::turn_context::utc_now_unix_ms()
     }
 
@@ -50,25 +50,6 @@ impl InProcessEngine {
             self.quiesce_workers_for_suspend_async().await;
         }
         Ok(self.finish_power_reconcile_async(&actions).await)
-    }
-
-    /// Reconciles durable runs on cold daemon or app startup using `ReconcileScope::ColdBoot`.
-    pub fn reconcile_cold_boot(&self) -> BistreResult<u32> {
-        let live_threads = self.live_worker_threads();
-        let now_ms = self.engine_now_unix_ms();
-        self.power.record_system_event(SystemPowerEvent::DidResume);
-        let settings = self.storage.load_settings()?;
-        let day_start = now_ms - now_ms.rem_euclid(MS_PER_DAY);
-        let spent = self.storage.sum_wallet_spend_since_micros(day_start)?;
-        let actions = agent::reconcile_cold_boot_at(
-            &self.storage,
-            &settings,
-            &self.events_tx,
-            spent,
-            &live_threads,
-            now_ms,
-        )?;
-        Ok(self.finish_power_reconcile(&actions))
     }
 
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to

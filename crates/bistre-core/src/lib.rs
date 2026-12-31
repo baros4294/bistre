@@ -463,7 +463,7 @@ impl InProcessEngine {
         );
         let (vault_state, vault_detail) = engine.vault_state_detail();
         platform::vault_rpc::emit_degraded_vault_state(vault_state, vault_detail, &events_tx);
-        engine::engine_queries::recover_interrupted_on_boot(&storage, &events_tx);
+        engine::engine_queries::reconcile_cold_boot_on_open(&engine);
         record_slow_cold_start("engine_open", started.elapsed().as_millis());
         Ok(engine)
     }

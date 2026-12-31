@@ -1,15 +1,18 @@
 //! Batched crash recovery and batched chunk hydration for durable agent runs.
 //!
-//! - `recover_interrupted_runs_atomic`: collapses boot recovery of unfinished runs, in-flight
-//!   `NonIdempotent` and `ReplaySafe` tool steps, `engine_events_log` entries, and orphaned
-//!   `"started"` cron jobs into ONE `BEGIN IMMEDIATE` transaction (200 runs in `<= 15 ms`).
+//! - `reconcile_cold_boot_atomic`: collapses cold-boot crash hygiene, tool intent recovery,
+//!   and durable run reconciliation into ONE `BEGIN IMMEDIATE` transaction (200 runs in
+//!   `<= 15 ms`, zero writes on clean boots).
 //! - `hydrate_runs_chunks_batch`: hydrates `agent_run_chunks` across a slice of runs in one
 //!   batched query so `list_agent_runs` matches `get_agent_run`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use bistre_protocol::run_machine::{
+    REPLAY_SAFE_TOOLS, ReconcileScope, RecoveryAction, decide_run_recovery,
+};
 pub use bistre_protocol::storage_dto::InterruptedRecoveryBatch;
 pub(crate) use bistre_protocol::storage_dto::{EventReplayRing, apply_agent_run_patch};
 use bistre_protocol::{
@@ -19,24 +22,24 @@ use bistre_protocol::{
 use rusqlite::params;
 use serde::Serialize;
 
-use crate::harness::{active_run_status_sql, agent_run_select_sql};
+use crate::harness::{
+    active_run_status_sql, agent_run_select_sql, daemon_keep_alive_run_status_sql,
+};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms};
 
+const MS_PER_DAY: i64 = 86_400_000;
 const LIST_ACTIVE_AGENT_RUNS_SQL: &str = concat!(
     agent_run_select_sql!(" WHERE "),
     active_run_status_sql!(),
     " ORDER BY updated_at_ms DESC"
 );
-const FAIL_ACTIVE_AGENT_RUNS_SQL: &str = concat!(
-    "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE ",
-    active_run_status_sql!()
-);
+const UPDATE_RECONCILED_RUN_SQL: &str = "UPDATE agent_runs SET status = ?1, retry_after_ms = ?2, error_key = ?3, stop_reason = ?4, last_heartbeat_ms = ?5, updated_at_ms = ?5 WHERE id = ?6";
 const LIST_RUNNING_TOOL_STEPS_SQL: &str =
     "SELECT id, tool_name FROM run_steps WHERE kind = 'tool_call' AND status = 'running'";
 const HAS_INTERRUPTED_RECOVERY_WORK_SQL: &str = concat!(
     "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE ",
-    active_run_status_sql!(),
+    daemon_keep_alive_run_status_sql!(),
     ") OR EXISTS(SELECT 1 FROM run_steps WHERE kind = 'tool_call' AND status = 'running') OR EXISTS(SELECT 1 FROM tool_execution_intents WHERE state IN ('pending', 'executing')) OR EXISTS(SELECT 1 FROM cron_jobs WHERE last_status IN ('started', 'triggered'))"
 );
 
@@ -94,12 +97,13 @@ fn is_unstripped_audit_kind(kind: &str) -> bool {
 }
 
 impl StorageHandle {
-    /// Atomically recovers every unfinished agent run, stuck `ToolCall` step (`NonIdempotent`
-    /// and `ReplaySafe`), and orphaned `"started"` cron job inside a single `BEGIN IMMEDIATE`
-    /// SQLite transaction.
-    pub fn recover_interrupted_runs_atomic(
+    /// Atomically runs cold-boot crash hygiene, tool intent recovery, and durable run
+    /// reconciliation inside a single `BEGIN IMMEDIATE` SQLite transaction.
+    ///
+    /// Short-circuits with zero writes when `HAS_INTERRUPTED_RECOVERY_WORK_SQL` is `false`.
+    pub fn reconcile_cold_boot_atomic(
         &self,
-        replay_safe_tools: &[&str],
+        now_ms: i64,
     ) -> BistreResult<InterruptedRecoveryBatch> {
         let has_work: bool = crate::query_one(
             &*self.open_reader()?,
@@ -108,73 +112,16 @@ impl StorageHandle {
             |row| row.get(0),
         )?;
         if !has_work {
-            return Ok(InterruptedRecoveryBatch {
-                recovered_runs: Vec::new(),
-                interrupted_non_idempotent_steps: 0,
-                interrupted_replay_safe_steps: 0,
-                recovered_cron_jobs: 0,
-                indeterminate_tool_intents: 0,
-                replayable_tool_intents: Vec::new(),
-            });
+            return Ok(InterruptedRecoveryBatch::default());
         }
-        let safe_set: HashSet<String> = replay_safe_tools.iter().map(|&s| s.to_owned()).collect();
-        let now = now_unix_ms();
         let shared = Arc::clone(&self.shared);
-
         self.write(move |conn| {
-            let (batch, logged_events) = crate::run_tx(conn, |tx| {
-                let mut runs = crate::query_all(
-                    tx,
-                    LIST_ACTIVE_AGENT_RUNS_SQL,
-                    [],
-                    map_agent_run_row,
-                )?;
-                let (non_idempotent_steps, replay_safe_steps) =
-                    interrupt_running_tool_steps(tx, &safe_set)?;
-                let mut logged_events = Vec::new();
-
-                if !runs.is_empty() {
-                    hydrate_runs_chunks_batch(tx, &mut runs)?;
-                    exec_cached(
-                        tx,
-                        FAIL_ACTIVE_AGENT_RUNS_SQL,
-                        params![DiagnosticKey::RunInterrupted.as_key(), now],
-                    )?;
-                    let err_key = DiagnosticKey::RunInterrupted.as_key().to_owned();
-                    for run in &mut runs {
-                        if run.worktree_owner.as_deref() == Some("subagent") {
-                            run.status = RunStatus::Interrupted;
-                            run.stop_reason = Some("daemon_restart".to_owned());
-                        } else {
-                            run.status = RunStatus::Failed;
-                        }
-                        run.error_key = Some(err_key.clone());
-                        run.last_heartbeat_ms = now;
-                        run.updated_at_ms = now;
-                    }
-                    logged_events = append_recovery_event_logs(tx, &runs, now)?;
-                }
-
-                let (indeterminate_tool_intents, replayable_tool_intents) =
-                    crate::tool_intents::recover_tool_intents_in_tx(tx, now)?;
-
-                let cron_sql = "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')";
-                let recovered_cron = exec_cached(tx, cron_sql, [])?;
-
-                Ok((
-                    InterruptedRecoveryBatch {
-                        recovered_runs: runs,
-                        interrupted_non_idempotent_steps: non_idempotent_steps,
-                        interrupted_replay_safe_steps: replay_safe_steps,
-                        recovered_cron_jobs: u32::try_from(recovered_cron).unwrap_or(u32::MAX),
-                        indeterminate_tool_intents,
-                        replayable_tool_intents,
-                    },
-                    logged_events,
-                ))
-            })?;
+            let (batch, logged_events) =
+                crate::run_tx(conn, |tx| reconcile_cold_boot_in_tx(tx, now_ms))?;
             for rec in logged_events {
-                shared.latest_cursor.fetch_max(rec.cursor, Ordering::Release);
+                shared
+                    .latest_cursor
+                    .fetch_max(rec.cursor, Ordering::Release);
                 shared.event_ring.push(rec);
             }
             Ok(batch)
@@ -299,17 +246,115 @@ struct InterruptedToolStepDetail<'a> {
     tool: &'a str,
 }
 
-fn interrupt_running_tool_steps(
+fn reconcile_cold_boot_in_tx(
     tx: &rusqlite::Transaction<'_>,
-    replay_safe: &HashSet<String>,
-) -> BistreResult<(u32, u32)> {
+    now_ms: i64,
+) -> BistreResult<(InterruptedRecoveryBatch, Vec<CursorEventRecord>)> {
+    let mut runs = crate::query_all(tx, LIST_ACTIVE_AGENT_RUNS_SQL, [], map_agent_run_row)?;
+    let (non_idempotent_steps, replay_safe_steps) = interrupt_running_tool_steps(tx)?;
+    let (indeterminate_tool_intents, mut replayable_tool_intents) =
+        crate::tool_intents::recover_tool_intents_in_tx(tx, now_ms)?;
+    let cron_sql = "UPDATE cron_jobs SET last_status = 'interrupted' WHERE last_status IN ('started', 'triggered')";
+    let recovered_cron = exec_cached(tx, cron_sql, [])?;
+
+    let (mut changed_runs, mut actions, mut diagnostics) =
+        (Vec::new(), Vec::<RecoveryAction>::new(), Vec::new());
+    if !runs.is_empty() {
+        hydrate_runs_chunks_batch(tx, &mut runs)?;
+        let wallet_blocked = is_wallet_blocked_in_tx(tx, now_ms)?;
+        let run_ids: Vec<&str> = runs.iter().map(|r| r.id.as_str()).collect();
+        let steps_by_run = crate::harness::load_incomplete_tool_steps_batch(tx, &run_ids)?;
+        let intents_by_run = crate::tool_intents::load_active_tool_intents_batch(tx, &run_ids)?;
+        for mut run in runs {
+            let steps = steps_by_run.get(&run.id).map_or(&[][..], Vec::as_slice);
+            let intents = intents_by_run.get(&run.id).map_or(&[][..], Vec::as_slice);
+            let Some(decision) = decide_run_recovery(
+                &run,
+                steps,
+                intents,
+                ReconcileScope::ColdBoot,
+                wallet_blocked,
+                now_ms,
+            ) else {
+                continue;
+            };
+            if let Some(tr) = decision.transition {
+                run.status = tr.status;
+                run.error_key = tr.error_key.map(|k| k.as_key().to_owned());
+                if tr.stop_reason.is_some() {
+                    run.stop_reason = tr.stop_reason;
+                }
+                if tr.clear_retry_after {
+                    run.retry_after_ms = None;
+                }
+                run.last_heartbeat_ms = now_ms;
+                run.updated_at_ms = now_ms;
+                exec_cached(
+                    tx,
+                    UPDATE_RECONCILED_RUN_SQL,
+                    params![
+                        run.status.as_str(),
+                        run.retry_after_ms,
+                        &run.error_key,
+                        &run.stop_reason,
+                        now_ms,
+                        &run.id,
+                    ],
+                )?;
+                changed_runs.push(run);
+            }
+            if let Some(diag) = decision.diagnostic {
+                diagnostics.push(diag);
+            }
+            if let Some(action) = decision.action {
+                actions.push(action);
+            }
+        }
+    }
+
+    let failed_pending = crate::tool_intents::fail_non_resumable_pending_intents_in_tx(tx, now_ms)?;
+    if failed_pending > 0 && !replayable_tool_intents.is_empty() {
+        replayable_tool_intents = crate::query_all(
+            tx,
+            "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms FROM tool_execution_intents WHERE state = 'pending' AND replay_safe = 1 ORDER BY updated_at_ms ASC, run_id ASC, tool_call_id ASC",
+            [],
+            crate::tool_intents::map_tool_intent_row,
+        )?;
+    }
+
+    let logged_events = append_recovery_event_logs(tx, &changed_runs, now_ms)?;
+    Ok((
+        InterruptedRecoveryBatch {
+            recovered_runs: changed_runs,
+            actions,
+            diagnostics,
+            interrupted_non_idempotent_steps: non_idempotent_steps,
+            interrupted_replay_safe_steps: replay_safe_steps,
+            recovered_cron_jobs: u32::try_from(recovered_cron).unwrap_or(u32::MAX),
+            indeterminate_tool_intents,
+            replayable_tool_intents,
+        },
+        logged_events,
+    ))
+}
+
+fn is_wallet_blocked_in_tx(tx: &rusqlite::Transaction<'_>, now_ms: i64) -> BistreResult<bool> {
+    let settings = crate::boot_snapshot::load_settings_on(tx)?;
+    let Some(cap) = settings.wallet_daily_ceiling_micros else {
+        return Ok(false);
+    };
+    let day_start = now_ms - now_ms.rem_euclid(MS_PER_DAY);
+    Ok(crate::wallet_repo::sum_wallet_spend_since_micros_on(tx, day_start)? >= cap)
+}
+
+fn interrupt_running_tool_steps(tx: &rusqlite::Transaction<'_>) -> BistreResult<(u32, u32)> {
     let running_steps: Vec<(String, String)> =
         crate::query_all(tx, LIST_RUNNING_TOOL_STEPS_SQL, [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })?;
     let (mut non_idempotent, mut replay_safe_count) = (0_u32, 0_u32);
     for (step_id, tool_name) in running_steps {
-        let policy = if !tool_name.is_empty() && replay_safe.contains(&tool_name) {
+        let policy = if !tool_name.is_empty() && REPLAY_SAFE_TOOLS.contains(&tool_name.as_str()) {
             replay_safe_count = replay_safe_count.saturating_add(1);
             "replay_safe_interrupted"
         } else {

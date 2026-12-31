@@ -131,11 +131,8 @@ async fn spawn_resident_tasks(
         return Err(ExitCode::FAILURE);
     }
     ready_notifier.notify();
-    let (eng_resume, pid_path) = (Arc::clone(engine), cli.data_dir.join("daemon.pid"));
+    let pid_path = cli.data_dir.join("daemon.pid");
     drop(spawn_blocking_erased(move || {
-        if let Err(err) = eng_resume.reconcile_cold_boot() {
-            tracing::warn!(key = err.key.as_key(), "startup resume failed");
-        }
         let pid = std::process::id().to_string();
         if let Err(err) = bistre_protocol::atomic_write_bytes_private(&pid_path, pid.as_bytes()) {
             tracing::debug!(error = %err, "writing daemon.pid skipped");
