@@ -225,7 +225,7 @@ jobs:
           if [ "$TOOL_BIN_CACHE_HIT" != "true" ] || [ ! -x "./target/release/bistre-tool" ]; then
             echo "::group::Build and test bistre-tool"
             cargo build --locked --release -p bistre-tool
-            cargo test --locked -p bistre-tool
+            cargo test --locked --release -p bistre-tool
             echo "::endgroup::"
           fi
           echo "::group::Run bistre-tool check"
@@ -1197,6 +1197,8 @@ jobs:
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          pub-cache: true
+          pub-get: false
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
@@ -1219,8 +1221,17 @@ jobs:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
         run: |
           set -euo pipefail
-          bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --no-pub --target-platform android-arm64 \
+          par_dir="${RUNNER_TEMP}/bistre-android-par"
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          bash ../../.github/scripts/build-android-ffi.sh arm64-v8a >"${par_dir}/ffi.log" 2>&1 & pid_ffi=$!
+          (flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile) >"${par_dir}/pub.log" 2>&1 & pid_pub=$!
+          rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
+          rc_pub=0; wait "$pid_pub" || rc_pub=$?
+          echo "::group::Build Android arm64-v8a libbistre_ffi.so"; cat "${par_dir}/ffi.log"; echo "::endgroup::"
+          echo "::group::Resolve Dart dependencies"; cat "${par_dir}/pub.log"; echo "::endgroup::"
+          [ "$rc_ffi" -eq 0 ] || exit "$rc_ffi"
+          [ "$rc_pub" -eq 0 ] || exit "$rc_pub"
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 \
             --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart \
             --dart-define=BISTRE_TARGET_PLATFORM=android \
             --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
