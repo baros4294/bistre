@@ -361,7 +361,8 @@ Widget _buildAttachmentViewerModal(
   final transfer = ctrl.threadTransferController;
   VoidCallback? when(bool ok, Future<void> Function() fn) =>
       ok ? () => unawaited(fn()) : null;
-  final canPlay = transfer.canPlayOf(att);
+  final isAudio = att.mimeType.toLowerCase().startsWith('audio/');
+  final canPlayVideo = !isAudio && transfer.canPlayOf(att);
   return AttachmentViewerModal(
     attachment: att,
     attachments: ctrl.previewingAttachments,
@@ -369,6 +370,7 @@ Widget _buildAttachmentViewerModal(
     onSelectAttachment: transfer.selectPreviewAttachment,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     onClose: ctrl.closeAttachmentPreview,
+    audioSession: transfer.audioSession,
     onOpenFolder: when(
       transfer.canOpenFolderOf(att),
       () => transfer.openFolderOf(att),
@@ -385,8 +387,8 @@ Widget _buildAttachmentViewerModal(
       transfer.canCopyPictureOf(att),
       () => transfer.copyPictureOf(att),
     ),
-    onPlay: when(canPlay, () => transfer.playOf(att)),
-    onStop: when(canPlay, transfer.stopPlayback),
+    onPlay: when(canPlayVideo, () => transfer.playOf(att)),
+    onStop: when(canPlayVideo, transfer.stopPlayback),
     onCopied: () => ctrl.showToast(L10nKey.toastCopied),
   );
 }

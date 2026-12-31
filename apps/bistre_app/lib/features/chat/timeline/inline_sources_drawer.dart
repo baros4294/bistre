@@ -93,30 +93,26 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
               minApcaLc: 60.0,
             ),
           );
-    final phone = isPhoneWidth(context);
     return const EdgeInsetsDirectional.only(top: 8).pad(
       bistreColumn([
-        TapTargetExpander(
-          minSize: phone ? minTapTarget : 32,
-          child: EngravedButton(
-            key: const Key('inline_sources_toggle'),
-            label: label,
-            semanticsLabel: label,
-            expanded: _open,
-            compact: true,
-            borderless: true,
-            quiet: true,
-            icon: BistreUiIcon.globe,
-            iconSize: 12,
-            iconColor: iconInk,
-            trailing: VSyncDisclosureChevron(
-              open: _open,
-              size: 11,
-              color: _open ? theme.inkSecondary : theme.inkMuted,
-              reduceMotionOverride: widget.reduceMotionOverride,
-            ),
-            onPressed: () => setState(() => _open = !_open),
+        EngravedButton(
+          key: const Key('inline_sources_toggle'),
+          label: label,
+          semanticsLabel: label,
+          expanded: _open,
+          compact: true,
+          borderless: true,
+          quiet: true,
+          icon: BistreUiIcon.globe,
+          iconSize: 12,
+          iconColor: iconInk,
+          trailing: VSyncDisclosureChevron(
+            open: _open,
+            size: 11,
+            color: _open ? theme.inkSecondary : theme.inkMuted,
+            reduceMotionOverride: widget.reduceMotionOverride,
           ),
+          onPressed: () => setState(() => _open = !_open),
         ),
         DisclosureReveal(
           open: _open,

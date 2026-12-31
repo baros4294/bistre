@@ -251,7 +251,7 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
   }
 
   Widget _buildGrabHandle(BistreThemeData theme) => ExcludeSemantics(
-    child: TapTargetExpander(
+    child: AdaptiveTapTarget(
       minSize: 48.0,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

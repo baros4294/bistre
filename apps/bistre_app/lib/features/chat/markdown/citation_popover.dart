@@ -202,7 +202,7 @@ class _EditorialCitationBadgeState extends State<EditorialCitationBadge> {
             : (theme.reducedEffects
                   ? theme.borderControl
                   : inkColor.withValues(alpha: theme.isDark ? 0.42 : 0.34));
-        Widget badge = EaseDecoration(
+        final badge = EaseDecoration(
           decoration: BoxDecoration(
             color: active ? theme.hoverTint : null,
             border: Border(
@@ -213,7 +213,10 @@ class _EditorialCitationBadgeState extends State<EditorialCitationBadge> {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 2.5),
+            padding: EdgeInsetsDirectional.symmetric(
+              horizontal: phone ? 5.0 : 2.5,
+              vertical: phone ? 2.0 : 0.0,
+            ),
             child: Text(
               widget.numberLabel,
               textDirection: TextDirection.ltr,
@@ -232,9 +235,6 @@ class _EditorialCitationBadgeState extends State<EditorialCitationBadge> {
             ),
           ),
         );
-        if (phone) {
-          badge = TapTargetExpander(minSize: minTapTarget, child: badge);
-        }
         return Transform.translate(
           offset: Offset(0, -widget.baseFontSize * 0.24),
           child: Padding(
@@ -385,19 +385,16 @@ class _CitationSourcePreviewContent extends StatelessWidget {
       const FolioDivider(),
       const SizedBox(height: 6),
       bistreRow([
-        TapTargetExpander(
-          minSize: phone ? minTapTarget : 28,
-          child: EngravedButton(
-            key: const Key('citation_popover_open'),
-            label: openLabel,
-            semanticsLabel: openLabel,
-            icon: BistreUiIcon.globe,
-            iconSize: 12,
-            compact: true,
-            borderless: true,
-            quiet: true,
-            onPressed: onOpen,
-          ),
+        EngravedButton(
+          key: const Key('citation_popover_open'),
+          label: openLabel,
+          semanticsLabel: openLabel,
+          icon: BistreUiIcon.globe,
+          iconSize: 12,
+          compact: true,
+          borderless: true,
+          quiet: true,
+          onPressed: onOpen,
         ),
         const Spacer(),
         BistreCopyIconButton(

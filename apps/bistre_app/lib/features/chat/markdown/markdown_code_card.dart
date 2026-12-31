@@ -247,31 +247,35 @@ Widget buildDiagramZoomResetChip({
   required double scale,
   required String semanticsLabel,
   required VoidCallback onReset,
-}) => TapTargetExpander(
-  minSize: phone ? minTapTarget : 26,
+}) => AdaptiveTapTarget(
+  compact: true,
   child: BistreInteractive(
     key: const Key('diagram_zoom_reset'),
     semanticsLabel: semanticsLabel,
     onTap: onReset,
-    builder: (_, hovered, focused) => DecoratedBox(
-      decoration: BoxDecoration(
-        color: (hovered || focused) ? theme.hoverTint : null,
-        borderRadius: BistreRadius.tiny,
-        border: theme.reducedEffects && (hovered || focused)
-            ? Border.all(color: theme.borderControl)
-            : null,
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.symmetric(
-          horizontal: 6,
-          vertical: 3,
+    builder: (_, hovered, focused) => Center(
+      widthFactor: 1.0,
+      heightFactor: 1.0,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: (hovered || focused) ? theme.hoverTint : null,
+          borderRadius: BistreRadius.tiny,
+          border: theme.reducedEffects && (hovered || focused)
+              ? Border.all(color: theme.borderControl)
+              : null,
         ),
-        child: InkText.caption(
-          '${(scale * 100).round()}%',
-          color: zoomed ? theme.accentBrass : theme.inkSecondary,
-          fontWeight: FontWeight.w500,
-          tabularFigures: true,
-          textDirection: TextDirection.ltr,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 6,
+            vertical: 3,
+          ),
+          child: InkText.caption(
+            '${(scale * 100).round()}%',
+            color: zoomed ? theme.accentBrass : theme.inkSecondary,
+            fontWeight: FontWeight.w500,
+            tabularFigures: true,
+            textDirection: TextDirection.ltr,
+          ),
         ),
       ),
     ),

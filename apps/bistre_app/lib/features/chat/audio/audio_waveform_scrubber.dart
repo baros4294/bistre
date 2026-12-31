@@ -308,14 +308,14 @@ class AudioWaveformScrubberPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.isFinite || size.isEmpty || bars.isEmpty) return;
+    if (!size.isFinite || size.isEmpty) return;
     final progress = progressValue().clamp(0.0, 1.0);
     final emphasis = emphasisValue().clamp(0.0, 1.0);
     final hoverFraction = hoverValue();
     final m = computeAudioWaveformMetrics(
       width: size.width,
       height: size.height,
-      sourceBarCount: bars.length,
+      sourceBarCount: bars.isEmpty ? 16 : bars.length,
       progress: progress,
       emphasis: emphasis,
       hoverFraction: hoverFraction,
@@ -329,36 +329,38 @@ class AudioWaveformScrubberPainter extends CustomPainter {
         )
         ..strokeWidth = 1.0 + 0.5 * emphasis,
     );
-    final barPaint = Paint();
-    final barRadius = Radius.circular(m.barWidth * 0.5);
-    for (var i = 0; i < m.barCount; i++) {
-      final srcIdx = m.barCount == bars.length || m.barCount <= 1
-          ? i
-          : ((i * (bars.length - 1)) / (m.barCount - 1)).round();
-      final h = math.max(
-        m.barWidth + 1.0,
-        m.maxBarHeight * bars[srcIdx].clamp(0.16, 1.0),
-      );
-      final left = i * (m.barWidth + m.gap);
-      final center = (left + m.barWidth * 0.5) / size.width;
-      final hovered =
-          hoverFraction != null &&
-          ((center > progress && center <= hoverFraction) ||
-              (center < progress && center >= hoverFraction));
-      barPaint.color = center <= progress
-          ? playedColor
-          : hovered
-          ? playedColor.withValues(
-              alpha: highContrast ? 0.88 : (0.42 + 0.24 * emphasis),
-            )
-          : unplayedColor;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(left, m.midY - h * 0.5, m.barWidth, h),
-          barRadius,
-        ),
-        barPaint,
-      );
+    if (bars.isNotEmpty) {
+      final barPaint = Paint();
+      final barRadius = Radius.circular(m.barWidth * 0.5);
+      for (var i = 0; i < m.barCount; i++) {
+        final srcIdx = m.barCount == bars.length || m.barCount <= 1
+            ? i
+            : ((i * (bars.length - 1)) / (m.barCount - 1)).round();
+        final h = math.max(
+          m.barWidth + 1.0,
+          m.maxBarHeight * bars[srcIdx].clamp(0.16, 1.0),
+        );
+        final left = i * (m.barWidth + m.gap);
+        final center = (left + m.barWidth * 0.5) / size.width;
+        final hovered =
+            hoverFraction != null &&
+            ((center > progress && center <= hoverFraction) ||
+                (center < progress && center >= hoverFraction));
+        barPaint.color = center <= progress
+            ? playedColor
+            : hovered
+            ? playedColor.withValues(
+                alpha: highContrast ? 0.88 : (0.42 + 0.24 * emphasis),
+              )
+            : unplayedColor;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(left, m.midY - h * 0.5, m.barWidth, h),
+            barRadius,
+          ),
+          barPaint,
+        );
+      }
     }
     if (m.hoverX case final hx?) {
       canvas.drawLine(

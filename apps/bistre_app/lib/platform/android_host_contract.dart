@@ -29,7 +29,9 @@ class AndroidHostContract {
       callbackFilesDropped = 'onFilesDropped',
       callbackMicPcmChunk = 'onMicPcmChunk',
       callbackDictationPartial = 'onDictationPartial',
-      callbackMediaPlaybackFailed = 'onMediaPlaybackFailed';
+      callbackMediaPlaybackFailed = 'onMediaPlaybackFailed',
+      callbackMediaPlaybackProgress = 'onMediaPlaybackProgress',
+      callbackMediaPlaybackCompleted = 'onMediaPlaybackCompleted';
 
   static const androidDesktopHostCallbacks = <String>{
     callbackFlutterUiDisplayed,
@@ -41,6 +43,8 @@ class AndroidHostContract {
     callbackMicPcmChunk,
     callbackDictationPartial,
     callbackMediaPlaybackFailed,
+    callbackMediaPlaybackProgress,
+    callbackMediaPlaybackCompleted,
   };
 
   // Dart-to-Host cold-start replay, display gate, and idle compaction methods on `bistre/desktop_host`.

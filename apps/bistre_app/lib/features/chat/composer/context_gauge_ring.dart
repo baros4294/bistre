@@ -248,6 +248,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
       reduceMotionOverride: reducedMotion,
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => AdaptiveTapTarget(
+        compact: true,
         child: HoverHint(
           message: l10n.t(L10nKey.chatContextOpen),
           child: BistreInteractive(
@@ -272,46 +273,50 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
               final fw = (hovered || isOpen)
                   ? FontWeight.w500
                   : FontWeight.w400;
-              return buildComposerInteractivePill(
-                theme,
-                open: isOpen,
-                hovered: hovered,
-                reducedMotion: reducedMotion,
-                accent: activeAccent,
-                child:
-                    (widget.showLabel
-                            ? BistreSpacing.xy(6, 4)
-                            : BistreSpacing.xy(6, 6))
-                        .pad(
-                          bistreRow([
-                            ring,
-                            if (widget.showLabel && shortLabel != null)
-                              InkText.caption(
-                                shortLabel,
-                                color: textInk,
-                                fontWeight: fw,
-                                tabularFigures: true,
-                                singleLine: true,
-                              ).flexible,
-                            if (widget.showLabel &&
-                                shortLabel != null &&
-                                costLabel != null)
-                              SizedBox(
-                                width: 1,
-                                height: 10,
-                                child: ColoredBox(color: hairline),
-                              ),
-                            if (widget.showLabel && costLabel != null)
-                              InkText.caption(
-                                costLabel,
-                                color: textInk,
-                                fontWeight: fw,
-                                tabularFigures: true,
-                                singleLine: true,
-                              ).flexible,
-                          ], spacing: 6),
-                        ),
-              ).constrain(minHeight: widget.showLabel ? 32 : 28);
+              return Center(
+                widthFactor: 1.0,
+                heightFactor: 1.0,
+                child: buildComposerInteractivePill(
+                  theme,
+                  open: isOpen,
+                  hovered: hovered,
+                  reducedMotion: reducedMotion,
+                  accent: activeAccent,
+                  child:
+                      (widget.showLabel
+                              ? BistreSpacing.xy(6, 4)
+                              : BistreSpacing.xy(6, 6))
+                          .pad(
+                            bistreRow([
+                              ring,
+                              if (widget.showLabel && shortLabel != null)
+                                InkText.caption(
+                                  shortLabel,
+                                  color: textInk,
+                                  fontWeight: fw,
+                                  tabularFigures: true,
+                                  singleLine: true,
+                                ).flexible,
+                              if (widget.showLabel &&
+                                  shortLabel != null &&
+                                  costLabel != null)
+                                SizedBox(
+                                  width: 1,
+                                  height: 10,
+                                  child: ColoredBox(color: hairline),
+                                ),
+                              if (widget.showLabel && costLabel != null)
+                                InkText.caption(
+                                  costLabel,
+                                  color: textInk,
+                                  fontWeight: fw,
+                                  tabularFigures: true,
+                                  singleLine: true,
+                                ).flexible,
+                            ], spacing: 6),
+                          ),
+                ).constrain(minHeight: widget.showLabel ? 32 : 28),
+              );
             },
           ),
         ),

@@ -318,10 +318,10 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
     final outerH = compact ? 12.0 : 24.0;
-    final bottomMargin = short ? 4.0 : ((compact && keyboardOpen) ? 8.0 : 12.0);
+    final bottomMargin = short ? 2.0 : ((compact && keyboardOpen) ? 8.0 : 12.0);
     return BistreSpacing.steb(
       outerH,
-      short ? 2 : (scale >= kHeaderStackTextScale ? 8 : 6),
+      short ? 0 : (scale >= kHeaderStackTextScale ? 8 : 6),
       outerH,
       bottomMargin,
     ).pad(

@@ -43,46 +43,50 @@ class InkChip extends StatelessWidget {
           selected: selected,
           semanticsLabel: semanticsLabel ?? label,
           pressScale: 0.98,
-          stateBuilder: (context, hovered, _, pressed) => EaseDecoration(
-            snap: pressed,
-            decoration: bistreBox(
-              color: selected
-                  ? oklchSurfaceState(
-                      theme.activeSelectionFill(theme.bgSurface),
-                      theme,
-                      hovered: hovered,
-                      pressed: pressed,
-                    )
-                  : oklchSurfaceState(
-                      theme.bgSurface,
-                      theme,
-                      hovered: hovered,
-                      pressed: pressed,
-                    ),
-              borderColor: selected
-                  ? (theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.accentBrass)
-                  : (hovered || pressed || theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline),
-              radius: BistreRadius.control,
-            ),
-            child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
-              Center(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: bistreRow([
-                  ?leading,
-                  InkText.caption(
-                    label,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  ).flexible,
-                ], spacing: 6),
+          stateBuilder: (context, hovered, _, pressed) => Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: EaseDecoration(
+              snap: pressed,
+              decoration: bistreBox(
+                color: selected
+                    ? oklchSurfaceState(
+                        theme.activeSelectionFill(theme.bgSurface),
+                        theme,
+                        hovered: hovered,
+                        pressed: pressed,
+                      )
+                    : oklchSurfaceState(
+                        theme.bgSurface,
+                        theme,
+                        hovered: hovered,
+                        pressed: pressed,
+                      ),
+                borderColor: selected
+                    ? (theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.accentBrass)
+                    : (hovered || pressed || theme.reducedEffects
+                          ? theme.borderControl
+                          : theme.borderHairline),
+                radius: BistreRadius.control,
               ),
-            ),
-          ).constrain(minHeight: 36, minWidth: 36),
+              child: BistreSpacing.xy(BistreSpacing.s12, 6).pad(
+                Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: bistreRow([
+                    ?leading,
+                    InkText.caption(
+                      label,
+                      color: selected ? theme.inkPrimary : theme.inkSecondary,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ).flexible,
+                  ], spacing: 6),
+                ),
+              ),
+            ).constrain(minHeight: 36, minWidth: 36),
+          ),
         ),
       ),
     );
