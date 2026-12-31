@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
+import '../theme/lazy_font_gate.dart' show CodeHighlightGate;
 import 'drawer_motion_core.dart';
 
 export 'drawer_motion_core.dart'
@@ -27,9 +28,10 @@ class SidebarDock extends StatefulWidget {
     this.minDockedContentWidth = 420.0,
     this.onDismissOverlay,
     this.reduceMotionOverride = false,
+    this.prewarmWhenClosed = false,
   }) : assert(sidebar != null || sidebarBuilder != null);
 
-  final bool open, trailing, reduceMotionOverride;
+  final bool open, trailing, reduceMotionOverride, prewarmWhenClosed;
   final Widget child;
   final Widget? sidebar;
   final WidgetBuilder? sidebarBuilder;
@@ -58,6 +60,8 @@ class _SidebarDockState extends State<SidebarDock>
       ? SidebarDockPhase.open
       : SidebarDockPhase.closed;
   late bool _panelMounted = widget.open;
+  bool _waitingPrewarmGate = false;
+  bool _prewarmFrameScheduled = false;
   SidebarDockMode _mode = SidebarDockMode.docked;
   bool _modeSyncScheduled = false;
   double? _lastWidth;
@@ -103,6 +107,50 @@ class _SidebarDockState extends State<SidebarDock>
   }
 
   @override
+  void initState() {
+    super.initState();
+    _schedulePrewarmIfNeeded();
+  }
+
+  void _schedulePrewarmIfNeeded() {
+    if (_panelMounted || !widget.prewarmWhenClosed) return;
+    if (!CodeHighlightGate.isReady) {
+      if (_waitingPrewarmGate) return;
+      _waitingPrewarmGate = true;
+      CodeHighlightGate.ready.addListener(_onPrewarmGateReady);
+      return;
+    }
+    _schedulePrewarmFrame();
+  }
+
+  void _detachPrewarmGate() {
+    if (!_waitingPrewarmGate) return;
+    _waitingPrewarmGate = false;
+    CodeHighlightGate.ready.removeListener(_onPrewarmGateReady);
+  }
+
+  void _onPrewarmGateReady() {
+    if (!CodeHighlightGate.isReady) return;
+    _detachPrewarmGate();
+    _schedulePrewarmFrame();
+  }
+
+  void _schedulePrewarmFrame() {
+    if (_panelMounted || _prewarmFrameScheduled) return;
+    _prewarmFrameScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _prewarmFrameScheduled = false;
+      if (!mounted ||
+          _panelMounted ||
+          !widget.prewarmWhenClosed ||
+          !CodeHighlightGate.isReady) {
+        return;
+      }
+      setState(() => _panelMounted = true);
+    });
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _snapIfReduced();
@@ -113,9 +161,15 @@ class _SidebarDockState extends State<SidebarDock>
     super.didUpdateWidget(old);
     if (old.reduceMotionOverride != widget.reduceMotionOverride)
       _snapIfReduced();
+    if (!old.prewarmWhenClosed && widget.prewarmWhenClosed) {
+      _schedulePrewarmIfNeeded();
+    } else if (old.prewarmWhenClosed && !widget.prewarmWhenClosed) {
+      _detachPrewarmGate();
+    }
     final v = _spring.controller.velocity;
     if (!old.open && widget.open) {
       _panelMounted = true;
+      _detachPrewarmGate();
       final wasClosing = _closing;
       _phase = _reduce ? SidebarDockPhase.open : SidebarDockPhase.opening;
       _spring.animateTo(
@@ -157,6 +211,7 @@ class _SidebarDockState extends State<SidebarDock>
 
   @override
   void dispose() {
+    _detachPrewarmGate();
     _spring.dispose();
     _overlayTrap.dispose();
     super.dispose();

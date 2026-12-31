@@ -7,6 +7,8 @@ import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_thread_tile.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -260,4 +262,115 @@ void main() {
     expect(h.controller.settingsOpen, isFalse);
     expect(find.byType(SettingsWorkspace), findsNothing);
   });
+
+  testWidgets(
+    'desktop closed sidebar defers during boot, prewarms offstage, and keeps tiles laid out across toggles',
+    (tester) async {
+      addTearDown(CodeHighlightGate.releaseAfterBoot);
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await gw.applySettingMutation(
+        const EngineSettingMutation.boolValue('sidebar_open', false),
+      );
+      for (var i = 0; i < 6; i++) {
+        await gw.createThread('Thread $i', 'act');
+      }
+      final h = await ShellHarness.pumpPreBoot(tester, gateway: gw);
+      addTearDown(h.dispose);
+
+      await h.controller.lifecycleController.bootstrap(
+        'memory',
+        deferPostBoot: true,
+      );
+      await tester.pump();
+      expect(CodeHighlightGate.isReady, isFalse);
+      expect(h.controller.sidebarOpen, isFalse);
+      expect(find.byType(FolioSidebar, skipOffstage: false), findsNothing);
+
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(CodeHighlightGate.isReady, isTrue);
+      expect(find.byType(FolioSidebar), findsNothing);
+      final offstageSidebar = find.byType(FolioSidebar, skipOffstage: false);
+      expect(offstageSidebar, findsOneWidget);
+      expect(find.byType(ThreadListTile, skipOffstage: false), findsWidgets);
+      final prewarmedState = tester.state(offstageSidebar);
+
+      final toggleBtn = find.bySemanticsLabel(h.t(L10nKey.sidebarToggle));
+      await _sustainedMouseClick(tester, toggleBtn);
+      expect(h.controller.sidebarOpen, isTrue);
+      expect(find.byType(FolioSidebar), findsOneWidget);
+      expect(
+        identical(tester.state(find.byType(FolioSidebar)), prewarmedState),
+        isTrue,
+      );
+
+      await _sustainedMouseClick(tester, toggleBtn);
+      expect(h.controller.sidebarOpen, isFalse);
+      expect(find.byType(FolioSidebar), findsNothing);
+      expect(find.byType(ThreadListTile, skipOffstage: false), findsWidgets);
+
+      await _sustainedMouseClick(tester, toggleBtn);
+      expect(h.controller.sidebarOpen, isTrue);
+      expect(
+        identical(tester.state(find.byType(FolioSidebar)), prewarmedState),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'phone drawer defers during boot, prewarms offstage, and preserves sidebar state across toggles',
+    (tester) async {
+      addTearDown(CodeHighlightGate.releaseAfterBoot);
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      for (var i = 0; i < 6; i++) {
+        await gw.createThread('Mobile thread $i', 'act');
+      }
+      final h = await ShellHarness.pumpPreBoot(
+        tester,
+        gateway: gw,
+        layout: ShellLayout.phone,
+      );
+      addTearDown(h.dispose);
+
+      await h.controller.lifecycleController.bootstrap(
+        'memory',
+        deferPostBoot: true,
+      );
+      await tester.pump();
+      expect(CodeHighlightGate.isReady, isFalse);
+      expect(find.byType(FolioSidebar, skipOffstage: false), findsNothing);
+
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(CodeHighlightGate.isReady, isTrue);
+      expect(find.byType(FolioSidebar), findsNothing);
+      final offstageSidebar = find.byType(FolioSidebar, skipOffstage: false);
+      expect(offstageSidebar, findsOneWidget);
+      expect(find.byType(ThreadListTile, skipOffstage: false), findsWidgets);
+      final prewarmedState = tester.state(offstageSidebar);
+
+      final toggleBtn = find.bySemanticsLabel(h.t(L10nKey.sidebarToggle));
+      await tester.tap(toggleBtn);
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(find.byType(FolioSidebar), findsOneWidget);
+      expect(
+        identical(tester.state(find.byType(FolioSidebar)), prewarmedState),
+        isTrue,
+      );
+
+      await tester.tapAt(const Offset(360, 400));
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(find.byType(FolioSidebar), findsNothing);
+      expect(find.byType(FolioSidebar, skipOffstage: false), findsOneWidget);
+
+      await tester.tap(toggleBtn);
+      await tester.pumpAndSettle(const Duration(milliseconds: 250));
+      expect(find.byType(FolioSidebar), findsOneWidget);
+      expect(
+        identical(tester.state(find.byType(FolioSidebar)), prewarmedState),
+        isTrue,
+      );
+    },
+  );
 }

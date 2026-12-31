@@ -183,15 +183,18 @@ extension _FolioShellPanes on _FolioShellScreenState {
         final isWide = ViewportLayoutScope.isWideOf(context);
         _nav.syncIsWide(isWide);
         if (isWide) {
+          Widget? cachedSidebar;
           return ValueListenableBuilder<bool>(
             valueListenable: ctrl.sidebarOpenNotifier,
             child: mainArea,
             builder: (context, open, child) => SidebarDock(
               open: open,
+              prewarmWhenClosed: true,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               minDockedContentWidth: 560.0,
               onDismissOverlay: ctrl.dismissSidebarOverlay,
-              sidebarBuilder: (_) => _buildDesktopSidebar(l10n, ctrl),
+              sidebarBuilder: (_) =>
+                  cachedSidebar ??= _buildDesktopSidebar(l10n, ctrl),
               child: child!,
             ),
           );
@@ -207,6 +210,7 @@ extension _FolioShellPanes on _FolioShellScreenState {
             controller: _nav.mobileDrawer,
             gestureEnabled: m.$1,
             reduceMotionOverride: m.$2,
+            prewarmWhenClosed: true,
             sidebarBuilder: (_) => ListenableBuilder(
               listenable: ctrl.stores.sidebar,
               builder: (_, _) => FolioSidebar(
