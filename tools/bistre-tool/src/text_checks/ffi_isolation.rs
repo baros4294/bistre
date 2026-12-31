@@ -218,32 +218,13 @@ fn check_ffi_in_process_host(repo_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn check_android_ffi(repo_root: &Path) -> Result<(), String> {
-    let tree = run_cargo_tree(
-        repo_root,
-        &[
-            "tree",
-            "--locked",
-            "-p",
-            "bistre-ffi",
-            "--target",
-            "aarch64-linux-android",
-            "--no-default-features",
-            "--features",
-            "in-process-engine",
-            "-e",
-            "normal",
-            "-f",
-            "{p} [{f}]",
-        ],
-        "android bistre-ffi in-process-engine",
-    )?;
+pub(crate) fn check_android_ffi_tree(tree: &str) -> Result<(), String> {
     let mut leaked: Vec<String> = FORBIDDEN_ANDROID_FFI_DEPS
         .iter()
-        .filter(|dep| contains_crate_entry(&tree, dep))
+        .filter(|dep| contains_crate_entry(tree, dep))
         .map(|dep| (*dep).to_owned())
         .collect();
-    leaked.extend(find_http_tls_icu_leaks(&tree));
+    leaked.extend(find_http_tls_icu_leaks(tree));
 
     for (feat, label) in [
         ("process", "tokio/process"),
@@ -270,6 +251,29 @@ fn check_android_ffi(repo_root: &Path) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn check_android_ffi(repo_root: &Path) -> Result<(), String> {
+    let tree = run_cargo_tree(
+        repo_root,
+        &[
+            "tree",
+            "--locked",
+            "-p",
+            "bistre-ffi",
+            "--target",
+            "aarch64-linux-android",
+            "--no-default-features",
+            "--features",
+            "in-process-engine",
+            "-e",
+            "normal",
+            "-f",
+            "{p} [{f}]",
+        ],
+        "android bistre-ffi in-process-engine",
+    )?;
+    check_android_ffi_tree(&tree)
 }
 
 fn check_daemon_normal(repo_root: &Path) -> Result<(), String> {

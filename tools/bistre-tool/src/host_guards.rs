@@ -1,13 +1,15 @@
 //! Native host safety guards for `bistre-tool`:
 //! - `no-working-set-purge`: bans working-set purge APIs and foreground low-memory
 //!   warnings across production Rust crates and Windows/Linux native runners.
-//! - `host-channel-method-parity`: verifies every Dart `MethodChannel` invocation in
-//!   `apps/bistre_app/lib/platform/` is handled by the expected native host(s).
+//! - `host-channel-method-parity`: verifies every Dart `MethodChannel` invocation under
+//!   `apps/bistre_app/lib/` is handled by the expected native host(s) and every native
+//!   handler has a live Dart caller.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::Finding;
+use crate::allowlist_checks::AllowlistHits;
 use crate::host_guards_dart::parse_dart_platform_invocations;
 use crate::host_guards_native::{
     parse_android_handled_methods, parse_const_string_decls, parse_linux_handled_methods,
@@ -55,6 +57,16 @@ impl HostPlatform {
             Self::Android => "Android host (apps/bistre_app/android/app/src/main/kotlin/)",
         }
     }
+
+    const fn default_file(self) -> &'static str {
+        match self {
+            Self::Windows => "apps/bistre_app/windows/runner/host_dispatch.cpp",
+            Self::Linux => "apps/bistre_app/linux/runner/my_application.cc",
+            Self::Android => {
+                "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/AndroidHostChannelRouter.kt"
+            }
+        }
+    }
 }
 
 const ALL_HOSTS: &[HostPlatform] = &[
@@ -86,6 +98,7 @@ const DESKTOP_HOST_PLATFORM_ALLOWLIST: &[(&str, &[HostPlatform])] = &[
     ("consumePendingSharedText", ANDROID_ONLY),
     ("dictateVoiceOnce", ANDROID_ONLY),
     ("discardSavedFile", ANDROID_ONLY),
+    ("getAppDataDir", ANDROID_ONLY),
     ("installUpdate", ANDROID_ONLY),
     ("playWavBytes", ANDROID_ONLY),
     ("stopVoiceDictation", ANDROID_ONLY),
@@ -122,6 +135,16 @@ fn is_desktop_runner_file(rel: &str) -> bool {
 /// Scans production Rust crates and Windows/Linux native runners for forbidden working-set
 /// purge APIs and foreground low-memory warning calls (`no-working-set-purge`).
 pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    let mut ignored = AllowlistHits::default();
+    scan_working_set_purge_with_hits(rel, text, findings, &mut ignored);
+}
+
+pub(crate) fn scan_working_set_purge_with_hits(
+    rel: &str,
+    text: &str,
+    findings: &mut Vec<Finding>,
+    hits: &mut AllowlistHits,
+) {
     let prod_rust = is_prod_rust_crate_file(rel);
     let desktop_runner = is_desktop_runner_file(rel);
     if !prod_rust && !desktop_runner {
@@ -139,10 +162,11 @@ pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>
             continue;
         }
         for symbol in BANNED_WORKING_SET_SYMBOLS {
-            if *symbol == "SetProcessWorkingSetSize" && rel == AUDITED_WORKING_SET_TRIM_FILE {
-                continue;
-            }
             if contains_ident(code, symbol) {
+                if *symbol == "SetProcessWorkingSetSize" && rel == AUDITED_WORKING_SET_TRIM_FILE {
+                    hits.record_working_set_trim(rel);
+                    continue;
+                }
                 findings.push(Finding::error(
                     rel,
                     idx + 1,
@@ -222,29 +246,62 @@ fn collect_native_handlers_from_index(
     handled
 }
 
-/// Verifies every `MethodChannel` method invoked in `apps/bistre_app/lib/platform/` is
-/// implemented by the expected native host handler(s), and that `DESKTOP_HOST_PLATFORM_ALLOWLIST`
-/// has no unused entries or overly narrow exclusions (`host-channel-method-parity`).
+/// Verifies every `MethodChannel` method invoked under `apps/bistre_app/lib/` is
+/// implemented by the expected native host handler(s), every native host handler has
+/// a live Dart caller, and `DESKTOP_HOST_PLATFORM_ALLOWLIST` has no unused entries
+/// or overly narrow exclusions (`host-channel-method-parity`).
 pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    check_host_channel_method_parity_with_allowlist(idx, DESKTOP_HOST_PLATFORM_ALLOWLIST, findings);
+    let mut ignored = AllowlistHits::default();
+    check_host_channel_method_parity_with_hits(idx, findings, &mut ignored);
 }
 
+pub(crate) fn check_host_channel_method_parity_with_hits(
+    idx: &WorkspaceIndex,
+    findings: &mut Vec<Finding>,
+    hits: &mut AllowlistHits,
+) {
+    check_host_channel_method_parity_with_allowlist_and_hits(
+        idx,
+        DESKTOP_HOST_PLATFORM_ALLOWLIST,
+        findings,
+        hits,
+    );
+}
+
+#[cfg(test)]
 pub(crate) fn check_host_channel_method_parity_with_allowlist(
     idx: &WorkspaceIndex,
     allowlist: &[(&str, &[HostPlatform])],
     findings: &mut Vec<Finding>,
 ) {
+    let mut ignored = AllowlistHits::default();
+    check_host_channel_method_parity_with_allowlist_and_hits(
+        idx,
+        allowlist,
+        findings,
+        &mut ignored,
+    );
+}
+
+fn check_host_channel_method_parity_with_allowlist_and_hits(
+    idx: &WorkspaceIndex,
+    allowlist: &[(&str, &[HostPlatform])],
+    findings: &mut Vec<Finding>,
+    hits: &mut AllowlistHits,
+) {
     let mut dart_sources = Vec::new();
-    let mut dart_consts = BTreeMap::new();
+    let mut platform_consts = BTreeMap::new();
     for (rel, src) in &idx.files {
-        if rel.starts_with("apps/bistre_app/lib/platform/")
+        if rel.starts_with("apps/bistre_app/lib/")
             && Path::new(rel)
                 .extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
             && !rel.ends_with("_test.dart")
         {
-            let toks = tokenize_code(src, true);
-            parse_const_string_decls(&toks, &mut dart_consts);
+            if rel.starts_with("apps/bistre_app/lib/platform/") {
+                let toks = tokenize_code(src, true);
+                parse_const_string_decls(&toks, &mut platform_consts);
+            }
             dart_sources.push((rel.as_str(), src.as_str()));
         }
     }
@@ -254,16 +311,31 @@ pub(crate) fn check_host_channel_method_parity_with_allowlist(
 
     let mut invocations = Vec::new();
     for (rel, src) in &dart_sources {
-        parse_dart_platform_invocations(rel, src, &dart_consts, &mut invocations);
+        if rel.starts_with("apps/bistre_app/lib/platform/") {
+            parse_dart_platform_invocations(rel, src, &platform_consts, &mut invocations, hits);
+        } else if src.contains("MethodChannel")
+            || src.contains("dev.bistre.app/")
+            || src.contains("bistre/desktop_host")
+            || src.contains("invokeHostChannel")
+            || src.contains("invokeChannelBool")
+            || src.contains("_invokePowerState")
+            || src.contains("phoneUseChannel")
+        {
+            let mut merged_consts = platform_consts.clone();
+            let toks = tokenize_code(src, true);
+            parse_const_string_decls(&toks, &mut merged_consts);
+            parse_dart_platform_invocations(rel, src, &merged_consts, &mut invocations, hits);
+        }
     }
 
     let handled = collect_native_handlers_from_index(idx);
-    let mut invoked_desktop_methods: BTreeSet<String> = BTreeSet::new();
+    let mut invoked_by_channel: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut reported: BTreeSet<(String, String, HostPlatform)> = BTreeSet::new();
     for inv in invocations {
-        if inv.channel == CH_DESKTOP_HOST {
-            invoked_desktop_methods.insert(inv.method.clone());
-        }
+        invoked_by_channel
+            .entry(inv.channel.clone())
+            .or_default()
+            .insert(inv.method.clone());
         for &host in expected_hosts(&inv.channel, &inv.method, allowlist) {
             let is_handled = handled
                 .get(&(host, inv.channel.clone()))
@@ -285,14 +357,35 @@ pub(crate) fn check_host_channel_method_parity_with_allowlist(
         }
     }
 
+    for ((host, channel), methods) in &handled {
+        for method in methods {
+            let has_caller = invoked_by_channel
+                .get(channel)
+                .is_some_and(|set| set.contains(method));
+            if !has_caller {
+                findings.push(Finding::error(
+                    host.default_file(),
+                    1,
+                    "host-channel-method-parity",
+                    format!(
+                        "Dead native channel handler: MethodChannel `{channel}` method `{method}` handled by {} has no Dart caller under `apps/bistre_app/lib/`.",
+                        host.label()
+                    ),
+                    "Remove the dead native handler or wire its Dart caller under `apps/bistre_app/lib/` (see `docs/ARCHITECTURE.md`).",
+                ));
+            }
+        }
+    }
+
+    let invoked_desktop_methods = invoked_by_channel.get(CH_DESKTOP_HOST);
     for &(allowed_method, allowed_hosts) in allowlist {
-        if !invoked_desktop_methods.contains(allowed_method) {
+        if !invoked_desktop_methods.is_some_and(|set| set.contains(allowed_method)) {
             findings.push(Finding::error(
                 "tools/bistre-tool/src/host_guards.rs",
                 1,
                 "host-channel-method-parity",
                 format!(
-                    "Unused host channel allowlist entry: MethodChannel `{CH_DESKTOP_HOST}` method `{allowed_method}` in `DESKTOP_HOST_PLATFORM_ALLOWLIST` is not invoked in `apps/bistre_app/lib/platform/`."
+                    "Unused host channel allowlist entry: MethodChannel `{CH_DESKTOP_HOST}` method `{allowed_method}` in `DESKTOP_HOST_PLATFORM_ALLOWLIST` is not invoked under `apps/bistre_app/lib/`."
                 ),
                 "Remove the stale entry from `DESKTOP_HOST_PLATFORM_ALLOWLIST` in `tools/bistre-tool/src/host_guards.rs` (see `docs/ARCHITECTURE.md`).",
             ));

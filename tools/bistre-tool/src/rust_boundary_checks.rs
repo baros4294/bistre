@@ -1,7 +1,10 @@
 //! AST boundary safety checks for protocol silent parsing, FFI panic/debug-assert safety,
 //! and production string literals.
 
+use syn::visit::{self, Visit};
+
 use crate::Finding;
+use crate::allowlist_checks::AllowlistHits;
 
 /// Narrow baseline allowlist for the single custom loopback default base URL in `dialect.rs`.
 pub(crate) const PRESETS_BASELINE_ALLOWLIST: &[&str] = &["crates/bistre-protocol/src/dialect.rs"];
@@ -48,10 +51,6 @@ pub(crate) const AUDITED_PROTOCOL_PARSE_TYPES: &[(&str, &str)] = &[
     ("crates/bistre-protocol/src/settings.rs", "TrustPreset"),
     ("crates/bistre-protocol/src/settings.rs", "UnattendedPolicy"),
     ("crates/bistre-protocol/src/settings.rs", "ServiceTier"),
-    (
-        "crates/bistre-protocol/src/subagent.rs",
-        "SubagentInspectMode",
-    ),
     ("crates/bistre-protocol/src/todo.rs", "TodoStatus"),
 ];
 
@@ -61,14 +60,10 @@ pub(crate) fn check_protocol_silent_parse(
     impl_ty: Option<&str>,
     sig: &syn::Signature,
     findings: &mut Vec<Finding>,
+    hits: &mut AllowlistHits,
 ) {
     use quote::ToTokens;
     if !rel.starts_with("crates/bistre-protocol/src/") || sig.ident != "parse" {
-        return;
-    }
-    if let Some(ty_name) = impl_ty
-        && AUDITED_PROTOCOL_PARSE_TYPES.contains(&(rel, ty_name))
-    {
         return;
     }
     let has_str_arg = sig.inputs.iter().any(|arg| {
@@ -87,6 +82,12 @@ pub(crate) fn check_protocol_silent_parse(
         || ret_str.contains("::Option<")
         || ret_str.contains("::Result<");
     if !is_fallible {
+        if let Some(ty_name) = impl_ty
+            && AUDITED_PROTOCOL_PARSE_TYPES.contains(&(rel, ty_name))
+        {
+            hits.record_protocol_parse(rel, ty_name);
+            return;
+        }
         findings.push(Finding::error(
             rel,
             sig.ident.span().start().line,
@@ -117,14 +118,43 @@ pub(crate) fn check_debug_assert_ffi(rel: &str, mac: &syn::Macro, findings: &mut
     }
 }
 
+struct CatchUnwindCallFinder {
+    found: bool,
+}
+
+impl<'ast> Visit<'ast> for CatchUnwindCallFinder {
+    fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
+        if self.found {
+            return;
+        }
+        if let syn::Expr::Path(ep) = &*node.func
+            && ep
+                .path
+                .segments
+                .last()
+                .is_some_and(|seg| seg.ident == "catch_unwind")
+        {
+            self.found = true;
+            return;
+        }
+        visit::visit_expr_call(self, node);
+    }
+
+    fn visit_item_fn(&mut self, _node: &'ast syn::ItemFn) {
+        // Ignore uncalled nested `fn` definitions inside an FFI boundary body.
+    }
+}
+
 pub(crate) fn check_ffi_catch_unwind(rel: &str, node: &syn::ItemFn, findings: &mut Vec<Finding>) {
-    use quote::ToTokens;
     if let Some(abi) = &node.sig.abi
-        && let Some(abi_name) = &abi.name
-        && matches!(abi_name.value().as_str(), "C" | "system")
+        && abi
+            .name
+            .as_ref()
+            .is_none_or(|abi_name| matches!(abi_name.value().as_str(), "C" | "system"))
     {
-        let body_tokens = node.block.to_token_stream().to_string();
-        if !body_tokens.contains("catch_unwind") {
+        let mut finder = CatchUnwindCallFinder { found: false };
+        finder.visit_block(&node.block);
+        if !finder.found {
             findings.push(Finding::error(
                 rel,
                 node.sig.ident.span().start().line,
@@ -139,7 +169,12 @@ pub(crate) fn check_ffi_catch_unwind(rel: &str, node: &syn::ItemFn, findings: &m
     }
 }
 
-pub(crate) fn check_prod_lit_str(rel: &str, node: &syn::LitStr, findings: &mut Vec<Finding>) {
+pub(crate) fn check_prod_lit_str(
+    rel: &str,
+    node: &syn::LitStr,
+    findings: &mut Vec<Finding>,
+    hits: &mut AllowlistHits,
+) {
     let val = node.value();
     let line = node.span().start().line;
     if crate::checks::is_without_rowid_large_table(&val) {
@@ -161,10 +196,12 @@ pub(crate) fn check_prod_lit_str(rel: &str, node: &syn::LitStr, findings: &mut V
         ));
     }
     if rel.starts_with("crates/") && rel.contains("/src/") {
-        if !PRESETS_BASELINE_ALLOWLIST.contains(&rel) {
-            let lower = val.to_ascii_lowercase();
-            for host in FORBIDDEN_EXTRA_PRESET_HOSTS {
-                if lower.contains(host) {
+        let lower = val.to_ascii_lowercase();
+        for host in FORBIDDEN_EXTRA_PRESET_HOSTS {
+            if lower.contains(host) {
+                if PRESETS_BASELINE_ALLOWLIST.contains(&rel) {
+                    hits.record_presets_baseline(rel);
+                } else {
                     findings.push(Finding::error(
                         rel,
                         line,

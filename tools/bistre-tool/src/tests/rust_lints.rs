@@ -994,12 +994,14 @@ fn async_rpc_macro_guard_flags_direct_storage_vault_calls_allows() -> Result<(),
     );
     let ast = syn::parse_file(bad_src).map_err(|e| e.to_string())?;
     let mut findings = Vec::new();
+    let mut hits = crate::allowlist_checks::AllowlistHits::default();
     crate::visitor::lint_file(
         "crates/bistre-core/src/engine/agent/mod.rs",
         bad_src,
         &ast,
         false,
         &mut findings,
+        &mut hits,
     );
     let direct_io: Vec<&Finding> = findings
         .iter()
@@ -1023,12 +1025,14 @@ fn protocol_silent_parse_guard_rejects_infallible_parse_allows() -> Result<(), S
     );
     let ast = syn::parse_file(src).map_err(|e| e.to_string())?;
     let mut findings = Vec::new();
+    let mut hits = crate::allowlist_checks::AllowlistHits::default();
     crate::visitor::lint_file(
         "crates/bistre-protocol/src/demo.rs",
         src,
         &ast,
         false,
         &mut findings,
+        &mut hits,
     );
     let silent: Vec<&Finding> = findings
         .iter()
@@ -1040,5 +1044,56 @@ fn protocol_silent_parse_guard_rejects_infallible_parse_allows() -> Result<(), S
             .first()
             .is_some_and(|f| f.message.contains("parse(&str) -> Self"))
     );
+    Ok(())
+}
+
+#[test]
+fn ffi_safety_rejects_bare_extern_and_fake_catch_unwind() -> Result<(), String> {
+    let src = concat!(
+        "#[no_mangle]\n",
+        "pub extern fn bare_missing() -> i32 { 0 }\n",
+        "#[no_mangle]\n",
+        "pub extern \"C\" fn string_only() -> i32 { let _ = \"catch_unwind\"; 0 }\n",
+        "#[no_mangle]\n",
+        "pub extern \"C\" fn comment_only() -> i32 { /* catch_unwind() */ 0 }\n",
+        "#[no_mangle]\n",
+        "pub extern \"C\" fn nested_only() -> i32 {\n",
+        "    fn unused_helper() { let _ = std::panic::catch_unwind(|| 0); }\n",
+        "    0\n",
+        "}\n",
+        "#[no_mangle]\n",
+        "pub extern \"C\" fn valid_c() -> i32 {\n",
+        "    std::panic::catch_unwind(|| 1).unwrap_or(0)\n",
+        "}\n",
+        "#[no_mangle]\n",
+        "pub extern fn valid_bare() -> i32 {\n",
+        "    catch_unwind(|| 1).unwrap_or(0)\n",
+        "}\n",
+    );
+    let ast = syn::parse_file(src).map_err(|e| e.to_string())?;
+    let mut findings = Vec::new();
+    let mut hits = crate::allowlist_checks::AllowlistHits::default();
+    crate::visitor::lint_file(
+        "crates/bistre-ffi/src/api.rs",
+        src,
+        &ast,
+        false,
+        &mut findings,
+        &mut hits,
+    );
+    let ffi: Vec<&Finding> = findings.iter().filter(|f| f.rule == "ffi-safety").collect();
+    assert_eq!(ffi.len(), 4, "expected 4 ffi-safety findings: {ffi:?}");
+    for expected in ["bare_missing", "string_only", "comment_only", "nested_only"] {
+        assert!(
+            ffi.iter().any(|f| f.message.contains(expected)),
+            "expected ffi-safety finding for `{expected}`: {ffi:?}"
+        );
+    }
+    for allowed in ["valid_c", "valid_bare"] {
+        assert!(
+            !ffi.iter().any(|f| f.message.contains(allowed)),
+            "valid FFI export `{allowed}` must pass: {ffi:?}"
+        );
+    }
     Ok(())
 }

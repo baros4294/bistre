@@ -7,6 +7,7 @@ mod ffi_isolation;
 use std::path::Path;
 
 use crate::Finding;
+use crate::allowlist_checks::AllowlistHits;
 use crate::scan_util::{is_binary_ext, is_prod_dart_file, is_prod_rust_crate_file};
 
 pub use crate::doc_checks::{check_doc_links, check_doc_refs};
@@ -14,13 +15,18 @@ pub use config_checks::{
     check_analysis_options_excludes, check_bistre_lints_plugin_disabled, check_rust_toolchain_sync,
     check_version_sync,
 };
+#[cfg(test)]
+pub(crate) use ffi_isolation::check_android_ffi_tree;
 pub use ffi_isolation::check_ffi_isolation;
 
 pub(crate) const SELF_FILES: &[&str] = &["tools/bistre-tool/src/text_checks/mod.rs"];
 
-fn is_scannable_text(rel: &str) -> bool {
-    if SELF_FILES.contains(&rel)
-        || rel.starts_with("tools/bistre-tool/src/tests/")
+fn is_scannable_text(rel: &str, hits: &mut AllowlistHits) -> bool {
+    if SELF_FILES.contains(&rel) {
+        hits.record_self_file(rel);
+        return false;
+    }
+    if rel.starts_with("tools/bistre-tool/src/tests/")
         || Path::new(rel)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
@@ -35,10 +41,7 @@ fn is_scannable_text(rel: &str) -> bool {
 pub(crate) const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =
     &["apps/bistre_app/lib/features/chat/timeline/activity_timeline_helpers.dart"];
 
-fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
-    if AUDITED_ESCAPED_EM_DASH_FILES.contains(&rel) {
-        return false;
-    }
+fn has_forbidden_escaped_em_dash(rel: &str, line: &str, hits: &mut AllowlistHits) -> bool {
     let ext = Path::new(rel).extension();
     let is_l10n_json =
         rel.starts_with("l10n/catalog/") && ext.is_some_and(|e| e.eq_ignore_ascii_case("json"));
@@ -50,18 +53,33 @@ fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     let dart_or_json_escape = ["\\u", "2014"].concat();
     let rust_escape = ["\\u{", "2014}"].concat();
-    (is_l10n_json || is_dart_prod) && lower.contains(&dart_or_json_escape)
-        || (is_dart_prod || is_rust_prod) && lower.contains(&rust_escape)
+    let matched = (is_l10n_json || is_dart_prod) && lower.contains(&dart_or_json_escape)
+        || (is_dart_prod || is_rust_prod) && lower.contains(&rust_escape);
+    if matched && AUDITED_ESCAPED_EM_DASH_FILES.contains(&rel) {
+        hits.record_escaped_em_dash(rel);
+        return false;
+    }
+    matched
 }
 
 /// Scans a single file's UTF-8 content for em dashes (`U+2014`), Dart `@Deprecated` shims,
 /// working-set purges, minimal-markdown violations (`AGENTS.md`/`SOUL.md`), doc temporal labels,
 /// and hardcoded secrets.
 pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !is_scannable_text(rel) {
+    let mut ignored = AllowlistHits::default();
+    scan_text_file_with_hits(rel, text, findings, &mut ignored);
+}
+
+pub(crate) fn scan_text_file_with_hits(
+    rel: &str,
+    text: &str,
+    findings: &mut Vec<Finding>,
+    hits: &mut AllowlistHits,
+) {
+    if !is_scannable_text(rel, hits) {
         return;
     }
-    crate::host_guards::scan_working_set_purge(rel, text, findings);
+    crate::host_guards::scan_working_set_purge_with_hits(rel, text, findings, hits);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
     crate::doc_checks::scan_temporal_labels(rel, text, findings);
     scan_dart_deprecated_shims(rel, text, findings);
@@ -78,7 +96,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
 
     for (idx, line) in text.lines().enumerate() {
         let line_no = idx + 1;
-        if line.contains('\u{2014}') || has_forbidden_escaped_em_dash(rel, line) {
+        if line.contains('\u{2014}') || has_forbidden_escaped_em_dash(rel, line, hits) {
             findings.push(Finding::error(
                 rel,
                 line_no,

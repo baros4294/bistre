@@ -9,6 +9,7 @@ use syn::{
 };
 
 use crate::Finding;
+use crate::allowlist_checks::AllowlistHits;
 use crate::async_rpc_checks::check_async_rpc_macro;
 use crate::attr_checks::{check_attribute, check_enum_item, check_struct_item};
 use crate::checks::has_cfg_test;
@@ -23,6 +24,8 @@ const HINT_STORE: u8 = 1 << 0;
 pub(crate) struct SplitFindings {
     pub(crate) always: Vec<Finding>,
     pub(crate) prod_only: Vec<Finding>,
+    pub(crate) always_hits: AllowlistHits,
+    pub(crate) prod_only_hits: AllowlistHits,
 }
 
 pub(crate) fn lint_file(
@@ -31,14 +34,27 @@ pub(crate) fn lint_file(
     ast: &syn::File,
     is_test_file: bool,
     findings: &mut Vec<Finding>,
+    hits: &mut AllowlistHits,
 ) {
     if is_test_file {
         let mut prod_ignored = Vec::new();
-        run_visitor(rel, src, ast, ScopeKind::Test, findings, &mut prod_ignored);
+        let mut prod_hits_ignored = AllowlistHits::default();
+        run_visitor(
+            rel,
+            src,
+            ast,
+            ScopeKind::Test,
+            findings,
+            &mut prod_ignored,
+            hits,
+            &mut prod_hits_ignored,
+        );
     } else {
         let split = lint_file_split(rel, src, ast);
         findings.extend(split.always);
         findings.extend(split.prod_only);
+        hits.merge(split.always_hits);
+        hits.merge(split.prod_only_hits);
     }
 }
 
@@ -51,6 +67,8 @@ pub(crate) fn lint_file_split(rel: &str, src: &str, ast: &syn::File) -> SplitFin
         ScopeKind::Prod,
         &mut split.always,
         &mut split.prod_only,
+        &mut split.always_hits,
+        &mut split.prod_only_hits,
     );
     split
 }
@@ -62,6 +80,8 @@ fn run_visitor(
     scope: ScopeKind,
     always_findings: &mut Vec<Finding>,
     prod_only_findings: &mut Vec<Finding>,
+    always_hits: &mut AllowlistHits,
+    prod_only_hits: &mut AllowlistHits,
 ) {
     let mut file_hints = 0_u8;
     if src.contains("store") {
@@ -74,6 +94,8 @@ fn run_visitor(
         current_impl_ty: None,
         always_findings,
         prod_only_findings,
+        always_hits,
+        prod_only_hits,
     };
     visitor.visit_file(ast);
 }
@@ -91,6 +113,8 @@ struct AstLinter<'a> {
     current_impl_ty: Option<String>,
     always_findings: &'a mut Vec<Finding>,
     prod_only_findings: &'a mut Vec<Finding>,
+    always_hits: &'a mut AllowlistHits,
+    prod_only_hits: &'a mut AllowlistHits,
 }
 
 impl AstLinter<'_> {
@@ -132,7 +156,7 @@ impl AstLinter<'_> {
 impl<'ast> Visit<'ast> for AstLinter<'_> {
     fn visit_attribute(&mut self, node: &'ast Attribute) {
         let prod = self.is_prod().then_some(&mut *self.prod_only_findings);
-        check_attribute(self.rel, node, prod, self.always_findings);
+        check_attribute(self.rel, node, prod, self.always_findings, self.always_hits);
         if !node.path().is_ident("doc") {
             visit::visit_attribute(self, node);
         }
@@ -157,7 +181,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         }
         for attr in &node.attrs {
             let prod = self.is_prod().then_some(&mut *self.prod_only_findings);
-            check_attribute(self.rel, attr, prod, self.always_findings);
+            check_attribute(self.rel, attr, prod, self.always_findings, self.always_hits);
         }
         if let Some((_, items)) = &node.content {
             for item in items {
@@ -233,7 +257,13 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             self.scope = ScopeKind::Test;
         }
         if self.is_prod() {
-            check_protocol_silent_parse(self.rel, None, &node.sig, self.prod_only_findings);
+            check_protocol_silent_parse(
+                self.rel,
+                None,
+                &node.sig,
+                self.prod_only_findings,
+                self.prod_only_hits,
+            );
             check_ffi_catch_unwind(self.rel, node, self.prod_only_findings);
         }
         visit::visit_item_fn(self, node);
@@ -305,6 +335,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 self.current_impl_ty.as_deref(),
                 &node.sig,
                 self.prod_only_findings,
+                self.prod_only_hits,
             );
         }
         visit::visit_impl_item_fn(self, node);
