@@ -184,7 +184,8 @@ class ModelPickerPopover extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final touchList = isTouchPlatform || isTouchViewport(context);
-    final estRowH = (touchList ? 50.0 : 42.0) * textScaleOf(context);
+    final scale = textScaleOf(context);
+    final estRowH = (touchList ? 54.0 : 48.0) * scale;
     final listH = math.min(
       maxListHeight,
       math.max(estRowH, matches.length * estRowH),
@@ -192,47 +193,53 @@ class ModelPickerPopover extends StatelessWidget {
     final activeId = matches.isEmpty
         ? ''
         : matches[highlightIndex.clamp(0, matches.length - 1)].id;
+    final stackHeader = width < 380 || scale >= 1.5;
+    final loadButton = EngravedButton(
+      label: l10n.t(L10nKey.providerActionLoadModels),
+      compact: true,
+      onPressed: (loading || providerId.isEmpty)
+          ? null
+          : () => unawaited(controller.fetchModelsForProvider(providerId)),
+    );
+    final headerTitleRow = bistreRow(
+      [
+        InkText.caption(
+          l10n.t(
+            loading
+                ? L10nKey.providerActionLoadingModels
+                : L10nKey.providerFieldModel,
+          ),
+          color: theme.inkMuted,
+          singleLine: true,
+        ).exp,
+        if (totalCount > 0)
+          buildMatchCountReadout(
+            theme,
+            matched: matches.length,
+            total: totalCount,
+            filtered: filtered,
+          ),
+        if (!stackHeader) loadButton,
+        bistreCloseButton(l10n.t(L10nKey.shellClose), onClose, size: 12),
+      ],
+      spacing: 8,
+      max: true,
+    );
     return bistrePanel(
       theme.bgElevated,
       key: const ValueKey<String>('model_picker_popover'),
       radius: BistreRadius.circular(BistreRadius.r12),
       border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      padding: BistreSpacing.xy(8, 8),
+      padding: BistreSpacing.xy(10, 10),
       boxShadow: theme.floatingShadow,
       child: bistreColumn([
         BistreListboxLiveAnnouncement(announcement: activeId),
-        bistreRow(
-          [
-            InkText.caption(
-              l10n.t(
-                loading
-                    ? L10nKey.providerActionLoadingModels
-                    : L10nKey.providerFieldModel,
-              ),
-              color: theme.inkMuted,
-            ).exp,
-            if (totalCount > 0)
-              buildMatchCountReadout(
-                theme,
-                matched: matches.length,
-                total: totalCount,
-                filtered: filtered,
-              ),
-            EngravedButton(
-              label: l10n.t(L10nKey.providerActionLoadModels),
-              compact: true,
-              onPressed: (loading || providerId.isEmpty)
-                  ? null
-                  : () => unawaited(
-                      controller.fetchModelsForProvider(providerId),
-                    ),
-            ),
-            bistreCloseButton(l10n.t(L10nKey.shellClose), onClose, size: 12),
-          ],
-          spacing: 6,
-          max: true,
-        ),
-        const SizedBox(height: 6),
+        headerTitleRow,
+        if (stackHeader) ...[
+          const SizedBox(height: 6),
+          loadButton.align(AlignmentDirectional.centerStart),
+        ],
+        const SizedBox(height: 8),
         const FolioDivider(),
         if (matches.isEmpty)
           BistreLiveStatus.text(
@@ -242,7 +249,7 @@ class ModelPickerPopover extends StatelessWidget {
                   : L10nKey.settingsModelNoLoaded,
             ),
             color: theme.inkMuted,
-            padding: BistreSpacing.xy(8, 6),
+            padding: BistreSpacing.xy(8, 8),
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
@@ -290,18 +297,18 @@ class ModelPickerPopover extends StatelessWidget {
         ),
         child: Padding(
           padding: BistreSpacing.only(
-            s: 10,
-            e: 8,
-            t: touchRow ? 10 : 6,
-            b: touchRow ? 10 : 6,
+            s: 12,
+            e: 10,
+            t: touchRow ? 10 : 8,
+            b: touchRow ? 10 : 8,
           ),
           child: ModelCatalogRowContent(
             model: model,
             selected: selected,
             isLocal: isLocal,
-            inlineLedger: textScaleOf(context) < 1.5,
+            inlineLedger: width >= 360 && textScaleOf(context) < 1.5,
           ),
-        ).constrain(minHeight: touchRow ? 48.0 : 0.0),
+        ).constrain(minHeight: touchRow ? 48.0 : 40.0),
       );
     },
   );

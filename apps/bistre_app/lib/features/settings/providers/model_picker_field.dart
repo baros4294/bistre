@@ -329,23 +329,21 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     // Subscribe to soft keyboard insets so upward placement updates immediately.
     MediaQuery.viewInsetsOf(context);
     final box = this.context.findRenderObject();
-    final preferredW = math.max(
-      280.0,
-      box is RenderBox && box.hasSize ? box.size.width : 320.0,
-    );
+    final anchorW = box is RenderBox && box.hasSize ? box.size.width : 440.0;
+    final preferredW = math.max(440.0, anchorW);
     final width = PopoverPlacement.popoverWidthFor(context, preferredW);
+    final alignStart = anchorW >= width;
     final shift = PopoverPlacement.popoverShiftFor(
       this.context,
       width: width,
-      alignStart: true,
+      alignStart: alignStart,
     );
     final v = PopoverPlacement.verticalPlacementFor(
       this.context,
-      preferredMaxHeight: 280.0,
       preferBelow: true,
     );
     final dir = Directionality.of(context);
-    final maxListH = (v.maxHeight - 64.0).clamp(56.0, 220.0);
+    final maxListH = (v.maxHeight - 72.0).clamp(80.0, 388.0);
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[
         ctrl.stores.modelPicker,
@@ -364,13 +362,21 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
             showWhenUnlinked: false,
             targetAnchor:
                 (v.openBelow
-                        ? AlignmentDirectional.bottomStart
-                        : AlignmentDirectional.topStart)
+                        ? (alignStart
+                              ? AlignmentDirectional.bottomStart
+                              : AlignmentDirectional.bottomEnd)
+                        : (alignStart
+                              ? AlignmentDirectional.topStart
+                              : AlignmentDirectional.topEnd))
                     .resolve(dir),
             followerAnchor:
                 (v.openBelow
-                        ? AlignmentDirectional.topStart
-                        : AlignmentDirectional.bottomStart)
+                        ? (alignStart
+                              ? AlignmentDirectional.topStart
+                              : AlignmentDirectional.topEnd)
+                        : (alignStart
+                              ? AlignmentDirectional.bottomStart
+                              : AlignmentDirectional.bottomEnd))
                     .resolve(dir),
             offset: Offset(shift, v.openBelow ? 4 : -4),
             child: FolioOverlayFade(

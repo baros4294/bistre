@@ -16,6 +16,10 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_rows.dart';
 import 'model_picker_field.dart';
 
+/// Generous desktop inline column width for Default Models provider, model, and
+/// history limit pickers so long model IDs remain legible without truncation.
+const double kDefaultModelsControlWidth = 340.0;
+
 /// Builds provider dropdown options with each provider's [LabIcon], optionally
 /// prefixed by a [noneLabel] entry mapped to `''`.
 List<BistreDropdownOption<String>> providerDropdownOptions(
@@ -70,6 +74,9 @@ List<Widget> buildDefaultModelSlotRows(
             dropdownKey: dropdownKey,
             selected: effectiveSelected,
             searchable: true,
+            formField: true,
+            controlWidth: kDefaultModelsControlWidth,
+            minMenuWidth: kDefaultModelsControlWidth,
             reduceMotionOverride: controller.reduceMotionOverride,
             options: options,
             onSelected: (id) {
@@ -89,12 +96,13 @@ List<Widget> buildDefaultModelSlotRows(
       BistreSettingRow(
         label: modelLabel,
         clampedTrailing: true,
+        maxTrailingWidth: kDefaultModelsControlWidth,
         trailing: ModelPickerField(
           controller: controller,
           providerId: selectedProviderId,
           textController: modelCtrl,
           focusNode: modelFocus,
-          compact: true,
+          formField: true,
           placeholder: modelLabel,
           semanticsLabel: modelLabel,
           onSelectedModel: (_) => onSaveModel(),
@@ -205,6 +213,9 @@ class HistoryLimitRow extends StatelessWidget {
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
       selected: controller.historyMessageLimit,
       searchable: true,
+      formField: true,
+      controlWidth: kDefaultModelsControlWidth,
+      minMenuWidth: kDefaultModelsControlWidth,
       onSelected: (v) => unawaited(controller.setHistoryMessageLimit(v)),
       options: [
         for (final limit in kHistoryLimits)
