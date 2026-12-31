@@ -83,6 +83,9 @@ EngineNodeAttachment _readProjectedAttachment(BinReader r) =>
       blobRelPath: r.readString(),
     );
 
+List<EngineNodeAttachment> readProjectedAttachments(BinReader r) =>
+    r.readList(_readProjectedAttachment);
+
 EngineContextChip _readTaggedContextChip(BinReader r) => EngineContextChip(
   kind: readMentionKindBin(r),
   target: r.readString(),
@@ -90,29 +93,20 @@ EngineContextChip _readTaggedContextChip(BinReader r) => EngineContextChip(
   truncated: r.readBool(),
 );
 
-EngineContextChip _readStringContextChip(BinReader r) => EngineContextChip(
-  kind: r.readString(),
-  target: r.readString(),
-  label: r.readString(),
-  truncated: r.readBool(),
-);
-
-List<EngineContextChip> readContextChipsBin(
-  BinReader r, {
-  bool tagKind = true,
-}) => r.readList(tagKind ? _readTaggedContextChip : _readStringContextChip);
+List<EngineContextChip> readContextChipsBin(BinReader r) =>
+    r.readList(_readTaggedContextChip);
 
 /// Reads a single UI-projected node from an active [BinReader].
-EngineNode readProjectedNode(BinReader r, {bool tagEnums = true}) => EngineNode(
+EngineNode readProjectedNode(BinReader r) => EngineNode(
   id: r.readString(),
   threadId: r.readString(),
   parentId: r.readOptString(),
-  role: tagEnums ? readNodeRole(r) : r.readString(),
+  role: readNodeRole(r),
   content: r.readString(),
   providerMetaJson: r.readOptString(),
   createdAtMs: r.readI64(),
-  attachments: r.readList(_readProjectedAttachment),
-  contextChips: readContextChipsBin(r, tagKind: tagEnums),
+  attachments: readProjectedAttachments(r),
+  contextChips: readContextChipsBin(r),
   interrupted: r.readBool(),
   truncated: r.readBool(),
 );

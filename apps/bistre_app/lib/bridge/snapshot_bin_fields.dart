@@ -309,7 +309,7 @@ EngineThreadSummary? readOptThreadSummaryBin(BinReader r) =>
 EngineSearchHighlightRange readHighlightRangeBin(BinReader r) =>
     (start: r.readU32(), end: r.readU32());
 
-EngineSearchHit _readTaggedSearchHitBin(BinReader r) => EngineSearchHit(
+EngineSearchHit readSearchHitBin(BinReader r) => EngineSearchHit(
   nodeId: r.readString(),
   threadId: r.readString(),
   threadTitle: r.readString(),
@@ -321,7 +321,7 @@ EngineSearchHit _readTaggedSearchHitBin(BinReader r) => EngineSearchHit(
 );
 
 List<EngineSearchHit> _readTaggedSearchHitsBin(BinReader r) =>
-    r.readList(_readTaggedSearchHitBin);
+    r.readList(readSearchHitBin);
 
 List<EngineSearchHit>? readOptSearchHitsBin(BinReader r) =>
     r.readOpt(_readTaggedSearchHitsBin);

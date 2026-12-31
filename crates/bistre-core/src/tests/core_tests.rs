@@ -154,7 +154,7 @@ async fn unconfigured_provider_returns_diagnostic_local_sse_streams() -> TestRes
     let mut settings = engine.load_settings().await?;
     settings.active_provider_id = custom.id;
     settings.active_model_id = "local-test-model".to_owned();
-    assert!(engine.save_settings(settings).await.is_ok());
+    assert!(engine.storage().save_settings(settings).is_ok());
 
     let mut rx = engine.subscribe_events();
     let user_node = Some(
@@ -223,7 +223,7 @@ async fn wallet_shield_enforces_daily_cap_unlimited_bypasses_ota() -> TestResult
     settings.active_provider_id = "openai".to_owned();
     settings.active_model_id = test_support::TEST_CHAT_MODEL.to_owned();
     settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
-    assert!(engine.save_settings(settings.clone()).await.is_ok());
+    assert!(engine.storage().save_settings(settings.clone()).is_ok());
 
     let blocked = engine
         .send_and_stream_reply(thread.id.clone(), None, "Should halt".to_owned())
@@ -235,7 +235,7 @@ async fn wallet_shield_enforces_daily_cap_unlimited_bypasses_ota() -> TestResult
 
     // Switching to Unlimited (`None`) cleanly passes Wallet Shield (verified via storage stats & OTA).
     settings.wallet_daily_ceiling_micros = None;
-    assert!(engine.save_settings(settings).await.is_ok());
+    assert!(engine.storage().save_settings(settings).is_ok());
     assert_eq!(
         engine.load_settings().await?.wallet_daily_ceiling_micros,
         None
@@ -341,7 +341,7 @@ async fn configure_held_sse_provider(
     let mut settings = engine.load_settings().await?;
     settings.active_provider_id = custom.id;
     settings.active_model_id = test_support::TEST_LOCAL_MODEL.to_owned();
-    engine.save_settings(settings).await?;
+    engine.storage().save_settings(settings)?;
     Ok((release_tx, server))
 }
 
@@ -436,7 +436,7 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_wallet() -> TestResu
 
     let mut settings = engine.load_settings().await?;
     settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
-    assert!(engine.save_settings(settings).await.is_ok());
+    assert!(engine.storage().save_settings(settings).is_ok());
     assert!(
         engine
             .notify_power_event(SystemPowerEvent::WillSuspend)
@@ -536,7 +536,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
     let mut settings = engine.load_settings().await?;
     settings.active_provider_id = custom.id;
     settings.active_model_id = "local-model".to_owned();
-    assert!(engine.save_settings(settings).await.is_ok());
+    assert!(engine.storage().save_settings(settings).is_ok());
 
     let thread = engine
         .create_thread(
@@ -636,7 +636,7 @@ async fn tool_approval_permits_bind_arguments_trust_preset_off_hides() -> Bistre
     // Off preset yields an empty tool catalog.
     let mut settings = engine.load_settings().await?;
     settings.trust_preset = bistre_protocol::TrustPreset::Off;
-    engine.save_settings(settings).await?;
+    engine.storage().save_settings(settings)?;
     let cat = agent_tools::resolve_active_tool_catalog(&engine.storage(), None, ThreadMode::Act)?;
     assert_eq!(cat.canonical_schemas.len(), 0);
     engine.shutdown().await
@@ -682,7 +682,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
     let mut settings = engine.load_settings().await?;
     settings.active_provider_id = custom.id;
     settings.active_model_id = "local-model".to_owned();
-    engine.save_settings(settings).await?;
+    engine.storage().save_settings(settings)?;
     let thread = engine
         .create_thread(None, "Goal".to_owned(), ThreadMode::Act, None, None)
         .await?;
@@ -780,7 +780,7 @@ async fn provider_key_save_default_model_backfill_active_model() -> TestResult {
     let mut cleared = s3;
     cleared.active_provider_id.clear();
     cleared.active_model_id.clear();
-    engine.save_settings(cleared).await?;
+    engine.storage().save_settings(cleared)?;
     engine
         .set_provider_api_key("openai".to_owned(), "sk-test-propagate-5678".to_owned())
         .await?;

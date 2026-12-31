@@ -41,7 +41,6 @@ impl InProcessEngine {
         self.allow_unpriced_once(thread_id: String) -> () => { lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").insert(thread_id); Ok(()) };
         self.save_provider_overrides(provider_id: String, headers_json: String, body_json: String) -> () => self.save_provider_overrides_inner(provider_id, headers_json, body_json).await;
         self.pending_tool_approvals() -> Vec<EngineEvent> => Ok(crate::agent_approvals::pending_approval_requests(&self.pending_approvals));
-        self.get_context_start_pin(thread_id: String) -> Option<String> => off_worker(&self.storage, move |s| s.get_kv_meta(&format!("thread_context_start:{thread_id}"))).await;
         self.get_kv_meta(key: String) -> Option<String> => off_worker(&self.storage, move |s| s.get_kv_meta(&key)).await;
         self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => {
             let scope = match scope {

@@ -21,7 +21,7 @@ pub(crate) use agent_run::{
     read_projected_agent_run, read_projected_agent_runs, write_projected_agent_run,
     write_projected_agent_runs,
 };
-pub use thread_records::write_background_task;
+pub use thread_records::{write_background_task, write_search_hits};
 pub use workspace_records::ProjectedProviderProfile;
 pub(crate) use workspace_records::{
     read_assistant, read_assistants, read_default_models, read_health, read_projected_provider,

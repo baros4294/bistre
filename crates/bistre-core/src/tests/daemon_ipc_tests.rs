@@ -210,7 +210,7 @@ fn binary_json_rpc_dispatch_tables_are_strictly_disjoint() {
         bin_names.len(),
         "duplicate entry in BINARY_RPC_HANDLERS"
     );
-    assert_eq!(bin_set.len(), 53, "expected 53 binary-backed RPCs");
+    assert_eq!(bin_set.len(), 52, "expected 52 binary-backed RPCs");
 
     let overlap: Vec<&str> = json_names
         .iter()
@@ -221,6 +221,65 @@ fn binary_json_rpc_dispatch_tables_are_strictly_disjoint() {
         overlap.is_empty(),
         "binary-backed methods must not appear in JSON dispatch table: {overlap:?}"
     );
+}
+
+/// Every `EngineClient` RPC must either be called from `apps/bistre_app/lib/bridge/`
+/// (by RPC method name or `bistre_<method>` C-ABI symbol) or be listed in this
+/// explicit daemon-only allowlist.
+#[test]
+fn engine_rpcs_match_flutter_bridge_callers_or_daemon_allowlist() -> TestResult {
+    const DAEMON_ONLY_RPCS: &[&str] = &[
+        "get_checkpoint_blob",
+        "latest_event_cursor",
+        "replay_events_after",
+    ];
+    let bridge_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/bistre_app/lib/bridge");
+    let mut bridge_tokens = std::collections::HashSet::<String>::new();
+    for entry in std::fs::read_dir(&bridge_dir)? {
+        let path = entry?.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("dart") {
+            continue;
+        }
+        let text = bistre_protocol::read_bounded_to_string(&path, 4 * 1024 * 1024)?;
+        for quote in ['\'', '"'] {
+            for token in text.split(quote).skip(1).step_by(2) {
+                if !token.is_empty()
+                    && token
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                {
+                    bridge_tokens.insert(token.to_owned());
+                    if let Some(stripped) = token.strip_prefix("bistre_") {
+                        bridge_tokens.insert(stripped.to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    let allowlist: std::collections::HashSet<&str> = DAEMON_ONLY_RPCS.iter().copied().collect();
+    let rpc_set: std::collections::HashSet<&str> = ENGINE_RPC_METHODS.iter().copied().collect();
+
+    let orphaned: Vec<&str> = ENGINE_RPC_METHODS
+        .iter()
+        .copied()
+        .filter(|name| !bridge_tokens.contains(*name) && !allowlist.contains(*name))
+        .collect();
+    assert!(
+        orphaned.is_empty(),
+        "EngineClient RPCs not called from Flutter bridge and not in DAEMON_ONLY_RPCS: {orphaned:?}"
+    );
+
+    let stale_allowlist: Vec<&str> = DAEMON_ONLY_RPCS
+        .iter()
+        .copied()
+        .filter(|name| !rpc_set.contains(*name) || bridge_tokens.contains(*name))
+        .collect();
+    assert!(
+        stale_allowlist.is_empty(),
+        "DAEMON_ONLY_RPCS contains unknown or Flutter-called RPCs: {stale_allowlist:?}"
+    );
+    Ok(())
 }
 
 /// Calls through the pipe return the engine's values and its exact errors, and payloads

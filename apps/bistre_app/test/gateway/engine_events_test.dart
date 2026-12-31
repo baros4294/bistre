@@ -174,7 +174,7 @@ void main() {
             ..str('n9')
             ..str('t2')
             ..optStr(null)
-            ..str('assistant')
+            ..u8(2)
             ..str('done')
             ..optStr(null)
             ..i64(1000)

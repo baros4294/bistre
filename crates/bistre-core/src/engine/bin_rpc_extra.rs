@@ -8,6 +8,7 @@
 
 use bistre_protocol::{
     ContextMentionRequest, CronJobRecord, RewindMode, RewindTarget, SearchNodesFilter,
+    write_search_hits,
 };
 
 use super::bin_rpc::{BinRpcHandler, finish_bin, finish_bin_opt, finish_bin_slice, parse_bin_args};
@@ -16,12 +17,12 @@ use super::bin_rpc_codecs::{
     write_inspected_request, write_model_catalog_map, write_opt_model_catalog_info,
     write_opt_raw_exchange, write_provider_models, write_prune_result,
     write_resolve_context_response, write_restore_database_result, write_rewind_execution_result,
-    write_rewind_preview, write_search_hits, write_storage_files, write_storage_stats,
-    write_unread_done_entries, write_update_check,
+    write_rewind_preview, write_storage_files, write_storage_stats, write_unread_done_entries,
+    write_update_check,
 };
 use super::bin_rpc_codecs_harness::{
     write_cron_job, write_cron_jobs, write_local_stt_status, write_mcp_discovery_report,
-    write_mcp_registry_page, write_memory_entries, write_memory_entry, write_opt_draft_text,
+    write_mcp_registry_page, write_memory_entries, write_memory_entry,
     write_opt_workspace_hooks_status, write_pending_tool_approvals, write_power_guard_status,
     write_skill_index_entries, write_skill_index_entry, write_skill_state_entries,
     write_skill_state_entry, write_staged_install, write_thread_grounding,
@@ -84,7 +85,6 @@ pub(super) const EXTRA_BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
     extra_bin_entry!(resolve_context_mentions(tid: String, mentions: Vec<ContextMentionRequest>) => write_resolve_context_response),
     extra_bin_entry!(slice search_nodes(q: String, tid: Option<String>, lim: u32) => write_search_hits),
     extra_bin_entry!(slice search_nodes_filtered(q: String, tid: Option<String>, lim: u32, filter: SearchNodesFilter) => write_search_hits),
-    extra_bin_entry!(opt load_draft(tid: String) => write_opt_draft_text),
     extra_bin_entry!(slice list_thread_grounding(tid: String) => write_thread_grounding),
     // Rewind & skill state (4)
     extra_bin_entry!(preview_rewind(tid: String, root: String, target: RewindTarget) => write_rewind_preview),
