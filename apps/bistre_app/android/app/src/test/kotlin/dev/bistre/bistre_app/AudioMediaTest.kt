@@ -533,12 +533,66 @@ class AudioMediaTest {
         assertEquals(65_536, AndroidMicCapture.computeBufferBytes(65_536))
     }
 
+    @Test
+    fun playSoundSupportsPauseResumeSeekRateWithoutAutoStartWhilePaused() {
+        val created = mutableListOf<FakePlayerHandle>()
+        val progressEvents = mutableListOf<Triple<Long, Long, Boolean>>()
+        var completedCount = 0
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = Executor { it.run() },
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = {},
+            playerFactory = { FakePlayerHandle().also { created.add(it) } },
+            onPlaybackProgress = { pos, dur, playing ->
+                progressEvents.add(Triple(pos, dur, playing))
+            },
+            onPlaybackCompleted = { completedCount++ },
+        )
+
+        assertTrue(player.playSound("/tmp/clip.wav", startPositionMs = 1500L, playbackRate = 1.25))
+        assertEquals(1, created.size)
+        val handle = created.first()
+        handle.mockDuration = 6000
+        handle.firePrepared()
+
+        assertEquals(1500, handle.lastSeekMs)
+        assertEquals(1, handle.startCount)
+        assertEquals(1.25f, handle.lastSpeed)
+        assertTrue(progressEvents.isNotEmpty())
+
+        assertTrue(player.pause())
+        assertEquals(1, handle.pauseCount)
+
+        // Changing rate while paused must NOT call setPlaybackSpeed until resume.
+        val speedCallsBefore = handle.speedCallCount
+        assertTrue(player.setPlaybackRate(1.5))
+        assertEquals(speedCallsBefore, handle.speedCallCount)
+
+        assertTrue(player.seekTo(2400L))
+        assertEquals(2400, handle.lastSeekMs)
+
+        assertTrue(player.resume())
+        assertEquals(2, handle.startCount)
+        assertEquals(1.5f, handle.lastSpeed)
+
+        handle.fireCompletion()
+        assertEquals(1, completedCount)
+        player.destroy()
+    }
+
     private fun tempAudioFiles(): List<File> =
         app.cacheDir.listFiles()?.filter { it.name.startsWith("bistre_audio_") }.orEmpty()
 
     private class FakePlayerHandle : AndroidAudioPlayer.PlayerHandle {
         var startCount = 0
+        var pauseCount = 0
         var releaseCount = 0
+        var lastSeekMs = 0
+        var lastSpeed = 1.0f
+        var speedCallCount = 0
+        var mockDuration = 0
+        var mockPlaying = false
         private var onPrepared: (() -> Unit)? = null
         private var onCompletion: (() -> Unit)? = null
         private var onError: ((Int, Int) -> Unit)? = null
@@ -555,9 +609,25 @@ class AudioMediaTest {
         override fun prepareAsync() {}
         override fun start() {
             startCount++
+            mockPlaying = true
+        }
+        override fun pause() {
+            pauseCount++
+            mockPlaying = false
+        }
+        override fun seekTo(msec: Int) {
+            lastSeekMs = msec
+        }
+        override fun duration(): Int = mockDuration
+        override fun currentPosition(): Int = lastSeekMs
+        override fun isPlaying(): Boolean = mockPlaying
+        override fun setPlaybackSpeed(speed: Float) {
+            lastSpeed = speed
+            speedCallCount++
         }
         override fun release() {
             releaseCount++
+            mockPlaying = false
         }
         fun firePrepared() {
             onPrepared?.invoke()

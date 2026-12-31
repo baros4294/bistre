@@ -42,6 +42,11 @@ const Set<String> _kAudioHostMethods = <String>{
   'startMicCapture',
   'speakTextAloud',
   'playMediaFile',
+  'pauseAudioPlayback',
+  'resumeAudioPlayback',
+  'seekAudioPlayback',
+  'setAudioPlaybackRate',
+  'probeAudioFile',
 };
 
 HostAudioError? _lastHostAudioError;

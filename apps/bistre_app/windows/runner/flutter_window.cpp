@@ -202,12 +202,36 @@ void FlutterWindow::RestoreFromTray() {
 HostMedia* FlutterWindow::EnsureMedia() {
   if (shutting_down_) return nullptr;
   if (!media_) {
-    // A file that started but cannot be decoded tells the app, which opens it elsewhere.
-    media_ = std::make_unique<HostMedia>([this]() {
+    HostMediaCallbacks callbacks;
+    callbacks.on_failed = [this](const std::string& detail) {
+      if (!host_channel_) return;
+      flutter::EncodableMap payload;
+      payload[flutter::EncodableValue("message")] =
+          flutter::EncodableValue(detail);
+      host_channel_->InvokeMethod(
+          "onMediaPlaybackFailed",
+          std::make_unique<flutter::EncodableValue>(std::move(payload)));
+    };
+    callbacks.on_progress = [this](int64_t position_ms, int64_t duration_ms,
+                                   bool is_playing) {
+      if (!host_channel_) return;
+      flutter::EncodableMap payload;
+      payload[flutter::EncodableValue("positionMs")] =
+          flutter::EncodableValue(position_ms);
+      payload[flutter::EncodableValue("durationMs")] =
+          flutter::EncodableValue(duration_ms);
+      payload[flutter::EncodableValue("isPlaying")] =
+          flutter::EncodableValue(is_playing);
+      host_channel_->InvokeMethod(
+          "onMediaPlaybackProgress",
+          std::make_unique<flutter::EncodableValue>(std::move(payload)));
+    };
+    callbacks.on_completed = [this]() {
       if (host_channel_) {
-        host_channel_->InvokeMethod("onMediaPlaybackFailed", nullptr);
+        host_channel_->InvokeMethod("onMediaPlaybackCompleted", nullptr);
       }
-    });
+    };
+    media_ = std::make_unique<HostMedia>(std::move(callbacks));
   }
   return media_.get();
 }

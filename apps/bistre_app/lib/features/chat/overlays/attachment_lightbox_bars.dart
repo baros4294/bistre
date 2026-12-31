@@ -174,22 +174,39 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
       );
     }
     if (att.mimeType.toLowerCase().startsWith('audio/')) {
+      final session = widget.audioSession;
+      final track = AudioTrackDescriptor(
+        id: att.id.isNotEmpty ? att.id : att.name,
+        path: att.path,
+        title: att.name,
+        sizeBytes: att.sizeBytes,
+        transcript: att.inlineReference,
+      );
       return Padding(
         padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: AudioPlaybackCard(
-              key: ValueKey<String>('lightbox_audio_${att.id}'),
-              title: att.name,
-              sizeBytes: att.sizeBytes,
-              transcript: att.inlineReference,
-              initiallyExpandedTranscript: att.inlineReference.isNotEmpty,
-              reduceMotionOverride: widget.reduceMotionOverride,
-              onPlay: widget.onPlay,
-              onPause: widget.onStop,
-              onCopiedTranscript: widget.onCopied,
-            ),
+            child: session != null
+                ? SessionAudioPlaybackCard(
+                    key: ValueKey<String>('lightbox_audio_${att.id}'),
+                    session: session,
+                    track: track,
+                    initiallyExpandedTranscript: att.inlineReference.isNotEmpty,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                    onCopiedTranscript: widget.onCopied,
+                  )
+                : AudioPlaybackCard(
+                    key: ValueKey<String>('lightbox_audio_${att.id}'),
+                    title: att.name,
+                    sizeBytes: att.sizeBytes,
+                    transcript: att.inlineReference,
+                    initiallyExpandedTranscript: att.inlineReference.isNotEmpty,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                    onPlay: widget.onPlay,
+                    onPause: widget.onStop,
+                    onCopiedTranscript: widget.onCopied,
+                  ),
           ),
         ),
       );
