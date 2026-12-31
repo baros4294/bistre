@@ -104,10 +104,10 @@ impl<'ast> syn::visit::Visit<'ast> for AsyncRpcBodyVisitor<'_> {
                     ep.span().start().line,
                     "rust-async-rpc-direct-io",
                     format!(
-                        "Async RPC `{}` invokes blocking vault call `{last}(...)` directly on Tokio worker.",
+                        "Blocking async RPC I/O: `{}` invokes blocking vault call `{last}(...)` directly on a Tokio worker.",
                         self.rpc_name
                     ),
-                    "Wrap blocking storage/vault work in `crate::off_worker::off_worker` or `crate::off_worker::blocking`.",
+                    "Wrap blocking storage/vault work in `crate::off_worker::off_worker` or `crate::off_worker::blocking` (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }
@@ -133,10 +133,10 @@ impl<'ast> syn::visit::Visit<'ast> for AsyncRpcBodyVisitor<'_> {
                     line,
                     "rust-async-rpc-direct-io",
                     format!(
-                        "Async RPC `{}` calls `{}.storage.{method}(...)` directly on Tokio worker.",
+                        "Blocking async RPC I/O: `{}` calls `{}.storage.{method}(...)` directly on a Tokio worker.",
                         self.rpc_name, self.this_ident
                     ),
-                    "Offload storage calls with `crate::off_worker::off_worker(&self.storage, move |s| ...)`.",
+                    "Offload storage calls with `crate::off_worker::off_worker(&self.storage, move |s| ...)` (see `docs/ARCHITECTURE.md`).",
                 ));
             } else if (expr_is_self_member(&node.receiver, self.this_ident, "vault")
                 && method != "clone")
@@ -147,10 +147,10 @@ impl<'ast> syn::visit::Visit<'ast> for AsyncRpcBodyVisitor<'_> {
                     line,
                     "rust-async-rpc-direct-io",
                     format!(
-                        "Async RPC `{}` invokes blocking vault method `.{method}(...)` directly on Tokio worker.",
+                        "Blocking async RPC I/O: `{}` invokes blocking vault method `.{method}(...)` directly on a Tokio worker.",
                         self.rpc_name
                     ),
-                    "Offload blocking vault calls with `crate::off_worker::blocking(move || ...)`.",
+                    "Offload blocking vault calls with `crate::off_worker::blocking(move || ...)` (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }

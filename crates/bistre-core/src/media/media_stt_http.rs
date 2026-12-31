@@ -291,10 +291,6 @@ fn extract_gemini_stt_text(resp: &GeminiSttResponse) -> Option<String> {
 
 /// Transcribes audio via an `OpenAI`-compatible `/audio/transcriptions` endpoint using the
 /// resolved `model`, `KeyRing` rotation, `ProviderAdvancedPrefs`, custom headers, and timeouts.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable STT parameters keep multipart transport pure and testable."
-)]
 pub(super) async fn transcribe_openai_audio(
     client: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
@@ -362,10 +358,6 @@ pub(super) async fn transcribe_openai_audio(
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Internal Gemini STT request helper separates thinking-budget attempt from HTTP 400 fallback."
-)]
 async fn send_gemini_stt(
     client: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,
@@ -413,10 +405,6 @@ async fn send_gemini_stt(
 }
 
 /// Transcribes audio via Google Gemini `:generateContent` with `KeyRing` rotation and timeouts.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable STT parameters keep Gemini audio transport pure and testable."
-)]
 pub(super) async fn transcribe_gemini_audio(
     client: &crate::http_clients::HttpClient,
     provider: &ProviderProfile,

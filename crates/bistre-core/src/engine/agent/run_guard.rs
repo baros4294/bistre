@@ -75,10 +75,6 @@ impl InProcessEngine {
         )))
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Assembles owned ActiveRunGuard handles after registry acquisition."
-    )]
     fn build_active_run_guard(
         &self,
         thread_id: &str,

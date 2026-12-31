@@ -296,10 +296,6 @@ fn edit_file_confined(req: &EditRequest<'_>) -> BistreResult<(ToolExecutionOutpu
 
 /// Capability-scoped hash-anchored workspace file edit with pre-image SQLite checkpoint & unified diff.
 #[cfg(test)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters for capability-scoped edit, hash check, and checkpoint persistence."
-)]
 pub(crate) fn tool_edit(
     storage: &StorageHandle,
     workspace_root: &Path,
@@ -326,10 +322,6 @@ pub(crate) fn tool_edit(
 
 /// [`tool_edit`] with optional `replace_all` flag.
 #[cfg(test)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters for capability-scoped edit, hash check, and replace mode."
-)]
 pub(crate) fn tool_edit_with_mode(
     storage: &StorageHandle,
     workspace_root: &Path,
@@ -361,10 +353,6 @@ pub(crate) fn tool_edit_with_mode(
 }
 
 /// Parses arguments and runs a single-target workspace edit with read-ledger freshness checks.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit workspace tool context matching run_workspace_file_tool."
-)]
 pub(crate) fn run_workspace_edit(
     storage: &StorageHandle,
     read_ledger: &ReadLedger,

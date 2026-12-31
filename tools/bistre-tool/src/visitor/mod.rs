@@ -1,10 +1,7 @@
-//! `syn::visit::Visit` AST walker enforcing all Rust safety, hygiene, and anti-bypass rules.
+//! `syn::visit::Visit` AST walker enforcing Rust safety, hygiene, and anti-bypass rules.
 
 mod expr_checks;
 
-use std::collections::BTreeSet;
-
-use quote::ToTokens;
 use syn::visit::{self, Visit};
 use syn::{
     Attribute, ExprCall, ExprMacro, ExprMethodCall, ItemEnum, ItemFn, ItemMod, ItemStatic,
@@ -12,21 +9,16 @@ use syn::{
 };
 
 use crate::Finding;
-use crate::async_blocking::{
-    check_async_blocking_fn, check_async_blocking_use, check_async_rpc_macro,
-    check_canned_template_ident, check_debug_assert_ffi, check_ffi_catch_unwind,
-    check_protocol_silent_parse,
-};
-use crate::attr_checks::{
-    check_attribute, check_enum_item, check_struct_item, collect_lazylock_only_helpers,
-};
+use crate::async_rpc_checks::check_async_rpc_macro;
+use crate::attr_checks::{check_attribute, check_enum_item, check_struct_item};
 use crate::checks::has_cfg_test;
 use crate::fs_read_checks::check_unbounded_fs_read_use;
 use crate::json_dom_checks::{check_prod_serde_json_json_macro, check_prod_serde_json_value_use};
+use crate::rust_boundary_checks::{
+    check_debug_assert_ffi, check_ffi_catch_unwind, check_protocol_silent_parse,
+};
 
-const HINT_FILE_NAME: u8 = 1 << 0;
-const HINT_STORE: u8 = 1 << 1;
-const HINT_LAZY: u8 = 1 << 2;
+const HINT_STORE: u8 = 1 << 0;
 
 pub(crate) fn lint_file(
     rel: &str,
@@ -35,16 +27,9 @@ pub(crate) fn lint_file(
     is_test_file: bool,
     findings: &mut Vec<Finding>,
 ) {
-    let lazy_only_helpers = collect_lazylock_only_helpers(ast);
     let mut file_hints = 0_u8;
-    if src.contains("file_name") {
-        file_hints |= HINT_FILE_NAME;
-    }
     if src.contains("store") {
         file_hints |= HINT_STORE;
-    }
-    if src.contains("LazyLock") || src.contains("OnceLock") {
-        file_hints |= HINT_LAZY;
     }
     let mut visitor = AstLinter {
         rel,
@@ -53,12 +38,8 @@ pub(crate) fn lint_file(
         } else {
             ScopeKind::Prod
         },
-        in_lazy_lock: false,
-        in_shell_allowlist: false,
         file_hints,
-        current_fn_name: None,
         current_impl_ty: None,
-        lazy_only_helpers,
         findings,
     };
     visitor.visit_file(ast);
@@ -73,12 +54,8 @@ enum ScopeKind {
 struct AstLinter<'a> {
     rel: &'a str,
     scope: ScopeKind,
-    in_lazy_lock: bool,
-    in_shell_allowlist: bool,
     file_hints: u8,
-    current_fn_name: Option<String>,
     current_impl_ty: Option<String>,
-    lazy_only_helpers: BTreeSet<String>,
     findings: &'a mut Vec<Finding>,
 }
 
@@ -109,29 +86,32 @@ impl AstLinter<'_> {
 
 impl<'ast> Visit<'ast> for AstLinter<'_> {
     fn visit_attribute(&mut self, node: &'ast Attribute) {
-        check_attribute(self.rel, node, self.findings);
+        check_attribute(self.rel, node, self.is_prod(), self.findings);
         if !node.path().is_ident("doc") {
             visit::visit_attribute(self, node);
         }
     }
 
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
-        if self.is_prod() && !has_cfg_test(&node.attrs) {
-            check_async_blocking_use(self.rel, &node.tree, self.findings);
+        let prev_scope = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
+        }
+        if self.is_prod() {
             check_unbounded_fs_read_use(self.rel, &node.tree, self.findings);
             check_prod_serde_json_value_use(self.rel, &node.tree, self.findings);
         }
         visit::visit_item_use(self, node);
+        self.scope = prev_scope;
     }
 
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
-        for attr in &node.attrs {
-            check_attribute(self.rel, attr, self.findings);
-        }
-
         let prev_scope = self.scope;
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
+        }
+        for attr in &node.attrs {
+            check_attribute(self.rel, attr, self.is_prod(), self.findings);
         }
         if let Some((_, items)) = &node.content {
             for item in items {
@@ -170,73 +150,48 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
-        if self.is_prod() {
-            check_canned_template_ident(self.rel, &node.ident, self.findings);
-        }
         visit::visit_item_const(self, node);
         self.scope = prev_scope;
     }
 
     fn visit_item_static(&mut self, node: &'ast ItemStatic) {
         let prev_scope = self.scope;
-        let prev_lazy = self.in_lazy_lock;
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
-        if self.is_prod() {
-            check_canned_template_ident(self.rel, &node.ident, self.findings);
-        }
-        if (self.file_hints & HINT_LAZY) != 0 {
-            let ty_str = node.ty.to_token_stream().to_string();
-            if ty_str.contains("LazyLock") || ty_str.contains("OnceLock") {
-                self.in_lazy_lock = true;
-            }
-        }
         visit::visit_item_static(self, node);
-        self.in_lazy_lock = prev_lazy;
+        self.scope = prev_scope;
+    }
+
+    fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
+        let prev_scope = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
+        }
+        visit::visit_item_type(self, node);
+        self.scope = prev_scope;
+    }
+
+    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
+        let prev_scope = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
+        }
+        visit::visit_item_trait(self, node);
         self.scope = prev_scope;
     }
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
         let prev_scope = self.scope;
-        let prev_lazy = self.in_lazy_lock;
-        let prev_shell = self.in_shell_allowlist;
-        let prev_fn = self.current_fn_name.clone();
-
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
-        let fn_name = node.sig.ident.to_string();
-        self.current_fn_name = Some(fn_name.clone());
-        if self.lazy_only_helpers.contains(&fn_name) {
-            self.in_lazy_lock = true;
-        }
-        let lower_fn = fn_name.to_ascii_lowercase();
-        if lower_fn.contains("shell")
-            && (lower_fn.contains("allow")
-                || lower_fn.contains("approve")
-                || lower_fn.contains("grant"))
-        {
-            self.in_shell_allowlist = true;
-        }
-
         if self.is_prod() {
-            let line = node.sig.ident.span().start().line;
-            check_async_blocking_fn(self.rel, &fn_name, line, self.findings);
             check_protocol_silent_parse(self.rel, None, &node.sig, self.findings);
             check_ffi_catch_unwind(self.rel, node, self.findings);
         }
-
         visit::visit_item_fn(self, node);
-
-        self.current_fn_name = prev_fn;
-        self.in_shell_allowlist = prev_shell;
-        self.in_lazy_lock = prev_lazy;
         self.scope = prev_scope;
-    }
-
-    fn visit_arm(&mut self, node: &'ast syn::Arm) {
-        self.check_arm(node);
     }
 
     fn visit_stmt(&mut self, node: &'ast Stmt) {
@@ -278,6 +233,10 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
+        let prev_scope = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
+        }
         let prev = self.current_impl_ty.take();
         if let syn::Type::Path(tp) = &*node.self_ty
             && let Some(seg) = tp.path.segments.last()
@@ -286,6 +245,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         }
         visit::visit_item_impl(self, node);
         self.current_impl_ty = prev;
+        self.scope = prev_scope;
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {

@@ -113,10 +113,6 @@ struct ToolResultMetaPayload<'a> {
     checkpoint_id: Option<&'a str>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Builds one structured paired NodeRole::Tool metadata payload with optional diff/checkpoint/media fields."
-)]
 pub(crate) fn build_tool_result_meta(
     run_id: &str,
     call: &StoredToolCall,

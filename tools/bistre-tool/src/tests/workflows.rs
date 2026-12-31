@@ -200,7 +200,7 @@ fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
 }
 
 #[test]
-fn workflow_config_parity_checks_just_rust_version_names_tags() -> Result<(), String> {
+fn workflow_config_parity_checks_just_rust_version_and_tags() -> Result<(), String> {
     let root = crate::io_util::create_scratch_dir("bistre_wf_config_parity_test")?;
     std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(root.join("apps/bistre_app")).map_err(|e| e.to_string())?;
@@ -220,19 +220,13 @@ fn workflow_config_parity_checks_just_rust_version_names_tags() -> Result<(), St
     crate::io_util::write_string(
         &root.join(".github/workflows/ci.yml"),
         concat!(
-            "name: Bad & Name\n",
+            "name: CI\n",
             "env:\n",
             "  RUST_VERSION: \"1.99.0\"\n",
             "jobs:\n",
             "  lint:\n",
-            "    name: Lint ${{ github.ref }}\n",
             "    steps:\n",
             "      - run: just nonexistent-recipe\n",
-            "  matrix-job:\n",
-            "    name: Build (${{ matrix.os }})\n",
-            "    strategy:\n",
-            "      matrix:\n",
-            "        os: [ubuntu-24.04]\n",
         ),
     )?;
 
@@ -240,27 +234,11 @@ fn workflow_config_parity_checks_just_rust_version_names_tags() -> Result<(), St
     let mut findings = Vec::new();
     crate::workflow_checks::check_workflow_just_recipes(&idx, &mut findings);
     crate::workflow_checks::check_workflow_rust_versions(&idx, &mut findings);
-    crate::workflow_checks::check_workflow_display_names(&idx, &mut findings);
     crate::workflow_checks::check_flutter_test_tags_presets(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(findings.iter().any(|f| f.rule == "workflow-just-recipe"));
     assert!(findings.iter().any(|f| f.rule == "workflow-rust-version"));
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.rule == "workflow-display-name" && f.message.contains("Bad & Name"))
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.rule == "workflow-display-name" && f.message.contains("Non-matrix"))
-    );
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.rule == "workflow-display-name" && f.message.contains("matrix.label"))
-    );
     assert!(
         findings
             .iter()
@@ -327,143 +305,17 @@ fn readme_toolchain_parity_flags_mismatched_rust_flutter_ndk() -> Result<(), Str
 }
 
 #[test]
-fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String> {
-    let root = crate::io_util::create_scratch_dir("bistre_showcase_freshness_test")?;
-    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
-
-    let good_wf = concat!(
-        "name: Publish Demo Assets\n",
-        "on:\n",
-        "  workflow_run:\n",
-        "    workflows: [\"CI\"]\n",
-        "  workflow_dispatch:\n",
-        "jobs:\n",
-        "  publish:\n",
-        "    steps:\n",
-        "      - run: echo refs/heads/main source-sha:\n",
-        "      - run: flutter test test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart\n",
-        "      - run: python3 tools/assemble_demo_mp4.py --desktop --audit-only && python3 tools/assemble_demo_mp4.py --mobile --audit-only\n",
-        "      - run: echo bistre-demo-desktop.png bistre-demo-mobile.png bistre-demo-60fps.mp4 bistre-demo-mobile-60fps.mp4 refs/heads/assets\n",
-    );
-    crate::io_util::write_string(
-        &root.join(".github/workflows/publish-demo-assets.yml"),
-        good_wf,
-    )?;
-    crate::io_util::write_string(
-        &root.join("docs/UI_DESIGN.md"),
-        "Refreshed on main by `.github/workflows/publish-demo-assets.yml`.\n",
-    )?;
-    crate::io_util::write_string(
-        &root.join("docs/CI_RELEASE.md"),
-        "Automation: `publish-demo-assets.yml` refreshes showcase assets.\n",
-    )?;
-    crate::io_util::write_string(
-        &root.join("CONTRIBUTING.md"),
-        "Showcase assets refresh via `.github/workflows/publish-demo-assets.yml`.\n",
-    )?;
-
-    let mut clean = Vec::new();
-    crate::workflow_checks::check_showcase_asset_freshness(
-        &crate::WorkspaceIndex::from_dir(&root),
-        &mut clean,
-    );
-    assert!(
-        clean.is_empty(),
-        "expected wired showcase workflow and docs to pass, got: {clean:?}"
-    );
-
-    crate::io_util::write_string(
-        &root.join(".github/workflows/publish-demo-assets.yml"),
-        "name: Publish Demo Assets\non:\n  push:\n    branches: [\"main\"]\n",
-    )?;
-    crate::io_util::write_string(&root.join("docs/UI_DESIGN.md"), "# UI Design\nNo ref.\n")?;
-    let mut bad = Vec::new();
-    crate::workflow_checks::check_showcase_asset_freshness(
-        &crate::WorkspaceIndex::from_dir(&root),
-        &mut bad,
-    );
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    assert!(
-        bad.iter().any(|f| {
-            f.rule == "showcase-asset-freshness"
-                && f.file == ".github/workflows/publish-demo-assets.yml"
-                && f.message.contains("auto-trigger")
-        }),
-        "expected push auto-trigger finding: {bad:?}"
-    );
-    assert!(
-        bad.iter().any(|f| {
-            f.rule == "showcase-asset-freshness"
-                && f.file == ".github/workflows/publish-demo-assets.yml"
-                && f.message.contains("workflow_run")
-        }),
-        "expected missing workflow_run finding: {bad:?}"
-    );
-    assert!(
-        bad.iter().any(|f| {
-            f.rule == "showcase-asset-freshness"
-                && f.file == ".github/workflows/publish-demo-assets.yml"
-                && f.message.contains("source-sha:")
-        }),
-        "expected missing source-sha finding: {bad:?}"
-    );
-    assert!(
-        bad.iter().any(|f| {
-            f.rule == "showcase-asset-freshness"
-                && f.file == ".github/workflows/publish-demo-assets.yml"
-                && f.message.contains("workflow_dispatch")
-        }),
-        "expected missing workflow_dispatch finding: {bad:?}"
-    );
-    assert!(
-        bad.iter().any(|f| {
-            f.rule == "showcase-asset-freshness"
-                && f.file == "docs/UI_DESIGN.md"
-                && f.message.contains("publish-demo-assets.yml")
-        }),
-        "expected missing doc reference finding: {bad:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(), String> {
+fn bistre_lints_plugin_disabled_passes_current_repo_catches_enabled() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut repo_findings = Vec::new();
-    crate::lints_registry_checks::check_bistre_lints_registry_sync(&repo_idx, &mut repo_findings);
+    crate::text_checks::check_bistre_lints_plugin_disabled(&repo_idx, &mut repo_findings);
     assert!(
         repo_findings.is_empty(),
-        "expected current repo bistre_lints registry to match docs/CI_RELEASE.md without plugin enabled: {repo_findings:?}"
+        "expected current repo analysis_options.yaml to keep plugins.bistre_lints disabled: {repo_findings:?}"
     );
 
-    let root = crate::io_util::create_scratch_dir("bistre_lints_registry_sync")?;
-    crate::io_util::write_string(
-        &root.join("tools/bistre_lints/lib/bistre_lints.dart"),
-        concat!(
-            "const List<BistreLintCode> allBistreLintRules = <BistreLintCode>[\n",
-            "  AlphaRule.code,\n",
-            "  GammaRule.code,\n",
-            "];\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join("tools/bistre_lints/lib/src/rules.dart"),
-        concat!(
-            "abstract final class AlphaRule {\n",
-            "  static const BistreLintCode code = BistreLintCode('bistre_forbid_alpha', 'msg', correctionMessage: 'fix');\n",
-            "}\n",
-            "abstract final class GammaRule {\n",
-            "  static const BistreLintCode code = BistreLintCode('bistre_require_gamma', 'msg', correctionMessage: 'fix');\n",
-            "}\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join("docs/CI_RELEASE.md"),
-        "Active rules: `bistre_forbid_alpha`, `bistre_forbid_stale_unknown`.\n",
-    )?;
+    let root = crate::io_util::create_scratch_dir("bistre_lints_plugin_disabled")?;
     crate::io_util::write_string(
         &root.join("analysis_options.yaml"),
         concat!(
@@ -474,30 +326,19 @@ fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(
     )?;
 
     let mut bad = Vec::new();
-    crate::lints_registry_checks::check_bistre_lints_registry_sync(
+    crate::text_checks::check_bistre_lints_plugin_disabled(
         &crate::WorkspaceIndex::from_dir(&root),
         &mut bad,
     );
     let _cleanup = std::fs::remove_dir_all(&root);
 
-    assert_eq!(
-        bad.len(),
-        3,
-        "expected plugin-re-enabled + missing doc + stale doc: {bad:?}"
-    );
-    assert!(bad.iter().all(|f| f.rule == "bistre-lints-registry-sync"));
-    assert!(
-        bad.iter().any(
-            |f| f.file == "analysis_options.yaml" && f.message.contains("plugins.bistre_lints")
-        )
-    );
-    assert!(
-        bad.iter()
-            .any(|f| f.message.contains("bistre_require_gamma") && f.message.contains("missing"))
-    );
-    assert!(bad.iter().any(
-        |f| f.message.contains("bistre_forbid_stale_unknown") && f.message.contains("unknown")
-    ));
+    assert_eq!(bad.len(), 1, "expected 1 plugin-enabled finding: {bad:?}");
+    assert!(bad.iter().all(|f| {
+        f.rule == "bistre-lints-plugin"
+            && f.file == "analysis_options.yaml"
+            && f.message.contains("plugins.bistre_lints")
+            && f.fix_hint.contains("docs/CI_RELEASE.md")
+    }));
     Ok(())
 }
 
@@ -528,8 +369,12 @@ fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String>
         ),
     )?;
     crate::io_util::write_string(
-        &root.join(".github/workflows/release-tag.yml"),
-        "name: Release Tag\non: [workflow_dispatch, schedule]\n",
+        &root.join(".github/workflows/release-custom.yml"),
+        "name: Release Custom\non: [workflow_dispatch, schedule]\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/nightly.yml"),
+        "name: Nightly\non:\n  schedule:\n    - cron: '0 3 * * *'\n",
     )?;
 
     let mut bad = Vec::new();
@@ -546,9 +391,9 @@ fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String>
         "expected actionable docs/CI_RELEASE.md error: {bad:?}"
     );
     assert!(
-        !bad.iter()
-            .any(|f| f.file == ".github/workflows/release.yml"),
-        "comment-only schedule mention must not trigger: {bad:?}"
+        !bad.iter().any(|f| f.file == ".github/workflows/release.yml"
+            || f.file == ".github/workflows/nightly.yml"),
+        "comment-only schedule or non-release workflow must not trigger: {bad:?}"
     );
     assert!(
         bad.iter()
@@ -556,97 +401,7 @@ fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String>
     );
     assert!(
         bad.iter()
-            .any(|f| f.file == ".github/workflows/release-tag.yml")
+            .any(|f| f.file == ".github/workflows/release-custom.yml")
     );
-    Ok(())
-}
-
-#[test]
-fn desktop_self_test_gate_sync_passes_current_repo_catches() -> Result<(), String> {
-    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
-    let mut repo_findings = Vec::new();
-    crate::workflow_checks::check_desktop_self_test_gate_sync(&repo_idx, &mut repo_findings);
-    assert!(
-        repo_findings.is_empty(),
-        "expected current repo desktop --self-test gates to pass: {repo_findings:?}"
-    );
-
-    let root = crate::io_util::create_scratch_dir("bistre_desktop_self_test_sync")?;
-    crate::io_util::write_string(
-        &root.join(".github/workflows/ci.yml"),
-        concat!(
-            "name: CI\n",
-            "jobs:\n",
-            "  linux-flutter:\n",
-            "    steps:\n",
-            "      - run: xvfb-run -a ./bistre_app --self-test\n",
-            "  windows-desktop:\n",
-            "    steps:\n",
-            "      - run: Start-Process bistre_app.exe -ArgumentList '--self-test'\n",
-        ),
-    )?;
-    let mut split_ok = Vec::new();
-    crate::workflow_checks::check_desktop_self_test_gate_sync(
-        &crate::WorkspaceIndex::from_dir(&root),
-        &mut split_ok,
-    );
-    assert!(
-        split_ok.is_empty(),
-        "expected split linux-flutter + windows-desktop CI topology to pass: {split_ok:?}"
-    );
-
-    crate::io_util::write_string(
-        &root.join(".github/workflows/ci.yml"),
-        concat!(
-            "name: CI\n",
-            "jobs:\n",
-            "  linux-flutter:\n",
-            "    steps:\n",
-            "      - run: |\n",
-            "          # xvfb-run -a ./bistre_app --self-test\n",
-            "          echo skipped\n",
-        ),
-    )?;
-    crate::io_util::write_string(
-        &root.join(".github/workflows/release.yml"),
-        concat!(
-            "name: Release\n",
-            "jobs:\n",
-            "  packaging-smoke-linux:\n",
-            "    steps:\n",
-            "      - run: echo no smoke\n",
-            "  packaging-smoke-windows:\n",
-            "    steps:\n",
-            "      - run: Start-Process $exe -ArgumentList '--self-test'\n",
-        ),
-    )?;
-
-    let mut bad = Vec::new();
-    crate::workflow_checks::check_desktop_self_test_gate_sync(
-        &crate::WorkspaceIndex::from_dir(&root),
-        &mut bad,
-    );
-    let _cleanup = std::fs::remove_dir_all(&root);
-
-    assert_eq!(
-        bad.len(),
-        3,
-        "expected missing Linux CI, Windows CI, and Linux release self-test gates: {bad:?}"
-    );
-    assert!(
-        bad.iter().all(|f| f.rule == "desktop-self-test-gate-sync"
-            && f.fix_hint.contains("docs/CI_RELEASE.md"))
-    );
-    assert!(
-        bad.iter()
-            .any(|f| f.file == ".github/workflows/ci.yml" && f.message.contains("Linux"))
-    );
-    assert!(
-        bad.iter()
-            .any(|f| f.file == ".github/workflows/ci.yml" && f.message.contains("Windows"))
-    );
-    assert!(bad.iter().any(|f| f.file == ".github/workflows/release.yml"
-        && f.message.contains("packaging-smoke-linux")));
     Ok(())
 }

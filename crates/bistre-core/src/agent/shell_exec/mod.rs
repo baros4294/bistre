@@ -16,10 +16,6 @@ pub use crate::agent_tools::ToolPermission;
 use crate::tools::secret_paths::{is_forbidden_secret_path, token_path_candidates};
 
 /// Evaluates whether a tool call may execute without interactive user approval (`D1-05`).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Public re-export preserving the explicit orthogonal policy input signature."
-)]
 #[must_use]
 pub fn should_auto_approve_tool(
     tool_name: &str,

@@ -164,10 +164,6 @@ fn fits_under(spent: i64, estimate: MoneyMicros, cap: MoneyMicros) -> bool {
 
 impl StorageHandle {
     /// Records an exact `MoneyMicros` ledger entry with token counts in `wallet_ledger`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit atomic ledger fields keep financial audit writes self-contained."
-    )]
     pub fn record_wallet_entry_with_usage(
         &self,
         thread_id: Option<String>,
@@ -196,10 +192,6 @@ impl StorageHandle {
     /// Atomically checks the daily ceiling and optional per-chat cap, then reserves `estimate`
     /// before a paid request. Runs on the single writer so concurrent runs serialize. The row
     /// keeps `purpose` through settlement.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one reservation needs every ledger dimension at once"
-    )]
     pub fn reserve_wallet_spend_with_chat_cap(
         &self,
         thread_id: Option<String>,

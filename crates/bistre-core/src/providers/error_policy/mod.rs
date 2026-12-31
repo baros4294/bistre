@@ -170,10 +170,6 @@ fn heal_event_for_step(heal: Http400Heal, body: &Value, body_text: &str) -> Heal
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit heal state avoids mutating capability cache on failed speculative steps."
-)]
 pub(crate) fn try_apply_wire_heal_step<S: BuildHasher>(
     wire: &mut WireRequest,
     heal_cursor: &mut usize,

@@ -159,10 +159,6 @@ struct GeminiInteractionsBody<'a> {
     response_format: Option<crate::media_pick::ImageWireFields<'a>>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep wire serialization pure and testable."
-)]
 pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     model: &str,
     system_prompt: &str,

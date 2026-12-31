@@ -162,10 +162,6 @@ impl RunTurn<'_> {
 
 /// Saves the run's final status and updates any open goal to `Stopped` when the
 /// run did not complete cleanly.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit persistence parameters from AgentRunMachine::FinalizeRun."
-)]
 pub(crate) fn finish_run(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,

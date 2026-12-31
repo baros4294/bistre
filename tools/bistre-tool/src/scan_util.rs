@@ -85,8 +85,8 @@ pub(crate) fn resolve_re<'a>(
                 "tools/bistre-tool",
                 1,
                 "internal-regex",
-                format!("Static regex `{name}` failed to compile: {err}"),
-                "Fix the invalid static regex pattern in `tools/bistre-tool`.",
+                format!("Internal regex compile failure: static regex `{name}` failed ({err})."),
+                "Fix the invalid static regex pattern in `tools/bistre-tool` (see `docs/CI_RELEASE.md`).",
             ));
             None
         }
@@ -187,86 +187,6 @@ pub(crate) fn strip_unquoted_hash(line: &str) -> &str {
         }
     }
     line
-}
-
-/// Returns the comment slice on a C/Rust/Dart/Kotlin line while updating `in_block_comment`.
-pub(crate) fn extract_slash_comment_segment<'a>(
-    line: &'a str,
-    in_block_comment: &mut bool,
-) -> Option<&'a str> {
-    if *in_block_comment {
-        if let Some(end) = line.find("*/") {
-            *in_block_comment = false;
-            return line.get(..end);
-        }
-        return Some(line);
-    }
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    let mut in_str: Option<u8> = None;
-    while let Some(&b) = bytes.get(i) {
-        if let Some(q) = in_str {
-            if b == b'\\' {
-                i += 2;
-                continue;
-            }
-            if b == q {
-                in_str = None;
-            }
-            i += 1;
-            continue;
-        }
-        if b == b'"' || b == b'\'' {
-            in_str = Some(b);
-            i += 1;
-            continue;
-        }
-        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            return line.get(i + 2..);
-        }
-        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
-            let after = i + 2;
-            if let Some(rel_end) = line.get(after..).and_then(|s| s.find("*/")) {
-                return line.get(after..after + rel_end);
-            }
-            *in_block_comment = true;
-            return line.get(after..);
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Returns the `# ...` comment slice on a shell/Python/YAML/CMake line outside quotes.
-#[must_use]
-pub(crate) fn extract_hash_comment_segment(line: &str) -> Option<&str> {
-    let trimmed = line.trim_start();
-    if let Some(rest) = trimmed.strip_prefix('#') {
-        return Some(rest);
-    }
-    let bytes = line.as_bytes();
-    let mut in_str: Option<u8> = None;
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        if let Some(q) = in_str {
-            if b == b'\\' {
-                i += 2;
-                continue;
-            }
-            if b == q {
-                in_str = None;
-            }
-            i += 1;
-            continue;
-        }
-        if b == b'"' || b == b'\'' {
-            in_str = Some(b);
-        } else if b == b'#' {
-            return line.get(i + 1..);
-        }
-        i += 1;
-    }
-    None
 }
 
 /// Skips a `//` line comment or `/* ... */` block comment starting at `i`.

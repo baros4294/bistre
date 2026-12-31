@@ -108,10 +108,6 @@ pub(crate) fn offer_turn_tools_frozen(
 
 /// Evaluates dynamic turn-tool offers (`task_control`, `context_prune`) without mutating
 /// `catalog.canonical_schemas` when `catalog.manifest_frozen` is `true`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Conditional turn-tool inputs with monotonic epoch freeze flags."
-)]
 pub(crate) fn offer_dynamic_turn_tools_impl(
     catalog: &mut ActiveToolCatalog,
     #[cfg(feature = "desktop-host")] bg_tasks: &crate::bg_tasks::BackgroundTaskManager,
@@ -170,10 +166,6 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
 
 /// Emits `ToolExecutionUpdated` for a completed tool call and refreshes `parent_id` if
 /// `context_prune(action = "fold")` committed a `CompactionSummary` head.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Forwards completed tool execution metadata to the event bus and fold-parent sync."
-)]
 pub(crate) fn emit_tool_done_sync_fold(
     storage: &StorageHandle,
     events_tx: &tokio::sync::broadcast::Sender<crate::BroadcastEvent>,

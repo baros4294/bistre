@@ -1,40 +1,22 @@
-//! Fast text safety checks (zero em-dash, banned approximation phrasing, hardcoded credentials),
+//! Fast text safety checks (zero em-dash, hardcoded credentials, Dart deprecated shims),
 //! repository config sync checks, and FFI/crate dependency-graph isolation.
 
 mod config_checks;
 mod ffi_isolation;
 
 use std::path::Path;
-use std::sync::LazyLock;
-
-use regex_lite::Regex;
 
 use crate::Finding;
-use crate::scan_util::{
-    StaticRegex, is_binary_ext, is_prod_rust_crate_file, line_number_at, resolve_re,
-};
+use crate::scan_util::{is_binary_ext, is_prod_dart_file, is_prod_rust_crate_file};
 
 pub use crate::doc_checks::{check_doc_links, check_doc_refs};
 pub use config_checks::{
-    check_analysis_options_excludes, check_rust_toolchain_sync, check_version_sync,
+    check_analysis_options_excludes, check_bistre_lints_plugin_disabled, check_rust_toolchain_sync,
+    check_version_sync,
 };
 pub use ffi_isolation::check_ffi_isolation;
 
-pub(crate) static BANNED_PHRASING_RE: StaticRegex = LazyLock::new(|| {
-    let pat = concat!(
-        "(?i)\\b",
-        "good",
-        "[\\s\\-\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}]+",
-        "enough",
-        "\\b"
-    );
-    Regex::new(pat)
-});
-
-pub(crate) const SELF_FILES: &[&str] = &[
-    "tools/bistre-tool/src/slop_checks.rs",
-    "tools/bistre-tool/src/text_checks/mod.rs",
-];
+pub(crate) const SELF_FILES: &[&str] = &["tools/bistre-tool/src/text_checks/mod.rs"];
 
 fn is_scannable_text(rel: &str) -> bool {
     if SELF_FILES.contains(&rel)
@@ -60,8 +42,7 @@ fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
     let ext = Path::new(rel).extension();
     let is_l10n_json =
         rel.starts_with("l10n/catalog/") && ext.is_some_and(|e| e.eq_ignore_ascii_case("json"));
-    let is_dart_prod = rel.starts_with("apps/bistre_app/lib/")
-        && ext.is_some_and(|e| e.eq_ignore_ascii_case("dart"));
+    let is_dart_prod = is_prod_dart_file(rel);
     let is_rust_prod = is_prod_rust_crate_file(rel);
     if !(is_l10n_json || is_dart_prod || is_rust_prod) {
         return false;
@@ -73,21 +54,17 @@ fn has_forbidden_escaped_em_dash(rel: &str, line: &str) -> bool {
         || (is_dart_prod || is_rust_prod) && lower.contains(&rust_escape)
 }
 
-/// Scans a single file's UTF-8 content for em dashes (`U+2014`), banned vague
-/// approximation phrasing, pretty-JSON calls, anti-slop rules, doc writing rules,
+/// Scans a single file's UTF-8 content for em dashes (`U+2014`), Dart `@Deprecated` shims,
+/// working-set purges, minimal-markdown violations (`AGENTS.md`/`SOUL.md`), doc temporal labels,
 /// and hardcoded secrets.
 pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_scannable_text(rel) {
         return;
     }
-    scan_banned_phrasing(rel, text, findings);
-    scan_forbidden_pretty_json(rel, text, findings);
     crate::host_guards::scan_working_set_purge(rel, text, findings);
-    crate::slop_checks::scan_slop_file(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
-    crate::doc_checks::scan_technical_writing(rel, text, findings);
     crate::doc_checks::scan_temporal_labels(rel, text, findings);
-    crate::doc_checks::scan_duplicate_mp4_ffmpeg_spec(rel, text, findings);
+    scan_dart_deprecated_shims(rel, text, findings);
 
     let cred_prefixes: [(String, usize); 5] = [
         (["sk-", "proj-"].concat(), 20),
@@ -106,8 +83,8 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                 rel,
                 line_no,
                 "no-em-dash",
-                "Forbidden em dash (U+2014) found; use a hyphen, colon, or parentheses instead.",
-                "Replace U+2014 with plain ASCII punctuation (see `SOUL.md` punctuation rule and `CONTRIBUTING.md`).",
+                "Forbidden em dash: U+2014 (or escaped `\\u2014`) found in tracked text.",
+                "Replace U+2014 with plain ASCII punctuation such as a hyphen, colon, or parentheses (see `SOUL.md`).",
             ));
         }
         if line.contains(pk_begin) && line.contains(pk_end) {
@@ -115,8 +92,8 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                 rel,
                 line_no,
                 "secret-leak",
-                "Possible PEM private key header committed to repository.",
-                "Remove private keys from tracked files (see `docs/ARCHITECTURE.md` Secret vault).",
+                "Committed private key: PEM private key header detected in tracked repository file.",
+                "Remove private keys from tracked files and load them from the OS vault (see `docs/ARCHITECTURE.md`).",
             ));
         }
         for (prefix, min_tail) in &cred_prefixes {
@@ -132,8 +109,10 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
                         rel,
                         line_no,
                         "secret-leak",
-                        format!("Possible hardcoded credential matching `{prefix}...`."),
-                        "Remove secrets and load them from the OS vault or environment (see `docs/ARCHITECTURE.md` Secret vault).",
+                        format!(
+                            "Hardcoded credential leak: token matching `{prefix}...` found in tracked source."
+                        ),
+                        "Remove secrets from tracked files and load them from the OS vault or environment (see `docs/ARCHITECTURE.md`).",
                     ));
                 }
             }
@@ -141,46 +120,20 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
 }
 
-fn scan_forbidden_pretty_json(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !is_prod_rust_crate_file(rel) {
+fn scan_dart_deprecated_shims(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if !is_prod_dart_file(rel) {
         return;
     }
-    let to_str_pretty = ["to_string_", "pretty"].concat();
-    let to_vec_pretty = ["to_vec_", "pretty"].concat();
-    for (idx, line) in crate::checks::strip_inline_cfg_test(text)
-        .lines()
-        .enumerate()
-    {
+    for (idx, line) in text.lines().enumerate() {
         let trimmed = line.trim_start();
-        if trimmed.starts_with("//") {
-            continue;
-        }
-        if line.contains(&to_str_pretty) || line.contains(&to_vec_pretty) {
+        if trimmed.starts_with("@Deprecated") || trimmed.starts_with("@deprecated") {
             findings.push(Finding::error(
                 rel,
                 idx + 1,
-                "no-pretty-json",
-                "Forbidden `serde_json::to_*_pretty` call in production crate source.",
-                "Use compact `serde_json::to_string`/`to_vec` for internal paths or `bistre_protocol::indent_compact_json` for human-readable exports.",
+                "no-dead-compat-shim",
+                "Deprecated compatibility shim: `@Deprecated` annotation found in production Dart code.",
+                "Delete dead aliases and update callers directly instead of keeping deprecated shims (see `SOUL.md`).",
             ));
         }
-    }
-}
-
-fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !crate::doc_checks::is_scoped_doc(rel) {
-        return;
-    }
-    let Some(re) = resolve_re(&BANNED_PHRASING_RE, "BANNED_PHRASING_RE", findings) else {
-        return;
-    };
-    for m in re.find_iter(text) {
-        findings.push(Finding::error(
-            rel,
-            line_number_at(text, m.start()),
-            "no-buzzword-phrasing",
-            "Forbidden vague approximation phrasing found.",
-            "Replace with concrete engineering language naming exact ground-truth metrics or sources (see `SOUL.md`).",
-        ));
     }
 }

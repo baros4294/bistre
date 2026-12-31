@@ -323,10 +323,6 @@ fn format_subagent_output(mode: SubagentMode, raw_summary: &str) -> ToolExecutio
 }
 
 /// Entry point called by `agent_tools::dispatch_with_progress` for `spawn_subagent`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Forwards parent run handles so subagent turns share the parent tool pipeline."
-)]
 pub(crate) async fn dispatch_spawn_subagent(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -351,10 +347,6 @@ pub(crate) async fn dispatch_spawn_subagent(
     .await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Forwards parent run handles with explicit timeout for deterministic testing."
-)]
 pub(crate) async fn dispatch_spawn_subagent_with_timeout(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,

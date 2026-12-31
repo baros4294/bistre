@@ -1,6 +1,6 @@
 //! Orphaned Rust source file and bidirectional C-ABI export parity guards for `bistre-tool`.
 
-mod c_abi;
+pub(crate) mod c_abi;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
@@ -80,9 +80,9 @@ fn check_crate_src(
                 1,
                 "orphaned-rust-file",
                 format!(
-                    "Rust source file `{rel}` is not reachable from any crate root (`lib.rs`, `main.rs`, or `bin/*.rs`)."
+                    "Orphaned Rust source file: `{rel}` is not reachable from any crate root (`lib.rs`, `main.rs`, or `bin/*.rs`)."
                 ),
-                "Delete unused files to remove complexity, or wire this file with `mod <name>;`, `#[path = \"...\"]`, or `include!(...)` (see `AGENTS.md` invariant 3).",
+                "Delete the unused file or wire it with `mod <name>;`, `#[path = \"...\"]`, or `include!(...)` (see `AGENTS.md` invariant 3).",
             ));
         }
     }

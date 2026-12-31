@@ -18,10 +18,6 @@ pub(crate) enum PromptBudget<'a> {
 
 /// Finalizes usage estimation and persists any applied HTTP 400 heals into the 24-hour
 /// negative capability cache.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run step context avoids coupling turn_context to engine_runs locals."
-)]
 pub(crate) fn finalize_step_metrics(
     storage: &StorageHandle,
     services: &StreamServices,
@@ -112,10 +108,6 @@ async fn estimate_history_attachment_tokens(
 
 /// Reserves Wallet Shield spend for one paid request using a precomputed `branch_tokens`
 /// estimate (system prompt plus active branch history).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Reservation needs storage, services, thread, provider, advanced overrides, model, history, branch_tokens, and purpose."
-)]
 pub(crate) async fn reserve_paid_request(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,

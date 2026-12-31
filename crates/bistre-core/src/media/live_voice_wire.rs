@@ -74,10 +74,6 @@ pub fn live_ws_target(
 }
 
 /// Builds a live-voice `WebSocket` target honoring `AuthMode`, custom headers, and HTTPS opt-in.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable live target parameters keep transport auth pure and testable."
-)]
 pub(crate) fn live_ws_target_with_auth(
     dialect: ProviderDialect,
     base_url: &str,

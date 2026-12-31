@@ -3,7 +3,6 @@
 mod doc_links_refs;
 mod elf_release;
 mod i18n_assets_host;
-mod naming;
 mod perf_size;
 mod rust_lints;
 mod slop_text;

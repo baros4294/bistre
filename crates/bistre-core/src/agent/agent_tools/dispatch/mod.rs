@@ -22,10 +22,6 @@ use crate::tools::ToolExecutionOutput;
 /// runs, through a bounded channel the forwarder drains until the command ends. On Android,
 /// `shell` routes through the opt-in Termux bridge (`HostActionBroker::execute_termux_shell`)
 /// when `settings.termux_bridge_enabled` is true, failing closed otherwise.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context for the one tool-dispatch entry point."
-)]
 pub(crate) async fn dispatch_with_progress(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -82,10 +78,6 @@ pub(crate) async fn dispatch_with_progress(
     result
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context forwarded from dispatch_with_progress."
-)]
 async fn dispatch_progress_local(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -212,10 +204,6 @@ fn verify_single_tool_capability<'a>(
 }
 
 #[cfg(any(test, feature = "desktop-host"))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context plus the optional shell progress channel (P21)."
-)]
 #[inline(never)]
 pub(crate) async fn dispatch_single_tool(
     storage: &Arc<StorageHandle>,
@@ -238,10 +226,6 @@ pub(crate) async fn dispatch_single_tool(
     .await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Verified inner dispatch entry point shared by dispatch_with_progress and dispatch_single_tool."
-)]
 #[inline(never)]
 pub(crate) async fn dispatch_verified_single_tool(
     storage: &Arc<StorageHandle>,

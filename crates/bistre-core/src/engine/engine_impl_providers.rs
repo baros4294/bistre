@@ -149,10 +149,6 @@ impl InProcessEngine {
         Ok(hydrated)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit provider creation fields map directly across EngineClient implementations."
-    )]
     pub(crate) async fn create_provider_inner(
         &self,
         name: String,

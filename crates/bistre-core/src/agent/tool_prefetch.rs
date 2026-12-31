@@ -45,10 +45,6 @@ type PrefetchTaskResult = (usize, BistreResult<ToolExecutionOutput>, i64);
 /// `begin_tool_pre_dispatch` BEFORE spawning execution.
 /// Non-idempotent network tools (`web_fetch`, `web_search`) are excluded so they never
 /// execute before `begin_tool_pre_dispatch` persists `tool_execution_intents`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit run context, approval policy, and call batch for read-only prefetch."
-)]
 pub(crate) async fn prefetch_parallel_reads(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,

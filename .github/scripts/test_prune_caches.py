@@ -8,7 +8,10 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
+
+import yaml
 
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -34,35 +37,51 @@ class PruneCachesTests(unittest.TestCase):
         self.assertEqual(prune_caches.key_prefix(old_key), prune_caches.key_prefix(new_key))
 
     def test_load_active_prefixes_matches_live_workflows(self) -> None:
-        prefixes = prune_caches.load_active_prefixes()
-        for expected in (
-            "v0-rust-rust-linux-dev-v1-ubuntu-24.04",
-            "v0-rust-rust-windows-dev-v1-windows-2025",
-            "v0-rust-rust-desktop-release-v4-ubuntu-24.04",
-            "v0-rust-rust-desktop-release-v4-windows-2025",
-            "v0-rust-release-linux-glibc231-v4",
-            "v0-rust-android-arm64-v4",
-            "bistre-desktop-rust-bin-linux-v1-",
-            "bistre-desktop-rust-bin-win-v1-",
-            "bistre-lints-bin-v1-",
-            "dart-analyzer-v2-",
-            "gradle-v4-",
-            "android-sdk-v3-",
-            "linux-desktop-debs-v1-",
-            "demo-ffmpeg-debs-v1-",
-            "flutter-v2-",
-            "flutter-pub-",
-        ):
-            self.assertIn(expected, prefixes)
-        for retired in (
-            "noto-arabic-font-ubuntu-24.04-v1",
-            "setup-java-",
-            "v0-rust-rust-fortress-v5-",
-            "v0-rust-android-arm64-v3",
-            "v0-rust-release-linux-glibc231-v3",
-            "flutter-",
-        ):
-            self.assertNotIn(retired, prefixes)
+        with tempfile.TemporaryDirectory() as td:
+            wf_dir = pathlib.Path(td)
+            (wf_dir / "sample.yml").write_text(
+                "\n".join([
+                    "jobs:",
+                    "  build:",
+                    "    steps:",
+                    "      - uses: ./.github/actions/setup-flutter",
+                    "      # key: commented-out-prefix-${{ hashFiles('x') }}",
+                    "      - uses: actions/cache@v4",
+                    "        with:",
+                    "          key: demo-tool-v1-${{ runner.os }}-${{ hashFiles('a') }}",
+                    "      - uses: Swatinem/rust-cache@v2",
+                    "        with:",
+                    "          shared-key: demo-rust-v2 # trailing comment",
+                ]),
+                encoding="utf-8",
+            )
+            syn = prune_caches.load_active_prefixes(wf_dir)
+            self.assertEqual(syn, ("demo-tool-v1-", "flutter-pub-", "flutter-v2-", "v0-rust-demo-rust-v2"))
+            self.assertTrue(prune_caches.is_active_key("demo-tool-v1-Linux-abcdef", syn))
+            self.assertTrue(prune_caches.is_active_key("v0-rust-demo-rust-v2-1.99.0-abc", syn))
+            self.assertFalse(prune_caches.is_active_key("commented-out-prefix-abc", syn))
+
+        live_prefixes = prune_caches.load_active_prefixes()
+        self.assertTrue(live_prefixes)
+        for wf_path in sorted(prune_caches.DEFAULT_WORKFLOWS_DIR.glob("*.yml")):
+            doc = yaml.safe_load(wf_path.read_text(encoding="utf-8")) or {}
+            for job in (doc.get("jobs") or {}).values():
+                for step in job.get("steps") or []:
+                    params = step.get("with") or {}
+                    for field, prefix_fmt in (("key", "{}"), ("cache-key", "{}"), ("shared-key", "v0-rust-{}"), ("cache-shared-key", "v0-rust-{}")):
+                        raw = params.get(field)
+                        if not isinstance(raw, str):
+                            continue
+                        static = prune_caches._static_key_prefix(raw)
+                        if not static:
+                            continue
+                        base = prefix_fmt.format(static)
+                        sample = f"{base}sample" if base.endswith("-") else f"{base}-sample"
+                        self.assertTrue(
+                            prune_caches.is_active_key(sample, live_prefixes),
+                            f"{wf_path.name} {field}={raw!r} not covered by load_active_prefixes()",
+                        )
+
         self.assertTrue(prune_caches.is_protected_cache("flutter-v2-linux-linux-stable-3.50.1"))
         self.assertTrue(prune_caches.is_protected_cache("gradle-v4-Linux-x64-abc"))
         self.assertTrue(prune_caches.is_protected_cache("bistre-lints-bin-v1-Linux-3.50.1"))

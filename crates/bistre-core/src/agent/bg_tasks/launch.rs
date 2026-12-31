@@ -47,10 +47,6 @@ struct RegistrationHandles {
     initial_persist: Option<BackgroundTaskRecord>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable run context, command, launch mode, and cancel signal."
-)]
 pub(super) async fn run_or_background_shell_impl(
     manager: &BackgroundTaskManager,
     root_path: &Path,
@@ -182,10 +178,6 @@ fn ensure_thread_task_capacity(
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Registers a live task entry, advances Queued -> Running, and starts stdin pump."
-)]
 fn register_live_task(
     manager: &BackgroundTaskManager,
     task_id: &str,
@@ -266,10 +258,6 @@ fn register_live_task(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Assembles SupervisorContext from live registration handles."
-)]
 fn build_supervisor_context(
     manager: &BackgroundTaskManager,
     task_id: String,
@@ -340,10 +328,6 @@ pub(super) fn register_test_supervisor(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Coordinates wait timeout, cancellation, and supervisor promotion handoff."
-)]
 async fn wait_for_sync_window(
     manager: &BackgroundTaskManager,
     task_id: &str,

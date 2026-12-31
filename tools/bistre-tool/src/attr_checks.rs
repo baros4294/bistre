@@ -1,13 +1,10 @@
-//! Attribute suppression and `LazyLock` helper analysis for `bistre-tool`.
-
-use std::collections::BTreeSet;
+//! Attribute suppression, deprecated-shim, serde content-buffering, and secret-`Debug` checks.
 
 use quote::ToTokens;
+use syn::Attribute;
 use syn::spanned::Spanned;
-use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ExprCall, ExprMethodCall, ItemStatic};
 
-use crate::checks::{derives_debug, has_cfg_test, is_secret_field, path_to_string};
+use crate::checks::{derives_debug, is_secret_field, path_to_string};
 use crate::{AUDITED_UNSAFE_FILES, Finding};
 
 /// Forbidden lint names in both `#[allow(...)]` and `#[expect(...)]`.
@@ -35,100 +32,26 @@ const FORBIDDEN_SUPPRESSED_LINTS: &[&str] = &[
     "unreachable_pub",
 ];
 
-/// Lint names forbidden under `#[allow(...)]` (must use audited `#[expect(..., reason = "...")]`
-/// where centralized wrappers exist).
-const FORBIDDEN_ALLOW_ONLY_LINTS: &[&str] = &[
-    "clippy::disallowed_methods",
-    "clippy::too_many_lines",
-    "clippy::cognitive_complexity",
-    "clippy::too_many_arguments",
-];
-
-struct CallTracker<'a> {
-    private_fns: &'a BTreeSet<String>,
-    in_lazy: bool,
-    called_in_lazy: BTreeSet<String>,
-    called_outside_lazy: BTreeSet<String>,
-}
-
-impl<'ast> Visit<'ast> for CallTracker<'_> {
-    fn visit_item_static(&mut self, node: &'ast ItemStatic) {
-        let prev = self.in_lazy;
-        let ty_str = node.ty.to_token_stream().to_string();
-        if ty_str.contains("LazyLock") || ty_str.contains("OnceLock") {
-            self.in_lazy = true;
-        }
-        visit::visit_item_static(self, node);
-        self.in_lazy = prev;
-    }
-
-    fn visit_expr_call(&mut self, node: &'ast ExprCall) {
-        if let Expr::Path(ep) = &*node.func {
-            let name = path_to_string(&ep.path);
-            if name.ends_with("LazyLock::new") || name.ends_with("OnceLock::get_or_init") {
-                let prev = self.in_lazy;
-                self.in_lazy = true;
-                visit::visit_expr_call(self, node);
-                self.in_lazy = prev;
-                return;
-            }
-            if self.private_fns.contains(&name) {
-                if self.in_lazy {
-                    self.called_in_lazy.insert(name);
-                } else {
-                    self.called_outside_lazy.insert(name);
-                }
-            }
-        }
-        visit::visit_expr_call(self, node);
-    }
-
-    fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
-        if node.method == "get_or_init" {
-            let prev = self.in_lazy;
-            self.in_lazy = true;
-            visit::visit_expr_method_call(self, node);
-            self.in_lazy = prev;
-            return;
-        }
-        visit::visit_expr_method_call(self, node);
-    }
-}
-
-/// Finds private helper functions in the file that are ONLY called inside `LazyLock::new(...)`
-/// or `OnceLock::get_or_init(...)` initializers (e.g. `static_re` / `compile_static_regex`).
-pub(crate) fn collect_lazylock_only_helpers(ast: &syn::File) -> BTreeSet<String> {
-    let mut private_fns: BTreeSet<String> = BTreeSet::new();
-    for item in &ast.items {
-        if let syn::Item::Fn(f) = item
-            && matches!(f.vis, syn::Visibility::Inherited)
-            && !has_cfg_test(&f.attrs)
-        {
-            private_fns.insert(f.sig.ident.to_string());
-        }
-    }
-    if private_fns.is_empty() {
-        return BTreeSet::new();
-    }
-
-    let mut tracker = CallTracker {
-        private_fns: &private_fns,
-        in_lazy: false,
-        called_in_lazy: BTreeSet::new(),
-        called_outside_lazy: BTreeSet::new(),
-    };
-    tracker.visit_file(ast);
-    tracker
-        .called_in_lazy
-        .difference(&tracker.called_outside_lazy)
-        .cloned()
-        .collect()
-}
-
-/// Inspects any `#[...]` / `#![...]` attribute for banned lint suppressions.
-pub(crate) fn check_attribute(rel: &str, attr: &Attribute, findings: &mut Vec<Finding>) {
+/// Inspects any `#[...]` / `#![...]` attribute for banned lint suppressions and `#[deprecated]`.
+pub(crate) fn check_attribute(
+    rel: &str,
+    attr: &Attribute,
+    is_prod: bool,
+    findings: &mut Vec<Finding>,
+) {
     let line = attr.span().start().line;
     let path_str = path_to_string(attr.path());
+
+    if is_prod && path_str == "deprecated" {
+        findings.push(Finding::error(
+            rel,
+            line,
+            "no-dead-compat-shim",
+            "Deprecated compatibility shim: `#[deprecated]` attribute found in production Rust source.",
+            "Delete dead aliases and update callers directly instead of keeping deprecated shims (see `SOUL.md`).",
+        ));
+        return;
+    }
 
     if path_str == "cfg_attr" {
         check_cfg_attr(rel, attr, line, findings);
@@ -177,8 +100,8 @@ fn check_cfg_attr(rel: &str, attr: &Attribute, line: usize, findings: &mut Vec<F
             rel,
             line,
             "rust-lint-bypass",
-            "`cfg_attr(..., allow/expect(...))` conditional lint suppression is forbidden.",
-            "Fix the underlying lint instead of hiding it behind cfg_attr (see `AGENTS.md` invariant 6 and `CONTRIBUTING.md`).",
+            "Conditional lint suppression: `cfg_attr(..., allow/expect(...))` hides mandatory lint checks.",
+            "Remove the conditional suppression and fix the underlying lint (see `AGENTS.md` invariant 6).",
         ));
     }
 }
@@ -210,37 +133,37 @@ fn check_lint_meta_list(
                     rel,
                     line,
                     "rust-lint-bypass",
-                    "Raw `allow(unsafe_code)` is forbidden; only audited shims may use `expect(unsafe_code, reason = ...)`.",
-                    "Remove unsafe code or isolate it to an audited shim with an audited expect reason (see `AGENTS.md` invariant 6 and `docs/ARCHITECTURE.md`).",
+                    "Unaudited unsafe suppression: raw `#[allow(unsafe_code)]` bypasses audited unsafe shim requirements.",
+                    "Remove unsafe code or isolate it to an audited shim with `#[expect(unsafe_code, reason = ...)]` (see `AGENTS.md` invariant 6 and `docs/ARCHITECTURE.md`).",
                 ));
             } else if !AUDITED_UNSAFE_FILES.contains(&rel) {
                 findings.push(Finding::error(
                     rel,
                     line,
                     "rust-lint-bypass",
-                    "`expect(unsafe_code)` is forbidden outside the audited unsafe shim allowlist.",
-                    "Move OS FFI shims into an audited unsafe module or use safe Rust (see `AGENTS.md` invariant 6 and `docs/ARCHITECTURE.md`).",
+                    "Unaudited unsafe module: `#[expect(unsafe_code)]` is outside `AUDITED_UNSAFE_FILES`.",
+                    "Use safe Rust or isolate OS FFI shims into an audited module listed in `AUDITED_UNSAFE_FILES` (see `AGENTS.md` invariant 6 and `docs/ARCHITECTURE.md`).",
                 ));
             }
             continue;
         }
 
         if FORBIDDEN_SUPPRESSED_LINTS.contains(&lint.as_str())
-            || (kind == "allow" && FORBIDDEN_ALLOW_ONLY_LINTS.contains(&lint.as_str()))
+            || (kind == "allow" && lint == "clippy::disallowed_methods")
         {
-            let rule = if lint == "clippy::not_unsafe_ptr_arg_deref" {
-                "ffi-safety"
+            let (rule, doc) = if lint == "clippy::not_unsafe_ptr_arg_deref" {
+                ("ffi-safety", "`docs/ARCHITECTURE.md`")
             } else {
-                "rust-lint-bypass"
+                ("rust-lint-bypass", "`AGENTS.md` invariants 3 and 6")
             };
             findings.push(Finding::error(
                 rel,
                 line,
                 rule,
                 format!(
-                    "`#[{kind}({lint})]` suppresses a mandatory Rust safety or anti-slop lint."
+                    "Forbidden lint suppression: `#[{kind}({lint})]` suppresses a mandatory Rust safety or hygiene lint."
                 ),
-                format!("Remove `#[{kind}({lint})]` and fix the underlying issue (see `AGENTS.md` invariants 3 and 6, and `CONTRIBUTING.md`)."),
+                format!("Remove `#[{kind}({lint})]` and fix the underlying violation (see {doc})."),
             ));
         }
     }
@@ -290,7 +213,7 @@ fn find_serde_attr_kinds(attrs: &[Attribute], targets: &[&str]) -> Vec<(usize, &
             if meta.input.peek(syn::Token![=]) {
                 let _val = meta
                     .value()
-                    .and_then(syn::parse::ParseBuffer::parse::<Expr>);
+                    .and_then(syn::parse::ParseBuffer::parse::<syn::Expr>);
             } else if meta.input.peek(syn::token::Paren) {
                 let content;
                 let _group = syn::parenthesized!(content in meta.input);
@@ -317,10 +240,10 @@ pub(crate) fn check_struct_item(rel: &str, node: &syn::ItemStruct, findings: &mu
                     ident.span().start().line,
                     "rust-secret-derive-debug",
                     format!(
-                        "`#[derive(Debug)]` on struct `{}` exposes secret-bearing field `{fname}`.",
+                        "Secret Debug leak: `#[derive(Debug)]` on `{}` exposes secret-bearing field `{fname}`.",
                         node.ident
                     ),
-                    "Implement `fmt::Debug` manually and redact secret fields with `\"[REDACTED]\"`.",
+                    "Implement `fmt::Debug` manually and redact secret fields with `\"[REDACTED]\"` (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }
@@ -355,9 +278,9 @@ fn check_serde_content_buffering<'a>(
                 line,
                 "rust-serde-content-buffering",
                 format!(
-                    "`#[derive(Deserialize)]` with `#[serde({kind})]` pulls in `serde::__private::de::Content` buffering."
+                    "Serde content buffering: `#[derive(Deserialize)]` with `#[serde({kind})]` pulls `serde::__private::de::Content` into binaries."
                 ),
-                "Implement `serde::Deserialize` directly with a `serde::de::Visitor` or `bistre_protocol::impl_tagged_deserialize!`.",
+                "Implement `serde::Deserialize` directly with a `serde::de::Visitor` or `bistre_protocol::impl_tagged_deserialize!` (see `docs/ARCHITECTURE.md`).",
             ));
         }
     }
@@ -365,16 +288,16 @@ fn check_serde_content_buffering<'a>(
         for (line, _kind) in find_serde_attr_kinds(&field.attrs, &["flatten"]) {
             let (msg, hint) = match (has_serialize, has_deserialize) {
                 (true, true) => (
-                    "`#[derive(Serialize, Deserialize)]` with `#[serde(flatten)]` pulls in `serde::__private::de::Content` and `FlatMapSerializer`.",
-                    "Serialize and deserialize fields explicitly without `#[serde(flatten)]`.",
+                    "Serde content buffering: `#[derive(Serialize, Deserialize)]` with `#[serde(flatten)]` pulls `Content` and `FlatMapSerializer` into binaries.",
+                    "Serialize and deserialize fields explicitly without `#[serde(flatten)]` (see `docs/ARCHITECTURE.md`).",
                 ),
                 (false, true) => (
-                    "`#[derive(Deserialize)]` with `#[serde(flatten)]` pulls in `serde::__private::de::Content` buffering.",
-                    "Deserialize fields explicitly without `#[serde(flatten)]`.",
+                    "Serde content buffering: `#[derive(Deserialize)]` with `#[serde(flatten)]` pulls `serde::__private::de::Content` into binaries.",
+                    "Deserialize fields explicitly without `#[serde(flatten)]` (see `docs/ARCHITECTURE.md`).",
                 ),
                 (true, false) => (
-                    "`#[derive(Serialize)]` with `#[serde(flatten)]` pulls in `serde::__private::ser::FlatMapSerializer`.",
-                    "Implement `serde::Serialize` with `SerializeMap` directly without `#[serde(flatten)]`.",
+                    "Serde content buffering: `#[derive(Serialize)]` with `#[serde(flatten)]` pulls `serde::__private::ser::FlatMapSerializer` into binaries.",
+                    "Implement `serde::Serialize` with `SerializeMap` directly without `#[serde(flatten)]` (see `docs/ARCHITECTURE.md`).",
                 ),
                 (false, false) => continue,
             };

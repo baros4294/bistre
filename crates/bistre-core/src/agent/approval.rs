@@ -136,10 +136,6 @@ impl ToolApprovalBroker {
 
     /// Reissues an existing capability token at the current policy revision by monotonically
     /// intersecting its claims with freshly resolved parent policy claims.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Mirrors mint_turn_capability plus the existing token being monotonically reissued."
-    )]
     pub(crate) fn reissue_approved_capability(
         &self,
         storage: &StorageHandle,
@@ -165,10 +161,6 @@ impl ToolApprovalBroker {
 
     /// Verifies that `catalog.capability_token` is authentic, active, scoped to `(thread_id, run_id)`,
     /// and permits `tool_name`, `risk`, and all path/network arguments in `args`.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Single verification entry point binding token, scope, tool, risk, and arguments."
-    )]
     pub(crate) fn verify_tool_capability<'a>(
         &self,
         catalog: &'a ActiveToolCatalog,

@@ -110,6 +110,10 @@ pub(crate) fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String>
     let report = run_perf(root, &opts)?;
     let mut out = io::stdout().lock();
     if json {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Developer CLI `--json` output formats structured reports for human inspection."
+        )]
         let encoded = serde_json::to_string_pretty(&report)
             .map_err(|e| format!("json encode failed: {e}"))?;
         writeln!(out, "{encoded}").map_err(|e| format!("stdout write failed: {e}"))?;
@@ -144,6 +148,10 @@ pub(crate) fn handle_size_check(root: &Path, args: &[String]) -> Result<usize, S
     let report = run_size_check(root, platform)?;
     let mut out = io::stdout().lock();
     if json {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Developer CLI `--json` output formats structured reports for human inspection."
+        )]
         let encoded = serde_json::to_string_pretty(&report)
             .map_err(|e| format!("json encode failed: {e}"))?;
         writeln!(out, "{encoded}").map_err(|e| format!("stdout write failed: {e}"))?;
@@ -225,6 +233,10 @@ pub(crate) fn handle_release_prepare(root: &Path, args: &[String]) -> Result<usi
     let report = prepare_release(root, &opts)?;
     let mut out = io::stdout().lock();
     if json {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Developer CLI `--json` output formats structured reports for human inspection."
+        )]
         let encoded = serde_json::to_string_pretty(&report)
             .map_err(|e| format!("json encode failed: {e}"))?;
         writeln!(out, "{encoded}").map_err(|e| format!("stdout write failed: {e}"))?;

@@ -29,8 +29,8 @@ pub(super) fn check_icon_vec_hygiene(idx: &WorkspaceIndex, findings: &mut Vec<Fi
             ICONS_DART_REL,
             1,
             "flutter-icon-asset",
-            "Missing `bistre_icons.dart` needed to validate bundled `.vec` icon assets.",
-            "Restore `apps/bistre_app/lib/design/primitives/bistre_icons.dart`.",
+            "Missing icon catalog: `bistre_icons.dart` is absent and required to validate bundled `.vec` icon assets.",
+            "Restore `apps/bistre_app/lib/design/primitives/bistre_icons.dart` (see `docs/UI_DESIGN.md`).",
         ));
         return;
     };
@@ -43,8 +43,8 @@ pub(super) fn check_icon_vec_hygiene(idx: &WorkspaceIndex, findings: &mut Vec<Fi
             ICONS_DART_REL,
             1,
             "flutter-icon-asset",
-            "Failed to parse any `BistreUiIcon` stems from `bistre_icons.dart`.",
-            "Check `enum BistreUiIcon` syntax or update `bistre-tool` asset parser.",
+            "Icon catalog parse failed: zero `BistreUiIcon` stems were found in `bistre_icons.dart`.",
+            "Check `enum BistreUiIcon` syntax or update `bistre-tool` asset parser (see `docs/UI_DESIGN.md`).",
         ));
     }
     if lab_stems.is_empty() {
@@ -52,8 +52,8 @@ pub(super) fn check_icon_vec_hygiene(idx: &WorkspaceIndex, findings: &mut Vec<Fi
             ICONS_DART_REL,
             1,
             "flutter-icon-asset",
-            "Failed to parse any `LabIconCatalog` slugs from `bistre_icons.dart`.",
-            "Check `LabIconCatalog.all` syntax or update `bistre-tool` asset parser.",
+            "Icon catalog parse failed: zero `LabIconCatalog` slugs were found in `bistre_icons.dart`.",
+            "Check `LabIconCatalog.all` syntax or update `bistre-tool` asset parser (see `docs/UI_DESIGN.md`).",
         ));
     }
 
@@ -94,8 +94,10 @@ fn check_icon_root_entries(
                         &rel,
                         1,
                         "flutter-icon-asset",
-                        format!("Unknown icon asset subdirectory `{rel}/`."),
-                        "Delete the unused icon directory or wire it into `bistre_icons.dart` and `bistre-tool`.",
+                        format!(
+                            "Unexpected icon directory: `{rel}/` is not registered under `assets/icons/`."
+                        ),
+                        "Delete the unused icon directory or wire it into `bistre_icons.dart` and `bistre-tool` (see `docs/UI_DESIGN.md`).",
                     ));
                 }
             }
@@ -113,8 +115,8 @@ fn check_icon_root_entries(
                     &rel,
                     1,
                     "flutter-icon-asset",
-                    format!("Orphaned `.vec` icon asset `{rel}` has no live code reference."),
-                    "Delete the unused `.vec` file to remove complexity, or reference it from `apps/bistre_app/lib/` (see `AGENTS.md` invariant 3).",
+                    format!("Orphaned icon asset: `{rel}` has no live code reference."),
+                    "Delete the unused `.vec` file or reference it from `apps/bistre_app/lib/` (see `AGENTS.md` invariant 3 and `docs/UI_DESIGN.md`).",
                 ));
             }
         }
@@ -136,8 +138,8 @@ fn check_icon_subdir(
                 &rel,
                 1,
                 "flutter-icon-asset",
-                format!("Unexpected nested icon subdirectory `{rel}/`."),
-                "Keep `.vec` files flat inside `assets/icons/ui/` and `assets/icons/labs/`.",
+                format!("Nested icon directory forbidden: `{rel}/` nests subdirectories inside `assets/icons/{subdir}/`."),
+                "Keep `.vec` files flat inside `assets/icons/ui/` and `assets/icons/labs/` (see `docs/UI_DESIGN.md`).",
             ));
             continue;
         }
@@ -148,8 +150,10 @@ fn check_icon_subdir(
                     &rel,
                     1,
                     "flutter-icon-asset",
-                    format!("Orphaned `.vec` icon asset `{rel}` is not referenced in `bistre_icons.dart`."),
-                    "Delete the unused `.vec` file to remove complexity, or register its stem in `bistre_icons.dart` (see `AGENTS.md` invariant 3).",
+                    format!(
+                        "Orphaned icon asset: `{rel}` is not registered in `bistre_icons.dart`."
+                    ),
+                    "Delete the unused `.vec` file or register its stem in `bistre_icons.dart` (see `AGENTS.md` invariant 3 and `docs/UI_DESIGN.md`).",
                 ));
             }
         }
@@ -161,8 +165,10 @@ fn check_icon_subdir(
                 ICONS_DART_REL,
                 1,
                 "flutter-icon-asset",
-                format!("Icon stem `{stem}` in `bistre_icons.dart` is missing asset `{rel}`."),
-                "Compile and add the missing `.vec` asset or remove the dead icon entry.",
+                format!(
+                    "Missing icon asset: stem `{stem}` in `bistre_icons.dart` lacks bundled file `{rel}`."
+                ),
+                "Compile and add the missing `.vec` asset or remove the dead icon entry (see `docs/UI_DESIGN.md`).",
             ));
         }
     }
@@ -175,8 +181,10 @@ fn report_missing_stems(subdir: &str, stems: &BTreeSet<String>, findings: &mut V
             ICONS_DART_REL,
             1,
             "flutter-icon-asset",
-            format!("Icon stem `{stem}` in `bistre_icons.dart` is missing asset `{rel}`."),
-            "Compile and add the missing `.vec` asset or remove the dead icon entry.",
+            format!(
+                "Missing icon asset: stem `{stem}` in `bistre_icons.dart` lacks bundled file `{rel}`."
+            ),
+            "Compile and add the missing `.vec` asset or remove the dead icon entry (see `docs/UI_DESIGN.md`).",
         ));
     }
 }

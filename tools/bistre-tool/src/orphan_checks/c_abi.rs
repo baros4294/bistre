@@ -12,7 +12,6 @@ use crate::checks;
 use crate::scan_util::{StaticRegex, resolve_re};
 use crate::workspace::WorkspaceIndex;
 
-const C_ABI_REL: &str = "crates/bistre-ffi/src/c_abi.rs";
 const C_ABI_DIR_REL: &str = "crates/bistre-ffi/src/c_abi";
 const DART_BRIDGE_DIR_REL: &str = "apps/bistre_app/lib/bridge";
 const DART_BRIDGE_API_GLOB: &str = "apps/bistre_app/lib/bridge/api*.dart";
@@ -111,22 +110,21 @@ fn collect_native_runner_refs(
 }
 
 /// Verifies bidirectional C-ABI symbol parity between `crates/bistre-ffi/src/c_abi/`
-/// (or legacy `crates/bistre-ffi/src/c_abi.rs`) and `apps/bistre_app/lib/bridge/api*.dart`:
-/// flags unreferenced Rust exports (`dead-c-abi-export`) and Dart C-ABI symbol references
-/// targeting nonexistent Rust exports (`missing-c-abi-export`).
+/// and `apps/bistre_app/lib/bridge/api*.dart`: flags unreferenced Rust exports
+/// (`dead-c-abi-export`) and Dart/native C-ABI references targeting nonexistent exports
+/// (`missing-c-abi-export`).
 pub fn check_dead_c_abi_exports(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     let c_abi_dir_prefix = format!("{C_ABI_DIR_REL}/");
     let parsed_asts: Vec<(&str, syn::File)> = idx
         .files
         .iter()
         .filter(|(rel, _)| {
-            rel.as_str() == C_ABI_REL
-                || (rel.starts_with(&c_abi_dir_prefix)
-                    && Path::new(rel)
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
-                    && !rel.ends_with("/tests.rs")
-                    && !rel.ends_with("_tests.rs"))
+            rel.starts_with(&c_abi_dir_prefix)
+                && Path::new(rel)
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+                && !rel.ends_with("/tests.rs")
+                && !rel.ends_with("_tests.rs")
         })
         .filter_map(|(rel, src)| match syn::parse_file(src) {
             Ok(ast) => Some((rel.as_str(), ast)),
@@ -204,9 +202,11 @@ fn check_c_abi_parity(
                     rel,
                     line,
                     "dead-c-abi-export",
-                    format!("C-ABI export `{name}` is not referenced in `{DART_BRIDGE_API_GLOB}`."),
                     format!(
-                        "Delete the unused C-ABI export and its Rust API wrapper, or bind `{name}` in `{DART_BRIDGE_API_GLOB}`."
+                        "Dead C-ABI export: `{name}` is not referenced in `{DART_BRIDGE_API_GLOB}` or desktop runners."
+                    ),
+                    format!(
+                        "Delete the unused C-ABI export and its Rust wrapper, or bind `{name}` in `{DART_BRIDGE_API_GLOB}` (see `docs/ARCHITECTURE.md`)."
                     ),
                 ));
             }
@@ -222,10 +222,10 @@ fn check_c_abi_parity(
                     *line,
                     "missing-c-abi-export",
                     format!(
-                        "FFI lookup references `{symbol}`, which is not exported as `pub [unsafe] extern \"C\" fn` in `{C_ABI_DIR_REL}/`."
+                        "Missing C-ABI export: FFI lookup references `{symbol}`, which is not exported as `pub [unsafe] extern \"C\" fn` in `{C_ABI_DIR_REL}/`."
                     ),
                     format!(
-                        "Export `pub [unsafe] extern \"C\" fn {symbol}` in `{C_ABI_DIR_REL}/`, or remove the stale lookup in `{ref_rel}`."
+                        "Export `pub [unsafe] extern \"C\" fn {symbol}` in `{C_ABI_DIR_REL}/`, or remove the stale lookup in `{ref_rel}` (see `docs/ARCHITECTURE.md`)."
                     ),
                 ));
             }

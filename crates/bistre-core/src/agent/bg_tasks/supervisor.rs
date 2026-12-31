@@ -177,10 +177,6 @@ impl Drop for SupervisorDropGuard {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Tracks child supervisor task in JoinSet with explicit containment, pipe, and promotion handles."
-)]
 pub(super) fn spawn_task_supervisor(
     supervisors: &Mutex<crate::task_spawn::ErasedJoinSet<()>>,
     sup_ctx: SupervisorContext,

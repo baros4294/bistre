@@ -90,10 +90,6 @@ struct OpenAiResponsesBody<'a> {
     background: Option<bool>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit immutable parameters keep wire serialization pure and testable."
-)]
 pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
     model: &str,
     system_prompt: &str,

@@ -379,10 +379,6 @@ impl DurableRun<'_> {
         RunEvent::stream_failed(err.key, err.detail_code, None)
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Commits partial continuation outcome atomically on stream error."
-    )]
     fn commit_partial_on_err(
         &mut self,
         state: &RunMachineState,

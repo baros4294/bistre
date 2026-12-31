@@ -64,10 +64,6 @@ pub use bistre_protocol::AttachmentRef;
 
 impl StorageHandle {
     /// Stores a pre-edit workspace file snapshot (`workspace_checkpoints`) for instant 1-click Rewind.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit workspace checkpoint columns persisted atomically."
-    )]
     pub fn save_workspace_checkpoint(
         &self,
         thread_id: String,
@@ -146,10 +142,6 @@ impl StorageHandle {
     }
 
     /// Upserts a persistent cross-chat / workspace / assistant memory item.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Explicit memory_entries columns persisted atomically."
-    )]
     pub fn upsert_memory_entry(
         &self,
         id: Option<String>,

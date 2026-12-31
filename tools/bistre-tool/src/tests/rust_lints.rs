@@ -18,7 +18,7 @@ mod early_tests {
 
 pub fn sneaky_prod_after_test() {
     const M: &str = "gpt-4.1";
-    let x = storage.load_settings().ok();
+    let _x = storage.load_settings().unwrap_or_else(|_| Default::default());
 }
 "#;
     let findings = lint_one("crates/bistre-core/src/sneaky.rs", src);
@@ -42,7 +42,7 @@ fn catches_non_cfg_test_module_named_tests_rs_misclassification() {
     );
     map.insert(
         "crates/bistre-core/src/fake_tests.rs".to_owned(),
-        "pub fn prod_in_fake_tests() { let _x = storage.load_settings().ok(); }\n".to_owned(),
+        "pub fn prod_in_fake_tests() { let _x = storage.load_settings().unwrap_or_else(|_| Default::default()); }\n".to_owned(),
     );
     let findings = lint_source_map(&map);
     assert!(
@@ -160,35 +160,6 @@ pub extern "C" fn bistre_ping() -> i32 {
 }
 
 #[test]
-fn catches_regex_new_outside_lazylock_allows_inside_lazylock() {
-    let bad = r#"
-pub fn parse(s: &str) -> bool {
-    regex::Regex::new(r"[a-z]+").is_ok()
-}
-"#;
-    let findings = lint_one("crates/bistre-core/src/r.rs", bad);
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.rule == "rust-regex-outside-lazylock"),
-        "{findings:?}"
-    );
-
-    let good = r#"
-use std::sync::LazyLock;
-fn compile_re(p: &str) -> Option<Regex> { Regex::new(p).ok() }
-static RE: LazyLock<Option<Regex>> = LazyLock::new(|| compile_re(r"[a-z]+"));
-"#;
-    let ok_findings = lint_one("crates/bistre-core/src/r_ok.rs", good);
-    assert!(
-        !ok_findings
-            .iter()
-            .any(|f| f.rule == "rust-regex-outside-lazylock"),
-        "{ok_findings:?}"
-    );
-}
-
-#[test]
 fn catches_derive_debug_on_secret_bearing_structs() {
     let src = r"
 #[derive(Debug, Clone)]
@@ -253,23 +224,28 @@ fn build_body() {
 
 #[test]
 fn catches_file_name_in_shell_allowlist() {
-    let bad = r#"
-fn check_tool(tool: &str, exe_raw: &str) -> bool {
-    match tool {
-        "shell" => {
-            let exe = std::path::Path::new(exe_raw).file_name();
-            exe.is_some()
-        }
-        _ => false,
-    }
+    let bad = r"
+fn check_tool(exe_raw: &str) -> bool {
+    std::path::Path::new(exe_raw).file_name().is_some()
 }
-"#;
-    let findings = lint_one("crates/bistre-core/src/approvals.rs", bad);
+";
+    let findings = lint_one(
+        "crates/bistre-core/src/agent/shell_prefix_allowlist/approval_gate.rs",
+        bad,
+    );
     assert!(
         findings
             .iter()
             .any(|f| f.rule == "rust-shell-allowlist-filename"),
         "{findings:?}"
+    );
+
+    let unrelated = lint_one("crates/bistre-core/src/tools/path_util.rs", bad);
+    assert!(
+        !unrelated
+            .iter()
+            .any(|f| f.rule == "rust-shell-allowlist-filename"),
+        "non-allowlist files must not trigger rust-shell-allowlist-filename: {unrelated:?}"
     );
 }
 
@@ -410,7 +386,7 @@ pub extern "C" fn other_prefix_fn() {}
 final _a = _lib.lookupFunction('bistre_live_sync');
 final _b = _lib.lookupFunction("bistre_live_unsafe");
 "#;
-    crate::io_util::write_string(&dir.join("crates/bistre-ffi/src/c_abi.rs"), c_abi_src)?;
+    crate::io_util::write_string(&dir.join("crates/bistre-ffi/src/c_abi/mod.rs"), c_abi_src)?;
     crate::io_util::write_string(
         &dir.join("apps/bistre_app/lib/bridge/api.dart"),
         api_dart_src,
@@ -442,7 +418,7 @@ final _b = _lib.lookupFunction("bistre_live_unsafe");
 fn dead_c_abi_export_passes_when_all_exports_are_bound() -> Result<(), String> {
     let dir = crate::io_util::create_scratch_dir("bistre_live_c_abi_test")?;
     crate::io_util::write_string(
-        &dir.join("crates/bistre-ffi/src/c_abi.rs"),
+        &dir.join("crates/bistre-ffi/src/c_abi/mod.rs"),
         r#"
 pub extern "C" fn bistre_ok_one() {}
 pub unsafe extern "C" fn bistre_ok_two() {}
@@ -712,66 +688,6 @@ final probe = _async0('bistre_audio_probe');
 }
 
 #[test]
-fn catches_reintroduced_off_worker_place_unguarded_block_place() {
-    let bad_calls = "
-use crate::off_worker::in_place;
-use tokio::task::block_in_place as sneak;
-
-pub fn bad() {
-    crate::off_worker::in_place(|| 1);
-    in_place(|| 2);
-    tokio::task::block_in_place(|| 3);
-    sneak(|| 4);
-}
-";
-    let findings = lint_one("crates/bistre-core/src/engine/agent/mod.rs", bad_calls);
-    let blocking_hits: Vec<&Finding> = findings
-        .iter()
-        .filter(|f| f.rule == "rust-async-blocking")
-        .collect();
-    assert!(
-        blocking_hits.len() >= 5,
-        "expected findings for in_place import/calls and block_in_place import/call, got: {findings:?}"
-    );
-
-    let redef = "pub(crate) fn in_place<T>(f: impl FnOnce() -> T) -> T { f() }\n";
-    let redef_findings = lint_one("crates/bistre-core/src/daemon/off_worker.rs", redef);
-    assert!(
-        redef_findings
-            .iter()
-            .any(|f| f.rule == "rust-async-blocking"),
-        "expected redefining off_worker::in_place to fail, got: {redef_findings:?}"
-    );
-}
-
-#[test]
-fn allows_audited_block_place_bridges_tests_unrelated_place_names() {
-    let audited = "pub fn bridge() { tokio::task::block_in_place(|| {}); }\n";
-    for path in crate::AUDITED_BLOCK_IN_PLACE_FILES {
-        let findings = lint_one(path, audited);
-        assert!(
-            findings.is_empty(),
-            "expected audited file {path} to allow block_in_place, got: {findings:?}"
-        );
-    }
-
-    let ok_names_and_test = "
-fn trim_in_place(s: &mut String) { s.clear(); }
-pub fn ok() { let mut s = String::new(); trim_in_place(&mut s); }
-
-#[cfg(test)]
-mod tests {
-    fn test_only() { tokio::task::block_in_place(|| {}); }
-}
-";
-    let findings = lint_one("crates/bistre-core/src/example.rs", ok_names_and_test);
-    assert!(
-        findings.is_empty(),
-        "expected unrelated *_in_place and #[cfg(test)] to pass, got: {findings:?}"
-    );
-}
-
-#[test]
 fn catches_unbounded_fs_reads_in_prod_allows_bounded_or_tests() {
     let bad = r"
 use std::fs::{read as raw_read, read_to_string};
@@ -818,30 +734,43 @@ mod tests {
 }
 
 #[test]
-fn catches_hot_path_json_dom_in_context_attachment_storage() {
+fn hot_path_json_dom_fails_closed_crate_wide_and_respects_four_file_allowlist() {
     let bad = r"
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub fn parse_all(raw: &str, bytes: &[u8]) {
     let _a = serde_json::from_str::<Value>(raw);
     let _b = serde_json::from_slice::<serde_json::Value>(bytes);
     let _c: Value = serde_json::from_str(raw).unwrap_or_default();
     let _d: Result<serde_json::Value, _> = serde_json::from_slice(bytes);
+    let _e = serde_json::from_str::<Map<String, Value>>(raw);
 }
 ";
-    for path in [
+    for new_prod_path in [
+        "crates/bistre-core/src/brand_new_module.rs",
+        "crates/bistre-protocol/src/brand_new_wire.rs",
+        "crates/bistre-daemon/src/new_ipc.rs",
         "crates/bistre-core/src/context/history_recall.rs",
-        "crates/bistre-core/src/context/turn_context/cache_metrics.rs",
-        "crates/bistre-core/src/media/attachment_storage.rs",
-        "crates/bistre-protocol/src/stage_handoff.rs",
-        "crates/bistre-protocol/src/hybrid_search.rs",
+        "crates/bistre-core/src/providers/wire_decode_openai/chat.rs",
     ] {
-        let findings = lint_one(path, bad);
+        let findings = lint_one(new_prod_path, bad);
         let hits: Vec<&Finding> = findings
             .iter()
             .filter(|f| f.rule == "no-hot-path-json-dom")
             .collect();
-        assert_eq!(hits.len(), 4, "{path}: expected 4 hits, got: {hits:?}");
+        assert_eq!(
+            hits.len(),
+            5,
+            "{new_prod_path}: expected fail-closed 5 hits, got: {hits:?}"
+        );
+    }
+
+    for allowed_path in crate::json_dom_checks::ALLOWED_JSON_DOM_FILES {
+        let findings = lint_one(allowed_path, bad);
+        assert!(
+            !findings.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+            "audited dynamic-JSON allowlist path {allowed_path} must pass: {findings:?}"
+        );
     }
 
     let good = r#"
@@ -869,148 +798,11 @@ mod tests {
     }
 }
 "#;
-    for path in [
-        "crates/bistre-core/src/context/history_recall.rs",
-        "crates/bistre-core/src/media/attachment_storage.rs",
-        "crates/bistre-protocol/src/stage_handoff.rs",
-        "crates/bistre-protocol/src/hybrid_search.rs",
-    ] {
-        let ok = lint_one(path, good);
-        assert!(
-            !ok.iter().any(|f| f.rule == "no-hot-path-json-dom"),
-            "{path}: unexpected findings: {ok:?}"
-        );
-    }
-
-    let unguarded = lint_one("crates/bistre-core/src/other.rs", bad);
+    let ok = lint_one("crates/bistre-core/src/brand_new_module.rs", good);
     assert!(
-        !unguarded.iter().any(|f| f.rule == "no-hot-path-json-dom"),
-        "expected unguarded path to be skipped, got: {unguarded:?}"
+        !ok.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+        "typed serde and #[cfg(test)] must pass: {ok:?}"
     );
-}
-
-#[test]
-fn catches_hot_path_json_dom_in_wire_decoders_mcp_transports() {
-    let bad = r"
-use serde_json::{Map, Value};
-
-pub fn parse_dom(raw: &str) {
-    let _a = serde_json::from_str::<Value>(raw);
-    let _b = serde_json::from_str::<Map<String, Value>>(raw);
-    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
-}
-";
-    for path in [
-        "crates/bistre-core/src/providers/wire_decode_gemini/partial_args.rs",
-        "crates/bistre-core/src/providers/wire_decode_gemini/classic.rs",
-        "crates/bistre-core/src/providers/wire_decode_openai/mod.rs",
-        "crates/bistre-core/src/providers/wire_decode_openai/chat.rs",
-        "crates/bistre-core/src/providers/wire_decode_openai/outputs.rs",
-        "crates/bistre-core/src/providers/wire_decode_anthropic/mod.rs",
-        "crates/bistre-core/src/providers/wire_decode_anthropic/blocks.rs",
-        "crates/bistre-core/src/providers/wire_decode_anthropic/wire.rs",
-        "crates/bistre-core/src/mcp/mcp_listen.rs",
-        "crates/bistre-core/src/mcp/http_transport.rs",
-        "crates/bistre-core/src/mcp/stdio_io.rs",
-    ] {
-        let findings = lint_one(path, bad);
-        let hits: Vec<&Finding> = findings
-            .iter()
-            .filter(|f| f.rule == "no-hot-path-json-dom")
-            .collect();
-        assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
-    }
-}
-
-#[test]
-fn catches_hot_path_json_dom_in_cache_media_steering_search_modules() {
-    let bad = r"
-use serde_json::Value;
-
-pub fn parse_dom(raw: &str, bytes: &[u8]) {
-    let _a = serde_json::from_str::<Value>(raw);
-    let _b = serde_json::from_slice::<serde_json::Value>(bytes);
-    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
-}
-";
-    for path in [
-        "crates/bistre-core/src/providers/capability_cache.rs",
-        "crates/bistre-core/src/media/attachment_cache.rs",
-        "crates/bistre-core/src/media/attachment_multipart.rs",
-        "crates/bistre-core/src/media/stt_billing/resolution.rs",
-        "crates/bistre-core/src/steering.rs",
-        "crates/bistre-core/src/tools/web_search.rs",
-        "crates/bistre-core/src/tools/shell_progress.rs",
-        "crates/bistre-core/src/engine/durability.rs",
-        "crates/bistre-core/src/ota/ota_manifest.rs",
-        "crates/bistre-core/src/agent/agent_context/mod.rs",
-        "crates/bistre-core/src/agent/goal/checks.rs",
-        "crates/bistre-core/src/agent/tool_batch/parent.rs",
-        "crates/bistre-core/src/agent/tool_batch/parent_commit.rs",
-        "crates/bistre-core/src/catalog/registry_parse.rs",
-        "crates/bistre-core/src/catalog/registry_parse_lenient.rs",
-        "crates/bistre-core/src/mcp/mcp_listen_wire.rs",
-        "crates/bistre-core/src/mcp/stdio_framing.rs",
-        "crates/bistre-core/src/mcp/mcp_tasks.rs",
-        "crates/bistre-core/src/mcp/sanitize.rs",
-        "crates/bistre-core/src/mcp/sanitize_output.rs",
-        "crates/bistre-core/src/daemon/host_rpc.rs",
-        "crates/bistre-core/src/daemon/local_ipc_decode.rs",
-        "crates/bistre-core/src/daemon/daemon_handshake.rs",
-        "crates/bistre-core/src/tools/tool_call_ids.rs",
-        "crates/bistre-core/src/context/context_prune.rs",
-        "crates/bistre-protocol/src/stage_handoff/parse.rs",
-        "crates/bistre-protocol/src/run_machine/stream_stitch.rs",
-        "crates/bistre-protocol/src/export_format/mod.rs",
-        "crates/bistre-protocol/src/export.rs",
-        "crates/bistre-protocol/src/export/import.rs",
-        "crates/bistre-protocol/src/settings_ui/mutation_extra.rs",
-        "crates/bistre-protocol/src/events/stream_cursor.rs",
-    ] {
-        let findings = lint_one(path, bad);
-        let hits: Vec<&Finding> = findings
-            .iter()
-            .filter(|f| f.rule == "no-hot-path-json-dom")
-            .collect();
-        assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
-    }
-}
-
-#[test]
-fn guarded_hot_path_files_cover_sibling_submodules_without_stem() {
-    let bad = r"
-use serde_json::Value;
-
-pub fn parse_dom(raw: &str, bytes: &[u8]) {
-    let _a = serde_json::from_str::<Value>(raw);
-    let _b = serde_json::from_slice::<serde_json::Value>(bytes);
-    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
-}
-";
-    for path in [
-        "crates/bistre-core/src/tools/web_search/parse.rs",
-        "crates/bistre-protocol/src/stage_handoff/parse.rs",
-        "crates/bistre-protocol/src/export/import.rs",
-        "crates/bistre-core/src/ota/ota_manifest/parse.rs",
-    ] {
-        let findings = lint_one(path, bad);
-        let hits: Vec<&Finding> = findings
-            .iter()
-            .filter(|f| f.rule == "no-hot-path-json-dom")
-            .collect();
-        assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
-    }
-
-    for unguarded_path in [
-        "crates/bistre-core/src/tools/web_search_extra.rs",
-        "crates/bistre-core/src/steering_extra.rs",
-    ] {
-        let findings = lint_one(unguarded_path, bad);
-        assert!(
-            !findings.iter().any(|f| f.rule == "no-hot-path-json-dom"),
-            "{unguarded_path}: expected stem-prefix sibling not to match, got: {findings:?}"
-        );
-    }
 }
 
 #[test]

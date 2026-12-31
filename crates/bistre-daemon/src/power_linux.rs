@@ -243,6 +243,10 @@ fn acquire_logind_inhibitor_sync(reason: &str) -> BistreResult<OwnedFd> {
         return run_inhibit_on_current_thread_rt(reason);
     };
     if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "Audited synchronous Linux logind inhibitor bridge running inside a multi-thread runtime."
+        )]
         return tokio::task::block_in_place(|| {
             handle.block_on(acquire_logind_inhibitor_async(reason))
         });

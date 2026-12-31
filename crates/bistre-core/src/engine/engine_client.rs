@@ -239,10 +239,6 @@ macro_rules! engine_client_trait_methods {
     };
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit provider creation fields map directly across EngineClient implementations."
-)]
 pub trait EngineClient:
     EngineRewindClient + EngineSettingsClient + EngineRenderClient + Send + Sync
 {

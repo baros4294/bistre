@@ -1,10 +1,17 @@
-//! Repository config sync checks (workspace versions, Rust toolchain, Dart analyzer excludes).
+//! Repository config sync checks (workspace versions, Rust toolchain, Dart analyzer excludes,
+//! and forbidding slow `plugins.bistre_lints` in root `analysis_options.yaml`).
 
 use crate::Finding;
 use crate::io_util::{path_is_dir, path_is_file};
 use crate::scan_util::clean_yaml_scalar;
 use crate::version_surfaces::verify_all_version_surfaces;
 use crate::workspace::WorkspaceIndex;
+
+const ROOT_ANALYSIS_OPTIONS_REL: &str = "analysis_options.yaml";
+const ANALYSIS_OPTIONS_FILES: &[&str] = &[
+    ROOT_ANALYSIS_OPTIONS_REL,
+    "apps/bistre_app/analysis_options.yaml",
+];
 
 /// Verifies `Cargo.toml` `[workspace.package] version` matches all versioned surfaces
 /// (`pubspec.yaml`, `bistre.iss`, Linux `AppStream` `metainfo.xml`, and `README.md`).
@@ -22,8 +29,8 @@ pub fn check_rust_toolchain_sync(idx: &WorkspaceIndex, findings: &mut Vec<Findin
             ROOT_REL,
             1,
             "rust-toolchain-sync",
-            "Missing root rust-toolchain.toml.",
-            "Restore root `rust-toolchain.toml`.",
+            "Missing Rust toolchain pin: root `rust-toolchain.toml` is absent.",
+            "Restore root `rust-toolchain.toml` with the pinned Rust channel (see `docs/CI_RELEASE.md`).",
         ));
         return;
     };
@@ -32,8 +39,8 @@ pub fn check_rust_toolchain_sync(idx: &WorkspaceIndex, findings: &mut Vec<Findin
             FFI_REL,
             1,
             "rust-toolchain-sync",
-            "Missing `crates/bistre-ffi/rust-toolchain.toml`.",
-            "Copy root `rust-toolchain.toml` to `crates/bistre-ffi/rust-toolchain.toml` (see `CONTRIBUTING.md`).",
+            "Missing FFI toolchain pin: `crates/bistre-ffi/rust-toolchain.toml` is absent.",
+            "Copy root `rust-toolchain.toml` to `crates/bistre-ffi/rust-toolchain.toml` (see `docs/CI_RELEASE.md`).",
         ));
         return;
     };
@@ -42,16 +49,47 @@ pub fn check_rust_toolchain_sync(idx: &WorkspaceIndex, findings: &mut Vec<Findin
             FFI_REL,
             1,
             "rust-toolchain-sync",
-            "`crates/bistre-ffi/rust-toolchain.toml` drifted from root `rust-toolchain.toml`.",
-            "Copy root `rust-toolchain.toml` to `crates/bistre-ffi/rust-toolchain.toml` so `native_toolchain_rust` uses the same pinned toolchain and components (see `CONTRIBUTING.md`).",
+            "Rust toolchain drift: `crates/bistre-ffi/rust-toolchain.toml` drifted from root `rust-toolchain.toml`.",
+            "Copy root `rust-toolchain.toml` to `crates/bistre-ffi/rust-toolchain.toml` so `native_toolchain_rust` uses the same pinned channel (see `docs/CI_RELEASE.md`).",
         ));
     }
 }
 
-const ANALYSIS_OPTIONS_FILES: &[&str] = &[
-    "analysis_options.yaml",
-    "apps/bistre_app/analysis_options.yaml",
-];
+/// Forbids re-enabling the slow `analysis_server_plugin` (`plugins.bistre_lints`) in root
+/// `analysis_options.yaml` (standalone AOT `bistre_lints` runs in <1s via `just lint-dart`).
+pub fn check_bistre_lints_plugin_disabled(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(analysis_text) = idx.get(ROOT_ANALYSIS_OPTIONS_REL) else {
+        return;
+    };
+    if let Some(line_no) = find_bistre_lints_plugin_line(analysis_text) {
+        findings.push(Finding::error(
+            ROOT_ANALYSIS_OPTIONS_REL,
+            line_no,
+            "bistre-lints-plugin",
+            "Slow analyzer plugin enabled: root `analysis_options.yaml` enables `plugins.bistre_lints` (`analysis_server_plugin`).",
+            "Remove `plugins.bistre_lints` from `analysis_options.yaml` and run the standalone AOT CLI (`tools/bistre_lints/bin/bistre_lints.dart`) via `just lint-dart` (see `docs/CI_RELEASE.md`).",
+        ));
+    }
+}
+
+fn find_bistre_lints_plugin_line(yaml: &str) -> Option<usize> {
+    let mut in_plugins = false;
+    for (idx, raw) in yaml.lines().enumerate() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = raw.len() - raw.trim_start().len();
+        if indent == 0 {
+            in_plugins = trimmed == "plugins:" || trimmed.starts_with("plugins: #");
+            continue;
+        }
+        if in_plugins && (trimmed == "bistre_lints:" || trimmed.starts_with("bistre_lints: #")) {
+            return Some(idx + 1);
+        }
+    }
+    None
+}
 
 fn is_glob_pattern(entry: &str) -> bool {
     entry.contains('*') || entry.contains('?') || entry.contains('[')
@@ -77,9 +115,11 @@ pub fn check_analysis_options_excludes(idx: &WorkspaceIndex, findings: &mut Vec<
                     rel,
                     line_no,
                     "analysis-options-stale-exclude",
-                    format!("Concrete `analyzer.exclude` path `{entry}` does not exist on disk."),
                     format!(
-                        "Remove the stale `{entry}` entry from `{rel}` or restore the missing path."
+                        "Stale analyzer exclude: concrete path `{entry}` in `analyzer.exclude` does not exist on disk."
+                    ),
+                    format!(
+                        "Remove stale `{entry}` from `{rel}` or restore the missing path (see `docs/CI_RELEASE.md`)."
                     ),
                 ));
             }

@@ -316,10 +316,6 @@ pub(crate) fn has_pending_steer_lane(storage: &StorageHandle, thread_id: &str) -
         .unwrap_or(false)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Steering and goal-check handoff needs policy flags to avoid premature or illegal rehooking."
-)]
 pub(crate) fn take_steering(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
@@ -341,10 +337,6 @@ pub(crate) fn take_steering(
         .unwrap_or_else(|| evaluate_goal_check_step(&run, parent_id, step_index, policy))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Pure formatting helper taking immutable run counters."
-)]
 pub(crate) fn format_turn_meter(
     turn: u32,
     ctx_tokens: u64,

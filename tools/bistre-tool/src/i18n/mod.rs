@@ -41,8 +41,8 @@ pub(crate) fn check_i18n_with_index(idx: &WorkspaceIndex) -> Vec<Finding> {
             "l10n/catalog/en.bistre-l10n.json",
             1,
             "i18n-catalog",
-            "Missing canonical English catalog `l10n/catalog/en.bistre-l10n.json`.",
-            "Restore l10n/catalog/en.bistre-l10n.json.",
+            "Missing canonical catalog: `l10n/catalog/en.bistre-l10n.json` is absent.",
+            "Restore `l10n/catalog/en.bistre-l10n.json` (see `docs/UI_DESIGN.md`).",
         ));
         return findings;
     };

@@ -50,10 +50,10 @@ pub(super) fn check_unused_ui_icons(
             icon.line,
             "flutter-icon-unused",
             format!(
-                "BistreUiIcon.{} (`assets/icons/ui/{}.vec`) is not referenced in production Dart or Rust settings_ui code.",
+                "Unused UI icon: `BistreUiIcon.{}` (`assets/icons/ui/{}.vec`) has zero references in production Dart or Rust `settings_ui`.",
                 icon.variant, icon.stem
             ),
-            "Delete the unused enum variant and its `.vec` asset to remove complexity, or wire it into `apps/bistre_app/lib/` (see `AGENTS.md` invariant 3).",
+            "Delete the unused enum variant and its `.vec` asset, or wire it into `apps/bistre_app/lib/` (see `AGENTS.md` invariant 3 and `docs/UI_DESIGN.md`).",
         ));
     }
 }

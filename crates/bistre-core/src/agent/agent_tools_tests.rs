@@ -293,10 +293,6 @@ fn wire_tool_formatting_matches_all_four_dialects() -> Result<(), serde_json::Er
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "Full 3-turn mock-HTTP integration test covering Tier-0 auto-read, Tier-1 pause, and Deny."
-)]
 #[tokio::test]
 async fn end_to_end_agentic_tool_loop_reads_file_handles_approval_deny()
 -> Result<(), Box<dyn std::error::Error>> {

@@ -35,9 +35,9 @@ fn check_pubspec_assets(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
                 line_no,
                 "flutter-asset-missing",
                 format!(
-                    "Declared Flutter asset `{entry}` does not exist under `apps/bistre_app/`."
+                    "Missing Flutter asset: declared entry `{entry}` does not exist under `apps/bistre_app/`."
                 ),
-                "Remove the stale entry from `apps/bistre_app/pubspec.yaml` or add the missing asset.",
+                "Remove the stale entry from `apps/bistre_app/pubspec.yaml` or add the missing asset (see `docs/UI_DESIGN.md`).",
             ));
         }
     }

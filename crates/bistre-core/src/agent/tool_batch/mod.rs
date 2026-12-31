@@ -128,10 +128,6 @@ pub(crate) async fn finalize_tool_output(
 
 /// Executes every tool call emitted by an ephemeral subagent step through the shared parent
 /// policy, approval, hook, and dispatch pipeline without writing parent conversation nodes.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Stable crate-internal entrypoint preserving subagent call-site ergonomics."
-)]
 pub(crate) async fn execute_subagent_tool_batch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -165,10 +161,6 @@ pub(crate) async fn execute_subagent_tool_batch(
 /// `ToolApprovalBroker` permits, `ReadLedger`, lifecycle hooks, output spilling, and guaranteed
 /// `NodeRole::Tool` pairing (even on denial, cancellation, or error).
 #[cfg(test)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Stable crate-internal entrypoint preserving engine run loop call-site ergonomics."
-)]
 pub(crate) async fn execute_tool_batch(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -202,10 +194,6 @@ pub(crate) async fn execute_tool_batch(
     .await
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Orchestrates tool execution batch with explicit initial parent node for resumed batches."
-)]
 pub(crate) async fn execute_tool_batch_from_parent(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,

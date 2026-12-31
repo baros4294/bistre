@@ -112,10 +112,6 @@ pub(super) fn apply_edits(before: &str, edits: &[EditHunkArg<'_>]) -> BistreResu
     Ok(text)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit workspace root, dir handle, thread/run ids, and before/after payloads for atomic checkpointed write."
-)]
 pub(super) fn write_with_checkpoint(
     storage: &StorageHandle,
     roots: &[PathBuf],
@@ -157,10 +153,6 @@ pub(super) fn write_with_checkpoint(
     ))
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit workspace root, dir handle, thread/run ids, paths, and pre-read bytes/digest for checkpointed move."
-)]
 pub(super) fn move_file(
     storage: &StorageHandle,
     roots: &[PathBuf],

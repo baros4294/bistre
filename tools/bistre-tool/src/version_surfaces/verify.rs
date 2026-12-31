@@ -13,7 +13,12 @@ use super::{
 /// Verifies every required versioned surface matches `Cargo.toml` `[workspace.package] version`.
 pub(crate) fn verify_all_version_surfaces(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     let Some(cargo_toml) = idx.get("Cargo.toml") else {
-        push_version_error(findings, "Cargo.toml", 1, "Missing root Cargo.toml.");
+        push_version_error(
+            findings,
+            "Cargo.toml",
+            1,
+            "Version sync failed: root `Cargo.toml` is missing.",
+        );
         return;
     };
     let Some(expected_sem) = extract_workspace_version(cargo_toml) else {
@@ -21,7 +26,7 @@ pub(crate) fn verify_all_version_surfaces(idx: &WorkspaceIndex, findings: &mut V
             findings,
             "Cargo.toml",
             1,
-            "Missing [workspace.package] version in Cargo.toml.",
+            "Version sync failed: `[workspace.package] version` is missing in `Cargo.toml`.",
         );
         return;
     };
@@ -30,7 +35,7 @@ pub(crate) fn verify_all_version_surfaces(idx: &WorkspaceIndex, findings: &mut V
             findings,
             "Cargo.toml",
             1,
-            format!("Invalid SemVer version in Cargo.toml: `{expected_sem}`."),
+            format!("Invalid workspace SemVer: `Cargo.toml` declares `{expected_sem}`."),
         );
         return;
     }
@@ -40,7 +45,12 @@ pub(crate) fn verify_all_version_surfaces(idx: &WorkspaceIndex, findings: &mut V
             continue;
         }
         let Some(text) = idx.get(rel_path) else {
-            push_version_error(findings, rel_path, 1, format!("Missing {rel_path}."));
+            push_version_error(
+                findings,
+                rel_path,
+                1,
+                format!("Missing versioned surface: `{rel_path}` is absent."),
+            );
             continue;
         };
         match kind {
@@ -66,10 +76,17 @@ fn verify_pubspec(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec<
                 findings,
                 rel,
                 line,
-                format!("Cargo.toml ({expected_sem}) and {rel} ({pub_ver}) differ."),
+                format!(
+                    "Version drift: `Cargo.toml` ({expected_sem}) and `{rel}` ({pub_ver}) differ."
+                ),
             );
         }
-        None => push_version_error(findings, rel, 1, format!("Missing version in {rel}.")),
+        None => push_version_error(
+            findings,
+            rel,
+            1,
+            format!("Missing version field: `{rel}` omits `version:`."),
+        ),
     }
 }
 
@@ -82,7 +99,7 @@ fn verify_inno(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec<Fin
             findings,
             rel,
             1,
-            format!("Missing `#define MyAppVersion` in {rel}."),
+            format!("Missing installer version: `#define MyAppVersion` is absent in `{rel}`."),
         );
         return;
     };
@@ -94,7 +111,7 @@ fn verify_inno(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec<Fin
             rel,
             line_number_at(text, m.start()),
             format!(
-                "`#define MyAppVersion` ({}) in {rel} differs from Cargo.toml ({expected_sem}).",
+                "Version drift: `#define MyAppVersion` ({}) in `{rel}` differs from `Cargo.toml` ({expected_sem}).",
                 m.as_str()
             ),
         );
@@ -125,7 +142,7 @@ fn verify_metainfo(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec
                     rel,
                     idx + 1,
                     format!(
-                        "Top AppStream `<release>` version ({}) in {rel} differs from Cargo.toml ({expected_sem}).",
+                        "Version drift: top AppStream `<release>` version ({}) in `{rel}` differs from `Cargo.toml` ({expected_sem}).",
                         m.as_str()
                     ),
                 );
@@ -137,7 +154,7 @@ fn verify_metainfo(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec
         findings,
         rel,
         releases_line,
-        format!("Missing `<release version=\"...\">` inside `<releases>` in {rel}."),
+        format!("Missing AppStream release: `<release version=\"...\">` is absent in `{rel}`."),
     );
 }
 
@@ -150,8 +167,11 @@ fn verify_readme(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec<F
                     "tools/bistre-tool",
                     1,
                     "internal-regex",
-                    format!("Static regex for README {} failed: {err}", anchor.label),
-                    "Fix the invalid regex pattern in `tools/bistre-tool`.",
+                    format!(
+                        "Internal regex compile failure: README `{}` pattern failed ({err}).",
+                        anchor.label
+                    ),
+                    "Fix the invalid regex pattern in `tools/bistre-tool` (see `docs/CI_RELEASE.md`).",
                 ));
                 continue;
             }
@@ -167,7 +187,7 @@ fn verify_readme(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec<F
                     rel,
                     line_number_at(text, m.start()),
                     format!(
-                        "README {} references v{}, expected v{expected_sem} (from Cargo.toml).",
+                        "Version drift: README {} references v{}, expected v{expected_sem} from `Cargo.toml`.",
                         anchor.label,
                         m.as_str()
                     ),
@@ -179,7 +199,10 @@ fn verify_readme(rel: &str, text: &str, expected_sem: &str, findings: &mut Vec<F
                 findings,
                 rel,
                 1,
-                format!("Missing {} in {rel}.", anchor.label),
+                format!(
+                    "Missing README version anchor: `{}` is absent in `{rel}`.",
+                    anchor.label
+                ),
             );
         }
     }

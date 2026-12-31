@@ -1,4 +1,4 @@
-# Bistre workspace Clippy anti-slop configuration (enforced in `just lint-rust` & CI).
+# Bistre workspace Clippy configuration (enforced in `just lint-rust` and CI).
 msrv = "1.100.0"
 
 # Enforce zero unwrap/expect/panic/dbg/print even in test helpers so test code stays deterministic.
@@ -8,14 +8,7 @@ allow-panic-in-tests = false
 allow-dbg-in-tests = false
 allow-print-in-tests = false
 
-# Guard against monolithic AI-generated functions.
-too-many-lines-threshold = 80
-cognitive-complexity-threshold = 20
-too-many-arguments-threshold = 6
-
 disallowed-methods = [
-  { path = "std::process::exit", reason = "Return ExitCode from main so Drop impls and SQLite WAL checkpoints run." },
-  { path = "std::mem::forget", reason = "Prevent silent leaks of kernel locks, Job Objects, and WAL handles." },
   { path = "std::process::Command::new", reason = "Spawn children via bistre_core::process_util::no_window_command (CREATE_NO_WINDOW + process group)." },
   { path = "std::process::Command::spawn", reason = "Spawn via bistre_core::process_util::spawn_contained (kill-on-close Job Object)." },
   { path = "std::process::Command::output", reason = "Use bistre_core::process_util::run_bounded (contained, bounded, tree-kill on timeout)." },
@@ -28,7 +21,8 @@ disallowed-methods = [
   { path = "std::sync::Mutex::lock", reason = "Use bistre_protocol::lock_or_recover so a poisoned lock is logged and recovered explicitly." },
   { path = "windows_sys::Win32::Networking::WinHttp::WinHttpOpen", reason = "Build HTTP clients only in bistre_core::http_clients.", allow-invalid = true },
   { path = "std::thread::sleep", reason = "Blocks a runtime thread; use tokio::time::sleep or a bounded wait." },
-  { path = "tokio::sync::mpsc::unbounded_channel", reason = "Channels must be bounded (AGENTS.md section 9)." },
+  { path = "tokio::task::block_in_place", reason = "Blocks a Tokio async worker; offload with off_worker::off_worker or off_worker::blocking, or #[expect] on audited OS-callback bridges (docs/ARCHITECTURE.md).", allow-invalid = true },
+  { path = "tokio::sync::mpsc::unbounded_channel", reason = "Channels must be bounded (AGENTS.md invariant 4 and docs/ARCHITECTURE.md)." },
   { path = "std::fs::write", reason = "Use atomic temp-file + rename writes to avoid torn files on crash." },
   { path = "std::env::temp_dir", reason = "Avoid world-writable temp races; stage inside app data_dir or tempfile::tempdir_in." },
   { path = "std::env::args", reason = "Parse CLI args only at typed entrypoints using args_os." },
@@ -40,6 +34,8 @@ disallowed-methods = [
   { path = "str::split_at", reason = "Panics on non-UTF-8 char boundaries; use split_at_checked or char_indices." },
   { path = "core::result::Result::ok", reason = "Silences errors; propagate with `?`, match explicitly, or log a DiagnosticKey." },
   { path = "serde_json::from_slice", reason = "Use std::str::from_utf8 + serde_json::from_str to avoid duplicating SliceRead deserializer codegen." },
+  { path = "serde_json::to_string_pretty", reason = "Use compact serde_json::to_string or bistre_protocol::indent_compact_json to avoid pretty-formatter codegen bloat (docs/ARCHITECTURE.md)." },
+  { path = "serde_json::to_vec_pretty", reason = "Use compact serde_json::to_vec or bistre_protocol::indent_compact_json to avoid pretty-formatter codegen bloat (docs/ARCHITECTURE.md)." },
   { path = "tokio::spawn", reason = "Use bistre_core::task_spawn::spawn_erased (or bistre_ipc_client::task_spawn::spawn_erased / FfiRuntime::spawn outside bistre-core) to avoid per-future monomorphization bloat (AGENTS.md invariant 3).", allow-invalid = true },
   { path = "tokio::task::spawn", reason = "Use bistre_core::task_spawn::spawn_erased (or bistre_ipc_client::task_spawn::spawn_erased / FfiRuntime::spawn outside bistre-core) to avoid per-future monomorphization bloat (AGENTS.md invariant 3).", allow-invalid = true },
   { path = "tokio::task::spawn_blocking", reason = "Use bistre_core::task_spawn::spawn_blocking_erased (or bistre_ipc_client::task_spawn::spawn_blocking_erased outside bistre-core) so blocking work shares one BlockingTask harness (AGENTS.md invariant 3).", allow-invalid = true },

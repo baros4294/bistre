@@ -1,19 +1,13 @@
-//! Fenced code tracking and minimal-markdown style checks for core documentation.
-
-use std::path::Path;
+//! Fenced code tracking and minimal-markdown style checks scoped strictly to
+//! `AGENTS.md` and `SOUL.md` (reference docs under `docs/*.md`, `README.md`,
+//! `CONTRIBUTING.md`, and `.agents/skills/*/SKILL.md` may use clean tables and subheadings).
 
 use crate::Finding;
 
-const MINIMAL_MD_FIX_HINT: &str = "Use plain paragraphs, simple bullet lists, # / ## / ### headings, and inline code only when needed (see AGENTS.md and CONTRIBUTING.md).";
+const MINIMAL_MD_FIX_HINT: &str = "Use plain paragraphs, simple bullet lists, # / ## / ### headings, and inline code only in `AGENTS.md` and `SOUL.md` (see `AGENTS.md` and `SOUL.md`).";
 
 fn is_minimal_markdown_doc(rel: &str) -> bool {
-    let is_md = Path::new(rel)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-    matches!(
-        rel,
-        "AGENTS.md" | "CONTRIBUTING.md" | "README.md" | "SOUL.md"
-    ) || (is_md && (rel.starts_with("docs/") || rel.starts_with(".agents/skills/")))
+    matches!(rel, "AGENTS.md" | "SOUL.md")
 }
 
 pub(crate) fn parse_fence_opener(trimmed: &str) -> Option<(u8, usize)> {
@@ -225,7 +219,7 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             rel,
             line_no,
             "doc-minimal-markdown",
-            "Forbidden Markdown horizontal rule (`---`, `***`, or `___`) in core documentation.",
+            "Minimal markdown violation: horizontal rule (`---`, `***`, or `___`) is forbidden in `AGENTS.md` and `SOUL.md`.",
             MINIMAL_MD_FIX_HINT,
         ));
         return;
@@ -235,7 +229,7 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             rel,
             line_no,
             "doc-minimal-markdown",
-            "Forbidden level-4+ heading (`####` or deeper) in core documentation.",
+            "Minimal markdown violation: level-4+ heading (`####` or deeper) is forbidden in `AGENTS.md` and `SOUL.md`.",
             MINIMAL_MD_FIX_HINT,
         ));
     }
@@ -244,7 +238,7 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             rel,
             line_no,
             "doc-minimal-markdown",
-            "Forbidden Markdown blockquote (`> ...`) in core documentation.",
+            "Minimal markdown violation: blockquote (`> ...`) is forbidden in `AGENTS.md` and `SOUL.md`.",
             MINIMAL_MD_FIX_HINT,
         ));
     }
@@ -255,7 +249,7 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             rel,
             line_no,
             "doc-minimal-markdown",
-            "Forbidden Markdown table (`| ... |`) in core documentation.",
+            "Minimal markdown violation: Markdown table (`| ... |`) is forbidden in `AGENTS.md` and `SOUL.md`.",
             MINIMAL_MD_FIX_HINT,
         ));
     }
@@ -267,7 +261,7 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             rel,
             line_no,
             "doc-minimal-markdown",
-            "Forbidden Markdown bold (`**...**` or `__...__`) in core documentation.",
+            "Minimal markdown violation: bold syntax (`**...**` or `__...__`) is forbidden in `AGENTS.md` and `SOUL.md`.",
             MINIMAL_MD_FIX_HINT,
         ));
     }
@@ -278,7 +272,7 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             rel,
             line_no,
             "doc-minimal-markdown",
-            "Forbidden Markdown italic (`*...*` or `_..._`) in core documentation.",
+            "Minimal markdown violation: italic syntax (`*...*` or `_..._`) is forbidden in `AGENTS.md` and `SOUL.md`.",
             MINIMAL_MD_FIX_HINT,
         ));
     }
@@ -287,15 +281,15 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
             rel,
             line_no,
             "doc-minimal-markdown",
-            "Forbidden Markdown strikethrough (`~~...~~`) in core documentation.",
+            "Minimal markdown violation: strikethrough (`~~...~~`) is forbidden in `AGENTS.md` and `SOUL.md`.",
             MINIMAL_MD_FIX_HINT,
         ));
     }
 }
 
-/// Enforces minimal markdown formatting (no bold, italic, tables, blockquotes,
-/// or level-4+ headings outside fenced code blocks and inline code spans) on
-/// `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `SOUL.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`.
+/// Enforces strict minimal markdown formatting (no bold, italic, tables, blockquotes,
+/// horizontal rules, or level-4+ headings outside fenced code blocks and inline code spans)
+/// on `AGENTS.md` and `SOUL.md`.
 pub(crate) fn scan_minimal_markdown(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_minimal_markdown_doc(rel) {
         return;

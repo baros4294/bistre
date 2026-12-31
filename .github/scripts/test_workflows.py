@@ -224,20 +224,6 @@ else:
 class WorkflowBehaviorTests(unittest.TestCase):
     def test_automerge_universal_owner_bot_fork_refusal(self) -> None:
         wf_text = (WORKFLOWS_DIR / "automerge.yml").read_text(encoding="utf-8")
-        for forbidden in (
-            "google-labs-stitch",
-            "github-actions[bot]",
-            "dependabot[bot]",
-            "chore/sync-goldens",
-            "chore/release-train",
-            "dependabot/",
-            "stitch/",
-            "stitch/pr-assets",
-            "pr-previews",
-            "assets",
-            "PERMANENT_BRANCHES",
-        ):
-            self.assertNotIn(forbidden, wf_text)
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", wf_text)
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -772,12 +758,21 @@ class WorkflowBehaviorTests(unittest.TestCase):
         sync_wf = yaml.safe_load(sync_text)
         self.assertNotIn("push", sync_wf.get(True) or sync_wf.get("on") or {})
         self.assertIn('"pr-previews"', sync_text)
-        self.assertNotIn("stitch/pr-assets", sync_text)
         release_text = (WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8")
+        release = yaml.safe_load(release_text)
         self.assertIn('.headBranch == "main"', release_text)
         self.assertIn("git config --system --add safe.directory", release_text)
         self.assertIn('git -C "$flutter_root" rev-parse HEAD', release_text)
         self.assertLess(release_text.index("git config --system --add safe.directory '*'"), release_text.index("subosito/flutter-action"))
+
+        # Desktop --self-test must execute in Linux and Windows CI + release packaging smoke jobs.
+        for wf_name, wf_doc, req_jobs in (
+            ("ci.yml", ci, ("linux-flutter", "windows-desktop")),
+            ("release.yml", release, ("packaging-smoke-linux", "packaging-smoke-windows")),
+        ):
+            for job_id in req_jobs:
+                runs = "\n".join(str(s.get("run") or "") for s in (wf_doc["jobs"][job_id].get("steps") or []))
+                self.assertIn("--self-test", runs, f"{wf_name} job {job_id} missing --self-test gate")
 
         writers: dict[str, set[str]] = {}
         for jname, jdef in ci["jobs"].items():

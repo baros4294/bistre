@@ -213,31 +213,3 @@ fn looks_like_model_id(tok: &str) -> bool {
     }
     false
 }
-
-/// Returns the first banned OEM brand name found as a whole word in `s`, if any.
-pub(crate) fn find_banned_brand(s: &str) -> Option<&'static str> {
-    // Kept split in static pairs so this file never triggers its own brand guard.
-    const BRANDS: &[(&str, &str)] = &[
-        ("One", "Plus"),
-        ("Xiao", "mi"),
-        ("MI", "UI"),
-        ("Hyper", "OS"),
-        ("Sam", "sung"),
-        ("Hua", "wei"),
-        ("OP", "PO"),
-        ("Vi", "vo"),
-        ("Real", "me"),
-    ];
-    for &(a, b) in BRANDS {
-        let full = format!("{a}{b}");
-        if s.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .any(|tok| tok == full)
-        {
-            return Some(match a {
-                "One" => "OEM-brand",
-                _ => a,
-            });
-        }
-    }
-    None
-}
