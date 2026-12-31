@@ -68,6 +68,7 @@ class AndroidMicCapture(
     private var pendingStartResult: MethodChannel.Result? = null
     private var audioRecord: RecorderHandle? = null
     private var captureThread: Thread? = null
+    private var focusLease: AndroidAudioFocusController.FocusLease? = null
 
     @Volatile
     internal var lastErrorMessage: String? = null
@@ -119,6 +120,7 @@ class AndroidMicCapture(
         val rec: RecorderHandle?
         val thread: Thread?
         val pending: MethodChannel.Result?
+        val lease: AndroidAudioFocusController.FocusLease?
         synchronized(stateLock) {
             generation.incrementAndGet()
             active.set(false)
@@ -128,8 +130,10 @@ class AndroidMicCapture(
             audioRecord = null
             thread = captureThread
             captureThread = null
+            lease = focusLease
+            focusLease = null
         }
-        audioFocusController?.abandonFocus()
+        lease?.release()
         pending?.success(false)
         if (rec != null) {
             runCatching { rec.stop() }
@@ -181,20 +185,21 @@ class AndroidMicCapture(
         }
         val bufferBytes = computeBufferBytes(minBuf)
         val myGen = generation.incrementAndGet()
-        if (audioFocusController != null) {
-            val focusGranted = audioFocusController.requestFocus(
+        val acquiredLease = if (audioFocusController != null) {
+            audioFocusController.acquireFocus(
                 attributes = micAudioAttributes(),
                 focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
                 listenForBecomingNoisy = true,
                 onLoss = { reason -> handleFocusOrRouteLoss(myGen, reason) },
-            )
-            if (!focusGranted) {
+            ) ?: run {
                 val msg = "Microphone capture failed: System denied audio focus. " +
                     "Close other voice or media apps and retry."
                 reportError("android_mic_focus_denied", msg)
                 result.error("android_mic_focus_denied", msg, null)
                 return
             }
+        } else {
+            null
         }
 
         val sources = intArrayOf(
@@ -233,7 +238,7 @@ class AndroidMicCapture(
             }
         }
         if (recorder == null) {
-            audioFocusController?.abandonFocus()
+            acquiredLease?.release()
             val msg = "Microphone capture failed: AudioRecord failed to initialize (${lastError ?: "unknown"}). " +
                 "Close other apps using the microphone and retry."
             reportError("android_mic_init_failed", msg)
@@ -244,7 +249,7 @@ class AndroidMicCapture(
             recorder.startRecording()
         } catch (err: Throwable) {
             runCatching { recorder.release() }
-            audioFocusController?.abandonFocus()
+            acquiredLease?.release()
             val msg = "Microphone capture failed: AudioRecord.startRecording threw ${err.javaClass.simpleName}: ${err.message}. " +
                 "Grant microphone access and retry."
             reportError("android_mic_start_failed", msg)
@@ -296,6 +301,7 @@ class AndroidMicCapture(
             } else {
                 audioRecord = recorder
                 captureThread = thread
+                focusLease = acquiredLease
                 active.set(true)
                 true
             }
@@ -303,7 +309,7 @@ class AndroidMicCapture(
         if (!committed) {
             runCatching { recorder.stop() }
             runCatching { recorder.release() }
-            audioFocusController?.abandonFocus()
+            acquiredLease?.release()
             result.success(false)
             return
         }
