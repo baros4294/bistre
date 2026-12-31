@@ -334,7 +334,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
                 "branches": [
                     {"name": "main", "protected": True, "commit": {"sha": "9" * 40}},
                     {"name": "assets", "protected": False, "commit": {"sha": "a" * 40}},
-                    {"name": "pr-previews", "protected": False, "commit": {"sha": "b" * 40}},
+                    {"name": "pr-assets", "protected": False, "commit": {"sha": "b" * 40}},
                     {"name": "feat/other-base", "protected": False, "commit": {"sha": "c" * 40}},
                     {"name": "feat/moved-tip", "protected": False, "commit": {"sha": "d" * 40}},
                     {"name": "feat/reopened", "protected": False, "commit": {"sha": "e" * 40}},
@@ -345,8 +345,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     {"name": "release/protected", "protected": True, "commit": {"sha": "8" * 40}},
                 ],
                 "branch_pulls": {
-                    "owner%3Apr-previews": [
-                        {"state": "closed", "merged_at": None, "base": {"ref": "main"}, "head": {"ref": "pr-previews", "sha": "b" * 40, "repo": {"full_name": "owner/bistre"}}}
+                    "owner%3Apr-assets": [
+                        {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "pr-assets", "sha": "b" * 40, "repo": {"full_name": "owner/bistre"}}}
                     ],
                     "owner%3Afeat%2Fother-base": [
                         {"state": "closed", "merged_at": "2026-01-01T00:00:00Z", "base": {"ref": "release/v1"}, "head": {"ref": "feat/other-base", "sha": "c" * 40, "repo": {"full_name": "owner/bistre"}}}
@@ -388,7 +388,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             for preserved in (
                 "main",
                 "assets",
-                "pr-previews",
+                "pr-assets",
                 "feat/other-base",
                 "feat/moved-tip",
                 "feat/reopened",
@@ -397,6 +397,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
             ):
                 self.assertNotIn(preserved, out["deleted_refs"])
             self.assertNotIn("owner%3Amain", out.get("queried_heads", []))
+            self.assertNotIn("owner%3Aassets", out.get("queried_heads", []))
+            self.assertNotIn("owner%3Apr-assets", out.get("queried_heads", []))
             self.assertNotIn("owner%3Arelease%2Fprotected", out.get("queried_heads", []))
 
     def test_publish_demo_assets_freshness_gate(self) -> None:
@@ -757,7 +759,9 @@ class WorkflowBehaviorTests(unittest.TestCase):
         sync_text = (WORKFLOWS_DIR / "sync-goldens.yml").read_text(encoding="utf-8")
         sync_wf = yaml.safe_load(sync_text)
         self.assertNotIn("push", sync_wf.get(True) or sync_wf.get("on") or {})
-        self.assertIn('"pr-previews"', sync_text)
+        self.assertIn('"pr-assets"', sync_text)
+        automerge_text = (WORKFLOWS_DIR / "automerge.yml").read_text(encoding="utf-8")
+        self.assertIn('"pr-assets"', automerge_text)
         release_text = (WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8")
         release = yaml.safe_load(release_text)
         self.assertIn('.headBranch == "main"', release_text)

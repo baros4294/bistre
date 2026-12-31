@@ -79,6 +79,7 @@ jobs:
           REF_MISSING_RE = re.compile(r"http 404|not found|reference does not exist")
 
           HOLD_LABELS = frozenset({"do-not-merge", "hold", "wip", "no-automerge"})
+          PERMANENT_BRANCHES = frozenset({"assets", "pr-assets"})
           TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
           MERGEABLE_STATES = frozenset({"clean", "has_hooks"})
           DECISIVE_REVIEWS = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
@@ -165,8 +166,8 @@ jobs:
               if not branch or head_repo != repo:
                   print(f"Skipping branch '{branch}' ({ctx}): fork or empty.")
                   return False
-              if branch == default_branch():
-                  print(f"Skipping branch '{branch}' ({ctx}): refusing to delete default branch.")
+              if branch == default_branch() or branch in PERMANENT_BRANCHES:
+                  print(f"Skipping branch '{branch}' ({ctx}): refusing to delete permanent branch.")
                   return False
               if known_protected is True:
                   print(f"Skipping branch '{branch}' ({ctx}): branch is protected.")
@@ -239,7 +240,7 @@ jobs:
               user = pr.get("user") or {}
               is_bot = str(user.get("type") or "") == "Bot"
               assoc = str(pr.get("author_association") or "").upper()
-              if not head_ref or head_ref == target_branch or base_ref != target_branch or head_repo != repo:
+              if not head_ref or head_ref == target_branch or head_ref in PERMANENT_BRANCHES or base_ref != target_branch or head_repo != repo:
                   return False, False
               if not (is_bot or assoc in TRUSTED_ASSOCIATIONS):
                   return False, False
@@ -356,7 +357,7 @@ jobs:
               inspected = deleted = 0
               for br in sorted(parse_json_pages(out), key=lambda b: b.get("name", "")):
                   name = br.get("name") or ""
-                  if not name or name == target_branch or name in state["deleted"] or br.get("protected") is not False:
+                  if not name or name == target_branch or name in PERMANENT_BRANCHES or name in state["deleted"] or br.get("protected") is not False:
                       continue
                   if inspected >= max_b:
                       print(f"Stale sweep: reached max inspected branches ({max_b}); stopping.")
