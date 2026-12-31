@@ -14,13 +14,18 @@ bool get isTouchPlatform =>
 /// Smallest tap area for a control: 48 dp on touch screens, 40 px with a pointer.
 double get minTapTarget => isTouchPlatform ? 48 : 40;
 
-/// Ergonomic hit target size for [context]: 48 dp on touch platforms and mobile/tablet
-/// viewports (< 900 dp), >= 44 dp for compact/phone controls, and 40 px on wide desktop pointers.
+/// Whether [context] uses touch ergonomics (phone/tablet `< 900 dp`, or touch
+/// platforms below the wide desktop class `>= 1200 dp`).
+bool isTouchErgonomicsFor(BuildContext context) =>
+    ViewportLayoutScope.isTouchViewportOf(context) ||
+    (isTouchPlatform &&
+        ViewportLayoutScope.windowClassOf(context) != BistreWindowClass.large);
+
+/// Ergonomic hit target size for [context]: `48 dp` (`44 dp` compact) on touch
+/// viewports and tablets, and `40 px` (`32 px` compact) on desktop pointers.
 double minTapTargetFor(BuildContext context, {bool compact = false}) {
-  if (isTouchPlatform) return 48.0;
-  if (ViewportLayoutScope.isTouchViewportOf(context)) return 48.0;
-  if (ViewportLayoutScope.isPhoneOf(context)) return 44.0;
-  return compact ? 44.0 : 40.0;
+  if (isTouchErgonomicsFor(context)) return compact ? 44.0 : 48.0;
+  return compact ? 32.0 : 40.0;
 }
 
 /// Wraps [child] in a [TapTargetExpander] whose hit area tracks [minTapTargetFor]

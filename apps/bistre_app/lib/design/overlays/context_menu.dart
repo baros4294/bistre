@@ -328,7 +328,7 @@ class ContextMenuRow extends StatelessWidget {
           ], theme.inkPrimary)
         : rawBase;
     final color = enabled ? base : theme.disabledInk;
-    final compactTouch = ledger || isTouchPlatform || isTouchViewport(context);
+    final compactTouch = ledger || isTouchErgonomicsFor(context);
     final showShortcut =
         !ledger && shortcut.isNotEmpty && !isPhoneWidth(context);
     final rowPadding = ledger
@@ -380,9 +380,7 @@ class ContextMenuRow extends StatelessWidget {
                   ],
                 ], max: true),
               )
-              .constrain(
-                minHeight: compactTouch ? math.max(minTapTarget, 48.0) : 32.0,
-              ),
+              .constrain(minHeight: compactTouch ? 48.0 : 32.0),
         );
       },
     );

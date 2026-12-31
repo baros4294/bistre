@@ -58,6 +58,7 @@ class _FocusableHorizontalScrollerState
   bool _canScroll = false,
       _everOverflowed = false,
       _focused = false,
+      _hovered = false,
       _scheduled = false;
 
   ScrollController get _ctrl => widget.controller ?? _owned!;
@@ -160,8 +161,18 @@ class _FocusableHorizontalScrollerState
     return null;
   }
 
+  static const EdgeInsetsDirectional _kScrollbarClearance =
+      EdgeInsetsDirectional.only(bottom: 8.0);
+
   @override
   Widget build(BuildContext context) {
+    final hasFadeScrollbar = _everOverflowed && widget.fadeColor != null;
+    final reserveBottom = _canScroll && hasFadeScrollbar;
+    final effectivePadding = reserveBottom
+        ? (widget.padding == null
+              ? _kScrollbarClearance
+              : widget.padding!.add(_kScrollbarClearance))
+        : widget.padding;
     Widget scrollView = NotificationListener<ScrollMetricsNotification>(
       key: _scrollViewKey,
       onNotification: (n) => n.depth == 0 && _onMetrics(n.metrics),
@@ -170,21 +181,32 @@ class _FocusableHorizontalScrollerState
         child: SingleChildScrollView(
           controller: _ctrl,
           scrollDirection: Axis.horizontal,
-          padding: widget.padding,
+          padding: effectivePadding,
           child: widget.child,
         ),
       ),
     );
-    if (_everOverflowed && widget.fadeColor != null) {
-      scrollView = ScrollEdgeFade(
-        axis: Axis.horizontal,
-        fadeColor: widget.fadeColor,
-        controller: _ctrl,
-        child: BistreScrollbar(
+    if (hasFadeScrollbar) {
+      final highContrast = BistreTheme.of(context).reducedEffects;
+      scrollView = MouseRegion(
+        opaque: false,
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
+        child: ScrollEdgeFade(
+          axis: Axis.horizontal,
+          fadeColor: widget.fadeColor,
           controller: _ctrl,
-          thumbVisibility: _canScroll,
-          scrollbarOrientation: ScrollbarOrientation.bottom,
-          child: scrollView,
+          child: BistreScrollbar(
+            controller: _ctrl,
+            thumbVisibility: highContrast ? _canScroll : (_hovered || _focused),
+            hovered: _hovered,
+            scrollbarOrientation: ScrollbarOrientation.bottom,
+            child: scrollView,
+          ),
         ),
       );
     }

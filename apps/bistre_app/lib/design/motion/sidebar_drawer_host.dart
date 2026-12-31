@@ -57,10 +57,11 @@ class _SidebarDockState extends State<SidebarDock>
   late SidebarDockPhase _phase = widget.open
       ? SidebarDockPhase.open
       : SidebarDockPhase.closed;
+  late bool _panelMounted = widget.open;
   SidebarDockMode _mode = SidebarDockMode.docked;
   bool _modeSyncScheduled = false;
   double? _lastWidth;
-  double _lastPanelW = 240.0;
+  double? _lastPanelW;
   bool get _reduce => _reduceDrawerMotion(context, widget.reduceMotionOverride);
   bool get _visible => _phase != SidebarDockPhase.closed;
   bool get _closing => _phase == SidebarDockPhase.closing;
@@ -77,14 +78,14 @@ class _SidebarDockState extends State<SidebarDock>
 
   SidebarDockMode _resolveMode(double width) => resolveSidebarDockMode(
     viewportWidth: width,
-    panelWidth: _lastPanelW,
+    panelWidth: _lastPanelW ?? BistreSpacing.sidebarDefaultWidthFor(width),
     minDockedContentWidth: widget.minDockedContentWidth,
     visible: _visible,
   );
 
-  void _onModeResolved(SidebarDockMode resolved, double w, double panelW) {
+  void _onModeResolved(SidebarDockMode resolved, double w, double? panelW) {
     _lastWidth = w;
-    _lastPanelW = panelW;
+    if (panelW != null) _lastPanelW = panelW;
     if (resolved == _mode || _modeSyncScheduled) return;
     _modeSyncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -114,6 +115,7 @@ class _SidebarDockState extends State<SidebarDock>
       _snapIfReduced();
     final v = _spring.controller.velocity;
     if (!old.open && widget.open) {
+      _panelMounted = true;
       final wasClosing = _closing;
       _phase = _reduce ? SidebarDockPhase.open : SidebarDockPhase.opening;
       _spring.animateTo(
@@ -174,7 +176,7 @@ class _SidebarDockState extends State<SidebarDock>
     );
     final overlayInteractive = _overlayActive && widget.open;
     SidebarDockSlotWidget? panelSlot;
-    if (_visible) {
+    if (_panelMounted) {
       final framed = RepaintBoundary(
         key: _panelKey,
         child: DecoratedBox(
@@ -193,25 +195,30 @@ class _SidebarDockState extends State<SidebarDock>
       final slidePos = panelOnRight ? _slideRight : _slideLeft;
       final animated = _reduce
           ? framed
-          : _closing
-          ? SlideTransition(position: slidePos, child: framed)
-          : FadeTransition(
-              opacity: _spring.unit,
-              alwaysIncludeSemantics: true,
-              child: SlideTransition(position: slidePos, child: framed),
-            );
+          : SlideTransition(position: slidePos, child: framed);
       panelSlot = SidebarDockSlotWidget(
+        key: const ValueKey<SidebarDockSlot>(SidebarDockSlot.panel),
         slot: SidebarDockSlot.panel,
-        child: FocusTraversalGroup(
-          child: _overlayTrap.wrapPanel(
-            active: overlayInteractive,
-            onDismiss: widget.onDismissOverlay,
-            child: animated,
+        child: Offstage(
+          offstage: !_visible,
+          child: TickerMode(
+            enabled: _visible,
+            child: excludeInertSubtree(
+              excluding: !_visible,
+              child: FocusTraversalGroup(
+                child: _overlayTrap.wrapPanel(
+                  active: overlayInteractive,
+                  onDismiss: widget.onDismissOverlay,
+                  child: animated,
+                ),
+              ),
+            ),
           ),
         ),
       );
     }
     final contentSlot = SidebarDockSlotWidget(
+      key: const ValueKey<SidebarDockSlot>(SidebarDockSlot.content),
       slot: SidebarDockSlot.content,
       child: FocusTraversalGroup(
         child: excludeInertSubtree(
@@ -223,6 +230,7 @@ class _SidebarDockState extends State<SidebarDock>
     final dismiss = widget.onDismissOverlay;
     final scrimSlot = _overlayActive && dismiss != null
         ? SidebarDockSlotWidget(
+            key: const ValueKey<SidebarDockSlot>(SidebarDockSlot.scrim),
             slot: SidebarDockSlot.scrim,
             child: buildDrawerScrim(
               context,

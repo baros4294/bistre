@@ -75,6 +75,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   AnimationController? _pillAnim;
   Rect? _fromRect, _toRect;
   bool _gliding = false;
+  int _glideGen = 0;
 
   KeyEventResult _handleSegmentKey(BuildContext context, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -129,6 +130,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       : Rect.lerp(_fromRect, _toRect, _pillAnim!.value.clamp(0.0, 1.0));
 
   void _stopGlide() {
+    _glideGen++;
     _pillAnim?.stop();
     if (_gliding) _gliding = (_fromRect = _toRect = null) != null;
   }
@@ -169,6 +171,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     _fromRect = startRect;
     _toRect = endRect;
     _gliding = true;
+    final gen = ++_glideGen;
     ctrl.value = 0.0;
     final sim = SpringSimulation(
       BistreMotion.segmentedPillSpring,
@@ -179,13 +182,14 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     );
     unawaited(
       ctrl.animateWith(sim).then((_) {
-        if (mounted && _gliding) setState(_stopGlide);
+        if (mounted && _gliding && gen == _glideGen) setState(_stopGlide);
       }),
     );
   }
 
   @override
   void dispose() {
+    _glideGen++;
     _focus.dispose();
     _pillAnim?.dispose();
     super.dispose();
@@ -386,8 +390,8 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
         : (isSelected ? theme.inkPrimary : theme.inkSecondary);
     return KeyedSubtree(
       key: _focus.keyFor(index),
-      child: TapTargetExpander(
-        minSize: math.max(minTapTarget, 44.0),
+      child: AdaptiveTapTarget(
+        compact: true,
         child: BistreInteractive(
           key: option.key,
           focusNode: _focus.focusNodeFor(index),

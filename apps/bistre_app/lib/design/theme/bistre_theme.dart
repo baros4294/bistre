@@ -443,7 +443,7 @@ class BistreThemePreset {
     hoverTint: Color(0x1ADEDAD4),
     scrim: Color(0xAD000000),
     windowBorder: Color(0xFF2F2D2A),
-    codeBg: Color(0xFF0E0E0D),
+    codeBg: Color(0xFF121110),
   );
 
   static const List<BistreThemePreset> presets = <BistreThemePreset>[

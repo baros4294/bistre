@@ -98,15 +98,12 @@ class FolioToastSurface extends StatelessWidget {
             isPhoneWidth(context) &&
             textScaleOf(context) >= 1.5);
     if (!wrapActions) {
-      const gap8 = SizedBox(width: BistreSpacing.s8);
-      const gap4 = SizedBox(width: BistreSpacing.s4);
       return bistreRow([
         mark,
-        gap8,
         text,
-        if (action != null) ...[gap8, action],
-        if (dismiss != null) ...[gap4, dismiss],
-      ]);
+        ?action,
+        ?dismiss,
+      ], spacing: BistreSpacing.s8);
     }
     return bistreWrap(
       [
@@ -116,7 +113,6 @@ class FolioToastSurface extends StatelessWidget {
         ?dismiss,
       ],
       spacing: BistreSpacing.s4,
-      runSpacing: BistreSpacing.s4,
       center: true,
     );
   }
@@ -130,16 +126,12 @@ class FolioToastSurface extends StatelessWidget {
     ], theme.inkPrimary);
     final countdownAnim = countdown;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(BistreRadius.r10),
+      borderRadius: BistreRadius.card,
       child: Stack(
         children: [
-          FolioSurface(
+          FolioSurface.elevated(
             key: banner.surfaceKey,
-            tone: FolioTone.elevated,
-            backgroundColor: theme.bgElevated,
-            borderColor: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
+            borderRadius: BistreRadius.r10,
             padding: BistreSpacing.steb(
               12,
               8,
@@ -204,24 +196,30 @@ class _FolioToastStackState extends State<FolioToastStack>
     with SingleTickerProviderStateMixin {
   bool _hovered = false;
   bool _focused = false;
-  late final CriticallyDampedMotionDriver _fan = CriticallyDampedMotionDriver(
-    vsync: this,
-    openSpring: BistreMotion.hoverLiftSpring,
-  );
+  CriticallyDampedMotionDriver? _fan;
 
   bool get _expanded =>
       widget.expandedOverride ??
       (_hovered || _focused || widget.children.length <= 1);
 
-  void _syncFan({required bool animate}) => _fan.animateTo(
-    _expanded ? 1.0 : 0.0,
-    reduced:
+  void _syncFan({required bool animate}) {
+    if (widget.children.length <= 1 && _fan == null) return;
+    final reduced =
         !animate ||
         BistreMotion.shouldReduceMotion(
           context,
           reduceMotionOverride: widget.reduceMotionOverride,
-        ),
-  );
+        );
+    final target = _expanded ? 1.0 : 0.0;
+    if (reduced && _fan == null) return;
+    (_fan ??= CriticallyDampedMotionDriver(
+      vsync: this,
+      initialValue: target,
+      openSpring: CriticallyDampedMotionDriver.springForDuration(
+        BistreMotion.travelling,
+      ),
+    )).animateTo(target, reduced: reduced);
+  }
 
   @override
   void didChangeDependencies() {
@@ -237,7 +235,7 @@ class _FolioToastStackState extends State<FolioToastStack>
 
   @override
   void dispose() {
-    _fan.dispose();
+    _fan?.dispose();
     super.dispose();
   }
 
@@ -248,49 +246,58 @@ class _FolioToastStackState extends State<FolioToastStack>
     setState(() {});
   }
 
+  Widget _buildMultiStack(List<Widget> children) {
+    final anim = _fan?.animation ?? kAlwaysCompleteAnimation;
+    return AnimatedBuilder(
+      animation: anim,
+      builder: (_, _) {
+        final t = _fan?.value ?? (_expanded ? 1.0 : 0.0);
+        if (t >= 0.999) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: BistreSpacing.s8,
+            children: children,
+          );
+        }
+        return RepaintBoundary(
+          child: Stack(
+            alignment: AlignmentDirectional.bottomCenter,
+            clipBehavior: Clip.none,
+            children: [
+              for (var i = 0; i < children.length; i++)
+                if (i == children.length - 1)
+                  children[i]
+                else
+                  _stackedSlot(children[i], children.length - 1 - i, t),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  static Widget _stackedSlot(Widget child, int depth, double t) {
+    final rest = (1.0 - depth * 0.04).clamp(0.88, 1.0);
+    return IgnorePointer(
+      ignoring: t < 0.5,
+      child: Transform.translate(
+        offset: Offset(0, -depth * (6.0 + 42.0 * t)),
+        child: Transform.scale(
+          scale: rest + (1.0 - rest) * t,
+          alignment: Alignment.topCenter,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final children = widget.children;
     if (children.isEmpty) return const SizedBox.shrink();
     final stackBody = children.length <= 1
         ? children.first
-        : AnimatedBuilder(
-            animation: _fan.animation,
-            builder: (_, _) {
-              final t = _fan.value;
-              if (t >= 0.999) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: BistreSpacing.s8,
-                  children: children,
-                );
-              }
-              Widget slot(int i) {
-                final depth = children.length - 1 - i;
-                if (depth == 0) return children[i];
-                final rest = (1.0 - depth * 0.04).clamp(0.88, 1.0);
-                return IgnorePointer(
-                  ignoring: t < 0.5,
-                  child: Transform.translate(
-                    offset: Offset(0, -depth * (6.0 + 42.0 * t)),
-                    child: Transform.scale(
-                      scale: rest + (1.0 - rest) * t,
-                      alignment: Alignment.topCenter,
-                      child: children[i],
-                    ),
-                  ),
-                );
-              }
-
-              return RepaintBoundary(
-                child: Stack(
-                  alignment: AlignmentDirectional.bottomCenter,
-                  clipBehavior: Clip.none,
-                  children: [for (var i = 0; i < children.length; i++) slot(i)],
-                ),
-              );
-            },
-          );
+        : _buildMultiStack(children);
     return padToastViewport(
       context,
       clearHeader: widget.clearHeader,

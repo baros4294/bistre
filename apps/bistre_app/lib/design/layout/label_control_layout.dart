@@ -26,6 +26,9 @@ double measureSingleLineWidth(
   }
 }
 
+/// Default desktop inline trailing column cap when `clampedTrailing` is true.
+const double kDefaultMaxTrailingWidth = 240.0;
+
 /// A label and its control: side by side whenever the control's real width fits next to a
 /// readable label, otherwise the control drops below the label. Small controls (a switch, a
 /// compact picker, a short button) therefore stay on their label's row on a phone and at
@@ -42,6 +45,8 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
     this.scaleMinLabelWidth = true,
     this.forceStacked,
     this.alignStackedControlEnd = false,
+    this.maxTrailingWidth,
+    this.clampedTrailing = false,
   }) : super(children: [label, control]);
 
   /// Space between the label and the control in a row.
@@ -64,6 +69,14 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
   /// When true, pins the control to the far end (instead of start) when stacked below the label.
   final bool alignStackedControlEnd;
 
+  /// Optional maximum inline width for [control] on desktop; automatically ignored
+  /// (expanding up to full row width) when stacked on phones or large text scales.
+  final double? maxTrailingWidth;
+
+  /// Convenience shorthand clamping inline [control] width to [kDefaultMaxTrailingWidth]
+  /// unless [maxTrailingWidth] is set; ignored when stacked.
+  final bool clampedTrailing;
+
   _LabelControlCfg _cfg(BuildContext context) => (
     dir: Directionality.of(context),
     scale: textScaleOf(context),
@@ -73,6 +86,8 @@ class LabelControlLayout extends MultiChildRenderObjectWidget {
     scaleMinLabelW: scaleMinLabelWidth,
     forceStacked: forceStacked,
     alignStackedControlEnd: alignStackedControlEnd,
+    maxTrailingW:
+        maxTrailingWidth ?? (clampedTrailing ? kDefaultMaxTrailingWidth : null),
   );
 
   @override
@@ -95,6 +110,7 @@ typedef _LabelControlCfg = ({
   bool scaleMinLabelW,
   bool? forceStacked,
   bool alignStackedControlEnd,
+  double? maxTrailingW,
 });
 
 /// Shared parent data for [BistreMultiChildRenderBox] subclasses.
@@ -190,11 +206,17 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
       :scaleMinLabelW,
       :forceStacked,
       :alignStackedControlEnd,
+      :maxTrailingW,
     ) = _cfg;
     final finiteW = maxW.isFinite;
-    final controlW = finiteW
-        ? math.min(control.getMaxIntrinsicWidth(double.infinity), maxW)
-        : control.getMaxIntrinsicWidth(double.infinity);
+    final inlineCap = maxTrailingW == null
+        ? null
+        : maxTrailingW * scale.clamp(1.0, kMaxTextScaledWidthFactor);
+    final rawControlW = control.getMaxIntrinsicWidth(double.infinity);
+    final cappedControlW = inlineCap == null
+        ? rawControlW
+        : math.min(rawControlW, inlineCap);
+    final controlW = finiteW ? math.min(cappedControlW, maxW) : cappedControlW;
     final labelNeed = math.min(
       label.getMaxIntrinsicWidth(double.infinity),
       scaleMinLabelW ? minLabelW * scale : minLabelW,
@@ -206,11 +228,12 @@ class RenderLabelControlLayout extends BistreMultiChildRenderBox {
 
     late final double width, height;
     if (!stacked) {
-      // All the room beside the label: a `Wrap`'s intrinsic width leaves out its spacing,
-      // so exactly that width would wrap it onto a second line.
-      final controlMaxW = finiteW
+      final availControlW = finiteW
           ? math.max(controlW, maxW - labelNeed - intrinsicGap)
           : double.infinity;
+      final controlMaxW = inlineCap == null
+          ? availControlW
+          : math.min(availControlW, inlineCap);
       final controlSize = measureChild(
         control,
         BoxConstraints(maxWidth: controlMaxW),

@@ -73,9 +73,9 @@ class BistreScaffold extends StatelessWidget {
   }
 }
 
-enum FolioTone { canvas, surface, elevated }
+enum FolioTone { canvas, surface, elevated, plate }
 
-/// 2. `FolioSurface`: Tonal paper container with subtle 1px hairline border.
+/// 2. `FolioSurface`: Tonal paper container with single-border editorial restraint.
 class FolioSurface extends StatelessWidget {
   const FolioSurface({
     super.key,
@@ -87,6 +87,7 @@ class FolioSurface extends StatelessWidget {
     this.bordered = true,
     this.backgroundColor,
     this.borderColor,
+    this.borderWidth = 1.0,
     this.boxShadow,
   });
 
@@ -101,13 +102,98 @@ class FolioSurface extends StatelessWidget {
     this.customBorderRadius,
     this.backgroundColor,
     this.borderColor,
+    this.borderWidth = 1.0,
     this.boxShadow,
   }) : bordered = true;
+
+  /// Quiet canvas backdrop sheet (borderless by default).
+  const FolioSurface.canvas({
+    super.key,
+    required this.child,
+    this.padding = EdgeInsetsDirectional.zero,
+    this.borderRadius = BistreRadius.r10,
+    this.customBorderRadius,
+    this.bordered = false,
+    this.borderColor,
+    this.borderWidth = 1.0,
+    this.boxShadow,
+  }) : tone = FolioTone.canvas,
+       backgroundColor = null;
+
+  /// Stepped tonal paper surface separated by tone rather than box outlines.
+  const FolioSurface.surface({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
+    this.borderRadius = BistreRadius.r10,
+    this.customBorderRadius,
+    this.bordered = false,
+    this.borderColor,
+    this.borderWidth = 1.0,
+    this.boxShadow,
+  }) : tone = FolioTone.surface,
+       backgroundColor = null;
+
+  /// Elevated paper sheet for popovers, modals, and floating controls.
+  const FolioSurface.elevated({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
+    this.borderRadius = BistreRadius.r12,
+    this.customBorderRadius,
+    this.bordered = true,
+    this.backgroundColor,
+    this.borderColor,
+    this.borderWidth = 1.0,
+    this.boxShadow,
+  }) : tone = FolioTone.elevated;
+
+  /// Recessed archival plate for code, specimens, formulas, and input wells.
+  const FolioSurface.plate({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
+    this.borderRadius = BistreRadius.r10,
+    this.customBorderRadius,
+    this.bordered = true,
+    this.backgroundColor,
+    this.borderColor,
+    this.borderWidth = 1.0,
+    this.boxShadow,
+  }) : tone = FolioTone.plate;
+
+  /// Crisp 1px hairline-framed container on any [FolioTone].
+  const FolioSurface.hairline({
+    super.key,
+    required this.child,
+    this.tone = FolioTone.surface,
+    this.padding = const EdgeInsetsDirectional.all(BistreSpacing.s12),
+    this.borderRadius = BistreRadius.r10,
+    this.customBorderRadius,
+    this.backgroundColor,
+    this.borderColor,
+    this.borderWidth = 1.0,
+    this.boxShadow,
+  }) : bordered = true;
+
+  /// Borderless tonal container for nested panes obeying the single-border rule.
+  const FolioSurface.frameless({
+    super.key,
+    required this.child,
+    this.tone = FolioTone.surface,
+    this.padding = EdgeInsetsDirectional.zero,
+    this.borderRadius = BistreRadius.r10,
+    this.customBorderRadius,
+    this.backgroundColor,
+    this.boxShadow,
+  }) : bordered = false,
+       borderColor = null,
+       borderWidth = 1.0;
 
   final Widget child;
   final FolioTone tone;
   final EdgeInsetsGeometry padding;
-  final double borderRadius;
+  final double borderRadius, borderWidth;
   final BorderRadiusGeometry? customBorderRadius;
   final bool bordered;
   final Color? backgroundColor, borderColor;
@@ -116,15 +202,21 @@ class FolioSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final fill =
+        backgroundColor ??
+        switch (tone) {
+          FolioTone.canvas => theme.bgCanvas,
+          FolioTone.surface => theme.bgSurface,
+          FolioTone.elevated => theme.bgElevated,
+          FolioTone.plate => theme.bgRecessed,
+        };
+    final body =
+        padding == EdgeInsetsDirectional.zero || padding == EdgeInsets.zero
+        ? child
+        : padding.pad(child);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color:
-            backgroundColor ??
-            switch (tone) {
-              FolioTone.canvas => theme.bgCanvas,
-              FolioTone.surface => theme.bgSurface,
-              FolioTone.elevated => theme.bgElevated,
-            },
+        color: fill,
         borderRadius: customBorderRadius ?? BistreRadius.circular(borderRadius),
         border: bordered
             ? Border.all(
@@ -133,11 +225,12 @@ class FolioSurface extends StatelessWidget {
                     (theme.reducedEffects
                         ? theme.borderControl
                         : theme.borderHairline),
+                width: borderWidth,
               )
             : null,
         boxShadow: boxShadow,
       ),
-      child: padding.pad(child),
+      child: body,
     );
   }
 }

@@ -196,6 +196,22 @@ class BistreTypography {
     return style;
   }
 
+  static TextStyle displayHero(
+    Color color, {
+    BistreTypographyConfig config = _d,
+    bool tabularFigures = false,
+    bool isRtl = false,
+  }) => _style(
+    color,
+    config,
+    (config.baseFontSizePx * 1.92).clamp(24.0, 36.0),
+    1.28,
+    weight: FontWeight.w600,
+    letterSpacing: -0.65,
+    tabularFigures: tabularFigures,
+    isRtl: isRtl,
+  );
+
   static TextStyle titleLarge(
     Color color, {
     BistreTypographyConfig config = _d,
@@ -204,10 +220,10 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.54).clamp(18.0, 36.0),
+    (config.baseFontSizePx * 1.56).clamp(19.0, 36.0),
     1.28,
     weight: FontWeight.w600,
-    letterSpacing: -0.45,
+    letterSpacing: -0.48,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
   );
@@ -220,10 +236,10 @@ class BistreTypography {
   }) => _style(
     color,
     config,
-    (config.baseFontSizePx * 1.14).clamp(14.5, 26.0),
-    1.34,
+    (config.baseFontSizePx * 1.15).clamp(15.0, 26.0),
+    1.32,
     weight: FontWeight.w600,
-    letterSpacing: -0.22,
+    letterSpacing: -0.24,
     tabularFigures: tabularFigures,
     isRtl: isRtl,
   );

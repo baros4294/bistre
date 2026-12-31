@@ -11,10 +11,13 @@ import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 import 'disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 import 'drawer_motion_core.dart' show ClampedUnitAnimation;
+import 'folio_presence.dart';
 
 export '../overlays/bistre_bottom_sheet.dart';
 export '../overlays/bistre_modal_dialog.dart';
 export 'folio_activity_indicators.dart';
+export 'folio_presence.dart';
+export 'folio_surface_deck.dart';
 export 'folio_toast_banner.dart';
 export 'folio_top_banner.dart';
 
@@ -74,6 +77,17 @@ class CriticallyDampedMotionDriver {
       SpringDescription.withDampingRatio(mass: 1.0, stiffness: 3600.0);
   static final SpringDescription _kDefaultCloseSpring =
       SpringDescription.withDampingRatio(mass: 1.0, stiffness: 5200.0);
+
+  /// Returns a critically damped (`ratio = 1.0`) spring calibrated to reach visual
+  /// settlement (`omega * t = 8.4`, ~99.8%) at [duration].
+  static SpringDescription springForDuration(Duration duration) {
+    final sec = (duration.inMicroseconds / 1e6).clamp(0.04, 1.0);
+    final omega = 8.4 / sec;
+    return SpringDescription.withDampingRatio(
+      mass: 1.0,
+      stiffness: omega * omega,
+    );
+  }
 
   final SpringDescription openSpring, closeSpring;
   final Tolerance tolerance;
@@ -219,23 +233,38 @@ class FolioFadeSlide extends StatefulWidget {
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin {
-  late final _driver = CriticallyDampedMotionDriver(vsync: this);
-  late final _slide = _unitTween(
+  late final _driver = CriticallyDampedMotionDriver(
+    vsync: this,
+    openSpring: CriticallyDampedMotionDriver.springForDuration(
+      widget.duration ?? BistreMotion.open,
+    ),
+  );
+  late var _slide = _unitTween(
     _driver.animation,
     widget.beginOffset,
     Offset.zero,
   );
-  late final _scale = _unitTween(_driver.animation, widget.beginScale, 1.0);
-  late final _opacity = widget.beginOpacity <= 0.0
-      ? _driver.animation
-      : _unitTween(_driver.animation, widget.beginOpacity, 1.0);
+  late var _scale = _unitTween(_driver.animation, widget.beginScale, 1.0);
+  late var _opacity = _makeOpacity(widget.beginOpacity);
   Timer? _delayTimer;
   bool _started = false;
 
-  bool get _reduce => _reduceMotion(context, widget.reduceMotionOverride);
+  Animation<double> _makeOpacity(double begin) => begin <= 0.0
+      ? _driver.animation
+      : _unitTween(_driver.animation, begin, 1.0);
+
+  bool get _snap =>
+      _reduceMotion(context, widget.reduceMotionOverride) ||
+      widget.duration == Duration.zero ||
+      !TickerMode.valuesOf(context).enabled;
+
+  SpringDescription get _spring =>
+      CriticallyDampedMotionDriver.springForDuration(
+        widget.duration ?? BistreMotion.open,
+      );
 
   void _sync() {
-    if (_reduce || widget.duration == Duration.zero) {
+    if (_snap) {
       _delayTimer?.cancel();
       _driver.snapTo(1.0);
       _started = true;
@@ -245,10 +274,10 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
     _started = true;
     if (widget.delay > Duration.zero) {
       _delayTimer = Timer(widget.delay, () {
-        if (mounted) _driver.animateTo(1.0, reduced: _reduce);
+        if (mounted) _driver.animateTo(1.0, reduced: _snap, spring: _spring);
       });
     } else {
-      _driver.animateTo(1.0, reduced: false);
+      _driver.animateTo(1.0, reduced: false, spring: _spring);
     }
   }
 
@@ -261,6 +290,15 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
   @override
   void didUpdateWidget(covariant FolioFadeSlide oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.beginOffset != widget.beginOffset) {
+      _slide = _unitTween(_driver.animation, widget.beginOffset, Offset.zero);
+    }
+    if (oldWidget.beginScale != widget.beginScale) {
+      _scale = _unitTween(_driver.animation, widget.beginScale, 1.0);
+    }
+    if (oldWidget.beginOpacity != widget.beginOpacity) {
+      _opacity = _makeOpacity(widget.beginOpacity);
+    }
     _sync();
   }
 
@@ -273,9 +311,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
 
   @override
   Widget build(BuildContext context) {
-    if (_reduce || widget.duration == Duration.zero) {
-      return widget.child;
-    }
+    if (_snap) return widget.child;
     return _wrapMotionLayer(
       context,
       child: widget.child,
@@ -288,7 +324,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
 }
 
 /// GPU-composited critically damped entrance/exit wrapper for inline banners.
-class FolioBannerMotion extends StatefulWidget {
+class FolioBannerMotion extends StatelessWidget {
   const FolioBannerMotion({
     super.key,
     required this.visible,
@@ -306,99 +342,36 @@ class FolioBannerMotion extends StatefulWidget {
   final double bottomSpacing;
 
   @override
-  State<FolioBannerMotion> createState() => _FolioBannerMotionState();
-}
-
-class _FolioBannerMotionState extends State<FolioBannerMotion>
-    with SingleTickerProviderStateMixin {
-  late final _driver = CriticallyDampedMotionDriver(
-    vsync: this,
-    onSettled: (t) {
-      if (t <= 0.0 && !widget.visible && mounted) {
-        setState(() => _lastChild = null);
-      }
-    },
-  );
-  late final _slide = _unitTween(
-    _driver.animation,
-    widget.beginOffset,
-    Offset.zero,
-  );
-  Widget? _lastChild;
-  bool _initialized = false;
-
-  bool get _reduce => _reduceMotion(context, widget.reduceMotionOverride);
-
-  void _sync(bool wasVisible) {
-    final show = widget.visible && widget.child != null;
-    if (show) _lastChild = widget.child;
-    if (_reduce || (!show && _lastChild == null)) {
-      if (!show) _lastChild = null;
-      _driver.snapTo(show ? 1.0 : 0.0);
-      return;
-    }
-    if (show && (!wasVisible || !_initialized)) {
-      _driver.animateTo(1.0, reduced: false);
-    } else if (!show) {
-      _driver.animateTo(0.0, reduced: false);
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync(_initialized && widget.visible);
-    _initialized = true;
-  }
-
-  @override
-  void didUpdateWidget(covariant FolioBannerMotion oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync(oldWidget.visible && oldWidget.child != null);
-  }
-
-  @override
-  void dispose() {
-    _driver.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final active = widget.visible ? widget.child : (widget.child ?? _lastChild);
-    if (active == null ||
-        (!widget.visible && (_reduce || _driver.isDismissed))) {
-      return const SizedBox.shrink();
-    }
-    final content = widget.bottomSpacing > 0
+    final active = child;
+    final content = active != null && bottomSpacing > 0
         ? Padding(
-            padding: EdgeInsetsDirectional.only(bottom: widget.bottomSpacing),
+            padding: EdgeInsetsDirectional.only(bottom: bottomSpacing),
             child: active,
           )
         : active;
-    if (_reduce) return content;
-    return IgnorePointer(
-      ignoring: !widget.visible,
-      child: RepaintBoundary(
-        child: _wrapMotionLayer(
-          context,
-          child: content,
-          slide: _slide,
-          opacity: _driver.animation,
-        ),
-      ),
+    return FolioPresence(
+      visible: visible && content != null,
+      enterDuration: duration ?? BistreMotion.open,
+      exitDuration: duration ?? BistreMotion.close,
+      beginOffset: beginOffset,
+      reduceMotionOverride: reduceMotionOverride,
+      child: content,
     );
   }
 }
 
 /// GPU-composited critically damped continuity transition starting settled (`1.0`).
+///
+/// Keeps single-child opacity solid (`1.0`, zero alpha-drop blink) and drives
+/// directional slide at calibrated [duration] (`BistreMotion.travelling` default).
 class FolioSwitchTransition extends StatefulWidget {
   const FolioSwitchTransition({
     super.key,
     required this.transitionKey,
     required this.child,
     this.beginOffset = const Offset(0, 0.012),
-    this.beginOpacity = 0.0,
+    this.beginOpacity,
     this.duration,
     this.reduceMotionOverride = false,
   });
@@ -406,7 +379,10 @@ class FolioSwitchTransition extends StatefulWidget {
   final Object? transitionKey;
   final Widget child;
   final Offset beginOffset;
-  final double beginOpacity;
+
+  /// Retained for API compatibility; single-child transitions hold `1.0` opacity
+  /// to prevent single-layer canvas flash blinks.
+  final double? beginOpacity;
   final Duration? duration;
   final bool reduceMotionOverride;
 
@@ -419,16 +395,20 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
   late final _driver = CriticallyDampedMotionDriver(
     vsync: this,
     initialValue: 1.0,
-    openSpring: BistreMotion.hoverLiftSpring,
+    openSpring: CriticallyDampedMotionDriver.springForDuration(
+      widget.duration ?? BistreMotion.travelling,
+    ),
   );
   late var _slide = _unitTween(
     _driver.animation,
     widget.beginOffset,
     Offset.zero,
   );
-  late var _opacity = _unitTween(_driver.animation, widget.beginOpacity, 1.0);
 
-  bool get _reduce => _reduceMotion(context, widget.reduceMotionOverride);
+  bool get _snap =>
+      _reduceMotion(context, widget.reduceMotionOverride) ||
+      widget.duration == Duration.zero ||
+      !TickerMode.valuesOf(context).enabled;
 
   @override
   void didUpdateWidget(covariant FolioSwitchTransition oldWidget) {
@@ -436,17 +416,22 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
     if (oldWidget.beginOffset != widget.beginOffset) {
       _slide = _unitTween(_driver.animation, widget.beginOffset, Offset.zero);
     }
-    if (oldWidget.beginOpacity != widget.beginOpacity) {
-      _opacity = _unitTween(_driver.animation, widget.beginOpacity, 1.0);
-    }
     if (oldWidget.transitionKey == widget.transitionKey) return;
-    _driver.animateTo(1.0, reduced: _reduce, from: 0.0, velocity: 0.0);
+    _driver.animateTo(
+      1.0,
+      reduced: _snap,
+      from: 0.0,
+      velocity: 0.0,
+      spring: CriticallyDampedMotionDriver.springForDuration(
+        widget.duration ?? BistreMotion.travelling,
+      ),
+    );
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_driver.isAnimating && _reduce) _driver.snapTo(1.0);
+    if (_driver.isAnimating && _snap) _driver.snapTo(1.0);
   }
 
   @override
@@ -457,14 +442,7 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
 
   @override
   Widget build(BuildContext context) {
-    if (_reduce || widget.duration == Duration.zero) {
-      return widget.child;
-    }
-    return _wrapMotionLayer(
-      context,
-      child: widget.child,
-      slide: widget.beginOffset != Offset.zero ? _slide : null,
-      opacity: widget.beginOpacity < 1.0 ? _opacity : null,
-    );
+    if (_snap || widget.beginOffset == Offset.zero) return widget.child;
+    return _wrapMotionLayer(context, child: widget.child, slide: _slide);
   }
 }

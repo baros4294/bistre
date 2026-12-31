@@ -314,10 +314,7 @@ class BistreSettingAnchor extends StatefulWidget {
 class _BistreSettingAnchorState extends State<BistreSettingAnchor>
     with SingleTickerProviderStateMixin {
   final GlobalKey _targetKey = GlobalKey();
-  late final AnimationController _pulseCtrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 650),
-  );
+  AnimationController? _pulseCtrl;
   SettingsAnchorScopeState? _scope;
   bool _active = false;
   int _lastPulseEpoch = -1;
@@ -364,9 +361,10 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
 
   void _syncHighlightAnimation() {
     final scope = _scope;
+    final ctrl = _pulseCtrl;
     if (!_active || scope == null) {
-      if (_pulseCtrl.isAnimating || _pulseCtrl.value != 0.0) {
-        _pulseCtrl
+      if (ctrl != null && (ctrl.isAnimating || ctrl.value != 0.0)) {
+        ctrl
           ..stop()
           ..value = 0.0;
       }
@@ -376,15 +374,21 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       context,
       reduceMotionOverride: scope.reduceMotionOverride,
     )) {
-      _pulseCtrl
-        ..stop()
-        ..value = 1.0;
+      if (ctrl != null) {
+        ctrl
+          ..stop()
+          ..value = 1.0;
+      }
       return;
     }
     if (scope.highlightEpoch != _lastPulseEpoch) {
       _lastPulseEpoch = scope.highlightEpoch;
-      _pulseCtrl.value = 0.0;
-      unawaited(_pulseCtrl.forward());
+      final activeCtrl = _pulseCtrl ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 650),
+      );
+      activeCtrl.value = 0.0;
+      unawaited(activeCtrl.forward());
     }
   }
 
@@ -392,7 +396,7 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
   void dispose() {
     _scope?._highlight.removeListener(_onHighlightChanged);
     _scope?.unregisterAnchor(widget.anchorKey, _targetKey);
-    _pulseCtrl.dispose();
+    _pulseCtrl?.dispose();
     super.dispose();
   }
 
@@ -420,15 +424,16 @@ class _BistreSettingAnchorState extends State<BistreSettingAnchor>
       ),
       child: child,
     );
+    final pulse = _pulseCtrl;
     return KeyedSubtree(
       key: _targetKey,
-      child: reduceMotion
+      child: reduceMotion || pulse == null
           ? overlay('static', theme.isDark ? 0.16 : 0.11, 1.0, widget.child)
           : AnimatedBuilder(
-              animation: _pulseCtrl,
+              animation: pulse,
               child: widget.child,
               builder: (_, child) {
-                final peak = math.sin(_pulseCtrl.value * math.pi);
+                final peak = math.sin(pulse.value * math.pi);
                 final baseAlpha = theme.isDark ? 0.18 : 0.14;
                 return overlay(
                   'pulse',

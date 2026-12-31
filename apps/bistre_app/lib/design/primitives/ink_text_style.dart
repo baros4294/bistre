@@ -69,56 +69,58 @@ TextStyle resolveInkTextStyle(
   if (_inkTextStyleCache[cacheKey] case final cached?) return cached;
   if (_inkTextStyleCache.length >= 64) _inkTextStyleCache.clear();
   final style = switch (role) {
-    InkTextRole.displayHero =>
-      BistreTypography.titleLarge(
-        baseColor,
-        config: theme.typography,
-        tabularFigures: tabularFigures,
-      ).copyWith(
-        fontSize: (theme.typography.baseFontSizePx * 1.9).clamp(22.0, 34.0),
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.6,
-        height: 1.28,
-      ),
+    InkTextRole.displayHero => BistreTypography.displayHero(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+      isRtl: isRtl,
+    ),
     InkTextRole.titleLarge => BistreTypography.titleLarge(
       baseColor,
       config: theme.typography,
       tabularFigures: tabularFigures,
+      isRtl: isRtl,
     ),
     InkTextRole.titleMedium => BistreTypography.titleMedium(
       baseColor,
       config: theme.typography,
       tabularFigures: tabularFigures,
+      isRtl: isRtl,
     ),
     InkTextRole.bodyProse => BistreTypography.bodyProse(
       baseColor,
       config: theme.typography,
       tabularFigures: tabularFigures,
+      isRtl: isRtl,
     ),
     InkTextRole.bodyCompact => BistreTypography.bodyCompact(
       baseColor,
       config: theme.typography,
       tabularFigures: tabularFigures,
+      isRtl: isRtl,
     ),
     InkTextRole.labelStrong => BistreTypography.labelStrong(
       baseColor,
       config: theme.typography,
       tabularFigures: tabularFigures,
+      isRtl: isRtl,
     ),
     InkTextRole.captionMeta => BistreTypography.captionMeta(
       baseColor,
       config: theme.typography,
       tabularFigures: tabularFigures,
+      isRtl: isRtl,
     ),
     InkTextRole.sectionEyebrow =>
       BistreTypography.captionMeta(
         baseColor,
         config: theme.typography,
         tabularFigures: tabularFigures,
+        isRtl: isRtl,
       ).copyWith(
         fontSize: (theme.typography.baseFontSizePx * 0.72).clamp(10.0, 12.0),
         fontWeight: FontWeight.w600,
-        letterSpacing: 0.75,
+        letterSpacing: isRtl ? 0.0 : 0.75,
         fontFeatures: isRtl
             ? (tabularFigures
                   ? const <FontFeature>[FontFeature.tabularFigures()]
@@ -149,16 +151,8 @@ TextStyle resolveInkTextStyle(
           final other => other,
         }
       : baseWeight;
-  final zeroRtlTracking =
-      isRtl &&
-      role != InkTextRole.codeBlock &&
-      role != InkTextRole.kbdKey &&
-      style.letterSpacing != 0.0;
-  final resolved = (effectiveWeight == style.fontWeight && !zeroRtlTracking)
+  final resolved = effectiveWeight == style.fontWeight
       ? style
-      : style.copyWith(
-          fontWeight: effectiveWeight,
-          letterSpacing: zeroRtlTracking ? 0.0 : style.letterSpacing,
-        );
+      : style.copyWith(fontWeight: effectiveWeight);
   return _inkTextStyleCache[cacheKey] = resolved;
 }

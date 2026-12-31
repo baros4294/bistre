@@ -227,7 +227,7 @@ class SidebarDockHost extends MultiChildRenderObjectWidget {
 
   final DockLayoutConfig config;
   final Animation<double> progress;
-  final void Function(SidebarDockMode mode, double width, double panelWidth)
+  final void Function(SidebarDockMode mode, double width, double? panelWidth)
   onModeResolved;
 
   @override
@@ -263,7 +263,7 @@ class RenderSidebarDock extends RenderBox
 
   DockLayoutConfig _config;
   Animation<double> _progress;
-  void Function(SidebarDockMode mode, double width, double panelWidth)
+  void Function(SidebarDockMode mode, double width, double? panelWidth)
   onModeResolved;
   SidebarDockMode _mode = SidebarDockMode.docked;
   final LayerHandle<ClipRectLayer> _contentClip = LayerHandle<ClipRectLayer>();
@@ -329,9 +329,10 @@ class RenderSidebarDock extends RenderBox
     final visible = _config.open || _config.closing;
     if (!visible || panel == null) {
       _mode = SidebarDockMode.docked;
-      onModeResolved(_mode, size.width, 220.0);
+      onModeResolved(_mode, size.width, null);
       _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
       _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
+      _layoutBox(panel, BoxConstraints.tight(Size.zero), Offset.zero);
       return;
     }
 
@@ -377,7 +378,7 @@ class RenderSidebarDock extends RenderBox
   }
 
   void _paintPanel(PaintingContext context, Offset offset, RenderBox? panel) {
-    if (panel == null) {
+    if (panel == null || (!_config.open && !_config.closing)) {
       _panelClip.layer = null;
       return;
     }

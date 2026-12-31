@@ -168,6 +168,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   bool _exitInactiveScope(bool backward) {
     final parentScope = _scope.parent?.enclosingScope;
     if (parentScope == null) return false;
+    final rtl = Directionality.maybeOf(context) == TextDirection.rtl;
     final outside =
         parentScope.traversalDescendants
             .where(
@@ -180,7 +181,10 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
             .toList()
           ..sort((a, b) {
             final dy = a.rect.top.compareTo(b.rect.top);
-            return dy != 0 ? dy : a.rect.left.compareTo(b.rect.left);
+            if (dy != 0) return dy;
+            return rtl
+                ? b.rect.right.compareTo(a.rect.right)
+                : a.rect.left.compareTo(b.rect.left);
           });
     if (outside.isEmpty) return false;
     (backward ? outside.last : outside.first).requestFocus();

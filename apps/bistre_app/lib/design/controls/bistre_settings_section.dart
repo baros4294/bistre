@@ -79,35 +79,41 @@ Widget _buildSectionHeading(
   ], spacing: 2),
 );
 
-/// Vertical settings section bounded by 1 px hairline dividers.
+/// Vertical settings section with internal 1 px hairline dividers and optional
+/// editorial heading rule (zero unconditional outer double dividers).
 class BistreSettingsSection extends StatelessWidget {
   const BistreSettingsSection({
     super.key,
     this.title = '',
     this.subtitle,
     this.anchorKey,
+    this.showTopDivider,
+    this.showBottomDivider = false,
     required this.children,
   });
 
   /// Empty when the page title above already names the section (no heading repeats it).
   final String title;
   final String? subtitle, anchorKey;
+  final bool? showTopDivider;
+  final bool showBottomDivider;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final topRule = showTopDivider ?? title.isNotEmpty;
     final section = RepaintBoundary(
       child: bistreColumn([
         if (title.isNotEmpty) _buildSectionHeading(theme, title, subtitle),
         if (children.isNotEmpty)
           bistreColumn([
-            const FolioDivider(),
+            if (topRule) const FolioDivider(),
             for (var i = 0; i < children.length; i++) ...[
               if (i > 0) const FolioDivider(),
               children[i],
             ],
-            const FolioDivider(),
+            if (showBottomDivider) const FolioDivider(),
           ]),
       ], spacing: BistreSpacing.s8),
     );
@@ -126,26 +132,31 @@ Widget buildSliverSettingsSection(
   BistreThemeData theme, {
   String title = '',
   String? subtitle,
+  bool? showTopDivider,
+  bool showBottomDivider = false,
   required int itemCount,
   required IndexedWidgetBuilder itemBuilder,
-}) => SliverMainAxisGroup(
-  slivers: [
-    if (title.isNotEmpty)
-      SliverToBoxAdapter(
-        child: BistreSpacing.only(b: BistreSpacing.s8)
-            .pad(_buildSectionHeading(theme, title, subtitle)),
-      ),
-    if (itemCount > 0) ...[
-      const SliverToBoxAdapter(child: FolioDivider()),
-      SliverList.separated(
-        itemCount: itemCount,
-        separatorBuilder: (_, _) => const FolioDivider(),
-        itemBuilder: itemBuilder,
-      ),
-      const SliverToBoxAdapter(child: FolioDivider()),
+}) {
+  final topRule = showTopDivider ?? title.isNotEmpty;
+  return SliverMainAxisGroup(
+    slivers: [
+      if (title.isNotEmpty)
+        SliverToBoxAdapter(
+          child: BistreSpacing.only(b: BistreSpacing.s8)
+              .pad(_buildSectionHeading(theme, title, subtitle)),
+        ),
+      if (itemCount > 0) ...[
+        if (topRule) const SliverToBoxAdapter(child: FolioDivider()),
+        SliverList.separated(
+          itemCount: itemCount,
+          separatorBuilder: (_, _) => const FolioDivider(),
+          itemBuilder: itemBuilder,
+        ),
+        if (showBottomDivider) const SliverToBoxAdapter(child: FolioDivider()),
+      ],
     ],
-  ],
-);
+  );
+}
 
 /// Clean standardized row inside a `BistreSettingsSection` or `SliverSettingsSection`.
 class BistreSettingRow extends StatelessWidget {
@@ -157,6 +168,8 @@ class BistreSettingRow extends StatelessWidget {
     this.bottom,
     this.bottomSpacing = BistreSpacing.s12,
     this.forceStacked,
+    this.maxTrailingWidth,
+    this.clampedTrailing = false,
     this.anchorKey,
   });
 
@@ -164,7 +177,9 @@ class BistreSettingRow extends StatelessWidget {
   final String? description, anchorKey;
   final Widget? trailing, bottom;
   final double bottomSpacing;
+  final double? maxTrailingWidth;
   final bool? forceStacked;
+  final bool clampedTrailing;
 
   @override
   Widget build(BuildContext context) {
@@ -180,15 +195,14 @@ class BistreSettingRow extends StatelessWidget {
     );
     final row = BistreSpacing.xy(BistreSpacing.s4, 14).pad(
       bistreColumn([
-        // The control stays on its label's row whenever its real width fits beside a
-        // readable label (a switch, a compact picker, a short button), on a phone and at
-        // 200% text alike; only a control too wide for that drops below the label.
         trailing == null
             ? labels
             : LabelControlLayout(
                 label: labels,
                 control: trailing!,
                 forceStacked: forceStacked,
+                maxTrailingWidth: maxTrailingWidth,
+                clampedTrailing: clampedTrailing,
               ),
         if (bottom != null) ...[
           if (bottomSpacing > 0) SizedBox(height: bottomSpacing),
