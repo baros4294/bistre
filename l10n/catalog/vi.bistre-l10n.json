@@ -206,6 +206,18 @@
         }
       }
     },
+    "audio.speed_announcement": {
+      "message": "Tốc độ phát {speed}",
+      "context": "Screen reader announcement when audio playback speed changes",
+      "tone": "diagnostic",
+      "max_chars": 40,
+      "placeholders": {
+        "speed": {
+          "type": "string",
+          "example": "1.25x"
+        }
+      }
+    },
     "audio.speed_label": {
       "message": "Tốc độ phát",
       "context": "Accessible label for the vertical playback speed selector",
@@ -1095,6 +1107,22 @@
         }
       }
     },
+    "chat.branch.compare_sibling_named": {
+      "message": "Nhánh {index}: {label}",
+      "context": "Named sibling branch entry in the command palette",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "index": {
+          "type": "int",
+          "example": "2"
+        },
+        "label": {
+          "type": "string",
+          "example": "Draft"
+        }
+      }
+    },
     "chat.branch.compare_swap": {
       "message": "Đổi hai nhánh",
       "context": "Button to swap the Base and Compared branches in branch comparison",
@@ -1121,12 +1149,40 @@
         }
       }
     },
+    "chat.branch.counter_semantics": {
+      "message": "{indicator}, Nhánh",
+      "context": "Screen reader label for the branch counter button on a forked message",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {
+        "indicator": {
+          "type": "string",
+          "example": "2 / 3"
+        }
+      }
+    },
     "chat.branch.fold_title": {
       "message": "Nhánh đã gấp",
       "context": "Title on a collapsed branch fold card in the conversation feed",
       "tone": "calm_editorial",
       "max_chars": 32,
       "placeholders": {}
+    },
+    "chat.branch.row_semantics": {
+      "message": "{label}, {count, plural, other{{count} lượt}}",
+      "context": "Screen reader label for a branch row in the sidebar branch tree",
+      "tone": "diagnostic",
+      "max_chars": 72,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Branch 2"
+        },
+        "count": {
+          "type": "plural",
+          "example": "3"
+        }
+      }
     },
     "chat.branch_fold.count": {
       "message": "{count, plural, other{{count} lượt đã thu gọn}}",
@@ -3860,6 +3916,34 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "composer.attachments.summary": {
+      "message": "Đính kèm tệp: {count}",
+      "context": "Screen reader label for the staged attachments drawer toggle without total size",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "2"
+        }
+      }
+    },
+    "composer.attachments.summary_sized": {
+      "message": "Đính kèm tệp: {count} ({size})",
+      "context": "Screen reader label for the staged attachments drawer toggle with total size",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "2"
+        },
+        "size": {
+          "type": "string",
+          "example": "4.2 MB"
+        }
+      }
+    },
     "composer.draft_discard": {
       "message": "Bỏ",
       "context": "One-tap action in composer draft recovery banner to clear a resumed draft",
@@ -4142,6 +4226,22 @@
         }
       }
     },
+    "composer.tools.with_mode": {
+      "message": "{label} ({mode})",
+      "context": "Tooltip and screen reader label for the composer tools trigger when Plan mode is active",
+      "tone": "concise_action",
+      "max_chars": 56,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Show tools"
+        },
+        "mode": {
+          "type": "string",
+          "example": "Plan"
+        }
+      }
+    },
     "composer.tools_hide": {
       "message": "Ẩn tùy chọn",
       "context": "Phone composer button that closes the tray of composer options",
@@ -4171,25 +4271,56 @@
       "placeholders": {}
     },
     "desktop.alert.action_needed": {
-      "message": "Cần thao tác",
+      "message": "{title}: Cần thao tác",
       "context": "Fallback desktop OS notification body when a background run needs attention",
       "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
+      "max_chars": 80,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        }
+      }
+    },
+    "desktop.alert.approval_detail": {
+      "message": "{title}: {detail}",
+      "context": "Desktop OS notification body with specific approval detail when unmasked",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        },
+        "detail": {
+          "type": "string",
+          "example": "Run shell command"
+        }
+      }
     },
     "desktop.alert.approval_waiting": {
-      "message": "Thao tác đang chờ phê duyệt",
+      "message": "{title}: Thao tác đang chờ phê duyệt",
       "context": "Desktop OS notification body when a tool call is waiting for user approval",
       "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
+      "max_chars": 88,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        }
+      }
     },
     "desktop.alert.reply_ready": {
-      "message": "Phản hồi đã sẵn sàng",
+      "message": "{title}: Phản hồi đã sẵn sàng",
       "context": "Desktop OS notification body when an assistant reply finishes in an unfocused window",
       "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
+      "max_chars": 80,
+      "placeholders": {
+        "title": {
+          "type": "string",
+          "example": "Bistre"
+        }
+      }
     },
     "diag.attachment.not_sent": {
       "message": "Không gửi được một tệp đính kèm, nên mô hình không thấy tệp đó.",
@@ -5273,6 +5404,18 @@
       "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
+    },
+    "provider.field.api_key_count": {
+      "message": "Khóa API ({count})",
+      "context": "Section title for provider API keys when multiple keys are stored",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "2"
+        }
+      }
     },
     "provider.field.api_key_placeholder": {
       "message": "Dán khóa API của bạn...",
@@ -11695,6 +11838,18 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "studio.prompt.tool_count": {
+      "message": "{count, plural, other{{count} công cụ}}",
+      "context": "Tool count metric in the Studio prompt inspector payload summary",
+      "tone": "diagnostic",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "plural",
+          "example": "3"
+        }
+      }
+    },
     "studio.retry_step": {
       "message": "Thử lại bước",
       "context": "Action retrying indeterminate halted step",
@@ -11855,11 +12010,16 @@
       "placeholders": {}
     },
     "studio.telemetry.status": {
-      "message": "Trạng thái",
-      "context": "Telemetry row label for agent run status in Studio",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
+      "message": "Trạng thái: {status}",
+      "context": "Screen reader label pairing the status heading with the run status value",
+      "tone": "diagnostic",
+      "max_chars": 48,
+      "placeholders": {
+        "status": {
+          "type": "string",
+          "example": "Done"
+        }
+      }
     },
     "studio.telemetry.steps": {
       "message": "Bước",
@@ -11904,11 +12064,16 @@
       "placeholders": {}
     },
     "subagent.status.awaiting_approval": {
-      "message": "Chờ phê duyệt",
-      "context": "Subagent lifecycle status: waiting for user tool approval",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
+      "message": "Chờ phê duyệt: {label}",
+      "context": "Live region announcement when a named tool or subagent action awaits approval",
+      "tone": "diagnostic",
+      "max_chars": 80,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "Write file"
+        }
+      }
     },
     "subagent.status.conflict_preserved": {
       "message": "Giữ lại xung đột",

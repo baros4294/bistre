@@ -378,6 +378,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 context,
                 theme,
                 l10n,
+                newChatShortcut: ctrl.shortcutFor('new_chat'),
                 onNewChat: () {
                   ctrl.setSidebarTab(SidebarTab.chat);
                   unawaited(ctrl.createNewFolio());

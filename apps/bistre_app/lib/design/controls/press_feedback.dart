@@ -32,15 +32,20 @@ Color oklchSurfaceState(
   return _surfaceStateCache[key] = BistreHsv.blendOver(tint, base);
 }
 
-/// Translucent `text.primary` hover/press state-layer overlay (`+7-8%` hover, `+11-12%` pressed).
+/// Hover/press state-layer tint (`+7-8%` hover, `+11-12%` pressed; opaque in High Contrast).
 Color hoverPressTint(BistreThemeData theme, {required bool pressed}) =>
-    theme.inkPrimary.withValues(
-      alpha: theme.reducedEffects
-          ? (pressed ? 0.18 : 0.12)
-          : (pressed
-                ? (theme.isDark ? 0.12 : 0.11)
-                : (theme.isDark ? 0.08 : 0.07)),
-    );
+    theme.reducedEffects
+    ? (pressed
+          ? BistreHsv.blendOver(
+              theme.inkPrimary.withValues(alpha: 0.18),
+              theme.bgSurface,
+            )
+          : theme.hoverTint)
+    : theme.inkPrimary.withValues(
+        alpha: pressed
+            ? (theme.isDark ? 0.12 : 0.11)
+            : (theme.isDark ? 0.08 : 0.07),
+      );
 
 /// Responsive press and hover feedback (`docs/UI_DESIGN.md` §6):
 /// pressing snaps immediately (`0 ms`, zero bounce/overshoot), while hovering eases

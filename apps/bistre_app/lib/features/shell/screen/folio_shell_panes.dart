@@ -229,10 +229,11 @@ extension _FolioShellPanes on _FolioShellScreenState {
               expanded: open,
               semanticsLabel: toggleLabel,
               tooltip: isWide
-                  ? l10n.t(L10nKey.shellTooltipWithShortcut, {
-                      'label': toggleLabel,
-                      'shortcut': 'Ctrl+B',
-                    })
+                  ? formatHeaderTooltip(
+                      l10n,
+                      toggleLabel,
+                      ctrl.shortcutFor('sidebar'),
+                    )
                   : toggleLabel,
               onPressed: () => _nav.toggleSidebar(ctrl, isWide: isWide),
             ),

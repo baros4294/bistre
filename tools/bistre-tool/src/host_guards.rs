@@ -10,7 +10,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::allowlist_checks::AllowlistHits;
-use crate::host_guards_dart::parse_dart_platform_invocations;
+use crate::host_guards_dart::parse_dart_platform_invocations_from_tokens;
 use crate::host_guards_native::{
     parse_android_handled_methods, parse_const_string_decls, parse_linux_handled_methods,
     parse_windows_handled_methods, tokenize_code,
@@ -289,43 +289,51 @@ fn check_host_channel_method_parity_with_allowlist_and_hits(
     findings: &mut Vec<Finding>,
     hits: &mut AllowlistHits,
 ) {
-    let mut dart_sources = Vec::new();
+    let mut platform_toks = Vec::new();
+    let mut non_platform_candidates = Vec::new();
     let mut platform_consts = BTreeMap::new();
-    for (rel, src) in &idx.files {
-        if rel.starts_with("apps/bistre_app/lib/")
-            && Path::new(rel)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
-            && !rel.ends_with("_test.dart")
+    let mut any_dart = false;
+    for (rel, src) in idx.all_dart_lib_files() {
+        if rel.ends_with("_test.dart") {
+            continue;
+        }
+        any_dart = true;
+        if rel.starts_with("apps/bistre_app/lib/platform/") {
+            let toks = tokenize_code(src, true);
+            parse_const_string_decls(&toks, &mut platform_consts);
+            platform_toks.push((rel, toks));
+        } else if idx
+            .dart_file_index(rel)
+            .is_some_and(|d| d.has_method_channel_ref)
         {
-            if rel.starts_with("apps/bistre_app/lib/platform/") {
-                let toks = tokenize_code(src, true);
-                parse_const_string_decls(&toks, &mut platform_consts);
-            }
-            dart_sources.push((rel.as_str(), src.as_str()));
+            non_platform_candidates.push((rel, src));
         }
     }
-    if dart_sources.is_empty() {
+    if !any_dart {
         return;
     }
 
     let mut invocations = Vec::new();
-    for (rel, src) in &dart_sources {
-        if rel.starts_with("apps/bistre_app/lib/platform/") {
-            parse_dart_platform_invocations(rel, src, &platform_consts, &mut invocations, hits);
-        } else if src.contains("MethodChannel")
-            || src.contains("dev.bistre.app/")
-            || src.contains("bistre/desktop_host")
-            || src.contains("invokeHostChannel")
-            || src.contains("invokeChannelBool")
-            || src.contains("_invokePowerState")
-            || src.contains("phoneUseChannel")
-        {
-            let mut merged_consts = platform_consts.clone();
-            let toks = tokenize_code(src, true);
-            parse_const_string_decls(&toks, &mut merged_consts);
-            parse_dart_platform_invocations(rel, src, &merged_consts, &mut invocations, hits);
-        }
+    for (rel, toks) in &platform_toks {
+        parse_dart_platform_invocations_from_tokens(
+            rel,
+            toks,
+            &platform_consts,
+            &mut invocations,
+            hits,
+        );
+    }
+    for (rel, src) in non_platform_candidates {
+        let mut merged_consts = platform_consts.clone();
+        let toks = tokenize_code(src, true);
+        parse_const_string_decls(&toks, &mut merged_consts);
+        parse_dart_platform_invocations_from_tokens(
+            rel,
+            &toks,
+            &merged_consts,
+            &mut invocations,
+            hits,
+        );
     }
 
     let handled = collect_native_handlers_from_index(idx);

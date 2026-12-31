@@ -10,10 +10,11 @@ use std::path::Path;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::ToTokens;
+use syn::visit::{self, Visit};
 
 use crate::Finding;
 use crate::checks;
-use crate::scan_util::{skip_c_comment, skip_dart_string, to_lower_camel};
+use crate::scan_util::to_lower_camel;
 use crate::workspace::WorkspaceIndex;
 
 const SETTINGS_RS_REL: &str = "crates/bistre-protocol/src/settings.rs";
@@ -88,9 +89,11 @@ pub fn check_dead_app_settings_fields(idx: &WorkspaceIndex, findings: &mut Vec<F
     }
 
     let mut dart_idents = BTreeSet::new();
-    for (rel, src) in idx.dart_lib_files() {
-        if rel != ENGINE_SETTINGS_DART_REL {
-            extract_dart_code_idents(src, &mut dart_idents);
+    for (rel, _) in idx.dart_lib_files() {
+        if rel != ENGINE_SETTINGS_DART_REL
+            && let Some(dart_idx) = idx.dart_file_index(rel)
+        {
+            dart_idents.extend(dart_idx.code_idents.iter().cloned());
         }
     }
     report_dead_fields(
@@ -230,13 +233,13 @@ pub(crate) fn extract_settings_ui_anchors(
 fn collect_live_settings_anchors(idx: &WorkspaceIndex) -> BTreeMap<String, String> {
     let mut anchors = idx.settings_ui_anchors.clone();
 
-    if let Some(dart_src) = idx.get(SETTINGS_SEARCH_DART_REL) {
-        let mut dart_anchors = BTreeSet::new();
-        extract_dart_anchor_strings(dart_src, &mut dart_anchors);
-        for anchor in dart_anchors {
-            anchors
-                .entry(anchor)
-                .or_insert_with(|| SETTINGS_SEARCH_DART_REL.to_owned());
+    if let Some(dart_idx) = idx.dart_file_index(SETTINGS_SEARCH_DART_REL) {
+        for anchor in &dart_idx.dotted_string_literals {
+            if is_anchor_key(anchor) {
+                anchors
+                    .entry(anchor.clone())
+                    .or_insert_with(|| SETTINGS_SEARCH_DART_REL.to_owned());
+            }
         }
     }
 
@@ -303,41 +306,6 @@ fn extract_second_str_arg(stream: TokenStream) -> Option<String> {
         return Some(str_lit.value());
     }
     None
-}
-
-fn extract_dart_anchor_strings(src: &str, out: &mut BTreeSet<String>) {
-    let bytes = src.as_bytes();
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        let next_comment = skip_c_comment(bytes, i);
-        if next_comment > i {
-            i = next_comment;
-            continue;
-        }
-        if b == b'\'' || b == b'"' {
-            let quote = b;
-            let start = i + 1;
-            i = start;
-            while let Some(&ch) = bytes.get(i) {
-                if ch == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                    continue;
-                }
-                if ch == quote {
-                    if let Some(lit) = src.get(start..i)
-                        && is_anchor_key(lit)
-                    {
-                        out.insert(lit.to_owned());
-                    }
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-            continue;
-        }
-        i += 1;
-    }
 }
 
 fn is_anchor_key(s: &str) -> bool {
@@ -489,17 +457,33 @@ fn is_rust_test_filename(rel: &str) -> bool {
 }
 
 fn collect_item_idents(items: &[syn::Item], out: &mut BTreeSet<String>) {
+    let mut collector = IdentCollector { out };
     for item in items {
+        collector.visit_item(item);
+    }
+}
+
+struct IdentCollector<'a> {
+    out: &'a mut BTreeSet<String>,
+}
+
+impl<'ast> Visit<'ast> for IdentCollector<'_> {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
         if item_has_cfg_test(item) {
-            continue;
+            return;
         }
-        if let syn::Item::Mod(item_mod) = item
-            && let Some((_, inner)) = &item_mod.content
-        {
-            collect_item_idents(inner, out);
-            continue;
-        }
-        collect_token_idents(item.to_token_stream(), out);
+        visit::visit_item(self, item);
+    }
+
+    fn visit_ident(&mut self, ident: &'ast syn::Ident) {
+        let raw = ident.to_string();
+        let name = raw.strip_prefix("r#").unwrap_or(&raw);
+        self.out.insert(name.to_owned());
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        collect_token_idents(mac.tokens.clone(), self.out);
+        visit::visit_macro(self, mac);
     }
 }
 
@@ -535,37 +519,5 @@ fn collect_token_idents(stream: TokenStream, out: &mut BTreeSet<String>) {
             TokenTree::Group(group) => collect_token_idents(group.stream(), out),
             TokenTree::Punct(_) | TokenTree::Literal(_) => {}
         }
-    }
-}
-
-fn extract_dart_code_idents(src: &str, out: &mut BTreeSet<String>) {
-    let bytes = src.as_bytes();
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        let next_comment = skip_c_comment(bytes, i);
-        if next_comment > i {
-            i = next_comment;
-            continue;
-        }
-        let next_str = skip_dart_string(bytes, i, false);
-        if next_str > i {
-            i = next_str;
-            continue;
-        }
-        if b.is_ascii_alphabetic() || b == b'_' {
-            let start = i;
-            i += 1;
-            while bytes
-                .get(i)
-                .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
-            {
-                i += 1;
-            }
-            if let Some(ident) = src.get(start..i) {
-                out.insert(ident.to_owned());
-            }
-            continue;
-        }
-        i += 1;
     }
 }

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::checks;
+use crate::dart_index::{self, DartFileIndex};
 use crate::io_util::{
     collect_files_skipping, list_staged_blobs, list_workspace_paths, path_is_dir, path_is_file,
     read_string_opt,
@@ -46,6 +47,7 @@ pub struct WorkspaceIndex {
     pub(crate) app_settings_fields: Vec<settings_checks::AppSettingFieldMeta>,
     pub(crate) settings_ui_anchors: BTreeMap<String, String>,
     pub(crate) c_abi_exports: BTreeMap<String, Vec<orphan_checks::c_abi::CAbiExport>>,
+    pub(crate) dart_index: BTreeMap<String, DartFileIndex>,
 }
 
 impl WorkspaceIndex {
@@ -60,7 +62,11 @@ impl WorkspaceIndex {
             let loaded = read_text_files_parallel(repo_root, &paths)?;
             (paths, loaded)
         };
-        Ok(Self::from_files_only(repo_root, tracked_paths, files))
+        let mut idx = Self::from_files_only(repo_root, tracked_paths, files);
+        if !staged {
+            idx.dart_index = dart_index::build_dart_index(&idx.files)?;
+        }
+        Ok(idx)
     }
 
     /// Loads tracked UTF-8 files via `git ls-files` when `repo_root` is a git repository or
@@ -84,6 +90,9 @@ impl WorkspaceIndex {
             .into_iter()
             .collect();
         let mut idx = Self::from_files_only(repo_root, tracked_paths, files);
+        if let Ok(dart_index) = dart_index::build_dart_index(&idx.files) {
+            idx.dart_index = dart_index;
+        }
         idx.populate_rust_meta();
         idx
     }
@@ -91,7 +100,9 @@ impl WorkspaceIndex {
     fn walk_files_only(repo_root: &Path) -> Result<Self, String> {
         let tracked_paths = collect_walk_paths(repo_root);
         let files = read_text_files_parallel(repo_root, &tracked_paths)?;
-        Ok(Self::from_files_only(repo_root, tracked_paths, files))
+        let mut idx = Self::from_files_only(repo_root, tracked_paths, files);
+        idx.dart_index = dart_index::build_dart_index(&idx.files)?;
+        Ok(idx)
     }
 
     fn from_files_only(
@@ -109,6 +120,7 @@ impl WorkspaceIndex {
             app_settings_fields: Vec::new(),
             settings_ui_anchors: BTreeMap::new(),
             c_abi_exports: BTreeMap::new(),
+            dart_index: BTreeMap::new(),
         }
     }
 
@@ -127,12 +139,17 @@ impl WorkspaceIndex {
             let Ok(ast) = syn::parse_file(src) else {
                 continue;
             };
-            if let Some(src_rel) = orphan_checks::crate_src_root(rel) {
-                let refs = orphan_checks::collect_referenced_files(&src_rel, rel, &ast);
+            let src_rel = orphan_checks::crate_src_root(rel);
+            let is_root = src_rel
+                .as_deref()
+                .is_some_and(|s| orphan_checks::is_crate_root(s, rel));
+            let decls = extract_external_mod_decls(rel, is_root, &ast);
+            if src_rel.is_some() {
+                let refs = orphan_checks::collect_referenced_files_with_mods(rel, &decls, &ast);
                 orphan_refs.insert(rel.clone(), refs);
             }
             if rel.starts_with("crates/") {
-                mod_decls.insert(rel.clone(), extract_external_mod_decls(rel, &ast));
+                mod_decls.insert(rel.clone(), decls);
                 if let Some(idents) = settings_checks::extract_crate_idents(rel, &ast) {
                     crate_rust_idents.insert(rel.clone(), idents);
                 }
@@ -160,6 +177,12 @@ impl WorkspaceIndex {
     #[must_use]
     pub(crate) fn get(&self, rel: &str) -> Option<&str> {
         self.files.get(rel).map(String::as_str)
+    }
+
+    /// Returns precomputed Dart lexical facts for `rel`, if indexed.
+    #[must_use]
+    pub(crate) fn dart_file_index(&self, rel: &str) -> Option<&DartFileIndex> {
+        self.dart_index.get(rel)
     }
 
     /// Returns true if `rel` is a tracked test file (integration test or `#[cfg(test)]` module).
@@ -288,10 +311,23 @@ fn read_text_files_parallel(
     Ok(out)
 }
 
-/// Extracts external `mod` declarations from `ast` as `(local_cfg_test, candidate_paths)`.
-pub(crate) fn extract_external_mod_decls(parent_rel: &str, ast: &syn::File) -> ExternalModDecls {
+/// Extracts external `mod` declarations from `ast` as `(local_cfg_test, candidate_paths)`,
+/// tracking both `#[cfg(test)]` propagation and nested inline `mod` directory segments in one walk.
+pub(crate) fn extract_external_mod_decls(
+    parent_rel: &str,
+    is_root: bool,
+    ast: &syn::File,
+) -> ExternalModDecls {
     let mut out = Vec::new();
-    collect_external_mod_decls(parent_rel, &ast.items, false, &mut out);
+    let mut inline_dirs = Vec::new();
+    collect_external_mod_decls(
+        parent_rel,
+        is_root,
+        &ast.items,
+        false,
+        &mut inline_dirs,
+        &mut out,
+    );
     out
 }
 
@@ -334,15 +370,20 @@ pub(crate) fn compute_test_modules_from_decls(
 pub(crate) fn compute_test_modules(parsed: &BTreeMap<String, syn::File>) -> BTreeSet<String> {
     let decls: BTreeMap<String, ExternalModDecls> = parsed
         .iter()
-        .map(|(rel, ast)| (rel.clone(), extract_external_mod_decls(rel, ast)))
+        .map(|(rel, ast)| {
+            let is_root = orphan_checks::is_crate_root_path(rel);
+            (rel.clone(), extract_external_mod_decls(rel, is_root, ast))
+        })
         .collect();
     compute_test_modules_from_decls(&decls)
 }
 
 fn collect_external_mod_decls(
     parent_rel: &str,
+    is_root: bool,
     items: &[syn::Item],
     in_cfg_test: bool,
+    inline_dirs: &mut Vec<String>,
     out: &mut ExternalModDecls,
 ) {
     for item in items {
@@ -351,56 +392,72 @@ fn collect_external_mod_decls(
         };
         let item_is_test = in_cfg_test || checks::has_cfg_test(&item_mod.attrs);
         if let Some((_, inner_items)) = &item_mod.content {
-            collect_external_mod_decls(parent_rel, inner_items, item_is_test, out);
+            let segment = checks::extract_path_attr(&item_mod.attrs)
+                .unwrap_or_else(|| item_mod.ident.to_string());
+            inline_dirs.push(segment);
+            collect_external_mod_decls(
+                parent_rel,
+                is_root,
+                inner_items,
+                item_is_test,
+                inline_dirs,
+                out,
+            );
+            inline_dirs.pop();
             continue;
         }
-        out.push((item_is_test, resolve_mod_targets(parent_rel, item_mod)));
+        out.push((
+            item_is_test,
+            resolve_mod_targets(parent_rel, is_root, inline_dirs, item_mod),
+        ));
     }
 }
 
-fn resolve_mod_targets(parent_rel: &str, item_mod: &syn::ItemMod) -> Vec<String> {
-    let parent_dir = match parent_rel.rsplit_once('/') {
-        Some((dir, _)) => dir,
-        None => "",
+fn resolve_mod_targets(
+    parent_rel: &str,
+    is_root: bool,
+    inline_dirs: &[String],
+    item_mod: &syn::ItemMod,
+) -> Vec<String> {
+    let (parent_dir, parent_name) = match parent_rel.rsplit_once('/') {
+        Some((dir, name)) => (dir, name),
+        None => ("", parent_rel),
     };
-    let parent_name = match parent_rel.rsplit_once('/') {
-        Some((_, name)) => name,
-        None => parent_rel,
-    };
-
-    if let Some(explicit_path) = checks::extract_path_attr(&item_mod.attrs) {
-        let joined = if parent_dir.is_empty() {
-            explicit_path
-        } else {
-            format!("{parent_dir}/{explicit_path}")
-        };
-        return vec![normalize_rel_path(&joined)];
-    }
-
-    let mod_name = item_mod.ident.to_string();
-    let is_root_mod = matches!(parent_name, "lib.rs" | "main.rs" | "mod.rs");
-    let base_dir = if is_root_mod {
+    let is_root_mod = is_root || matches!(parent_name, "lib.rs" | "main.rs" | "mod.rs");
+    let mut base = if is_root_mod {
         parent_dir.to_owned()
     } else {
         let stem = parent_name.strip_suffix(".rs").unwrap_or(parent_name);
-        if parent_dir.is_empty() {
-            stem.to_owned()
-        } else {
-            format!("{parent_dir}/{stem}")
-        }
+        join_posix(parent_dir, stem)
     };
+    for seg in inline_dirs {
+        base = join_posix(&base, seg);
+    }
 
-    let join = |sub: &str| -> String {
-        if base_dir.is_empty() {
-            sub.to_owned()
+    if let Some(explicit) = checks::extract_path_attr(&item_mod.attrs) {
+        let mut targets = Vec::new();
+        if inline_dirs.is_empty() {
+            targets.push(normalize_posix_rel(&join_posix(parent_dir, &explicit)));
         } else {
-            format!("{base_dir}/{sub}")
+            targets.push(normalize_posix_rel(&join_posix(&base, &explicit)));
+            targets.push(normalize_posix_rel(&join_posix(parent_dir, &explicit)));
         }
-    };
+        return targets;
+    }
+
+    let mod_name = item_mod.ident.to_string();
     vec![
-        normalize_rel_path(&join(&format!("{mod_name}.rs"))),
-        normalize_rel_path(&join(&format!("{mod_name}/mod.rs"))),
+        normalize_posix_rel(&join_posix(&base, &format!("{mod_name}.rs"))),
+        normalize_posix_rel(&join_posix(&base, &format!("{mod_name}/mod.rs"))),
     ]
+}
+
+pub(crate) fn join_posix(base: &str, sub: &str) -> String {
+    if base.is_empty() {
+        sub.to_owned()
+    } else {
+        format!("{base}/{sub}")
+    }
 }
 
 fn normalize_rel_path(raw: &str) -> String {

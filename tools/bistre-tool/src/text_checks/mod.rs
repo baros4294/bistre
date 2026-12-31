@@ -41,13 +41,15 @@ fn is_scannable_text(rel: &str, hits: &mut AllowlistHits) -> bool {
 pub(crate) const AUDITED_ESCAPED_EM_DASH_FILES: &[&str] =
     &["apps/bistre_app/lib/features/chat/timeline/activity_timeline_helpers.dart"];
 
-fn has_forbidden_escaped_em_dash(rel: &str, line: &str, hits: &mut AllowlistHits) -> bool {
-    let ext = Path::new(rel).extension();
-    let is_l10n_json =
-        rel.starts_with("l10n/catalog/") && ext.is_some_and(|e| e.eq_ignore_ascii_case("json"));
-    let is_dart_prod = is_prod_dart_file(rel);
-    let is_rust_prod = is_prod_rust_crate_file(rel);
-    if !(is_l10n_json || is_dart_prod || is_rust_prod) {
+fn has_forbidden_escaped_em_dash(
+    rel: &str,
+    line: &str,
+    is_l10n_json: bool,
+    is_dart_prod: bool,
+    is_rust_prod: bool,
+    hits: &mut AllowlistHits,
+) -> bool {
+    if !line.contains("2014") {
         return false;
     }
     let lower = line.to_ascii_lowercase();
@@ -84,6 +86,18 @@ pub(crate) fn scan_text_file_with_hits(
     crate::doc_checks::scan_temporal_labels(rel, text, findings);
     scan_dart_deprecated_shims(rel, text, findings);
 
+    let ext = Path::new(rel).extension();
+    let is_l10n_json =
+        rel.starts_with("l10n/catalog/") && ext.is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    let is_dart_prod = is_prod_dart_file(rel);
+    let is_rust_prod = is_prod_rust_crate_file(rel);
+    let check_escaped_em_dash =
+        (is_l10n_json || is_dart_prod || is_rust_prod) && text.contains("2014");
+    let has_em_dash = text.contains('\u{2014}');
+    let pk_begin = "-----BEGIN ";
+    let pk_end = "PRIVATE KEY-----";
+    let has_pk = text.contains(pk_end);
+
     let cred_prefixes: [(String, usize); 5] = [
         (["sk-", "proj-"].concat(), 20),
         (["sk-", "ant-"].concat(), 20),
@@ -91,12 +105,27 @@ pub(crate) fn scan_text_file_with_hits(
         (["gh", "p_"].concat(), 36),
         (["github", "_pat_"].concat(), 22),
     ];
-    let pk_begin = "-----BEGIN ";
-    let pk_end = "PRIVATE KEY-----";
+    let has_cred = cred_prefixes
+        .iter()
+        .any(|(prefix, _)| text.contains(prefix.as_str()));
+
+    if !has_em_dash && !check_escaped_em_dash && !has_pk && !has_cred {
+        return;
+    }
 
     for (idx, line) in text.lines().enumerate() {
         let line_no = idx + 1;
-        if line.contains('\u{2014}') || has_forbidden_escaped_em_dash(rel, line, hits) {
+        if (has_em_dash && line.contains('\u{2014}'))
+            || (check_escaped_em_dash
+                && has_forbidden_escaped_em_dash(
+                    rel,
+                    line,
+                    is_l10n_json,
+                    is_dart_prod,
+                    is_rust_prod,
+                    hits,
+                ))
+        {
             findings.push(Finding::error(
                 rel,
                 line_no,
@@ -105,7 +134,7 @@ pub(crate) fn scan_text_file_with_hits(
                 "Replace U+2014 with plain ASCII punctuation such as a hyphen, colon, or parentheses (see `SOUL.md`).",
             ));
         }
-        if line.contains(pk_begin) && line.contains(pk_end) {
+        if has_pk && line.contains(pk_begin) && line.contains(pk_end) {
             findings.push(Finding::error(
                 rel,
                 line_no,
@@ -114,24 +143,26 @@ pub(crate) fn scan_text_file_with_hits(
                 "Remove private keys from tracked files and load them from the OS vault (see `docs/ARCHITECTURE.md`).",
             ));
         }
-        for (prefix, min_tail) in &cred_prefixes {
-            if let Some(pos) = line.find(prefix.as_str()) {
-                let tail_start = pos + prefix.len();
-                let tail_len = line.get(tail_start..).map_or(0, |s| {
-                    s.bytes()
-                        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
-                        .count()
-                });
-                if tail_len >= *min_tail {
-                    findings.push(Finding::error(
-                        rel,
-                        line_no,
-                        "secret-leak",
-                        format!(
-                            "Hardcoded credential leak: token matching `{prefix}...` found in tracked source."
-                        ),
-                        "Remove secrets from tracked files and load them from the OS vault or environment (see `docs/ARCHITECTURE.md`).",
-                    ));
+        if has_cred {
+            for (prefix, min_tail) in &cred_prefixes {
+                if let Some(pos) = line.find(prefix.as_str()) {
+                    let tail_start = pos + prefix.len();
+                    let tail_len = line.get(tail_start..).map_or(0, |s| {
+                        s.bytes()
+                            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
+                            .count()
+                    });
+                    if tail_len >= *min_tail {
+                        findings.push(Finding::error(
+                            rel,
+                            line_no,
+                            "secret-leak",
+                            format!(
+                                "Hardcoded credential leak: token matching `{prefix}...` found in tracked source."
+                            ),
+                            "Remove secrets from tracked files and load them from the OS vault or environment (see `docs/ARCHITECTURE.md`).",
+                        ));
+                    }
                 }
             }
         }
@@ -139,7 +170,7 @@ pub(crate) fn scan_text_file_with_hits(
 }
 
 fn scan_dart_deprecated_shims(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !is_prod_dart_file(rel) {
+    if !is_prod_dart_file(rel) || (!text.contains("@Deprecated") && !text.contains("@deprecated")) {
         return;
     }
     for (idx, line) in text.lines().enumerate() {

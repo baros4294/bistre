@@ -138,7 +138,10 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
         source: ActionSourceKind.builtinCommand,
         icon: BistreUiIcon.branchTree,
         label: branch.label.isNotEmpty
-            ? '${l10n.t(L10nKey.chatBranchCompareSibling, {'index': branch.branchNumber})}: ${branch.label}'
+            ? l10n.t(L10nKey.chatBranchCompareSiblingNamed, {
+                'index': branch.branchNumber,
+                'label': bidiIsolateAuto(branch.label),
+              })
             : l10n.t(L10nKey.chatBranchCompareSibling, {
                 'index': branch.branchNumber,
               }),
@@ -200,6 +203,21 @@ List<CommandPaletteEntry> buildCommandPaletteEntries({
   return <CommandPaletteEntry>[for (final item in proj.items) ?byId[item.id]];
 }
 
+@visibleForTesting
+List<CommandPaletteEntry> buildCommandPaletteModelEntries(
+  FolioController ctrl,
+  String section,
+  String providerId,
+  String providerName,
+  String defaultModel,
+) => _modelEntries(
+  ctrl,
+  section,
+  providerId,
+  providerName,
+  defaultModel,
+).toList();
+
 Iterable<CommandPaletteEntry> _modelEntries(
   FolioController ctrl,
   String section,
@@ -208,24 +226,35 @@ Iterable<CommandPaletteEntry> _modelEntries(
   String defaultModel,
 ) {
   final loaded = ctrl.modelsForProvider(providerId);
-  final ids = loaded.isNotEmpty
-      ? loaded.map((m) => m.id)
+  final entries = loaded.isNotEmpty
+      ? loaded.map((m) {
+          final name = m.displayName.trim();
+          return (
+            id: m.id,
+            label: bidiIsolateLtr(name.isNotEmpty ? name : m.id),
+          );
+        })
       : (defaultModel.trim().isEmpty
-            ? const <String>[]
-            : <String>[defaultModel.trim()]);
+            ? const <({String id, String label})>[]
+            : <({String id, String label})>[
+                (
+                  id: defaultModel.trim(),
+                  label: bidiIsolateLtr(defaultModel.trim()),
+                ),
+              ]);
   return [
-    for (final id in ids)
+    for (final entry in entries)
       (
         section: section,
         source: ActionSourceKind.builtinCommand,
         icon: BistreUiIcon.sliders,
-        label: id,
+        label: entry.label,
         shortcut: providerName,
         isKeyCombo: false,
         onRun: () => unawaited(
           ctrl.providerCatalogController.setActiveProviderAndModel(
             providerId,
-            id,
+            entry.id,
             forOpenChat: true,
           ),
         ),

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use bistre_protocol::{
     BinWriter, BinaryRpcPayload, BistreResult, ChatFile, ModelCatalogInfo, ProviderModelInfo,
     ResolveContextResponse, RestoreDatabaseResult, RewindExecutionResult, RewindFileAction,
-    RewindPreview, SearchHit, StorageFileEntry, StorageStats, UnreadDoneEntry, UpdateCheckResult,
+    RewindPreview, StorageFileEntry, StorageStats, UnreadDoneEntry, UpdateCheckResult,
 };
 
 use crate::context::context_breakdown::{ContextBreakdown, ContextCategoryKind};
@@ -184,7 +184,6 @@ pub(super) fn write_provider_models(
 }
 
 pub(super) fn write_rewind_preview(w: &mut BinWriter<'_>, p: &RewindPreview) -> BistreResult<()> {
-    w.write_str(&p.thread_id)?;
     w.write_len(p.files.len())?;
     for f in &p.files {
         w.write_str(&f.file_path)?;
@@ -192,13 +191,7 @@ pub(super) fn write_rewind_preview(w: &mut BinWriter<'_>, p: &RewindPreview) -> 
         w.write_str(&f.diff_text)?;
         w.write_bool(f.is_binary);
         w.write_bool(f.has_external_conflict);
-        w.write_str(&f.current_blake3)?;
-        w.write_str(&f.expected_blake3)?;
-        w.write_str(&f.target_blake3)?;
-        w.write_strings(&f.checkpoint_ids)?;
     }
-    w.write_u32(p.total_checkpoints);
-    w.write_bool(p.has_conflicts);
     w.write_bool(p.active_run_blocking);
     Ok(())
 }
@@ -208,8 +201,6 @@ pub(super) fn write_rewind_execution_result(
     r: &RewindExecutionResult,
 ) -> BistreResult<()> {
     w.write_strings(&r.restored_files)?;
-    w.write_strings(&r.skipped_files)?;
-    w.write_strings(&r.safety_checkpoint_ids)?;
     w.write_bool(r.conversation_rewound);
     Ok(())
 }
@@ -219,7 +210,6 @@ pub(super) fn write_opt_raw_exchange(
     opt: Option<&RawExchange>,
 ) -> BistreResult<()> {
     w.write_opt(opt, |w, x| {
-        w.write_str(&x.request_id)?;
         w.write_str(&x.url)?;
         w.write_str(&x.request_body)?;
         w.write_str(&x.response)?;
@@ -272,7 +262,6 @@ pub(super) fn write_context_breakdown(
             .map(bistre_protocol::MoneyMicros::as_micros),
     );
     w.write_opt_u32(b.prompt_cache_hit_pct.map(u32::from));
-    w.write_bool(b.exact_tokens);
     Ok(())
 }
 
@@ -333,25 +322,6 @@ pub(super) fn write_resolve_context_response(
         w.write_bool(i.truncated);
         w.write_bool(i.ok);
         w.write_opt_str(i.error_detail.as_deref())?;
-    }
-    Ok(())
-}
-
-pub(super) fn write_search_hits(w: &mut BinWriter<'_>, items: &[SearchHit]) -> BistreResult<()> {
-    w.write_len(items.len())?;
-    for h in items {
-        w.write_str(&h.node_id)?;
-        w.write_str(&h.thread_id)?;
-        w.write_str(&h.thread_title)?;
-        w.write_str(&h.workspace_id)?;
-        w.write_str(h.role.as_str())?;
-        w.write_str(&h.snippet)?;
-        w.write_len(h.highlight_ranges.len())?;
-        for r in &h.highlight_ranges {
-            w.write_u32(r.start);
-            w.write_u32(r.end);
-        }
-        w.write_i64(h.created_at_ms);
     }
     Ok(())
 }

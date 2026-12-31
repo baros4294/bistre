@@ -25,7 +25,9 @@ pub use history::{
     encode_node_records, encode_projected_node, encode_projected_nodes, encode_thread_summaries,
     encode_thread_summary, encode_tree_outline,
 };
-pub(crate) use history::{read_projected_nodes, write_projected_nodes};
+pub(crate) use history::{
+    read_projected_nodes, write_projected_attachments, write_projected_nodes,
+};
 pub use record_codecs::{
     BinaryRpcPayload, decode_assistant, decode_assistants, decode_background_tasks,
     decode_checkpoints, decode_default_models, decode_health, decode_linux_clipboard,
@@ -42,6 +44,7 @@ pub use record_codecs::{
 pub use snapshot_fields::{
     AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS,
     ProjectedProviderProfile, clip_chars, truncate_chars_in_place, write_background_task,
+    write_search_hits,
 };
 pub(crate) use snapshot_fields::{read_settings_wire, write_settings_wire};
 pub use snapshots::{

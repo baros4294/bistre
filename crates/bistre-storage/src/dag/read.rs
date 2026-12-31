@@ -80,7 +80,10 @@ fn load_secondary_edges_by_id(
     Ok(map)
 }
 
-fn opt_row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> BistreResult<Option<&'a str>> {
+pub(crate) fn opt_row_str<'a>(
+    r: &'a rusqlite::Row<'_>,
+    idx: usize,
+) -> BistreResult<Option<&'a str>> {
     let corrupt = || err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT);
     match r.get_ref(idx).map_err(map_sqlite_err)? {
         rusqlite::types::ValueRef::Null => Ok(None),
@@ -185,30 +188,27 @@ pub(crate) fn try_fast_decode_message_payload(
     })
 }
 
-fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &Arc<str>) -> BistreResult<DagNode> {
-    let id = NodeId::parse(row_str(r, 0)?)?;
-    let primary_parent = match r.get_ref(1).map_err(map_sqlite_err)? {
-        rusqlite::types::ValueRef::Text(bytes) => {
-            let s = std::str::from_utf8(bytes).map_err(|_| {
-                err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT)
-            })?;
-            Some(NodeId::parse(s)?)
-        }
-        rusqlite::types::ValueRef::Null => None,
-        _ => {
-            return Err(err_detail(
-                DiagnosticKey::InternalError,
-                crate::STORAGE_DETAIL_CORRUPT,
-            ));
-        }
-    };
-    let kind = NodeKind::parse(row_str(r, 2)?);
-    let payload_json = row_str(r, 6)?;
+pub(crate) fn map_dag_payload_row(
+    r: &rusqlite::Row<'_>,
+    thread_id: &Arc<str>,
+) -> BistreResult<DagNode> {
+    map_dag_payload_row_at(r, 0, thread_id)
+}
+
+pub(crate) fn map_dag_payload_row_at(
+    r: &rusqlite::Row<'_>,
+    offset: usize,
+    thread_id: &Arc<str>,
+) -> BistreResult<DagNode> {
+    let id = NodeId::parse(row_str(r, offset)?)?;
+    let primary_parent = opt_row_str(r, offset + 1)?.map(NodeId::parse).transpose()?;
+    let kind = NodeKind::parse(row_str(r, offset + 2)?);
+    let payload_json = row_str(r, offset + 6)?;
     let payload = if kind == NodeKind::Message
         && let Some(fast) = try_fast_decode_message_payload(
-            row_str(r, 3)?,
-            row_str(r, 4)?,
-            opt_row_str(r, 5)?,
+            row_str(r, offset + 3)?,
+            row_str(r, offset + 4)?,
+            opt_row_str(r, offset + 5)?,
             payload_json,
         ) {
         fast
@@ -216,7 +216,7 @@ fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &Arc<str>) -> BistreRes
         serde_json::from_str::<NodePayload>(payload_json)
             .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT))?
     };
-    let created_at_ms: i64 = r.get(7).map_err(map_sqlite_err)?;
+    let created_at_ms: i64 = r.get(offset + 7).map_err(map_sqlite_err)?;
     let parents = primary_parent.map_or_else(NodeParents::empty, NodeParents::one);
     Ok(DagNode {
         id,
@@ -313,11 +313,9 @@ pub(super) fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResu
         .collect()
 }
 
-pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = e.parent_id WHERE b.depth < ?3 ) SELECT n.thread_id, n.id, n.kind, n.payload_json, n.created_at_ms FROM branch b CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = b.id ORDER BY b.depth DESC";
+pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = e.parent_id WHERE b.depth < ?3 ) SELECT n.id, n.parent_id, n.kind, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms, (SELECT group_concat(e.parent_id, ',' ORDER BY e.ord ASC) FROM dag_edges e WHERE e.thread_id = ?1 AND e.child_id = n.id AND e.ord > 0) FROM branch b CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = b.id";
 
 pub(crate) const LOAD_REACHABLE_DAG_SUBGRAPH_SQL: &str = "WITH RECURSIVE reachable(id) AS ( SELECT id FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION SELECT CASE WHEN leg.k = 0 THEN e.parent_id ELSE substr(n.payload_json, instr(n.payload_json, '\"folded_branch_head\":\"') + 22, 64) END FROM reachable r CROSS JOIN (SELECT 0 AS k UNION ALL SELECT 1 AS k) leg LEFT JOIN dag_edges e ON leg.k = 0 AND e.thread_id = ?1 AND e.child_id = r.id LEFT JOIN nodes n ON leg.k = 1 AND n.thread_id = ?1 AND n.id = r.id AND n.kind = 'branch_fold' WHERE (leg.k = 0 AND e.parent_id IS NOT NULL) OR (leg.k = 1 AND instr(n.payload_json, '\"folded_branch_head\":\"') > 0) LIMIT ?3 + 1 ) SELECT n.id, n.parent_id, n.kind, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms, (SELECT group_concat(e.parent_id, ',' ORDER BY e.ord ASC) FROM dag_edges e WHERE e.thread_id = ?1 AND e.child_id = n.id AND e.ord > 0) FROM reachable r CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = r.id ORDER BY n.created_at_ms ASC, n.rowid ASC";
-
-const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
 
 pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY created_at_ms ASC, rowid ASC";
 pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 ORDER BY created_at_ms ASC, rowid ASC";
@@ -404,46 +402,42 @@ pub(super) fn walk_dag_branch_on(
 ) -> BistreResult<Vec<DagNode>> {
     let probe_depth = crate::MAX_BRANCH_DEPTH;
     let head_hex = head_id.to_hex();
-    let rows = query_all(
-        &snap,
-        WALK_DAG_BRANCH_SQL,
-        params![thread_id, head_hex.as_str(), probe_depth],
-        map_raw_node_row,
-    )?;
-    if rows.is_empty() {
-        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-    }
-    if i64::try_from(rows.len()).unwrap_or(i64::MAX) > probe_depth {
-        return Err(err_detail(
-            DiagnosticKey::InvalidInput,
-            "dag_traversal_limit",
-        ));
-    }
-    let edge_rows = query_all(
-        &snap,
-        WALK_DAG_BRANCH_EDGES_SQL,
-        params![thread_id, head_hex.as_str(), probe_depth],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-    )?;
-    let mut edges: HashMap<String, Vec<NodeId>> = HashMap::with_capacity(rows.len());
-    for (child_id, parent_raw) in edge_rows {
-        edges
-            .entry(child_id)
-            .or_default()
-            .push(NodeId::parse(&parent_raw)?);
-    }
-    let mut seen = HashSet::with_capacity(rows.len());
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        if !seen.insert(row.1.clone()) {
+    #[cfg(test)]
+    crate::query_util::record_sql_for_test(WALK_DAG_BRANCH_SQL);
+    let mut stmt = snap
+        .prepare_cached(WALK_DAG_BRANCH_SQL)
+        .map_err(map_sqlite_err)?;
+    let mut rows = stmt
+        .query(params![thread_id, head_hex.as_str(), probe_depth])
+        .map_err(map_sqlite_err)?;
+    let shared_thread_id: Arc<str> = Arc::from(thread_id);
+    let mut seen: HashSet<NodeId> = HashSet::new();
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().map_err(map_sqlite_err)? {
+        if i64::try_from(out.len()).unwrap_or(i64::MAX) >= probe_depth {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "dag_traversal_limit",
+            ));
+        }
+        let mut node = map_dag_payload_row(r, &shared_thread_id)?;
+        if !seen.insert(node.id) {
             return Err(err_detail(
                 DiagnosticKey::InvalidInput,
                 "dag_cycle_detected",
             ));
         }
-        let parents = edges.remove(&row.1).unwrap_or_default();
-        out.push(decode_dag_node_with_parents(row, parents)?);
+        if let Some(extra_csv) = opt_row_str(r, 8)? {
+            for raw in extra_csv.split(',') {
+                node.parents.push(NodeId::parse(raw)?);
+            }
+        }
+        out.push(node);
     }
+    if out.is_empty() {
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+    }
+    out.reverse();
     Ok(out)
 }
 

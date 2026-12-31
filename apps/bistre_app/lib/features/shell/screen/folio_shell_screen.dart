@@ -198,6 +198,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       settingsOpen: ctrl.settingsOpen,
       hasSettingsSubpage:
           ctrl.settingsOpen && (_settingsBackHandler?.call() ?? false),
+      hasActiveModal: hasShellModalOverlayOpen(ctrl),
       mobileDrawerOpen: !_nav.isWide && _nav.mobileDrawer.isOpenOrOpening,
     );
     if (action == ShellBackAction.dismissPopover ||

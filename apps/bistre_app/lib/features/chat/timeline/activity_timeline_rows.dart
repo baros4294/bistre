@@ -296,7 +296,9 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     open: widget.entry.status == 'awaiting_approval',
     reduceMotionOverride: widget.reduceMotionOverride,
     childBuilder: (_) => BistreLiveStatus(
-      announcement: '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
+      announcement: l10n.t(L10nKey.subagentStatusAwaitingApproval, {
+        'label': bidiIsolateAuto(label),
+      }),
       excludeSemantics: false,
       child: bistreColumn([
         const FolioDivider(),

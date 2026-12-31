@@ -31,6 +31,13 @@ jobs:
       actions: read # list the CI runs of this commit
       contents: read # check whether a published GitHub Release already exists for this tag
     steps:
+      - name: Checkout workflow scripts from main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Require a full CI run that passed on this commit
         shell: bash
         env:
@@ -38,131 +45,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           REF_TYPE: ${{ github.ref_type }}
-        run: |
-          python3 - <<'PY'
-          import json, os, re, shutil, subprocess, sys, time
-
-          gh_bin = shutil.which("gh") or "gh"
-          repo = os.environ["REPO"]
-          sha = os.environ["SHA"]
-          ref_type = os.environ.get("REF_TYPE", "")
-          release_tag = os.environ.get("RELEASE_TAG", "")
-          retry_delay = float(os.environ.get("RELEASE_CI_RETRY_DELAY_SECONDS", "5"))
-
-          REQUIRED_CI_JOBS = (
-              "Linux Rust Lint",
-              "Linux Rust Test (1)",
-              "Linux Rust Test (2)",
-              "Linux Flutter Test",
-              "Linux Desktop",
-              "Linux Android Lint & Test",
-              "Linux Android APK",
-              "Linux Callgrind",
-              "Windows Rust (1)",
-              "Windows Rust (2)",
-              "Windows Desktop",
-              "ci-gate",
-          )
-          HTTP_NET_RE = re.compile(
-              r"(?:^|[^a-z0-9#/])(?:429|500|502|503|504)(?:[^a-z0-9/]|$)|too many requests|bad gateway|"
-              r"service unavailable|gateway timeout|internal server error|connection reset|connection refused|"
-              r"broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|"
-              r"no such host|(?:^|[^a-z0-9])eof(?:[^a-z0-9]|$)"
-          )
-
-          def gh_retry(args: list[str]) -> str:
-              for attempt in range(1, 4):
-                  proc = subprocess.run([gh_bin, *args], capture_output=True, text=True)
-                  if proc.returncode == 0:
-                      return proc.stdout
-                  err_lc = f"{proc.stderr}\n{proc.stdout}".lower()
-                  if attempt < 3 and HTTP_NET_RE.search(err_lc):
-                      time.sleep(retry_delay)
-                      continue
-                  sys.stderr.write(proc.stderr or proc.stdout)
-                  raise SystemExit(proc.returncode)
-              raise AssertionError("unreachable")
-
-          def parse_json_pages(raw: str) -> list:
-              items, dec, idx, n = [], json.JSONDecoder(), 0, len(raw)
-              while idx < n:
-                  while idx < n and raw[idx].isspace():
-                      idx += 1
-                  if idx >= n:
-                      break
-                  obj, idx = dec.raw_decode(raw, idx)
-                  items.extend(obj if isinstance(obj, list) else [obj])
-              return items
-
-          def missing_required_jobs(run_id: int) -> list[str]:
-              raw = gh_retry(["api", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100"])
-              jobs = [
-                  j
-                  for page in parse_json_pages(raw)
-                  if isinstance(page, dict)
-                  for j in (page.get("jobs") or [])
-                  if isinstance(j, dict)
-              ]
-              passed = {
-                  str(j.get("name") or "")
-                  for j in jobs
-                  if j.get("conclusion") == "success" and j.get("status", "completed") == "completed"
-              }
-              return [name for name in REQUIRED_CI_JOBS if name not in passed]
-
-          runs_raw = gh_retry(
-              ["api", "--paginate", f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&head_sha={sha}&per_page=100"]
-          )
-          runs = [
-              r
-              for page in parse_json_pages(runs_raw)
-              if isinstance(page, dict)
-              for r in (page.get("workflow_runs") or [])
-              if isinstance(r, dict)
-              and r.get("head_branch", "main") == "main"
-              and r.get("event") in ("push", "workflow_dispatch", "schedule")
-              and r.get("status") == "completed"
-              and r.get("conclusion") == "success"
-              and r.get("id") is not None
-          ]
-          runs.sort(key=lambda r: int(r["id"]), reverse=True)
-
-          verified_run_id = None
-          latest_failure: tuple[int, list[str]] | None = None
-          for run in runs:
-              run_id = int(run["id"])
-              missing = missing_required_jobs(run_id)
-              if not missing:
-                  verified_run_id = run_id
-                  break
-              if latest_failure is None:
-                  latest_failure = (run_id, missing)
-
-          if verified_run_id is None:
-              if latest_failure is not None:
-                  run_id, missing = latest_failure
-                  raise SystemExit(
-                      f"ERROR: no full CI run passed on {sha}; passing main run {run_id} is missing required jobs: "
-                      f"{', '.join(missing)}. Dispatch a full CI run with: gh workflow run ci.yml --ref main -f full=true"
-                  )
-              raise SystemExit(
-                  f"ERROR: no full CI run passed on {sha}; dispatch a full CI run with: "
-                  f"gh workflow run ci.yml --ref main -f full=true"
-              )
-
-          if ref_type == "tag":
-              rel_raw = gh_retry(["api", "--paginate", f"repos/{repo}/releases?per_page=100"])
-              pub_ids = [
-                  str(r["id"])
-                  for r in parse_json_pages(rel_raw)
-                  if isinstance(r, dict) and r.get("tag_name") == release_tag and not r.get("draft")
-              ]
-              if pub_ids:
-                  raise SystemExit(
-                      f"ERROR: published GitHub Release already exists for {release_tag} ({', '.join(pub_ids)}); "
-                      f"refusing to run tag release."
-                  )
-          PY
+        run: python3 .github/scripts/verify_release_ci.py
 
   build-release-tools:
     name: Build Release Tools (linux-x64)
@@ -547,33 +430,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      - name: Setup Android SDK, NDK, JDK, and Gradle cache (read-only)
+        uses: ./.github/actions/setup-android # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          distribution: temurin
-          java-version: "25"
-      - name: Restore Gradle cache (read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Gradle cache; verified by verification-metadata.xml
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/caches/build-cache-*
-            ~/.gradle/wrapper/dists
-            !~/.gradle/caches/modules-2/**/*.lock
-            !~/.gradle/caches/modules-2/**/gc.properties
-            !~/.gradle/caches/build-cache-*/**/*.lock
-            !~/.gradle/caches/build-cache-*/**/gc.properties
-            !~/.gradle/wrapper/dists/**/*.zip
-            !~/.gradle/wrapper/dists/**/*.lck
-            !~/.gradle/wrapper/dists/**/*.part
-          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
-          restore-keys: |
-            gradle-v4-${{ runner.os }}-x64-
-      - name: Install Gradle Maven Central mirror init script
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "${HOME}/.gradle/init.d"
-          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
+          compile-sdk: ${{ env.ANDROID_COMPILE_SDK }}
+          build-tools: ${{ env.ANDROID_BUILD_TOOLS }}
+          ndk-version: ${{ env.ANDROID_NDK_VERSION }}
       - name: Install pinned Rust toolchain (aarch64-linux-android)
         shell: bash
         run: bash .github/scripts/install-rust.sh --component rust-src --target aarch64-linux-android
@@ -596,20 +458,6 @@ jobs:
           cache-key: "flutter-v2-android-:os:-:channel:-:version:-:arch:-:hash:"
           cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64-android
           pub-cache: true
-      - name: Prepare writable Android SDK cache directories
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
-      - name: Restore pinned Android SDK and NDK (read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK/NDK cache
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Provision Android SDK API 36 and pinned NDK r30
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh
       - name: Build Android arm64-v8a direct release APK
         working-directory: apps/bistre_app
         shell: bash

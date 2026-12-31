@@ -31,7 +31,7 @@ class DesktopHostNotifications {
     required String threadTitle,
     required bool masked,
     String? detail,
-    String Function(L10nKey key)? translateKey,
+    String Function(L10nKey key, [Map<String, Object?> args])? translateKey,
   }) => HostAlertBridge.formatAlertBody(
     kind: kind,
     threadTitle: threadTitle,

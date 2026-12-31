@@ -21,6 +21,7 @@ WORKFLOWS_DIR = SCRIPTS_DIR.parent / "workflows"
 REPO_ROOT = SCRIPTS_DIR.parent.parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
+import gh_api  # noqa: E402
 import prune_caches  # noqa: E402
 
 
@@ -34,16 +35,21 @@ def _bash() -> str:
     raise unittest.SkipTest("bash not available on this host")
 
 
-def _extract_inline_python(workflow_file: str, job_id: str | None = None) -> str:
+def _extract_workflow_python(workflow_file: str, job_id: str | None = None) -> tuple[str, str]:
     data = yaml.safe_load((WORKFLOWS_DIR / workflow_file).read_text(encoding="utf-8"))
     jobs = data.get("jobs") or {}
     selected = [jobs[job_id]] if job_id is not None else list(jobs.values())
+    script_re = re.compile(r"python3\s+(?:-B\s+)?\.github/scripts/([A-Za-z0-9_.-]+\.py)\b")
     for job in selected:
         for step in job.get("steps") or []:
             run = step.get("run") or ""
+            match = script_re.search(run)
+            if match:
+                script_path = SCRIPTS_DIR / match.group(1)
+                return script_path.read_text(encoding="utf-8"), str(script_path)
             if "python3 - <<'PY'\n" in run:
-                return run.split("python3 - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
-    raise AssertionError(f"no inline python block found in {workflow_file} (job={job_id})")
+                return run.split("python3 - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0], workflow_file
+    raise AssertionError(f"no python step found in {workflow_file} (job={job_id})")
 
 
 def _install_python_shim(bin_dir: pathlib.Path, cmd: str, py_body: str) -> None:
@@ -53,10 +59,12 @@ def _install_python_shim(bin_dir: pathlib.Path, cmd: str, py_body: str) -> None:
 def _run_inline(
     workflow_file: str, bin_dir: pathlib.Path, extra_env: dict[str, str], *, job_id: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    code = _extract_inline_python(workflow_file, job_id=job_id)
+    code, filename = _extract_workflow_python(workflow_file, job_id=job_id)
     stub = str(bin_dir / "_gh_stub.py")
+    scripts_dir = str(SCRIPTS_DIR)
     harness = (
         "import pathlib, subprocess, sys\n"
+        f"sys.path.insert(0, {scripts_dir!r})\n"
         "_orig_run = subprocess.run\n"
         f"_stub = {stub!r}\n"
         "def _wrapped_run(cmd, *a, **kw):\n"
@@ -64,7 +72,7 @@ def _run_inline(
         "        cmd = [sys.executable, _stub, *cmd[1:]]\n"
         "    return _orig_run(cmd, *a, **kw)\n"
         "subprocess.run = _wrapped_run\n"
-        f"exec(compile({code!r}, {workflow_file!r}, 'exec'), {{'__name__': '__main__'}})\n"
+        f"exec(compile({code!r}, {filename!r}, 'exec'), {{'__name__': '__main__', '__file__': {filename!r}}})\n"
     )
     env = {**os.environ, **extra_env}
     return subprocess.run([sys.executable, "-B", "-c", harness], env=env, capture_output=True, text=True)
@@ -513,7 +521,24 @@ class WorkflowBehaviorTests(unittest.TestCase):
 
     def test_release_tag_workflow_zero_checkout_semantics(self) -> None:
         for wf in ("automerge.yml", "release-tag.yml"):
-            self.assertNotIn("actions/checkout", (WORKFLOWS_DIR / wf).read_text(encoding="utf-8"))
+            doc = yaml.safe_load((WORKFLOWS_DIR / wf).read_text(encoding="utf-8"))
+            checkout_steps = [
+                step
+                for job in (doc.get("jobs") or {}).values()
+                for step in (job.get("steps") or [])
+                if "actions/checkout@" in str(step.get("uses") or "")
+            ]
+            self.assertGreaterEqual(len(checkout_steps), 1, f"{wf} must sparsely checkout .github/scripts from main")
+            for step in checkout_steps:
+                with_cfg = step.get("with") or {}
+                self.assertEqual(with_cfg.get("ref"), "main", f"{wf} checkout must be pinned strictly to ref: main")
+                self.assertIs(with_cfg.get("persist-credentials"), False, f"{wf} checkout must disable persist-credentials")
+                self.assertEqual(with_cfg.get("fetch-depth"), 1, f"{wf} checkout must use fetch-depth: 1")
+                self.assertEqual(
+                    str(with_cfg.get("sparse-checkout") or "").strip(),
+                    ".github/scripts",
+                    f"{wf} checkout must sparse-checkout only .github/scripts",
+                )
         sha = "a" * 40
         cargo_b64 = base64.b64encode(b'[workspace.package]\nversion = "1.2.3"\n').decode("ascii")
         full_jobs = _full_ci_jobs()
@@ -976,6 +1001,14 @@ class WorkflowBehaviorTests(unittest.TestCase):
             fake_scripts.mkdir(parents=True)
             script = fake_scripts / "build-android-ffi.sh"
             shutil.copy2(SCRIPTS_DIR / "build-android-ffi.sh", script)
+            script_text = script.read_text(encoding="utf-8")
+            self.assertNotIn("-DSQLITE_OMIT_JSON", script_text)
+            self.assertNotIn("-USQLITE_ENABLE_FTS3", script_text)
+            (root / ".cargo").mkdir()
+            (root / ".cargo" / "config.toml").write_text(
+                '[env]\nLIBSQLITE3_FLAGS = "-DSQLITE_OMIT_JSON -USQLITE_ENABLE_FTS3"\n',
+                encoding="utf-8",
+            )
             ndk_bin = root / "ndk" / "toolchains" / "llvm" / "prebuilt" / "linux-x86_64" / "bin"
             ndk_bin.mkdir(parents=True)
             for tool in ("aarch64-linux-android29-clang", "llvm-ar"):
@@ -987,7 +1020,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             log_file = root / "android.log"
             (bin_dir / "cargo").write_text(
                 f'#!/usr/bin/env bash\n'
-                f'echo "cargo lto=${{CARGO_PROFILE_RELEASE_LTO:-unset}} cgu=${{CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-unset}} rf=${{CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
+                f'echo "cargo lto=${{CARGO_PROFILE_RELEASE_LTO:-unset}} cgu=${{CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-unset}} cflags=${{CFLAGS_aarch64_linux_android:-}} rf=${{CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
                 'mkdir -p "${CARGO_TARGET_DIR}/aarch64-linux-android/release-ci" "${CARGO_TARGET_DIR}/aarch64-linux-android/release"\n'
                 'printf "elf" > "${CARGO_TARGET_DIR}/aarch64-linux-android/release-ci/libbistre_ffi.so"\n'
                 'printf "elf" > "${CARGO_TARGET_DIR}/aarch64-linux-android/release/libbistre_ffi.so"\n',
@@ -1021,6 +1054,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertIn("-Z build-std=std,panic_abort", ship_log)
             self.assertIn("--crate-type cdylib", ship_log)
             self.assertIn("max-page-size=16384", ship_log)
+            self.assertIn("-DSQLITE_OMIT_JSON -USQLITE_ENABLE_FTS3", ship_log)
+            self.assertIn("-DSQLITE_OMIT_EXPLAIN", ship_log)
             self.assertTrue((root / "apps/bistre_app/android/app/src/main/jniLibs/arm64-v8a/libbistre_ffi.so").is_file())
 
     def test_ci_yml_gate_single_writer_cache_invariants(self) -> None:
@@ -1039,16 +1074,27 @@ class WorkflowBehaviorTests(unittest.TestCase):
         sync_text = (WORKFLOWS_DIR / "sync-goldens.yml").read_text(encoding="utf-8")
         sync_wf = yaml.safe_load(sync_text)
         self.assertNotIn("push", sync_wf.get(True) or sync_wf.get("on") or {})
-        self.assertIn('"pr-assets"', sync_text)
+        self.assertIn("resolve_golden_target.py", sync_text)
+        self.assertIn('"pr-assets"', (SCRIPTS_DIR / "resolve_golden_target.py").read_text(encoding="utf-8"))
         automerge_text = (WORKFLOWS_DIR / "automerge.yml").read_text(encoding="utf-8")
-        self.assertIn('"pr-assets"', automerge_text)
+        self.assertIn("automerge.py", automerge_text)
+        self.assertIn('"pr-assets"', (SCRIPTS_DIR / "automerge.py").read_text(encoding="utf-8"))
         release_text = (WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8")
         release = yaml.safe_load(release_text)
-        self.assertIn('r.get("head_branch", "main") == "main"', release_text)
-        self.assertIn('/actions/runs/{run_id}/jobs?per_page=100', release_text)
+        self.assertIn("verify_release_ci.py", release_text)
+        verify_release_ci_text = (SCRIPTS_DIR / "verify_release_ci.py").read_text(encoding="utf-8")
+        self.assertIn('r.get("head_branch", "main") == "main"', verify_release_ci_text)
+        self.assertIn("gh_api.missing_required_jobs", verify_release_ci_text)
+        self.assertIn('/actions/runs/{run_id}/jobs?per_page=100', (SCRIPTS_DIR / "gh_api.py").read_text(encoding="utf-8"))
         self.assertIn("git config --system --add safe.directory", release_text)
         self.assertIn('git -C "$flutter_root" rev-parse HEAD', release_text)
         self.assertLess(release_text.index("git config --system --add safe.directory '*'"), release_text.index("subosito/flutter-action"))
+
+        # No workflow YAML may duplicate gh_retry or composite-action cache keys inline.
+        for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
+            wf_body = wf_path.read_text(encoding="utf-8")
+            for forbidden in ("def gh_retry", "gradle-v4-", "android-sdk-v3-", "bistre-desktop-rust-bin-linux-v1-"):
+                self.assertNotIn(forbidden, wf_body, f"{wf_path.name} must not inline {forbidden}")
 
         # Desktop --self-test must execute in Linux and Windows CI + release packaging smoke jobs.
         for wf_name, wf_doc, req_jobs in (
@@ -1122,6 +1168,12 @@ class WorkflowBehaviorTests(unittest.TestCase):
                 if "actions/cache@" in uses or "actions/cache/save@" in uses:
                     pref = prune_caches.key_prefix(str(with_cfg.get("key") or ""))
                     writers.setdefault(pref, set()).add(jname)
+                if uses.endswith("/setup-android") and str(with_cfg.get("mode") or "setup") == "save":
+                    writers.setdefault("android-sdk-v3-", set()).add(jname)
+                    if str(with_cfg.get("setup-gradle") or "true").lower() != "false":
+                        writers.setdefault("gradle-v4-", set()).add(jname)
+                if uses.endswith("/restore-linux-ffi") and str(with_cfg.get("mode") or "restore") == "save":
+                    writers.setdefault("bistre-desktop-rust-bin-linux-v1-", set()).add(jname)
                 if uses.endswith("/setup-rust") and str(with_cfg.get("cache-shared-key") or ""):
                     if str(with_cfg.get("cache-save-if") or "false").lower() != "false":
                         rust_writers.setdefault(str(with_cfg["cache-shared-key"]), set()).add(jname)
@@ -1300,6 +1352,21 @@ class WorkflowBehaviorTests(unittest.TestCase):
         shared_key_configs: dict[str, list[tuple[str, str, tuple[str, ...]]]] = {}
         shared_key_writers: dict[str, set[str]] = {}
 
+        restore_ffi_doc = yaml.safe_load(
+            (SCRIPTS_DIR.parent / "actions" / "restore-linux-ffi" / "action.yml").read_text(encoding="utf-8")
+        )
+        restore_ffi_setup_rust = next(
+            (
+                step.get("with") or {}
+                for step in (restore_ffi_doc.get("runs") or {}).get("steps") or []
+                if str(step.get("uses") or "").endswith("/setup-rust")
+            ),
+            {},
+        )
+        self.assertEqual(restore_ffi_setup_rust.get("cache-shared-key"), "rust-linux-ci-release-v1-ubuntu-24.04")
+        self.assertEqual(restore_ffi_setup_rust.get("linux-linker"), "mold")
+        self.assertEqual(str(restore_ffi_setup_rust.get("cache-save-if") or "").lower(), "false")
+
         for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
             doc = yaml.safe_load(wf_path.read_text(encoding="utf-8")) or {}
             wf_env = doc.get("env") or {}
@@ -1325,18 +1392,26 @@ class WorkflowBehaviorTests(unittest.TestCase):
 
                 for step in steps:
                     uses = str(step.get("uses") or "")
-                    if not uses.endswith("/setup-rust"):
-                        continue
                     with_cfg = step.get("with") or {}
-                    shared_key = str(with_cfg.get("cache-shared-key") or "").strip()
+                    if uses.endswith("/setup-rust"):
+                        effective_cfg = with_cfg
+                    elif (
+                        uses.endswith("/restore-linux-ffi")
+                        and str(with_cfg.get("mode") or "restore") == "restore"
+                        and str(with_cfg.get("setup-rust-on-miss") or "false").lower() == "true"
+                    ):
+                        effective_cfg = restore_ffi_setup_rust
+                    else:
+                        continue
+                    shared_key = str(effective_cfg.get("cache-shared-key") or "").strip()
                     if not shared_key:
                         continue
-                    linux_linker = str(with_cfg.get("linux-linker") or "").strip()
+                    linux_linker = str(effective_cfg.get("linux-linker") or "").strip()
                     label = f"{wf_path.name}:{job_id}"
                     shared_key_configs.setdefault(shared_key, []).append(
                         (label, linux_linker, tuple(sorted(set(explicit_flags))))
                     )
-                    if str(with_cfg.get("cache-save-if") or "false").lower() != "false":
+                    if str(effective_cfg.get("cache-save-if") or "false").lower() != "false":
                         shared_key_writers.setdefault(shared_key, set()).add(label)
 
         for shared_key, entries in shared_key_configs.items():
@@ -1562,6 +1637,87 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertIn("::warning::", r_partial.stdout)
             self.assertIn("/work/cargo", r_partial.stdout)
             self.assertIn("Provider load failure", r_partial.stdout)
+
+    def test_gh_api_shared_helpers(self) -> None:
+        self.assertEqual(gh_api.parse_json_pages(""), [])
+        self.assertEqual(gh_api.parse_json_pages('[{"a": 1}]\n[{"a": 2}]'), [{"a": 1}, {"a": 2}])
+        self.assertEqual(gh_api.parse_json_pages('{"id": 7}'), [{"id": 7}])
+        self.assertEqual(gh_api.encode_ref("feat/a b#c"), "feat/a%20b%23c")
+
+        attempts = {"n": 0}
+        orig_run = subprocess.run
+
+        def fake_run(cmd, *args, **kwargs):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                return subprocess.CompletedProcess(cmd, 1, "", "HTTP 503 Service Unavailable")
+            return subprocess.CompletedProcess(cmd, 0, "ok\n", "")
+
+        try:
+            subprocess.run = fake_run  # type: ignore[assignment]
+            rc, out, _ = gh_api.gh_retry(["api", "repos/o/r"], retry_delay=0.0)
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.strip(), "ok")
+            self.assertEqual(attempts["n"], 2)
+
+            def fake_jobs_full(cmd, *args, **kwargs):
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"jobs": _full_ci_jobs()}), "")
+
+            subprocess.run = fake_jobs_full  # type: ignore[assignment]
+            self.assertEqual(gh_api.missing_required_jobs("owner/bistre", 100, retry_delay=0.0), [])
+
+            def fake_jobs_partial(cmd, *args, **kwargs):
+                partial = [j for j in _full_ci_jobs() if j["name"] != "ci-gate"]
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"jobs": partial}), "")
+
+            subprocess.run = fake_jobs_partial  # type: ignore[assignment]
+            self.assertEqual(gh_api.missing_required_jobs("owner/bistre", 101, retry_delay=0.0), ["ci-gate"])
+
+            def fake_404(cmd, *args, **kwargs):
+                return subprocess.CompletedProcess(cmd, 1, "", "HTTP 404 Not Found")
+
+            subprocess.run = fake_404  # type: ignore[assignment]
+            with self.assertRaises(subprocess.CalledProcessError):
+                gh_api.gh_retry(["api", "repos/o/r"], retry_delay=0.0)
+        finally:
+            subprocess.run = orig_run
+
+    def test_resolve_golden_target_script(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            gh_out = root / "gh_out.txt"
+            _install_python_shim(
+                root,
+                "gh",
+                'import json, sys\n'
+                'args = sys.argv[1:]\n'
+                'if args[:2] == ["api", "repos/owner/bistre/pulls/42"]:\n'
+                '    print(json.dumps({"state": "open", "base": {"ref": "main"}, "head": {"ref": "feat/ui", "sha": "a" * 40, "repo": {"full_name": "owner/bistre"}}}))\n'
+                'elif args[:2] == ["api", "repos/owner/bistre/branches/feat/ui"]:\n'
+                '    print(json.dumps({"name": "feat/ui", "protected": False}))\n'
+                'else:\n'
+                '    sys.stderr.write(f"unexpected: {args}\\n"); raise SystemExit(1)\n',
+            )
+            res = _run_inline(
+                "sync-goldens.yml",
+                root,
+                {
+                    "REPO": "owner/bistre",
+                    "CURRENT_REF": "refs/heads/main",
+                    "REF_TYPE": "branch",
+                    "TARGET_BRANCH": "main",
+                    "INPUT_PR": "42",
+                    "SYNC_GOLDENS_RETRY_DELAY_SECONDS": "0",
+                    "GITHUB_OUTPUT": str(gh_out),
+                },
+                job_id="render-goldens",
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out = dict(ln.split("=", 1) for ln in gh_out.read_text(encoding="utf-8").splitlines() if "=" in ln)
+            self.assertEqual(out["mode"], "pr")
+            self.assertEqual(out["target_branch"], "feat/ui")
+            self.assertEqual(out["checkout_sha"], "a" * 40)
+            self.assertEqual(out["pr_number"], "42")
 
 
 if __name__ == "__main__":

@@ -98,27 +98,6 @@ pub(super) fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-pub(super) fn match_direct_t_call(bytes: &[u8], i: usize) -> Option<usize> {
-    if *bytes.get(i)? != b't' {
-        return None;
-    }
-    let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
-    let name_end = if prev == Some(b'.') {
-        i + 1
-    } else if prev.is_some_and(is_ident_byte) {
-        return None;
-    } else if bytes.get(i + 1) == Some(&b'r') {
-        i + 2
-    } else {
-        i + 1
-    };
-    if bytes.get(name_end).is_some_and(|&c| is_ident_byte(c)) {
-        return None;
-    }
-    let after = skip_ws_and_comments(bytes, name_end);
-    (bytes.get(after) == Some(&b'(')).then_some(after)
-}
-
 pub(super) fn strip_named_args_prefix(bytes: &[u8], i: usize) -> Option<usize> {
     if bytes.get(i..i + 4) != Some(b"args") || bytes.get(i + 4).is_some_and(|&c| is_ident_byte(c)) {
         return None;

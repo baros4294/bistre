@@ -1252,7 +1252,10 @@ async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
             },
         )?;
 
-        engine.delete_from_node(thread.id.clone(), user.id).await?;
+        engine.stop_previous_run(&thread.id).await?;
+        engine
+            .storage
+            .delete_from_node(thread.id.clone(), user.id)?;
 
         let stored = engine
             .storage

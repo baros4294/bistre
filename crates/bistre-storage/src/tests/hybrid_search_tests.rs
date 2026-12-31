@@ -344,3 +344,78 @@ fn hybrid_search_recognizes_folded_branch_ancestors() -> BistreResult<()> {
     );
     Ok(())
 }
+
+#[test]
+fn hybrid_search_skips_ancestry_without_active_hits() -> BistreResult<()> {
+    let (_dir, store) = open_temp_store("hybrid_lazy_ancestry.db")?;
+    let t1 = store.create_thread(Some("ws-lazy".into()), "T1", ThreadMode::Act, None, None)?;
+    let t2 = store.create_thread(Some("ws-lazy".into()), "T2", ThreadMode::Act, None, None)?;
+    store.append_node(
+        t1.id.clone(),
+        None,
+        NodeRole::User,
+        "alpha_only_in_active".to_owned(),
+        None,
+    )?;
+    store.append_node(
+        t2.id.clone(),
+        None,
+        NodeRole::User,
+        "beta_only_in_other".to_owned(),
+        None,
+    )?;
+    store.upsert_memory_entry(
+        None,
+        MemoryScopeKind::Thread,
+        t1.id.clone(),
+        "mem_only_key".to_owned(),
+        "gamma_memory_only".to_owned(),
+        Some(t1.id.clone()),
+        false,
+    )?;
+
+    // Case 1: include_nodes = false must not run any ancestry CTE or full-thread walk.
+    let mut mem_only = HybridSearchQuery::new("gamma_memory_only", &t1.id);
+    mem_only.include_nodes = false;
+    let (mem_hits, mem_qs) =
+        crate::query_util::capture_sql_queries(|| store.hybrid_search(&mem_only));
+    assert_eq!(mem_hits?.len(), 1);
+    assert!(
+        mem_qs
+            .iter()
+            .all(|q| !q.contains("active_branch") && !q.contains("dag_edges")),
+        "include_nodes=false must skip ancestry: {mem_qs:?}"
+    );
+
+    // Case 2: cross-thread hits with zero active-thread hits must skip ancestry.
+    let mut cross_only = HybridSearchQuery::new("beta_only_in_other", &t1.id);
+    cross_only.allow_cross_thread = true;
+    cross_only.include_memories = false;
+    let (cross_hits, cross_qs) =
+        crate::query_util::capture_sql_queries(|| store.hybrid_search(&cross_only));
+    assert_eq!(cross_hits?.len(), 1);
+    assert!(
+        cross_qs
+            .iter()
+            .all(|q| !q.contains("active_branch") && !q.contains("dag_edges")),
+        "zero active-thread hits must skip ancestry: {cross_qs:?}"
+    );
+
+    // Case 3: active-thread hit uses targeted CTE and never scans all thread nodes/edges.
+    let mut active_q = HybridSearchQuery::new("alpha_only_in_active", &t1.id);
+    active_q.include_memories = false;
+    let (active_hits, active_qs) =
+        crate::query_util::capture_sql_queries(|| store.hybrid_search(&active_q));
+    assert_eq!(active_hits?.len(), 1);
+    assert!(
+        active_qs.iter().any(|q| q.contains("active_branch")),
+        "active-thread hit should run targeted ancestry CTE: {active_qs:?}"
+    );
+    assert!(
+        active_qs
+            .iter()
+            .all(|q| *q != crate::thread_queries::WALK_UNFOLDED_NODES_SQL),
+        "hybrid_search must not call walk_unfolded_branch_on: {active_qs:?}"
+    );
+    Ok(())
+}

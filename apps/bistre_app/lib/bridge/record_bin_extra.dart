@@ -5,7 +5,7 @@ import 'engine_harness_records.dart';
 import 'engine_local_stt_records.dart';
 import 'engine_records.dart';
 import 'snapshot_bin_fields.dart'
-    show readChatFilesBin, readGroundingBin, readHighlightRangeBin;
+    show readChatFilesBin, readGroundingBin, readSearchHitBin;
 
 EngineDialectDescriptor _readDialectDescriptor(BinReader r) =>
     EngineDialectDescriptor(
@@ -94,8 +94,7 @@ EngineUpdateCheck decodeUpdateCheckBin(Uint8List bytes) =>
 
 String decodeStagedInstallApkPathBin(Uint8List bytes) {
   final r = BinReader(bytes);
-  r.readString(); // version
-  final path = r.readString(); // android_apk_path
+  final path = r.readString();
   r.finish();
   return path;
 }
@@ -158,29 +157,18 @@ EngineProviderModel _readProviderModel(BinReader r) => EngineProviderModel(
 List<EngineProviderModel> decodeProviderModelsBin(Uint8List bytes) =>
     decodeBinList(bytes, _readProviderModel);
 
-EngineRewindFilePreview _readRewindFilePreview(BinReader r) {
-  final preview = EngineRewindFilePreview(
-    filePath: r.readString(),
-    action: EngineRewindFileAction.parse(r.readString()),
-    diffText: r.readString(),
-    isBinary: r.readBool(),
-    hasExternalConflict: r.readBool(),
-  );
-  r
-    ..readString() // current_blake3
-    ..readString() // expected_blake3
-    ..readString() // target_blake3
-    ..readStrings(); // checkpoint_ids
-  return preview;
-}
+EngineRewindFilePreview _readRewindFilePreview(BinReader r) =>
+    EngineRewindFilePreview(
+      filePath: r.readString(),
+      action: EngineRewindFileAction.parse(r.readString()),
+      diffText: r.readString(),
+      isBinary: r.readBool(),
+      hasExternalConflict: r.readBool(),
+    );
 
 EngineRewindPreview decodeRewindPreviewBin(Uint8List bytes) {
   final r = BinReader(bytes);
-  r.readString(); // thread_id
   final files = r.readList(_readRewindFilePreview);
-  r
-    ..readU32() // total_checkpoints
-    ..readBool(); // has_conflicts
   final activeRunBlocking = r.readBool();
   r.finish();
   return EngineRewindPreview(
@@ -192,9 +180,6 @@ EngineRewindPreview decodeRewindPreviewBin(Uint8List bytes) {
 EngineRewindResult decodeRewindResultBin(Uint8List bytes) {
   final r = BinReader(bytes);
   final restored = r.readStrings();
-  r
-    ..readStrings() // skipped_files
-    ..readStrings(); // safety_checkpoint_ids
   final rewound = r.readBool();
   r.finish();
   return EngineRewindResult(
@@ -203,15 +188,12 @@ EngineRewindResult decodeRewindResultBin(Uint8List bytes) {
   );
 }
 
-EngineRawExchange _readRawExchange(BinReader r) {
-  r.readString(); // request_id
-  return EngineRawExchange(
-    url: r.readString(),
-    requestBody: r.readString(),
-    response: r.readString(),
-    truncated: r.readBool(),
-  );
-}
+EngineRawExchange _readRawExchange(BinReader r) => EngineRawExchange(
+  url: r.readString(),
+  requestBody: r.readString(),
+  response: r.readString(),
+  truncated: r.readBool(),
+);
 
 EngineRawExchange? decodeOptRawExchangeBin(Uint8List bytes) {
   final r = BinReader(bytes);
@@ -256,7 +238,6 @@ EngineContextBreakdown decodeContextBreakdownBin(Uint8List bytes) {
   final mcpTruncated = r.readBool();
   final costMicros = r.readOptI64();
   final cacheHitPct = r.readOptU32();
-  r.readBool(); // exact_tokens
   r.finish();
   return EngineContextBreakdown(
     categories: cats,
@@ -327,19 +308,8 @@ EngineResolveContextResponse decodeResolveContextResponseBin(Uint8List bytes) =>
       items: decodeBinList(bytes, _readResolvedContextItem),
     );
 
-EngineSearchHit _readSearchHit(BinReader r) => EngineSearchHit(
-  nodeId: r.readString(),
-  threadId: r.readString(),
-  threadTitle: r.readString(),
-  workspaceId: r.readString(),
-  role: r.readString(),
-  snippet: r.readString(),
-  highlightRanges: r.readList(readHighlightRangeBin),
-  createdAtMs: r.readI64(),
-);
-
 List<EngineSearchHit> decodeSearchHitsBin(Uint8List bytes) =>
-    decodeBinList(bytes, _readSearchHit);
+    decodeBinList(bytes, readSearchHitBin);
 
 List<EngineGroundingSource> decodeThreadGroundingBin(Uint8List bytes) =>
     decodeBinFull(bytes, readGroundingBin);

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::icons::{ICONS_DART_REL, UiIconDecl};
 use crate::Finding;
+use crate::dart_index;
 use crate::workspace::WorkspaceIndex;
 
 const SETTINGS_UI_RUST_PREFIX: &str = "crates/bistre-protocol/src/settings_ui/";
@@ -21,9 +22,9 @@ pub(super) fn check_unused_ui_icons(
     for (rel, text) in idx.all_dart_lib_files() {
         if rel == ICONS_DART_REL {
             let outside = strip_bistre_ui_icon_enum_block(text);
-            extract_bistre_ui_icon_idents(&outside, &mut used_dart);
-        } else {
-            extract_bistre_ui_icon_idents(text, &mut used_dart);
+            used_dart.extend(dart_index::index_dart_file(&outside).ui_icon_idents);
+        } else if let Some(dart_idx) = idx.dart_file_index(rel) {
+            used_dart.extend(dart_idx.ui_icon_idents.iter().cloned());
         }
     }
 
@@ -79,35 +80,6 @@ fn strip_bistre_ui_icon_enum_block(src: &str) -> String {
     }
     let after = after_header.get(end_offset..).unwrap_or("");
     format!("{before}\n{after}")
-}
-
-fn extract_bistre_ui_icon_idents(src: &str, out: &mut BTreeSet<String>) {
-    const PREFIX: &str = "BistreUiIcon.";
-    for raw_line in src.lines() {
-        let code = raw_line.split("//").next().unwrap_or("");
-        let bytes = code.as_bytes();
-        let mut pos = 0;
-        while let Some(rel) = code.get(pos..).and_then(|s| s.find(PREFIX)) {
-            let start = pos + rel;
-            let preceded_by_ident = start > 0
-                && bytes
-                    .get(start - 1)
-                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
-            let ident_start = start + PREFIX.len();
-            if !preceded_by_ident && let Some(tail) = code.get(ident_start..) {
-                let ident_len = tail
-                    .bytes()
-                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                    .count();
-                if ident_len > 0
-                    && let Some(ident) = tail.get(..ident_len)
-                {
-                    out.insert(ident.to_owned());
-                }
-            }
-            pos = ident_start;
-        }
-    }
 }
 
 fn extract_double_quoted_literals(src: &str, out: &mut BTreeSet<String>) {

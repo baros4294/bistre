@@ -85,6 +85,11 @@ class ProviderListRow extends StatelessWidget {
   }
 }
 
+String _isolatedModelLabel(EngineProviderModel model) {
+  final name = model.displayName.trim();
+  return bidiIsolateLtr(name.isNotEmpty ? name : model.id);
+}
+
 /// Shared model title, capability indicators, ledger columns, and check mark row body
 /// reused by `ModelPickerField` and [SelectableModelRow].
 class ModelCatalogRowContent extends StatelessWidget {
@@ -124,7 +129,7 @@ class ModelCatalogRowContent extends StatelessWidget {
       [
         bistreColumn([
           InkText.compact(
-            model.id,
+            _isolatedModelLabel(model),
             color: selected ? theme.accentBrass : theme.inkPrimary,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             singleLine: true,
@@ -190,9 +195,11 @@ class ModelPickerPopover extends StatelessWidget {
       maxListHeight,
       math.max(estRowH, matches.length * estRowH),
     );
-    final activeId = matches.isEmpty
+    final activeLabel = matches.isEmpty
         ? ''
-        : matches[highlightIndex.clamp(0, matches.length - 1)].id;
+        : _isolatedModelLabel(
+            matches[highlightIndex.clamp(0, matches.length - 1)],
+          );
     final stackHeader = width < 380 || scale >= 1.5;
     final loadButton = EngravedButton(
       label: l10n.t(L10nKey.providerActionLoadModels),
@@ -233,7 +240,7 @@ class ModelPickerPopover extends StatelessWidget {
       padding: BistreSpacing.xy(10, 10),
       boxShadow: theme.floatingShadow,
       child: bistreColumn([
-        BistreListboxLiveAnnouncement(announcement: activeId),
+        BistreListboxLiveAnnouncement(announcement: activeLabel),
         headerTitleRow,
         if (stackHeader) ...[
           const SizedBox(height: 6),
@@ -283,7 +290,7 @@ class ModelPickerPopover extends StatelessWidget {
     required bool selected,
     required bool highlighted,
   }) => BistreInteractive(
-    semanticsLabel: model.id,
+    semanticsLabel: _isolatedModelLabel(model),
     selected: selected,
     onTap: () => onSelect(model.id),
     builder: (context, hovered, focused) {
@@ -341,7 +348,9 @@ class SelectableModelRow extends StatelessWidget {
             icon: icon,
             size: 12,
             dimension: 28,
-            semanticsLabel: l10n.t(labelKey, {'model': model.id}),
+            semanticsLabel: l10n.t(labelKey, {
+              'model': _isolatedModelLabel(model),
+            }),
             onPressed: onTap,
           ),
         );
@@ -361,7 +370,7 @@ class SelectableModelRow extends StatelessWidget {
             builder: (context, constraints) => bistreRow(
               [
                 BistreInteractive(
-                  semanticsLabel: model.id,
+                  semanticsLabel: _isolatedModelLabel(model),
                   selected: selected,
                   onTap: onTap,
                   builder: (_, _, _) => ModelCatalogRowContent(

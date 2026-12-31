@@ -22,6 +22,7 @@ import 'studio_prompt_inspector.dart';
 import 'studio_run_card.dart';
 import 'studio_run_comparison.dart';
 import 'studio_section_header.dart';
+import 'studio_selection_state.dart';
 import 'studio_telemetry_widgets.dart';
 import 'studio_tool_inspector.dart';
 
@@ -51,11 +52,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     with SettingsControllerListenerMixin<RunsDockPanel> {
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
-  late bool _compareOpen = widget.initialCompareOpen;
-  String? _compareBaselineId;
-  String? _compareCandidateId;
+  late StudioSelectionState _selection = StudioSelectionState(
+    compareOpen: widget.initialCompareOpen,
+  );
   String? _loadedRequestThreadId;
-  String? _selectedRunId;
   String? _lastActiveThreadId;
 
   late final Listenable _scopedListenable = Listenable.merge([
@@ -97,13 +97,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   String? _resolveInspectedRunId(
     FolioController ctrl,
     List<EngineAgentRun> runs,
-  ) {
-    final sel = _selectedRunId;
-    if (sel != null && runs.any((r) => r.id == sel)) return sel;
-    final tid = ctrl.activeThread?.id;
-    if (tid == null) return null;
-    return runs.where((r) => r.threadId == tid).firstOrNull?.id;
-  }
+  ) => _selection.resolveInspectedRunId(
+    activeThreadId: ctrl.activeThread?.id,
+    runs: runs.map((r) => (id: r.id, threadId: r.threadId)),
+  );
 
   void _hydrateInspectedRun() {
     final ctrl = widget.controller;
@@ -121,7 +118,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final tid = widget.controller.activeThread?.id;
     if (_lastActiveThreadId != tid) {
       _lastActiveThreadId = tid;
-      _selectedRunId = null;
+      _selection = _selection.reconcileActiveThread(tid);
     }
     _hydrateInspectedRun();
     if (tid == null) {
@@ -184,21 +181,17 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         padding: BistreSpacing.symV(4),
       );
     }
-    void openCompareFor(String runId) => setState(() {
-      _compareOpen = true;
-      _compareBaselineId = activeRunId ?? runs.first.id;
-      _compareCandidateId = runId == _compareBaselineId
-          ? runs
-                .firstWhere(
-                  (r) => r.id != _compareBaselineId,
-                  orElse: () => runs.last,
-                )
-                .id
-          : runId;
-    });
+    final runIds = [for (final r in runs) r.id];
+    void openCompareFor(String runId) => setState(
+      () => _selection = _selection.openCompareFor(
+        runId,
+        runIds: runIds,
+        activeRunId: activeRunId,
+      ),
+    );
     final runsList = SlidingRubricSelectionRail<String>(
       selected: activeRunId,
-      itemIds: [for (final r in runs) r.id],
+      itemIds: runIds,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       borderRadius: BistreRadius.control,
       fillColor: studioActiveSelectionFill(theme),
@@ -214,9 +207,15 @@ class _RunsDockPanelState extends State<RunsDockPanel>
             runs[i],
             ctrl,
             itemKey: keyFor(runs[i].id),
+            isSelected: runs[i].id == activeRunId,
             railGliding: gliding,
             onSelectRun: () {
-              setState(() => _selectedRunId = runs[i].id);
+              setState(
+                () => _selection = _selection.selectRun(
+                  runId: runs[i].id,
+                  threadId: runs[i].threadId,
+                ),
+              );
               unawaited(
                 ctrl.toolApprovalController.hydrateRunSteps(runs[i].id),
               );
@@ -226,14 +225,24 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         ],
       ], max: true),
     );
+    final comparePair = _selection.resolveComparePair(
+      runIds,
+      fallbackBaselineId: activeRunId,
+    );
     return bistreColumn(
       [
-        if (canCompare && _compareOpen) ...[
+        if (canCompare && _selection.compareOpen) ...[
           StudioRunComparisonLedger(
             runs: runs,
             controller: ctrl,
-            initialBaselineId: _compareBaselineId ?? activeRunId,
-            initialCandidateId: _compareCandidateId,
+            baselineId: comparePair.baselineId,
+            candidateId: comparePair.candidateId,
+            onPairChanged: (base, cand) => setState(
+              () => _selection = _selection.withComparePair(
+                baselineId: base,
+                candidateId: cand,
+              ),
+            ),
             reduceMotionOverride: ctrl.reduceMotionOverride,
           ),
           const FolioDivider(),
@@ -319,17 +328,18 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         ? EngravedButton(
             key: const ValueKey<String>('studio_compare_toggle'),
             label: l10n.t(
-              _compareOpen ? L10nKey.shellClose : L10nKey.studioCompareRuns,
+              _selection.compareOpen
+                  ? L10nKey.shellClose
+                  : L10nKey.studioCompareRuns,
             ),
             compact: true,
             borderless: true,
             quiet: true,
-            onPressed: () => setState(() {
-              _compareOpen = !_compareOpen;
-              if (_compareOpen && activeRunId != null) {
-                _compareBaselineId ??= activeRunId;
-              }
-            }),
+            onPressed: () => setState(
+              () => _selection = _selection.toggleCompare(
+                activeRunId: activeRunId,
+              ),
+            ),
           )
         : null;
 
@@ -481,7 +491,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     final hasComparableRuns =
         ctrl.agentRuns.where((r) => !r.isSubagent).length >= 2;
     final expandedCompare =
-        _compareOpen &&
+        _selection.compareOpen &&
         hasComparableRuns &&
         ctrl.workbenchTab == WorkbenchTab.work &&
         viewportWidth >= 720.0;

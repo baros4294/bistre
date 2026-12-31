@@ -1705,3 +1705,124 @@ fn unfolded_branch_detects_cycles_traversal_limit() -> TestResult {
     assert_eq!(exact_ok.len(), 12);
     Ok(())
 }
+
+#[test]
+fn walk_dag_branch_single_query_with_secondary_edges() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("walk_single.sqlite"))?;
+    let t = storage.create_thread(None, "WalkSingle", ThreadMode::Act, None, None)?;
+    let n1 = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        Vec::new(),
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "first".to_owned(),
+            provider_meta_json: None,
+            legacy_node_id: None,
+        },
+        10,
+    )?)?;
+    let n2 = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        vec![n1.id],
+        NodePayload::Message {
+            role: NodeRole::Assistant,
+            content: "second".to_owned(),
+            provider_meta_json: None,
+            legacy_node_id: None,
+        },
+        20,
+    )?)?;
+    let fold = storage.put_dag_node(DagNode::new(
+        t.id.clone(),
+        vec![n1.id, n2.id],
+        NodePayload::BranchFold {
+            summary: "folded".to_owned(),
+            folded_branch_head: n2.id,
+            folded_count: 1,
+        },
+        30,
+    )?)?;
+
+    let (walked, queries) =
+        query_util::capture_sql_queries(|| storage.walk_dag_branch(&t.id, &fold.id));
+    let walked = walked?;
+    assert_eq!(
+        queries.len(),
+        1,
+        "walk_dag_branch must execute 1 query, got {}: {queries:?}",
+        queries.len()
+    );
+    assert_eq!(walked.len(), 2);
+    assert_eq!(walked.first().map(|n| n.id), Some(n1.id));
+    assert_eq!(walked.get(1).map(|n| n.id), Some(fold.id));
+    assert_eq!(
+        walked.get(1).map(|n| n.parents.as_slice()),
+        Some(&[n1.id, n2.id][..])
+    );
+    Ok(())
+}
+
+#[test]
+fn render_projection_unfold_snapshots_single_query_indexed() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("rp_single.sqlite"))?;
+    let t = storage.create_thread(None, "RPSingle", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    let mut ids = Vec::new();
+    for i in 0..20_usize {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(t.id.clone(), parent, role, format!("turn {i}"), None)?;
+        parent = Some(n.id.clone());
+        ids.push(n.id);
+    }
+    let first_id = ids.first().cloned().unwrap_or_default();
+    let mid_id = ids.get(10).cloned().unwrap_or_default();
+    let last_id = ids.last().cloned().unwrap_or_default();
+    storage.set_kv_meta(format!("thread_excluded:{}", t.id), "[]".to_owned())?;
+    storage.set_kv_meta(format!("thread_context_start:{}", t.id), first_id.clone())?;
+
+    // Default window with has_earlier=true and non-mid-turn predecessor executes 1 query.
+    let (snap, qs) = query_util::capture_sql_queries(|| {
+        storage.load_render_projection_snapshot(&t.id, None, None, 10)
+    });
+    let snap = snap?;
+    assert_eq!(qs.len(), 1, "default render projection queries: {qs:?}");
+    assert_eq!(snap.nodes.len(), 10);
+    assert!(snap.has_earlier);
+    assert_eq!(
+        snap.pinned_context_node_id.as_deref(),
+        Some(first_id.as_str())
+    );
+
+    // Cursor `before_node_id` window executes 1 query.
+    let (before_snap, before_qs) = query_util::capture_sql_queries(|| {
+        storage.load_render_projection_snapshot(&t.id, Some(&mid_id), None, 10)
+    });
+    let before_snap = before_snap?;
+    assert_eq!(
+        before_qs.len(),
+        1,
+        "before render projection queries: {before_qs:?}"
+    );
+    assert_eq!(before_snap.nodes.len(), 10);
+    assert!(!before_snap.has_earlier);
+
+    // Unfold branch snapshot executes 1 query and returns span + kv_meta.
+    let head_id = NodeId::parse(&last_id)?;
+    let (unfold_snap, unfold_qs) = query_util::capture_sql_queries(|| {
+        storage.load_unfold_branch_snapshot(&t.id, &head_id, None)
+    });
+    let unfold_snap = unfold_snap?;
+    assert_eq!(unfold_qs.len(), 1, "unfold snapshot queries: {unfold_qs:?}");
+    assert_eq!(unfold_snap.unfolded_nodes.len(), 20);
+    assert_eq!(
+        unfold_snap.pinned_context_node_id.as_deref(),
+        Some(first_id.as_str())
+    );
+    Ok(())
+}

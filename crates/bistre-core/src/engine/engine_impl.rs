@@ -66,12 +66,10 @@ impl InProcessEngine {
         self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice().send_pcm_chunk(&session_id, pcm_base64);
         self.stop_live_voice_session(session_id: String) -> () => { if let Some(lv) = self.live_voice.get() { lv.stop_session(&session_id); } Ok(()) };
         self.delete_node(thread_id: String, node_id: String) -> () => off_worker(&self.storage, move |s| s.delete_node(thread_id, node_id)).await;
-        self.delete_from_node(thread_id: String, node_id: String) -> () => { self.stop_previous_run(&thread_id).await?; off_worker(&self.storage, move |s| s.delete_from_node(thread_id, node_id)).await };
         self.wallet_daily_spend_micros() -> MoneyMicros => off_worker(&self.storage, |s| s.sum_wallet_spend_since_micros(utc_day_start_unix_ms())).await;
         self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(self.web(), &query, cursor.as_deref()).await;
         self.thread_spend_micros(thread_id: String) -> MoneyMicros => off_worker(&self.storage, move |s| s.thread_spend_micros(&thread_id)).await;
         self.wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown => off_worker(&self.storage, move |s| s.wallet_spend_breakdown(since_unix_ms)).await;
-        self.load_draft(thread_id: String) -> Option<DraftRecord> => off_worker(&self.storage, move |s| s.load_draft(&thread_id)).await;
         self.load_settings() -> AppSettings => off_worker(&self.storage, StorageHandle::load_settings).await;
         self.import_threads_json(raw_json: String) -> u32 => off_worker(&self.storage, move |s| storage_files::import_threads_json(s, &raw_json)).await;
         self.export_settings_json() -> String => off_worker(&self.storage, storage_files::export_settings_json).await;
@@ -99,7 +97,6 @@ impl InProcessEngine {
         self.storage_stats() -> StorageStats => { let (data_dir, active_runs) = (self.data_dir.to_string_lossy().into_owned(), std::sync::Arc::clone(&self.active_runs)); off_worker(&self.storage, move |s| { let h = s.health()?; Ok(StorageStats { data_dir, db_size_bytes: s.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: active_runs.load(Ordering::Relaxed) }) }).await };
         self.install_staged_update() -> crate::engine_client::StagedInstall => self.install_staged_update_inner().await;
         self.cancel_active_run(thread_id: String) -> bool => self.cancel_active_run_inner(&thread_id).await;
-        self.save_settings(settings: AppSettings) -> AppSettings => self.save_settings_inner(settings).await;
         self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => self.update_provider_inner(provider_id, patch).await;
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => self.set_provider_api_key_inner(provider_id, api_key).await;
         self.export_provider_share_code(provider_id: String, include_api_key: bool) -> String => self.export_provider_share_code_inner(provider_id, include_api_key).await;

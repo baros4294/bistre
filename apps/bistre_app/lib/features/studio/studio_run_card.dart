@@ -36,6 +36,7 @@ Widget buildStudioRunCard(
   EngineAgentRun run,
   FolioController controller, {
   Key? itemKey,
+  bool isSelected = false,
   bool railGliding = false,
   VoidCallback? onSelectRun,
   VoidCallback? onCompare,
@@ -44,6 +45,7 @@ Widget buildStudioRunCard(
     key: ValueKey<String>('studio_run_ledger_${run.id}'),
     run: run,
     controller: controller,
+    isSelected: isSelected,
     railGliding: railGliding,
     onSelectRun: onSelectRun,
     onCompare: onCompare,
@@ -57,6 +59,7 @@ class StudioRunLedgerRow extends StatefulWidget {
     super.key,
     required this.run,
     required this.controller,
+    this.isSelected = false,
     this.railGliding = false,
     this.onSelectRun,
     this.onCompare,
@@ -64,6 +67,7 @@ class StudioRunLedgerRow extends StatefulWidget {
 
   final EngineAgentRun run;
   final FolioController controller;
+  final bool isSelected;
   final bool railGliding;
   final VoidCallback? onSelectRun;
   final VoidCallback? onCompare;
@@ -161,7 +165,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
     required Color statusColor,
     required String elapsed,
     required String costText,
-    required bool isActiveThread,
+    required bool isSelected,
     required bool showStaticSelection,
     required Color activeFill,
     bool hovered = false,
@@ -202,9 +206,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                   child: InkText(
                     runTitle,
                     role: InkTextRole.labelStrong,
-                    fontWeight: isActiveThread
-                        ? FontWeight.w600
-                        : FontWeight.w500,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                     color: theme.inkPrimary,
                     singleLine: true,
                   ),
@@ -317,9 +319,8 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
     final runTitle = resolveStudioRunTitle(ctrl, l10n, run.threadId);
     final elapsed = formatStudioDurationMs(l10n, studioRunDurationMs(run));
     final costText = formatLocalizedUsd(l10n, run.costMicros);
-    final isActiveThread =
-        run.threadId.isNotEmpty && ctrl.activeThread?.id == run.threadId;
-    final showStaticSelection = isActiveThread && !widget.railGliding;
+    final isSelected = widget.isSelected;
+    final showStaticSelection = isSelected && !widget.railGliding;
     final activeFill = studioActiveSelectionFill(theme);
 
     Widget row(BuildContext ctx, {bool hov = false, bool foc = false}) =>
@@ -333,7 +334,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
           statusColor: statusColor,
           elapsed: elapsed,
           costText: costText,
-          isActiveThread: isActiveThread,
+          isSelected: isSelected,
           showStaticSelection: showStaticSelection,
           activeFill: activeFill,
           hovered: hov,
@@ -344,11 +345,11 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
       child: run.threadId.isEmpty
           ? Builder(builder: row)
           : BistreActionRow(
-              selected: isActiveThread,
+              selected: isSelected,
               builder: (ctx, hovered, hasFocusWithin) => BistreInteractive(
                 key: ValueKey<String>('studio_run_card_${run.id}'),
                 semanticsLabel: '$runTitle, $statusText',
-                selected: isActiveThread,
+                selected: isSelected,
                 onTap: () {
                   widget.onSelectRun?.call();
                   if (run.threadId != ctrl.activeThread?.id) {

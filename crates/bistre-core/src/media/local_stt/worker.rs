@@ -36,6 +36,8 @@ const MAX_AUDIO_SEGMENT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_WORKER_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 /// Startup readiness budget for `whisper-server` model loading.
 const WORKER_READY_TIMEOUT: Duration = Duration::from_secs(30);
+/// Maximum startup attempts when a freshly spawned worker exits early (e.g. ephemeral port collision).
+const MAX_WORKER_START_ATTEMPTS: usize = 3;
 /// Per-segment transcription timeout against the local loopback worker.
 const WORKER_TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -328,6 +330,85 @@ impl WhisperServerRuntime {
             "whisper_server_not_found".to_owned(),
         ))
     }
+    async fn spawn_and_wait_worker(
+        &self,
+        bin: &Path,
+        model_path: &Path,
+        client: &HttpClient,
+    ) -> Result<WhisperServerHandle, WorkerStartError> {
+        let port = pick_ephemeral_loopback_port().map_err(WorkerStartError::Fatal)?;
+        let mut cmd = no_window_command(bin);
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(ref spec) = self.runtime_spec {
+                let managed_dir = runtime_dir_path(&self.data_dir, spec);
+                if bin.parent() == Some(managed_dir.as_path()) {
+                    let ld_path =
+                        prepend_ld_library_path(&managed_dir, std::env::var_os("LD_LIBRARY_PATH"));
+                    cmd.env("LD_LIBRARY_PATH", ld_path);
+                }
+            }
+        }
+        #[cfg(test)]
+        if let Some(ref filter) = self.test_entry_filter {
+            cmd.arg(filter)
+                .arg("--exact")
+                .arg("--nocapture")
+                .arg("bistre-whisper-mock-server")
+                .env("BISTRE_TEST_WHISPER_PORT", port.to_string())
+                .env("BISTRE_TEST_WHISPER_DATA_DIR", &self.data_dir);
+        } else {
+            cmd.arg("--host")
+                .arg("127.0.0.1")
+                .arg("--port")
+                .arg(port.to_string())
+                .arg("--model")
+                .arg(model_path);
+        }
+        #[cfg(not(test))]
+        cmd.arg("--host")
+            .arg("127.0.0.1")
+            .arg("--port")
+            .arg(port.to_string())
+            .arg("--model")
+            .arg(model_path);
+
+        let (mut child, containment) =
+            spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::NULL).map_err(|err| {
+                WorkerStartError::Fatal(LocalSttError::RuntimeUnavailable(err.to_string()))
+            })?;
+
+        let base_url = format!("http://127.0.0.1:{port}");
+        if let Err(err) = wait_for_worker_ready(client, &base_url, &mut child).await {
+            let _killed = containment.kill_tree();
+            if child.kill().await.is_err() {
+                tracing::debug!("whisper-server already exited during startup cleanup");
+            }
+            return Err(match err {
+                WorkerReadyError::Exited(status) => WorkerStartError::ExitedEarly(status),
+                WorkerReadyError::Timeout => WorkerStartError::Fatal(
+                    LocalSttError::RuntimeUnavailable("worker_ready_timeout".to_owned()),
+                ),
+            });
+        }
+
+        Ok(WhisperServerHandle {
+            base_url,
+            client: client.clone(),
+            child: Some(child),
+            containment,
+        })
+    }
+}
+
+enum WorkerReadyError {
+    Exited(std::process::ExitStatus),
+    Timeout,
+}
+
+enum WorkerStartError {
+    ExitedEarly(std::process::ExitStatus),
+    Fatal(LocalSttError),
 }
 
 impl SttRuntime for WhisperServerRuntime {
@@ -338,66 +419,32 @@ impl SttRuntime for WhisperServerRuntime {
     ) -> RuntimeFuture<'a, Result<Box<dyn LoadedWorkerHandle>, LocalSttError>> {
         Box::pin(async move {
             let bin = self.resolve_binary()?;
-            let port = pick_ephemeral_loopback_port()?;
-            let mut cmd = no_window_command(&bin);
-            #[cfg(target_os = "linux")]
-            {
-                if let Some(ref spec) = self.runtime_spec {
-                    let managed_dir = runtime_dir_path(&self.data_dir, spec);
-                    if bin.parent() == Some(managed_dir.as_path()) {
-                        let ld_path = prepend_ld_library_path(
-                            &managed_dir,
-                            std::env::var_os("LD_LIBRARY_PATH"),
-                        );
-                        cmd.env("LD_LIBRARY_PATH", ld_path);
+            let client = loopback_client(Duration::from_secs(2), WORKER_TRANSCRIBE_TIMEOUT)
+                .map_err(|_| LocalSttError::RuntimeUnavailable("loopback_client".to_owned()))?;
+
+            let mut last_exit: Option<std::process::ExitStatus> = None;
+            for attempt in 0..MAX_WORKER_START_ATTEMPTS {
+                match self.spawn_and_wait_worker(&bin, model_path, &client).await {
+                    Ok(handle) => return Ok(Box::new(handle) as Box<dyn LoadedWorkerHandle>),
+                    Err(WorkerStartError::Fatal(err)) => return Err(err),
+                    Err(WorkerStartError::ExitedEarly(status)) => {
+                        last_exit = Some(status);
+                        if attempt + 1 < MAX_WORKER_START_ATTEMPTS {
+                            tracing::debug!(
+                                attempt = attempt + 1,
+                                %status,
+                                "whisper-server exited before ready; retrying on fresh loopback port"
+                            );
+                        }
                     }
                 }
             }
-            #[cfg(test)]
-            if let Some(ref filter) = self.test_entry_filter {
-                cmd.arg(filter)
-                    .arg("--exact")
-                    .arg("--nocapture")
-                    .arg("bistre-whisper-mock-server")
-                    .env("BISTRE_TEST_WHISPER_PORT", port.to_string());
-            } else {
-                cmd.arg("--host")
-                    .arg("127.0.0.1")
-                    .arg("--port")
-                    .arg(port.to_string())
-                    .arg("--model")
-                    .arg(model_path);
-            }
-            #[cfg(not(test))]
-            cmd.arg("--host")
-                .arg("127.0.0.1")
-                .arg("--port")
-                .arg(port.to_string())
-                .arg("--model")
-                .arg(model_path);
 
-            let (mut child, containment) =
-                spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::NULL)
-                    .map_err(|err| LocalSttError::RuntimeUnavailable(err.to_string()))?;
-
-            let client = loopback_client(Duration::from_secs(2), WORKER_TRANSCRIBE_TIMEOUT)
-                .map_err(|_| LocalSttError::RuntimeUnavailable("loopback_client".to_owned()))?;
-            let base_url = format!("http://127.0.0.1:{port}");
-
-            if let Err(err) = wait_for_worker_ready(&client, &base_url, &mut child).await {
-                let _killed = containment.kill_tree();
-                if child.kill().await.is_err() {
-                    tracing::debug!("whisper-server already exited during startup cleanup");
-                }
-                return Err(err);
-            }
-
-            Ok(Box::new(WhisperServerHandle {
-                base_url,
-                client,
-                child: Some(child),
-                containment,
-            }) as Box<dyn LoadedWorkerHandle>)
+            let detail = match last_exit {
+                Some(status) => format!("worker_exited_{status}"),
+                None => "worker_ready_timeout".to_owned(),
+            };
+            Err(LocalSttError::RuntimeUnavailable(detail))
         })
     }
 }
@@ -524,14 +571,12 @@ async fn wait_for_worker_ready(
     client: &HttpClient,
     base_url: &str,
     child: &mut ContainedChild,
-) -> Result<(), LocalSttError> {
+) -> Result<(), WorkerReadyError> {
     let health_url = format!("{base_url}/health");
     let deadline = tokio::time::Instant::now() + WORKER_READY_TIMEOUT;
     while tokio::time::Instant::now() < deadline {
         if let Ok(Some(status)) = child.try_wait() {
-            return Err(LocalSttError::RuntimeUnavailable(format!(
-                "worker_exited_{status}"
-            )));
+            return Err(WorkerReadyError::Exited(status));
         }
         if let Ok(resp) = client
             .get(&health_url)
@@ -544,9 +589,7 @@ async fn wait_for_worker_ready(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    Err(LocalSttError::RuntimeUnavailable(
-        "worker_ready_timeout".to_owned(),
-    ))
+    Err(WorkerReadyError::Timeout)
 }
 
 /// Builds a `multipart/form-data` request body for `whisper-server /inference`.

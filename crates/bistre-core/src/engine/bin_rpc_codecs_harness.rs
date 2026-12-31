@@ -1,8 +1,8 @@
 //! Compact little-endian binary encoders for harness/MCP/memory/cron RPC DTOs.
 
 use bistre_protocol::{
-    BinWriter, BistreResult, CronJobRecord, DraftRecord, EngineEvent, MemoryEntryRecord,
-    NodeGrounding, PowerGuardStatus, SkillStateEntry,
+    BinWriter, BistreResult, CronJobRecord, EngineEvent, MemoryEntryRecord, NodeGrounding,
+    PowerGuardStatus, SkillStateEntry,
 };
 
 use crate::agent::hooks::{HookEventKind, WorkspaceHooksStatus};
@@ -235,15 +235,7 @@ pub(super) fn write_staged_install(
     w: &mut BinWriter<'_>,
     s: &crate::engine_client::StagedInstall,
 ) -> BistreResult<()> {
-    w.write_str(&s.version)?;
     w.write_str(&s.android_apk_path)
-}
-
-pub(super) fn write_opt_draft_text(
-    w: &mut BinWriter<'_>,
-    opt: Option<&DraftRecord>,
-) -> BistreResult<()> {
-    w.write_opt_str(opt.map(|d| d.text.as_str()))
 }
 
 pub(super) fn write_thread_grounding(

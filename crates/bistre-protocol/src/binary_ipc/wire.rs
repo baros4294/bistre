@@ -39,7 +39,7 @@ impl<'a> BinWriter<'a> {
         self.buf.reserve(additional);
     }
 
-    pub(crate) fn as_mut_vec(&mut self) -> &mut Vec<u8> {
+    pub fn as_mut_vec(&mut self) -> &mut Vec<u8> {
         self.buf
     }
 

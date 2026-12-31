@@ -181,25 +181,18 @@ pub(super) fn write_attachments(
     w: &mut BinWriter<'_>,
     items: &[StoredAttachment],
 ) -> WireResult<()> {
-    w.slice(items, |w, a| {
-        w.str(&a.id)?;
-        w.str(&a.name)?;
-        w.str(&a.mime_type)?;
-        w.str(&a.blob_rel_path)?;
-        w.write_u64(a.size_bytes);
-        w.str(&a.blake3_hex)
-    })
+    crate::binary_ipc::write_projected_attachments(w, items)
 }
 
 pub(super) fn read_attachments(r: &mut BinReader<'_>) -> WireResult<Vec<StoredAttachment>> {
     r.vec_capped(32, |r| {
         Ok(StoredAttachment {
-            id: r.string()?,
+            id: String::new(),
             name: r.string()?,
             mime_type: r.string()?,
-            blob_rel_path: r.string()?,
             size_bytes: r.u64()?,
-            blake3_hex: r.string()?,
+            blob_rel_path: r.string()?,
+            blake3_hex: String::new(),
         })
     })
 }

@@ -11,6 +11,7 @@ pub mod asset_checks;
 pub(crate) mod async_rpc_checks;
 mod attr_checks;
 mod checks;
+mod dart_index;
 pub mod doc_checks;
 pub mod elf;
 pub mod host_guards;
@@ -272,15 +273,17 @@ fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
 
     match syn::parse_file(text) {
         Ok(ast) => {
-            if let Some(src_rel) = orphan_checks::crate_src_root(rel) {
-                let refs = orphan_checks::collect_referenced_files(&src_rel, rel, &ast);
+            let src_rel = orphan_checks::crate_src_root(rel);
+            let is_root = src_rel
+                .as_deref()
+                .is_some_and(|s| orphan_checks::is_crate_root(s, rel));
+            let decls = workspace::extract_external_mod_decls(rel, is_root, &ast);
+            if src_rel.is_some() {
+                let refs = orphan_checks::collect_referenced_files_with_mods(rel, &decls, &ast);
                 out.orphan_refs.push((rel.to_owned(), refs));
             }
             if rel.starts_with("crates/") {
-                out.mod_decls.push((
-                    rel.to_owned(),
-                    workspace::extract_external_mod_decls(rel, &ast),
-                ));
+                out.mod_decls.push((rel.to_owned(), decls));
                 if let Some(idents) = settings_checks::extract_crate_idents(rel, &ast) {
                     out.crate_rust_idents.push((rel.to_owned(), idents));
                 }
@@ -339,7 +342,6 @@ fn scan_workspace_parallel(
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     let workers = workspace::worker_count(entries.len());
-    let chunk_size = entries.len().div_ceil(workers).max(1);
 
     let mut findings = Vec::new();
     let mut optimistic_prod = Vec::new();
@@ -354,12 +356,12 @@ fn scan_workspace_parallel(
 
     if !entries.is_empty() {
         std::thread::scope(|scope| -> Result<(), String> {
-            let handles: Vec<_> = entries
-                .chunks(chunk_size)
-                .map(|chunk| {
+            let entries_ref = &entries;
+            let handles: Vec<_> = (0..workers)
+                .map(|worker_idx| {
                     scope.spawn(move || {
                         let mut out = ChunkScanResult::default();
-                        for &(rel, text) in chunk {
+                        for &(rel, text) in entries_ref.iter().skip(worker_idx).step_by(workers) {
                             scan_chunk_entry(rel, text, &mut out);
                         }
                         out

@@ -462,20 +462,11 @@ jobs:
             dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
       - name: Restore cached Linux CI desktop Rust binaries (read-only)
         id: desktop-rust-bin-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          path: |
-            target/release/bistre-daemon
-            target/release/libbistre_ffi.so
-          key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
-      - name: Setup Rust toolchain for FFI library build (fallback)
-        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
-          cache-workspace-crates: "false"
-          cache-save-if: "false"
-          linux-linker: mold
+          rust-version: ${{ env.RUST_VERSION }}
+          setup-rust-on-miss: "true"
+          build-on-miss: "false"
       - name: Run Dart format, AOT bistre_lints, analyzer, lint tests, and FFI fallback in parallel
         shell: bash
         env:
@@ -578,12 +569,11 @@ jobs:
       - name: Restore cached Linux CI desktop Rust binaries
         id: desktop-rust-bin-cache
         if: needs.plan.outputs.nightly_audit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          path: |
-            target/release/bistre-daemon
-            target/release/libbistre_ffi.so
-          key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          rust-version: ${{ env.RUST_VERSION }}
+          setup-rust-on-miss: "false"
+          build-on-miss: "false"
       - name: Restore cached bistre-tool binary (read-only)
         id: bistre-tool-bin-cache
         if: needs.plan.outputs.nightly_audit == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))
@@ -708,12 +698,10 @@ jobs:
           key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Save cached Linux CI desktop Rust binaries on main
         if: needs.plan.outputs.nightly_audit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          path: |
-            target/release/bistre-daemon
-            target/release/libbistre_ffi.so
-          key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+          mode: save
+          rust-version: ${{ env.RUST_VERSION }}
 
   linux-android-lint-test:
     name: Linux Android Lint & Test
@@ -738,20 +726,14 @@ jobs:
           cache-shared-key: android-ci-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: "false"
-      - name: Prepare writable Android SDK cache directories
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
-      - name: Restore pinned Android SDK and NDK cache (read-only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Setup Android SDK, NDK, JDK, and Gradle cache (read-only)
+        id: android-setup
+        uses: ./.github/actions/setup-android # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Provision Android SDK API 36 and pinned NDK r30
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh
+          compile-sdk: ${{ env.ANDROID_COMPILE_SDK }}
+          build-tools: ${{ env.ANDROID_BUILD_TOOLS }}
+          ndk-version: ${{ env.ANDROID_NDK_VERSION }}
+          setup-gradle: ${{ needs.plan.outputs.android_apk }}
       - name: Run Android Rust Clippy (aarch64)
         if: needs.plan.outputs.android_clippy == 'true'
         shell: bash
@@ -763,31 +745,6 @@ jobs:
           CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc}/aarch64-linux-android29-clang" \
             cargo clippy --locked --target aarch64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi \
               --features bistre-ffi/in-process-engine -- -D warnings
-      - name: Setup Temurin JDK 25
-        if: needs.plan.outputs.android_apk == 'true'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: "25"
-      - name: Restore Gradle cache (read-only)
-        id: gradle-cache
-        if: needs.plan.outputs.android_apk == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/caches/build-cache-*
-            ~/.gradle/wrapper/dists
-            !~/.gradle/caches/modules-2/**/*.lock
-            !~/.gradle/caches/modules-2/**/gc.properties
-            !~/.gradle/caches/build-cache-*/**/*.lock
-            !~/.gradle/caches/build-cache-*/**/gc.properties
-            !~/.gradle/wrapper/dists/**/*.zip
-            !~/.gradle/wrapper/dists/**/*.lck
-            !~/.gradle/wrapper/dists/**/*.part
-          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
-          restore-keys: |
-            gradle-v4-${{ runner.os }}-x64-
       - name: Setup pruned Android Flutter SDK
         if: needs.plan.outputs.android_apk == 'true'
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
@@ -802,8 +759,6 @@ jobs:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
         run: |
           set -euo pipefail
-          mkdir -p "${HOME}/.gradle/init.d"
-          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
           (
             cd apps/bistre_app
             flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
@@ -815,7 +770,7 @@ jobs:
         shell: bash
         env:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
-          GRADLE_CACHE_HIT: ${{ steps.gradle-cache.outputs.cache-hit }}
+          GRADLE_CACHE_HIT: ${{ steps.android-setup.outputs.gradle-cache-hit }}
         run: |
           set -euo pipefail
           log_tmp="$(mktemp)"; trap 'rm -f "$log_tmp"' EXIT
@@ -883,44 +838,13 @@ jobs:
           cache-workspace-crates: "false"
           cache-all-crates: "true"
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Prepare writable Android SDK cache directories
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
-      - name: Restore pinned Android SDK and NDK cache
-        id: ndk-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Setup Android SDK, NDK, JDK, and Gradle cache
+        id: android-setup
+        uses: ./.github/actions/setup-android # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Provision Android SDK API 36 and pinned NDK r30
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh
-      - name: Setup Temurin JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: "25"
-      - name: Restore Gradle cache
-        id: gradle-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/caches/build-cache-*
-            ~/.gradle/wrapper/dists
-            !~/.gradle/caches/modules-2/**/*.lock
-            !~/.gradle/caches/modules-2/**/gc.properties
-            !~/.gradle/caches/build-cache-*/**/*.lock
-            !~/.gradle/caches/build-cache-*/**/gc.properties
-            !~/.gradle/wrapper/dists/**/*.zip
-            !~/.gradle/wrapper/dists/**/*.lck
-            !~/.gradle/wrapper/dists/**/*.part
-          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
-          restore-keys: |
-            gradle-v4-${{ runner.os }}-x64-
+          compile-sdk: ${{ env.ANDROID_COMPILE_SDK }}
+          build-tools: ${{ env.ANDROID_BUILD_TOOLS }}
+          ndk-version: ${{ env.ANDROID_NDK_VERSION }}
       - name: Restore cached bistre-tool binary (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -996,44 +920,16 @@ jobs:
           path: apps/bistre_app/build/debug-info/
           if-no-files-found: error
           retention-days: 7
-      - name: Save pinned Android SDK and NDK cache on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Save pinned Android SDK, NDK, and Gradle caches on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (steps.android-setup.outputs.sdk-cache-hit != 'true' || steps.android-setup.outputs.gradle-cache-hit != 'true')
+        uses: ./.github/actions/setup-android # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Trim ephemeral Gradle caches before save
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          (cd apps/bistre_app/android && ./gradlew --stop) || true
-          rm -rf "${HOME}/.gradle/caches/transforms-"* \
-            "${HOME}/.gradle/caches/"*/transforms "${HOME}/.gradle/caches/"*/executionHistory \
-            "${HOME}/.gradle/caches/"*/fileHashes "${HOME}/.gradle/caches/"*/fileChanges \
-            "${HOME}/.gradle/caches/journal-"* "${HOME}/.gradle/caches/jars-"* \
-            "${HOME}/.gradle/caches/modules-2/modules-2.lock" "${HOME}/.gradle/daemon"
-          find "${HOME}/.gradle/caches/build-cache-"* -type f \( -name '*.lock' -o -name 'gc.properties' \) -delete 2>/dev/null || true
-          find "${HOME}/.gradle/wrapper/dists" -type f \( -name '*.zip' -o -name '*.lck' -o -name '*.part' \) -delete 2>/dev/null || true
-      - name: Save Gradle cache on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/caches/build-cache-*
-            ~/.gradle/wrapper/dists
-            !~/.gradle/caches/modules-2/**/*.lock
-            !~/.gradle/caches/modules-2/**/gc.properties
-            !~/.gradle/caches/build-cache-*/**/*.lock
-            !~/.gradle/caches/build-cache-*/**/gc.properties
-            !~/.gradle/wrapper/dists/**/*.zip
-            !~/.gradle/wrapper/dists/**/*.lck
-            !~/.gradle/wrapper/dists/**/*.part
-          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          mode: save
+          compile-sdk: ${{ env.ANDROID_COMPILE_SDK }}
+          build-tools: ${{ env.ANDROID_BUILD_TOOLS }}
+          ndk-version: ${{ env.ANDROID_NDK_VERSION }}
+          sdk-cache-hit: ${{ steps.android-setup.outputs.sdk-cache-hit }}
+          gradle-cache-hit: ${{ steps.android-setup.outputs.gradle-cache-hit }}
 
   linux-callgrind:
     name: Linux Callgrind

@@ -160,15 +160,38 @@ async fn update_and_save_settings(
     font_size_px: u32,
     reading_width_px: u32,
 ) -> Result<bistre_protocol::AppSettings, Box<dyn std::error::Error>> {
-    let mut settings = load_settings_bin().await?;
-    settings.theme = theme.to_owned();
-    settings.locale = locale.to_owned();
-    settings.font_size_px = font_size_px;
-    settings.reading_width_px = reading_width_px;
-    settings.mask_window_title_and_notifications = true;
-    Ok(bistre_protocol::decode_settings(
-        &rpc_call_bin("save_settings".to_owned(), json!([settings]).to_string()).await?,
-    )?)
+    use bistre_protocol::{SettingId, SettingMutation, SettingValue};
+    for mutation in [
+        SettingMutation {
+            id: SettingId::Theme,
+            value: SettingValue::Text(theme.to_owned()),
+        },
+        SettingMutation {
+            id: SettingId::Locale,
+            value: SettingValue::Text(locale.to_owned()),
+        },
+        SettingMutation {
+            id: SettingId::FontSizePx,
+            value: SettingValue::Int(i64::from(font_size_px)),
+        },
+        SettingMutation {
+            id: SettingId::ReadingWidthPx,
+            value: SettingValue::Int(i64::from(reading_width_px)),
+        },
+        SettingMutation {
+            id: SettingId::MaskWindowTitle,
+            value: SettingValue::Bool(true),
+        },
+    ] {
+        bistre_protocol::decode_setting_mutation_result(
+            &rpc_call_bin(
+                "apply_setting_mutation".to_owned(),
+                json!([mutation]).to_string(),
+            )
+            .await?,
+        )?;
+    }
+    load_settings_bin().await
 }
 
 async fn load_settings_bin() -> Result<bistre_protocol::AppSettings, Box<dyn std::error::Error>> {

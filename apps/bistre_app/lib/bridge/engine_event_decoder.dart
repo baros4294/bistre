@@ -19,10 +19,7 @@ BistreEvent decodeEngineEventBin(Uint8List bytes) {
       envelope: env,
     ),
     2 => _readRunFinished(r, env),
-    3 => NodeCommittedEvent(
-      readProjectedNode(r, tagEnums: false),
-      envelope: env,
-    ),
+    3 => NodeCommittedEvent(readProjectedNode(r), envelope: env),
     4 => _readToolExecutionUpdated(r, env),
     5 => DiagnosticRaisedEvent(
       key: r.readString(),
