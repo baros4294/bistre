@@ -55,6 +55,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   String? _compareBaselineId;
   String? _compareCandidateId;
   String? _loadedRequestThreadId;
+  String? _selectedRunId;
+  String? _lastActiveThreadId;
 
   late final Listenable _scopedListenable = Listenable.merge([
     widget.controller.session,
@@ -72,7 +74,15 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   @override
   void initState() {
     super.initState();
-    unawaited(widget.controller.agentRunController.ensureAgentRunsLoaded());
+    _lastActiveThreadId = widget.controller.activeThread?.id;
+    unawaited(
+      widget.controller.agentRunController.ensureAgentRunsLoaded().whenComplete(
+        () {
+          if (mounted) _hydrateInspectedRun();
+        },
+      ),
+    );
+    _hydrateInspectedRun();
     unawaited(widget.controller.refreshThreadSummary());
   }
 
@@ -84,8 +94,36 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     }
   }
 
+  String? _resolveInspectedRunId(
+    FolioController ctrl,
+    List<EngineAgentRun> runs,
+  ) {
+    final sel = _selectedRunId;
+    if (sel != null && runs.any((r) => r.id == sel)) return sel;
+    final tid = ctrl.activeThread?.id;
+    if (tid == null) return null;
+    return runs.where((r) => r.threadId == tid).firstOrNull?.id;
+  }
+
+  void _hydrateInspectedRun() {
+    final ctrl = widget.controller;
+    final runs = [
+      for (final r in ctrl.agentRuns)
+        if (!r.isSubagent) r,
+    ];
+    final runId = _resolveInspectedRunId(ctrl, runs);
+    if (runId != null) {
+      unawaited(ctrl.toolApprovalController.hydrateRunSteps(runId));
+    }
+  }
+
   void _syncNextRequestForActiveThread() {
     final tid = widget.controller.activeThread?.id;
+    if (_lastActiveThreadId != tid) {
+      _lastActiveThreadId = tid;
+      _selectedRunId = null;
+    }
+    _hydrateInspectedRun();
     if (tid == null) {
       _loadedRequestThreadId = null;
       return;
@@ -177,6 +215,12 @@ class _RunsDockPanelState extends State<RunsDockPanel>
             ctrl,
             itemKey: keyFor(runs[i].id),
             railGliding: gliding,
+            onSelectRun: () {
+              setState(() => _selectedRunId = runs[i].id);
+              unawaited(
+                ctrl.toolApprovalController.hydrateRunSteps(runs[i].id),
+              );
+            },
             onCompare: canCompare ? () => openCompareFor(runs[i].id) : null,
           ),
         ],
@@ -243,12 +287,11 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         if (!r.isSubagent) r,
     ];
     final bgTasks = ctrl.backgroundTasks;
-    final toolCalls = ctrl.toolApprovalController.toolActivities;
     final sources = ctrl.threadBranchController.threadGrounding;
-    final activeThreadId = ctrl.activeThread?.id;
-    final activeRunId = activeThreadId == null
-        ? null
-        : runs.where((r) => r.threadId == activeThreadId).firstOrNull?.id;
+    final activeRunId = _resolveInspectedRunId(ctrl, runs);
+    final toolCalls = activeRunId == null || activeRunId.startsWith('live:')
+        ? ctrl.toolApprovalController.toolActivities
+        : ctrl.toolApprovalController.toolActivitiesForRun(activeRunId);
     final canCompare = runs.length >= 2;
 
     Widget section(

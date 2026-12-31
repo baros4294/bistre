@@ -1,5 +1,7 @@
 import 'dart:typed_data' show Uint8List;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'api.dart' show parseActionTriggerBinOrNull, queryActionStreamBinOrNull;
 import 'bin_reader.dart';
 
@@ -220,9 +222,13 @@ Uint8List encodeActionQueryRequest({
   return w.takeBytes();
 }
 
-/// Parses composer or palette text via the Rust trigger-prefix router.
-ActionTriggerRoute parseActionTrigger(String rawInput) {
-  final raw = parseActionTriggerBinOrNull(rawInput);
+/// Optional test observer invoked on each [queryActionStream] FFI call.
+@visibleForTesting
+void Function()? debugOnQueryActionStream;
+
+/// Parses composer or palette text up to [cursorUtf16] via the Rust trigger-prefix router.
+ActionTriggerRoute parseActionTrigger(String rawInput, {int? cursorUtf16}) {
+  final raw = parseActionTriggerBinOrNull(rawInput, cursorUtf16: cursorUtf16);
   if (raw == null || raw.isEmpty) return ActionTriggerRoute.empty;
   return ActionTriggerRoute.decodeBytes(raw);
 }
@@ -234,6 +240,7 @@ ActionStreamProjection queryActionStream({
   required List<ActionItemInput> items,
   int limit = 64,
 }) {
+  debugOnQueryActionStream?.call();
   final payload = encodeActionQueryRequest(
     trigger: trigger,
     query: query,

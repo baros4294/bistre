@@ -52,6 +52,25 @@ impl InProcessEngine {
         Ok(self.finish_power_reconcile_async(&actions).await)
     }
 
+    /// Reconciles durable runs on cold daemon or app startup using `ReconcileScope::ColdBoot`.
+    pub fn reconcile_cold_boot(&self) -> BistreResult<u32> {
+        let live_threads = self.live_worker_threads();
+        let now_ms = self.engine_now_unix_ms();
+        self.power.record_system_event(SystemPowerEvent::DidResume);
+        let settings = self.storage.load_settings()?;
+        let day_start = now_ms - now_ms.rem_euclid(MS_PER_DAY);
+        let spent = self.storage.sum_wallet_spend_since_micros(day_start)?;
+        let actions = agent::reconcile_cold_boot_at(
+            &self.storage,
+            &settings,
+            &self.events_tx,
+            spent,
+            &live_threads,
+            now_ms,
+        )?;
+        Ok(self.finish_power_reconcile(&actions))
+    }
+
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
     /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
     pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {

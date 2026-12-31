@@ -427,14 +427,14 @@ jobs:
           path: ~/.cache/bistre-mold-debs
           key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
 
-  linux-flutter:
-    name: Linux Flutter
+  linux-flutter-test:
+    name: Linux Flutter Test
     needs: [plan]
     if: needs.plan.outputs.flutter == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
-      contents: read # checkout repository for Dart lint, AOT bistre_lints, Linux desktop build, tests, goldens, and FFI round-trip
+      contents: read # checkout repository for Dart lint, AOT bistre_lints, non-FFI Flutter tests, and gallery goldens
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -460,6 +460,109 @@ jobs:
           key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
           restore-keys: |
             dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+      - name: Restore cached Linux CI desktop Rust binaries (read-only)
+        id: desktop-rust-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/bistre-daemon
+            target/release/libbistre_ffi.so
+          key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+      - name: Setup Rust toolchain for FFI library build (fallback)
+        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: "false"
+      - name: Run Dart format, AOT bistre_lints, analyzer, lint tests, and FFI fallback in parallel
+        shell: bash
+        env:
+          LINTS_BIN_CACHE_HIT: ${{ steps.lints-bin-cache.outputs.cache-hit }}
+          DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          par_dir="${RUNNER_TEMP}/linux-flutter-test-par"
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+
+          lints_bin="tools/bistre_lints/.dart_tool/bistre_lints"
+          if [ "${LINTS_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f "$lints_bin" ]; then
+            mkdir -p tools/bistre_lints/.dart_tool
+            dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$lints_bin"
+          fi
+          chmod 0755 "$lints_bin"
+
+          pids=()
+          dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints >"${par_dir}/fmt.log" 2>&1 & pids+=($!)
+          "./${lints_bin}" apps/bistre_app tools/bistre_lints >"${par_dir}/lints.log" 2>&1 & pids+=($!)
+          dart analyze --fatal-infos --fatal-warnings analysis_options.yaml apps/bistre_app tools/bistre_lints >"${par_dir}/analyze.log" 2>&1 & pids+=($!)
+          dart test tools/bistre_lints >"${par_dir}/ltest.log" 2>&1 & pids+=($!)
+          if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f target/release/libbistre_ffi.so ]; then
+            (
+              set -euo pipefail
+              env -u RUSTFLAGS CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-Wl,--as-needed" \
+                cargo build --locked --profile release-ci -p bistre-ffi
+              mkdir -p target/release
+              cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
+            ) >"${par_dir}/ffi.log" 2>&1 & pids+=($!)
+          fi
+          rc=0
+          for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
+          for pair in "fmt:Dart format" "lints:AOT bistre_lints" "analyze:Dart analyze" "ltest:bistre_lints tests" "ffi:Rust FFI library fallback"; do
+            IFS=: read -r id title <<<"$pair"
+            if [ -s "${par_dir}/${id}.log" ]; then
+              echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
+            fi
+          done
+          exit "$rc"
+      - name: Run Flutter unit, UI guard, parallel gallery golden, and demo smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd apps/bistre_app
+          env BISTRE_EXCLUDE_FFI=1 BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare \
+            BISTRE_FFI_LIB="${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" \
+            flutter test --no-pub --run-skipped -j 4 --exclude-tags ffi
+      - name: Save cached AOT bistre_lints binary on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.lints-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/bistre_lints/.dart_tool/bistre_lints
+          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
+      - name: Save cached Dart analyzer driver on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.dartServer/.analysis-driver
+          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
+      - name: Upload Linux gallery captures on failure or manual dispatch
+        if: failure() || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-gallery-linux
+          path: apps/bistre_app/build/ui_gallery/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  linux-desktop:
+    name: Linux Desktop
+    needs: [plan]
+    if: needs.plan.outputs.flutter == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read # checkout repository for Linux desktop Rust/Flutter build, daemon health, self-test, and FFI round-trip
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Setup pruned Linux Flutter SDK
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          target: linux
       - name: Restore cached Linux desktop build packages
         id: linux-desktop-apt-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -503,35 +606,17 @@ jobs:
           cache-workspace-crates: "false"
           cache-all-crates: "true"
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Run Dart lints, AOT bistre_lints, and Linux Rust desktop build in parallel
+      - name: Build Linux daemon, FFI, and Flutter release bundle in parallel
         shell: bash
         env:
           NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
           NEED_BISTRE_TOOL: ${{ needs.plan.outputs.nightly_audit == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
           DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
-          LINTS_BIN_CACHE_HIT: ${{ steps.lints-bin-cache.outputs.cache-hit }}
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
         run: |
           set -euo pipefail
-          par_dir="${RUNNER_TEMP}/linux-flutter-par"
+          par_dir="${RUNNER_TEMP}/linux-desktop-par"
           rm -rf "$par_dir"; mkdir -p "$par_dir"
-
-          (
-            set -euo pipefail
-            lints_bin="tools/bistre_lints/.dart_tool/bistre_lints"
-            if [ "${LINTS_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f "$lints_bin" ]; then
-              mkdir -p tools/bistre_lints/.dart_tool
-              dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$lints_bin"
-            fi
-            chmod 0755 "$lints_bin"
-            dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints >"${par_dir}/fmt.log" 2>&1 & pid_fmt=$!
-            "./${lints_bin}" apps/bistre_app tools/bistre_lints >"${par_dir}/lints.log" 2>&1 & pid_bl=$!
-            dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints >"${par_dir}/analyze.log" 2>&1 & pid_an=$!
-            dart test tools/bistre_lints >"${par_dir}/ltest.log" 2>&1 & pid_lt=$!
-            rc=0
-            for pid in "$pid_fmt" "$pid_bl" "$pid_an" "$pid_lt"; do wait "$pid" || rc=$?; done
-            exit "$rc"
-          ) >"${par_dir}/dart.log" 2>&1 & pid_dart=$!
 
           (
             set -euo pipefail
@@ -563,17 +648,24 @@ jobs:
             fi
           ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
 
-          rc_dart=0; wait "$pid_dart" || rc_dart=$?
+          bash .github/scripts/build-desktop-release.sh flutter --platform linux >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
+
           rc_rust=0; wait "$pid_rust" || rc_rust=$?
-          for pair in "fmt:Dart format" "lints:AOT bistre_lints" "analyze:Dart analyze" "ltest:bistre_lints tests" "dart:Dart runner" "rust-bin:Rust desktop build" "tool-bin:bistre-tool fallback" "rust:Rust runner"; do
+          rc_fl=0; wait "$pid_fl" || rc_fl=$?
+          for pair in "rust-bin:Rust desktop build" "tool-bin:bistre-tool fallback" "rust:Rust runner" "flutter:Flutter Linux bundle"; do
             IFS=: read -r id title <<<"$pair"
             if [ -s "${par_dir}/${id}.log" ]; then
               echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
             fi
           done
-          [ "$rc_dart" -eq 0 ] || exit "$rc_dart"
           [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
-      - name: Build Linux desktop bundle, run self-test, Flutter tests, goldens, and FFI round-trip
+          [ "$rc_fl" -eq 0 ] || exit "$rc_fl"
+
+          mkdir -p apps/bistre_app/build/linux/x64/release/bundle/lib
+          cp -f target/release/libbistre_ffi.so apps/bistre_app/build/linux/x64/release/bundle/lib/libbistre_ffi.so
+          cp -f target/release/bistre-daemon apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
+          chmod 0755 apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
+      - name: Run Linux daemon health, self-test, boot smoke, FFI round-trip, and nightly checks
         shell: bash
         env:
           NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
@@ -581,14 +673,6 @@ jobs:
           BISTRE_VAULT_PASSPHRASE: ci-test-only-vault-passphrase
         run: |
           set -euo pipefail
-          echo "::group::Build Flutter Linux release bundle"
-          bash .github/scripts/build-desktop-release.sh flutter --platform linux
-          mkdir -p apps/bistre_app/build/linux/x64/release/bundle/lib
-          cp -f target/release/libbistre_ffi.so apps/bistre_app/build/linux/x64/release/bundle/lib/libbistre_ffi.so
-          cp -f target/release/bistre-daemon apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
-          chmod 0755 apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
-          echo "::endgroup::"
-
           echo "::group::Verify daemon health, self-test, and nightly size/ELF checks"
           tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
           rm -rf "$tmp_dir"; mkdir -p "$tmp_dir"; trap 'rm -rf "$tmp_dir"' EXIT
@@ -606,15 +690,6 @@ jobs:
           fi
           echo "::endgroup::"
 
-          echo "::group::Flutter unit, UI guard, parallel gallery golden, and demo smoke tests"
-          (
-            cd apps/bistre_app
-            env BISTRE_EXCLUDE_FFI=1 BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare \
-              BISTRE_FFI_LIB="${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" \
-              flutter test --no-pub --run-skipped -j 4 --exclude-tags ffi
-          )
-          echo "::endgroup::"
-
           echo "::group::Live Rust C-ABI FFI round-trip test"
           (
             cd apps/bistre_app
@@ -629,18 +704,6 @@ jobs:
         with:
           path: ~/.cache/bistre-linux-desktop-debs
           key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Save cached AOT bistre_lints binary on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.lints-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tools/bistre_lints/.dart_tool/bistre_lints
-          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
-      - name: Save cached Dart analyzer driver on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.dartServer/.analysis-driver
-          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
       - name: Save cached Linux CI desktop Rust binaries on main
         if: needs.plan.outputs.nightly_audit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -649,14 +712,6 @@ jobs:
             target/release/bistre-daemon
             target/release/libbistre_ffi.so
           key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
-      - name: Upload Linux gallery captures on failure or manual dispatch
-        if: failure() || github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ui-gallery-linux
-          path: apps/bistre_app/build/ui_gallery/
-          if-no-files-found: ignore
-          retention-days: 14
 
   linux-android-lint-test:
     name: Linux Android Lint & Test
@@ -1317,7 +1372,8 @@ jobs:
       - plan
       - linux-rust-lint
       - linux-rust-test
-      - linux-flutter
+      - linux-flutter-test
+      - linux-desktop
       - linux-android-lint-test
       - linux-android-apk
       - linux-callgrind
@@ -1330,7 +1386,8 @@ jobs:
       PLAN_LINUX_RUST_TEST: ${{ needs.plan.outputs.rust }}
       RES_LINUX_RUST_TEST: ${{ needs.linux-rust-test.result }}
       PLAN_LINUX_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      RES_LINUX_FLUTTER: ${{ needs.linux-flutter.result }}
+      RES_LINUX_FLUTTER_TEST: ${{ needs.linux-flutter-test.result }}
+      RES_LINUX_DESKTOP: ${{ needs.linux-desktop.result }}
       PLAN_LINUX_ANDROID_LINT_TEST: ${{ needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true' }}
       RES_LINUX_ANDROID_LINT_TEST: ${{ needs.linux-android-lint-test.result }}
       PLAN_LINUX_ANDROID_APK: ${{ needs.plan.outputs.android_apk }}
@@ -1353,7 +1410,8 @@ jobs:
               ("plan", True, os.environ.get("RES_PLAN", "")),
               ("linux-rust-lint", True, os.environ.get("RES_LINUX_RUST_LINT", "")),
               ("linux-rust-test", os.environ.get("PLAN_LINUX_RUST_TEST") == "true", os.environ.get("RES_LINUX_RUST_TEST", "")),
-              ("linux-flutter", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_FLUTTER", "")),
+              ("linux-flutter-test", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_FLUTTER_TEST", "")),
+              ("linux-desktop", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_DESKTOP", "")),
               ("linux-android-lint-test", os.environ.get("PLAN_LINUX_ANDROID_LINT_TEST") == "true", os.environ.get("RES_LINUX_ANDROID_LINT_TEST", "")),
               ("linux-android-apk", os.environ.get("PLAN_LINUX_ANDROID_APK") == "true", os.environ.get("RES_LINUX_ANDROID_APK", "")),
               ("linux-callgrind", os.environ.get("PLAN_LINUX_CALLGRIND") == "true", os.environ.get("RES_LINUX_CALLGRIND", "")),

@@ -1,9 +1,31 @@
 part of 'folio_composer.dart';
 
-/// Immutable snapshot of the active `/` or `@` composer trigger menu state.
-typedef ComposerTriggerState = ({String prefix, String query, int selected});
+/// Immutable snapshot of the active `/` or `@` composer trigger query and UTF-16 span.
+typedef ComposerTriggerState = ({
+  String prefix,
+  String query,
+  int replaceStart,
+  int replaceEnd,
+});
 
-const kEmptyComposerTrigger = (prefix: '', query: '', selected: 0);
+const kEmptyComposerTrigger = (
+  prefix: '',
+  query: '',
+  replaceStart: 0,
+  replaceEnd: 0,
+);
+
+typedef _TriggerCacheKey = ({
+  String prefix,
+  String query,
+  String locale,
+  BistreLocaleCatalog l10nCatalog,
+  int catalogEpoch,
+  int threadStoreEpoch,
+  int prefsEpoch,
+});
+
+typedef _TriggerResult = ({List<ComposerTriggerItem> items, int totalCount});
 
 /// Owns composer text editing, draft epoch synchronization, IME-safe clearing,
 /// `/` and `@` trigger navigation, dictation, steering pull, and submission.
@@ -22,7 +44,10 @@ class ComposerInputSession {
 
   final textController = ComposerTextEditingController();
   final hasNonEmptyText = ValueNotifier(false);
-  final triggerState = ValueNotifier(kEmptyComposerTrigger);
+  final triggerState = ValueNotifier<ComposerTriggerState>(
+    kEmptyComposerTrigger,
+  );
+  final triggerSelectedIndex = ValueNotifier<int>(0);
   final restoredDraftBannerVisible = ValueNotifier(false);
 
   final DraftBreakdownDebouncer _draftBreakdown;
@@ -38,12 +63,28 @@ class ComposerInputSession {
   );
 
   String _lastDraftText = '';
+  String? _lastTriggerText;
+  int? _lastTriggerCaret;
   String? _sentWhileComposing;
   int _syncedDraftEpoch = -1;
   int _syncedInsertEpoch;
+  int _catalogEpoch = 0;
+  int _threadStoreEpoch = 0;
+  int _prefsEpoch = 0;
+  _TriggerCacheKey? _cachedTriggerKey;
+  _TriggerResult? _cachedTriggerResult;
+
+  void _bumpCatalogEpoch() => _catalogEpoch++;
+  void _bumpPrefsEpoch() => _prefsEpoch++;
+  void _onThreadStoreChanged() {
+    _threadStoreEpoch++;
+    syncDraftIfEpochChanged();
+  }
 
   void attach() {
-    controller.threadStore.addListener(syncDraftIfEpochChanged);
+    controller.catalog.addListener(_bumpCatalogEpoch);
+    controller.threadStore.addListener(_onThreadStoreChanged);
+    controller.prefs.addListener(_bumpPrefsEpoch);
     syncDraftIfEpochChanged();
     textController.addListener(_onComposerTextChanged);
   }
@@ -51,24 +92,74 @@ class ComposerInputSession {
   void dispose() {
     _draftBreakdown.dispose();
     _imeGuard.reset();
-    controller.threadStore.removeListener(syncDraftIfEpochChanged);
+    controller.catalog.removeListener(_bumpCatalogEpoch);
+    controller.threadStore.removeListener(_onThreadStoreChanged);
+    controller.prefs.removeListener(_bumpPrefsEpoch);
     textController.removeListener(_onComposerTextChanged);
     unawaited(controller.flushPendingDraft());
     textController.dispose();
     hasNonEmptyText.dispose();
     triggerState.dispose();
+    triggerSelectedIndex.dispose();
     restoredDraftBannerVisible.dispose();
   }
 
-  void _setTrigger(String prefix, String query, int selected) {
+  void _setTrigger(
+    String prefix,
+    String query, {
+    int replaceStart = 0,
+    int replaceEnd = 0,
+  }) {
     if (!isMounted()) return;
-    triggerState.value = (prefix: prefix, query: query, selected: selected);
+    triggerState.value = (
+      prefix: prefix,
+      query: query,
+      replaceStart: replaceStart,
+      replaceEnd: replaceEnd,
+    );
+    triggerSelectedIndex.value = 0;
   }
 
-  void setTriggerSelectedIndex(int index) =>
-      _setTrigger(triggerState.value.prefix, triggerState.value.query, index);
+  void setTriggerSelectedIndex(int index) {
+    if (!isMounted()) return;
+    triggerSelectedIndex.value = index;
+  }
 
-  void clearTriggerMenu() => _setTrigger('', '', 0);
+  void clearTriggerMenu() => _setTrigger('', '');
+
+  int? _caretOffset(TextEditingValue val) =>
+      val.selection.isValid ? val.selection.extentOffset : null;
+
+  void _syncTriggerFromValue(TextEditingValue val, {bool force = false}) {
+    final text = val.text;
+    final caret = _caretOffset(val);
+    if (!force && text == _lastTriggerText && caret == _lastTriggerCaret) {
+      return;
+    }
+    _lastTriggerText = text;
+    _lastTriggerCaret = caret;
+    final route = parseComposerTrigger(text, cursorUtf16: caret);
+    final cur = triggerState.value;
+    if (route.prefix == '@' && cur.prefix != '@') {
+      unawaited(controller.threadWorkspaceController.loadWorkspaceEntries());
+    } else if (route.prefix == '/' && cur.prefix != '/') {
+      unawaited(controller.memoryCronController.refreshDiscoveredSkills());
+      if (controller.settingsProjection.sections.isEmpty) {
+        unawaited(controller.refreshSettingsProjection());
+      }
+    }
+    if (route.prefix != cur.prefix ||
+        route.query != cur.query ||
+        route.replaceStart != cur.replaceStart ||
+        route.replaceEnd != cur.replaceEnd) {
+      _setTrigger(
+        route.prefix,
+        route.query,
+        replaceStart: route.replaceStart,
+        replaceEnd: route.replaceEnd,
+      );
+    }
+  }
 
   void _onComposerTextChanged() {
     _escTracker.reset();
@@ -79,6 +170,7 @@ class ComposerInputSession {
       textController.value = TextEditingValue.empty;
       _lastDraftText = '';
       hasNonEmptyText.value = false;
+      _syncTriggerFromValue(TextEditingValue.empty);
       return;
     }
     if (!composing) {
@@ -89,11 +181,13 @@ class ComposerInputSession {
       }
       syncDraftIfEpochChanged();
     }
-    final text = textController.text;
+    final currentVal = textController.value;
+    final text = currentVal.text;
     hasNonEmptyText.value = text.trim().isNotEmpty;
     if (text.isEmpty && isMounted()) restoredDraftBannerVisible.value = false;
     if (_dictationSpan.isApplying) return;
     if (_dictationSpan.hasSpan) _dictationSpan.clear();
+    _syncTriggerFromValue(currentVal);
     if (text == _lastDraftText) return;
     _lastDraftText = text;
     controller.composerDraftController.scheduleDraftSave(text);
@@ -101,24 +195,32 @@ class ComposerInputSession {
   }
 
   void handleTextChanged(String text) {
-    final (nextTrigger, nextQuery) = parseComposerTrigger(text);
-    final cur = triggerState.value;
-    if (nextTrigger == '@' && cur.prefix != '@') {
-      unawaited(controller.threadWorkspaceController.loadWorkspaceEntries());
-    } else if (nextTrigger == '/' && cur.prefix != '/') {
-      unawaited(controller.memoryCronController.refreshDiscoveredSkills());
-      if (controller.settingsProjection.sections.isEmpty) {
-        unawaited(controller.refreshSettingsProjection());
-      }
+    final val = textController.value;
+    if (val.text == text) {
+      _syncTriggerFromValue(val);
+    } else {
+      _syncTriggerFromValue(
+        TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        ),
+      );
     }
-    if (nextTrigger != cur.prefix || nextQuery != cur.query) {
-      _setTrigger(nextTrigger, nextQuery, 0);
-    }
+  }
+
+  void _setTextAtCaret(String next, int caretOffset, {bool focus = true}) {
+    final safeOffset = caretOffset.clamp(0, next.length);
+    textController.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: safeOffset),
+    );
+    _syncTriggerFromValue(textController.value);
+    if (focus) focusNode.requestFocus();
   }
 
   void _setAndNotify(String next, {bool focus = true}) {
     textController.setTextCollapsed(next);
-    handleTextChanged(next);
+    _syncTriggerFromValue(textController.value);
     if (focus) focusNode.requestFocus();
   }
 
@@ -134,20 +236,34 @@ class ComposerInputSession {
     if (cur.trim().isEmpty) {
       _setAndNotify('/', focus: false);
     } else if (cur.startsWith('/')) {
-      handleTextChanged(cur);
+      _syncTriggerFromValue(textController.value, force: true);
     } else {
       unawaited(controller.memoryCronController.refreshDiscoveredSkills());
-      triggerState.value = (prefix: '/', query: '', selected: 0);
+      _setTrigger('/', '');
     }
     focusNode.requestFocus();
   }
 
   void applyTriggerOption(String token, BistreLocalizationController l10n) {
+    final active = triggerState.value;
+    final route = active.prefix == '@'
+        ? ActionTriggerRoute(
+            trigger: ActionTriggerKind.mention,
+            prefix: active.prefix,
+            query: active.query,
+            replaceStart: active.replaceStart,
+            replaceEnd: active.replaceEnd,
+          )
+        : null;
     clearTriggerMenu();
     if (token == '@mount') {
-      textController.setTextCollapsed(
-        replaceComposerMentionToken(textController.text, ''),
+      final replaced = replaceComposerMentionToken(
+        textController.text,
+        '',
+        cursorUtf16: _caretOffset(textController.value),
+        route: route,
       );
+      _setTextAtCaret(replaced.text, replaced.cursorOffset, focus: false);
       unawaited(chooseChatFolder(controller, token));
     } else if (token.startsWith('/')) {
       runComposerSlashCommand(
@@ -159,7 +275,13 @@ class ComposerInputSession {
         isMounted: isMounted,
       );
     } else {
-      _setAndNotify(replaceComposerMentionToken(textController.text, token));
+      final replaced = replaceComposerMentionToken(
+        textController.text,
+        token,
+        cursorUtf16: _caretOffset(textController.value),
+        route: route,
+      );
+      _setTextAtCaret(replaced.text, replaced.cursorOffset);
     }
   }
 
@@ -237,18 +359,41 @@ class ComposerInputSession {
     }
   }
 
-  ({List<ComposerTriggerItem> items, int totalCount}) buildTriggerResult(
-    BistreLocalizationController l10n,
-  ) {
+  _TriggerResult buildTriggerResult(BistreLocalizationController l10n) {
     final cur = triggerState.value;
-    return buildComposerTriggerResult(cur.prefix, cur.query, l10n, controller);
+    if (cur.prefix.isEmpty) {
+      return const (items: <ComposerTriggerItem>[], totalCount: 0);
+    }
+    final key = (
+      prefix: cur.prefix,
+      query: cur.query,
+      locale: l10n.activeLocale,
+      l10nCatalog: l10n.currentCatalog,
+      catalogEpoch: _catalogEpoch,
+      threadStoreEpoch: _threadStoreEpoch,
+      prefsEpoch: _prefsEpoch,
+    );
+    final cached = _cachedTriggerResult;
+    if (cached != null && _cachedTriggerKey == key) return cached;
+    final fresh = buildComposerTriggerResult(
+      cur.prefix,
+      cur.query,
+      l10n,
+      controller,
+    );
+    _cachedTriggerKey = key;
+    _cachedTriggerResult = fresh;
+    return fresh;
   }
 
-  bool _applyHighlightedTrigger(BistreLocalizationController l10n) {
-    final items = buildTriggerResult(l10n).items;
-    if (items.isEmpty) return false;
-    final idx = triggerState.value.selected.clamp(0, items.length - 1);
-    applyTriggerOption(items[idx].token, l10n);
+  bool _applyHighlightedTrigger(
+    BistreLocalizationController l10n, {
+    List<ComposerTriggerItem>? items,
+  }) {
+    final resolved = items ?? buildTriggerResult(l10n).items;
+    if (resolved.isEmpty) return false;
+    final idx = triggerSelectedIndex.value.clamp(0, resolved.length - 1);
+    applyTriggerOption(resolved[idx].token, l10n);
     return true;
   }
 
@@ -311,7 +456,7 @@ class ComposerInputSession {
     }
     final stepped = BistreListboxStep.nextIndex(
       event,
-      currentIndex: cur.selected,
+      currentIndex: triggerSelectedIndex.value,
       itemCount: items.length,
       allowHomeEnd: true,
       allowRepeat: true,
@@ -325,7 +470,7 @@ class ComposerInputSession {
         (key == LogicalKeyboardKey.tab || key == LogicalKeyboardKey.enter)) {
       if (key != LogicalKeyboardKey.enter ||
           !_imeGuard.recentlyEndedComposing()) {
-        _applyHighlightedTrigger(l10n);
+        _applyHighlightedTrigger(l10n, items: items);
       }
       return KeyEventResult.handled;
     }

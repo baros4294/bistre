@@ -57,7 +57,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'getCheckpointDiff': _c<String?>(null),
   'listThreadGrounding': _empty<EngineGroundingSource>,
   'resolveContextMentions': _c(const EngineResolveContextResponse()),
-  'listTodosForBranch': _empty<EngineTodoItemRecord>,
   'listChatFiles': _empty<EngineChatFile>,
   'listAppSkills': _empty<EngineSkillIndex>,
   'discoverSkills': _empty<EngineSkillIndex>,
@@ -194,6 +193,7 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
           .take(lim)
           .toList(growable: false);
     }),
+    'listRunSteps' => g(() => const <EngineRunStep>[]),
     'dialectDescriptors' => kTestDialectDescriptors,
     'providerPresets' => kTestProviderPresets,
     'defaultTitlePrompt' => kTestDefaultTitlePrompt,
@@ -301,6 +301,10 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     ),
     'listThreadSummary' => g(() => stubThreadSummary(gw, s(0))),
     'listPinnedNodes' => g(() => stubPinnedNodes(gw, s(0))),
+    'listTodosForBranch' => g(() => _listTodos(gw, s(0))),
+    'createTodo' => g(() => _createTodo(gw, c)),
+    'updateTodo' => g(() => _updateTodo(gw, c)),
+    'deleteTodo' => g(() => _deleteTodo(gw, s(0))),
     'listExcludedNodes' => g(() => _excludedNodes(gw, s(0))),
     'setNodeExcluded' => g(() => _setNodeExcluded(gw, c)),
     'listTreeOutline' => g(() => stubTreeOutline(gw.nodesOf(s(0)))),
@@ -846,7 +850,7 @@ Future<EngineThreadSnapshot> buildStubThreadSnapshot(
     'listTodosForBranch',
     <Object?>[tid],
     <String, Object?>{'headNodeId': nodes.lastOrNull?.id},
-    const <EngineTodoItemRecord>[],
+    _listTodos(gw, tid),
   );
   final excluded = await _peekStub<List<String>>(
     gw,
@@ -920,4 +924,75 @@ Future<EngineThreadSnapshot> buildStubThreadSnapshot(
     historyRev: all.length,
     searchHits: hits,
   );
+}
+
+final Expando<List<EngineTodoItemRecord>> _stubTodosStore =
+    Expando<List<EngineTodoItemRecord>>('stubTodos');
+
+List<EngineTodoItemRecord> _todosOf(_Gw gw) =>
+    _stubTodosStore[gw] ??= <EngineTodoItemRecord>[];
+
+List<EngineTodoItemRecord> _listTodos(_Gw gw, String threadId) =>
+    List<EngineTodoItemRecord>.unmodifiable(
+      _todosOf(gw).where((t) => t.threadId == threadId),
+    );
+
+EngineTodoItemRecord _createTodo(_Gw gw, StubCall c) {
+  final list = _todosOf(gw);
+  final tid = c.named['threadId']! as String;
+  final title = (c.named['title']! as String).trim();
+  if (title.isEmpty) {
+    throw StateError('diag.invalid_input: empty_todo_title');
+  }
+  final ts = ++gw.clock;
+  final created = EngineTodoItemRecord(
+    id: 'todo-$ts',
+    threadId: tid,
+    title: title,
+    details: c.named['details'] as String? ?? '',
+    status: c.named['status'] as String? ?? 'pending',
+    priority: c.named['priority'] as int? ?? 0,
+    position: c.named['position'] as int? ?? list.length,
+    createdAtNodeId: c.named['createdAtNodeId'] as String?,
+    completedAtNodeId: c.named['completedAtNodeId'] as String?,
+    proofLinks:
+        c.named['proofLinks'] as List<EngineTodoProofLink>? ??
+        const <EngineTodoProofLink>[],
+    createdAtMs: ts,
+    updatedAtMs: ts,
+  );
+  list.add(created);
+  return created;
+}
+
+EngineTodoItemRecord _updateTodo(_Gw gw, StubCall c) {
+  final list = _todosOf(gw);
+  final id = c.arg(0)! as String;
+  final idx = list.indexWhere((t) => t.id == id);
+  if (idx < 0) throw StateError('diag.storage.not_found');
+  final prev = list[idx];
+  final nextStatus = c.named['status'] as String?;
+  final nextCompleted = c.named['completedAtNodeId'] as String?;
+  final clearCompleted =
+      nextStatus != null && nextStatus != 'completed' && nextCompleted == null;
+  final updated = prev.copyWith(
+    title: (c.named['title'] as String?)?.trim(),
+    details: c.named['details'] as String?,
+    status: nextStatus,
+    priority: c.named['priority'] as int?,
+    position: c.named['position'] as int?,
+    completedAtNodeId: nextCompleted,
+    clearCompletedAtNodeId: clearCompleted,
+    proofLinks: c.named['proofLinks'] as List<EngineTodoProofLink>?,
+    updatedAtMs: ++gw.clock,
+  );
+  list[idx] = updated;
+  return updated;
+}
+
+bool _deleteTodo(_Gw gw, String id) {
+  final list = _todosOf(gw);
+  final before = list.length;
+  list.removeWhere((t) => t.id == id);
+  return list.length < before;
 }

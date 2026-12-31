@@ -771,7 +771,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
 
         # Desktop --self-test must execute in Linux and Windows CI + release packaging smoke jobs.
         for wf_name, wf_doc, req_jobs in (
-            ("ci.yml", ci, ("linux-flutter", "windows-desktop")),
+            ("ci.yml", ci, ("linux-desktop", "windows-desktop")),
             ("release.yml", release, ("packaging-smoke-linux", "packaging-smoke-windows")),
         ):
             for job_id in req_jobs:

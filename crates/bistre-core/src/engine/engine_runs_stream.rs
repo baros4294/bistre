@@ -227,7 +227,7 @@ impl DurableRun<'_> {
         let transient_shots = self
             .services
             .host_actions
-            .take_transient_screenshots(self.run_id);
+            .peek_transient_screenshots(self.run_id);
         let on_text = |chunk: &str| {
             let emit_text = lock_or_recover(&edge_buf, "hop_edge_buf").push(chunk);
             if !emit_text.is_empty() {

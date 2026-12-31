@@ -358,8 +358,6 @@ pub(crate) async fn run_bounded_cancellable_progress(
     let (mut child, containment) =
         spawn_contained_with_stdio(&mut cmd, ContainedStdioConfig::PIPED_OUTPUT)
             .map_err(|_| err_internal("process_spawn"))?;
-    #[cfg(windows)]
-    let pid = child.id();
     let (out, err) = (child.stdout.take(), child.stderr.take());
     let cap = usize::try_from(MAX_CAPTURE_BYTES).unwrap_or(usize::MAX);
     let io_fut = async {
@@ -385,10 +383,7 @@ pub(crate) async fn run_bounded_cancellable_progress(
             stderr: stderr.map_err(wait_err)?,
         }),
         Err(was_cancelled) => {
-            #[cfg(unix)]
-            terminate_timed_out_tree(&containment);
-            #[cfg(windows)]
-            crate::platform::process_win32::terminate_timed_out_tree(&containment, pid).await;
+            let _killed = containment.kill_tree();
             if child.kill().await.is_err() {
                 tracing::debug!("stopped child already exited before the final kill");
             }
@@ -399,11 +394,6 @@ pub(crate) async fn run_bounded_cancellable_progress(
             }
         }
     }
-}
-
-#[cfg(all(unix, feature = "desktop-host"))]
-fn terminate_timed_out_tree(containment: &ChildContainment) {
-    let _killed = containment.kill_tree();
 }
 
 /// Executable / script extensions that Bistre never hands to the OS shell "open" verb (`D1-06`).

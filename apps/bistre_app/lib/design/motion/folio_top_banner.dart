@@ -93,8 +93,6 @@ class FolioTopBanner extends StatelessWidget {
       color: theme.inkPrimary,
       fontWeight: FontWeight.w500,
       tabularFigures: true,
-      maxLines: isCompact ? 1 : 2,
-      overflow: TextOverflow.ellipsis,
     );
     final msg = hasStamp
         ? bistreColumn([
@@ -155,7 +153,6 @@ class FolioTopBanner extends StatelessWidget {
                                       gap: isCompact ? 6 : 10,
                                       stackGap: 4,
                                       minLabelWidth: isCompact ? 64 : 80,
-                                      scaleMinLabelWidth: false,
                                       label: msg,
                                       control: _buildAction(),
                                     )
