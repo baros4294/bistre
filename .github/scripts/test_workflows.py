@@ -1032,6 +1032,120 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertEqual(res_missing.returncode, 0, res_missing.stderr)
             self.assertTrue(git_tar2.is_file())
 
+    def test_exclude_windows_defender_script_contract(self) -> None:
+        script_text = (SCRIPTS_DIR / "exclude-windows-defender.ps1").read_text(encoding="utf-8")
+        self.assertIn("try {", script_text)
+        self.assertIn("} catch {", script_text)
+        self.assertIn("Add-MpPreference -ExclusionPath $path -ErrorAction Stop", script_text)
+        self.assertIn("::warning::", script_text)
+        self.assertIn("$path", script_text)
+        self.assertIn("exit 0", script_text)
+
+        ci = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8"))
+        release = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8"))
+        for wf_name, wf_doc, job_ids in (
+            ("ci.yml", ci, ("windows-rust", "windows-desktop")),
+            ("release.yml", release, ("build-desktop-windows",)),
+        ):
+            for job_id in job_ids:
+                runs = "\n".join(str(s.get("run") or "") for s in (wf_doc["jobs"][job_id].get("steps") or []))
+                self.assertIn(
+                    ".github/scripts/exclude-windows-defender.ps1",
+                    runs,
+                    f"{wf_name} job {job_id} missing exclude-windows-defender.ps1",
+                )
+
+    def test_exclude_windows_defender_script_behavior(self) -> None:
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            raise unittest.SkipTest("pwsh not available on this host")
+        script_path = (SCRIPTS_DIR / "exclude-windows-defender.ps1").as_posix()
+        ps_cmd = (
+            "function Get-Service { param($Name, $ErrorAction) "
+            "if ($env:_TEST_SVC_STATUS -eq 'missing') { return $null }; "
+            "[pscustomobject]@{ Name = $Name; Status = $env:_TEST_SVC_STATUS } }; "
+            "function Add-MpPreference { param([string[]]$ExclusionPath, $ErrorAction) "
+            "$fails = @($env:_TEST_FAIL_PATHS -split '\\|' | Where-Object { $_ }); "
+            "foreach ($p in $ExclusionPath) { "
+            "if ($fails -contains '*' -or $fails -contains $p) { throw 'Provider load failure' } "
+            "Add-Content -Path $env:_TEST_LOG_FILE -Value $p } }; "
+            f"& '{script_path}'"
+        )
+
+        def run_case(
+            root: pathlib.Path,
+            *,
+            svc_status: str,
+            fail_paths: str,
+            extra_env: dict[str, str],
+        ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+            log_file = root / "excluded.log"
+            if log_file.exists():
+                log_file.unlink()
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if k
+                not in (
+                    "WORKSPACE_DIR",
+                    "GITHUB_WORKSPACE",
+                    "CARGO_HOME",
+                    "USERPROFILE",
+                    "RUNNER_TOOL_CACHE",
+                    "RUNNER_TEMP",
+                    "LOCALAPPDATA",
+                )
+            }
+            env.update(
+                {
+                    "_TEST_SVC_STATUS": svc_status,
+                    "_TEST_FAIL_PATHS": fail_paths,
+                    "_TEST_LOG_FILE": log_file.as_posix(),
+                    **extra_env,
+                }
+            )
+            res = subprocess.run([pwsh, "-NoProfile", "-Command", ps_cmd], env=env, capture_output=True, text=True)
+            logged = log_file.read_text(encoding="utf-8").splitlines() if log_file.is_file() else []
+            return res, logged
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            sample_env = {
+                "WORKSPACE_DIR": "/work/bistre",
+                "CARGO_HOME": "/work/cargo",
+                "RUNNER_TOOL_CACHE": "/work/toolcache",
+                "RUNNER_TEMP": "/work/temp",
+            }
+
+            r_stopped, logged_stopped = run_case(root, svc_status="Stopped", fail_paths="", extra_env=sample_env)
+            self.assertEqual(r_stopped.returncode, 0, r_stopped.stderr)
+            self.assertEqual(logged_stopped, [])
+            self.assertNotIn("::warning::", r_stopped.stdout)
+
+            r_ok, logged_ok = run_case(root, svc_status="Running", fail_paths="", extra_env=sample_env)
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+            self.assertEqual(
+                logged_ok,
+                ["/work/bistre", "/work/cargo", "/work/toolcache", "/work/temp"],
+            )
+            self.assertNotIn("::warning::", r_ok.stdout)
+
+            r_all_fail, logged_all_fail = run_case(root, svc_status="Running", fail_paths="*", extra_env=sample_env)
+            self.assertEqual(r_all_fail.returncode, 0, r_all_fail.stderr)
+            self.assertEqual(logged_all_fail, [])
+            self.assertIn("::warning::", r_all_fail.stdout)
+            self.assertIn("/work/bistre", r_all_fail.stdout)
+            self.assertIn("Provider load failure", r_all_fail.stdout)
+
+            r_partial, logged_partial = run_case(
+                root, svc_status="Running", fail_paths="/work/cargo", extra_env=sample_env
+            )
+            self.assertEqual(r_partial.returncode, 0, r_partial.stderr)
+            self.assertEqual(logged_partial, ["/work/bistre", "/work/toolcache", "/work/temp"])
+            self.assertIn("::warning::", r_partial.stdout)
+            self.assertIn("/work/cargo", r_partial.stdout)
+            self.assertIn("Provider load failure", r_partial.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
