@@ -21,7 +21,7 @@ pub(super) struct RawNodeCandidate {
     pub(super) role: NodeRole,
     pub(super) content: String,
     pub(super) provider_meta_json: Option<String>,
-    pub(super) payload_json: String,
+    pub(super) payload_json: Option<String>,
     pub(super) created_at_ms: i64,
     pub(super) thread_title: String,
     pub(super) workspace_id: String,
@@ -43,7 +43,7 @@ pub(super) struct RawMemoryCandidate {
 macro_rules! hybrid_node_select_sql {
     ($suffix:literal) => {
         concat!(
-            "SELECT n.id, n.thread_id, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, ''), t.is_pinned",
+            "SELECT n.id, n.thread_id, n.role, n.content, n.provider_meta_json, CASE WHEN n.role = 'tool' THEN n.payload_json ELSE NULL END, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, ''), t.is_pinned",
             $suffix
         )
     };
@@ -53,10 +53,13 @@ fn map_raw_node_candidate(
     r: &rusqlite::Row<'_>,
     has_bm25: bool,
 ) -> rusqlite::Result<RawNodeCandidate> {
+    let role_raw = r.get_ref(2)?.as_str().map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(err))
+    })?;
     Ok(RawNodeCandidate {
         id: r.get(0)?,
         thread_id: r.get(1)?,
-        role: parse_sql_enum(2, &r.get::<_, String>(2)?, NodeRole::try_parse, "node_role")?,
+        role: parse_sql_enum(2, role_raw, NodeRole::try_parse, "node_role")?,
         content: r.get(3)?,
         provider_meta_json: r.get(4)?,
         payload_json: r.get(5)?,

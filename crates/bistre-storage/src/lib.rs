@@ -32,6 +32,7 @@ mod node_lookup;
 mod query_util;
 mod read_pool;
 mod remote_deletions;
+mod render_projection_query;
 mod schema;
 mod scoped_search;
 pub mod search;
@@ -105,6 +106,7 @@ pub use maintenance::restore::StagedDatabaseRestore;
 pub use node_lookup::{LiveAttachmentRefs, MAX_NODE_ROLE_LOOKUP_IDS, RenderProjectionSnapshot};
 pub use read_pool::ReadPoolQuiesceGuard;
 pub use remote_deletions::PendingRemoteDeletion;
+pub use render_projection_query::UnfoldBranchSnapshot;
 pub use scoped_search::{MemoryAccessScope, ScopedHistoryQuery};
 pub use thread_commit::{
     AtomicAssistantCommit, AtomicCommitResult, AtomicRunCompletion, AtomicTurnFinalization,

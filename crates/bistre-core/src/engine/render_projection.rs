@@ -3,10 +3,9 @@
 use std::collections::BTreeMap;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, NodeId, NodePayload, RenderProjection,
-    RenderProjectionInput, RenderProjectionRequest, UnfoldBranchRequest, UnfoldBranchResponse,
-    dag::{project_dag_nodes_to_records, unfold_branch_until},
-    project_thread_render_rows,
+    BistreError, BistreResult, DiagnosticKey, NodeId, RenderProjection, RenderProjectionInput,
+    RenderProjectionRequest, UnfoldBranchRequest, UnfoldBranchResponse,
+    dag::project_dag_nodes_to_records, project_thread_render_rows,
 };
 
 use crate::{BoxFuture, InProcessEngine};
@@ -72,30 +71,6 @@ fn project_thread(
     Ok(project_thread_render_rows(&input))
 }
 
-fn validate_fold_node(
-    dag: &bistre_protocol::InMemoryDag,
-    raw_fold_id: &str,
-    head_id: &NodeId,
-) -> BistreResult<Option<NodeId>> {
-    let fold_id = NodeId::parse(raw_fold_id).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_fold_node_id")
-    })?;
-    let fold_node = dag
-        .get(&fold_id)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    match fold_node.payload.as_ref() {
-        NodePayload::BranchFold {
-            folded_branch_head, ..
-        } if folded_branch_head == head_id => {
-            Ok(fold_node.parents.first().filter(|p| *p != head_id).copied())
-        }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "fold_node_mismatch",
-        )),
-    }
-}
-
 fn unfold_thread_branch(
     storage: &bistre_storage::StorageHandle,
     request: &UnfoldBranchRequest,
@@ -109,20 +84,21 @@ fn unfold_thread_branch(
     let head_id = NodeId::parse(&request.folded_branch_head).map_err(|_| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_folded_branch_head")
     })?;
-    let dag = storage.load_thread_dag(&request.thread_id)?;
-    let stop_at = request
+    let fold_id = request
         .fold_node_id
         .as_deref()
-        .map(|raw_fold_id| validate_fold_node(&dag, raw_fold_id, &head_id))
-        .transpose()?
-        .flatten();
-    let unfolded = unfold_branch_until(&dag, &head_id, stop_at.as_ref())?;
-    let nodes = project_dag_nodes_to_records(&unfolded);
-    let excluded = crate::context_exclusion::load(storage, &request.thread_id)?;
-    let pinned_context =
-        storage.get_kv_meta(&format!("thread_context_start:{}", request.thread_id))?;
-    let pinned_raw = storage.get_kv_meta(&format!("thread_pinned_nodes:{}", request.thread_id))?;
-    let pinned_replies = decode_pinned_reply_ids(pinned_raw.as_deref());
+        .map(|raw| {
+            NodeId::parse(raw).map_err(|_| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_fold_node_id")
+            })
+        })
+        .transpose()?;
+    let snap =
+        storage.load_unfold_branch_snapshot(&request.thread_id, &head_id, fold_id.as_ref())?;
+    let unfolded_refs: Vec<_> = snap.unfolded_nodes.iter().collect();
+    let nodes = project_dag_nodes_to_records(&unfolded_refs);
+    let excluded = crate::context_exclusion::decode(snap.excluded_json.as_deref())?;
+    let pinned_replies = decode_pinned_reply_ids(snap.pinned_reply_ids_json.as_deref());
     let proj_req = RenderProjectionRequest {
         thread_id: request.thread_id.clone(),
         selected_children: BTreeMap::new(),
@@ -140,7 +116,7 @@ fn unfold_thread_branch(
         nodes: &nodes,
         branch_folds: &[],
         excluded_node_ids: &excluded,
-        pinned_context_node_id: pinned_context.as_deref(),
+        pinned_context_node_id: snap.pinned_context_node_id.as_deref(),
         pinned_reply_ids: &pinned_replies,
         has_earlier: false,
     };
