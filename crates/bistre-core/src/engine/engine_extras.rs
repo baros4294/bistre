@@ -44,7 +44,7 @@ impl InProcessEngine {
             self.events_tx.clone(),
             thread_id.clone(),
         );
-        let msg = blocking(move || {
+        let (msg, active_status) = blocking(move || {
             let mut stored = Vec::with_capacity(attachment_inputs.len());
             for input in &attachment_inputs {
                 stored.push(attachments::ingest_attachment(&data_dir, input)?);
@@ -52,11 +52,12 @@ impl InProcessEngine {
             let sanitized_ctx = sanitize_context_attachments(&context_items);
             let attachments_json =
                 crate::turn_context::encode_steering_payload(&stored, &sanitized_ctx);
-            let run_id = storage
+            let active_run = storage
                 .list_agent_runs(Some(&tid), true, 1)?
                 .into_iter()
-                .next()
-                .map(|r| r.id);
+                .next();
+            let run_id = active_run.as_ref().map(|r| r.id.clone());
+            let mut active_status = active_run.map(|r| r.status);
             let msg = storage.enqueue_steering_message(
                 tid.clone(),
                 run_id,
@@ -64,6 +65,15 @@ impl InProcessEngine {
                 attachments_json,
                 lane,
             )?;
+            if lane == bistre_protocol::SteeringLane::FollowUp
+                && active_status != Some(bistre_protocol::RunStatus::WaitingForTasks)
+            {
+                active_status = storage
+                    .list_agent_runs(Some(&tid), true, 1)?
+                    .into_iter()
+                    .next()
+                    .map(|r| r.status);
+            }
             let pending_count =
                 u32::try_from(storage.list_pending_steering(&tid)?.len()).unwrap_or(u32::MAX);
             emit_logged(
@@ -75,11 +85,21 @@ impl InProcessEngine {
                     pending_count,
                 },
             );
-            Ok(msg)
+            Ok((msg, active_status))
         })
         .await?;
-        if lane == bistre_protocol::SteeringLane::Steer && self.wake_run(&thread_id) {
-            tracing::debug!(thread_id = %thread_id, "woke suspended run for steer message");
+        let should_wake = match lane {
+            bistre_protocol::SteeringLane::Steer => true,
+            bistre_protocol::SteeringLane::FollowUp => {
+                active_status == Some(bistre_protocol::RunStatus::WaitingForTasks)
+            }
+        };
+        if should_wake && self.wake_run(&thread_id) {
+            tracing::debug!(
+                thread_id = %thread_id,
+                ?lane,
+                "woke suspended run for steering message"
+            );
         }
         Ok(msg)
     }

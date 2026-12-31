@@ -25,7 +25,7 @@ pub struct CronPollOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CronRunOutcome {
+pub(crate) enum CronRunOutcome {
     Active,
     Settled(CronJobStatus),
 }
@@ -224,7 +224,7 @@ pub fn poll_due_cron_jobs_with_next_due(
     CRON_CLAIMS.poll_due(storage, now_unix_ms, MisfirePolicy::CoalesceOne)
 }
 
-pub(super) fn classify_run_for_cron(run: &bistre_protocol::AgentRunRecord) -> CronRunOutcome {
+pub(crate) fn classify_run_for_cron(run: &bistre_protocol::AgentRunRecord) -> CronRunOutcome {
     let error_key = run
         .error_key
         .as_deref()

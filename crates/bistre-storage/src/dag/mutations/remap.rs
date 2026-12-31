@@ -151,11 +151,38 @@ pub(super) fn remap_node_side_table_rows(
     Ok(())
 }
 
+fn remap_folded_run_roots_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    fold_node_id: NodeId,
+    folded_span_ids: &[String],
+) -> BistreResult<()> {
+    if folded_span_ids.is_empty() {
+        return Ok(());
+    }
+    let fold_hex = fold_node_id.to_hex().as_str().to_owned();
+    let pairs: Vec<(&str, String)> = folded_span_ids
+        .iter()
+        .map(|old_id| (old_id.as_str(), fold_hex.clone()))
+        .collect();
+    populate_temp_remap(tx, &pairs)?;
+    exec_cached(
+        tx,
+        "UPDATE agent_runs SET root_node_id = r.new_id FROM remap_node_ids r WHERE agent_runs.thread_id = ?1 AND agent_runs.root_node_id = r.old_id",
+        [thread_id],
+    )?;
+    exec_cached(tx, "DELETE FROM remap_node_ids", [])?;
+    Ok(())
+}
+
 pub(crate) fn remap_fold_tail_side_tables_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
+    fold_node_id: NodeId,
+    folded_span_ids: &[String],
     tail_id_map: &[(NodeId, NodeId)],
 ) -> BistreResult<()> {
+    remap_folded_run_roots_in_tx(tx, thread_id, fold_node_id, folded_span_ids)?;
     if tail_id_map.is_empty() {
         return Ok(());
     }
@@ -185,6 +212,7 @@ fn check_no_lingering_old_side_rows_set(
     tx: &Transaction<'_>,
     thread_id: &str,
     moved_old: &HashSet<String>,
+    folded_span_ids: &[String],
 ) -> BistreResult<()> {
     const SQL: &str = "SELECT EXISTS(
         SELECT 1 FROM attachments a JOIN moved_old_ids m ON a.node_id = m.id WHERE a.thread_id = ?1
@@ -197,49 +225,76 @@ fn check_no_lingering_old_side_rows_set(
         UNION ALL
         SELECT 1 FROM agent_runs ar JOIN moved_old_ids m ON ar.root_node_id = m.id WHERE ar.thread_id = ?1
     )";
-    populate_temp_ids(tx, "moved_old_ids", moved_old.iter().map(String::as_str))?;
-    let has_lingering: bool = query_one(tx, SQL, [thread_id], |r| r.get(0))?;
-    exec_cached(tx, "DELETE FROM moved_old_ids", [])?;
-    if has_lingering {
-        return Err(err_detail(
-            DiagnosticKey::InvalidInput,
-            "branch_fold_remap_off_lineage",
-        ));
+    const FOLDED_RUN_ROOT_SQL: &str = "SELECT EXISTS(
+        SELECT 1 FROM agent_runs ar JOIN moved_old_ids m ON ar.root_node_id = m.id WHERE ar.thread_id = ?1
+    )";
+    if !moved_old.is_empty() {
+        populate_temp_ids(tx, "moved_old_ids", moved_old.iter().map(String::as_str))?;
+        let has_lingering: bool = query_one(tx, SQL, [thread_id], |r| r.get(0))?;
+        exec_cached(tx, "DELETE FROM moved_old_ids", [])?;
+        if has_lingering {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "branch_fold_remap_off_lineage",
+            ));
+        }
+    }
+    if !folded_span_ids.is_empty() {
+        populate_temp_ids(
+            tx,
+            "moved_old_ids",
+            folded_span_ids.iter().map(String::as_str),
+        )?;
+        let has_folded_root: bool = query_one(tx, FOLDED_RUN_ROOT_SQL, [thread_id], |r| r.get(0))?;
+        exec_cached(tx, "DELETE FROM moved_old_ids", [])?;
+        if has_folded_root {
+            return Err(err_detail(
+                DiagnosticKey::InvalidInput,
+                "branch_fold_remap_off_lineage",
+            ));
+        }
     }
     Ok(())
 }
 
 /// Verifies inside the fold commit transaction that every remapped target in `tail_id_map`
 /// resolves on the unfolded lineage of `head_hex` (`threads.active_head_node_id`) and that no
-/// remapped `attachments`, `todo_items`, `workspace_checkpoints`, `thread_pinned_nodes`, or
-/// `thread_context_start` entry was left pointing at a superseded pre-fold tail node.
+/// remapped `attachments`, `todo_items`, `workspace_checkpoints`, `agent_runs.root_node_id`,
+/// `thread_pinned_nodes`, or `thread_context_start` entry was left pointing at a superseded
+/// pre-fold tail or folded node.
 pub(crate) fn verify_fold_remap_lineage_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     head_hex: &str,
+    folded_span_ids: &[String],
     tail_id_map: &[(NodeId, NodeId)],
 ) -> BistreResult<()> {
-    if tail_id_map.is_empty() {
+    if tail_id_map.is_empty() && folded_span_ids.is_empty() {
         return Ok(());
     }
-    let lineage = crate::thread_queries::list_branch_node_ids_on(tx, thread_id, head_hex)?;
     let mut moved_old: HashSet<String> = HashSet::new();
-    for (old_id, new_id) in tail_id_map {
-        let new_hex = new_id.to_hex();
-        if !lineage.contains(new_hex.as_str()) {
-            return Err(err_detail(
-                DiagnosticKey::InvalidInput,
-                "branch_fold_remap_off_lineage",
-            ));
-        }
-        if old_id != new_id {
-            moved_old.insert(old_id.to_hex().as_str().to_owned());
+    if !tail_id_map.is_empty() {
+        let lineage = crate::thread_queries::list_branch_node_ids_on(tx, thread_id, head_hex)?;
+        for (old_id, new_id) in tail_id_map {
+            let new_hex = new_id.to_hex();
+            if !lineage.contains(new_hex.as_str()) {
+                return Err(err_detail(
+                    DiagnosticKey::InvalidInput,
+                    "branch_fold_remap_off_lineage",
+                ));
+            }
+            if old_id != new_id {
+                moved_old.insert(old_id.to_hex().as_str().to_owned());
+            }
         }
     }
+    if moved_old.is_empty() && folded_span_ids.is_empty() {
+        return Ok(());
+    }
+    check_no_lingering_old_side_rows_set(tx, thread_id, &moved_old, folded_span_ids)?;
     if moved_old.is_empty() {
         return Ok(());
     }
-    check_no_lingering_old_side_rows_set(tx, thread_id, &moved_old)?;
     let pin_key = format!("thread_pinned_nodes:{thread_id}");
     if let Some(raw) = crate::boot_snapshot::get_kv_meta_on(tx, &pin_key)?
         && let Ok(ids) = serde_json::from_str::<Vec<String>>(&raw)
