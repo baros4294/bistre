@@ -7,8 +7,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidNonDirectionalGeometryRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_non_directional_geometry',
-    'Non-directional EdgeInsets/Alignment/Border/BorderRadius breaks RTL locales (Arabic).',
-    correctionMessage: 'Use directional variants (start/end) instead of physical left/right geometry.',
+    'Non-directional physical geometry: physical left/right EdgeInsets, Alignment, Positioned, Border, BorderRadius, or TextAlign breaks RTL locales.',
+    correctionMessage: 'Use directional variants (EdgeInsetsDirectional, AlignmentDirectional, PositionedDirectional, BorderDirectional, BorderRadiusDirectional, TextAlign.start/end) (see docs/UI_DESIGN.md).',
   );
 
   static const Set<String> forbiddenAlignmentConstants = <String>{
@@ -40,6 +40,9 @@ abstract final class ForbidNonDirectionalGeometryRule {
         'bottomLeft',
         'bottomRight',
       });
+    }
+    if (typeName == 'BorderRadius' && constructorName == 'horizontal') {
+      return hasNamed(const <String>{'left', 'right'});
     }
     if (typeName != 'EdgeInsets') return false;
     return constructorName == 'fromLTRB' ||

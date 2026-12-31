@@ -38,13 +38,13 @@ lint-rust: tool-build
 # Lint Dart/Flutter app and run the standalone AOT bistre_lints CLI.
 [unix]
 lint-dart:
-    dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints
+    dart analyze --fatal-infos --fatal-warnings analysis_options.yaml apps/bistre_app tools/bistre_lints
     bin="tools/bistre_lints/.dart_tool/bistre_lints"; if [ ! -x "$bin" ] || [ -n "$(find tools/bistre_lints/bin tools/bistre_lints/lib tools/bistre_lints/pubspec.yaml pubspec.lock -newer "$bin" -print -quit 2>/dev/null)" ]; then mkdir -p tools/bistre_lints/.dart_tool && dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$bin"; fi; "$bin" apps/bistre_app tools/bistre_lints
 
 # Lint Dart/Flutter app and run the standalone AOT bistre_lints CLI.
 [windows]
 lint-dart:
-    dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints
+    dart analyze --fatal-infos --fatal-warnings analysis_options.yaml apps/bistre_app tools/bistre_lints
     $bin = 'tools/bistre_lints/.dart_tool/bistre_lints.exe'; $stale = -not (Test-Path $bin); if (-not $stale) { $binTime = (Get-Item $bin).LastWriteTimeUtc; $stale = @(Get-ChildItem -Path tools/bistre_lints/bin,tools/bistre_lints/lib -Recurse -File -Filter *.dart; Get-Item tools/bistre_lints/pubspec.yaml,pubspec.lock) | Where-Object { $_.LastWriteTimeUtc -gt $binTime } | Select-Object -First 1 }; if ($stale) { New-Item -ItemType Directory -Force tools/bistre_lints/.dart_tool | Out-Null; dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o $bin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; & $bin apps/bistre_app tools/bistre_lints
 
 # Format all Rust and Dart sources in place.

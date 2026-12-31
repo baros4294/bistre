@@ -1,17 +1,19 @@
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/lint_rule.dart';
 
-/// Static anti-perf-slop AST rule for `apps/bistre_app/lib/**`:
-/// 1. Nested or recursive `IntrinsicWidth` (O(2^n) layout explosion).
-/// 2. `shrinkWrap: true` on `ListView`/`GridView`/`CustomScrollView` (zero exemption for MessageNavRail).
-/// 3. Inline closure allocations passed to cached Markdown/display widgets.
+/// Static layout and rebuild performance AST rule for `apps/bistre_app/lib/**`:
+/// 1. `IntrinsicWidth`/`IntrinsicHeight` inside `ListView`/`SliverList`, or
+///    nested/recursive `IntrinsicWidth` (O(2^n) layout explosion).
+/// 2. `shrinkWrap: true` on `ListView`/`GridView`/`CustomScrollView`.
+/// 3. Inline closure allocations passed to cached Markdown/diagram widgets or
+///    Markdown-specific callback parameters (`onCopyCode`, `onCopyLatex`,
+///    `onCopySource`, `onSaveCode`).
 abstract final class ForbidPerfSlopWidgetsRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_perf_slop_widgets',
-    'Flutter layout/rebuild performance anti-pattern (nested IntrinsicWidth, shrinkWrap: true list, or inline closure on cached Markdown widget).',
-    correctionMessage: 'Use bounded Sliver/CustomMultiChildLayout sizing instead of nested IntrinsicWidth or shrinkWrap: true, and pass stable method tear-offs or structured fields instead of inline closures to Markdown/display widgets.',
+    'Layout or rebuild performance anti-pattern: nested/list IntrinsicWidth, shrinkWrap: true scroll view, or inline closure on cached Markdown/diagram widgets causes layout thrashing or cache invalidation.',
+    correctionMessage: 'Use bounded Sliver/CustomMultiChildLayout sizing instead of nested IntrinsicWidth or shrinkWrap: true, and pass stable tear-offs instead of inline closures to Markdown/diagram widgets (see docs/UI_DESIGN.md).',
   );
 
   static const Set<String> _intrinsicWidgets = <String>{
@@ -32,12 +34,20 @@ abstract final class ForbidPerfSlopWidgetsRule {
 
   static const Set<String> _cachedMarkdownWidgets = <String>{
     'MarkdownFolioView',
-    'FencedCodeCard',
-    'GfmTableCard',
+    'CodeBlockSurface',
+    'MarkdownTableCard',
+    'MarkdownStreamingBody',
     'MathFolioView',
     'MermaidCanvasView',
-    'MdDisplay',
-    'InlineRichText',
+    'DiagramViewerStage',
+    'DiagramLightboxOverlay',
+  };
+
+  static const Set<String> _markdownOnlyCallbackParams = <String>{
+    'onCopyCode',
+    'onCopyLatex',
+    'onCopySource',
+    'onSaveCode',
   };
 
   static const Set<String> _markdownCallbackParams = <String>{
@@ -80,7 +90,10 @@ abstract final class ForbidPerfSlopWidgetsRule {
     }
 
     if (_cachedMarkdownWidgets.contains(target.typeName) &&
-        _hasInlineCallbackClosure(args)) {
+        _hasInlineCallbackClosure(args, _markdownCallbackParams)) {
+      return true;
+    }
+    if (_hasInlineCallbackClosure(args, _markdownOnlyCallbackParams)) {
       return true;
     }
 
@@ -119,9 +132,7 @@ abstract final class ForbidPerfSlopWidgetsRule {
     }
     if (enclosing == null) return false;
     final className = enclosing.namePart.typeName.lexeme;
-    final finder = _ClassCallFinder(className, prefixes);
-    args.accept(finder);
-    return finder.found;
+    return containsCallTarget(args, <String>{className}, prefixes);
   }
 
   static bool _hasBoolNamedArg(ArgumentList args, String name, bool expected) {
@@ -129,36 +140,17 @@ abstract final class ForbidPerfSlopWidgetsRule {
     return expr is BooleanLiteral && expr.value == expected;
   }
 
-  static bool _hasInlineCallbackClosure(ArgumentList args) {
+  static bool _hasInlineCallbackClosure(
+    ArgumentList args,
+    Set<String> paramNames,
+  ) {
     for (final arg in args.arguments) {
       if (arg is NamedArgument &&
-          _markdownCallbackParams.contains(arg.name.lexeme) &&
+          paramNames.contains(arg.name.lexeme) &&
           arg.argumentExpression is FunctionExpression) {
         return true;
       }
     }
     return false;
-  }
-}
-
-class _ClassCallFinder extends RecursiveAstVisitor<void> {
-  _ClassCallFinder(this.className, this.prefixes);
-
-  final String className;
-  final Set<String> prefixes;
-  bool found = false;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final t = extractCallTarget(node, prefixes);
-    if (t != null && t.typeName == className) found = true;
-    super.visitInstanceCreationExpression(node);
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final t = extractCallTarget(node, prefixes);
-    if (t != null && t.typeName == className) found = true;
-    super.visitMethodInvocation(node);
   }
 }

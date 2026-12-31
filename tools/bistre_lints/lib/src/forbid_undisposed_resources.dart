@@ -8,8 +8,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidUndisposedResourcesRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_undisposed_resources',
-    'Native handle (ImmutableBuffer, ImageDescriptor, Picture, TextPainter) must be disposed in try/finally; direct instantiateImageCodecWithSize is forbidden.',
-    correctionMessage: 'Use ImmutableBuffer + ImageDescriptor + instantiateCodec and dispose every native handle inside a try/finally block or State.dispose().',
+    'Undisposed native graphics handle: ImmutableBuffer, ImageDescriptor, Picture, and TextPainter leak GPU/native memory without deterministic disposal, and instantiateImageCodecWithSize is forbidden.',
+    correctionMessage: 'Use ImmutableBuffer + ImageDescriptor + instantiateCodec and call dispose() inside try/finally or State.dispose() (see docs/ARCHITECTURE.md).',
   );
 
   static const Set<String> _immutableBufferCtors = <String>{

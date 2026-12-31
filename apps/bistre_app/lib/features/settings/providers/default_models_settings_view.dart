@@ -300,6 +300,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               focusNode: _node(_DmSlot.titlePrompt),
               placeholder: t(L10nKey.settingsDefaultModelsTitlePrompt),
               maxLines: 3,
+              technical: false,
               bottomExtra: bistreWrap(
                 [
                   EngravedButton(
@@ -367,6 +368,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 focusNode: _node(_DmSlot.transLang),
                 placeholder: t(L10nKey.settingsDefaultModelsTargetLang),
                 actionLabel: t(L10nKey.threadSave),
+                technical: false,
                 actionLeading: const BistreIcon.accent(
                   BistreUiIcon.check,
                   size: 13,

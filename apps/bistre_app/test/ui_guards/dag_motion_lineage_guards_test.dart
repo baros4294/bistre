@@ -1,4 +1,3 @@
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/bridge/branch_compare_wire.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart'
     show BistreAnchoredPopover;
@@ -10,6 +9,7 @@ import 'package:bistre_app/features/shell/chrome/header_branch_switcher.dart';
 import 'package:bistre_app/features/shell/screen/shell_overlay_host.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_branch_tree.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,46 +17,6 @@ import '../support/shell_harness.dart';
 import 'ui_guard_helpers.dart';
 
 const Size _kDesktop1440 = Size(1440, 900);
-const String _kUnifiedPlaceholder = 'Ask anything, @ to mention, / for actions';
-
-RecordingStubGateway _seedBranchedGateway({bool withAssistant = false}) {
-  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-  if (withAssistant) {
-    gw.assistants.add(
-      const EngineAssistant(
-        id: 'ast-rust',
-        name: 'Rust Architect',
-        roleSubtitle: 'Systems architecture',
-        systemPrompt: 'Focus on correctness.',
-        defaultMode: 'act',
-        badgeCode: 'RA',
-        isBuiltin: false,
-        createdAtMs: 1000,
-      ),
-    );
-  }
-  final thread = gw.seedThread(title: 'WAL checkpoint design');
-  final user = gw.seedNode(
-    threadId: thread.id,
-    role: 'user',
-    content: 'How should we keep SQLite WAL checkpoints fast?',
-  );
-  gw.seedNode(
-    threadId: thread.id,
-    parentId: user.id,
-    role: 'assistant',
-    content: 'Keep one dedicated writer thread behind a bounded channel.',
-    meta: const {'model_id': kTestChatModel},
-  );
-  gw.seedNode(
-    threadId: thread.id,
-    parentId: user.id,
-    role: 'assistant',
-    content: 'Use WAL with PRAGMA synchronous = NORMAL for short readers.',
-    meta: const {'model_id': kTestProModel},
-  );
-  return gw;
-}
 
 void main() {
   testWidgets(
@@ -64,7 +24,7 @@ void main() {
     (tester) async {
       final harness = await ShellHarness.pump(
         tester,
-        gateway: _seedBranchedGateway(),
+        gateway: seedBranchedGateway(),
       );
       addTearDown(harness.dispose);
       configureTestView(tester, _kDesktop1440);
@@ -186,7 +146,7 @@ void main() {
 
       final hDock = await ShellHarness.pump(
         tester,
-        gateway: _seedBranchedGateway(),
+        gateway: seedBranchedGateway(),
       );
       addTearDown(hDock.dispose);
       configureTestView(tester, _kDesktop1440);
@@ -230,38 +190,42 @@ void main() {
   testWidgets(
     'Guard 21: composer placeholder stays unified across chats or assistants',
     (tester) async {
-      final gw = _seedBranchedGateway(withAssistant: true);
+      final gw = seedBranchedGateway(withAssistant: true);
       final desktop = await ShellHarness.pump(tester, gateway: gw);
       addTearDown(desktop.dispose);
       configureTestView(tester, _kDesktop1440);
       await tester.pumpAndSettle();
 
-      expect(find.text(_kUnifiedPlaceholder), findsOneWidget);
+      final unifiedPlaceholder = desktop.t(L10nKey.shellComposerMessageBistre);
+      expect(find.text(unifiedPlaceholder), findsOneWidget);
       expect(find.textContaining('Message '), findsNothing);
 
       await desktop.controller.threadController.createNewFolio();
       await tester.pumpAndSettle();
-      expect(find.text(_kUnifiedPlaceholder), findsOneWidget);
+      expect(find.text(unifiedPlaceholder), findsOneWidget);
       expect(find.textContaining('Message '), findsNothing);
 
       await desktop.controller.assistantCatalogController.selectAssistant(
         'ast-rust',
       );
       await tester.pumpAndSettle();
-      expect(find.text(_kUnifiedPlaceholder), findsOneWidget);
+      expect(find.text(unifiedPlaceholder), findsOneWidget);
       expect(find.textContaining('Message Rust Architect'), findsNothing);
 
       final phone = await ShellHarness.pump(
         tester,
         layout: ShellLayout.phone,
-        gateway: _seedBranchedGateway(withAssistant: true),
+        gateway: seedBranchedGateway(withAssistant: true),
       );
       addTearDown(phone.dispose);
       await phone.controller.assistantCatalogController.selectAssistant(
         'ast-rust',
       );
       await tester.pumpAndSettle();
-      expect(find.text(_kUnifiedPlaceholder), findsOneWidget);
+      expect(
+        find.text(phone.t(L10nKey.shellComposerMessageBistre)),
+        findsOneWidget,
+      );
       expect(find.textContaining('Message '), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -273,7 +237,7 @@ void main() {
     final phone = await ShellHarness.pump(
       tester,
       layout: ShellLayout.phone,
-      gateway: _seedBranchedGateway(),
+      gateway: seedBranchedGateway(),
     );
     addTearDown(phone.dispose);
 

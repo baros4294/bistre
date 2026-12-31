@@ -26,6 +26,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
+import 'ui_guard_helpers.dart';
 
 const Size _kDesktop1440 = Size(1440, 900);
 
@@ -57,45 +58,6 @@ const TableDisplayBlock _kSampleTableBlock = TableDisplayBlock(
   csv: 'Layer,Budget\nStorage,15 ms',
   markdown: '| Layer | Budget |\n| --- | ---: |\n| Storage | 15 ms |',
 );
-
-RecordingStubGateway _seedBranchedGateway({bool withAssistant = false}) {
-  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-  if (withAssistant) {
-    gw.assistants.add(
-      const EngineAssistant(
-        id: 'ast-rust',
-        name: 'Rust Architect',
-        roleSubtitle: 'Systems architecture',
-        systemPrompt: 'Focus on correctness.',
-        defaultMode: 'act',
-        badgeCode: 'RA',
-        isBuiltin: false,
-        createdAtMs: 1000,
-      ),
-    );
-  }
-  final thread = gw.seedThread(title: 'WAL checkpoint design');
-  final user = gw.seedNode(
-    threadId: thread.id,
-    role: 'user',
-    content: 'How should we keep SQLite WAL checkpoints fast?',
-  );
-  gw.seedNode(
-    threadId: thread.id,
-    parentId: user.id,
-    role: 'assistant',
-    content: 'Keep one dedicated writer thread behind a bounded channel.',
-    meta: const {'model_id': kTestChatModel},
-  );
-  gw.seedNode(
-    threadId: thread.id,
-    parentId: user.id,
-    role: 'assistant',
-    content: 'Use WAL with PRAGMA synchronous = NORMAL for short readers.',
-    meta: const {'model_id': kTestProModel},
-  );
-  return gw;
-}
 
 List<String> _findLeftAccentBars(WidgetTester tester, Finder root) {
   final hits = <String>[];
@@ -148,7 +110,7 @@ void main() {
     (tester) async {
       final h200 = await ShellHarness.pump(
         tester,
-        gateway: _seedBranchedGateway(),
+        gateway: seedBranchedGateway(),
         textScale: 2.0,
       );
       addTearDown(h200.dispose);
@@ -193,7 +155,7 @@ void main() {
 
       final h100 = await ShellHarness.pump(
         tester,
-        gateway: _seedBranchedGateway(),
+        gateway: seedBranchedGateway(),
       );
       addTearDown(h100.dispose);
       configureTestView(tester, _kDesktop1440);
@@ -233,7 +195,7 @@ void main() {
   ) async {
     final harness = await ShellHarness.pump(
       tester,
-      gateway: _seedBranchedGateway(withAssistant: true),
+      gateway: seedBranchedGateway(withAssistant: true),
     );
     addTearDown(harness.dispose);
     configureTestView(tester, _kDesktop1440);
@@ -264,7 +226,7 @@ void main() {
   testWidgets(
     'Guard 17: banners clear scrolled feed without orphaned header bars',
     (tester) async {
-      final gw = _seedBranchedGateway();
+      final gw = seedBranchedGateway();
       gw.on<EngineUpdateCheck>(
         'checkForUpdates',
         (_) => const EngineUpdateCheck(
@@ -360,7 +322,7 @@ void main() {
     (tester) async {
       final harness = await ShellHarness.pump(
         tester,
-        gateway: _seedBranchedGateway(),
+        gateway: seedBranchedGateway(),
       );
       addTearDown(harness.dispose);
       configureTestView(tester, _kDesktop1440);

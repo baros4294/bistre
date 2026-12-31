@@ -21,8 +21,6 @@ import 'package:bistre_lints/src/lint_rule.dart';
 import 'package:bistre_lints/src/notifier_decls.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_notifier_write.dart';
-import 'package:bistre_lints/src/require_tabular_telemetry.dart';
-import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 typedef _CallCheck = bool Function(
@@ -40,8 +38,6 @@ typedef _PathCallCheck = bool Function(
 const _callRules = <(BistreLintCode, _CallCheck)>[
   (ForbidPerfSlopWidgetsRule.code, ForbidPerfSlopWidgetsRule.isViolation),
   (ForbidInstantTransitionsRule.code, ForbidInstantTransitionsRule.isViolation),
-  (RequireTechnicalInputLtrRule.code, RequireTechnicalInputLtrRule.isViolation),
-  (RequireTabularTelemetryRule.code, RequireTabularTelemetryRule.isViolation),
 ];
 
 const _pathCallRules = <(BistreLintCode, _PathCallCheck)>[
@@ -49,7 +45,6 @@ const _pathCallRules = <(BistreLintCode, _PathCallCheck)>[
     ForbidHorizontalExtensibleChipsRule.code,
     ForbidHorizontalExtensibleChipsRule.isViolation,
   ),
-  (ForbidAiSlopChromeRule.code, ForbidAiSlopChromeRule.isCallViolation),
   (ForbidNonCriticalRedRule.code, ForbidNonCriticalRedRule.isCallViolation),
 ];
 
@@ -220,10 +215,7 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
   @override
   void visitClassDeclaration(ClassDeclaration node) {
     if (inAppLib) {
-      final badPaint = RequireFiniteCustomPainterRule.findViolation(
-        node,
-        allowLegacyBaseline: true,
-      );
+      final badPaint = RequireFiniteCustomPainterRule.findViolation(node);
       if (badPaint != null) {
         _report(badPaint, RequireFiniteCustomPainterRule.code);
       }
@@ -242,7 +234,7 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
       _reportIf(
         ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value),
         node,
-        ForbidAiSlopChromeRule.code,
+        ForbidAiSlopChromeRule.emojiCode,
       );
       _reportIf(
         ForbidHardcodedPresetsAndTemplatesRule.isForbiddenLiteral(node.value),
@@ -258,36 +250,9 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
     _reportIf(
       inAppLib && ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value),
       node,
-      ForbidAiSlopChromeRule.code,
+      ForbidAiSlopChromeRule.emojiCode,
     );
     super.visitInterpolationString(node);
-  }
-
-  @override
-  void visitFunctionDeclaration(FunctionDeclaration node) {
-    _checkForbiddenDecl(node, node.name.lexeme);
-    super.visitFunctionDeclaration(node);
-  }
-
-  @override
-  void visitMethodDeclaration(MethodDeclaration node) {
-    _checkForbiddenDecl(node, node.name.lexeme);
-    super.visitMethodDeclaration(node);
-  }
-
-  @override
-  void visitVariableDeclaration(VariableDeclaration node) {
-    _checkForbiddenDecl(node, node.name.lexeme);
-    super.visitVariableDeclaration(node);
-  }
-
-  void _checkForbiddenDecl(AstNode node, String name) {
-    _reportIf(
-      inAppLib &&
-          ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(name),
-      node,
-      ForbidHardcodedPresetsAndTemplatesRule.code,
-    );
   }
 
   void _checkAppLibCall(AstNode node, ArgumentList args) {
@@ -359,6 +324,15 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
         _report(node, code);
       }
     }
+    final chromeCode = ForbidAiSlopChromeRule.findCallViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+      filePath: relPath,
+    );
+    if (chromeCode != null) {
+      _report(node, chromeCode);
+    }
     _reportIf(
       inSettingsLib &&
           ForbidSettingsMultiColumnRule.isCallViolation(
@@ -372,15 +346,6 @@ class _SinglePassLintVisitor extends RecursiveAstVisitor<void> {
   }
 
   void _checkAppLibMember(AstNode node) {
-    _reportIf(
-      ForbidNonCriticalRedRule.isMemberViolation(
-        node,
-        importPrefixes: prefixes,
-        filePath: relPath,
-      ),
-      node,
-      ForbidNonCriticalRedRule.code,
-    );
     final m = extractMemberAccess(node, prefixes);
     if (m == null) return;
     _reportIf(

@@ -25,6 +25,8 @@ import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dar
 import 'package:bistre_app/platform/host_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/provider_presets_fixture.dart';
+
 void main() {
   final gateway = FrbBistreEngineGateway(libraryPath: _locateBuiltLibrary());
 
@@ -103,11 +105,29 @@ void main() {
 
       final presets = gateway.providerPresets();
       expect(presets.length, 5);
+      final keyedCloud = presets
+          .where((p) => p.requiresApiKey)
+          .map((p) => p.name)
+          .toSet();
+      expect(keyedCloud, <String>{
+        'OpenAI',
+        'Google Gemini',
+        'Anthropic',
+        'OpenRouter',
+      });
       expect(
-        presets.firstWhere((p) => p.name == 'Custom'),
-        isA<EngineProviderPreset>()
-            .having((p) => p.defaultBaseUrl, 'url', 'http://127.0.0.1:11434/v1')
-            .having((p) => p.requiresApiKey, 'requiresApiKey', isFalse),
+        presets.where((p) => !p.requiresApiKey).map((p) => p.name).toList(),
+        const <String>['Custom'],
+      );
+      expect(
+        <(String, String, String, bool, String)>[
+          for (final p in presets)
+            (p.name, p.dialect, p.defaultBaseUrl, p.requiresApiKey, p.iconSlug),
+        ],
+        <(String, String, String, bool, String)>[
+          for (final p in kTestProviderPresets)
+            (p.name, p.dialect, p.defaultBaseUrl, p.requiresApiKey, p.iconSlug),
+        ],
       );
 
       final providers = await gateway.listProviders();

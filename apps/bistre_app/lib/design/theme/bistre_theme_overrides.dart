@@ -115,8 +115,7 @@ class BistreCustomThemeOverrides {
       _build(token, value);
 
   Map<String, Object?> toWireMap() => <String, Object?>{
-    for (final k in keys)
-      if (token(k) case final v?) k: v,
+    for (final k in keys) k: ?token(k),
     'autoContrast': autoContrast,
   };
 

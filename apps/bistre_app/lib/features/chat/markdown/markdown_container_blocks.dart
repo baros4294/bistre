@@ -128,16 +128,14 @@ Widget buildMarkdownBlockQuote(
                       ).flexible,
                     ], spacing: 6),
                   for (final child in blocks)
-                    if (blockBuilder(
-                          context,
-                          theme,
-                          l10n,
-                          child,
-                          quoteStyle,
-                          gap: gap,
-                        )
-                        case final w?)
-                      w,
+                    ?blockBuilder(
+                      context,
+                      theme,
+                      l10n,
+                      child,
+                      quoteStyle,
+                      gap: gap,
+                    ),
                 ],
               ),
             ),
@@ -293,9 +291,7 @@ Widget _buildListItem(
           spacing: 5,
           children: [
             for (final child in item.blocks)
-              if (blockBuilder(context, theme, l10n, child, itemStyle, gap: gap)
-                  case final w?)
-                w,
+              ?blockBuilder(context, theme, l10n, child, itemStyle, gap: gap),
           ],
         ),
       ),

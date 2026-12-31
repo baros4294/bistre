@@ -7,29 +7,16 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class RequireFiniteCustomPainterRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_require_finite_custom_painter',
-    'CustomPainter.paint must verify `.isFinite` on size/coordinates before drawing.',
-    correctionMessage: 'Guard the start of paint() with `if (!size.width.isFinite || !size.height.isFinite) return;` (or `size.isFinite`).',
+    'Unchecked CustomPainter.paint coordinates: drawing with NaN or infinite layout dimensions crashes Skia/Impeller.',
+    correctionMessage: 'Guard paint() with `if (!size.width.isFinite || !size.height.isFinite) return;` or `if (!size.isFinite) return;` (see docs/UI_DESIGN.md).',
   );
-
-  /// Temporary shrinking pre-2B baseline for legacy CustomPainter subclasses.
-  static const Set<String> _pre2bPainterAllowlist = <String>{
-    'BistreSliderPainter',
-  };
 
   /// Pure helper returning the offending `paint` method when a `CustomPainter` subclass
   /// omits `.isFinite`, or `null` when valid.
-  static MethodDeclaration? findViolation(
-    ClassDeclaration node, {
-    bool allowLegacyBaseline = false,
-  }) {
+  static MethodDeclaration? findViolation(ClassDeclaration node) {
     final superclass = node.extendsClause?.superclass;
     if (superclass == null) return null;
     if (superclass.name.lexeme != 'CustomPainter') return null;
-
-    final className = node.namePart.typeName.lexeme;
-    if (allowLegacyBaseline && _pre2bPainterAllowlist.contains(className)) {
-      return null;
-    }
 
     final body = node.body;
     if (body is! BlockClassBody) return null;

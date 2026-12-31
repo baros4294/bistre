@@ -25,8 +25,7 @@ extension _FolioSidebarChatList on _FolioSidebarState {
   /// selection mode both animate with symmetrical `DisclosureReveal`.
   Widget _buildBulkActionBar(FolioController ctrl) {
     final selected = <EngineThread>[
-      for (final id in _mode.selectedIds)
-        if (ctrl.threadStore.findThread(id) case final t?) t,
+      for (final id in _mode.selectedIds) ?ctrl.threadStore.findThread(id),
     ];
     final allPinned = selected.isNotEmpty && selected.every((t) => t.isPinned);
     final allArchived =

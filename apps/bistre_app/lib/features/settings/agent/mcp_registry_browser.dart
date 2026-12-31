@@ -90,6 +90,7 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
         compact: true,
         submitOnEnter: true,
         actionEnabled: !_loading,
+        technical: false,
         onSubmit: () => unawaited(_load(more: false)),
       ),
       const SizedBox(height: BistreSpacing.s4),

@@ -204,6 +204,7 @@ class _AppearanceFontPickerListState extends State<_AppearanceFontPickerList> {
         focusNode: widget.filterFocus,
         placeholder: l10n.t(L10nKey.settingsAppearanceFontSearch),
         actionLabel: l10n.t(L10nKey.settingsAppearanceFontBrowse),
+        technical: false,
         onChanged: widget.onFilterChanged,
         onSubmit: () {},
         onAction: widget.onBrowse,

@@ -19,17 +19,11 @@ import 'package:bistre_lints/src/target_path.dart';
 abstract final class ForbidHorizontalExtensibleChipsRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_horizontal_extensible_chips',
-    'Horizontal extensible chip/wrap row, unapproved Axis.horizontal scroller, or dynamic/oversized segmented control violates unlimited-item UI scaling.',
-    correctionMessage: 'Use a vertical list or compact vertical searchable dropdown (BistreDropdown(searchable: true) or VerticalFuzzyPicker) backed by FuzzySearchIndex; reserve horizontal chips/segments strictly for fixed 2-3 item enums (see docs/UI_DESIGN.md).',
+    'Unbounded horizontal selector: horizontal extensible chip rows, unapproved Axis.horizontal scrollers, or >3/dynamic segmented controls fail at scale.',
+    correctionMessage: 'Use a vertical list or BistreDropdown(searchable: true) / VerticalFuzzyPicker backed by FuzzySearchIndex; reserve horizontal chips/segments for fixed 2-3 item enums (see docs/UI_DESIGN.md).',
   );
 
   static const int _maxFixedHorizontalChoices = 3;
-
-  static const Set<String> _forbiddenMaterialChips = <String>{
-    'Chip',
-    'ActionChip',
-    'ChoiceChip',
-  };
 
   static const Set<String> _horizontalChipContainers = <String>{
     'Wrap',
@@ -65,10 +59,6 @@ abstract final class ForbidHorizontalExtensibleChipsRule {
     final target = extractCallTarget(node, prefixes);
     if (target == null) return false;
     final relPath = filePath == null ? null : repoRelativePath(filePath);
-
-    if (_forbiddenMaterialChips.contains(target.typeName)) {
-      return true;
-    }
 
     if (_scrollableContainers.contains(target.typeName) &&
         _hasHorizontalScrollDirection(args, prefixes) &&
@@ -242,38 +232,12 @@ abstract final class ForbidHorizontalExtensibleChipsRule {
     AstNode root,
     String typeName,
     Set<String> prefixes,
-  ) {
-    final finder = _WidgetCallFinder(typeName, prefixes);
-    root.accept(finder);
-    return finder.found;
-  }
+  ) => containsCallTarget(root, <String>{typeName}, prefixes);
 }
 
 class _ChipListCounts {
   int staticChips = 0;
   bool hasDynamicChips = false;
-}
-
-class _WidgetCallFinder extends RecursiveAstVisitor<void> {
-  _WidgetCallFinder(this.typeName, this.prefixes);
-
-  final String typeName;
-  final Set<String> prefixes;
-  bool found = false;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final t = extractCallTarget(node, prefixes);
-    if (t != null && t.typeName == typeName) found = true;
-    super.visitInstanceCreationExpression(node);
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    final t = extractCallTarget(node, prefixes);
-    if (t != null && t.typeName == typeName) found = true;
-    super.visitMethodInvocation(node);
-  }
 }
 
 class _DynamicCollectionFinder extends RecursiveAstVisitor<void> {

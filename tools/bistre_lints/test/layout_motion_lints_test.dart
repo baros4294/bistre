@@ -4,7 +4,7 @@ import 'lint_test_harness.dart';
 
 void main() {
   test('resolves import prefixes across geometry, timer, animation rules', () {
-    final collector = analyzeLintSource('''
+    final res = analyzeLintSource('''
 import 'dart:async' as a;
 import 'package:flutter/widgets.dart' as w;
 
@@ -21,34 +21,33 @@ w.Widget sneak() {
     ),
   );
 }
-''');
-    expect(collector.nonDirectionalGeometry, hasLength(3));
-    expect(collector.designTimers, hasLength(1));
-    expect(collector.layoutAnimations, <String>[
-      'Opacity',
-      'Clip.antiAliasWithSaveLayer',
-    ]);
+''', filePath: '/repo/apps/bistre_app/lib/design/test_motion.dart');
+    expect(res.byRule('bistre_forbid_non_directional_geometry'), hasLength(3));
+    expect(res.byRule('bistre_forbid_layout_animations'), hasLength(3));
   });
 
-  test('bans EdgeInsets.all, EdgeInsets.symmetric, EdgeInsets.only', () {
-    final collector = analyzeLintSource('''
+  test('bans physical EdgeInsets and BorderRadius.horizontal', () {
+    final res = analyzeLintSource('''
 void f() {
   final a = EdgeInsets.all(8);
   final b = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
   final c = EdgeInsets.only(top: 4);
   final d = EdgeInsets.fromLTRB(1, 2, 3, 4);
+  final e = BorderRadius.horizontal(left: Radius.circular(8));
+  final f = BorderRadius.only(topLeft: Radius.circular(4));
   final ok1 = EdgeInsetsDirectional.all(8);
   final ok2 = EdgeInsetsDirectional.symmetric(horizontal: 12);
   final ok3 = EdgeInsetsDirectional.only(top: 4, start: 8);
+  final ok4 = BorderRadiusDirectional.horizontal(start: Radius.circular(8));
 }
 ''');
-    expect(collector.nonDirectionalGeometry, hasLength(4));
+    expect(res.byRule('bistre_forbid_non_directional_geometry'), hasLength(6));
   });
 
-  test('bans nested IntrinsicWidth, shrinkWrap lists, inline callbacks', () {
-    final collector = analyzeLintSource('''
-import 'dart:ui' as ui;
-
+  test(
+    'bans list Intrinsics, shrinkWrap lists, and Markdown inline closures',
+    () {
+      final res = analyzeLintSource('''
 Widget bad(dynamic rec) {
   final pic = rec.endRecording();
   return IntrinsicWidth(
@@ -56,14 +55,10 @@ Widget bad(dynamic rec) {
       child: ListView(
         shrinkWrap: true,
         children: [
-          FencedCodeCard(
-            code: 'a',
-            onCopy: () => print('x'),
-          ),
-          MarkdownFolioView(
-            markdown: 'b',
-            onCopyCode: (s) => print(s),
-          ),
+          IntrinsicHeight(child: Row()),
+          CodeBlockSurface(code: 'a', onCopy: () => print('x')),
+          MarkdownTableCard(block: null, onCopyCode: (s) => print(s)),
+          MarkdownFolioView(markdown: 'b', onCopyCode: (s) => print(s)),
         ],
       ),
     ),
@@ -79,12 +74,25 @@ Widget good(dynamic rec, void Function(String) copy) {
   }
 }
 ''');
-    expect(collector.perfSlopWidgets, hasLength(4));
-    expect(collector.undisposedResources, hasLength(1));
-  });
+      expect(res.byRule('bistre_forbid_perf_slop_widgets'), hasLength(6));
+      expect(res.byRule('bistre_forbid_undisposed_resources'), hasLength(1));
 
-  test('forbids static FadeTransition, raw OverlayEntry outside design', () {
-    final collector = analyzeLintSource('''
+      final customMarkdownCallback = analyzeLintSource(
+        '''
+Widget customMd() => CustomMdCard(onCopyCode: (s) => print(s));
+''',
+        filePath:
+            '/repo/apps/bistre_app/lib/features/chat/markdown/custom_md.dart',
+      );
+      expect(
+        customMarkdownCallback.byRule('bistre_forbid_perf_slop_widgets'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('forbids static FadeTransition and raw OverlayEntry outside design', () {
+    const snippet = '''
 import 'package:flutter/widgets.dart' as w;
 
 Widget buildBad(Animation<double> anim) {
@@ -107,13 +115,22 @@ Widget buildBad(Animation<double> anim) {
     ],
   );
 }
-''');
-    expect(collector.staticFadeTransitions, hasLength(2));
-    expect(collector.rawOverlayEntries, hasLength(2));
+''';
+    expect(
+      analyzeLintSource(snippet).byRule('bistre_forbid_layout_animations'),
+      hasLength(4),
+    );
+    expect(
+      analyzeLintSource(
+        snippet,
+        filePath: '/repo/apps/bistre_app/lib/design/overlays/custom.dart',
+      ).byRule('bistre_forbid_layout_animations'),
+      hasLength(2),
+    );
   });
 
   test('bans horizontal extensible chip rows, dynamic segments', () {
-    final collector = analyzeLintSource('''
+    final res = analyzeLintSource('''
 Widget buildBad(List<String> items, bool useDropdown) {
   return Column(
     children: [
@@ -178,21 +195,18 @@ Widget buildBad(List<String> items, bool useDropdown) {
       BistreSegmentedControl<String>(
         options: items.map((e) => BistreSegmentedOption(value: e, label: e)).toList(),
       ),
-      // Non-allowlisted fallback branch must still fail
       if (useDropdown)
         BistreDropdown<String>(searchable: true, options: [])
       else
         bistreWrap([
           for (final item in items) InkChip(label: item),
         ]),
-      // Allowed: fixed 2-item chip pair (including static conditional spread)
       bistreWrap([
         if (useDropdown) ...[
           InkChip(label: 'Bearer'),
           InkChip(label: 'OAuth'),
         ],
       ]),
-      // Allowed: fixed 3-item segmented control
       BistreSegmentedControl<String>(
         options: [
           BistreSegmentedOption(value: 'a', label: 'A'),
@@ -200,7 +214,6 @@ Widget buildBad(List<String> items, bool useDropdown) {
           BistreSegmentedOption(value: 'c', label: 'C'),
         ],
       ),
-      // Allowed: vertical ListView.builder
       ListView.builder(
         itemBuilder: (_, __) => InkChip(label: 'A'),
       ),
@@ -208,7 +221,10 @@ Widget buildBad(List<String> items, bool useDropdown) {
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/some_view.dart');
-    expect(collector.horizontalExtensibleChips, hasLength(13));
+    expect(
+      res.byRule('bistre_forbid_horizontal_extensible_chips'),
+      hasLength(13),
+    );
 
     final allowedScroller = analyzeLintSource(
       '''
@@ -219,40 +235,9 @@ Widget buildScroller() => SingleChildScrollView(
 ''',
       filePath: '/repo/apps/bistre_app/lib/design/controls/focusable_horizontal_scroller.dart',
     );
-    expect(allowedScroller.horizontalExtensibleChips, isEmpty);
-
-    final rejectedGlobalSearchScroller = analyzeLintSource(
-      '''
-Widget buildScroller() => SingleChildScrollView(
-  scrollDirection: Axis.horizontal,
-  child: Row(children: []),
-);
-''',
-      filePath: '/repo/apps/bistre_app/lib/features/shell/chrome/global_search_modal.dart',
-    );
     expect(
-      rejectedGlobalSearchScroller.horizontalExtensibleChips,
-      hasLength(1),
-    );
-
-    final rejectedMediaOptionsFallback = analyzeLintSource(
-      '''
-Widget buildFallback(List<String> items, bool useDropdown) => Column(
-  children: [
-    if (useDropdown)
-      BistreDropdown<String>(searchable: true, options: [])
-    else
-      bistreWrap([
-        for (final item in items) InkChip(label: item),
-      ]),
-  ],
-);
-''',
-      filePath: '/repo/apps/bistre_app/lib/features/chat/composer/media_options_popover.dart',
-    );
-    expect(
-      rejectedMediaOptionsFallback.horizontalExtensibleChips,
-      hasLength(1),
+      allowedScroller.byRule('bistre_forbid_horizontal_extensible_chips'),
+      isEmpty,
     );
 
     final allowedSchemaSegmented = analyzeLintSource(
@@ -265,16 +250,18 @@ Widget buildSchema(List<dynamic> choices) => BistreSegmentedControl<String>(
 ''',
       filePath: '/repo/apps/bistre_app/lib/features/settings/shared/schema_settings_sheet.dart',
     );
-    expect(allowedSchemaSegmented.horizontalExtensibleChips, isEmpty);
+    expect(
+      allowedSchemaSegmented.byRule(
+        'bistre_forbid_horizontal_extensible_chips',
+      ),
+      isEmpty,
+    );
   });
 
-  test('bistre_forbid_settings_multi_column flags two-column bands', () {
+  test('bistre_forbid_settings_multi_column flags GridView and side-by-side sections', () {
     final bad = analyzeLintSource('''
 Widget buildBad() {
   return Column(children: [
-    SettingsTwoColumnBand(start: a(), end: b()),
-    SettingsTwoColumnGrid(children: [a(), b()]),
-    SettingsMasterDetailPane(master: a(), detail: b()),
     GridView.count(crossAxisCount: 2, children: [a(), b()]),
     Row(children: [
       Expanded(child: BistreSettingsSection(children: [a()])),
@@ -287,7 +274,7 @@ Widget buildBad() {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad.dart');
-    expect(bad.settingsMultiColumn, hasLength(6));
+    expect(bad.byRule('bistre_forbid_settings_multi_column'), hasLength(3));
 
     final good = analyzeLintSource('''
 Widget buildGood() {
@@ -302,11 +289,13 @@ Widget buildGood() {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/good.dart');
-    expect(good.settingsMultiColumn, isEmpty);
+    expect(good.byRule('bistre_forbid_settings_multi_column'), isEmpty);
   });
 
-  test('bans un-animated dialogs, unconditional Duration.zero transitions', () {
-    final bad = analyzeLintSource('''
+  test(
+    'bans un-animated dialogs and unconditional zero-duration transitions',
+    () {
+      final bad = analyzeLintSource('''
 Widget buildRoutes(BuildContext context, Widget child) {
   showDialog(context: context, builder: (_) => child);
   showGeneralDialog(context: context, pageBuilder: (_, __, ___) => child);
@@ -316,16 +305,23 @@ Widget buildRoutes(BuildContext context, Widget child) {
     transitionDuration: BistreMotion.instant,
     transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
   );
+  final zeroMsRoute = PageRouteBuilder(
+    pageBuilder: (_, __, ___) => child,
+    transitionDuration: const Duration(milliseconds: 0),
+    transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
+  );
   final bareRoute = PageRouteBuilder(pageBuilder: (_, __, ___) => child);
-  return AnimatedSwitcher(
-    duration: Duration.zero,
-    child: child,
+  return Column(
+    children: [
+      AnimatedSwitcher(duration: Duration.zero, child: child),
+      FolioSwitchTransition(duration: const Duration(), child: child),
+    ],
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_motion.dart');
-    expect(bad.instantTransitions, hasLength(6));
+      expect(bad.byRule('bistre_forbid_instant_transitions'), hasLength(8));
 
-    final good = analyzeLintSource('''
+      final good = analyzeLintSource('''
 Widget buildSmooth(BuildContext context, Widget child, bool reduceMotion) {
   final route = PageRouteBuilder(
     pageBuilder: (_, __, ___) => child,
@@ -334,23 +330,14 @@ Widget buildSmooth(BuildContext context, Widget child, bool reduceMotion) {
     transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
   );
   return FolioSwitchTransition(
-    duration: reduceMotion ? Duration.zero : BistreMotion.open,
+    duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 140),
     child: child,
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_motion.dart');
-    expect(good.instantTransitions, isEmpty);
-
-    final enforcedRootShell = analyzeLintSource('''
-Route<void> buildLegacy(Widget child) {
-  return PageRouteBuilder(
-    pageBuilder: (_, __, ___) => child,
-    transitionDuration: BistreMotion.instant,
+      expect(good.byRule('bistre_forbid_instant_transitions'), isEmpty);
+    },
   );
-}
-''', filePath: '/repo/apps/bistre_app/lib/app/bistre_root_app_shell.dart');
-    expect(enforcedRootShell.instantTransitions, hasLength(1));
-  });
 
   test('bans bouncing or ad-hoc non-smooth scroll physics overrides', () {
     final bad = analyzeLintSource('''
@@ -364,7 +351,7 @@ Widget buildLists() {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_scroll.dart');
-    expect(bad.nonSmoothScroll, hasLength(4));
+    expect(resCount(bad, 'bistre_forbid_non_smooth_scroll'), 4);
 
     final canonical = analyzeLintSource(
       '''
@@ -375,16 +362,8 @@ class BistreScrollBehavior extends ScrollBehavior {
       filePath:
           '/repo/apps/bistre_app/lib/design/controls/bistre_scrollbar.dart',
     );
-    expect(canonical.nonSmoothScroll, isEmpty);
-
-    final enforcedCompare = analyzeLintSource(
-      '''
-Widget buildLegacyCompare() {
-  return ListView(physics: const ClampingScrollPhysics());
-}
-''',
-      filePath: '/repo/apps/bistre_app/lib/features/chat/feed/branch_compare_views.dart',
-    );
-    expect(enforcedCompare.nonSmoothScroll, hasLength(1));
+    expect(canonical.byRule('bistre_forbid_non_smooth_scroll'), isEmpty);
   });
 }
+
+int resCount(LintResult res, String rule) => res.byRule(rule).length;

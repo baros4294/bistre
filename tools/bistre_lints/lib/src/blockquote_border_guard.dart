@@ -7,7 +7,7 @@ import 'package:bistre_lints/src/ast_helpers.dart';
 ///   `BorderSide` when NOT paired with a rounded-rectangle container.
 /// - Allows colorized left-border accents when paired with non-zero rounded
 ///   corners on the same `BoxDecoration`, or wrapped in a `ClipRRect`,
-///   rounded `DecoratedBox`/`Container`/`AnimatedContainer`, `PhysicalModel`,
+///   rounded `DecoratedBox`/`Container`, `PhysicalModel`,
 ///   or `FolioSurface` with non-zero `BorderRadius`.
 class BlockquoteBorderGuard {
   static const double _maxStartBorderWidth = 1.5;
@@ -45,8 +45,8 @@ class BlockquoteBorderGuard {
 
   /// Returns true when [borderNode] is paired with non-zero rounded-rectangle
   /// corners on the same `BoxDecoration` or an enclosing single-child rounded
-  /// container (`ClipRRect`, `DecoratedBox`, `Container`, `AnimatedContainer`,
-  /// `PhysicalModel`, or `FolioSurface`).
+  /// container (`ClipRRect`, `DecoratedBox`, `Container`, `PhysicalModel`,
+  /// or `FolioSurface`).
   static bool isInsideRoundedRectangleContainer(
     AstNode borderNode,
     Set<String> prefixes,
@@ -80,8 +80,7 @@ class BlockquoteBorderGuard {
 
       if (argName == 'decoration' &&
           (target?.typeName == 'DecoratedBox' ||
-              target?.typeName == 'Container' ||
-              target?.typeName == 'AnimatedContainer')) {
+              target?.typeName == 'Container')) {
         current = call;
         continue;
       }
@@ -114,9 +113,7 @@ class BlockquoteBorderGuard {
     if (typeName == 'ClipRRect' || typeName == 'PhysicalModel') {
       return _hasNonZeroBorderRadius(args, 'borderRadius', prefixes);
     }
-    if (typeName == 'DecoratedBox' ||
-        typeName == 'Container' ||
-        typeName == 'AnimatedContainer') {
+    if (typeName == 'DecoratedBox' || typeName == 'Container') {
       final dec = findNamedArg(args, 'decoration');
       return dec != null && _decorationHasRoundedCorners(dec, prefixes);
     }
@@ -145,7 +142,7 @@ class BlockquoteBorderGuard {
     if (target.typeName == 'BoxDecoration') {
       return _hasNonZeroBorderRadius(args, 'borderRadius', prefixes);
     }
-    if (target.typeName == 'bistreBox' || target.typeName == 'bistreCard') {
+    if (target.typeName == 'bistreBox') {
       final radius = findNamedArg(args, 'radius');
       if (radius == null) return true;
       return !_isZeroNumericOrRadius(radius, prefixes);

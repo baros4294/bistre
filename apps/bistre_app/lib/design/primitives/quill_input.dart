@@ -368,11 +368,7 @@ class _QuillInputState extends State<QuillInput>
     Widget surface = leading == null && trailing == null
         ? editorStack
         : bistreRow(
-            [
-              if (leading != null) leading,
-              _wrapEditor(editorStack).exp,
-              if (trailing != null) trailing,
-            ],
+            [?leading, _wrapEditor(editorStack).exp, ?trailing],
             spacing: BistreSpacing.s8,
             max: true,
           );

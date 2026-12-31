@@ -65,7 +65,7 @@ void _walkDirectory(Directory dir, List<String> out, Set<String> seen) {
   }
 }
 
-/// Runs all 20 `bistre_lints` rules across [targetPaths] using parallel worker
+/// Runs all 18 `bistre_lints` rules across [targetPaths] using parallel worker
 /// isolates that parse each Dart file once for Pass-1 `ValueNotifier` discovery
 /// and Pass-2 single-pass AST linting.
 Future<List<LintViolation>> runBistreLintsOnPaths(

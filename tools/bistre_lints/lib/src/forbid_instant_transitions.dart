@@ -11,8 +11,8 @@ import 'package:bistre_lints/src/lint_rule.dart';
 abstract final class ForbidInstantTransitionsRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_instant_transitions',
-    'Un-animated dialog/route or unconditional Duration.zero transition violates smooth critically damped motion (docs/UI_DESIGN.md Section 6).',
-    correctionMessage: 'Use BistreModalRoute, FolioOverlay, FolioSwitchTransition, or DisclosureReveal with critically damped vsync motion and 0 ms only when BistreMotion.shouldReduceMotion(context) is true.',
+    'Un-animated dialog or instant transition: raw dialogs, un-animated PageRouteBuilder, and unconditional zero-duration switchers break critically damped motion.',
+    correctionMessage: 'Use BistreModalRoute, FolioOverlay, FolioSwitchTransition, or DisclosureReveal with 0 ms only when BistreMotion.shouldReduceMotion(context) is true (see docs/UI_DESIGN.md).',
   );
 
   static const Set<String> _forbiddenRawDialogCalls = <String>{
@@ -94,9 +94,25 @@ abstract final class ForbidInstantTransitionsRule {
       current = current.expression;
     }
     final member = extractMemberAccess(current, prefixes);
-    if (member == null) return false;
-    return (member.typeName == 'Duration' && member.memberName == 'zero') ||
-        (member.typeName == 'BistreMotion' &&
-            (member.memberName == 'instant' || member.memberName == 'press'));
+    if (member != null) {
+      return (member.typeName == 'Duration' && member.memberName == 'zero') ||
+          (member.typeName == 'BistreMotion' &&
+              (member.memberName == 'instant' || member.memberName == 'press'));
+    }
+    final callArgs = callArgumentsOf(current);
+    if (callArgs == null) return false;
+    final target = extractCallTarget(current, prefixes);
+    if (target == null ||
+        target.typeName != 'Duration' ||
+        target.ctorName != null) {
+      return false;
+    }
+    if (callArgs.arguments.isEmpty) return true;
+    for (final arg in callArgs.arguments) {
+      if (arg is! NamedArgument) return false;
+      final value = extractNumericLiteral(arg.argumentExpression);
+      if (value == null || value != 0) return false;
+    }
+    return true;
   }
 }

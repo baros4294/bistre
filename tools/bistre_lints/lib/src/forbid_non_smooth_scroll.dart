@@ -11,8 +11,8 @@ import 'package:bistre_lints/src/target_path.dart';
 abstract final class ForbidNonSmoothScrollRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_non_smooth_scroll',
-    'Non-smooth or bouncing scroll physics override violates smooth scrolling (docs/UI_DESIGN.md Section 6).',
-    correctionMessage: 'Inherit BistreScrollBehavior smooth scroll physics instead of BouncingScrollPhysics, direct ClampingScrollPhysics, or ad-hoc ScrollBehavior overrides.',
+    'Non-smooth or bouncing scroll override: BouncingScrollPhysics, direct ClampingScrollPhysics, and ad-hoc ScrollBehavior break unified smooth scrolling.',
+    correctionMessage: 'Inherit BistreScrollBehavior smooth scroll physics instead of overriding scroll physics or ScrollBehavior (see docs/UI_DESIGN.md).',
   );
 
   static const String _canonicalScrollBehaviorPath =

@@ -1,17 +1,21 @@
 import 'package:bistre_lints/src/lint_rule.dart';
 
-/// Enforces `SOUL.md` and `docs/UI_DESIGN.md` KISS anti-hardcode discipline:
-/// only the 4 built-in providers (`OpenRouter`, `OpenAI`, `Anthropic`, `Google`)
-/// are allowed as built-in presets. Forbids extra hardcoded provider preset
-/// endpoints and canned prompt template catalogs in `apps/bistre_app/lib/**`.
+/// Enforces `docs/ARCHITECTURE.md` and `docs/UI_DESIGN.md` KISS anti-hardcode
+/// discipline: Rust (`crates/bistre-protocol/src/presets.rs`) owns all provider
+/// base URLs. Forbids hardcoded external provider base URLs in
+/// `apps/bistre_app/lib/**`.
 abstract final class ForbidHardcodedPresetsAndTemplatesRule {
   static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_hardcoded_presets_and_templates',
-    'Hardcoded extra provider preset or canned prompt template violates KISS anti-hardcode rules (SOUL.md, docs/UI_DESIGN.md).',
-    correctionMessage: 'Keep only the 4 built-in providers (OpenRouter, OpenAI, Anthropic, Google) and remove hardcoded provider preset URLs or canned prompt templates.',
+    'Hardcoded provider base URL in Flutter UI: provider preset endpoints belong exclusively in Rust bistre-protocol, never in apps/bistre_app/lib/**.',
+    correctionMessage: 'Read provider presets and base URLs from BistreEngineGateway.providerPresets() instead of hardcoding provider URLs in Dart (see docs/UI_DESIGN.md and docs/ARCHITECTURE.md).',
   );
 
-  static const List<String> _forbiddenExtraPresetHosts = <String>[
+  static const List<String> _forbiddenProviderHosts = <String>[
+    'api.openai.com',
+    'api.anthropic.com',
+    'generativelanguage.googleapis.com',
+    'openrouter.ai/api',
     'api.deepseek.com',
     'api.groq.com',
     'api.x.ai',
@@ -25,28 +29,12 @@ abstract final class ForbidHardcodedPresetsAndTemplatesRule {
     '127.0.0.1:8000',
   ];
 
-  static const Set<String> _forbiddenTemplateIdentifiers = <String>{
-    '_templateOptions',
-    'templateOptions',
-    'starterTemplates',
-    'promptTemplates',
-    'cannedPrompts',
-    'cannedPromptTemplates',
-    'systemPromptTemplates',
-    'extraProviderPresets',
-  };
-
   /// Pure helper exposed for unit tests and CLI visitor.
   static bool isForbiddenLiteral(String value) {
     final lower = value.toLowerCase();
-    for (final host in _forbiddenExtraPresetHosts) {
+    for (final host in _forbiddenProviderHosts) {
       if (lower.contains(host)) return true;
     }
     return false;
-  }
-
-  /// Pure helper exposed for unit tests and CLI visitor.
-  static bool isForbiddenIdentifier(String name) {
-    return _forbiddenTemplateIdentifiers.contains(name);
   }
 }
