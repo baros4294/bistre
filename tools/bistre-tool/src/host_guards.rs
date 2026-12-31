@@ -13,7 +13,6 @@ use crate::host_guards_native::{
     parse_android_handled_methods, parse_const_string_decls, parse_linux_handled_methods,
     parse_windows_handled_methods, tokenize_code,
 };
-use crate::io_util::{path_is_dir, read_string_opt};
 use crate::scan_util::{contains_ident, is_prod_rust_crate_file};
 use crate::workspace::WorkspaceIndex;
 
@@ -156,33 +155,6 @@ pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>
     }
 }
 
-fn collect_files_by_ext(root: &Path, dir: &Path, exts: &[&str], out: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            collect_files_by_ext(root, &path, exts, out);
-            continue;
-        }
-        let ext_ok = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| exts.iter().any(|want| e.eq_ignore_ascii_case(want)));
-        if !ext_ok {
-            continue;
-        }
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if stem.ends_with("_test") {
-            continue;
-        }
-        if let Ok(rel) = path.strip_prefix(root) {
-            out.push(crate::normalize_posix_rel(&rel.to_string_lossy()));
-        }
-    }
-}
-
 fn expected_hosts(channel: &str, method: &str) -> &'static [HostPlatform] {
     if channel != CH_DESKTOP_HOST {
         return ANDROID_ONLY;
@@ -193,56 +165,6 @@ fn expected_hosts(channel: &str, method: &str) -> &'static [HostPlatform] {
         }
     }
     ALL_HOSTS
-}
-
-fn collect_native_handlers(repo_root: &Path) -> BTreeMap<(HostPlatform, String), BTreeSet<String>> {
-    let mut handled: BTreeMap<(HostPlatform, String), BTreeSet<String>> = BTreeMap::new();
-
-    let win_dir = repo_root.join("apps/bistre_app/windows/runner");
-    if path_is_dir(&win_dir) {
-        let mut files = Vec::new();
-        collect_files_by_ext(repo_root, &win_dir, &["cpp", "cc", "h", "hpp"], &mut files);
-        let entry = handled
-            .entry((HostPlatform::Windows, CH_DESKTOP_HOST.to_owned()))
-            .or_default();
-        for rel in files {
-            if let Some(src) = read_string_opt(&repo_root.join(&rel)) {
-                parse_windows_handled_methods(&src, entry);
-            }
-        }
-    }
-
-    let linux_dir = repo_root.join("apps/bistre_app/linux/runner");
-    if path_is_dir(&linux_dir) {
-        let mut files = Vec::new();
-        collect_files_by_ext(repo_root, &linux_dir, &["cc", "cpp", "c", "h"], &mut files);
-        let entry = handled
-            .entry((HostPlatform::Linux, CH_DESKTOP_HOST.to_owned()))
-            .or_default();
-        for rel in files {
-            if let Some(src) = read_string_opt(&repo_root.join(&rel)) {
-                parse_linux_handled_methods(&src, entry);
-            }
-        }
-    }
-
-    let android_dir = repo_root.join("apps/bistre_app/android/app/src/main/kotlin");
-    if path_is_dir(&android_dir) {
-        let mut kt_files = Vec::new();
-        collect_files_by_ext(repo_root, &android_dir, &["kt"], &mut kt_files);
-        kt_files.sort();
-        let kt_sources: Vec<(String, String)> = kt_files
-            .into_iter()
-            .filter_map(|rel| read_string_opt(&repo_root.join(&rel)).map(|src| (rel, src)))
-            .collect();
-        let mut android_map = BTreeMap::new();
-        parse_android_handled_methods(&kt_sources, MONITORED_CHANNELS, &mut android_map);
-        for (ch, methods) in android_map {
-            handled.insert((HostPlatform::Android, ch), methods);
-        }
-    }
-
-    handled
 }
 
 fn collect_native_handlers_from_index(
@@ -296,53 +218,19 @@ fn collect_native_handlers_from_index(
 
 /// Verifies every `MethodChannel` method invoked in `apps/bistre_app/lib/platform/` is
 /// implemented by the expected native host handler(s) (`host-channel-method-parity`).
-pub fn check_host_channel_method_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
-    check_host_channel_method_parity_inner(repo_root, None, findings);
-}
-
-/// Cached variant reusing Dart and native runner sources from [`WorkspaceIndex`].
-pub(crate) fn check_host_channel_method_parity_with_index(
-    idx: &WorkspaceIndex,
-    findings: &mut Vec<Finding>,
-) {
-    check_host_channel_method_parity_inner(&idx.repo_root, Some(idx), findings);
-}
-
-fn check_host_channel_method_parity_inner(
-    repo_root: &Path,
-    idx: Option<&WorkspaceIndex>,
-    findings: &mut Vec<Finding>,
-) {
-    let dart_dir = repo_root.join("apps/bistre_app/lib/platform");
-    if idx.is_none() && !path_is_dir(&dart_dir) {
-        return;
-    }
-
+pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     let mut dart_sources = Vec::new();
     let mut dart_consts = BTreeMap::new();
-    if let Some(w) = idx {
-        for (rel, src) in &w.files {
-            if rel.starts_with("apps/bistre_app/lib/platform/")
-                && Path::new(rel)
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
-                && !rel.ends_with("_test.dart")
-            {
-                let toks = tokenize_code(src, true);
-                parse_const_string_decls(&toks, &mut dart_consts);
-                dart_sources.push((rel.clone(), src.clone()));
-            }
-        }
-    } else {
-        let mut dart_files = Vec::new();
-        collect_files_by_ext(repo_root, &dart_dir, &["dart"], &mut dart_files);
-        dart_files.sort();
-        for rel in &dart_files {
-            if let Some(src) = read_string_opt(&repo_root.join(rel)) {
-                let toks = tokenize_code(&src, true);
-                parse_const_string_decls(&toks, &mut dart_consts);
-                dart_sources.push((rel.clone(), src));
-            }
+    for (rel, src) in &idx.files {
+        if rel.starts_with("apps/bistre_app/lib/platform/")
+            && Path::new(rel)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
+            && !rel.ends_with("_test.dart")
+        {
+            let toks = tokenize_code(src, true);
+            parse_const_string_decls(&toks, &mut dart_consts);
+            dart_sources.push((rel.as_str(), src.as_str()));
         }
     }
     if dart_sources.is_empty() {
@@ -354,10 +242,7 @@ fn check_host_channel_method_parity_inner(
         parse_dart_platform_invocations(rel, src, &dart_consts, &mut invocations);
     }
 
-    let handled = match idx {
-        Some(w) => collect_native_handlers_from_index(w),
-        None => collect_native_handlers(repo_root),
-    };
+    let handled = collect_native_handlers_from_index(idx);
     let mut reported: BTreeSet<(String, String, HostPlatform)> = BTreeSet::new();
     for inv in invocations {
         for &host in expected_hosts(&inv.channel, &inv.method) {

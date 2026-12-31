@@ -1,99 +1,138 @@
-//! Single-pass workspace index caching tracked files, parsed Rust ASTs, and test-module sets.
+//! Single-pass `Send + Sync` workspace index caching tracked files and extracted Rust metadata.
 //!
-//! `bistre-tool check` loads every UTF-8 tracked file once (in parallel across worker threads)
-//! and parses every Rust source file with `syn::parse_file` once so AST lints, orphan checks,
-//! settings checks, test-name hygiene, asset checks, and i18n checks share one snapshot.
+//! `bistre-tool check` and `bistre-tool i18n-check` load tracked UTF-8 files once in parallel.
+//! Non-`Send` `syn::File` trees are parsed and dropped inside worker threads so only compact
+//! `Send + Sync` metadata (`crate_test_modules`, `orphan_refs`, `crate_rust_idents`) is retained.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::io_util::{list_staged_blobs, list_workspace_paths, read_string_opt};
-use crate::{compute_test_modules, is_integration_test_path};
+use crate::checks;
+use crate::io_util::{
+    collect_files_skipping, list_staged_blobs, list_workspace_paths, path_is_dir, path_is_file,
+    read_string_opt,
+};
+use crate::scan_util::is_binary_ext;
+use crate::{orphan_checks, settings_checks};
 
-const SKIP_READ_EXTS: &[&str] = &[
-    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2",
-    ".zip", ".apk", ".so", ".dll", ".exe", ".bin", ".pdf", ".wav", ".mp3", ".mp4", ".ogg", ".flac",
-    ".vec", ".gz", ".jar", ".class",
+pub(crate) type ExternalModDecls = Vec<(bool, Vec<String>)>;
+
+const WALK_SKIP_DIRS: &[&str] = &[".git", "target", ".dart_tool", "build", ".gradle"];
+
+const CORE_ROOT_DOCS: &[&str] = &[
+    "AGENTS.md",
+    "SOUL.md",
+    "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
 ];
 
-fn is_binary_ext(rel: &str) -> bool {
-    let lower = rel.to_ascii_lowercase();
-    SKIP_READ_EXTS.iter().any(|ext| lower.ends_with(ext))
-}
-
-fn is_rs_file(rel: &str) -> bool {
+pub(crate) fn is_rs_file(rel: &str) -> bool {
     Path::new(rel)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
 }
 
-/// Cached repository snapshot built once per `bistre-tool check` run.
-pub(crate) struct WorkspaceIndex {
+/// Cached `Send + Sync` repository snapshot built once per `bistre-tool` run (or test directory).
+#[derive(Debug)]
+pub struct WorkspaceIndex {
     pub(crate) repo_root: PathBuf,
     pub(crate) tracked_paths: Vec<String>,
     pub(crate) files: BTreeMap<String, String>,
-    pub(crate) rust_asts: BTreeMap<String, syn::File>,
-    pub(crate) crate_parse_errors: Vec<(String, usize, String)>,
     pub(crate) crate_test_modules: BTreeSet<String>,
+    pub(crate) orphan_refs: BTreeMap<String, Vec<String>>,
+    pub(crate) crate_rust_idents: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl WorkspaceIndex {
-    /// Loads tracked (or staged) UTF-8 files in parallel and parses all Rust files once.
-    pub(crate) fn load(repo_root: &Path, staged: bool) -> Result<Self, String> {
+    /// Loads tracked (or staged) UTF-8 files in parallel without parsing Rust ASTs.
+    pub(crate) fn load_files(repo_root: &Path, staged: bool) -> Result<Self, String> {
         let (tracked_paths, files) = if staged {
             let blobs = list_staged_blobs(repo_root)?;
             let paths: Vec<String> = blobs.keys().cloned().collect();
             (paths, blobs)
         } else {
             let paths = list_workspace_paths(repo_root)?;
-            let loaded = read_text_files_parallel(repo_root, &paths);
+            let loaded = read_text_files_parallel(repo_root, &paths)?;
             (paths, loaded)
         };
+        Ok(Self::from_files_only(repo_root, tracked_paths, files))
+    }
 
-        let mut rust_asts = BTreeMap::new();
-        let mut crate_asts = BTreeMap::new();
-        let mut crate_parse_errors = Vec::new();
+    /// Loads tracked UTF-8 files via `git ls-files` when `repo_root` is a git repository or
+    /// worktree, falling back to a direct directory walk for non-git trees (skips Rust AST parsing).
+    pub(crate) fn load_or_walk(repo_root: &Path) -> Result<Self, String> {
+        let git_marker = repo_root.join(".git");
+        if path_is_dir(&git_marker) || path_is_file(&git_marker) {
+            Self::load_files(repo_root, false)
+        } else {
+            Self::walk_files_only(repo_root)
+        }
+    }
 
-        for (rel, src) in &files {
-            if !is_rs_file(rel) {
+    /// Builds a complete `WorkspaceIndex` by walking `repo_root` directly (used by unit tests).
+    #[must_use]
+    pub fn from_dir(repo_root: &Path) -> Self {
+        let tracked_paths = collect_walk_paths(repo_root);
+        let text_candidates: Vec<&String> =
+            tracked_paths.iter().filter(|p| !is_binary_ext(p)).collect();
+        let files: BTreeMap<String, String> = read_text_files_chunk(repo_root, &text_candidates)
+            .into_iter()
+            .collect();
+        let mut idx = Self::from_files_only(repo_root, tracked_paths, files);
+        idx.populate_rust_meta();
+        idx
+    }
+
+    fn walk_files_only(repo_root: &Path) -> Result<Self, String> {
+        let tracked_paths = collect_walk_paths(repo_root);
+        let files = read_text_files_parallel(repo_root, &tracked_paths)?;
+        Ok(Self::from_files_only(repo_root, tracked_paths, files))
+    }
+
+    fn from_files_only(
+        repo_root: &Path,
+        tracked_paths: Vec<String>,
+        files: BTreeMap<String, String>,
+    ) -> Self {
+        Self {
+            repo_root: repo_root.to_path_buf(),
+            tracked_paths,
+            files,
+            crate_test_modules: BTreeSet::new(),
+            orphan_refs: BTreeMap::new(),
+            crate_rust_idents: BTreeMap::new(),
+        }
+    }
+
+    fn populate_rust_meta(&mut self) {
+        let mut mod_decls = BTreeMap::new();
+        let mut orphan_refs = BTreeMap::new();
+        let mut crate_rust_idents = BTreeMap::new();
+
+        for (rel, src) in &self.files {
+            if !is_rs_file(rel) || !(rel.starts_with("crates/") || rel.starts_with("tools/")) {
                 continue;
             }
-            let is_crate = rel.starts_with("crates/");
-            let needs_ast = is_crate || rel.starts_with("tools/");
-            if !needs_ast {
+            let Ok(ast) = syn::parse_file(src) else {
                 continue;
+            };
+            if let Some(src_rel) = orphan_checks::crate_src_root(rel) {
+                let refs = orphan_checks::collect_referenced_files(&src_rel, rel, &ast);
+                orphan_refs.insert(rel.clone(), refs);
             }
-            match syn::parse_file(src) {
-                Ok(ast) => {
-                    if is_crate {
-                        crate_asts.insert(rel.clone(), ast);
-                    } else {
-                        rust_asts.insert(rel.clone(), ast);
-                    }
-                }
-                Err(err) => {
-                    if is_crate {
-                        crate_parse_errors.push((
-                            rel.clone(),
-                            err.span().start().line,
-                            err.to_string(),
-                        ));
-                    }
+            if rel.starts_with("crates/") {
+                mod_decls.insert(rel.clone(), extract_external_mod_decls(rel, &ast));
+                if let Some(idents) = settings_checks::extract_crate_idents(rel, &ast) {
+                    crate_rust_idents.insert(rel.clone(), idents);
                 }
             }
         }
 
-        let crate_test_modules = compute_test_modules(&crate_asts);
-        rust_asts.extend(crate_asts);
-
-        Ok(Self {
-            repo_root: repo_root.to_path_buf(),
-            tracked_paths,
-            files,
-            rust_asts,
-            crate_parse_errors,
-            crate_test_modules,
-        })
+        self.crate_test_modules = compute_test_modules_from_decls(&mod_decls);
+        self.orphan_refs = orphan_refs;
+        self.crate_rust_idents = crate_rust_idents;
     }
 
     /// Returns cached UTF-8 contents for `rel`, if tracked and readable.
@@ -125,43 +164,242 @@ impl WorkspaceIndex {
             .then_some((rel.as_str(), src.as_str()))
         })
     }
-}
 
-fn read_text_files_parallel(repo_root: &Path, paths: &[String]) -> BTreeMap<String, String> {
-    let text_candidates: Vec<&String> = paths.iter().filter(|p| !is_binary_ext(p)).collect();
-    if text_candidates.is_empty() {
-        return BTreeMap::new();
+    /// Iterates sorted `(rel, text)` for top-level workflow YAML files under `.github/workflows/`.
+    pub(crate) fn workflow_files(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.files.iter().filter_map(|(rel, src)| {
+            let name = rel.strip_prefix(".github/workflows/")?;
+            let is_yaml = !name.contains('/')
+                && Path::new(name).extension().is_some_and(|x| {
+                    x.eq_ignore_ascii_case("yml") || x.eq_ignore_ascii_case("yaml")
+                });
+            is_yaml.then_some((rel.as_str(), src.as_str()))
+        })
     }
 
-    let workers = std::thread::available_parallelism()
-        .map_or(4, std::num::NonZeroUsize::get)
-        .clamp(1, 8);
-    let chunk_size = text_candidates.len().div_ceil(workers);
+    /// Returns the sorted list of core markdown docs tracked in this index:
+    /// root docs, top-level `docs/*.md`, and `.agents/skills/*/SKILL.md`.
+    #[must_use]
+    pub(crate) fn doc_files(&self) -> Vec<String> {
+        let mut out: Vec<String> = CORE_ROOT_DOCS.iter().map(|&s| s.to_owned()).collect();
+        for rel in self.files.keys() {
+            if let Some(name) = rel.strip_prefix("docs/")
+                && !name.contains('/')
+                && Path::new(name)
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("md"))
+            {
+                out.push(rel.clone());
+            }
+        }
+        for rel in self.files.keys() {
+            if let Some(rest) = rel.strip_prefix(".agents/skills/")
+                && let Some(dir_name) = rest.strip_suffix("/SKILL.md")
+                && !dir_name.is_empty()
+                && !dir_name.contains('/')
+            {
+                out.push(rel.clone());
+            }
+        }
+        out
+    }
+}
 
+pub(crate) fn worker_count(len: usize) -> usize {
+    if len < 8 {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map_or(4, std::num::NonZeroUsize::get)
+        .clamp(1, 8)
+}
+
+fn collect_walk_paths(repo_root: &Path) -> Vec<String> {
+    let mut tracked_paths: Vec<String> = collect_files_skipping(repo_root, WALK_SKIP_DIRS)
+        .into_iter()
+        .filter_map(|p| match p.strip_prefix(repo_root) {
+            Ok(rel) => Some(normalize_posix_rel(&rel.to_string_lossy())),
+            Err(_) => None,
+        })
+        .collect();
+    tracked_paths.sort();
+    tracked_paths
+}
+
+fn read_text_files_chunk(repo_root: &Path, chunk: &[&String]) -> Vec<(String, String)> {
+    let mut local = Vec::with_capacity(chunk.len());
+    for rel in chunk {
+        if let Some(text) = read_string_opt(&repo_root.join(rel)) {
+            local.push(((*rel).clone(), text));
+        }
+    }
+    local
+}
+
+fn read_text_files_parallel(
+    repo_root: &Path,
+    paths: &[String],
+) -> Result<BTreeMap<String, String>, String> {
+    let text_candidates: Vec<&String> = paths.iter().filter(|p| !is_binary_ext(p)).collect();
+    if text_candidates.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+
+    let workers = worker_count(text_candidates.len());
+    let chunk_size = text_candidates.len().div_ceil(workers);
     let mut out = BTreeMap::new();
-    std::thread::scope(|scope| {
+    std::thread::scope(|scope| -> Result<(), String> {
         let handles: Vec<_> = text_candidates
             .chunks(chunk_size)
-            .map(|chunk| {
-                scope.spawn(move || {
-                    let mut local = Vec::with_capacity(chunk.len());
-                    for rel in chunk {
-                        if let Some(text) = read_string_opt(&repo_root.join(rel)) {
-                            local.push(((*rel).clone(), text));
-                        }
-                    }
-                    local
-                })
-            })
+            .map(|chunk| scope.spawn(move || read_text_files_chunk(repo_root, chunk)))
             .collect();
 
         for handle in handles {
-            if let Ok(entries) = handle.join() {
-                for (rel, text) in entries {
-                    out.insert(rel, text);
+            let entries = handle
+                .join()
+                .map_err(|_| "workspace file reader worker thread panicked".to_owned())?;
+            for (rel, text) in entries {
+                out.insert(rel, text);
+            }
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Extracts external `mod` declarations from `ast` as `(local_cfg_test, candidate_paths)`.
+pub(crate) fn extract_external_mod_decls(parent_rel: &str, ast: &syn::File) -> ExternalModDecls {
+    let mut out = Vec::new();
+    collect_external_mod_decls(parent_rel, &ast.items, false, &mut out);
+    out
+}
+
+/// Determines which files are genuine `#[cfg(test)]` external modules from extracted `mod`
+/// declarations, propagating `#[cfg(test)]` transitively to child `mod` declarations.
+pub(crate) fn compute_test_modules_from_decls(
+    decls: &BTreeMap<String, ExternalModDecls>,
+) -> BTreeSet<String> {
+    let mut known_test_files: BTreeSet<String> = BTreeSet::new();
+    loop {
+        let mut cfg_test_targets: BTreeSet<String> = BTreeSet::new();
+        let mut non_test_targets: BTreeSet<String> = BTreeSet::new();
+        for (parent_rel, entries) in decls {
+            let parent_is_test =
+                is_integration_test_path(parent_rel) || known_test_files.contains(parent_rel);
+            for (local_cfg_test, targets) in entries {
+                let is_test = parent_is_test || *local_cfg_test;
+                for target in targets {
+                    if is_test {
+                        cfg_test_targets.insert(target.clone());
+                    } else {
+                        non_test_targets.insert(target.clone());
+                    }
                 }
             }
         }
-    });
-    out
+        let next: BTreeSet<String> = cfg_test_targets
+            .difference(&non_test_targets)
+            .cloned()
+            .collect();
+        if next == known_test_files {
+            return known_test_files;
+        }
+        known_test_files = next;
+    }
+}
+
+/// Determines which files are genuine `#[cfg(test)]` external modules by walking `syn::Item::Mod`,
+/// propagating `#[cfg(test)]` transitively to child `mod` declarations inside test-only files.
+pub(crate) fn compute_test_modules(parsed: &BTreeMap<String, syn::File>) -> BTreeSet<String> {
+    let decls: BTreeMap<String, ExternalModDecls> = parsed
+        .iter()
+        .map(|(rel, ast)| (rel.clone(), extract_external_mod_decls(rel, ast)))
+        .collect();
+    compute_test_modules_from_decls(&decls)
+}
+
+fn collect_external_mod_decls(
+    parent_rel: &str,
+    items: &[syn::Item],
+    in_cfg_test: bool,
+    out: &mut ExternalModDecls,
+) {
+    for item in items {
+        let syn::Item::Mod(item_mod) = item else {
+            continue;
+        };
+        let item_is_test = in_cfg_test || checks::has_cfg_test(&item_mod.attrs);
+        if let Some((_, inner_items)) = &item_mod.content {
+            collect_external_mod_decls(parent_rel, inner_items, item_is_test, out);
+            continue;
+        }
+        out.push((item_is_test, resolve_mod_targets(parent_rel, item_mod)));
+    }
+}
+
+fn resolve_mod_targets(parent_rel: &str, item_mod: &syn::ItemMod) -> Vec<String> {
+    let parent_dir = match parent_rel.rsplit_once('/') {
+        Some((dir, _)) => dir,
+        None => "",
+    };
+    let parent_name = match parent_rel.rsplit_once('/') {
+        Some((_, name)) => name,
+        None => parent_rel,
+    };
+
+    if let Some(explicit_path) = checks::extract_path_attr(&item_mod.attrs) {
+        let joined = if parent_dir.is_empty() {
+            explicit_path
+        } else {
+            format!("{parent_dir}/{explicit_path}")
+        };
+        return vec![normalize_rel_path(&joined)];
+    }
+
+    let mod_name = item_mod.ident.to_string();
+    let is_root_mod = matches!(parent_name, "lib.rs" | "main.rs" | "mod.rs");
+    let base_dir = if is_root_mod {
+        parent_dir.to_owned()
+    } else {
+        let stem = parent_name.strip_suffix(".rs").unwrap_or(parent_name);
+        if parent_dir.is_empty() {
+            stem.to_owned()
+        } else {
+            format!("{parent_dir}/{stem}")
+        }
+    };
+
+    let join = |sub: &str| -> String {
+        if base_dir.is_empty() {
+            sub.to_owned()
+        } else {
+            format!("{base_dir}/{sub}")
+        }
+    };
+    vec![
+        normalize_rel_path(&join(&format!("{mod_name}.rs"))),
+        normalize_rel_path(&join(&format!("{mod_name}/mod.rs"))),
+    ]
+}
+
+fn normalize_rel_path(raw: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in raw.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+pub(crate) fn is_integration_test_path(rel: &str) -> bool {
+    rel.contains("/tests/") || rel.starts_with("tests/")
+}
+
+pub(crate) fn normalize_posix_rel(raw: &str) -> String {
+    normalize_rel_path(&raw.replace('\\', "/"))
 }

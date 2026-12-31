@@ -9,6 +9,8 @@ use std::io::{self, Read as _, Seek as _, SeekFrom};
 use flate2::Crc;
 use flate2::read::DeflateDecoder;
 
+use crate::scan_util::{read_u16_le, read_u32_le, read_u64_le};
+
 const SIG_LFH: u32 = 0x0403_4b50;
 const SIG_CDH: u32 = 0x0201_4b50;
 const SIG_EOCD: u32 = 0x0605_4b50;
@@ -36,30 +38,6 @@ pub(crate) struct ZipEntry {
 
 fn zip_err(msg: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
-}
-
-fn read_u16_le(bytes: &[u8], off: usize) -> Option<u16> {
-    let slice = bytes.get(off..off.checked_add(2)?)?;
-    match <[u8; 2]>::try_from(slice) {
-        Ok(arr) => Some(u16::from_le_bytes(arr)),
-        Err(_) => None,
-    }
-}
-
-fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
-    let slice = bytes.get(off..off.checked_add(4)?)?;
-    match <[u8; 4]>::try_from(slice) {
-        Ok(arr) => Some(u32::from_le_bytes(arr)),
-        Err(_) => None,
-    }
-}
-
-fn read_u64_le(bytes: &[u8], off: usize) -> Option<u64> {
-    let slice = bytes.get(off..off.checked_add(8)?)?;
-    match <[u8; 8]>::try_from(slice) {
-        Ok(arr) => Some(u64::from_le_bytes(arr)),
-        Err(_) => None,
-    }
 }
 
 fn locate_central_directory(file: &mut File, file_len: u64) -> io::Result<(u64, u64, usize)> {

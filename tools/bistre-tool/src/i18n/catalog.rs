@@ -1,13 +1,12 @@
 //! Localization catalog loading, ICU validation, Arabic plural checks, and diagnostic parity.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
 
 use serde::Deserialize;
 
 use crate::Finding;
-use crate::io_util::read_string_opt;
+use crate::io_util::path_is_dir;
+use crate::workspace::WorkspaceIndex;
 
 use super::{CATALOG_DIR, CATALOG_SUFFIX};
 
@@ -37,12 +36,11 @@ pub(crate) struct CatalogEntry {
 }
 
 pub(super) fn load_catalogs(
-    repo_root: &Path,
+    idx: &WorkspaceIndex,
     findings: &mut Vec<Finding>,
 ) -> BTreeMap<String, CatalogFile> {
     let mut catalogs = BTreeMap::new();
-    let dir = repo_root.join(CATALOG_DIR);
-    let Ok(entries) = fs::read_dir(&dir) else {
+    if !path_is_dir(&idx.repo_root.join(CATALOG_DIR)) {
         findings.push(Finding::error(
             CATALOG_DIR,
             1,
@@ -51,26 +49,22 @@ pub(super) fn load_catalogs(
             "Restore l10n/catalog/*.bistre-l10n.json.",
         ));
         return catalogs;
-    };
+    }
 
-    let mut files: Vec<String> = entries
-        .flatten()
-        .filter_map(|e| match e.file_name().into_string() {
-            Ok(s) => Some(s),
-            Err(_) => None,
-        })
-        .filter(|n| n.ends_with(CATALOG_SUFFIX))
-        .collect();
-    files.sort();
-
-    for name in files {
+    let prefix = format!("{CATALOG_DIR}/");
+    for rel in &idx.tracked_paths {
+        let Some(name) = rel.strip_prefix(&prefix) else {
+            continue;
+        };
+        if name.contains('/') {
+            continue;
+        }
         let Some(locale) = name.strip_suffix(CATALOG_SUFFIX) else {
             continue;
         };
-        let rel = format!("{CATALOG_DIR}/{name}");
-        let Some(raw) = read_string_opt(&dir.join(&name)) else {
+        let Some(raw) = idx.get(rel) else {
             findings.push(Finding::error(
-                &rel,
+                rel,
                 1,
                 "i18n-read",
                 "Failed to read localization catalog.",
@@ -78,13 +72,13 @@ pub(super) fn load_catalogs(
             ));
             continue;
         };
-        match serde_json::from_str::<CatalogFile>(&raw) {
+        match serde_json::from_str::<CatalogFile>(raw) {
             Ok(cat) => {
                 catalogs.insert(locale.to_owned(), cat);
             }
             Err(err) => {
                 findings.push(Finding::error(
-                    &rel,
+                    rel,
                     1,
                     "i18n-parse",
                     format!("Invalid catalog JSON: {err}"),
@@ -250,11 +244,11 @@ fn check_arabic_plural(rel: &str, key: &str, msg: &str, findings: &mut Vec<Findi
 }
 
 pub(super) fn check_diagnostic_key_parity(
-    repo_root: &Path,
+    idx: &WorkspaceIndex,
     en_keys: &BTreeSet<&str>,
     findings: &mut Vec<Finding>,
 ) {
-    let Some(src) = read_string_opt(&repo_root.join(PROTOCOL_LIB_RS)) else {
+    let Some(src) = idx.get(PROTOCOL_LIB_RS) else {
         findings.push(Finding::error(
             PROTOCOL_LIB_RS,
             1,

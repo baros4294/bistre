@@ -12,7 +12,10 @@ fn rust_toolchain_sync_passes_when_files_match() -> Result<(), String> {
     )?;
 
     let mut findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(&dir, &mut findings);
+    crate::text_checks::check_rust_toolchain_sync(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&dir);
 
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");
@@ -32,7 +35,10 @@ fn rust_toolchain_sync_catches_drift_missing_files() -> Result<(), String> {
     )?;
 
     let mut drift_findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(&dir, &mut drift_findings);
+    crate::text_checks::check_rust_toolchain_sync(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut drift_findings,
+    );
     assert_eq!(drift_findings.len(), 1, "got: {drift_findings:?}");
     let first = drift_findings.first().ok_or("missing drift finding")?;
     assert_eq!(first.rule, "rust-toolchain-sync");
@@ -41,7 +47,10 @@ fn rust_toolchain_sync_catches_drift_missing_files() -> Result<(), String> {
 
     let _rm = std::fs::remove_file(dir.join("crates/bistre-ffi/rust-toolchain.toml"));
     let mut missing_ffi_findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(&dir, &mut missing_ffi_findings);
+    crate::text_checks::check_rust_toolchain_sync(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut missing_ffi_findings,
+    );
     assert_eq!(
         missing_ffi_findings.len(),
         1,
@@ -53,7 +62,10 @@ fn rust_toolchain_sync_catches_drift_missing_files() -> Result<(), String> {
 
     let _rm_root = std::fs::remove_file(dir.join("rust-toolchain.toml"));
     let mut missing_root_findings = Vec::new();
-    crate::text_checks::check_rust_toolchain_sync(&dir, &mut missing_root_findings);
+    crate::text_checks::check_rust_toolchain_sync(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut missing_root_findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&dir);
     assert_eq!(
         missing_root_findings.len(),
@@ -106,7 +118,10 @@ fn analysis_options_guard_catches_stale_concrete_excludes_allows() -> Result<(),
     )?;
 
     let mut findings = Vec::new();
-    crate::text_checks::check_analysis_options_excludes(&root, &mut findings);
+    crate::text_checks::check_analysis_options_excludes(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(findings.len(), 2, "expected 2 findings, got: {findings:?}");
@@ -153,7 +168,10 @@ fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
         "# CI\n\n## CI Tiers\n\n1. Automation: `my-ci.yml` only.\n",
     )?;
     let mut bad_findings = Vec::new();
-    crate::workflow_checks::check_workflow_doc_sync(&root, &mut bad_findings);
+    crate::workflow_checks::check_workflow_doc_sync(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut bad_findings,
+    );
     assert_eq!(bad_findings.len(), 2, "got: {bad_findings:?}");
     assert!(bad_findings.iter().all(|f| f.rule == "workflow-doc-sync"));
     assert!(bad_findings.iter().any(|f| f.message.contains("ci.yml")));
@@ -169,7 +187,10 @@ fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
         "# CI\n\n## CI Tiers\n\n1. Automation: `.github/workflows/ci.yml` and `publish-demo-assets.yml`.\n",
     )?;
     let mut ok_findings = Vec::new();
-    crate::workflow_checks::check_workflow_doc_sync(&root, &mut ok_findings);
+    crate::workflow_checks::check_workflow_doc_sync(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut ok_findings,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
     assert!(
         ok_findings.is_empty(),
@@ -215,11 +236,12 @@ fn workflow_config_parity_checks_just_rust_version_names_tags() -> Result<(), St
         ),
     )?;
 
+    let idx = crate::WorkspaceIndex::from_dir(&root);
     let mut findings = Vec::new();
-    crate::workflow_checks::check_workflow_just_recipes(&root, &mut findings);
-    crate::workflow_checks::check_workflow_rust_versions(&root, &mut findings);
-    crate::workflow_checks::check_workflow_display_names(&root, &mut findings);
-    crate::workflow_checks::check_flutter_test_tags_presets(&root, &mut findings);
+    crate::workflow_checks::check_workflow_just_recipes(&idx, &mut findings);
+    crate::workflow_checks::check_workflow_rust_versions(&idx, &mut findings);
+    crate::workflow_checks::check_workflow_display_names(&idx, &mut findings);
+    crate::workflow_checks::check_flutter_test_tags_presets(&idx, &mut findings);
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(findings.iter().any(|f| f.rule == "workflow-just-recipe"));
@@ -275,7 +297,10 @@ fn readme_toolchain_parity_flags_mismatched_rust_flutter_ndk() -> Result<(), Str
     )?;
 
     let mut clean = Vec::new();
-    crate::doc_checks::verify_readme_toolchain_parity(&root, &mut clean);
+    crate::doc_checks::verify_readme_toolchain_parity(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut clean,
+    );
     assert!(clean.is_empty(), "expected clean parity, got: {clean:?}");
 
     crate::io_util::write_string(
@@ -283,7 +308,10 @@ fn readme_toolchain_parity_flags_mismatched_rust_flutter_ndk() -> Result<(), Str
         "Prerequisites: Rust `1.99.0`, Flutter `3.49.0`, Android NDK `29.0.0`.\n",
     )?;
     let mut drifted = Vec::new();
-    crate::doc_checks::verify_readme_toolchain_parity(&root, &mut drifted);
+    crate::doc_checks::verify_readme_toolchain_parity(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut drifted,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(
@@ -336,7 +364,10 @@ fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String
     )?;
 
     let mut clean = Vec::new();
-    crate::workflow_checks::check_showcase_asset_freshness(&root, &mut clean);
+    crate::workflow_checks::check_showcase_asset_freshness(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut clean,
+    );
     assert!(
         clean.is_empty(),
         "expected wired showcase workflow and docs to pass, got: {clean:?}"
@@ -348,7 +379,10 @@ fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String
     )?;
     crate::io_util::write_string(&root.join("docs/UI_DESIGN.md"), "# UI Design\nNo ref.\n")?;
     let mut bad = Vec::new();
-    crate::workflow_checks::check_showcase_asset_freshness(&root, &mut bad);
+    crate::workflow_checks::check_showcase_asset_freshness(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut bad,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(
@@ -397,8 +431,9 @@ fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String
 #[test]
 fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut repo_findings = Vec::new();
-    crate::lints_registry_checks::check_bistre_lints_registry_sync(&repo_root, &mut repo_findings);
+    crate::lints_registry_checks::check_bistre_lints_registry_sync(&repo_idx, &mut repo_findings);
     assert!(
         repo_findings.is_empty(),
         "expected current repo bistre_lints registry to match analysis_options.yaml: {repo_findings:?}"
@@ -443,7 +478,10 @@ fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(
     )?;
 
     let mut bad = Vec::new();
-    crate::lints_registry_checks::check_bistre_lints_registry_sync(&root, &mut bad);
+    crate::lints_registry_checks::check_bistre_lints_registry_sync(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut bad,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(bad.len(), 3, "expected missing + false + stale: {bad:?}");
@@ -466,8 +504,9 @@ fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(
 #[test]
 fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut repo_findings = Vec::new();
-    crate::workflow_checks::check_no_scheduled_auto_release(&repo_root, &mut repo_findings);
+    crate::workflow_checks::check_no_scheduled_auto_release(&repo_idx, &mut repo_findings);
     assert!(
         repo_findings.is_empty(),
         "expected current repo release workflows to pass: {repo_findings:?}"
@@ -494,7 +533,10 @@ fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String>
     )?;
 
     let mut bad = Vec::new();
-    crate::workflow_checks::check_no_scheduled_auto_release(&root, &mut bad);
+    crate::workflow_checks::check_no_scheduled_auto_release(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut bad,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert!(
@@ -522,8 +564,9 @@ fn no_scheduled_auto_release_passes_current_repo_rejects() -> Result<(), String>
 #[test]
 fn desktop_self_test_gate_sync_passes_current_repo_catches() -> Result<(), String> {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let repo_idx = crate::WorkspaceIndex::load_or_walk(&repo_root)?;
     let mut repo_findings = Vec::new();
-    crate::workflow_checks::check_desktop_self_test_gate_sync(&repo_root, &mut repo_findings);
+    crate::workflow_checks::check_desktop_self_test_gate_sync(&repo_idx, &mut repo_findings);
     assert!(
         repo_findings.is_empty(),
         "expected current repo desktop --self-test gates to pass: {repo_findings:?}"
@@ -557,7 +600,10 @@ fn desktop_self_test_gate_sync_passes_current_repo_catches() -> Result<(), Strin
     )?;
 
     let mut bad = Vec::new();
-    crate::workflow_checks::check_desktop_self_test_gate_sync(&root, &mut bad);
+    crate::workflow_checks::check_desktop_self_test_gate_sync(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut bad,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(

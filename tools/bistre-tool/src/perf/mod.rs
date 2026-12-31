@@ -6,15 +6,17 @@ pub(crate) mod report;
 mod seed;
 pub(crate) mod vm_service;
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::process::{Child, ExitStatus};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::io_util::{read_string_opt, sleep_ms, spawn_piped};
+use crate::io_util::{read_string_opt, sleep_ms, spawn_piped, stop_child, warn_stderr};
 use crate::size_check::TargetPlatform;
 
 pub use interactive::{
@@ -33,7 +35,7 @@ pub use report::{
     LINUX_IDLE_PRIVATE_HARD_FAIL_MIB, MetricStatus, PerfMarkers, PerfMetric, PerfReport,
     WINDOWS_IDLE_PRIVATE_BUDGET_MIB, WINDOWS_IDLE_PRIVATE_HARD_FAIL_MIB,
     WINDOWS_IDLE_RSS_BUDGET_MIB, WINDOWS_IDLE_RSS_HARD_FAIL_MIB, collect_release_diagnostics,
-    evaluate_metric, evaluate_profile_metrics, evaluate_release_metrics,
+    evaluate_metric, evaluate_profile_metrics, evaluate_release_metrics, evaluate_smoke_metrics,
     format_linux_rss_breakdown, format_perf_report, median_u64, parse_perf_markers, parse_probe_kv,
 };
 pub use seed::{PERF_SYNTHETIC_CHATS, build_desktop_app_env, linux_has_drm_render_node};
@@ -55,18 +57,20 @@ pub enum PerfMode {
     Release,
     Profile,
     Interactive,
+    Smoke,
 }
 
 impl PerfMode {
-    /// Parses a CLI `--mode` flag (`all`, `release`, `profile`, or `interactive`).
+    /// Parses a CLI `--mode` flag (`all`, `release`, `profile`, `interactive`, or `smoke`).
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw.to_ascii_lowercase().as_str() {
             "all" => Ok(Self::All),
             "release" => Ok(Self::Release),
             "profile" => Ok(Self::Profile),
             "interactive" => Ok(Self::Interactive),
+            "smoke" => Ok(Self::Smoke),
             other => Err(format!(
-                "invalid perf mode `{other}` (expected `all`, `release`, `profile`, or `interactive`)"
+                "invalid perf mode `{other}` (expected `all`, `release`, `profile`, `interactive`, or `smoke`)"
             )),
         }
     }
@@ -111,6 +115,9 @@ pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, Stri
             opts.settle_secs,
         )?);
     }
+    if opts.mode == PerfMode::Smoke {
+        metrics.extend(run_smoke_perf(repo_root, platform)?);
+    }
 
     let failures = metrics
         .iter()
@@ -141,13 +148,17 @@ fn run_release_perf(
 
     for run_idx in 0..run_count {
         let probe_file = scratch.scratch_root.join(format!("probe_{run_idx}.txt"));
-        let capture_idle = run_idx == 0;
+        let sample_mode = if run_idx == 0 {
+            SampleMode::Full
+        } else {
+            SampleMode::None
+        };
         let pass = run_app_pass(
             &app_path,
             &scratch.data_dir,
             &probe_file,
             platform,
-            capture_idle,
+            sample_mode,
             opts.settle_secs,
         )?;
         let ff = pass
@@ -158,7 +169,7 @@ fn run_release_perf(
             .ok_or_else(|| format!("release run {run_idx} did not emit chat_ready_ms"))?;
         first_frames.push(ff);
         chat_readies.push(cr);
-        if capture_idle {
+        if sample_mode == SampleMode::Full {
             idle_app_mem = pass.idle_app_mem;
             idle_daemon_mem = pass.idle_daemon_mem;
         }
@@ -174,6 +185,25 @@ fn run_release_perf(
     let idle_app_rss_breakdown = idle_app_mem.and_then(LinuxRssBreakdown::from_process_memory);
     let diagnostics = collect_release_diagnostics(&metrics, idle_app_rss_breakdown);
     Ok((metrics, diagnostics))
+}
+
+fn run_smoke_perf(repo_root: &Path, platform: TargetPlatform) -> Result<Vec<PerfMetric>, String> {
+    let (daemon_path, app_path) = resolve_perf_binaries(repo_root, platform, false)?;
+    let scratch = PerfScratch::prepare(&daemon_path, "bistre_perf_smoke")?;
+    let probe_file = scratch.scratch_root.join("smoke_probe.txt");
+    let pass = run_app_pass(
+        &app_path,
+        &scratch.data_dir,
+        &probe_file,
+        platform,
+        SampleMode::DaemonOnly,
+        0,
+    )?;
+    evaluate_smoke_metrics(
+        pass.first_frame_ms,
+        pass.chat_ready_ms,
+        pass.idle_daemon_mem,
+    )
 }
 
 fn run_profile_perf(
@@ -224,10 +254,16 @@ fn run_profile_perf(
         )),
     };
 
-    let _ = child.kill();
-    let _ = child.wait();
+    stop_child(&mut child);
     collectors.join();
     result
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SampleMode {
+    None,
+    DaemonOnly,
+    Full,
 }
 
 struct AppPassResult {
@@ -242,7 +278,7 @@ fn run_app_pass(
     data_dir: &Path,
     probe_file: &Path,
     platform: TargetPlatform,
-    capture_idle: bool,
+    sample_mode: SampleMode,
     settle_secs: u64,
 ) -> Result<AppPassResult, String> {
     let env_owned = resolve_desktop_app_env(platform, data_dir, probe_file);
@@ -250,15 +286,50 @@ fn run_app_pass(
     let mut child = spawn_piped(app_path, &[], &env_refs)?;
     let pid = child.id();
     let collectors = spawn_pipe_collectors(&mut child);
+    let (collectors, first_frame_ms, chat_ready_ms) =
+        wait_for_app_markers(&mut child, collectors, probe_file)?;
+
+    let mut idle_app_mem = None;
+    let mut idle_daemon_mem = None;
+    if sample_mode != SampleMode::None && first_frame_ms.is_some() && chat_ready_ms.is_some() {
+        if settle_secs > 0 {
+            sleep_ms(settle_secs.saturating_mul(1000));
+        }
+        if sample_mode == SampleMode::Full {
+            idle_app_mem = capture_process_memory(pid, platform);
+        }
+        idle_daemon_mem = capture_daemon_memory(data_dir, platform);
+    }
+
+    stop_child(&mut child);
+    collectors.join();
+
+    if sample_mode != SampleMode::None && chat_ready_ms.is_some() && idle_daemon_mem.is_none() {
+        return Err("bistre-daemon was not running at sample time".to_owned());
+    }
+
+    Ok(AppPassResult {
+        first_frame_ms,
+        chat_ready_ms,
+        idle_app_mem,
+        idle_daemon_mem,
+    })
+}
+
+fn wait_for_app_markers(
+    child: &mut Child,
+    collectors: PipeCollectors,
+    probe_file: &Path,
+) -> Result<(PipeCollectors, Option<u64>, Option<u64>), String> {
     let deadline = Instant::now() + Duration::from_secs(PROBE_TIMEOUT_SECS);
     let mut combined = String::new();
+    let mut stderr_tail = VecDeque::with_capacity(interactive::STDERR_TAIL_LIMIT);
     let mut first_frame_ms: Option<u64> = None;
     let mut chat_ready_ms: Option<u64> = None;
 
     while Instant::now() < deadline {
-        while let Ok((_, line)) = collectors.try_recv() {
-            combined.push_str(&line);
-            combined.push('\n');
+        while let Ok((stream, line)) = collectors.try_recv() {
+            interactive::push_pipe_line(stream, line, &mut combined, &mut stderr_tail);
         }
         let log_markers = parse_perf_markers(&combined);
         first_frame_ms = first_frame_ms.or(log_markers.first_frame_ms);
@@ -273,33 +344,44 @@ fn run_app_pass(
         if first_frame_ms.is_some() && chat_ready_ms.is_some() {
             break;
         }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Err(drain_early_exit(
+                    status,
+                    collectors,
+                    &mut combined,
+                    &mut stderr_tail,
+                ));
+            }
+            Ok(None) => {}
+            Err(err) => {
+                stop_child(child);
+                collectors.join();
+                return Err(format!("failed to poll desktop app status: {err}"));
+            }
+        }
         sleep_ms(100);
     }
+    Ok((collectors, first_frame_ms, chat_ready_ms))
+}
 
-    let mut idle_app_mem = None;
-    let mut idle_daemon_mem = None;
-    if capture_idle && first_frame_ms.is_some() && chat_ready_ms.is_some() {
-        if settle_secs > 0 {
-            sleep_ms(settle_secs.saturating_mul(1000));
-        }
-        idle_app_mem = capture_process_memory(pid, platform);
-        idle_daemon_mem = capture_daemon_memory(data_dir, platform);
+fn drain_early_exit(
+    status: ExitStatus,
+    collectors: PipeCollectors,
+    combined: &mut String,
+    stderr_tail: &mut VecDeque<String>,
+) -> String {
+    for (stream, line) in collectors.join_and_drain() {
+        interactive::push_pipe_line(stream, line, combined, stderr_tail);
     }
-
-    let _ = child.kill();
-    let _ = child.wait();
-    collectors.join();
-
-    if capture_idle && chat_ready_ms.is_some() && idle_daemon_mem.is_none() {
-        return Err("bistre-daemon was not running at idle sample time".to_owned());
+    let tail = interactive::format_stderr_tail(stderr_tail);
+    if tail.is_empty() {
+        format!("desktop app exited early ({status}) before emitting readiness markers")
+    } else {
+        format!(
+            "desktop app exited early ({status}) before emitting readiness markers; stderr tail:\n{tail}"
+        )
     }
-
-    Ok(AppPassResult {
-        first_frame_ms,
-        chat_ready_ms,
-        idle_app_mem,
-        idle_daemon_mem,
-    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -322,14 +404,18 @@ impl PipeCollectors {
     pub(crate) fn join(self) {
         drop(self.rx);
         for handle in self.handles {
-            let _ = handle.join();
+            if handle.join().is_err() {
+                warn_stderr("pipe reader thread panicked");
+            }
         }
     }
 
     pub(super) fn join_and_drain(self) -> Vec<(PipeStream, String)> {
         let Self { rx, handles } = self;
         for handle in handles {
-            let _ = handle.join();
+            if handle.join().is_err() {
+                warn_stderr("pipe reader thread panicked");
+            }
         }
         rx.into_iter().collect()
     }
@@ -352,7 +438,7 @@ fn spawn_line_reader<R: Read + Send + 'static>(
     })
 }
 
-pub(crate) fn spawn_pipe_collectors(child: &mut std::process::Child) -> PipeCollectors {
+pub(crate) fn spawn_pipe_collectors(child: &mut Child) -> PipeCollectors {
     let (tx, rx) = mpsc::channel();
     let mut handles = Vec::new();
     if let Some(stdout) = child.stdout.take() {

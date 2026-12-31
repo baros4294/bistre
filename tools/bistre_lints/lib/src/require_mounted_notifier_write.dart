@@ -91,9 +91,12 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
     return finder.found;
   }
 
+  static final RegExp _lifecycleGuardRe = RegExp(
+    r'\b(_disposed|disposed|mounted)\b',
+  );
+
   static bool _isDisposeOrMountedCondition(Expression cond) {
-    final src = cond.toSource();
-    return RegExp(r'\b(_disposed|disposed|mounted)\b').hasMatch(src);
+    return _lifecycleGuardRe.hasMatch(cond.toSource());
   }
 
   static bool _alwaysExits(Statement stmt) {

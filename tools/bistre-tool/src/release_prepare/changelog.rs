@@ -1,7 +1,5 @@
 //! Conventional commit classification, `SemVer` bump inference, and `CHANGELOG.md` rendering.
 
-use std::fmt::Write as _;
-
 use super::ReleaseBump;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,9 +138,9 @@ pub fn render_changelog_section(tag: &str, commits: &[String]) -> String {
         if items.is_empty() {
             continue;
         }
-        let _ = write!(out, "\n### {heading}\n\n");
+        crate::scan_util::push_fmt(&mut out, format_args!("\n### {heading}\n\n"));
         for item in items {
-            let _ = writeln!(out, "- {item}");
+            crate::scan_util::push_fmt(&mut out, format_args!("- {item}\n"));
         }
     }
     out.trim_end().to_owned()

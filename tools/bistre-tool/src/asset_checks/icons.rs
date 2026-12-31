@@ -5,7 +5,8 @@ use std::path::Path;
 
 use super::icon_refs::{check_unused_ui_icons, has_dart_string_reference};
 use crate::Finding;
-use crate::io_util::{path_is_dir, read_string_opt};
+use crate::io_util::path_is_dir;
+use crate::scan_util::strip_slash_line_comments;
 use crate::workspace::WorkspaceIndex;
 
 pub(super) const ICONS_DART_REL: &str = "apps/bistre_app/lib/design/primitives/bistre_icons.dart";
@@ -17,32 +18,21 @@ pub(super) struct UiIconDecl {
     pub(super) line: usize,
 }
 
-pub(super) fn check_icon_vec_hygiene(
-    repo_root: &Path,
-    idx: Option<&WorkspaceIndex>,
-    findings: &mut Vec<Finding>,
-) {
-    let icons_root = repo_root.join("apps/bistre_app/assets/icons");
+pub(super) fn check_icon_vec_hygiene(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let icons_root = idx.repo_root.join("apps/bistre_app/assets/icons");
     if !path_is_dir(&icons_root) {
         return;
     }
 
-    let owned_icons;
-    let icons_src = if let Some(cached) = idx.and_then(|w| w.get(ICONS_DART_REL)) {
-        cached
-    } else {
-        let Some(src) = read_string_opt(&repo_root.join(ICONS_DART_REL)) else {
-            findings.push(Finding::error(
-                ICONS_DART_REL,
-                1,
-                "flutter-icon-asset",
-                "Missing `bistre_icons.dart` needed to validate bundled `.vec` icon assets.",
-                "Restore `apps/bistre_app/lib/design/primitives/bistre_icons.dart`.",
-            ));
-            return;
-        };
-        owned_icons = src;
-        &owned_icons
+    let Some(icons_src) = idx.get(ICONS_DART_REL) else {
+        findings.push(Finding::error(
+            ICONS_DART_REL,
+            1,
+            "flutter-icon-asset",
+            "Missing `bistre_icons.dart` needed to validate bundled `.vec` icon assets.",
+            "Restore `apps/bistre_app/lib/design/primitives/bistre_icons.dart`.",
+        ));
+        return;
     };
 
     let ui_icons = parse_bistre_ui_icons(icons_src);
@@ -67,27 +57,20 @@ pub(super) fn check_icon_vec_hygiene(
         ));
     }
 
-    let (seen_ui, seen_labs) = check_icon_root_entries(
-        &icons_root,
-        &repo_root.join("apps/bistre_app/lib"),
-        idx,
-        &ui_stems,
-        &lab_stems,
-        findings,
-    );
+    let (seen_ui, seen_labs) =
+        check_icon_root_entries(&icons_root, idx, &ui_stems, &lab_stems, findings);
     if !seen_ui && !ui_stems.is_empty() {
         report_missing_stems("ui", &ui_stems, findings);
     }
     if !seen_labs && !lab_stems.is_empty() {
         report_missing_stems("labs", &lab_stems, findings);
     }
-    check_unused_ui_icons(repo_root, idx, &ui_icons, findings);
+    check_unused_ui_icons(idx, &ui_icons, findings);
 }
 
 fn check_icon_root_entries(
     icons_root: &Path,
-    lib_root: &Path,
-    idx: Option<&WorkspaceIndex>,
+    idx: &WorkspaceIndex,
     ui_stems: &BTreeSet<String>,
     lab_stems: &BTreeSet<String>,
     findings: &mut Vec<Finding>,
@@ -122,8 +105,8 @@ fn check_icon_root_entries(
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("vec"))
         {
-            let is_known_root = name == "bistre_icon.vec"
-                && has_dart_string_reference(lib_root, idx, ROOT_APP_ICON_ASSET);
+            let is_known_root =
+                name == "bistre_icon.vec" && has_dart_string_reference(idx, ROOT_APP_ICON_ASSET);
             if !is_known_root {
                 let rel = format!("apps/bistre_app/assets/icons/{name}");
                 findings.push(Finding::error(
@@ -215,16 +198,6 @@ fn sorted_dir_entries(dir: &Path) -> Vec<(String, bool, std::path::PathBuf)> {
     items
 }
 
-fn strip_line_comments(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    for line in src.lines() {
-        let code = line.split("//").next().unwrap_or("");
-        out.push_str(code);
-        out.push('\n');
-    }
-    out
-}
-
 fn parse_bistre_ui_icons(src: &str) -> Vec<UiIconDecl> {
     let mut icons = Vec::new();
     let Some((before_enum, after_enum)) = src.split_once("enum BistreUiIcon {") else {
@@ -270,7 +243,7 @@ fn parse_lab_icon_catalog_stems(src: &str) -> BTreeSet<String> {
     let Some((raw_block, _)) = after_all.split_once(".split(',')") else {
         return stems;
     };
-    let cleaned = strip_line_comments(raw_block);
+    let cleaned = strip_slash_line_comments(raw_block);
     let mut joined = String::new();
     let mut rest = cleaned.as_str();
     while let Some((_, after_quote)) = rest.split_once('\'') {

@@ -1,13 +1,12 @@
 //! Desktop performance metric evaluation, marker parsing, and report rendering.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::scan_util::StaticRegex;
+use crate::scan_util::{StaticRegex, push_fmt};
 use crate::size_check::TargetPlatform;
 
 use super::process::{LinuxRssBreakdown, ProcessMemory};
@@ -259,12 +258,46 @@ pub fn evaluate_release_metrics(
         .private_bytes
         .ok_or_else(|| "bistre-daemon idle private memory sample is missing".to_owned())?;
 
+    let mut metrics = build_release_metric_list(
+        platform,
+        median_ff,
+        median_chat_ready,
+        app_mem,
+        app_priv,
+        daemon_mem,
+        daemon_priv,
+    );
+    if platform == TargetPlatform::Linux {
+        append_linux_memory_telemetry(&mut metrics, app_mem);
+    }
+    if let Ok(combined) =
+        super::interactive::CombinedMemoryFootprint::from_pair(app_mem, daemon_mem)
+    {
+        super::interactive::append_combined_footprint_metrics(
+            &mut metrics,
+            "release",
+            "combined_idle",
+            combined,
+        );
+    }
+    Ok(metrics)
+}
+
+fn build_release_metric_list(
+    platform: TargetPlatform,
+    median_ff: u64,
+    median_chat_ready: u64,
+    app_mem: ProcessMemory,
+    app_priv: u64,
+    daemon_mem: ProcessMemory,
+    daemon_priv: u64,
+) -> Vec<PerfMetric> {
     let (rss_budget, rss_hard_fail, priv_budget, priv_hard_fail) =
         platform_idle_memory_budgets(platform);
     let mib_metric = |name, bytes: u64, budget, hard_fail| {
         evaluate_metric(name, "release", bytes / MIB, "MiB", budget, hard_fail)
     };
-    let mut metrics = vec![
+    vec![
         evaluate_metric(
             "desktop_first_frame_ms",
             "release",
@@ -305,23 +338,33 @@ pub fn evaluate_release_metrics(
             Some(DAEMON_IDLE_PRIVATE_BUDGET_MIB),
             Some(DAEMON_IDLE_PRIVATE_HARD_FAIL_MIB),
         ),
-    ];
+    ]
+}
 
-    if platform == TargetPlatform::Linux {
-        append_linux_memory_telemetry(&mut metrics, app_mem);
-    }
-    if let Ok(combined) =
-        super::interactive::CombinedMemoryFootprint::from_pair(app_mem, daemon_mem)
-    {
-        super::interactive::append_combined_footprint_metrics(
-            &mut metrics,
-            "release",
-            "combined_idle",
-            combined,
-        );
-    }
-
-    Ok(metrics)
+/// Evaluates 1-pass desktop live UI boot smoke telemetry without VM latency/RSS hard-fail ratchets.
+pub fn evaluate_smoke_metrics(
+    first_frame_ms: Option<u64>,
+    chat_ready_ms: Option<u64>,
+    daemon_mem: Option<ProcessMemory>,
+) -> Result<Vec<PerfMetric>, String> {
+    let ff = first_frame_ms
+        .ok_or_else(|| "smoke run did not emit first_frame_ms readiness marker".to_owned())?;
+    let cr = chat_ready_ms
+        .ok_or_else(|| "smoke run did not emit chat_ready_ms readiness marker".to_owned())?;
+    let daemon =
+        daemon_mem.ok_or_else(|| "bistre-daemon was not running at smoke check time".to_owned())?;
+    Ok(vec![
+        evaluate_metric("desktop_first_frame_ms", "smoke", ff, "ms", None, None),
+        evaluate_metric("desktop_chat_ready_ms", "smoke", cr, "ms", None, None),
+        evaluate_metric(
+            "daemon_rss_mib",
+            "smoke",
+            daemon.working_set_bytes / MIB,
+            "MiB",
+            None,
+            None,
+        ),
+    ])
 }
 
 /// Evaluates profile Dart VM idle heap budgets after verifying `chat_ready_ms` and daemon liveness.
@@ -364,8 +407,7 @@ pub fn evaluate_profile_metrics(
 
 /// Formats a human-readable summary of `report`.
 pub fn format_perf_report(report: &PerfReport) -> String {
-    let mut out = String::new();
-    let _ = writeln!(out, "bistre-tool perf ({})", report.platform.as_str());
+    let mut out = format!("bistre-tool perf ({})\n", report.platform.as_str());
     for m in &report.metrics {
         let tag = match m.status {
             MetricStatus::Ok => "OK  ",
@@ -378,19 +420,24 @@ pub fn format_perf_report(report: &PerfReport) -> String {
             (None, Some(hf)) => format!(" [hard-fail {hf}{}]", m.unit),
             (None, None) => String::new(),
         };
-        let _ = writeln!(
-            out,
-            "  {tag} [{}] {:<32} {:>6}{}{}",
-            m.mode, m.name, m.value, m.unit, budget_desc
+        push_fmt(
+            &mut out,
+            format_args!(
+                "  {tag} [{}] {:<32} {:>6}{}{}\n",
+                m.mode, m.name, m.value, m.unit, budget_desc
+            ),
         );
     }
     for diag in &report.diagnostics {
-        let _ = writeln!(out, "  DIAG {diag}");
+        push_fmt(&mut out, format_args!("  DIAG {diag}\n"));
     }
     if report.failures == 0 {
-        let _ = writeln!(out, "perf: PASS");
+        out.push_str("perf: PASS\n");
     } else {
-        let _ = writeln!(out, "perf: FAIL ({} budget violation(s))", report.failures);
+        push_fmt(
+            &mut out,
+            format_args!("perf: FAIL ({} budget violation(s))\n", report.failures),
+        );
     }
     out
 }

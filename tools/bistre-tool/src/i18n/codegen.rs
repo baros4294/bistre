@@ -1,7 +1,6 @@
 //! Dart key enum and compressed binary locale asset generation.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::Path;
@@ -9,7 +8,9 @@ use std::path::Path;
 use flate2::{Compression, GzBuilder};
 
 use crate::Finding;
-use crate::io_util::{read_bytes_opt, read_string_opt};
+use crate::io_util::read_bytes_opt;
+use crate::scan_util::{push_fmt, to_lower_camel};
+use crate::workspace::WorkspaceIndex;
 
 use super::catalog::CatalogFile;
 use super::{GENERATED_ASSETS_DIR, GENERATED_CATALOGS_DART, GENERATED_KEYS_DART};
@@ -21,21 +22,7 @@ pub(crate) const LOCALE_BIN_FLAG_RTL: u8 = 1;
 /// Converts a dot/underscore key like `app.size.bytes` to `appSizeBytes`.
 #[must_use]
 pub fn key_to_dart_ident(key: &str) -> String {
-    let mut out = String::with_capacity(key.len());
-    let mut first = true;
-    for part in key.split(['.', '_', '-']).filter(|p| !p.is_empty()) {
-        if first {
-            out.push_str(&part.to_ascii_lowercase());
-            first = false;
-        } else {
-            let mut chars = part.chars();
-            if let Some(c) = chars.next() {
-                out.push(c.to_ascii_uppercase());
-                out.push_str(&chars.as_str().to_ascii_lowercase());
-            }
-        }
-    }
-    out
+    to_lower_camel(key, &['.', '_', '-'])
 }
 
 pub(crate) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<String>) -> String {
@@ -50,14 +37,17 @@ pub(crate) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<St
     let keys: Vec<&String> = en.entries.keys().collect();
     for (idx, key) in keys.iter().enumerate() {
         let ident = key_to_dart_ident(key);
-        let _ = writeln!(out, "  static const L10nKey {ident} = L10nKey({idx});");
+        push_fmt(
+            &mut out,
+            format_args!("  static const L10nKey {ident} = L10nKey({idx});\n"),
+        );
     }
 
-    let _ = writeln!(
-        out,
-        "\n  /// Total number of localization keys in catalog order."
+    out.push_str("\n  /// Total number of localization keys in catalog order.\n");
+    push_fmt(
+        &mut out,
+        format_args!("  static const int count = {};\n", keys.len()),
     );
-    let _ = writeln!(out, "  static const int count = {};", keys.len());
     out.push_str("\n  /// Returns all localization keys in catalog index order.\n");
     out.push_str("  static List<L10nKey> get values =>\n");
     out.push_str("      List<L10nKey>.generate(count, L10nKey.new, growable: false);\n");
@@ -93,7 +83,7 @@ pub(crate) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<St
             } else {
                 "';\n\n"
             };
-            let _ = write!(out, "    '{key}\\x00{idx}{suffix}");
+            push_fmt(&mut out, format_args!("    '{key}\\x00{idx}{suffix}"));
         }
     }
     out.push_str("Map<String, L10nKey>? _kDynamicL10nKeysCache;\n\n");
@@ -125,9 +115,7 @@ pub(crate) fn write_latin1_bytes_literal(out: &mut String, bytes: &[u8]) {
                 b'\'' => out.push_str("\\'"),
                 b'$' => out.push_str("\\$"),
                 0x20..=0x7E => out.push(char::from(b)),
-                _ => {
-                    let _ = write!(out, "\\x{b:02x}");
-                }
+                _ => push_fmt(out, format_args!("\\x{b:02x}")),
             }
         }
         if (chunk_idx + 1) * 32 < bytes.len() {
@@ -158,7 +146,7 @@ pub(crate) fn render_l10n_catalogs_dart(
     );
     out.push_str("const Set<String> kLazyLocaleAssets = <String>{\n");
     for locale in catalogs.keys().filter(|l| l.as_str() != "en") {
-        let _ = writeln!(out, "  '{locale}',");
+        push_fmt(&mut out, format_args!("  '{locale}',\n"));
     }
     out.push_str("};\n");
     Ok(out)
@@ -212,15 +200,15 @@ pub(super) fn locale_asset_rel_path(locale: &str) -> String {
 }
 
 pub(super) fn check_generated_artifacts(
-    repo_root: &Path,
+    idx: &WorkspaceIndex,
     catalogs: &BTreeMap<String, CatalogFile>,
     en: &CatalogFile,
     dynamic_keys: &BTreeSet<String>,
     findings: &mut Vec<Finding>,
 ) {
     let expected_keys = render_l10n_keys_dart(en, dynamic_keys);
-    let actual_keys = read_string_opt(&repo_root.join(GENERATED_KEYS_DART)).unwrap_or_default();
-    if normalize_eol(&actual_keys) != normalize_eol(&expected_keys) {
+    let actual_keys = idx.get(GENERATED_KEYS_DART).unwrap_or("");
+    if normalize_eol(actual_keys) != normalize_eol(&expected_keys) {
         findings.push(Finding::error(
             GENERATED_KEYS_DART,
             1,
@@ -232,9 +220,8 @@ pub(super) fn check_generated_artifacts(
 
     match render_l10n_catalogs_dart(catalogs, en) {
         Ok(expected_catalogs) => {
-            let actual_catalogs =
-                read_string_opt(&repo_root.join(GENERATED_CATALOGS_DART)).unwrap_or_default();
-            if normalize_eol(&actual_catalogs) != normalize_eol(&expected_catalogs) {
+            let actual_catalogs = idx.get(GENERATED_CATALOGS_DART).unwrap_or("");
+            if normalize_eol(actual_catalogs) != normalize_eol(&expected_catalogs) {
                 findings.push(Finding::error(
                     GENERATED_CATALOGS_DART,
                     1,
@@ -255,6 +242,15 @@ pub(super) fn check_generated_artifacts(
         }
     }
 
+    check_locale_bin_assets(&idx.repo_root, catalogs, en, findings);
+}
+
+fn check_locale_bin_assets(
+    repo_root: &Path,
+    catalogs: &BTreeMap<String, CatalogFile>,
+    en: &CatalogFile,
+    findings: &mut Vec<Finding>,
+) {
     let mut expected_assets = BTreeSet::new();
     for (locale, cat) in catalogs {
         if locale == "en" {

@@ -1,11 +1,9 @@
 //! Version parity verifiers for all versioned repository surfaces.
 
-use std::path::Path;
-
 use crate::Finding;
-use crate::io_util::read_string_opt;
 use crate::scan_util::{line_number_at, resolve_re};
 use crate::version::{AppVersion, extract_pubspec_version, extract_workspace_version};
+use crate::workspace::WorkspaceIndex;
 
 use super::{
     INNO_VERSION_RE, METAINFO_RELEASE_VER_RE, README_ANCHORS, SurfaceKind, VERSION_SURFACES,
@@ -13,12 +11,12 @@ use super::{
 };
 
 /// Verifies every required versioned surface matches `Cargo.toml` `[workspace.package] version`.
-pub(crate) fn verify_all_version_surfaces(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(cargo_toml) = read_string_opt(&repo_root.join("Cargo.toml")) else {
+pub(crate) fn verify_all_version_surfaces(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(cargo_toml) = idx.get("Cargo.toml") else {
         push_version_error(findings, "Cargo.toml", 1, "Missing root Cargo.toml.");
         return;
     };
-    let Some(expected_sem) = extract_workspace_version(&cargo_toml) else {
+    let Some(expected_sem) = extract_workspace_version(cargo_toml) else {
         push_version_error(
             findings,
             "Cargo.toml",
@@ -41,16 +39,16 @@ pub(crate) fn verify_all_version_surfaces(repo_root: &Path, findings: &mut Vec<F
         if !required || kind == SurfaceKind::CargoToml {
             continue;
         }
-        let Some(text) = read_string_opt(&repo_root.join(rel_path)) else {
+        let Some(text) = idx.get(rel_path) else {
             push_version_error(findings, rel_path, 1, format!("Missing {rel_path}."));
             continue;
         };
         match kind {
             SurfaceKind::CargoToml | SurfaceKind::CargoLock => {}
-            SurfaceKind::PubspecYaml => verify_pubspec(rel_path, &text, &expected_sem, findings),
-            SurfaceKind::InnoSetup => verify_inno(rel_path, &text, &expected_sem, findings),
-            SurfaceKind::LinuxMetainfo => verify_metainfo(rel_path, &text, &expected_sem, findings),
-            SurfaceKind::Readme => verify_readme(rel_path, &text, &expected_sem, findings),
+            SurfaceKind::PubspecYaml => verify_pubspec(rel_path, text, &expected_sem, findings),
+            SurfaceKind::InnoSetup => verify_inno(rel_path, text, &expected_sem, findings),
+            SurfaceKind::LinuxMetainfo => verify_metainfo(rel_path, text, &expected_sem, findings),
+            SurfaceKind::Readme => verify_readme(rel_path, text, &expected_sem, findings),
         }
     }
 }

@@ -310,7 +310,10 @@ fn orphaned_rust_file_check_accepts_reachable_flags_unreferenced() -> Result<(),
     )?;
 
     let mut clean = Vec::new();
-    crate::orphan_checks::check_orphaned_rust_files(&root, &mut clean);
+    crate::orphan_checks::check_orphaned_rust_files(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut clean,
+    );
     assert!(clean.is_empty(), "expected zero findings, got: {clean:?}");
 
     crate::io_util::write_string(
@@ -327,7 +330,10 @@ fn orphaned_rust_file_check_accepts_reachable_flags_unreferenced() -> Result<(),
     )?;
 
     let mut dirty = Vec::new();
-    crate::orphan_checks::check_orphaned_rust_files(&root, &mut dirty);
+    crate::orphan_checks::check_orphaned_rust_files(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut dirty,
+    );
     let _cleanup = std::fs::remove_dir_all(&root);
 
     assert_eq!(dirty.len(), 3, "expected 3 orphan findings, got: {dirty:?}");
@@ -411,7 +417,10 @@ final _b = _lib.lookupFunction("bistre_live_unsafe");
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     let rules: Vec<&str> = findings.iter().map(|f| f.rule.as_str()).collect();
@@ -448,7 +457,10 @@ const b = "bistre_ok_two";
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");
@@ -480,7 +492,10 @@ const b = "bistre_live_rpc";
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert_eq!(findings.len(), 1, "unexpected findings: {findings:?}");
@@ -521,7 +536,10 @@ final _missingPart = _lib.lookup<NativeFunction<_VoidNative>>(
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert_eq!(
@@ -567,7 +585,10 @@ final _stop = _lib.lookup<NativeFunction<_A0N>>("bistre_audio_stop_playback");
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");
@@ -597,7 +618,10 @@ final _oldBlock = _lib.lookup<NativeFunction<_N>>(
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");
@@ -626,7 +650,10 @@ void callHelpers(List<int> bytes) {
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert_eq!(
@@ -674,7 +701,10 @@ final probe = _async0('bistre_audio_probe');
     )?;
 
     let mut findings = Vec::new();
-    crate::orphan_checks::check_dead_c_abi_exports(&dir, &mut findings);
+    crate::orphan_checks::check_dead_c_abi_exports(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        &mut findings,
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(findings.is_empty(), "unexpected findings: {findings:?}");

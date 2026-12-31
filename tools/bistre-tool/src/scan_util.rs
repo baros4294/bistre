@@ -1,4 +1,4 @@
-//! Shared scanning, regex, YAML scalar, and comment-extraction helpers for `bistre-tool`.
+//! Shared scanning, regex, binary-read, YAML scalar, and comment-extraction helpers for `bistre-tool`.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -9,6 +9,67 @@ use crate::Finding;
 
 /// Static compiled regex stored fail-closed so invalid patterns never vanish silently.
 pub(crate) type StaticRegex = LazyLock<Result<Regex, regex_lite::Error>>;
+
+/// File extensions skipped by text readers and scanners.
+pub(crate) const BINARY_EXTS: &[&str] = &[
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2",
+    ".zip", ".apk", ".so", ".dll", ".exe", ".bin", ".pdf", ".wav", ".mp3", ".mp4", ".ogg", ".flac",
+    ".vec", ".gz", ".jar", ".class",
+];
+
+/// Returns true when `rel` has a known binary file extension.
+#[must_use]
+pub(crate) fn is_binary_ext(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    BINARY_EXTS.iter().any(|ext| lower.ends_with(ext))
+}
+
+#[must_use]
+pub(crate) fn read_u16_le(bytes: &[u8], off: usize) -> Option<u16> {
+    let slice = bytes.get(off..off.checked_add(2)?)?;
+    match <[u8; 2]>::try_from(slice) {
+        Ok(arr) => Some(u16::from_le_bytes(arr)),
+        Err(_) => None,
+    }
+}
+
+#[must_use]
+pub(crate) fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
+    let slice = bytes.get(off..off.checked_add(4)?)?;
+    match <[u8; 4]>::try_from(slice) {
+        Ok(arr) => Some(u32::from_le_bytes(arr)),
+        Err(_) => None,
+    }
+}
+
+#[must_use]
+pub(crate) fn read_u64_le(bytes: &[u8], off: usize) -> Option<u64> {
+    let slice = bytes.get(off..off.checked_add(8)?)?;
+    match <[u8; 8]>::try_from(slice) {
+        Ok(arr) => Some(u64::from_le_bytes(arr)),
+        Err(_) => None,
+    }
+}
+
+/// Converts a delimited identifier (e.g. `snake_case` or `dot.key-name`) to `lowerCamelCase`.
+#[must_use]
+pub(crate) fn to_lower_camel(raw: &str, seps: &[char]) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut first = true;
+    for part in raw.split(seps).filter(|p| !p.is_empty()) {
+        if first {
+            out.push_str(&part.to_ascii_lowercase());
+            first = false;
+        } else {
+            let mut chars = part.chars();
+            if let Some(c) = chars.next() {
+                out.push(c.to_ascii_uppercase());
+                out.push_str(&chars.as_str().to_ascii_lowercase());
+            }
+        }
+    }
+    out
+}
 
 /// Resolves a `StaticRegex` for finding-emitting guards, emitting an `internal-regex`
 /// error finding if pattern compilation failed.
@@ -41,9 +102,24 @@ pub(crate) fn require_re<'a>(re: &'a StaticRegex, name: &str) -> Result<&'a Rege
 /// Returns the 1-based line number of `byte_offset` in `text`.
 #[must_use]
 pub(crate) fn line_number_at(text: &str, byte_offset: usize) -> usize {
-    text.get(..byte_offset).map_or(1, |prefix| {
-        prefix.bytes().filter(|&b| b == b'\n').count() + 1
-    })
+    text.get(..byte_offset)
+        .map_or(1, |prefix| count_newlines(prefix.as_bytes()) + 1)
+}
+
+/// Counts ASCII `'\n'` bytes in `bytes`.
+#[must_use]
+pub(crate) fn count_newlines(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .fold(0, |acc, &b| acc + usize::from(b == b'\n'))
+}
+
+/// Appends formatted output directly to `out` without an intermediate `String` allocation.
+/// `String`'s `fmt::Write` implementation is infallible.
+pub(crate) fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    if std::fmt::Write::write_fmt(out, args).is_err() {
+        // String::write_fmt is infallible.
+    }
 }
 
 /// Returns true when `haystack` contains `ident` at ASCII identifier boundaries.
@@ -191,6 +267,78 @@ pub(crate) fn extract_hash_comment_segment(line: &str) -> Option<&str> {
         i += 1;
     }
     None
+}
+
+/// Skips a `//` line comment or `/* ... */` block comment starting at `i`.
+/// Returns the index after the comment, or `i` if no comment starts at `i`.
+#[must_use]
+pub(crate) fn skip_c_comment(bytes: &[u8], i: usize) -> usize {
+    if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'/') {
+        let mut j = i + 2;
+        while bytes.get(j).is_some_and(|&b| b != b'\n') {
+            j += 1;
+        }
+        return j;
+    }
+    if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'*') {
+        let mut j = i + 2;
+        while j + 1 < bytes.len() {
+            if bytes.get(j) == Some(&b'*') && bytes.get(j + 1) == Some(&b'/') {
+                return j + 2;
+            }
+            j += 1;
+        }
+        return bytes.len();
+    }
+    i
+}
+
+/// Skips a single-, double-, or triple-quoted Dart string (optionally raw `r'...'`/`r"..."`)
+/// starting at `i`. Returns the index after the string, or `i` if no string starts at `i`.
+#[must_use]
+pub(crate) fn skip_dart_string(bytes: &[u8], i: usize, allow_raw: bool) -> usize {
+    let (raw, q_pos) = if allow_raw
+        && bytes.get(i) == Some(&b'r')
+        && matches!(bytes.get(i + 1), Some(b'\'' | b'"'))
+    {
+        (true, i + 1)
+    } else if matches!(bytes.get(i), Some(b'\'' | b'"')) {
+        (false, i)
+    } else {
+        return i;
+    };
+    let Some(&quote) = bytes.get(q_pos) else {
+        return i;
+    };
+    let triple = bytes.get(q_pos + 1) == Some(&quote) && bytes.get(q_pos + 2) == Some(&quote);
+    let mut j = if triple { q_pos + 3 } else { q_pos + 1 };
+    while let Some(&b) = bytes.get(j) {
+        if !raw && b == b'\\' {
+            j += 2;
+            continue;
+        }
+        if triple {
+            if b == quote && bytes.get(j + 1) == Some(&quote) && bytes.get(j + 2) == Some(&quote) {
+                return j + 3;
+            }
+        } else if b == quote {
+            return j + 1;
+        }
+        j += 1;
+    }
+    bytes.len()
+}
+
+/// Strips `//...` line comments from every line while preserving line count.
+#[must_use]
+pub(crate) fn strip_slash_line_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    for line in src.lines() {
+        let code = line.split("//").next().unwrap_or("");
+        out.push_str(code);
+        out.push('\n');
+    }
+    out
 }
 
 /// Returns true for production Rust crate source files under `crates/*/src/` (excluding tests).

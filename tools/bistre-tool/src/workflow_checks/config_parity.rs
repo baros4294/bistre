@@ -5,18 +5,16 @@
 //! - `flutter-test-tag-preset`: `--tags`/`--exclude-tags`/`-P`/`--preset` match `dart_test.yaml`.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
 
-use super::collect_workflow_paths;
 use crate::Finding;
 use crate::doc_checks::{
     extract_rust_toolchain_channel, parse_justfile_recipes, scan_just_invocations,
 };
-use crate::io_util::read_string_opt;
 use crate::scan_util::{StaticRegex, clean_yaml_scalar, resolve_re};
+use crate::workspace::WorkspaceIndex;
 
 const DART_TEST_YAML_REL: &str = "apps/bistre_app/dart_test.yaml";
 
@@ -40,15 +38,12 @@ pub(crate) static TAG_TOKEN_RE: StaticRegex = LazyLock::new(|| Regex::new(r"[A-Z
 pub(crate) static SEMVER_RE: StaticRegex = LazyLock::new(|| Regex::new(r"^\d+\.\d+\.\d+$"));
 
 /// Verifies every `just <recipe>` command in `.github/workflows/*.yml` `run:` steps exists in root `justfile`.
-pub fn check_workflow_just_recipes(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(justfile) = read_string_opt(&repo_root.join("justfile")) else {
+pub fn check_workflow_just_recipes(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(justfile) = idx.get("justfile") else {
         return;
     };
-    let recipes = parse_justfile_recipes(&justfile);
-    for rel in collect_workflow_paths(repo_root) {
-        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
-            continue;
-        };
+    let recipes = parse_justfile_recipes(justfile);
+    for (rel, text) in idx.workflow_files() {
         let mut run_block_indent: Option<usize> = None;
         for (idx, raw) in text.lines().enumerate() {
             let trimmed = raw.trim();
@@ -59,7 +54,7 @@ pub fn check_workflow_just_recipes(repo_root: &Path, findings: &mut Vec<Finding>
             if let Some(block_indent) = run_block_indent {
                 if indent > block_indent {
                     scan_just_invocations(
-                        &rel,
+                        rel,
                         idx + 1,
                         trimmed,
                         &recipes,
@@ -85,7 +80,7 @@ pub fn check_workflow_just_recipes(repo_root: &Path, findings: &mut Vec<Finding>
             } else if !cmd.is_empty() {
                 let unquoted = clean_yaml_scalar(cmd);
                 scan_just_invocations(
-                    &rel,
+                    rel,
                     idx + 1,
                     &unquoted,
                     &recipes,
@@ -99,28 +94,25 @@ pub fn check_workflow_just_recipes(repo_root: &Path, findings: &mut Vec<Finding>
 
 /// Verifies every semver `RUST_VERSION` env var in `.github/workflows/*.yml` matches
 /// `channel` in root `rust-toolchain.toml`.
-pub fn check_workflow_rust_versions(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(toolchain) = read_string_opt(&repo_root.join("rust-toolchain.toml")) else {
+pub fn check_workflow_rust_versions(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(toolchain) = idx.get("rust-toolchain.toml") else {
         return;
     };
-    let Some(expected) = extract_rust_toolchain_channel(&toolchain, findings) else {
+    let Some(expected) = extract_rust_toolchain_channel(toolchain, findings) else {
         return;
     };
     let Some(semver_re) = resolve_re(&SEMVER_RE, "SEMVER_RE", findings) else {
         return;
     };
 
-    for rel in collect_workflow_paths(repo_root) {
-        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
-            continue;
-        };
+    for (rel, text) in idx.workflow_files() {
         for (idx, raw) in text.lines().enumerate() {
             let trimmed = raw.trim();
             if let Some(rest) = trimmed.strip_prefix("RUST_VERSION:") {
                 let val = clean_yaml_scalar(rest);
                 if semver_re.is_match(&val) && val != expected {
                     findings.push(Finding::error(
-                        &rel,
+                        rel,
                         idx + 1,
                         "workflow-rust-version",
                         format!(
@@ -183,16 +175,13 @@ fn check_display_label(
 /// Validates workflow and job display names across `.github/workflows/*.yml`:
 /// non-matrix jobs keep static display names, matrix jobs interpolate `${{ matrix.label }}`,
 /// and labels avoid `&`, `and`, and raw runner slugs.
-pub fn check_workflow_display_names(repo_root: &Path, findings: &mut Vec<Finding>) {
+pub fn check_workflow_display_names(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
     let and_re = resolve_re(&COMPOUND_AND_RE, "COMPOUND_AND_RE", findings);
     let runner_re = resolve_re(&RUNNER_SLUG_RE, "RUNNER_SLUG_RE", findings);
     let expr_re = resolve_re(&GHA_EXPR_RE, "GHA_EXPR_RE", findings);
 
-    for rel in collect_workflow_paths(repo_root) {
-        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
-            continue;
-        };
-        validate_workflow_names(&rel, &text, and_re, runner_re, expr_re, findings);
+    for (rel, text) in idx.workflow_files() {
+        validate_workflow_names(rel, text, and_re, runner_re, expr_re, findings);
     }
 }
 
@@ -386,11 +375,11 @@ fn parse_dart_test_yaml(text: &str) -> (BTreeSet<String>, BTreeSet<String>) {
 /// Validates `--tags`, `--exclude-tags`, `-P`, and `--preset` flags passed to
 /// `flutter test` in `justfile` and `.github/workflows/*.yml` against
 /// `apps/bistre_app/dart_test.yaml`.
-pub fn check_flutter_test_tags_presets(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(yaml) = read_string_opt(&repo_root.join(DART_TEST_YAML_REL)) else {
+pub fn check_flutter_test_tags_presets(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(yaml) = idx.get(DART_TEST_YAML_REL) else {
         return;
     };
-    let (declared_tags, declared_presets) = parse_dart_test_yaml(&yaml);
+    let (declared_tags, declared_presets) = parse_dart_test_yaml(yaml);
     let Some(flag_re) = resolve_re(&FLUTTER_TEST_FLAG_RE, "FLUTTER_TEST_FLAG_RE", findings) else {
         return;
     };
@@ -398,13 +387,13 @@ pub fn check_flutter_test_tags_presets(repo_root: &Path, findings: &mut Vec<Find
         return;
     };
 
-    let mut targets = vec!["justfile".to_owned()];
-    targets.extend(collect_workflow_paths(repo_root));
+    let targets = idx
+        .get("justfile")
+        .map(|text| ("justfile", text))
+        .into_iter()
+        .chain(idx.workflow_files());
 
-    for rel in targets {
-        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
-            continue;
-        };
+    for (rel, text) in targets {
         for (idx, line) in text.lines().enumerate() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') || !trimmed.contains("flutter test") {
@@ -419,7 +408,7 @@ pub fn check_flutter_test_tags_presets(repo_root: &Path, findings: &mut Vec<Find
                 if matches!(flag, "-P" | "--preset") {
                     if !declared_presets.contains(raw_val) {
                         findings.push(Finding::error(
-                            &rel,
+                            rel,
                             idx + 1,
                             "flutter-test-tag-preset",
                             format!(
@@ -436,7 +425,7 @@ pub fn check_flutter_test_tags_presets(repo_root: &Path, findings: &mut Vec<Find
                         continue;
                     }
                     findings.push(Finding::error(
-                        &rel,
+                        rel,
                         idx + 1,
                         "flutter-test-tag-preset",
                         format!(

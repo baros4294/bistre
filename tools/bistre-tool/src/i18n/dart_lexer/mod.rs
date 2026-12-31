@@ -2,6 +2,9 @@
 
 mod expr_parse;
 
+pub(super) use crate::scan_util::line_number_at;
+use crate::scan_util::{skip_c_comment, skip_dart_string};
+
 pub(super) use expr_parse::{
     ParsedMapLiteral, extract_key_expr_idents, parse_map_literal_at, split_top_level_commas,
 };
@@ -65,7 +68,7 @@ pub(super) fn skip_ws_and_comments(bytes: &[u8], mut i: usize) -> usize {
             i += 1;
             continue;
         }
-        let next = skip_comment(bytes, i);
+        let next = skip_c_comment(bytes, i);
         if next > i {
             i = next;
             continue;
@@ -76,63 +79,11 @@ pub(super) fn skip_ws_and_comments(bytes: &[u8], mut i: usize) -> usize {
 }
 
 pub(super) fn skip_comment_or_string(bytes: &[u8], i: usize) -> usize {
-    let after_comment = skip_comment(bytes, i);
+    let after_comment = skip_c_comment(bytes, i);
     if after_comment > i {
         return after_comment;
     }
-    skip_dart_string(bytes, i)
-}
-
-fn skip_comment(bytes: &[u8], i: usize) -> usize {
-    if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'/') {
-        let mut j = i + 2;
-        while bytes.get(j).is_some_and(|&b| b != b'\n') {
-            j += 1;
-        }
-        return j;
-    }
-    if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'*') {
-        let mut j = i + 2;
-        while j + 1 < bytes.len() {
-            if bytes.get(j) == Some(&b'*') && bytes.get(j + 1) == Some(&b'/') {
-                return j + 2;
-            }
-            j += 1;
-        }
-        return bytes.len();
-    }
-    i
-}
-
-fn skip_dart_string(bytes: &[u8], i: usize) -> usize {
-    let (raw, q_pos) =
-        if bytes.get(i) == Some(&b'r') && matches!(bytes.get(i + 1), Some(b'\'' | b'"')) {
-            (true, i + 1)
-        } else if matches!(bytes.get(i), Some(b'\'' | b'"')) {
-            (false, i)
-        } else {
-            return i;
-        };
-    let Some(&quote) = bytes.get(q_pos) else {
-        return i;
-    };
-    let triple = bytes.get(q_pos + 1) == Some(&quote) && bytes.get(q_pos + 2) == Some(&quote);
-    let mut j = if triple { q_pos + 3 } else { q_pos + 1 };
-    while let Some(&b) = bytes.get(j) {
-        if !raw && b == b'\\' {
-            j += 2;
-            continue;
-        }
-        if triple {
-            if b == quote && bytes.get(j + 1) == Some(&quote) && bytes.get(j + 2) == Some(&quote) {
-                return j + 3;
-            }
-        } else if b == quote {
-            return j + 1;
-        }
-        j += 1;
-    }
-    bytes.len()
+    skip_dart_string(bytes, i, true)
 }
 
 pub(super) fn scan_ident_end(bytes: &[u8], start: usize) -> usize {
@@ -145,12 +96,6 @@ pub(super) fn scan_ident_end(bytes: &[u8], start: usize) -> usize {
 
 pub(super) fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
-}
-
-pub(super) fn line_number_at(src: &str, offset: usize) -> usize {
-    src.get(..offset).map_or(1, |prefix| {
-        prefix.bytes().filter(|&b| b == b'\n').count() + 1
-    })
 }
 
 pub(super) fn match_direct_t_call(bytes: &[u8], i: usize) -> Option<usize> {

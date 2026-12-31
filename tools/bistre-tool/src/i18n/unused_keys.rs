@@ -4,15 +4,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::Finding;
-use crate::io_util::{collect_files, read_string_opt};
 use crate::workspace::WorkspaceIndex;
 
 use super::codegen::key_to_dart_ident;
 use super::dart_lexer::scan_ident_end;
-use super::{CATALOG_DIR, CATALOG_SUFFIX, collect_dart_lib_files};
-
-const RUST_CRATES_DIR: &str = "crates";
-const ANDROID_DIR: &str = "apps/bistre_app/android";
+use super::{CATALOG_DIR, CATALOG_SUFFIX};
 
 /// Verified dynamic localization key prefixes constructed at runtime rather than
 /// referenced by exact `L10nKey.<camel>` or string literal.
@@ -26,12 +22,12 @@ pub const DYNAMIC_KEY_PREFIXES: &[(&str, &str)] = &[];
 /// Validates that every key in `en_keys` is referenced in production Dart, Rust, or
 /// Android code (`L10nKey.<camel>` or string literal) or covered by `dynamic_prefixes`.
 pub fn check_unused_keys_with_prefixes(
-    repo_root: &Path,
+    idx: &WorkspaceIndex,
     en_keys: &BTreeSet<&str>,
     dynamic_prefixes: &[(&str, &str)],
     findings: &mut Vec<Finding>,
 ) {
-    let (used_idents, used_literals) = collect_prod_key_refs(repo_root);
+    let (used_idents, used_literals) = collect_prod_key_refs(idx);
     check_unused_keys_with_refs(
         en_keys,
         dynamic_prefixes,
@@ -90,15 +86,16 @@ pub(super) fn derive_dynamic_keys(
     out
 }
 
-/// Collects dynamic wire keys from disk for `i18n-gen`.
-pub(super) fn collect_dynamic_keys(repo_root: &Path, en_keys: &BTreeSet<&str>) -> BTreeSet<String> {
-    let (_, used_literals) = collect_prod_key_refs(repo_root);
+/// Collects dynamic wire keys from `idx` for `i18n-gen`.
+pub(super) fn collect_dynamic_keys(
+    idx: &WorkspaceIndex,
+    en_keys: &BTreeSet<&str>,
+) -> BTreeSet<String> {
+    let (_, used_literals) = collect_prod_key_refs(idx);
     derive_dynamic_keys(en_keys, &used_literals)
 }
 
-pub(super) fn collect_prod_key_refs_from_index(
-    idx: &WorkspaceIndex,
-) -> (BTreeSet<String>, BTreeSet<String>) {
+pub(super) fn collect_prod_key_refs(idx: &WorkspaceIndex) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut idents = BTreeSet::new();
     let mut literals = BTreeSet::new();
 
@@ -122,53 +119,6 @@ pub(super) fn collect_prod_key_refs_from_index(
     }
 
     (idents, literals)
-}
-
-pub(super) fn collect_prod_key_refs(repo_root: &Path) -> (BTreeSet<String>, BTreeSet<String>) {
-    let mut idents = BTreeSet::new();
-    let mut literals = BTreeSet::new();
-
-    for path in collect_dart_lib_files(repo_root) {
-        if let Some(src) = read_string_opt(&path) {
-            extract_l10n_idents(&src, &mut idents);
-            extract_key_literals(&src, true, &mut literals);
-        }
-    }
-
-    for path in collect_files(&repo_root.join(RUST_CRATES_DIR)) {
-        if path
-            .extension()
-            .is_none_or(|e| !e.eq_ignore_ascii_case("rs"))
-            || is_rust_test_file(&path)
-        {
-            continue;
-        }
-        if let Some(src) = read_string_opt(&path) {
-            let prod = crate::checks::strip_inline_cfg_test(&src);
-            extract_key_literals(prod, false, &mut literals);
-        }
-    }
-
-    for path in collect_files(&repo_root.join(ANDROID_DIR)) {
-        let is_android_src = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| matches!(e, "kt" | "java" | "xml"));
-        if is_android_src && let Some(src) = read_string_opt(&path) {
-            extract_key_literals(&src, false, &mut literals);
-        }
-    }
-
-    (idents, literals)
-}
-
-fn is_rust_test_file(path: &Path) -> bool {
-    if path.components().any(|c| c.as_os_str() == "tests") {
-        return true;
-    }
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n == "tests.rs" || n.ends_with("_tests.rs"))
 }
 
 fn extract_l10n_idents(src: &str, out: &mut BTreeSet<String>) {

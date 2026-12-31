@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use super::minimal_markdown::{is_fence_closer, parse_fence_opener, strip_inline_code};
-use crate::io_util::read_string_opt;
 use crate::scan_util::{StaticRegex, line_number_at, resolve_re};
+use crate::workspace::WorkspaceIndex;
 use crate::{CLI_SUBCOMMANDS, Finding};
 
 const CANONICAL_MP4_DOC: &str = "docs/UI_DESIGN.md";
@@ -347,16 +347,16 @@ fn check_readme_tool_version(
 
 /// Validates `README.md` Rust, Flutter, and Android NDK toolchain versions against
 /// `rust-toolchain.toml` and `.github/workflows/ci.yml`.
-pub(crate) fn verify_readme_toolchain_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let Some(readme) = read_string_opt(&repo_root.join("README.md")) else {
+pub(crate) fn verify_readme_toolchain_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let Some(readme) = idx.get("README.md") else {
         return;
     };
-    let toolchain = read_string_opt(&repo_root.join("rust-toolchain.toml"));
-    if let Some(ref tc) = toolchain
+    let toolchain = idx.get("rust-toolchain.toml");
+    if let Some(tc) = toolchain
         && let Some(expected_rust) = extract_rust_toolchain_channel(tc, findings)
     {
         check_readme_tool_version(
-            &readme,
+            readme,
             "Rust",
             &README_RUST_VERSION_RE,
             "README_RUST_VERSION_RE",
@@ -365,13 +365,13 @@ pub(crate) fn verify_readme_toolchain_parity(repo_root: &Path, findings: &mut Ve
             findings,
         );
     }
-    if let Some(ci_yml) = read_string_opt(&repo_root.join(".github/workflows/ci.yml")) {
+    if let Some(ci_yml) = idx.get(".github/workflows/ci.yml") {
         if toolchain.is_none()
             && let Some((_, ci_rust)) =
-                capture_first(&CI_RUST_VERSION_RE, "CI_RUST_VERSION_RE", &ci_yml, findings)
+                capture_first(&CI_RUST_VERSION_RE, "CI_RUST_VERSION_RE", ci_yml, findings)
         {
             check_readme_tool_version(
-                &readme,
+                readme,
                 "Rust",
                 &README_RUST_VERSION_RE,
                 "README_RUST_VERSION_RE",
@@ -383,11 +383,11 @@ pub(crate) fn verify_readme_toolchain_parity(repo_root: &Path, findings: &mut Ve
         if let Some((_, expected_flutter)) = capture_first(
             &CI_FLUTTER_VERSION_RE,
             "CI_FLUTTER_VERSION_RE",
-            &ci_yml,
+            ci_yml,
             findings,
         ) {
             check_readme_tool_version(
-                &readme,
+                readme,
                 "Flutter",
                 &README_FLUTTER_VERSION_RE,
                 "README_FLUTTER_VERSION_RE",
@@ -399,11 +399,11 @@ pub(crate) fn verify_readme_toolchain_parity(repo_root: &Path, findings: &mut Ve
         if let Some((_, expected_ndk)) = capture_first(
             &CI_ANDROID_NDK_VERSION_RE,
             "CI_ANDROID_NDK_VERSION_RE",
-            &ci_yml,
+            ci_yml,
             findings,
         ) {
             check_readme_tool_version(
-                &readme,
+                readme,
                 "Android NDK",
                 &README_NDK_VERSION_RE,
                 "README_NDK_VERSION_RE",

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::apk_zip;
 use crate::io_util::{path_is_dir, path_is_file};
+use crate::scan_util::{read_u16_le, read_u32_le, read_u64_le};
 
 /// Minimum Android 15+ page alignment for every ELF `PT_LOAD` segment (16 KiB).
 pub const REQUIRED_LOAD_ALIGNMENT: u64 = 0x4000;
@@ -47,30 +48,6 @@ impl ElfAlignmentResult {
             self.name,
             hex.join(", ")
         )
-    }
-}
-
-fn read_u16_le(bytes: &[u8], off: usize) -> Option<u16> {
-    let slice = bytes.get(off..off.checked_add(2)?)?;
-    match <[u8; 2]>::try_from(slice) {
-        Ok(arr) => Some(u16::from_le_bytes(arr)),
-        Err(_) => None,
-    }
-}
-
-fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
-    let slice = bytes.get(off..off.checked_add(4)?)?;
-    match <[u8; 4]>::try_from(slice) {
-        Ok(arr) => Some(u32::from_le_bytes(arr)),
-        Err(_) => None,
-    }
-}
-
-fn read_u64_le(bytes: &[u8], off: usize) -> Option<u64> {
-    let slice = bytes.get(off..off.checked_add(8)?)?;
-    match <[u8; 8]>::try_from(slice) {
-        Ok(arr) => Some(u64::from_le_bytes(arr)),
-        Err(_) => None,
     }
 }
 

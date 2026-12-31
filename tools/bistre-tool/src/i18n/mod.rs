@@ -7,10 +7,10 @@ mod dart_lexer;
 mod unused_keys;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::Finding;
-use crate::io_util::{collect_files, write_bytes, write_string};
+use crate::io_util::{write_bytes, write_string};
 use crate::workspace::WorkspaceIndex;
 
 pub use callsites::check_callsite_placeholders;
@@ -23,24 +23,19 @@ pub(super) const CATALOG_SUFFIX: &str = ".bistre-l10n.json";
 pub(super) const GENERATED_KEYS_DART: &str = "apps/bistre_app/lib/l10n/l10n_keys.g.dart";
 pub(super) const GENERATED_CATALOGS_DART: &str = "apps/bistre_app/lib/l10n/l10n_catalogs.g.dart";
 pub(super) const GENERATED_ASSETS_DIR: &str = "apps/bistre_app/assets/l10n";
-pub(super) const DART_LIB_DIR: &str = "apps/bistre_app/lib";
 
 /// Validates all localization catalogs, ICU syntax/placeholders, Arabic plurals,
 /// Rust `DiagnosticKey` parity, and generated Dart/asset freshness.
-#[must_use]
-pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
-    check_i18n_inner(repo_root, None)
+pub fn check_i18n(repo_root: &Path) -> Result<Vec<Finding>, String> {
+    let idx = WorkspaceIndex::load_or_walk(repo_root)?;
+    Ok(check_i18n_with_index(&idx))
 }
 
-/// Cached variant reusing Dart, Rust, and Android sources from [`WorkspaceIndex`].
+/// Validates all localization catalogs and generated artifacts using a prebuilt [`WorkspaceIndex`].
 #[must_use]
 pub(crate) fn check_i18n_with_index(idx: &WorkspaceIndex) -> Vec<Finding> {
-    check_i18n_inner(&idx.repo_root, Some(idx))
-}
-
-fn check_i18n_inner(repo_root: &Path, idx: Option<&WorkspaceIndex>) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let catalogs = catalog::load_catalogs(repo_root, &mut findings);
+    let catalogs = catalog::load_catalogs(idx, &mut findings);
     let Some(en) = catalogs.get("en") else {
         findings.push(Finding::error(
             "l10n/catalog/en.bistre-l10n.json",
@@ -71,11 +66,8 @@ fn check_i18n_inner(repo_root: &Path, idx: Option<&WorkspaceIndex>) -> Vec<Findi
         );
     }
 
-    catalog::check_diagnostic_key_parity(repo_root, &en_keys, &mut findings);
-    let (used_idents, used_literals) = match idx {
-        Some(w) => unused_keys::collect_prod_key_refs_from_index(w),
-        None => unused_keys::collect_prod_key_refs(repo_root),
-    };
+    catalog::check_diagnostic_key_parity(idx, &en_keys, &mut findings);
+    let (used_idents, used_literals) = unused_keys::collect_prod_key_refs(idx);
     unused_keys::check_unused_keys_with_refs(
         &en_keys,
         DYNAMIC_KEY_PREFIXES,
@@ -83,22 +75,18 @@ fn check_i18n_inner(repo_root: &Path, idx: Option<&WorkspaceIndex>) -> Vec<Findi
         &used_literals,
         &mut findings,
     );
-    match idx {
-        Some(w) => {
-            callsites::check_callsite_placeholders_with_index(w, &en_placeholders, &mut findings);
-        }
-        None => check_callsite_placeholders(repo_root, &en_placeholders, &mut findings),
-    }
+    check_callsite_placeholders(idx, &en_placeholders, &mut findings);
     let dynamic_keys = unused_keys::derive_dynamic_keys(&en_keys, &used_literals);
-    codegen::check_generated_artifacts(repo_root, &catalogs, en, &dynamic_keys, &mut findings);
+    codegen::check_generated_artifacts(idx, &catalogs, en, &dynamic_keys, &mut findings);
 
     findings
 }
 
 /// Regenerates `l10n_keys.g.dart`, English-only `l10n_catalogs.g.dart`, and compressed `.bin.gz` locale assets.
 pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
+    let idx = WorkspaceIndex::load_or_walk(repo_root)?;
     let mut findings = Vec::new();
-    let catalogs = catalog::load_catalogs(repo_root, &mut findings);
+    let catalogs = catalog::load_catalogs(&idx, &mut findings);
     if let Some(first) = findings.first() {
         return Err(format!("{}: {}", first.file, first.message));
     }
@@ -107,7 +95,7 @@ pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
     };
 
     let en_keys: BTreeSet<&str> = en.entries.keys().map(String::as_str).collect();
-    let dynamic_keys = unused_keys::collect_dynamic_keys(repo_root, &en_keys);
+    let dynamic_keys = unused_keys::collect_dynamic_keys(&idx, &en_keys);
     let mut written = Vec::new();
 
     let dart_src = codegen::render_l10n_keys_dart(en, &dynamic_keys);
@@ -129,21 +117,4 @@ pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
     }
 
     Ok(written)
-}
-
-/// Collects sorted non-generated `.dart` files under `apps/bistre_app/lib/`.
-pub(super) fn collect_dart_lib_files(repo_root: &Path) -> Vec<PathBuf> {
-    let mut dart_files: Vec<PathBuf> = collect_files(&repo_root.join(DART_LIB_DIR))
-        .into_iter()
-        .filter(|path| {
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                return false;
-            };
-            path.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("dart"))
-                && !name.ends_with(".g.dart")
-        })
-        .collect();
-    dart_files.sort();
-    dart_files
 }

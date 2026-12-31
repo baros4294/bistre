@@ -9,7 +9,6 @@ use regex_lite::Regex;
 
 use crate::Finding;
 use crate::checks;
-use crate::io_util::{collect_files, path_is_dir, path_is_file, read_string_opt};
 use crate::scan_util::{StaticRegex, resolve_re};
 use crate::workspace::WorkspaceIndex;
 
@@ -29,68 +28,6 @@ pub(crate) static DART_COMMENT_OR_STR_RE: StaticRegex =
 pub(crate) static NATIVE_RUNNER_SYM_RE: StaticRegex = LazyLock::new(|| {
     Regex::new(r#"(?:dlsym|GetProcAddress)\s*\([^,]+,\s*"(bistre_[A-Za-z0-9_]+)"\s*\)"#)
 });
-
-fn collect_c_abi_sources(repo_root: &Path) -> Vec<(String, String)> {
-    let mut files = Vec::new();
-    let single_file = repo_root.join(C_ABI_REL);
-    if let Some(src) = read_string_opt(&single_file) {
-        files.push((C_ABI_REL.to_owned(), src));
-    }
-    let dir = repo_root.join(C_ABI_DIR_REL);
-    if path_is_dir(&dir) {
-        for path in collect_files(&dir) {
-            if path
-                .extension()
-                .is_none_or(|ext| !ext.eq_ignore_ascii_case("rs"))
-            {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if name == "tests.rs" || name.ends_with("_tests.rs") {
-                continue;
-            }
-            let Ok(rel) = path.strip_prefix(repo_root) else {
-                continue;
-            };
-            if let Some(src) = read_string_opt(&path) {
-                files.push((crate::normalize_posix_rel(&rel.to_string_lossy()), src));
-            }
-        }
-    }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    files
-}
-
-fn collect_dart_bridge_sources(repo_root: &Path) -> Vec<(String, String)> {
-    let dir = repo_root.join(DART_BRIDGE_DIR_REL);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut files = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path_is_file(&path) {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let is_dart = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"));
-        let is_api_file = is_dart && (name == "api.dart" || name.starts_with("api_"));
-        if !is_api_file {
-            continue;
-        }
-        if let Some(src) = read_string_opt(&path) {
-            files.push((format!("{DART_BRIDGE_DIR_REL}/{name}"), src));
-        }
-    }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    files
-}
 
 fn is_c_abi_symbol(raw: &str) -> bool {
     raw.starts_with(SYMBOL_PREFIX)
@@ -133,8 +70,7 @@ fn extract_dart_c_abi_refs(src: &str, findings: &mut Vec<Finding>) -> Vec<(usize
 }
 
 fn collect_native_runner_refs(
-    repo_root: &Path,
-    idx: Option<&WorkspaceIndex>,
+    idx: &WorkspaceIndex,
     findings: &mut Vec<Finding>,
 ) -> Vec<(String, Vec<(usize, String)>)> {
     let Some(re) = resolve_re(&NATIVE_RUNNER_SYM_RE, "NATIVE_RUNNER_SYM_RE", findings) else {
@@ -142,15 +78,8 @@ fn collect_native_runner_refs(
     };
     let mut out = Vec::new();
     for rel in NATIVE_RUNNER_FILES {
-        let owned;
-        let src = if let Some(cached) = idx.and_then(|w| w.get(rel)) {
-            cached
-        } else {
-            let Some(text) = read_string_opt(&repo_root.join(rel)) else {
-                continue;
-            };
-            owned = text;
-            &owned
+        let Some(src) = idx.get(rel) else {
+            continue;
         };
         let mut refs = Vec::new();
         let mut seen = BTreeSet::new();
@@ -185,48 +114,33 @@ fn collect_native_runner_refs(
 /// (or legacy `crates/bistre-ffi/src/c_abi.rs`) and `apps/bistre_app/lib/bridge/api*.dart`:
 /// flags unreferenced Rust exports (`dead-c-abi-export`) and Dart C-ABI symbol references
 /// targeting nonexistent Rust exports (`missing-c-abi-export`).
-pub fn check_dead_c_abi_exports(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let c_abi_sources = collect_c_abi_sources(repo_root);
-    let dart_sources = collect_dart_bridge_sources(repo_root);
-    if c_abi_sources.is_empty() || dart_sources.is_empty() {
-        return;
-    }
-    let parsed: Vec<(String, syn::File)> = c_abi_sources
-        .into_iter()
-        .filter_map(|(rel, src)| match syn::parse_file(&src) {
-            Ok(ast) => Some((rel, ast)),
-            Err(_) => None,
-        })
-        .collect();
-    let ast_refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(r, a)| (r.as_str(), a)).collect();
-    let dart_refs_in: Vec<(&str, &str)> = dart_sources
-        .iter()
-        .map(|(r, s)| (r.as_str(), s.as_str()))
-        .collect();
-    check_c_abi_parity(repo_root, None, &ast_refs, &dart_refs_in, findings);
-}
-
-/// Cached variant reusing pre-parsed ASTs and Dart sources from [`WorkspaceIndex`].
-pub(crate) fn check_dead_c_abi_exports_with_index(
-    idx: &WorkspaceIndex,
-    findings: &mut Vec<Finding>,
-) {
-    let ast_refs: Vec<(&str, &syn::File)> = idx
-        .rust_asts
-        .iter()
-        .filter(|(rel, _)| {
-            rel.as_str() == C_ABI_REL
-                || (rel.starts_with(&format!("{C_ABI_DIR_REL}/"))
-                    && !rel.ends_with("/tests.rs")
-                    && !rel.ends_with("_tests.rs"))
-        })
-        .map(|(rel, ast)| (rel.as_str(), ast))
-        .collect();
-    let dart_refs_in: Vec<(&str, &str)> = idx
+pub fn check_dead_c_abi_exports(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let c_abi_dir_prefix = format!("{C_ABI_DIR_REL}/");
+    let parsed_asts: Vec<(&str, syn::File)> = idx
         .files
         .iter()
         .filter(|(rel, _)| {
-            if let Some(name) = rel.strip_prefix(&format!("{DART_BRIDGE_DIR_REL}/")) {
+            rel.as_str() == C_ABI_REL
+                || (rel.starts_with(&c_abi_dir_prefix)
+                    && Path::new(rel)
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+                    && !rel.ends_with("/tests.rs")
+                    && !rel.ends_with("_tests.rs"))
+        })
+        .filter_map(|(rel, src)| match syn::parse_file(src) {
+            Ok(ast) => Some((rel.as_str(), ast)),
+            Err(_) => None,
+        })
+        .collect();
+    let ast_refs: Vec<(&str, &syn::File)> =
+        parsed_asts.iter().map(|(rel, ast)| (*rel, ast)).collect();
+    let dart_bridge_prefix = format!("{DART_BRIDGE_DIR_REL}/");
+    let dart_sources: Vec<(&str, &str)> = idx
+        .files
+        .iter()
+        .filter(|(rel, _)| {
+            if let Some(name) = rel.strip_prefix(&dart_bridge_prefix) {
                 !name.contains('/')
                     && Path::new(name)
                         .extension()
@@ -238,21 +152,14 @@ pub(crate) fn check_dead_c_abi_exports_with_index(
         })
         .map(|(rel, src)| (rel.as_str(), src.as_str()))
         .collect();
-    if ast_refs.is_empty() || dart_refs_in.is_empty() {
+    if ast_refs.is_empty() || dart_sources.is_empty() {
         return;
     }
-    check_c_abi_parity(
-        &idx.repo_root,
-        Some(idx),
-        &ast_refs,
-        &dart_refs_in,
-        findings,
-    );
+    check_c_abi_parity(idx, &ast_refs, &dart_sources, findings);
 }
 
 fn check_c_abi_parity(
-    repo_root: &Path,
-    idx: Option<&WorkspaceIndex>,
+    idx: &WorkspaceIndex,
     c_abi_asts: &[(&str, &syn::File)],
     dart_sources: &[(&str, &str)],
     findings: &mut Vec<Finding>,
@@ -261,7 +168,7 @@ fn check_c_abi_parity(
         .iter()
         .map(|&(rel, src)| (rel.to_owned(), extract_dart_c_abi_refs(src, findings)))
         .collect();
-    let native_refs = collect_native_runner_refs(repo_root, idx, findings);
+    let native_refs = collect_native_runner_refs(idx, findings);
     let referenced_symbols: BTreeSet<&str> = dart_refs
         .iter()
         .chain(native_refs.iter())
@@ -274,10 +181,9 @@ fn check_c_abi_parity(
             let syn::Item::Fn(item_fn) = item else {
                 continue;
             };
-            if checks::has_cfg_test(&item_fn.attrs) {
-                continue;
-            }
-            if !matches!(item_fn.vis, syn::Visibility::Public(_)) {
+            if checks::has_cfg_test(&item_fn.attrs)
+                || !matches!(item_fn.vis, syn::Visibility::Public(_))
+            {
                 continue;
             }
             let is_c_abi = item_fn

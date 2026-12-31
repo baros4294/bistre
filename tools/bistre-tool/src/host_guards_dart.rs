@@ -167,63 +167,64 @@ pub(crate) fn parse_dart_platform_invocations(
         let Some(&first_arg) = args.first() else {
             continue;
         };
+        classify_dart_call(&ctx, i, name, first_arg, args.get(1).copied(), out);
+    }
+}
 
-        if name == "invokeMethod" {
-            handle_direct_invoke_method(&ctx, i, first_arg, out);
-        } else if matches!(name, "invokeHostChannel" | "invokeChannelBool")
-            && let Some(&second_arg) = args.get(1)
-            && let Some(ch) = resolve_channel_expr(
-                &toks,
-                first_arg.0,
-                first_arg.1,
-                &vars,
-                consts,
-                default_desktop,
-            )
-            && let Some(method) = extract_str_or_const(&toks, second_arg.0, consts)
+fn classify_dart_call(
+    ctx: &DartParseCtx<'_>,
+    call_idx: usize,
+    name: &str,
+    first_arg: (usize, usize),
+    second_arg: Option<(usize, usize)>,
+    out: &mut Vec<DartInvocation>,
+) {
+    if name == "invokeMethod" {
+        handle_direct_invoke_method(ctx, call_idx, first_arg, out);
+        return;
+    }
+    if matches!(
+        name,
+        "invokeHostChannel" | "invokeChannelBool" | "_invokeMap" | "_invokeBool" | "_invoke"
+    ) && let Some(sec) = second_arg
+    {
+        let use_default =
+            ctx.default_desktop && matches!(name, "invokeHostChannel" | "invokeChannelBool");
+        if let Some(ch) = resolve_channel_expr(
+            ctx.toks,
+            first_arg.0,
+            first_arg.1,
+            ctx.vars,
+            ctx.consts,
+            use_default,
+        ) && let Some(method) = extract_str_or_const(ctx.toks, sec.0, ctx.consts)
         {
-            push_invocation(rel, &toks, second_arg.0, ch, method, out);
-        } else if matches!(name, "_invokeMap" | "_invokeBool" | "_invoke")
-            && let Some(&second_arg) = args.get(1)
-            && let Some(ch) =
-                resolve_channel_expr(&toks, first_arg.0, first_arg.1, &vars, consts, false)
-            && let Some(method) = extract_str_or_const(&toks, second_arg.0, consts)
-        {
-            push_invocation(rel, &toks, second_arg.0, ch, method, out);
-        } else if default_desktop
-            && matches!(
-                name,
-                "invoke"
-                    | "invokeBool"
-                    | "_invoke"
-                    | "_invokeBool"
-                    | "invokeHostOrLinux"
-                    | "_invokeHostOrLinux"
-                    | "_fileDialog"
-                    | "_invokeSaf"
-            )
-            && let Some(method) = extract_str_or_const(&toks, first_arg.0, consts)
-        {
-            push_invocation(
-                rel,
-                &toks,
-                first_arg.0,
-                CH_DESKTOP_HOST.to_owned(),
-                method,
-                out,
-            );
-        } else if name == "_invokePowerState"
-            && let Some(method) = extract_str_or_const(&toks, first_arg.0, consts)
-        {
-            push_invocation(
-                rel,
-                &toks,
-                first_arg.0,
-                CH_POWER_GUARD.to_owned(),
-                method,
-                out,
-            );
+            push_invocation(ctx.rel, ctx.toks, sec.0, ch, method, out);
+            return;
         }
+    }
+    let implied_channel = if ctx.default_desktop
+        && matches!(
+            name,
+            "invoke"
+                | "invokeBool"
+                | "_invoke"
+                | "_invokeBool"
+                | "invokeHostOrLinux"
+                | "_invokeHostOrLinux"
+                | "_fileDialog"
+                | "_invokeSaf"
+        ) {
+        Some(CH_DESKTOP_HOST)
+    } else if name == "_invokePowerState" {
+        Some(CH_POWER_GUARD)
+    } else {
+        None
+    };
+    if let Some(ch) = implied_channel
+        && let Some(method) = extract_str_or_const(ctx.toks, first_arg.0, ctx.consts)
+    {
+        push_invocation(ctx.rel, ctx.toks, first_arg.0, ch.to_owned(), method, out);
     }
 }
 

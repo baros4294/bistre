@@ -1,14 +1,11 @@
 //! Dart localization call-site placeholder validation.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use crate::Finding;
-use crate::io_util::read_string_opt;
 use crate::workspace::WorkspaceIndex;
 
 use super::codegen::key_to_dart_ident;
-use super::collect_dart_lib_files;
 use super::dart_lexer::{
     ParsedMapLiteral, extract_key_expr_idents, find_matching_delim, is_ident_byte,
     is_show_toast_call, line_number_at, match_direct_t_call, parse_map_literal_at, scan_ident_end,
@@ -20,29 +17,6 @@ type IdentPlaceholderMap<'a> = BTreeMap<String, (&'a str, &'a BTreeSet<String>)>
 /// Validates that Dart localization call sites under `apps/bistre_app/lib/` pass
 /// placeholder maps matching the ICU placeholders defined in `en_placeholders`.
 pub fn check_callsite_placeholders(
-    repo_root: &Path,
-    en_placeholders: &BTreeMap<&str, BTreeSet<String>>,
-    findings: &mut Vec<Finding>,
-) {
-    let mut by_ident: IdentPlaceholderMap<'_> = BTreeMap::new();
-    for (&key, placeholders) in en_placeholders {
-        by_ident.insert(key_to_dart_ident(key), (key, placeholders));
-    }
-
-    for path in collect_dart_lib_files(repo_root) {
-        let Some(src) = read_string_opt(&path) else {
-            continue;
-        };
-        let rel = path.strip_prefix(repo_root).map_or_else(
-            |_| path.to_string_lossy().into_owned(),
-            |stripped| crate::normalize_posix_rel(&stripped.to_string_lossy()),
-        );
-        scan_dart_callsites(&rel, &src, &by_ident, findings);
-    }
-}
-
-/// Cached variant reusing Dart sources from [`WorkspaceIndex`].
-pub(super) fn check_callsite_placeholders_with_index(
     idx: &WorkspaceIndex,
     en_placeholders: &BTreeMap<&str, BTreeSet<String>>,
     findings: &mut Vec<Finding>,

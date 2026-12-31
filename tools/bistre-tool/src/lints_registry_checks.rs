@@ -9,8 +9,7 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use crate::Finding;
-use crate::io_util::{collect_files, path_is_dir, path_is_file, read_string_opt};
-use crate::scan_util::{StaticRegex, clean_yaml_scalar, resolve_re};
+use crate::scan_util::{StaticRegex, clean_yaml_scalar, resolve_re, strip_slash_line_comments};
 use crate::workspace::WorkspaceIndex;
 
 const RULE_NAME: &str = "bistre-lints-registry-sync";
@@ -31,18 +30,22 @@ pub(crate) static LINT_CODE_RE: StaticRegex =
 /// Cross-checks `registry.registerLintRule(...)` rules and their `LintCode`
 /// names in `tools/bistre_lints/lib/` against `plugins.bistre_lints.diagnostics`
 /// in root `analysis_options.yaml`.
-pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
-    let lints_dir = repo_root.join(LINTS_LIB_REL);
-    let analysis_path = repo_root.join(ANALYSIS_OPTIONS_REL);
-    let has_lints_dir = path_is_dir(&lints_dir);
-    let has_analysis = path_is_file(&analysis_path);
-    if !has_lints_dir && !has_analysis {
+pub fn check_bistre_lints_registry_sync(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    let lints_dart_files: Vec<&str> = idx
+        .files
+        .iter()
+        .filter_map(|(rel, text)| {
+            (rel.starts_with("tools/bistre_lints/lib/")
+                && Path::new(rel)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dart")))
+            .then_some(text.as_str())
+        })
+        .collect();
+    if lints_dart_files.is_empty() {
         return;
     }
-    if !has_lints_dir {
-        return;
-    }
-    let Some(analysis_text) = read_string_opt(&analysis_path) else {
+    let Some(analysis_text) = idx.get(ANALYSIS_OPTIONS_REL) else {
         findings.push(Finding::error(
             ANALYSIS_OPTIONS_REL,
             1,
@@ -53,33 +56,10 @@ pub fn check_bistre_lints_registry_sync(repo_root: &Path, findings: &mut Vec<Fin
         return;
     };
 
-    let (registered_classes, class_to_code) = scan_bistre_lints_lib(&lints_dir, findings);
-    check_bistre_lints_registry_parsed(
-        &analysis_text,
-        &registered_classes,
-        &class_to_code,
-        findings,
-    );
-}
-
-/// Cached variant reusing [`WorkspaceIndex`].
-pub(crate) fn check_bistre_lints_registry_sync_with_index(
-    idx: &WorkspaceIndex,
-    findings: &mut Vec<Finding>,
-) {
-    let Some(analysis_text) = idx.get(ANALYSIS_OPTIONS_REL) else {
-        return;
-    };
     let mut registered_classes = BTreeSet::new();
     let mut class_to_code = BTreeMap::new();
-    for (rel, text) in &idx.files {
-        if rel.starts_with("tools/bistre_lints/lib/")
-            && Path::new(rel)
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"))
-        {
-            scan_lints_dart_source(text, &mut registered_classes, &mut class_to_code, findings);
-        }
+    for text in lints_dart_files {
+        scan_lints_dart_source(text, &mut registered_classes, &mut class_to_code, findings);
     }
     check_bistre_lints_registry_parsed(
         analysis_text,
@@ -121,38 +101,13 @@ fn check_bistre_lints_registry_parsed(
     compare_registry_and_diagnostics(&registered_codes, &diagnostics, findings);
 }
 
-fn scan_bistre_lints_lib(
-    lints_dir: &Path,
-    findings: &mut Vec<Finding>,
-) -> (BTreeSet<String>, BTreeMap<String, String>) {
-    let mut dart_files: Vec<_> = collect_files(lints_dir)
-        .into_iter()
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"))
-        })
-        .collect();
-    dart_files.sort();
-
-    let mut registered_classes = BTreeSet::new();
-    let mut class_to_code = BTreeMap::new();
-
-    for path in dart_files {
-        if let Some(text) = read_string_opt(&path) {
-            scan_lints_dart_source(&text, &mut registered_classes, &mut class_to_code, findings);
-        }
-    }
-
-    (registered_classes, class_to_code)
-}
-
 fn scan_lints_dart_source(
     text: &str,
     registered_classes: &mut BTreeSet<String>,
     class_to_code: &mut BTreeMap<String, String>,
     findings: &mut Vec<Finding>,
 ) {
-    let stripped = strip_dart_line_comments(text);
+    let stripped = strip_slash_line_comments(text);
     if let Some(re) = resolve_re(&REGISTER_RE, "REGISTER_RE", findings) {
         for cap in re.captures_iter(&stripped) {
             if let Some(m) = cap.get(1) {
@@ -161,18 +116,6 @@ fn scan_lints_dart_source(
         }
     }
     collect_class_lint_codes(&stripped, class_to_code, findings);
-}
-
-fn strip_dart_line_comments(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    for line in src.lines() {
-        let trimmed = line.trim_start();
-        if !trimmed.starts_with("//") {
-            out.push_str(line);
-        }
-        out.push('\n');
-    }
-    out
 }
 
 fn collect_class_lint_codes(
