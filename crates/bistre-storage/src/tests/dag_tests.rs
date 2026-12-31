@@ -1634,3 +1634,147 @@ fn verify_fold_remap_lineage_rejects_lingering_folded_run_root() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn fork_thread_recursive_cte_preserves_branch_fold_multi_parent_and_rewrites_ids() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fork_cte.sqlite"))?;
+    let thread = storage.create_thread(None, "ForkCTE", ThreadMode::Act, None, None)?;
+
+    let root = DagNode::new(
+        thread.id.clone(),
+        vec![],
+        msg_payload(NodeRole::User, "root"),
+        10,
+    )?;
+    let branch_a = DagNode::new(
+        thread.id.clone(),
+        vec![root.id],
+        msg_payload(NodeRole::Assistant, "branch-a"),
+        20,
+    )?;
+    let branch_b = DagNode::new(
+        thread.id.clone(),
+        vec![root.id],
+        msg_payload(NodeRole::Assistant, "branch-b"),
+        30,
+    )?;
+    let sibling_1 = DagNode::new(
+        thread.id.clone(),
+        vec![root.id],
+        msg_payload(NodeRole::Assistant, "sibling-1"),
+        35,
+    )?;
+    let sibling_2 = DagNode::new(
+        thread.id.clone(),
+        vec![sibling_1.id],
+        msg_payload(NodeRole::User, "sibling-2"),
+        36,
+    )?;
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![branch_a.id, branch_b.id],
+        NodePayload::BranchFold {
+            summary: "folded-b".to_owned(),
+            folded_branch_head: branch_b.id,
+            folded_count: 1,
+        },
+        40,
+    )?;
+    for node in [&root, &branch_a, &branch_b, &sibling_1, &sibling_2, &fold] {
+        storage.put_dag_node(node.clone())?;
+    }
+
+    let att_id = super::seed_attachment_row(
+        &storage,
+        &thread.id,
+        Some(branch_a.id.to_hex().as_str()),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "blobs/note.txt",
+        "hello",
+    )?;
+
+    let leaf_meta = format!(
+        r#"{{"thread":"{}","att":"{}","root":"{}","fold":"{}"}}"#,
+        thread.id,
+        att_id,
+        root.id.to_hex(),
+        fold.id.to_hex()
+    );
+    let leaf = DagNode::new(
+        thread.id.clone(),
+        vec![fold.id],
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "leaf".to_owned(),
+            provider_meta_json: Some(leaf_meta),
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        50,
+    )?;
+    storage.put_dag_node(leaf.clone())?;
+
+    let kv_val = format!(
+        r#"{{"thread":"{}","leaf":"{}","att":"{}"}}"#,
+        thread.id,
+        leaf.id.to_hex(),
+        att_id
+    );
+    storage.set_kv_meta(format!("carry:{}", thread.id), kv_val)?;
+
+    let forked = storage.fork_thread(&thread.id, leaf.id.to_hex().as_str(), &["carry:"])?;
+    let forked_nodes = storage.list_dag_nodes(&forked.id, None)?;
+    assert_eq!(forked_nodes.len(), 5, "sibling branch must be excluded");
+    assert!(
+        !forked_nodes.iter().any(|n| matches!(
+            n.payload.as_ref(),
+            NodePayload::Message { content, .. } if content.starts_with("sibling-")
+        )),
+        "unreachable sibling nodes must not appear in fork"
+    );
+
+    let forked_fold = forked_nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::BranchFold)
+        .ok_or("missing forked BranchFold")?;
+    assert_eq!(forked_fold.parents.len(), 2);
+    let NodePayload::BranchFold {
+        folded_branch_head: forked_fold_head,
+        ..
+    } = *forked_fold.payload
+    else {
+        return Err("expected BranchFold payload".into());
+    };
+    assert_ne!(forked_fold_head, branch_b.id);
+    assert!(forked_nodes.iter().any(|n| n.id == forked_fold_head));
+
+    let forked_atts = super::list_attachment_nodes(&storage, &forked.id)?;
+    assert_eq!(forked_atts.len(), 1);
+    let (new_att_id, _) = forked_atts.first().ok_or("missing forked attachment")?;
+    assert_ne!(new_att_id, &att_id);
+
+    let forked_leaf = forked_nodes.last().ok_or("missing forked leaf")?;
+    let NodePayload::Message {
+        provider_meta_json: Some(rewritten_meta),
+        ..
+    } = forked_leaf.payload.as_ref()
+    else {
+        return Err("missing rewritten leaf provider_meta_json".into());
+    };
+    assert!(rewritten_meta.contains(&forked.id));
+    assert!(rewritten_meta.contains(new_att_id));
+    assert!(rewritten_meta.contains(forked_fold.id.to_hex().as_str()));
+    assert!(!rewritten_meta.contains(&thread.id));
+    assert!(!rewritten_meta.contains(&att_id));
+    assert!(!rewritten_meta.contains(fold.id.to_hex().as_str()));
+
+    let carried = storage
+        .get_kv_meta(&format!("carry:{}", forked.id))?
+        .ok_or("missing carried kv_meta")?;
+    assert!(carried.contains(&forked.id));
+    assert!(carried.contains(forked_leaf.id.to_hex().as_str()));
+    assert!(carried.contains(new_att_id));
+    assert!(!carried.contains(leaf.id.to_hex().as_str()));
+    Ok(())
+}

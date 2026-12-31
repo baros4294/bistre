@@ -50,49 +50,8 @@ fn collect_reachable_dag_subgraph(
     leaf_id: &str,
 ) -> BistreResult<(NodeId, Vec<DagNode>)> {
     let leaf_node_id = NodeId::parse(leaf_id).map_err(|_| crate::durability::not_found())?;
-    let all_vec = crate::dag::list_dag_nodes_on(snap, thread_id, None)?;
-    let mut index_by_id: HashMap<NodeId, usize> = HashMap::with_capacity(all_vec.len());
-    for (idx, node) in all_vec.iter().enumerate() {
-        index_by_id.insert(node.id, idx);
-    }
-    let Some(&leaf_idx) = index_by_id.get(&leaf_node_id) else {
-        return Err(crate::durability::not_found());
-    };
-    let mut visited = vec![false; all_vec.len()];
-    let mut stack = vec![leaf_idx];
-    let mut reachable_count = 0_usize;
-    while let Some(idx) = stack.pop() {
-        let Some(slot) = visited.get_mut(idx) else {
-            continue;
-        };
-        if *slot {
-            continue;
-        }
-        *slot = true;
-        reachable_count += 1;
-        let Some(node) = all_vec.get(idx) else {
-            continue;
-        };
-        for p in &node.parents {
-            if let Some(&p_idx) = index_by_id.get(p) {
-                stack.push(p_idx);
-            }
-        }
-        if let NodePayload::BranchFold {
-            folded_branch_head, ..
-        } = *node.payload
-            && let Some(&f_idx) = index_by_id.get(&folded_branch_head)
-        {
-            stack.push(f_idx);
-        }
-    }
-    let mut ordered = Vec::with_capacity(reachable_count);
-    for (keep, node) in visited.into_iter().zip(all_vec) {
-        if keep {
-            ordered.push(node);
-        }
-    }
-    Ok((leaf_node_id, toposort_reachable_nodes(ordered)?))
+    let reachable = crate::dag::load_reachable_dag_subgraph_on(snap, thread_id, &leaf_node_id)?;
+    Ok((leaf_node_id, toposort_reachable_nodes(reachable)?))
 }
 
 fn toposort_reachable_nodes(items: Vec<DagNode>) -> BistreResult<Vec<DagNode>> {
@@ -146,14 +105,13 @@ fn prepare_dag_fork_plan_on(
                 }
             )
         });
-    let mut replacements: Vec<(String, String)> = if needs_rewrites {
-        let mut r = Vec::with_capacity(ordered.len() + att_replacements.len() + 1);
-        r.push((thread_id.to_owned(), new_thread_id.clone()));
-        r.extend(att_replacements);
-        r
-    } else {
-        Vec::new()
-    };
+    let mut rewriter = IdRefRewriter::new();
+    if needs_rewrites {
+        rewriter.insert(thread_id.to_owned(), new_thread_id.clone());
+        for (old_att, new_att) in att_replacements {
+            rewriter.insert(old_att, new_att);
+        }
+    }
 
     let mut node_id_map: HashMap<NodeId, NodeId> = HashMap::with_capacity(ordered.len());
     let mut dag_nodes = Vec::with_capacity(ordered.len());
@@ -173,8 +131,7 @@ fn prepare_dag_fork_plan_on(
             } => NodePayload::Message {
                 role,
                 content,
-                provider_meta_json: provider_meta_json
-                    .map(|meta| IdRefRewriter::new(&replacements).rewrite(meta)),
+                provider_meta_json: provider_meta_json.map(|meta| rewriter.rewrite(meta)),
                 sub_run_id,
                 legacy_node_id: legacy_node_id.map(|_| Uuid::now_v7().to_string()),
             },
@@ -202,10 +159,10 @@ fn prepare_dag_fork_plan_on(
             node.created_at_ms,
         )?;
         if needs_rewrites {
-            replacements.push((
+            rewriter.insert(
                 node.id.to_hex().as_str().to_owned(),
                 new_node.id.to_hex().as_str().to_owned(),
-            ));
+            );
         }
         node_id_map.insert(node.id, new_node.id);
         dag_nodes.push((new_node, payload_json));
@@ -219,7 +176,7 @@ fn prepare_dag_fork_plan_on(
         }
     }
     let carried_kv_out =
-        rewrite_carried_kv(&snap, thread_id, &new_thread_id, carried_kv, &replacements)?;
+        rewrite_carried_kv(&snap, thread_id, &new_thread_id, carried_kv, &rewriter)?;
     let head_id = node_id_map.get(&leaf_node_id).copied();
     Ok(PreparedForkPlan {
         new_thread_id,
@@ -262,12 +219,11 @@ fn rewrite_carried_kv(
     thread_id: &str,
     new_thread_id: &str,
     carried_kv: &[&str],
-    replacements: &[(String, String)],
+    rewriter: &IdRefRewriter,
 ) -> BistreResult<Vec<(String, String)>> {
     if carried_kv.is_empty() {
         return Ok(Vec::new());
     }
-    let rewriter = IdRefRewriter::new(replacements);
     let mut out = Vec::new();
     for prefix in carried_kv {
         if let Some(val) =
