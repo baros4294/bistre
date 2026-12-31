@@ -343,6 +343,27 @@ class _FolioComposerState extends State<FolioComposer> {
               ? SharedTodoLedgerBar(
                   todos: ctrl.activeTodos,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onCreateTodo: (title) => unawaited(ctrl.createTodo(title)),
+                  onToggleTodo: (todo) =>
+                      unawaited(ctrl.toggleTodoStatus(todo.id)),
+                  onUpdateTodoTitle: (todo, newTitle) =>
+                      unawaited(ctrl.updateTodo(todo.id, title: newTitle)),
+                  onDeleteTodo: (todo) => unawaited(ctrl.deleteTodo(todo.id)),
+                  onOpenProofLink: (todo, link) => unawaited(
+                    dispatchTodoProofLink(
+                      todo,
+                      link,
+                      onRevealNode: (tid, nid) => ctrl.revealNode(
+                        tid.isNotEmpty ? tid : (ctrl.activeThread?.id ?? ''),
+                        nid,
+                      ),
+                      onOpenWebLink: BistreHostBridge.openWebLink,
+                      onOpenFile: BistreHostBridge.openFile,
+                      onCopyText: (text) =>
+                          Clipboard.setData(ClipboardData(text: text)),
+                      onCopied: () => ctrl.showToast(L10nKey.toastCopied),
+                    ),
+                  ),
                 )
               : null,
         ),

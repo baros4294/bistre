@@ -90,14 +90,27 @@ class EngineTodoProofLink {
     this.label,
   });
 
+  factory EngineTodoProofLink.fromJson(Map<String, Object?> json) =>
+      EngineTodoProofLink(
+        kind: (json['kind'] as String?) ?? 'note',
+        target: (json['target'] as String?) ?? '',
+        label: json['label'] as String?,
+      );
+
   final String kind, target;
   final String? label;
 
   String get displayLabel =>
       (label != null && label!.trim().isNotEmpty) ? label!.trim() : target;
+
+  Map<String, Object?> toWireMap() => <String, Object?>{
+    'kind': kind,
+    'target': target,
+    if (label != null) 'label': label,
+  };
 }
 
-/// Canonical DAG-anchored todo item returned by `list_todos_for_branch`.
+/// Canonical DAG-anchored todo item returned by todo RPCs.
 class EngineTodoItemRecord {
   const EngineTodoItemRecord({
     required this.id,
@@ -114,6 +127,31 @@ class EngineTodoItemRecord {
     this.updatedAtMs = 0,
   });
 
+  factory EngineTodoItemRecord.fromJson(Map<String, Object?> json) {
+    final rawLinks = json['proof_links'];
+    final links = rawLinks is List<Object?>
+        ? List<EngineTodoProofLink>.unmodifiable([
+            for (final entry in rawLinks)
+              if (entry is Map<Object?, Object?>)
+                EngineTodoProofLink.fromJson(entry.cast<String, Object?>()),
+          ])
+        : const <EngineTodoProofLink>[];
+    return EngineTodoItemRecord(
+      id: (json['id'] as String?) ?? '',
+      threadId: (json['thread_id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
+      details: (json['details'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'pending',
+      priority: (json['priority'] as num?)?.toInt() ?? 0,
+      position: (json['position'] as num?)?.toInt() ?? 0,
+      createdAtNodeId: json['created_at_node_id'] as String?,
+      completedAtNodeId: json['completed_at_node_id'] as String?,
+      proofLinks: links,
+      createdAtMs: (json['created_at_ms'] as num?)?.toInt() ?? 0,
+      updatedAtMs: (json['updated_at_ms'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   final String id, threadId, title, details, status;
   final int priority, position, createdAtMs, updatedAtMs;
   final String? createdAtNodeId, completedAtNodeId;
@@ -123,4 +161,35 @@ class EngineTodoItemRecord {
   bool get isInProgress => status == 'in_progress';
   bool get isCancelled => status == 'cancelled';
   bool get isPending => status == 'pending';
+
+  EngineTodoItemRecord copyWith({
+    String? id,
+    String? threadId,
+    String? title,
+    String? details,
+    String? status,
+    int? priority,
+    int? position,
+    String? createdAtNodeId,
+    String? completedAtNodeId,
+    bool clearCompletedAtNodeId = false,
+    List<EngineTodoProofLink>? proofLinks,
+    int? createdAtMs,
+    int? updatedAtMs,
+  }) => EngineTodoItemRecord(
+    id: id ?? this.id,
+    threadId: threadId ?? this.threadId,
+    title: title ?? this.title,
+    details: details ?? this.details,
+    status: status ?? this.status,
+    priority: priority ?? this.priority,
+    position: position ?? this.position,
+    createdAtNodeId: createdAtNodeId ?? this.createdAtNodeId,
+    completedAtNodeId: clearCompletedAtNodeId
+        ? null
+        : (completedAtNodeId ?? this.completedAtNodeId),
+    proofLinks: proofLinks ?? this.proofLinks,
+    createdAtMs: createdAtMs ?? this.createdAtMs,
+    updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+  );
 }

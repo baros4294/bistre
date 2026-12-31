@@ -322,4 +322,63 @@ mixin FrbThreadRpcMixin {
     threadId,
     headNodeId,
   ]);
+
+  Future<EngineTodoItemRecord> createTodo({
+    required String threadId,
+    required String title,
+    String details = '',
+    String status = 'pending',
+    int priority = 0,
+    int? position,
+    String? createdAtNodeId,
+    String? completedAtNodeId,
+    List<EngineTodoProofLink> proofLinks = const <EngineTodoProofLink>[],
+  }) async {
+    final raw = await frbRpcJson('create_todo', [
+      <String, Object?>{
+        'thread_id': threadId,
+        'title': title,
+        'details': details,
+        'status': status,
+        'priority': priority,
+        'position': ?position,
+        'created_at_node_id': ?createdAtNodeId,
+        'completed_at_node_id': ?completedAtNodeId,
+        'proof_links': [for (final link in proofLinks) link.toWireMap()],
+      },
+    ]);
+    return EngineTodoItemRecord.fromJson(
+      (raw! as Map<Object?, Object?>).cast<String, Object?>(),
+    );
+  }
+
+  Future<EngineTodoItemRecord> updateTodo(
+    String id, {
+    String? title,
+    String? details,
+    String? status,
+    int? priority,
+    int? position,
+    String? completedAtNodeId,
+    List<EngineTodoProofLink>? proofLinks,
+  }) async {
+    final raw = await frbRpcJson('update_todo', [
+      id,
+      <String, Object?>{
+        'title': ?title,
+        'details': ?details,
+        'status': ?status,
+        'priority': ?priority,
+        'position': ?position,
+        'completed_at_node_id': ?completedAtNodeId,
+        if (proofLinks != null)
+          'proof_links': [for (final link in proofLinks) link.toWireMap()],
+      },
+    ]);
+    return EngineTodoItemRecord.fromJson(
+      (raw! as Map<Object?, Object?>).cast<String, Object?>(),
+    );
+  }
+
+  Future<bool> deleteTodo(String id) => frbRpcBool('delete_todo', [id]);
 }
