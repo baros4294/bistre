@@ -9,23 +9,13 @@ use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_ASYNC, WINHTTP_FLAG_SECURE,
     WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_OPTION_PROXY, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,
     WINHTTP_PROXY_INFO, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF,
-    WINHTTP_QUERY_STATUS_CODE, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
-    WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryHeaders, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
-    WinHttpSetTimeouts, WinHttpWebSocketClose, WinHttpWebSocketCompleteUpgrade,
-    WinHttpWebSocketReceive, WinHttpWebSocketSend,
-};
-pub(super) use windows_sys::Win32::Networking::WinHttp::{
-    WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
-    WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE, WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE,
-    WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE as WINHTTP_WS_UTF8_MESSAGE,
+    WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect,
+    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpSetOption, WinHttpSetTimeouts,
 };
 
 use super::client::HttpError;
 
-pub(super) const ERROR_WINHTTP_TIMEOUT: u32 = 12_002;
-pub(super) const ERROR_WINHTTP_OPERATION_CANCELLED: u32 = 12_017;
-const WINHTTP_WS_NORMAL_CLOSE: u16 = 1000;
+const ERROR_WINHTTP_TIMEOUT: u32 = 12_002;
 const WS_MIN_RECV_TIMEOUT_MS: i32 = 1_000;
 const WS_MAX_RECV_TIMEOUT_MS: i32 = 15_000;
 
@@ -49,33 +39,12 @@ unsafe impl Send for WinHttpHandle {}
 // SAFETY: `WinHTTP` session handles support concurrent `WinHttpConnect` calls from multiple threads.
 unsafe impl Sync for WinHttpHandle {}
 
-#[derive(Clone, Copy)]
-pub(super) struct RawWsHandle(*mut c_void);
-
-#[expect(
-    unsafe_code,
-    reason = "Raw WinHTTP WebSocket handle passed between coordinated Send/Sync owner and worker."
-)]
-// SAFETY: Coordinated by `CloseableWsHandle` so closing unblocks in-flight receive calls once.
-unsafe impl Send for RawWsHandle {}
-
-#[expect(
-    unsafe_code,
-    reason = "Raw WinHTTP WebSocket handle passed between coordinated Send/Sync owner and worker."
-)]
-// SAFETY: Coordinated by `CloseableWsHandle` so closing unblocks in-flight receive calls once.
-unsafe impl Sync for RawWsHandle {}
-
 impl WinHttpHandle {
     fn from_raw(raw: *mut c_void) -> Result<Self, HttpError> {
         if raw.is_null() {
             return Err(winhttp_last_error("winhttp_handle_null"));
         }
         Ok(Self(raw))
-    }
-
-    pub(super) fn raw_ws_handle(&self) -> RawWsHandle {
-        RawWsHandle(self.0)
     }
 
     pub(super) fn into_raw(mut self) -> *mut c_void {
@@ -121,9 +90,9 @@ pub(super) fn winhttp_last_error(context: &str) -> HttpError {
 )]
 #[expect(
     unsafe_code,
-    reason = "WinHttpOpen creates the OS-native WinHTTP session handle."
+    reason = "WinHttpOpen creates the OS-native async WinHTTP session handle."
 )]
-fn open_session_with_flags(user_agent: &str, flags: u32) -> Result<WinHttpHandle, HttpError> {
+pub(super) fn open_async_session(user_agent: &str) -> Result<WinHttpHandle, HttpError> {
     let ua = to_wide(user_agent);
     // SAFETY: `ua` is NUL-terminated UTF-16; null proxy strings are valid with NO_PROXY.
     let raw = unsafe {
@@ -132,18 +101,10 @@ fn open_session_with_flags(user_agent: &str, flags: u32) -> Result<WinHttpHandle
             WINHTTP_ACCESS_TYPE_NO_PROXY,
             ptr::null(),
             ptr::null(),
-            flags,
+            WINHTTP_FLAG_ASYNC,
         )
     };
     WinHttpHandle::from_raw(raw)
-}
-
-pub(super) fn open_sync_session(user_agent: &str) -> Result<WinHttpHandle, HttpError> {
-    open_session_with_flags(user_agent, 0)
-}
-
-pub(super) fn open_async_session(user_agent: &str) -> Result<WinHttpHandle, HttpError> {
-    open_session_with_flags(user_agent, WINHTTP_FLAG_ASYNC)
 }
 
 #[expect(
@@ -277,10 +238,6 @@ pub(super) fn query_status_code_raw(raw_handle: *mut c_void) -> Result<u16, Http
     u16::try_from(code).map_err(|_| HttpError::msg("invalid_status_code"))
 }
 
-pub(super) fn query_status_code(request: &WinHttpHandle) -> Result<u16, HttpError> {
-    query_status_code_raw(request.0)
-}
-
 #[expect(
     unsafe_code,
     reason = "Queries raw CRLF response headers from a received WinHTTP response."
@@ -323,24 +280,6 @@ pub(super) fn query_raw_headers_raw(raw_handle: *mut c_void) -> Result<String, H
 
 #[expect(
     unsafe_code,
-    reason = "Synchronous WinHttpSendRequest and WinHttpReceiveResponse for WebSocket upgrade."
-)]
-pub(super) fn send_and_receive_sync(request: &WinHttpHandle) -> Result<(), HttpError> {
-    // SAFETY: `request.0` is a valid synchronous WinHTTP request handle.
-    let sent = unsafe { WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null(), 0, 0, 0) };
-    if sent == 0 {
-        return Err(winhttp_last_error("winhttp_send_failed"));
-    }
-    // SAFETY: `request.0` completed `WinHttpSendRequest`.
-    let recv_ok = unsafe { WinHttpReceiveResponse(request.0, ptr::null_mut()) };
-    if recv_ok == 0 {
-        return Err(winhttp_last_error("winhttp_receive_failed"));
-    }
-    Ok(())
-}
-
-#[expect(
-    unsafe_code,
     reason = "Configures WinHTTP WebSocket upgrade option and bounded timeouts on a valid request handle."
 )]
 pub(super) fn prepare_ws_upgrade(request: &WinHttpHandle, timeout_ms: i32) {
@@ -361,65 +300,4 @@ pub(super) fn prepare_ws_upgrade(request: &WinHttpHandle, timeout_ms: i32) {
             0,
         );
     }
-}
-
-#[expect(
-    unsafe_code,
-    reason = "Upgrades an HTTP 101 WinHTTP request handle into a WebSocket handle."
-)]
-pub(super) fn complete_ws_upgrade(request: &WinHttpHandle) -> Result<WinHttpHandle, HttpError> {
-    // SAFETY: Upgrades the HTTP 101 request handle into a WinHTTP WebSocket handle.
-    WinHttpHandle::from_raw(unsafe { WinHttpWebSocketCompleteUpgrade(request.0, 0) })
-}
-
-#[expect(
-    unsafe_code,
-    reason = "Calls WinHttpWebSocketSend with a valid UTF-8 byte slice on a coordinated WS handle."
-)]
-pub(super) fn ws_send_utf8_raw(ws: RawWsHandle, payload: &[u8]) -> Result<(), u32> {
-    let len = u32::try_from(payload.len()).map_err(|_| u32::MAX)?;
-    // SAFETY: `payload` is readable for `len` bytes and `ws.0` is coordinated by `CloseableWsHandle`.
-    let rc = unsafe {
-        WinHttpWebSocketSend(
-            ws.0,
-            WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
-            payload.as_ptr().cast::<c_void>().cast_mut(),
-            len,
-        )
-    };
-    if rc == 0 { Ok(()) } else { Err(rc) }
-}
-
-#[expect(
-    unsafe_code,
-    reason = "Reads WebSocket frames via WinHttpWebSocketReceive into a bounded buffer."
-)]
-pub(super) fn ws_receive_raw(ws: RawWsHandle, buf: &mut [u8]) -> Result<(usize, i32), u32> {
-    let mut bytes_read: u32 = 0;
-    let mut buf_type: i32 = 0;
-    let cap = u32::try_from(buf.len()).unwrap_or(16_384);
-    // SAFETY: `buf` is writable for `cap` bytes and `ws.0` is coordinated by `CloseableWsHandle`.
-    let rc = unsafe {
-        WinHttpWebSocketReceive(
-            ws.0,
-            buf.as_mut_ptr().cast(),
-            cap,
-            &raw mut bytes_read,
-            &raw mut buf_type,
-        )
-    };
-    if rc != 0 {
-        return Err(rc);
-    }
-    let n = usize::try_from(bytes_read).unwrap_or(0).min(buf.len());
-    Ok((n, buf_type))
-}
-
-#[expect(
-    unsafe_code,
-    reason = "WinHttpWebSocketClose sends a normal close frame on the coordinated handle."
-)]
-pub(super) fn ws_close_normal_raw(ws: RawWsHandle) {
-    // SAFETY: `ws.0` is coordinated by `CloseableWsHandle`.
-    let _rc = unsafe { WinHttpWebSocketClose(ws.0, WINHTTP_WS_NORMAL_CLOSE, ptr::null_mut(), 0) };
 }

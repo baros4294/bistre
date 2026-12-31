@@ -260,13 +260,13 @@ unsafe extern "system" fn async_status_callback(
 
 /// Async `WinHTTP` request wrapper that cancels in-flight I/O immediately on `Drop`.
 ///
-/// `_conn` and `_session` live on this struct (not inside `AsyncOpContext`) so `Drop` closes
+/// `conn` and `session` live on this struct (not inside `AsyncOpContext`) so `Drop` closes
 /// the request handle first and releases parent handles on the caller thread, never inside
 /// `WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING` (which would deadlock `WinHttpCloseHandle`).
 pub(super) struct AsyncWinHttpRequest {
     ctx: Arc<AsyncOpContext>,
-    _conn: WinHttpHandle,
-    _session: Arc<WinHttpHandle>,
+    conn: Option<WinHttpHandle>,
+    session: Option<Arc<WinHttpHandle>>,
 }
 
 impl Drop for AsyncWinHttpRequest {
@@ -334,9 +334,17 @@ impl AsyncWinHttpRequest {
         }
         Ok(Self {
             ctx,
-            _conn: conn,
-            _session: session,
+            conn: Some(conn),
+            session: Some(session),
         })
+    }
+
+    pub(super) fn close_and_take_parents(&mut self) -> Option<(WinHttpHandle, Arc<WinHttpHandle>)> {
+        self.ctx.close_handle();
+        match (self.conn.take(), self.session.take()) {
+            (Some(conn), Some(session)) => Some((conn, session)),
+            _ => None,
+        }
     }
 
     #[expect(
@@ -397,7 +405,7 @@ impl AsyncWinHttpRequest {
         }
     }
 
-    fn active_handle(&self) -> Result<*mut c_void, HttpError> {
+    pub(super) fn active_handle(&self) -> Result<*mut c_void, HttpError> {
         let state = lock_or_recover(&self.ctx.state, "winhttp_async_state");
         state.core.check_open(state.handle.is_null())?;
         Ok(state.handle)
