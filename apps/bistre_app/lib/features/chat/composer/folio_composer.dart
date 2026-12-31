@@ -60,6 +60,13 @@ class _FolioComposerState extends State<FolioComposer> {
     focusNode: widget.focusNode,
     isMounted: () => mounted,
   );
+  late final Listenable _triggerStoresListenable = Listenable.merge(
+    <Listenable>[
+      widget.controller.catalog,
+      widget.controller.threadStore,
+      widget.controller.prefs,
+    ],
+  );
   late final _contentInsertion = ContentInsertionConfiguration(
     allowedMimeTypes: kComposerInsertedImageMimeTypes,
     onContentInserted: (c) {
@@ -106,41 +113,40 @@ class _FolioComposerState extends State<FolioComposer> {
   Widget _buildTriggerMenu(BistreLocalizationController l10n) =>
       ValueListenableBuilder<ComposerTriggerState>(
         valueListenable: _session.triggerState,
-        builder: (context, trigger, _) => ListenableBuilder(
-          listenable: Listenable.merge([
-            widget.controller.catalog,
-            widget.controller.threadStore,
-            widget.controller.prefs,
-          ]),
-          builder: (context, _) {
-            if (trigger.prefix.isEmpty) return _bannerMotion(false, null);
-            final result = _session.buildTriggerResult(l10n);
-            final items = result.items;
-            if (items.isEmpty) return _bannerMotion(false, null);
-            final title = l10n.t(
-              trigger.prefix == '/'
-                  ? L10nKey.composerSlashTitle
-                  : L10nKey.composerMentionTitle,
-            );
-            return _bannerMotion(
-              true,
-              ValueListenableBuilder<int>(
-                valueListenable: _session.triggerSelectedIndex,
-                builder: (context, selectedIndex, _) => ComposerTriggerMenu(
-                  title: title,
-                  items: items,
-                  totalCount: result.totalCount,
-                  query: trigger.query,
-                  selectedIndex: selectedIndex.clamp(0, items.length - 1),
-                  reduceMotionOverride: widget.controller.reduceMotionOverride,
-                  onHoverIndex: _session.setTriggerSelectedIndex,
-                  onSelect: (item) =>
-                      _session.applyTriggerOption(item.token, l10n),
+        builder: (context, trigger, _) {
+          if (trigger.prefix.isEmpty) return _bannerMotion(false, null);
+          return ListenableBuilder(
+            listenable: _triggerStoresListenable,
+            builder: (context, _) {
+              final result = _session.buildTriggerResult(l10n);
+              final items = result.items;
+              if (items.isEmpty) return _bannerMotion(false, null);
+              final title = l10n.t(
+                trigger.prefix == '/'
+                    ? L10nKey.composerSlashTitle
+                    : L10nKey.composerMentionTitle,
+              );
+              return _bannerMotion(
+                true,
+                ValueListenableBuilder<int>(
+                  valueListenable: _session.triggerSelectedIndex,
+                  builder: (context, selectedIndex, _) => ComposerTriggerMenu(
+                    title: title,
+                    items: items,
+                    totalCount: result.totalCount,
+                    query: trigger.query,
+                    selectedIndex: selectedIndex.clamp(0, items.length - 1),
+                    reduceMotionOverride:
+                        widget.controller.reduceMotionOverride,
+                    onHoverIndex: _session.setTriggerSelectedIndex,
+                    onSelect: (item) =>
+                        _session.applyTriggerOption(item.token, l10n),
+                  ),
                 ),
-              ),
-            );
-          },
-        ),
+              );
+            },
+          );
+        },
       );
 
   String _resolvePlaceholder(BistreLocalizationController l10n) =>
