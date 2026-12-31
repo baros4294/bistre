@@ -235,6 +235,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                         ? globalPid
                         : providers.first.id,
                     searchable: true,
+                    formField: true,
+                    controlWidth: kDefaultModelsControlWidth,
+                    minMenuWidth: kDefaultModelsControlWidth,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
                     options: providerDropdownOptions(providers),
                     onSelected: (id) {
@@ -246,12 +249,13 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               anchorKey: 'providers.default_model',
               label: t(L10nKey.settingsAssistantsDefaultModel),
               clampedTrailing: true,
+              maxTrailingWidth: kDefaultModelsControlWidth,
               trailing: ModelPickerField(
                 controller: ctrl,
                 providerId: globalPid,
                 textController: _ctrl(_DmSlot.globalModel),
                 focusNode: _node(_DmSlot.globalModel),
-                compact: true,
+                formField: true,
                 semanticsLabel: t(L10nKey.settingsAssistantsDefaultModel),
                 placeholder: t(L10nKey.settingsAssistantsDefaultModel),
                 onSelectedModel: (id) => _patch(dm.copyWith(globalModelId: id)),
@@ -261,6 +265,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               controller: ctrl,
               sectionIds: const ['default_models.behavior'],
               wrapInSection: false,
+              dropdownWidth: kDefaultModelsControlWidth,
+              formFieldDropdowns: true,
             ),
             BistreSettingRow(
               anchorKey: 'providers.disabled_thinking_levels',

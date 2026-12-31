@@ -178,7 +178,7 @@ class BistreDropdownOptionRow<T> extends StatelessWidget {
                         : const Color(0x00000000)),
             ),
           ),
-          child: BistreSpacing.xy(10, 8).pad(
+          child: BistreSpacing.xy(12, 9).pad(
             bistreRow(
               [
                 if (option.leading != null) option.leading!,
@@ -220,7 +220,7 @@ class BistreSearchableDropdownBody<T> extends StatelessWidget {
     required this.onDismiss,
     this.searchPlaceholder,
     this.searchFieldKey,
-    this.listMaxHeight = 250,
+    this.listMaxHeight = 300,
   });
 
   final List<BistreDropdownOption<T>> options;

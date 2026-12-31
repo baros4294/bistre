@@ -236,40 +236,38 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       : theme.borderControl.withValues(alpha: 0);
 
   Widget _buildGlidingPill(BistreThemeData theme, AnimationController anim) =>
-      Positioned.fill(
-        child: IgnorePointer(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final rtl = Directionality.of(context) == TextDirection.rtl;
-              return RepaintBoundary(
-                child: AnimatedBuilder(
-                  animation: anim,
-                  builder: (_, _) {
-                    final rect = _currentPillRect();
-                    if (rect == null) return const SizedBox.shrink();
-                    final dx = rtl
-                        ? rect.right - constraints.maxWidth
-                        : rect.left;
-                    return Align(
-                      alignment: AlignmentDirectional.topStart,
-                      child: Transform.translate(
-                        offset: Offset(dx, rect.top),
-                        child: SizedBox(
-                          width: rect.width,
-                          height: rect.height,
-                          child: bistrePanel(
-                            theme.bgElevated,
-                            radius: BistreRadius.control,
-                            border: _pillBorder(theme, active: true),
-                          ),
+      IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final rtl = Directionality.of(context) == TextDirection.rtl;
+            return RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: anim,
+                builder: (_, _) {
+                  final rect = _currentPillRect();
+                  if (rect == null) return const SizedBox.shrink();
+                  final dx = rtl
+                      ? rect.right - constraints.maxWidth
+                      : rect.left;
+                  return Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: Transform.translate(
+                      offset: Offset(dx, rect.top),
+                      child: SizedBox(
+                        width: rect.width,
+                        height: rect.height,
+                        child: bistrePanel(
+                          theme.bgElevated,
+                          radius: BistreRadius.control,
+                          border: _pillBorder(theme, active: true),
                         ),
                       ),
-                    );
-                  },
-                ),
-              );
-            },
-          ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
         ),
       );
 
@@ -304,12 +302,17 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       ),
     );
     final anim = _pillAnim;
-    return !_gliding || anim == null
-        ? row
-        : Stack(
-            clipBehavior: Clip.none,
-            children: [_buildGlidingPill(theme, anim), row],
-          );
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: _gliding && anim != null
+              ? _buildGlidingPill(theme, anim)
+              : const SizedBox.shrink(),
+        ),
+        row,
+      ],
+    );
   }
 
   Widget _buildContent(
@@ -399,6 +402,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           insetFocusRing: true,
           onTap: option.enabled
               ? () {
+                  if (option.value == widget.selected) return;
                   BistreHaptics.selection();
                   widget.onSelected(option.value);
                 }
@@ -419,7 +423,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                       ? hoverPressTint(theme, pressed: pressed)
                       : null);
             return EaseDecoration(
-              snap: pressed,
+              snap: pressed || _gliding,
               decoration: bistreBox(
                 color: bg,
                 radius: BistreRadius.control,

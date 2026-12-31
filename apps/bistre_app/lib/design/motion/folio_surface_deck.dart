@@ -198,17 +198,16 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
   ) {
     final child = widget.itemBuilder!(context, i);
     final drv = _driver;
-    if (!active || drv == null || slidePx <= 0.0 || _stepSign == 0.0) {
-      return child;
-    }
     return AnimatedBuilder(
-      animation: drv.animation,
+      animation: active && drv != null
+          ? drv.animation
+          : kAlwaysCompleteAnimation,
       child: child,
       builder: (_, c) {
-        final dx = _stepSign * rtl * slidePx * (1.0 - drv.value);
-        return dx == 0.0
-            ? c!
-            : Transform.translate(offset: Offset(dx, 0), child: c);
+        final dx = !active || drv == null || slidePx <= 0.0 || _stepSign == 0.0
+            ? 0.0
+            : _stepSign * rtl * slidePx * (1.0 - drv.value);
+        return Transform.translate(offset: Offset(dx, 0), child: c);
       },
     );
   }

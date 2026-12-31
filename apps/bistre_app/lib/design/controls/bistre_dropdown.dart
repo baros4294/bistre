@@ -215,7 +215,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         : widget.minMenuWidth;
     final preferred = math.max(
       minW,
-      math.max(triggerW, math.min(widest, 360.0)),
+      math.max(triggerW, math.min(widest, 420.0)),
     );
     return PopoverPlacement.popoverWidthFor(context, preferred);
   }
@@ -411,7 +411,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       onDismiss: () => _closeMenu(restoreFocus: true),
       preferredWidth: width,
       minWidth: width,
-      preferredMaxHeight: 320,
+      preferredMaxHeight: _useSearch ? 380 : 320,
       alignStart: widget.alignStart,
       preferAbove: widget.preferAbove,
       preferBelow: !widget.preferAbove,
