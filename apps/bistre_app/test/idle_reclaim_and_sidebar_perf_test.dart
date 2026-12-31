@@ -232,6 +232,33 @@ void main() {
     expect(l10n.t(L10nKey.sidebarNewFolio), viTitle);
   });
 
+  test(
+    'clearDecodeCaches does not corrupt shared non-rehydratable catalogs',
+    () {
+      final arBytes = File('assets/l10n/ar.bin.gz').readAsBytesSync();
+      final sharedAr = decodeLocaleCatalogBinGz(
+        'ar',
+        Uint8List.fromList(arBytes),
+      );
+      final expected = sharedAr.lookup(L10nKey.sidebarNewFolio);
+      expect(expected, isNotNull);
+
+      final l10n = BistreLocalizationController(
+        catalogs: <String, BistreLocaleCatalog>{
+          'en': BistreLocalizationController.embeddedEnglishCatalog,
+          'ar': sharedAr,
+        },
+      );
+      addTearDown(l10n.dispose);
+
+      l10n.clearDecodeCaches();
+      expect(l10n.hasHydratedLocale('ar'), isFalse);
+      sharedAr.evictDecodedTable();
+      expect(sharedAr.hasDecodedTable, isTrue);
+      expect(sharedAr.lookup(L10nKey.sidebarNewFolio), expected);
+    },
+  );
+
   test('refreshAfterRun gates health, storageStats, and recent runs on view visibility', () async {
     final gw = RecordingStubGateway(seedConnectedOpenAi: true);
     final chat = gw.seedThread(title: 'Gated');

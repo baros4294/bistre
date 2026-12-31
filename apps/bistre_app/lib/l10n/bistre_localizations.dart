@@ -138,7 +138,7 @@ class BistreLocalizationController extends ChangeNotifier {
           continue;
         }
         if (kLazyLocaleAssets.contains(code)) {
-          cat.evictDecodedTable();
+          cat.clearCache();
           evictKeys.add(code);
           continue;
         }

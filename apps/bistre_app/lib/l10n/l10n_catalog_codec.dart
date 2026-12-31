@@ -70,7 +70,8 @@ class BistreLocaleCatalog {
   /// Clears any on-demand decoded UTF-8 string cache entries.
   void clearCache() => _table?.clearCache();
 
-  /// Releases decompressed UTF-8 byte, offset, and length buffers plus decode cache.
+  /// Releases decompressed UTF-8 byte, offset, and length buffers when the
+  /// catalog can rehydrate from gzip, and always clears the decode cache.
   void evictDecodedTable() => _table?.evictDecodedTable();
 
   /// Returns the non-empty message for [key], or `null` if absent or empty.
@@ -113,6 +114,7 @@ final class _Utf8Table {
 
   void evictDecodedTable() {
     _cache.clear();
+    if (_gzipLatin1 == null) return;
     _bytes = null;
     _offsets = null;
     _lengths = null;
