@@ -2,6 +2,12 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.2.2
+
+### Fixed
+
+- keep press/motion topology stable and mount modal overlays after boot (#1360)
+
 ## v3.2.1
 
 ### Fixed
