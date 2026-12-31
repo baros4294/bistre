@@ -36,6 +36,52 @@ fn job_object_applies_cpu_memory_limits() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn spawn_contained_windows_process_fails_closed_on_job_assign_failure() -> std::io::Result<()> {
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    let dir = tempfile::tempdir()?;
+    let marker = dir.path().join("resumed.txt");
+    let job = super::KillOnCloseJob::with_active_process_limit(1)
+        .ok_or_else(|| std::io::Error::other("failed to create limited job object"))?;
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Unit test constructs std::process::Command inputs for spawn_contained_windows_process."
+    )]
+    let mut blocker_cmd = std::process::Command::new("cmd.exe");
+    blocker_cmd.arg("/K");
+    let blocker = super::spawn_contained_windows_process(
+        &blocker_cmd,
+        [true, false, false],
+        CREATE_NO_WINDOW,
+        &job,
+    )?;
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Unit test constructs std::process::Command inputs for spawn_contained_windows_process."
+    )]
+    let mut denied_cmd = std::process::Command::new("cmd.exe");
+    denied_cmd.args(["/C", &format!("echo resumed > \"{}\"", marker.display())]);
+    let failed = super::spawn_contained_windows_process(
+        &denied_cmd,
+        [false, false, false],
+        CREATE_NO_WINDOW,
+        &job,
+    );
+
+    assert!(job.terminate());
+    let _status = blocker.wait_blocking()?;
+    assert!(failed.is_err());
+    assert!(
+        std::fs::symlink_metadata(&marker).is_err(),
+        "suspended process must never resume when job assignment fails"
+    );
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn unix_pgroup_guard_tracks_armed_disarms() {
@@ -45,20 +91,30 @@ fn unix_pgroup_guard_tracks_armed_disarms() {
     let armed = Arc::new(AtomicBool::new(true));
     let guard = super::UnixProcessGroupGuard::new(std::process::id(), Arc::clone(&armed));
     assert!(guard.is_armed());
-    #[cfg(target_os = "linux")]
-    assert!(guard.has_pidfd());
     guard.disarm();
     assert!(!guard.is_armed());
     assert!(!guard.kill_tree());
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
-fn try_open_pidfd_rejects_reserved_pids() {
-    assert!(super::try_open_pidfd(0).is_none());
-    assert!(super::try_open_pidfd(1).is_none());
-    assert!(super::try_open_pidfd(u32::MAX).is_none());
-    assert!(super::try_open_pidfd(std::process::id()).is_some());
+fn observe_unix_child_exited_rejects_reserved_pids_preserves_zombie() -> std::io::Result<()> {
+    for invalid in [0, 1, u32::MAX] {
+        let err = super::observe_unix_child_exited(invalid, false);
+        assert_eq!(
+            err.err().map(|e| e.kind()),
+            Some(std::io::ErrorKind::InvalidInput)
+        );
+    }
+
+    let pid = super::spawn_test_sleeper_pgroup()?;
+    assert!(!super::observe_unix_child_exited(pid, false)?);
+    assert!(super::kill_process_group(pid));
+    assert!(super::observe_unix_child_exited(pid, true)?);
+    // WNOWAIT must leave the zombie unreaped so waitpid still collects its signal.
+    let sig = super::reap_test_child_signal(pid, false);
+    assert_eq!(sig, Some(libc::SIGKILL));
+    Ok(())
 }
 
 #[cfg(unix)]

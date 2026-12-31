@@ -10,7 +10,6 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[cfg(feature = "cap-fs")]
 use cap_std::fs::Dir;
 
 pub use bistre_protocol::normalize_windows_verbatim;
@@ -171,7 +170,6 @@ fn open_file_nofollow_inner(
 
 /// Atomically renames `src` to `dst` inside `dir` without overwriting an existing `dst`
 /// and without escaping the `cap_std::fs::Dir` capability handle.
-#[cfg(feature = "cap-fs")]
 pub fn rename_noreplace_in_dir(dir: &Dir, src: &Path, dst: &Path) -> io::Result<()> {
     dir.hard_link(src, dir, dst).map_err(ops::map_cap_err)?;
     if let Err(err) = dir.remove_file(src).map_err(ops::map_cap_err) {

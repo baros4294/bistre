@@ -1487,3 +1487,150 @@ fn persist_branch_fold_rejects_invalid_fold_node() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn persist_branch_fold_remaps_absorbed_agent_run_root() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_run_root.sqlite"))?;
+    let thread = storage.create_thread(None, "FoldRunRoot", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "keep-prefix".to_owned(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "run-root-absorbed".to_owned(),
+        None,
+    )?;
+    let n3 = storage.append_node(
+        thread.id.clone(),
+        Some(n2.id.clone()),
+        NodeRole::User,
+        "folded-head".to_owned(),
+        None,
+    )?;
+    let n4 = storage.append_node(
+        thread.id.clone(),
+        Some(n3.id.clone()),
+        NodeRole::Assistant,
+        "tail-node".to_owned(),
+        None,
+    )?;
+    let run = storage.create_agent_run(crate::CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(n2.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    let prefix_run = storage.create_agent_run(crate::CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(n1.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+
+    let (id1, id3, id4) = (
+        NodeId::parse(&n1.id)?,
+        NodeId::parse(&n3.id)?,
+        NodeId::parse(&n4.id)?,
+    );
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![id1, id3],
+        NodePayload::BranchFold {
+            summary: "[Folded 2 nodes]".to_owned(),
+            folded_branch_head: id3,
+            folded_count: 2,
+        },
+        100,
+    )?;
+    let new_n4 = DagNode::new(
+        thread.id.clone(),
+        vec![fold.id],
+        msg_payload(NodeRole::Assistant, "tail-node"),
+        200,
+    )?;
+    let new_n4_id = new_n4.id;
+    storage.persist_branch_fold(&id4, &fold, &[new_n4], &[(id4, new_n4_id)])?;
+
+    let reloaded = storage.get_agent_run(&run.id)?.ok_or("missing run")?;
+    assert_eq!(
+        reloaded.root_node_id.as_deref(),
+        Some(fold.id.to_hex().as_str())
+    );
+    let prefix_reloaded = storage
+        .get_agent_run(&prefix_run.id)?
+        .ok_or("missing prefix run")?;
+    assert_eq!(
+        prefix_reloaded.root_node_id.as_deref(),
+        Some(n1.id.as_str()),
+        "kept prefix ancestor must not be remapped"
+    );
+    Ok(())
+}
+
+#[test]
+fn verify_fold_remap_lineage_rejects_lingering_folded_run_root() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fold_verify.sqlite"))?;
+    let thread = storage.create_thread(None, "FoldVerify", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "folded-root".to_owned(),
+        None,
+    )?;
+    let _run = storage.create_agent_run(crate::CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(n1.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    let id1 = NodeId::parse(&n1.id)?;
+    let fold = DagNode::new(
+        thread.id.clone(),
+        vec![id1],
+        NodePayload::BranchFold {
+            summary: "[Folded 1 node]".to_owned(),
+            folded_branch_head: id1,
+            folded_count: 1,
+        },
+        100,
+    )?;
+    storage.put_dag_node(fold.clone())?;
+    let tid = thread.id.clone();
+    let head_hex = fold.id.to_hex().as_str().to_owned();
+    let folded_ids = vec![n1.id.clone()];
+    let err = storage
+        .write_tx(move |tx| {
+            crate::dag::mutations::verify_fold_remap_lineage_in_tx(
+                tx,
+                &tid,
+                &head_hex,
+                &folded_ids,
+                &[],
+            )
+        })
+        .err()
+        .ok_or("expected branch_fold_remap_off_lineage error")?;
+    assert_eq!(
+        err.detail_code.as_deref(),
+        Some("branch_fold_remap_off_lineage")
+    );
+    Ok(())
+}

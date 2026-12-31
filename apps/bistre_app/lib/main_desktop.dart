@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import 'app/bistre_app_bootstrap.dart';
+import 'app/desktop_host_bootstrap.dart';
 import 'app/desktop_self_test.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
-import 'l10n/l10n_keys.g.dart';
 import 'platform/desktop_host.dart';
 
 /// Explicit compile-time entrypoint for desktop builds (Linux, Windows, macOS).
@@ -28,15 +28,19 @@ Future<void> main(List<String> args) async {
   debugPrint(
     '[BISTRE_PERF] bootstrap_start_ms=${handles.bootClock.elapsedMilliseconds}',
   );
+  void onAfterBootstrap() =>
+      DesktopHostBootstrap.syncTrayLabels(handles.l10nController);
   if (!tryRunPrewarmedDesktopBootstrap(
     bootClock: handles.bootClock,
     folioController: handles.folioController,
+    onAfterBootstrap: onAfterBootstrap,
   )) {
     unawaited(
       runBistreBootstrap(
         bootClock: handles.bootClock,
         l10nController: handles.l10nController,
         folioController: handles.folioController,
+        onAfterBootstrap: onAfterBootstrap,
       ),
     );
   }
@@ -49,13 +53,6 @@ Future<void> main(List<String> args) async {
   );
 }
 
-void _syncTrayLabels(BistreLocalizationController l10n) => unawaited(
-  BistreDesktopHost.setTrayLabels(
-    open: l10n.t(L10nKey.trayOpen),
-    quit: l10n.t(L10nKey.trayQuit),
-  ),
-);
-
 /// Desktop root app widget wired exclusively to desktop host listeners and [FolioShellScreen].
 class BistreDesktopApp extends StatelessWidget {
   const BistreDesktopApp({
@@ -67,31 +64,17 @@ class BistreDesktopApp extends StatelessWidget {
   final BistreLocalizationController l10nController;
   final FolioController folioController;
 
-  void _onHostPaste() {
-    final ctx = FocusManager.instance.primaryFocus?.context;
-    if (ctx == null || !ctx.mounted) return;
-    Actions.maybeInvoke<PasteTextIntent>(
-      ctx,
-      const PasteTextIntent(SelectionChangedCause.keyboard),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => BistreAppShellHost(
     l10nController: l10nController,
     folioController: folioController,
     deferHostListenersUntilReady: true,
-    onLanguageChanged: () => _syncTrayLabels(l10nController),
-    onAttachPlatformListeners: (ctrl) {
-      void onBounds(DesktopWindowBounds bounds) =>
-          unawaited(ctrl.persistWindowBounds(bounds));
-      BistreDesktopHost.attachWindowBoundsListener(onBounds);
-      BistreDesktopHost.attachHostPasteListener(_onHostPaste);
-      return () {
-        BistreDesktopHost.detachWindowBoundsListener(onBounds);
-        BistreDesktopHost.detachHostPasteListener(_onHostPaste);
-      };
-    },
+    onLanguageChanged: () =>
+        DesktopHostBootstrap.syncTrayLabels(l10nController),
+    onAttachPlatformListeners: DesktopHostBootstrap.attachHostListeners,
+    onPostFirstFrame: (ctrl, isMounted) => unawaited(
+      DesktopHostBootstrap.drainPendingLinuxHandoffs(ctrl, isMounted),
+    ),
     home: FolioShellScreen(controller: folioController),
   );
 }

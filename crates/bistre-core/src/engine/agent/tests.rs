@@ -1684,3 +1684,83 @@ async fn delayed_auto_resume_does_not_displace_live_user_turn()
         .await;
     Ok(())
 }
+
+#[test]
+fn resolve_latest_branch_node_follows_post_fold_after_root_remap()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::{NodeRole, ThreadMode};
+
+    let dir = tempfile::tempdir()?;
+    let storage = bistre_storage::StorageHandle::open(dir.path().join("fold_resume.db"))?;
+    let thread = storage.create_thread(None, "FoldResume", ThreadMode::Act, None, None)?;
+    let n1 = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "turn-1".to_owned(),
+        None,
+    )?;
+    let n2 = storage.append_node(
+        thread.id.clone(),
+        Some(n1.id.clone()),
+        NodeRole::Assistant,
+        "turn-2".to_owned(),
+        None,
+    )?;
+    let run = storage.create_agent_run(crate::CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(n1.id.clone()),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+
+    let (id1, id2) = (
+        bistre_protocol::NodeId::parse(&n1.id)?,
+        bistre_protocol::NodeId::parse(&n2.id)?,
+    );
+    let fold = bistre_protocol::DagNode::new(
+        thread.id.clone(),
+        vec![id1],
+        bistre_protocol::NodePayload::BranchFold {
+            summary: "[Folded 1 node]".to_owned(),
+            folded_branch_head: id1,
+            folded_count: 1,
+        },
+        100,
+    )?;
+    let new_n2 = bistre_protocol::DagNode::new(
+        thread.id.clone(),
+        vec![fold.id],
+        bistre_protocol::NodePayload::Message {
+            role: NodeRole::Assistant,
+            content: "turn-2".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        200,
+    )?;
+    let new_n2_id = new_n2.id;
+    storage.persist_branch_fold(&id2, &fold, &[new_n2], &[(id2, new_n2_id)])?;
+    let post_fold = storage.append_node(
+        thread.id.clone(),
+        Some(new_n2_id.to_hex().as_str().to_owned()),
+        NodeRole::User,
+        "post-fold-work".to_owned(),
+        None,
+    )?;
+
+    let reloaded = storage.get_agent_run(&run.id)?.ok_or("missing run")?;
+    assert_eq!(
+        reloaded.root_node_id.as_deref(),
+        Some(fold.id.to_hex().as_str())
+    );
+    let nodes = storage.list_nodes(&thread.id)?;
+    let latest = resolve_latest_branch_node(&nodes, reloaded.root_node_id.as_deref());
+    assert_eq!(latest.as_deref(), Some(post_fold.id.as_str()));
+    storage.shutdown()?;
+    Ok(())
+}

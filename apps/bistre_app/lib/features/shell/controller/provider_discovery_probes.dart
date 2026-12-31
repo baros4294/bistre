@@ -169,11 +169,11 @@ mixin _ProviderDiscoveryProbes on _ProviderCatalogBase {
         );
       }, ('', ''));
 
-  Future<void> saveProviderOverrides({
+  Future<bool> saveProviderOverrides({
     required String providerId,
     required String headersJson,
     required String bodyJson,
-  }) => _folio.guardVoid(() async {
+  }) => _folio.guardBool(() async {
     await _gw.saveProviderOverrides(
       providerId: providerId,
       headersJson: headersJson,

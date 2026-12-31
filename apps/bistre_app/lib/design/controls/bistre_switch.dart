@@ -234,6 +234,10 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     return (off, theme.onAccentWax);
   }
 
+  /// Resolves the outer OFF-state track border color for contrast verification and painting.
+  Color resolveOffBorder() =>
+      enabled ? theme.borderControl : theme.borderHairline;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
@@ -262,12 +266,8 @@ class ArchitecturalSwitchPainter extends CustomPainter {
       );
     }
 
-    // 2. Outer 1 px hairline boundary (`borderControl` in High Contrast / hover).
-    final offBorder = !enabled
-        ? theme.borderHairline
-        : (theme.reducedEffects || hovered)
-        ? theme.borderControl
-        : theme.borderHairline;
+    // 2. Outer 1 px control boundary (`borderControl` when enabled, hairline when disabled).
+    final offBorder = resolveOffBorder();
     final onBorder = !enabled
         ? theme.borderHairline
         : theme.reducedEffects

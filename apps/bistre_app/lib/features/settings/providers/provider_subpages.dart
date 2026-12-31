@@ -32,6 +32,9 @@ class ProviderAdvancedSubpage extends StatefulWidget {
     required this.bodyFocus,
     required this.onBack,
     required this.onSaved,
+    this.savedHeadersJson = '',
+    this.savedBodyJson = '',
+    this.onOverridesSaved,
     this.configLoaded = true,
   });
 
@@ -42,6 +45,8 @@ class ProviderAdvancedSubpage extends StatefulWidget {
   final FocusNode headersFocus, bodyFocus;
   final VoidCallback onBack;
   final ValueChanged<ProviderAdvancedConfig> onSaved;
+  final String savedHeadersJson, savedBodyJson;
+  final void Function(String headersJson, String bodyJson)? onOverridesSaved;
   final bool configLoaded;
 
   @override
@@ -53,12 +58,20 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
   late ProviderAdvancedConfig _cfg;
   final TextEditingController _endpointCtrl = TextEditingController();
   final FocusNode _endpointFocus = FocusNode();
+  late String _savedHeaders = widget.savedHeadersJson;
+  late String _savedBody = widget.savedBodyJson;
+  bool _deactivating = false;
+
+  bool get _isOverridesDirty =>
+      widget.headersCtrl.text != _savedHeaders ||
+      widget.bodyCtrl.text != _savedBody;
 
   @override
   void initState() {
     super.initState();
     _cfg = widget.initialConfig;
     _endpointCtrl.text = _cfg.endpointPathOverride;
+    _endpointFocus.addListener(_onEndpointFocusChanged);
     widget.headersCtrl.addListener(_onOverridesChanged);
     widget.bodyCtrl.addListener(_onOverridesChanged);
   }
@@ -80,39 +93,112 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         _endpointCtrl.text = _cfg.endpointPathOverride;
       }
     }
+    if (switched ||
+        oldWidget.savedHeadersJson != widget.savedHeadersJson ||
+        oldWidget.savedBodyJson != widget.savedBodyJson) {
+      _savedHeaders = widget.savedHeadersJson;
+      _savedBody = widget.savedBodyJson;
+    }
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _deactivating = false;
+  }
+
+  @override
+  void deactivate() {
+    _deactivating = true;
+    _commitEndpointOverride(fromDeactivate: true);
+    super.deactivate();
   }
 
   @override
   void dispose() {
+    _endpointFocus.removeListener(_onEndpointFocusChanged);
     widget.headersCtrl.removeListener(_onOverridesChanged);
     widget.bodyCtrl.removeListener(_onOverridesChanged);
     disposeNotifiers([_endpointCtrl, _endpointFocus]);
     super.dispose();
   }
 
+  void _onEndpointFocusChanged() {
+    if (mounted && !_deactivating && !_endpointFocus.hasFocus) {
+      _commitEndpointOverride();
+    }
+  }
+
+  void _commitEndpointOverride({bool fromDeactivate = false}) {
+    if (!widget.configLoaded || isImeComposing(_endpointCtrl.value)) return;
+    final nextPath = _endpointCtrl.text.trim();
+    if (nextPath == _cfg.endpointPathOverride) return;
+    final next = _cfg.copyWith(endpointPathOverride: nextPath);
+    if (fromDeactivate) {
+      _cfg = next;
+      unawaited(
+        widget.controller.providerCatalogController.saveProviderAdvanced(
+          widget.provider.id,
+          next,
+        ),
+      );
+      return;
+    }
+    _patch(next);
+  }
+
   void _onOverridesChanged() {
     if (mounted) setState(() {});
   }
 
-  void _saveOverrides(BistreLocalizationController l10n) {
-    if (!widget.configLoaded) return;
+  void _discardOverrides() {
+    widget.headersCtrl.text = _savedHeaders;
+    widget.bodyCtrl.text = _savedBody;
+    setState(() {});
+  }
+
+  bool _validateAndFocusOverrides(BistreLocalizationController l10n) {
     if (validateProviderHeadersJson(widget.headersCtrl.text, l10n) != null) {
       widget.headersFocus.requestFocus();
       setState(() {});
-      return;
+      return false;
     }
     if (validateProviderBodyJson(widget.bodyCtrl.text, l10n) != null) {
       widget.bodyFocus.requestFocus();
       setState(() {});
-      return;
+      return false;
     }
-    unawaited(
-      widget.controller.providerCatalogController.saveProviderOverrides(
-        providerId: widget.provider.id,
-        headersJson: widget.headersCtrl.text,
-        bodyJson: widget.bodyCtrl.text,
-      ),
-    );
+    return true;
+  }
+
+  Future<bool> _saveOverrides(BistreLocalizationController l10n) async {
+    if (!widget.configLoaded || !_validateAndFocusOverrides(l10n)) {
+      return false;
+    }
+    final headers = widget.headersCtrl.text;
+    final body = widget.bodyCtrl.text;
+    final ok = await widget.controller.providerCatalogController
+        .saveProviderOverrides(
+          providerId: widget.provider.id,
+          headersJson: headers,
+          bodyJson: body,
+        );
+    if (ok) {
+      _savedHeaders = headers;
+      _savedBody = body;
+      widget.onOverridesSaved?.call(headers, body);
+      if (mounted) setState(() {});
+    }
+    return ok;
+  }
+
+  void _handleBack(BistreLocalizationController l10n) {
+    _commitEndpointOverride();
+    if (widget.configLoaded && _isOverridesDirty) {
+      if (!_validateAndFocusOverrides(l10n)) return;
+      unawaited(_saveOverrides(l10n));
+    }
+    widget.onBack();
   }
 
   void _patch(ProviderAdvancedConfig next) => unawaited(_persist(next));
@@ -196,20 +282,14 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
             color: theme.inkPrimary,
           ),
         ),
-        BistreSettingRow(
+        SettingsInputRow(
           label: l10n.t(L10nKey.settingsProviderEndpointOverride),
-          bottom: SettingsInputActionBar(
-            controller: _endpointCtrl,
-            focusNode: _endpointFocus,
-            placeholder: l10n.t(L10nKey.placeholderEndpointPath),
-            semanticsLabel: l10n.t(L10nKey.settingsProviderEndpointOverride),
-            actionLabel: l10n.t(L10nKey.threadSave),
-            actionEnabled: widget.configLoaded,
-            technical: true,
-            onSubmit: () => _patch(
-              _cfg.copyWith(endpointPathOverride: _endpointCtrl.text.trim()),
-            ),
-          ),
+          controller: _endpointCtrl,
+          focusNode: _endpointFocus,
+          placeholder: l10n.t(L10nKey.placeholderEndpointPath),
+          textDirection: TextDirection.ltr,
+          technical: true,
+          onSubmitted: _commitEndpointOverride,
         ),
         settingsDropdownRow(
           dropdownKey: const ValueKey('provider_auth_mode_dropdown'),
@@ -362,8 +442,6 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
       l10n,
     );
     final bodyError = validateProviderBodyJson(widget.bodyCtrl.text, l10n);
-    final canSave =
-        widget.configLoaded && headersError == null && bodyError == null;
     return BistreSettingsSection(
       title: l10n.t(L10nKey.chatReasoningEffort),
       children: [
@@ -400,13 +478,12 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
           errorText: bodyError,
           maxLines: 3,
           technical: true,
-          bottomExtra: EngravedButton(
-            key: const Key('provider_overrides_save'),
-            label: l10n.t(L10nKey.threadSave),
-            primary: true,
-            compact: true,
-            onPressed: canSave ? () => _saveOverrides(l10n) : null,
-          ).align(AlignmentDirectional.centerEnd),
+          bottomExtra: widget.configLoaded && _isOverridesDirty
+              ? SettingsDirtyBar(
+                  onSave: () => unawaited(_saveOverrides(l10n)),
+                  onDiscard: _discardOverrides,
+                )
+              : null,
         ),
       ],
     );
@@ -421,7 +498,7 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
     final keepsState = isGemini || wire == 'openai_responses';
     return bistreColumn([
       SettingsSubpageHeader(
-        onBack: widget.onBack,
+        onBack: () => _handleBack(l10n),
         title: l10n.t(L10nKey.settingsProviderAdvancedPageTitle, {
           'name': widget.provider.name,
         }),

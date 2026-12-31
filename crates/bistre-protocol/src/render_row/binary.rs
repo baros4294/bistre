@@ -17,7 +17,13 @@ use super::{
     RenderProjection, RenderRow, RenderTurnPayload, UnfoldBranchResponse,
 };
 
-const BIN_WIRE_VERSION: u8 = 1;
+const BIN_WIRE_VERSION: u8 = 2;
+
+fn row_content_hash(row_bytes: &[u8]) -> u64 {
+    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *blake3::hash(row_bytes).as_bytes();
+    let hash = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
+    if hash == 0 { 1 } else { hash }
+}
 
 #[cold]
 #[inline(never)]
@@ -128,6 +134,7 @@ fn read_row_extras(r: &mut BinReader<'_>) -> WireResult<RowExtras> {
 }
 
 fn write_row(w: &mut BinWriter<'_>, row: &RenderRow) -> WireResult<()> {
+    let start = w.as_mut_vec().len();
     w.str(&row.key)?;
     w.write_u8(row_kind_to_u8(row.kind));
     w.opt_str(row.node_id.as_deref())?;
@@ -146,7 +153,11 @@ fn write_row(w: &mut BinWriter<'_>, row: &RenderRow) -> WireResult<()> {
         Ok(())
     })?;
     w.write_u8(style_to_bits(row.style));
-    write_row_extras(w, row)
+    write_row_extras(w, row)?;
+    let row_bytes = w.as_mut_vec().get(start..).ok_or(WireErr)?;
+    let content_hash = row_content_hash(row_bytes);
+    w.write_u64(content_hash);
+    Ok(())
 }
 
 fn read_row(r: &mut BinReader<'_>) -> WireResult<RenderRow> {
@@ -166,6 +177,7 @@ fn read_row(r: &mut BinReader<'_>) -> WireResult<RenderRow> {
     let actions = r.vec_capped(24, |r| Ok(action_from_u8(r.u8()?)))?;
     let style = style_from_bits(r.u8()?);
     let extras = read_row_extras(r)?;
+    let _content_hash = r.u64()?;
     Ok(RenderRow {
         key,
         kind,
@@ -298,4 +310,18 @@ pub fn encode_unfold_branch_response(resp: &UnfoldBranchResponse) -> BistreResul
 /// Decodes an [`UnfoldBranchResponse`] from compact little-endian binary bytes.
 pub fn decode_unfold_branch_response(bytes: &[u8]) -> BistreResult<UnfoldBranchResponse> {
     decode_unfold_branch_wire(bytes).map_err(|_| decode_err())
+}
+
+#[cfg(test)]
+pub(super) fn encode_row_content_hash(row: &RenderRow) -> BistreResult<u64> {
+    let mut buf = Vec::with_capacity(128);
+    let mut w = BinWriter::new(&mut buf);
+    write_row(&mut w, row).map_err(|_| frame_len_err())?;
+    let tail = buf
+        .len()
+        .checked_sub(8)
+        .and_then(|start| buf.get(start..))
+        .ok_or_else(decode_err)?;
+    let raw: [u8; 8] = tail.try_into().map_err(|_| decode_err())?;
+    Ok(u64::from_le_bytes(raw))
 }

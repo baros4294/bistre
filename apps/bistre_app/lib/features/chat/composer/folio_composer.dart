@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/action_stream.dart'
+    show ActionTriggerKind, ActionTriggerRoute;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart'
@@ -115,22 +117,26 @@ class _FolioComposerState extends State<FolioComposer> {
             final result = _session.buildTriggerResult(l10n);
             final items = result.items;
             if (items.isEmpty) return _bannerMotion(false, null);
+            final title = l10n.t(
+              trigger.prefix == '/'
+                  ? L10nKey.composerSlashTitle
+                  : L10nKey.composerMentionTitle,
+            );
             return _bannerMotion(
               true,
-              ComposerTriggerMenu(
-                title: l10n.t(
-                  trigger.prefix == '/'
-                      ? L10nKey.composerSlashTitle
-                      : L10nKey.composerMentionTitle,
+              ValueListenableBuilder<int>(
+                valueListenable: _session.triggerSelectedIndex,
+                builder: (context, selectedIndex, _) => ComposerTriggerMenu(
+                  title: title,
+                  items: items,
+                  totalCount: result.totalCount,
+                  query: trigger.query,
+                  selectedIndex: selectedIndex.clamp(0, items.length - 1),
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                  onHoverIndex: _session.setTriggerSelectedIndex,
+                  onSelect: (item) =>
+                      _session.applyTriggerOption(item.token, l10n),
                 ),
-                items: items,
-                totalCount: result.totalCount,
-                query: trigger.query,
-                selectedIndex: trigger.selected.clamp(0, items.length - 1),
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-                onHoverIndex: _session.setTriggerSelectedIndex,
-                onSelect: (item) =>
-                    _session.applyTriggerOption(item.token, l10n),
               ),
             );
           },
@@ -343,6 +349,27 @@ class _FolioComposerState extends State<FolioComposer> {
               ? SharedTodoLedgerBar(
                   todos: ctrl.activeTodos,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onCreateTodo: (title) => unawaited(ctrl.createTodo(title)),
+                  onToggleTodo: (todo) =>
+                      unawaited(ctrl.toggleTodoStatus(todo.id)),
+                  onUpdateTodoTitle: (todo, newTitle) =>
+                      unawaited(ctrl.updateTodo(todo.id, title: newTitle)),
+                  onDeleteTodo: (todo) => unawaited(ctrl.deleteTodo(todo.id)),
+                  onOpenProofLink: (todo, link) => unawaited(
+                    dispatchTodoProofLink(
+                      todo,
+                      link,
+                      onRevealNode: (tid, nid) => ctrl.revealNode(
+                        tid.isNotEmpty ? tid : (ctrl.activeThread?.id ?? ''),
+                        nid,
+                      ),
+                      onOpenWebLink: BistreHostBridge.openWebLink,
+                      onOpenFile: BistreHostBridge.openFile,
+                      onCopyText: (text) =>
+                          Clipboard.setData(ClipboardData(text: text)),
+                      onCopied: () => ctrl.showToast(L10nKey.toastCopied),
+                    ),
+                  ),
                 )
               : null,
         ),

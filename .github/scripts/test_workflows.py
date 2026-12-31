@@ -771,12 +771,39 @@ class WorkflowBehaviorTests(unittest.TestCase):
 
         # Desktop --self-test must execute in Linux and Windows CI + release packaging smoke jobs.
         for wf_name, wf_doc, req_jobs in (
-            ("ci.yml", ci, ("linux-flutter", "windows-desktop")),
+            ("ci.yml", ci, ("linux-desktop", "windows-desktop")),
             ("release.yml", release, ("packaging-smoke-linux", "packaging-smoke-windows")),
         ):
             for job_id in req_jobs:
                 runs = "\n".join(str(s.get("run") or "") for s in (wf_doc["jobs"][job_id].get("steps") or []))
                 self.assertIn("--self-test", runs, f"{wf_name} job {job_id} missing --self-test gate")
+
+        # Windows Flutter cache restore must prefer native bsdtar before subosito/flutter-action
+        # without adding C:\Windows\System32 to GITHUB_PATH (which shadows GNU find/sort in bash).
+        setup_flutter_text = (SCRIPTS_DIR.parent / "actions" / "setup-flutter" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("prefer-windows-bsdtar.sh", setup_flutter_text)
+        self.assertLess(
+            setup_flutter_text.index("prefer-windows-bsdtar.sh"),
+            setup_flutter_text.index("subosito/flutter-action"),
+        )
+        self.assertIn("rm -f cache.tar", setup_flutter_text)
+        self.assertNotIn("Windows\\System32", setup_flutter_text)
+
+        win_release_steps = release["jobs"]["build-desktop-windows"].get("steps") or []
+        bsdtar_idx = next(
+            (i for i, s in enumerate(win_release_steps) if "prefer-windows-bsdtar.sh" in str(s.get("run") or "")),
+            None,
+        )
+        flutter_idx = next(
+            (i for i, s in enumerate(win_release_steps) if "subosito/flutter-action" in str(s.get("uses") or "")),
+            None,
+        )
+        self.assertIsNotNone(bsdtar_idx, "release.yml build-desktop-windows missing prefer-windows-bsdtar.sh")
+        self.assertIsNotNone(flutter_idx, "release.yml build-desktop-windows missing subosito/flutter-action")
+        self.assertLess(bsdtar_idx, flutter_idx)
+        win_release_runs = "\n".join(str(s.get("run") or "") for s in win_release_steps)
+        self.assertIn("rm -f cache.tar", win_release_runs)
+        self.assertNotIn("Windows\\System32", win_release_runs)
 
         writers: dict[str, set[str]] = {}
         for jname, jdef in ci["jobs"].items():
@@ -787,6 +814,90 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     writers.setdefault(pref, set()).add(jname)
         dups = {p: sorted(js) for p, js in writers.items() if len(js) > 1}
         self.assertEqual(dups, {}, f"duplicate cache writers in ci.yml: {dups}")
+
+        self.assertNotIn("linux-rust", ci["jobs"])
+        self.assertIn("linux-rust-lint", ci["jobs"])
+        self.assertIn("linux-rust-test", ci["jobs"])
+        lint_job = ci["jobs"]["linux-rust-lint"]
+        test_job = ci["jobs"]["linux-rust-test"]
+        self.assertEqual(lint_job["name"], "Linux Rust Lint")
+        self.assertEqual(test_job["name"], "Linux Rust Test")
+        self.assertEqual((test_job.get("strategy") or {}).get("fail-fast"), False)
+        self.assertEqual(((test_job.get("strategy") or {}).get("matrix") or {}).get("shard"), [1, 2])
+        for step in test_job.get("steps") or []:
+            uses = str(step.get("uses") or "")
+            if "actions/cache/save@" in uses:
+                self.assertIn("matrix.shard == 1", str(step.get("if") or ""))
+            if "./.github/actions/setup-rust" in uses:
+                self.assertIn("matrix.shard == 1", str((step.get("with") or {}).get("cache-save-if") or ""))
+                self.assertNotIn("components", step.get("with") or {})
+                self.assertNotIn("target", step.get("with") or {})
+                self.assertNotIn("cargo-deny", str((step.get("with") or {}).get("install-tools") or ""))
+        lint_text = yaml.safe_dump(lint_job)
+        test_text = yaml.safe_dump(test_job)
+        test_runs = "\n".join(str(s.get("run") or "") for s in (test_job.get("steps") or []))
+        self.assertNotIn("mold-debs", lint_text)
+        self.assertNotIn("cargo-nextest", lint_text)
+        self.assertNotIn("mingw-debs", test_text)
+        self.assertNotIn("x86_64-pc-windows-gnu", test_text)
+        self.assertNotIn("bistre-tool-bin", test_text)
+        self.assertIn("--workspace --exclude bistre-tool --partition", test_runs)
+        self.assertIn("cargo test --doc --locked --workspace --exclude bistre-tool", test_runs)
+        win_rust_runs = "\n".join(str(s.get("run") or "") for s in (ci["jobs"]["windows-rust"].get("steps") or []))
+        self.assertIn("--workspace --exclude bistre-tool", win_rust_runs)
+        self.assertIn("-p bistre-tool", win_rust_runs)
+
+    def test_prefer_windows_bsdtar_script(self) -> None:
+        bash = _bash()
+        script = SCRIPTS_DIR / "prefer-windows-bsdtar.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            sys_tar = root / "System32" / "tar.exe"
+            git_tar = root / "Git" / "usr" / "bin" / "tar.exe"
+            runner_temp = root / "runner_temp"
+            gh_path = root / "github_path.txt"
+            sys_tar.parent.mkdir(parents=True)
+            git_tar.parent.mkdir(parents=True)
+            runner_temp.mkdir()
+            sys_tar.write_text("#!/bin/sh\necho 'bsdtar 3.7.7'\n", encoding="utf-8")
+            git_tar.write_text("#!/bin/sh\necho 'tar (GNU tar) 1.35'\n", encoding="utf-8")
+            gh_path.write_text("", encoding="utf-8")
+
+            env = {
+                **os.environ,
+                "BISTRE_WIN_SYSTEM_TAR": sys_tar.as_posix(),
+                "BISTRE_WIN_GIT_TAR": git_tar.as_posix(),
+                "RUNNER_TEMP": runner_temp.as_posix(),
+                "GITHUB_PATH": gh_path.as_posix(),
+            }
+            for _ in range(2):
+                res = subprocess.run([bash, script.as_posix()], env=env, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
+            self.assertFalse(git_tar.exists())
+            self.assertTrue(git_tar.with_name("tar.exe.msys2-disabled").is_file())
+            self.assertTrue((runner_temp / "bistre-shims" / "tar.exe").is_file())
+            path_lines = [ln for ln in gh_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(path_lines), 1)
+            self.assertIn("bistre-shims", path_lines[0])
+            self.assertNotIn("System32", path_lines[0])
+
+            # Fail-safe when native Windows tar.exe is absent: leave git tar.exe untouched.
+            git_tar2 = root / "Git2" / "usr" / "bin" / "tar.exe"
+            git_tar2.parent.mkdir(parents=True)
+            git_tar2.write_text("gnu", encoding="utf-8")
+            res_missing = subprocess.run(
+                [bash, script.as_posix()],
+                env={
+                    **env,
+                    "BISTRE_WIN_SYSTEM_TAR": (root / "missing" / "tar.exe").as_posix(),
+                    "BISTRE_WIN_GIT_TAR": git_tar2.as_posix(),
+                },
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res_missing.returncode, 0, res_missing.stderr)
+            self.assertTrue(git_tar2.is_file())
 
 
 if __name__ == "__main__":

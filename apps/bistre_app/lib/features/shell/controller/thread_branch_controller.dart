@@ -20,6 +20,7 @@ class ThreadBranchController {
 
   int _kvExtrasSeq = 0;
   int _todoRefreshSeq = 0;
+  int _todoOptimisticSeq = 0;
   bool _todoRefreshInFlight = false;
 
   Map<String, EngineNode> get unfoldedNodesById => _ts.unfoldedNodesById;
@@ -190,6 +191,171 @@ class ThreadBranchController {
       }, 0);
     } finally {
       if (seq == _todoRefreshSeq) _todoRefreshInFlight = false;
+    }
+  }
+
+  void _setActiveTodos(List<EngineTodoItemRecord> items) {
+    _ts.activeTodos = List<EngineTodoItemRecord>.unmodifiable(items);
+    _folio.notify(StoreMask.thread);
+  }
+
+  void _rollbackTodoMutation(
+    String threadId,
+    BranchStateToken branch,
+    List<EngineTodoItemRecord> previous,
+    String where,
+    Object err,
+  ) {
+    _folio.noteNonFatal(where, err);
+    if (!_folio.isSameBranchState(threadId, branch)) return;
+    _setActiveTodos(previous);
+    _folio.fail(err, threadId: threadId);
+  }
+
+  Future<EngineTodoItemRecord?> createTodo(
+    String title, {
+    String details = '',
+    String status = 'pending',
+    int priority = 0,
+    List<EngineTodoProofLink> proofLinks = const <EngineTodoProofLink>[],
+  }) async {
+    final trimmed = title.trim();
+    final threadId = _ts.activeThread?.id;
+    if (threadId == null || trimmed.isEmpty) return null;
+    final branch = _ts.transitions.branchTokenFor();
+    final leafNodeId = _folio.visibleBranchNodes.lastOrNull?.id;
+    final completedAnchor = status == 'completed' ? leafNodeId : null;
+    final prev = _ts.activeTodos;
+    final tempId = '__optimistic_todo_${++_todoOptimisticSeq}';
+    final nowMs = _folio.now().millisecondsSinceEpoch;
+    final optimistic = EngineTodoItemRecord(
+      id: tempId,
+      threadId: threadId,
+      title: trimmed,
+      details: details,
+      status: status,
+      priority: priority,
+      position: prev.isEmpty ? 0 : prev.last.position + 1,
+      createdAtNodeId: leafNodeId,
+      completedAtNodeId: completedAnchor,
+      proofLinks: proofLinks,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    );
+    _setActiveTodos(<EngineTodoItemRecord>[...prev, optimistic]);
+    try {
+      final created = await _gw.createTodo(
+        threadId: threadId,
+        title: trimmed,
+        details: details,
+        status: status,
+        priority: priority,
+        createdAtNodeId: leafNodeId,
+        completedAtNodeId: completedAnchor,
+        proofLinks: proofLinks,
+      );
+      if (!_folio.isSameBranchState(threadId, branch)) return created;
+      _setActiveTodos(<EngineTodoItemRecord>[
+        for (final item in _ts.activeTodos)
+          if (item.id == tempId) created else item,
+      ]);
+      return created;
+    } on Object catch (err) {
+      _rollbackTodoMutation(threadId, branch, prev, 'create_todo', err);
+      return null;
+    }
+  }
+
+  Future<EngineTodoItemRecord?> toggleTodoStatus(String todoId) {
+    final current = _ts.activeTodos.where((t) => t.id == todoId).firstOrNull;
+    if (current == null) return Future<EngineTodoItemRecord?>.value();
+    final nextStatus = current.isCompleted ? 'pending' : 'completed';
+    return updateTodo(
+      todoId,
+      status: nextStatus,
+      completedAtNodeId: nextStatus == 'completed'
+          ? _folio.visibleBranchNodes.lastOrNull?.id
+          : null,
+    );
+  }
+
+  Future<EngineTodoItemRecord?> updateTodo(
+    String todoId, {
+    String? title,
+    String? details,
+    String? status,
+    int? priority,
+    int? position,
+    String? completedAtNodeId,
+    List<EngineTodoProofLink>? proofLinks,
+  }) async {
+    final threadId = _ts.activeThread?.id;
+    if (threadId == null) return null;
+    final prev = _ts.activeTodos;
+    final idx = prev.indexWhere((t) => t.id == todoId);
+    if (idx < 0) return null;
+    final trimmedTitle = title?.trim();
+    if (title != null && (trimmedTitle == null || trimmedTitle.isEmpty)) {
+      return null;
+    }
+    final branch = _ts.transitions.branchTokenFor();
+    final effectiveCompleted = status == 'completed'
+        ? (completedAtNodeId ?? _folio.visibleBranchNodes.lastOrNull?.id)
+        : completedAtNodeId;
+    final clearCompleted =
+        status != null && status != 'completed' && effectiveCompleted == null;
+    final optimistic = prev[idx].copyWith(
+      title: trimmedTitle,
+      details: details,
+      status: status,
+      priority: priority,
+      position: position,
+      completedAtNodeId: effectiveCompleted,
+      clearCompletedAtNodeId: clearCompleted,
+      proofLinks: proofLinks,
+    );
+    _setActiveTodos(<EngineTodoItemRecord>[
+      for (var i = 0; i < prev.length; i++)
+        if (i == idx) optimistic else prev[i],
+    ]);
+    try {
+      final updated = await _gw.updateTodo(
+        todoId,
+        title: trimmedTitle,
+        details: details,
+        status: status,
+        priority: priority,
+        position: position,
+        completedAtNodeId: effectiveCompleted,
+        proofLinks: proofLinks,
+      );
+      if (!_folio.isSameBranchState(threadId, branch)) return updated;
+      _setActiveTodos(<EngineTodoItemRecord>[
+        for (final item in _ts.activeTodos)
+          if (item.id == todoId) updated else item,
+      ]);
+      return updated;
+    } on Object catch (err) {
+      _rollbackTodoMutation(threadId, branch, prev, 'update_todo', err);
+      return null;
+    }
+  }
+
+  Future<bool> deleteTodo(String todoId) async {
+    final threadId = _ts.activeThread?.id;
+    if (threadId == null) return false;
+    final prev = _ts.activeTodos;
+    if (!prev.any((t) => t.id == todoId)) return false;
+    final branch = _ts.transitions.branchTokenFor();
+    _setActiveTodos(<EngineTodoItemRecord>[
+      for (final item in prev)
+        if (item.id != todoId) item,
+    ]);
+    try {
+      return await _gw.deleteTodo(todoId);
+    } on Object catch (err) {
+      _rollbackTodoMutation(threadId, branch, prev, 'delete_todo', err);
+      return false;
     }
   }
 

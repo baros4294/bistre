@@ -42,6 +42,7 @@ enum _DmSlot {
 class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final SettingsTextFields _fields = SettingsTextFields(_DmSlot.values.length);
+  bool _deactivating = false;
 
   TextEditingController _ctrl(_DmSlot slot) => _fields.ctrl(slot);
   FocusNode _node(_DmSlot slot) => _fields.node(slot);
@@ -51,6 +52,21 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
     super.initState();
     _syncFromController(force: true);
     _clearPendingSection();
+    _node(_DmSlot.titlePrompt).addListener(_onTitlePromptFocusChanged);
+    _node(_DmSlot.transLang).addListener(_onTransLangFocusChanged);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _deactivating = false;
+  }
+
+  @override
+  void deactivate() {
+    _deactivating = true;
+    _flushPendingEdits();
+    super.deactivate();
   }
 
   @override
@@ -103,8 +119,69 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         : text;
   }
 
+  void _onTitlePromptFocusChanged() {
+    if (mounted && !_deactivating && !_node(_DmSlot.titlePrompt).hasFocus) {
+      _commitTitlePrompt();
+    }
+  }
+
+  void _onTransLangFocusChanged() {
+    if (mounted && !_deactivating && !_node(_DmSlot.transLang).hasFocus) {
+      _commitTransLang();
+    }
+  }
+
+  void _commitTitlePrompt() {
+    final ctrl = _ctrl(_DmSlot.titlePrompt);
+    if (isImeComposing(ctrl.value)) return;
+    final dm = widget.controller.modelCatalogController.defaultModels;
+    final nextPrompt = _ownTitlePrompt();
+    if (nextPrompt == dm.titlePromptTemplate) return;
+    _patch(dm.copyWith(titlePromptTemplate: nextPrompt));
+  }
+
+  void _commitTransLang() {
+    final ctrl = _ctrl(_DmSlot.transLang);
+    if (isImeComposing(ctrl.value)) return;
+    final dm = widget.controller.modelCatalogController.defaultModels;
+    final nextLang = ctrl.text.trim();
+    if (nextLang == dm.translationTargetLanguage) return;
+    _patch(dm.copyWith(translationTargetLanguage: nextLang));
+  }
+
+  void _flushPendingEdits() {
+    final titleCtrl = _ctrl(_DmSlot.titlePrompt);
+    final langCtrl = _ctrl(_DmSlot.transLang);
+    final dm = widget.controller.modelCatalogController.defaultModels;
+    final nextPrompt = isImeComposing(titleCtrl.value)
+        ? dm.titlePromptTemplate
+        : _ownTitlePrompt();
+    final nextLang = isImeComposing(langCtrl.value)
+        ? dm.translationTargetLanguage
+        : langCtrl.text.trim();
+    if (nextPrompt == dm.titlePromptTemplate &&
+        nextLang == dm.translationTargetLanguage) {
+      return;
+    }
+    final controller = widget.controller;
+    scheduleMicrotask(() {
+      if (controller.session.disposed) return;
+      final latest = controller.modelCatalogController.defaultModels;
+      unawaited(
+        controller.modelCatalogController.saveDefaultModels(
+          latest.copyWith(
+            titlePromptTemplate: nextPrompt,
+            translationTargetLanguage: nextLang,
+          ),
+        ),
+      );
+    });
+  }
+
   @override
   void dispose() {
+    _node(_DmSlot.titlePrompt).removeListener(_onTitlePromptFocusChanged);
+    _node(_DmSlot.transLang).removeListener(_onTransLangFocusChanged);
     _scrollCtrl.dispose();
     _fields.dispose();
     super.dispose();
@@ -113,6 +190,14 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
   void _patch(DefaultModelsConfig next) => unawaited(
     widget.controller.modelCatalogController.saveDefaultModels(next),
   );
+
+  void _patchLatest(
+    DefaultModelsConfig Function(DefaultModelsConfig dm) update,
+  ) {
+    final controller = widget.controller;
+    if (controller.session.disposed) return;
+    _patch(update(controller.modelCatalogController.defaultModels));
+  }
 
   Future<void> _warmProviderModels(String providerId) async {
     if (providerId.isEmpty) return;
@@ -154,9 +239,12 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       required bool followGlobal,
       required String providerId,
       required _DmSlot slot,
-      required DefaultModelsConfig Function(bool v) patchFollow,
-      required DefaultModelsConfig Function(String pid) patchProvider,
-      required DefaultModelsConfig Function(String mid) patchModel,
+      required DefaultModelsConfig Function(DefaultModelsConfig dm, bool v)
+      patchFollow,
+      required DefaultModelsConfig Function(DefaultModelsConfig dm, String pid)
+      patchProvider,
+      required DefaultModelsConfig Function(DefaultModelsConfig dm, String mid)
+      patchModel,
     }) => BistreSettingRow(
       label: t(L10nKey.settingsDefaultModelsFollowGlobal),
       description: followGlobal ? inherited : null,
@@ -164,7 +252,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         value: followGlobal,
         semanticsLabel: t(L10nKey.settingsDefaultModelsFollowGlobal),
         reduceMotionOverride: ctrl.reduceMotionOverride,
-        onChanged: (v) => _patch(patchFollow(v)),
+        onChanged: (v) => _patchLatest((d) => patchFollow(d, v)),
       ),
       bottomSpacing: !followGlobal ? BistreSpacing.s12 : 0,
       bottom: DisclosureReveal(
@@ -176,8 +264,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           selectedProviderId: providerId,
           modelCtrl: _ctrl(slot),
           modelFocus: _node(slot),
-          onSelectProvider: (pid) => _patch(patchProvider(pid)),
-          onSaveModel: () => _patch(patchModel(_ctrl(slot).text.trim())),
+          onSelectProvider: (pid) => _patchLatest((d) => patchProvider(d, pid)),
+          onSaveModel: () =>
+              _patchLatest((d) => patchModel(d, _ctrl(slot).text.trim())),
         ),
       ),
     );
@@ -190,7 +279,12 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       required String providerId,
       required _DmSlot slot,
       required L10nKey noneKey,
-      required DefaultModelsConfig Function({String? pid, String? mid}) patch,
+      required DefaultModelsConfig Function(
+        DefaultModelsConfig dm, {
+        String? pid,
+        String? mid,
+      })
+      patch,
     }) => BistreSettingsSection(
       anchorKey: anchorKey,
       title: t(titleKey),
@@ -205,10 +299,11 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         noneLabel: t(noneKey),
         onSelectNone: () {
           _ctrl(slot).clear();
-          _patch(patch(pid: '', mid: ''));
+          _patchLatest((d) => patch(d, pid: '', mid: ''));
         },
-        onSelectProvider: (pid) => _patch(patch(pid: pid)),
-        onSaveModel: () => _patch(patch(mid: _ctrl(slot).text.trim())),
+        onSelectProvider: (pid) => _patchLatest((d) => patch(d, pid: pid)),
+        onSaveModel: () =>
+            _patchLatest((d) => patch(d, mid: _ctrl(slot).text.trim())),
       ),
     );
 
@@ -242,7 +337,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                     options: providerDropdownOptions(providers),
                     onSelected: (id) {
                       unawaited(_warmProviderModels(id));
-                      _patch(dm.copyWith(globalProviderId: id));
+                      _patchLatest((d) => d.copyWith(globalProviderId: id));
                     },
                   ),
             BistreSettingRow(
@@ -258,7 +353,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 formField: true,
                 semanticsLabel: t(L10nKey.settingsAssistantsDefaultModel),
                 placeholder: t(L10nKey.settingsAssistantsDefaultModel),
-                onSelectedModel: (id) => _patch(dm.copyWith(globalModelId: id)),
+                onSelectedModel: (id) =>
+                    _patchLatest((d) => d.copyWith(globalModelId: id)),
               ),
             ),
             SchemaSettingsSheet(
@@ -286,9 +382,9 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               followGlobal: dm.titleFollowGlobal,
               providerId: dm.titleProviderId,
               slot: _DmSlot.titleModel,
-              patchFollow: (v) => dm.copyWith(titleFollowGlobal: v),
-              patchProvider: (pid) => dm.copyWith(titleProviderId: pid),
-              patchModel: (mid) => dm.copyWith(titleModelId: mid),
+              patchFollow: (d, v) => d.copyWith(titleFollowGlobal: v),
+              patchProvider: (d, pid) => d.copyWith(titleProviderId: pid),
+              patchModel: (d, mid) => d.copyWith(titleModelId: mid),
             ),
             SettingsInputRow(
               anchorKey: 'providers.title_prompt',
@@ -298,30 +394,16 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               placeholder: t(L10nKey.settingsDefaultModelsTitlePrompt),
               maxLines: 3,
               technical: false,
-              bottomExtra: bistreWrap(
-                [
-                  EngravedButton(
-                    label: t(L10nKey.settingsAppearanceFontReset),
-                    compact: true,
-                    onPressed: () {
-                      _ctrl(_DmSlot.titlePrompt).text =
-                          widget.controller.threadController.builtInTitlePrompt;
-                      _patch(dm.copyWith(titlePromptTemplate: ''));
-                    },
-                  ),
-                  EngravedButton(
-                    label: t(L10nKey.threadSave),
-                    primary: true,
-                    compact: true,
-                    onPressed: () => _patch(
-                      dm.copyWith(titlePromptTemplate: _ownTitlePrompt()),
-                    ),
-                  ),
-                ],
-                spacing: 8,
-                alignment: WrapAlignment.end,
-                center: true,
-              ),
+              onSubmitted: _commitTitlePrompt,
+              bottomExtra: EngravedButton(
+                label: t(L10nKey.settingsAppearanceFontReset),
+                compact: true,
+                onPressed: () {
+                  _ctrl(_DmSlot.titlePrompt).text =
+                      widget.controller.threadController.builtInTitlePrompt;
+                  _patchLatest((d) => d.copyWith(titlePromptTemplate: ''));
+                },
+              ).align(AlignmentDirectional.centerEnd),
             ),
           ],
         ),
@@ -332,27 +414,18 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               followGlobal: dm.translationFollowGlobal,
               providerId: dm.translationProviderId,
               slot: _DmSlot.transModel,
-              patchFollow: (v) => dm.copyWith(translationFollowGlobal: v),
-              patchProvider: (pid) => dm.copyWith(translationProviderId: pid),
-              patchModel: (mid) => dm.copyWith(translationModelId: mid),
+              patchFollow: (d, v) => d.copyWith(translationFollowGlobal: v),
+              patchProvider: (d, pid) => d.copyWith(translationProviderId: pid),
+              patchModel: (d, mid) => d.copyWith(translationModelId: mid),
             ),
-            BistreSettingRow(
+            SettingsInputRow(
               anchorKey: 'providers.target_lang',
               label: t(L10nKey.settingsDefaultModelsTargetLang),
-              bottom: SettingsInputActionBar(
-                controller: _ctrl(_DmSlot.transLang),
-                focusNode: _node(_DmSlot.transLang),
-                placeholder: t(L10nKey.settingsDefaultModelsTargetLang),
-                actionLabel: t(L10nKey.threadSave),
-                primaryAction: true,
-                technical: false,
-                onSubmit: () => _patch(
-                  dm.copyWith(
-                    translationTargetLanguage: _ctrl(_DmSlot.transLang).text
-                        .trim(),
-                  ),
-                ),
-              ),
+              controller: _ctrl(_DmSlot.transLang),
+              focusNode: _node(_DmSlot.transLang),
+              placeholder: t(L10nKey.settingsDefaultModelsTargetLang),
+              technical: false,
+              onSubmitted: _commitTransLang,
             ),
           ],
         ),
@@ -363,8 +436,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           providerId: dm.speechProviderId,
           slot: _DmSlot.speechModel,
           noneKey: L10nKey.settingsDefaultModelsSystemVoice,
-          patch: ({pid, mid}) =>
-              dm.copyWith(speechProviderId: pid, speechModelId: mid),
+          patch: (d, {pid, mid}) =>
+              d.copyWith(speechProviderId: pid, speechModelId: mid),
         ),
         optionalSlotSection(
           anchorKey: 'providers.stt',
@@ -373,8 +446,8 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           providerId: dm.sttProviderId,
           slot: _DmSlot.sttModel,
           noneKey: L10nKey.settingsDefaultModelsSttAuto,
-          patch: ({pid, mid}) =>
-              dm.copyWith(sttProviderId: pid, sttModelId: mid),
+          patch: (d, {pid, mid}) =>
+              d.copyWith(sttProviderId: pid, sttModelId: mid),
         ),
         LocalSttSettingsSection(controller: ctrl),
       ], spacing: BistreSpacing.s24),

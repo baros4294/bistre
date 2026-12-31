@@ -1,4 +1,5 @@
 import '../../../../bridge/bistre_engine.dart';
+import '../../../../design/layout/plain_preview.dart';
 import '../../../chat/timeline/tool_timeline_view.dart';
 import '../folio_controller_models.dart';
 
@@ -97,3 +98,93 @@ bool isToolActivityEntryTerminal(
           r.status != 'awaiting_approval',
     ) ??
     false;
+
+String _clipToolPayload(String text, int maxChars) => text.length > maxChars
+    ? text.substring(0, wholeUnits(text, maxChars))
+    : text;
+
+/// Caps arguments, output, and diff payloads on [entry] to host memory bounds.
+ToolActivityEntry capToolActivityEntry(ToolActivityEntry entry) {
+  final diff = entry.diffText;
+  final needsCap =
+      entry.outputText.length > kMaxToolActivityOutputChars ||
+      entry.argumentsJson.length > kMaxToolActivityArgsChars ||
+      (diff != null && diff.length > kMaxToolActivityDiffChars);
+  if (!needsCap) return entry;
+  return entry.copyWithPayloads(
+    argumentsJson: _clipToolPayload(
+      entry.argumentsJson,
+      kMaxToolActivityArgsChars,
+    ),
+    outputText: _clipToolPayload(entry.outputText, kMaxToolActivityOutputChars),
+    diffText: diff == null
+        ? null
+        : _clipToolPayload(diff, kMaxToolActivityDiffChars),
+  );
+}
+
+String _stepSummaryText(EngineRunStep step) {
+  final decoded = tryDecodeJsonMap(step.outputJson);
+  if (decoded != null) {
+    for (final key in const <String>['summary', 'error', 'blocked']) {
+      final raw = decoded[key];
+      if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+    }
+  }
+  return approvalSummary(step.toolName, step.inputJson);
+}
+
+/// Converts a persisted [EngineRunStep] into a payload-capped [ToolActivityEntry].
+ToolActivityEntry toolActivityFromRunStep(
+  EngineRunStep step, {
+  String threadId = '',
+}) {
+  final trimmedOut = step.outputJson.trim();
+  final outputText = (trimmedOut.isEmpty || trimmedOut == '{}')
+      ? ''
+      : step.outputJson;
+  return capToolActivityEntry(
+    ToolActivityEntry(
+      id: step.callId,
+      toolName: step.toolName,
+      summary: _stepSummaryText(step),
+      status: step.status,
+      argumentsJson: step.inputJson,
+      riskTier: step.riskTier,
+      outputText: outputText,
+      durationMs: step.durationMs > 0 ? step.durationMs : 0,
+      threadId: threadId,
+      runId: step.runId,
+    ),
+  );
+}
+
+/// Merges persisted run steps with live tool updates by call identifier.
+///
+/// While [runIsActive] is true, live entries override matching persisted rows;
+/// once terminal, persisted SQLite rows are authoritative.
+List<ToolActivityEntry> mergeRunStepActivities(
+  List<ToolActivityEntry>? persisted,
+  List<ToolActivityEntry>? live, {
+  required bool runIsActive,
+}) {
+  final hasPersisted = persisted != null && persisted.isNotEmpty;
+  final hasLive = live != null && live.isNotEmpty;
+  if (!hasPersisted && !hasLive) return const <ToolActivityEntry>[];
+  if (!hasPersisted) return List<ToolActivityEntry>.unmodifiable(live!);
+  if (!hasLive) return List<ToolActivityEntry>.unmodifiable(persisted);
+  final liveById = <String, ToolActivityEntry>{
+    for (final entry in live) entry.id: entry,
+  };
+  final seen = <String>{};
+  final merged = <ToolActivityEntry>[];
+  for (final step in persisted) {
+    seen.add(step.id);
+    final liveMatch = liveById[step.id];
+    merged.add(runIsActive && liveMatch != null ? liveMatch : step);
+  }
+  for (final entry in live) {
+    if (seen.add(entry.id)) merged.add(entry);
+  }
+  return List<ToolActivityEntry>.unmodifiable(merged);
+}

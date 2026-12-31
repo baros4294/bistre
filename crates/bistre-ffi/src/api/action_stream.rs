@@ -7,10 +7,11 @@ use bistre_protocol::{
     project_branch_compare, query_action_stream,
 };
 
-/// Parses raw composer or palette input into a compact binary `ActionTriggerRoute` payload.
+/// Parses raw composer or palette input up to `cursor_utf16` into a compact binary
+/// `ActionTriggerRoute` payload.
 #[must_use]
-pub fn parse_action_trigger_bin(raw_input: &str) -> Vec<u8> {
-    let route = parse_action_trigger(raw_input);
+pub fn parse_action_trigger_bin(raw_input: &str, cursor_utf16: Option<usize>) -> Vec<u8> {
+    let route = parse_action_trigger(raw_input, cursor_utf16);
     match encode_action_trigger_route(&route) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -93,9 +94,18 @@ mod tests {
 
     #[test]
     fn action_stream_branch_compare_bin_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
-        let trig = decode_action_trigger_route(&parse_action_trigger_bin("/comp"))?;
+        let trig = decode_action_trigger_route(&parse_action_trigger_bin("/comp", None))?;
         assert_eq!(trig.trigger, ActionTriggerKind::Slash);
         assert_eq!(trig.query, "comp");
+
+        let mid = decode_action_trigger_route(&parse_action_trigger_bin(
+            "xem @file:báo_cáo sau",
+            Some(17),
+        ))?;
+        assert_eq!(mid.trigger, ActionTriggerKind::Mention);
+        assert_eq!(mid.query, "file:báo_cáo");
+        assert_eq!(mid.replace_start, 4);
+        assert_eq!(mid.replace_end, 17);
 
         let query_req = ActionQueryRequest {
             trigger: ActionTriggerKind::Slash,

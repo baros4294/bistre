@@ -2,11 +2,11 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bistre_protocol::lock_or_recover;
+use tokio::sync::watch;
 
 use crate::http_clients::{HttpClient, ota_client};
 
@@ -14,11 +14,14 @@ use super::catalog::{
     LocalSttModelSpec, LocalSttRuntimeSpec, catalog_models, current_runtime_spec, default_model_id,
     is_valid_model_id, model_rel_file,
 };
+#[cfg(test)]
+use super::download::PreRenameHook;
 use super::download::{
     download_model_with_retry, installed_file_size, remove_model_files_confined, validate_model_url,
 };
 use super::runtime::{
-    download_and_install_runtime, is_managed_runtime_installed, runtime_binary_path,
+    cleanup_stale_runtime_dirs, download_and_install_runtime, is_managed_runtime_installed,
+    verified_runtime_binary_path,
 };
 use super::worker::{
     DEFAULT_IDLE_UNLOAD_TIMEOUT, LocalSttWorker, SttRuntime, WhisperServerRuntime,
@@ -38,19 +41,44 @@ struct ModelRuntimeState {
 struct DownloadTracker {
     selected_model_id: String,
     states: HashMap<String, ModelRuntimeState>,
-    cancels: HashMap<String, Arc<AtomicBool>>,
+}
+
+#[derive(Debug, Default)]
+struct ActiveDownloadControl {
+    cancel_tx: Option<watch::Sender<bool>>,
+    join_handle: Option<tokio::task::JoinHandle<()>>,
+    in_flight: bool,
+}
+
+#[derive(Debug, Default)]
+struct ModelLifecycleSlot {
+    file_lock: tokio::sync::Mutex<()>,
+    control: Mutex<ActiveDownloadControl>,
 }
 
 /// Desktop local STT model manager and lazy-loaded offline transcription facade.
-#[derive(Debug)]
 pub(crate) struct LocalSttManager {
     data_dir: PathBuf,
     catalog: Vec<LocalSttModelSpec>,
     runtime_spec: Option<LocalSttRuntimeSpec>,
     http_override: Option<HttpClient>,
     tracker: Arc<Mutex<DownloadTracker>>,
+    slots: Mutex<HashMap<String, Arc<ModelLifecycleSlot>>>,
     runtime_install_lock: Arc<tokio::sync::Mutex<()>>,
     worker: LocalSttWorker,
+    #[cfg(test)]
+    pre_rename_hook: Option<PreRenameHook>,
+}
+
+impl std::fmt::Debug for LocalSttManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalSttManager")
+            .field("data_dir", &self.data_dir)
+            .field("catalog_len", &self.catalog.len())
+            .field("runtime_spec", &self.runtime_spec)
+            .field("worker", &self.worker)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LocalSttManager {
@@ -86,11 +114,18 @@ impl LocalSttManager {
             tracker: Arc::new(Mutex::new(DownloadTracker {
                 selected_model_id: initial_selected,
                 states: HashMap::new(),
-                cancels: HashMap::new(),
             })),
+            slots: Mutex::new(HashMap::new()),
             runtime_install_lock: Arc::new(tokio::sync::Mutex::new(())),
             worker: LocalSttWorker::new(runtime, idle_timeout),
+            #[cfg(test)]
+            pre_rename_hook: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_pre_rename_hook(&mut self, hook: PreRenameHook) {
+        self.pre_rename_hook = Some(hook);
     }
 
     /// Selects the active local STT model ID used when transcription requests omit `model_id`.
@@ -161,47 +196,81 @@ impl LocalSttManager {
             });
         }
 
+        let runtime_installed = self
+            .runtime_spec
+            .as_ref()
+            .is_some_and(|spec| is_managed_runtime_installed(&self.data_dir, spec));
         LocalSttStatus {
             selected_model_id,
             active_loaded_model_id: self.worker.active_model_id(),
-            runtime_installed: is_managed_runtime_installed(&self.data_dir),
+            runtime_installed,
             total_disk_bytes,
             models,
         }
     }
 
     /// Ensures the `whisper-server` runtime binary and companion shared libraries are installed
-    /// under `<data_dir>/models/stt/bin/`, downloading and verifying the official archive if absent.
+    /// under `<data_dir>/models/stt/runtimes/<sha256_prefix>/`, downloading and verifying the
+    /// official archive if absent.
     #[cfg(test)]
     pub(crate) async fn ensure_runtime_installed(&self) -> Result<PathBuf, LocalSttError> {
-        let cancel_flag = AtomicBool::new(false);
-        self.ensure_runtime_installed_cancellable(&cancel_flag)
+        let (_tx, mut cancel_rx) = watch::channel(false);
+        self.ensure_runtime_installed_cancellable(&mut cancel_rx)
             .await
     }
 
     async fn ensure_runtime_installed_cancellable(
         &self,
-        cancel_flag: &AtomicBool,
+        cancel_rx: &mut watch::Receiver<bool>,
     ) -> Result<PathBuf, LocalSttError> {
-        if is_managed_runtime_installed(&self.data_dir) {
-            return Ok(runtime_binary_path(&self.data_dir));
-        }
-        let _guard = self.runtime_install_lock.lock().await;
-        if is_managed_runtime_installed(&self.data_dir) {
-            return Ok(runtime_binary_path(&self.data_dir));
-        }
         let Some(spec) = self.runtime_spec else {
             return Err(LocalSttError::UnsupportedPlatform);
         };
+        if let Some(bin) = verified_runtime_binary_path(&self.data_dir, &spec) {
+            return Ok(bin);
+        }
+        let _guard = self.runtime_install_lock.lock().await;
+        if let Some(bin) = verified_runtime_binary_path(&self.data_dir, &spec) {
+            return Ok(bin);
+        }
+        if self.worker.active_model_id().is_none() {
+            let data_dir = self.data_dir.clone();
+            if let Err(err) = crate::task_spawn::spawn_blocking_erased(move || {
+                cleanup_stale_runtime_dirs(&data_dir, Some(&spec));
+            })
+            .await
+            {
+                tracing::debug!(error = %err, "stale runtime cleanup task join error");
+            }
+        }
         let http = self.http_client()?;
-        download_and_install_runtime(&self.data_dir, &http, &spec, cancel_flag).await
+        let installed =
+            download_and_install_runtime(&self.data_dir, &http, &spec, cancel_rx).await?;
+        if self.worker.active_model_id().is_none() {
+            let data_dir = self.data_dir.clone();
+            if let Err(err) = crate::task_spawn::spawn_blocking_erased(move || {
+                cleanup_stale_runtime_dirs(&data_dir, Some(&spec));
+            })
+            .await
+            {
+                tracing::debug!(error = %err, "post-install runtime cleanup task join error");
+            }
+        }
+        Ok(installed)
     }
 
     /// Cancels an active download for `model_id`, returning `true` if a download was active.
     pub(crate) fn cancel_download(&self, model_id: &str) -> bool {
-        let guard = lock_or_recover(&self.tracker, "local_stt_tracker");
-        if let Some(flag) = guard.cancels.get(model_id) {
-            flag.store(true, Ordering::SeqCst);
+        let slot = {
+            let slots = lock_or_recover(&self.slots, "local_stt_slots");
+            slots.get(model_id).cloned()
+        };
+        let Some(slot) = slot else {
+            return false;
+        };
+        let ctrl = lock_or_recover(&slot.control, "local_stt_slot_control");
+        if let Some(ref tx) = ctrl.cancel_tx {
+            tx.send_replace(true);
             true
         } else {
             false
@@ -209,44 +278,52 @@ impl LocalSttManager {
     }
 
     /// Starts an asynchronous background download for `model_id` after validating the model ID
-    /// and acquiring its download slot synchronously, returning the immediate `Downloading` status.
+    /// and acquiring its lifecycle slot synchronously, returning the immediate `Downloading` status.
     pub(crate) fn spawn_download_model(
         self: &Arc<Self>,
         model_id: &str,
     ) -> Result<LocalSttStatus, LocalSttError> {
         let spec = *self.resolve_spec(model_id)?;
         validate_model_url(spec.download_url)?;
-        let cancel_flag = self.begin_download_slot(spec.id)?;
-        let http = match self.http_client() {
-            Ok(client) => client,
-            Err(err) => {
-                self.finish_download_slot(spec.id, &Err(err.clone()));
-                return Err(err);
+        let http = self.http_client()?;
+        let slot = self.slot_for(spec.id);
+        {
+            let mut ctrl = lock_or_recover(&slot.control, "local_stt_slot_control");
+            if ctrl.in_flight {
+                return Err(LocalSttError::DownloadAlreadyInProgress(spec.id.to_owned()));
             }
-        };
-        let manager = Arc::clone(self);
-        crate::task_spawn::spawn_erased(async move {
-            let result = match manager
-                .ensure_runtime_installed_cancellable(&cancel_flag)
-                .await
-            {
-                Ok(_) => {
-                    let mut forward = |progress: DownloadProgress| {
-                        manager.record_progress(&progress);
-                    };
-                    download_model_with_retry(
-                        &manager.data_dir,
-                        &http,
-                        &spec,
-                        &cancel_flag,
-                        &mut forward,
-                    )
-                    .await
-                }
-                Err(err) => Err(err),
-            };
-            manager.finish_download_slot(spec.id, &result);
-        });
+            let (cancel_tx, cancel_rx) = watch::channel(false);
+            ctrl.in_flight = true;
+            ctrl.cancel_tx = Some(cancel_tx);
+            self.set_initial_downloading_state(spec.id);
+
+            let manager = Arc::clone(self);
+            let slot_bg = Arc::clone(&slot);
+            let handle = crate::task_spawn::spawn_erased(async move {
+                let mut rx = cancel_rx;
+                let result = match manager.ensure_runtime_installed_cancellable(&mut rx).await {
+                    Ok(_) => {
+                        let mut forward = |progress: DownloadProgress| {
+                            manager.record_progress(&progress);
+                        };
+                        download_model_with_retry(
+                            &manager.data_dir,
+                            &http,
+                            &spec,
+                            &mut rx,
+                            &slot_bg.file_lock,
+                            #[cfg(test)]
+                            manager.pre_rename_hook.as_ref(),
+                            &mut forward,
+                        )
+                        .await
+                    }
+                    Err(err) => Err(err),
+                };
+                manager.finish_download_slot(spec.id, &slot_bg, &result);
+            });
+            ctrl.join_handle = Some(handle);
+        }
         Ok(self.status())
     }
 
@@ -263,11 +340,22 @@ impl LocalSttManager {
     {
         let spec = *self.resolve_spec(model_id)?;
         validate_model_url(spec.download_url)?;
-        let cancel_flag = self.begin_download_slot(spec.id)?;
         let http = self.http_client()?;
+        let slot = self.slot_for(spec.id);
+        let mut cancel_rx = {
+            let mut ctrl = lock_or_recover(&slot.control, "local_stt_slot_control");
+            if ctrl.in_flight {
+                return Err(LocalSttError::DownloadAlreadyInProgress(spec.id.to_owned()));
+            }
+            let (cancel_tx, cancel_rx) = watch::channel(false);
+            ctrl.in_flight = true;
+            ctrl.cancel_tx = Some(cancel_tx);
+            self.set_initial_downloading_state(spec.id);
+            cancel_rx
+        };
 
         let result = match self
-            .ensure_runtime_installed_cancellable(&cancel_flag)
+            .ensure_runtime_installed_cancellable(&mut cancel_rx)
             .await
         {
             Ok(_) => {
@@ -275,29 +363,54 @@ impl LocalSttManager {
                     self.record_progress(&progress);
                     on_progress(progress);
                 };
-                download_model_with_retry(&self.data_dir, &http, &spec, &cancel_flag, &mut forward)
-                    .await
+                download_model_with_retry(
+                    &self.data_dir,
+                    &http,
+                    &spec,
+                    &mut cancel_rx,
+                    &slot.file_lock,
+                    self.pre_rename_hook.as_ref(),
+                    &mut forward,
+                )
+                .await
             }
             Err(err) => Err(err),
         };
 
-        self.finish_download_slot(spec.id, &result);
+        self.finish_download_slot(spec.id, &slot, &result);
         result
     }
 
     /// Removes an installed model (and any stale `.part` file) under `<data_dir>/models/stt/`.
-    /// Unloads the worker first if `model_id` is currently loaded.
+    /// Triggers cancellation, awaits any active download task to finish, unloads the worker if it
+    /// holds `model_id`, deletes files under the per-model slot lock, and clears tracker state.
     pub(crate) async fn remove_model(&self, model_id: &str) -> Result<bool, LocalSttError> {
         let spec = *self.resolve_spec(model_id)?;
-        if self.cancel_download(spec.id) {
+        let slot = self.slot_for(spec.id);
+        let active_handle = {
+            let mut ctrl = lock_or_recover(&slot.control, "local_stt_slot_control");
+            if let Some(ref tx) = ctrl.cancel_tx {
+                tx.send_replace(true);
+                tracing::debug!(
+                    model_id = spec.id,
+                    "cancelled in-flight download before remove"
+                );
+            }
+            ctrl.join_handle.take()
+        };
+        if let Some(handle) = active_handle
+            && let Err(err) = handle.await
+        {
             tracing::debug!(
                 model_id = spec.id,
-                "cancelled in-flight download before remove"
+                error = %err,
+                "in-flight download task join error during remove"
             );
         }
         if self.worker.active_model_id().as_deref() == Some(spec.id) {
             self.worker.unload().await;
         }
+        let _file_guard = slot.file_lock.lock().await;
         let data_dir = self.data_dir.clone();
         let removed = crate::task_spawn::spawn_blocking_erased(move || {
             remove_model_files_confined(&data_dir, &spec)
@@ -378,15 +491,17 @@ impl LocalSttManager {
         ota_client().map_err(|_| LocalSttError::DownloadFailed("http_client_init".to_owned()))
     }
 
-    fn begin_download_slot(&self, model_id: &str) -> Result<Arc<AtomicBool>, LocalSttError> {
+    fn slot_for(&self, model_id: &str) -> Arc<ModelLifecycleSlot> {
+        let mut slots = lock_or_recover(&self.slots, "local_stt_slots");
+        Arc::clone(
+            slots
+                .entry(model_id.to_owned())
+                .or_insert_with(|| Arc::new(ModelLifecycleSlot::default())),
+        )
+    }
+
+    fn set_initial_downloading_state(&self, model_id: &str) {
         let mut guard = lock_or_recover(&self.tracker, "local_stt_tracker");
-        if guard.cancels.contains_key(model_id) {
-            return Err(LocalSttError::DownloadAlreadyInProgress(
-                model_id.to_owned(),
-            ));
-        }
-        let flag = Arc::new(AtomicBool::new(false));
-        guard.cancels.insert(model_id.to_owned(), Arc::clone(&flag));
         guard.states.insert(
             model_id.to_owned(),
             ModelRuntimeState {
@@ -400,7 +515,6 @@ impl LocalSttManager {
                 last_error: None,
             },
         );
-        Ok(flag)
     }
 
     fn record_progress(&self, progress: &DownloadProgress) {
@@ -414,9 +528,19 @@ impl LocalSttManager {
         );
     }
 
-    fn finish_download_slot(&self, model_id: &str, result: &Result<PathBuf, LocalSttError>) {
+    fn finish_download_slot(
+        &self,
+        model_id: &str,
+        slot: &ModelLifecycleSlot,
+        result: &Result<PathBuf, LocalSttError>,
+    ) {
+        {
+            let mut ctrl = lock_or_recover(&slot.control, "local_stt_slot_control");
+            ctrl.in_flight = false;
+            ctrl.cancel_tx = None;
+            ctrl.join_handle = None;
+        }
         let mut guard = lock_or_recover(&self.tracker, "local_stt_tracker");
-        guard.cancels.remove(model_id);
         match result {
             Ok(_) | Err(LocalSttError::DownloadCancelled(_)) => {
                 guard.states.remove(model_id);
