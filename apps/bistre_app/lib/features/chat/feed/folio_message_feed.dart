@@ -315,15 +315,15 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           itemCount: itemCount,
           itemBuilder: (ctx, i) {
             final row = i < rows.length ? rows[i] : null;
-            final rowId = row?.id ?? '__streaming_turn__';
+            final rowSlotKey = row?.slotKey ?? '__streaming_turn__';
             if (row == null || row.kind == 'streaming_turn') {
               return KeyedSubtree(
-                key: ValueKey<String>(rowId),
+                key: ValueKey<String>(rowSlotKey),
                 child: buildFolioFeedRow(ctx, rowCtx, i),
               );
             }
             return _MemoizedFeedRow(
-              key: ValueKey<String>(rowId),
+              key: ValueKey<String>(rowSlotKey),
               rowCtx: rowCtx,
               row: row,
               index: i,

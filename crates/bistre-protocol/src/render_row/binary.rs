@@ -17,7 +17,7 @@ use super::{
     RenderProjection, RenderRow, RenderTurnPayload, UnfoldBranchResponse,
 };
 
-const BIN_WIRE_VERSION: u8 = 2;
+const BIN_WIRE_VERSION: u8 = 3;
 
 fn row_content_hash(row_bytes: &[u8]) -> u64 {
     let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *blake3::hash(row_bytes).as_bytes();
@@ -136,6 +136,7 @@ fn read_row_extras(r: &mut BinReader<'_>) -> WireResult<RowExtras> {
 fn write_row(w: &mut BinWriter<'_>, row: &RenderRow) -> WireResult<()> {
     let start = w.as_mut_vec().len();
     w.str(&row.key)?;
+    w.str(&row.slot_key)?;
     w.write_u8(row_kind_to_u8(row.kind));
     w.opt_str(row.node_id.as_deref())?;
     w.opt_str(row.parent_id.as_deref())?;
@@ -162,6 +163,7 @@ fn write_row(w: &mut BinWriter<'_>, row: &RenderRow) -> WireResult<()> {
 
 fn read_row(r: &mut BinReader<'_>) -> WireResult<RenderRow> {
     let key = r.string()?;
+    let slot_key = r.string()?;
     let kind = row_kind_from_u8(r.u8()?);
     let node_id = r.opt_string()?;
     let parent_id = r.opt_string()?;
@@ -180,6 +182,7 @@ fn read_row(r: &mut BinReader<'_>) -> WireResult<RenderRow> {
     let _content_hash = r.u64()?;
     Ok(RenderRow {
         key,
+        slot_key,
         kind,
         node_id,
         parent_id,

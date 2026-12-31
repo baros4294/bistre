@@ -56,6 +56,7 @@ fn detect_text_dir_identifies_rtl_ltr() {
 fn diff_render_rows_emits_patch_append_truncate() {
     let make_row = |key: &str, body: &str| RenderRow {
         key: key.to_owned(),
+        slot_key: key.to_owned(),
         kind: crate::RenderRowKind::AssistantTurn,
         node_id: None,
         parent_id: None,

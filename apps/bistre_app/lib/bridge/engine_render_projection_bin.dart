@@ -131,6 +131,7 @@ EngineRenderRowStyle _readStyle(int bits) => EngineRenderRowStyle(
 
 EngineRenderRow _readRow(BinReader r) {
   final key = r.readString();
+  final slotKey = r.readString();
   final kind = r.readTagOr(_kRowKinds, 'unknown');
   final nodeId = r.readOptString();
   final parentId = r.readOptString();
@@ -177,6 +178,7 @@ EngineRenderRow _readRow(BinReader r) {
   final contentHash = r.readU64();
   return EngineRenderRow(
     key: key,
+    slotKey: slotKey,
     kind: kind,
     nodeId: nodeId,
     parentId: parentId,

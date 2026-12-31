@@ -225,6 +225,7 @@ pub struct RenderBranchFoldPayload {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderRow {
     pub key: String,
+    pub slot_key: String,
     pub kind: RenderRowKind,
     pub node_id: Option<String>,
     pub parent_id: Option<String>,
