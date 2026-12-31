@@ -77,10 +77,11 @@ abstract class FolioControllerBase extends ChangeNotifier {
   final DateTime Function() clock;
   final FutureOr<void> Function(String locale)? onLocaleSynced;
   final void Function(String clockFormat)? onClockFormatSynced;
-  final String Function(L10nKey key)? translateKey;
+  final String Function(L10nKey key, [Map<String, Object?> args])? translateKey;
   bool isDevEnvironment;
 
-  String tKey(L10nKey key) => translateKey?.call(key) ?? '#${key.index}';
+  String tKey(L10nKey key, [Map<String, Object?> args = const {}]) =>
+      translateKey?.call(key, args) ?? '#${key.index}';
 
   void attachPendingCrashReport(String? r) => session.pendingCrashReport = r;
 

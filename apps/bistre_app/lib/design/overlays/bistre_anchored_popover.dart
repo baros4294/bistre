@@ -332,7 +332,9 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
               onDismiss: _dismiss,
               dismissOnSecondaryTap: true,
               color: isPhoneWidth(context)
-                  ? theme.scrim.withValues(alpha: 0.45)
+                  ? (theme.reducedEffects
+                        ? theme.scrim
+                        : theme.scrim.withValues(alpha: 0.45))
                   : null,
             ),
           ),

@@ -192,8 +192,10 @@ class _SidebarBranchRow extends StatelessWidget {
     });
     final label = branch.label.isNotEmpty ? branch.label : fallback;
     final turnsText = '${branch.turnCount}';
-    final semantics =
-        '$label, ${l10n.t(L10nKey.chatBranchCompareTurns, {'count': branch.turnCount})}';
+    final semantics = l10n.t(L10nKey.chatBranchRowSemantics, {
+      'label': bidiIsolateAuto(label),
+      'count': branch.turnCount,
+    });
     return BranchDagStemRow(
       isFirst: isFirst,
       isLast: isLast,

@@ -13,7 +13,9 @@ typedef BistreSolvedThemeTokens = ({
   int statusErr,
   int borderHairline,
   int borderControl,
+  int selectionFill,
   int hoverTint,
+  int scrim,
 });
 
 /// Optional per-surface custom `#RRGGBB` theme token overrides persisted in `settings.ui_prefs`.

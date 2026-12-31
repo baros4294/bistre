@@ -138,7 +138,7 @@ class _LiveDesktopHostDelegate implements DesktopHostDelegate {
     required String threadTitle,
     required bool masked,
     String? detail,
-    String Function(L10nKey key)? translateKey,
+    String Function(L10nKey key, [Map<String, Object?> args])? translateKey,
   }) => DesktopHostNotifications.formatDesktopAlertBody(
     kind: kind,
     threadTitle: threadTitle,

@@ -158,7 +158,7 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
       if (summary.messageCount > 0)
         l10n.t(L10nKey.chatContextCatMessages, {'count': summary.messageCount}),
       if (summary.toolCount > 0)
-        '${summary.toolCount} ${l10n.t(L10nKey.chatToolsTitle)}',
+        l10n.t(L10nKey.studioPromptToolCount, {'count': summary.toolCount}),
     ];
 
     return bistreColumn(

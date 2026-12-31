@@ -34,7 +34,7 @@ class _RecordingDesktopDelegate implements DesktopHostDelegate {
     required String threadTitle,
     required bool masked,
     String? detail,
-    String Function(L10nKey key)? translateKey,
+    String Function(L10nKey key, [Map<String, Object?> args])? translateKey,
   }) => DesktopHostNotifications.formatDesktopAlertBody(
     kind: kind,
     threadTitle: threadTitle,
@@ -322,7 +322,7 @@ void main() {
           masked: false,
           translateKey: l10n.t,
         ),
-        'Spec: Phản hồi đã sẵn sàng',
+        '${bidiIsolateAuto('Spec')}: Phản hồi đã sẵn sàng',
       );
       expect(
         DesktopHostNotifications.formatDesktopAlertBody(
@@ -332,7 +332,7 @@ void main() {
           detail: 'rm -rf',
           translateKey: l10n.t,
         ),
-        'Bistre: Thao tác đang chờ phê duyệt',
+        '${bidiIsolateAuto('Bistre')}: Thao tác đang chờ phê duyệt',
       );
       expect(
         DesktopHostNotifications.formatDesktopAlertBody(
@@ -341,7 +341,7 @@ void main() {
           masked: false,
           translateKey: l10n.t,
         ),
-        'Spec: Cần thao tác',
+        '${bidiIsolateAuto('Spec')}: Cần thao tác',
       );
 
       final gw = RecordingStubGateway();
@@ -363,9 +363,9 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(desktop.notifiedBodies, <String>[
-        'Spec: Phản hồi đã sẵn sàng',
-        'Spec: Thao tác đang chờ phê duyệt',
-        'Spec: Cần thao tác',
+        '${bidiIsolateAuto('Spec')}: Phản hồi đã sẵn sàng',
+        '${bidiIsolateAuto('Spec')}: Thao tác đang chờ phê duyệt',
+        '${bidiIsolateAuto('Spec')}: Cần thao tác',
       ]);
     },
   );

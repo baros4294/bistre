@@ -91,7 +91,10 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
           isOpen ? L10nKey.composerToolsHide : L10nKey.composerToolsShow,
         );
         final semanticsLabel = isPlan
-            ? '$baseLabel (${l10n.t(L10nKey.modePlan)})'
+            ? l10n.t(L10nKey.composerToolsWithMode, {
+                'label': bidiIsolateAuto(baseLabel),
+                'mode': bidiIsolateAuto(l10n.t(L10nKey.modePlan)),
+              })
             : baseLabel;
         final restFill = theme.reducedEffects
             ? theme.bgSurface
