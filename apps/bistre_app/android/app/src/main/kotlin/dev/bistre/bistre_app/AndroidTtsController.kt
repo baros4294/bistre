@@ -24,6 +24,7 @@ internal class AndroidTtsController(
     private var pendingInitLocaleTag: String? = null
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: Boolean = false
+    private var focusLease: AndroidAudioFocusController.FocusLease? = null
 
     fun speak(
         text: String,
@@ -31,18 +32,23 @@ internal class AndroidTtsController(
         result: MethodChannel.Result,
     ) {
         completePendingTts(true)
+        releaseFocusLease()
         pendingTtsResult = result
         val utteranceId = "bistre_tts_${System.nanoTime()}"
         activeUtteranceId = utteranceId
         val trimmed = text.take(MAX_TTS_CHARS)
         if (audioFocusController != null) {
-            val granted = audioFocusController.requestFocus(
+            val lease = audioFocusController.acquireFocus(
                 attributes = AndroidAudioPlayer.speechAudioAttributes(),
                 focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
                 listenForBecomingNoisy = true,
-                onLoss = { stop() },
+                onLoss = {
+                    if (activeUtteranceId == utteranceId) {
+                        stop()
+                    }
+                },
             )
-            if (!granted) {
+            if (lease == null) {
                 Log.w(
                     "Bistre",
                     "Text-to-speech failed: System denied audio focus. Pause other audio apps and retry.",
@@ -50,6 +56,7 @@ internal class AndroidTtsController(
                 completePendingTts(false)
                 return
             }
+            focusLease = lease
         }
         if (ttsEngine == null) {
             pendingInitText = trimmed
@@ -71,7 +78,7 @@ internal class AndroidTtsController(
         pendingInitUtteranceId = null
         pendingInitLocaleTag = null
         runCatching { ttsEngine?.stop() }
-        audioFocusController?.abandonFocus()
+        releaseFocusLease()
         completePendingTts(true)
     }
 
@@ -81,10 +88,16 @@ internal class AndroidTtsController(
         pendingInitUtteranceId = null
         pendingInitLocaleTag = null
         completePendingTts(false)
-        audioFocusController?.abandonFocus()
+        releaseFocusLease()
         runCatching { ttsEngine?.shutdown() }
         ttsEngine = null
         ttsReady = false
+    }
+
+    private fun releaseFocusLease() {
+        val lease = focusLease ?: return
+        focusLease = null
+        lease.release()
     }
 
     private fun initializeEngine() {
@@ -95,7 +108,7 @@ internal class AndroidTtsController(
                     ttsEngine = null
                     ttsReady = false
                     pendingTtsResult = null
-                    audioFocusController?.abandonFocus()
+                    releaseFocusLease()
                     return@post
                 }
                 val queuedText = pendingInitText
@@ -118,7 +131,7 @@ internal class AndroidTtsController(
                     ttsReady = false
                     runCatching { ttsEngine?.shutdown() }
                     ttsEngine = null
-                    audioFocusController?.abandonFocus()
+                    releaseFocusLease()
                     completePendingTts(false)
                 }
             }
@@ -129,7 +142,7 @@ internal class AndroidTtsController(
                 override fun onDone(id: String?) {
                     lifecycleCoordinator.postMain {
                         if (id == activeUtteranceId) {
-                            audioFocusController?.abandonFocus()
+                            releaseFocusLease()
                             completePendingTts(true)
                         }
                     }
@@ -139,7 +152,7 @@ internal class AndroidTtsController(
                 override fun onError(id: String?) {
                     lifecycleCoordinator.postMain {
                         if (id == activeUtteranceId) {
-                            audioFocusController?.abandonFocus()
+                            releaseFocusLease()
                             completePendingTts(false)
                         }
                     }
@@ -153,7 +166,7 @@ internal class AndroidTtsController(
                                 "Text-to-speech playback failed: Utterance error code $errorCode. " +
                                     "Verify installed TTS voice data and retry.",
                             )
-                            audioFocusController?.abandonFocus()
+                            releaseFocusLease()
                             completePendingTts(false)
                         }
                     }
@@ -162,7 +175,7 @@ internal class AndroidTtsController(
                 override fun onStop(id: String?, interrupted: Boolean) {
                     lifecycleCoordinator.postMain {
                         if (id == activeUtteranceId) {
-                            audioFocusController?.abandonFocus()
+                            releaseFocusLease()
                             completePendingTts(true)
                         }
                     }
@@ -181,7 +194,7 @@ internal class AndroidTtsController(
             utteranceId,
         )
         if (queued != TextToSpeech.SUCCESS) {
-            audioFocusController?.abandonFocus()
+            releaseFocusLease()
             completePendingTts(false)
         }
     }

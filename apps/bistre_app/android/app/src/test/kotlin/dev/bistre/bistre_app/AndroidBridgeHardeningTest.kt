@@ -13,6 +13,8 @@ import androidx.test.core.app.ApplicationProvider
 import io.flutter.plugin.common.MethodChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -70,13 +72,12 @@ class AndroidBridgeHardeningTest {
         )
 
         val losses = mutableListOf<AndroidAudioFocusController.LossReason>()
-        assertTrue(
-            controller.requestFocus(
-                attributes = AndroidAudioPlayer.speechAudioAttributes(),
-                listenForBecomingNoisy = true,
-                onLoss = { losses.add(it) },
-            ),
+        val lease1 = controller.acquireFocus(
+            attributes = AndroidAudioPlayer.speechAudioAttributes(),
+            listenForBecomingNoisy = true,
+            onLoss = { losses.add(it) },
         )
+        assertNotNull(lease1)
         assertTrue(controller.isFocusActiveForTest)
         assertTrue(controller.isNoisyReceiverRegisteredForTest)
 
@@ -85,12 +86,12 @@ class AndroidBridgeHardeningTest {
         assertEquals(listOf(AndroidAudioFocusController.LossReason.BECOMING_NOISY), losses)
         assertFalse(controller.isFocusActiveForTest)
         assertFalse(controller.isNoisyReceiverRegisteredForTest)
-        assertTrue(abandonCount.get() >= 1)
+        assertEquals(1, abandonCount.get())
 
-        // Focus denied path must not register receiver or mark active.
+        // Focus denied path must not register receiver, mark active, or abandon focus.
         grantFocus.set(false)
-        assertFalse(
-            controller.requestFocus(
+        assertNull(
+            controller.acquireFocus(
                 attributes = AndroidAudioPlayer.speechAudioAttributes(),
                 listenForBecomingNoisy = true,
                 onLoss = { losses.add(it) },
@@ -98,20 +99,314 @@ class AndroidBridgeHardeningTest {
         )
         assertFalse(controller.isFocusActiveForTest)
         assertFalse(controller.isNoisyReceiverRegisteredForTest)
+        assertEquals(1, abandonCount.get())
 
         // Permanent loss path.
         grantFocus.set(true)
-        assertTrue(
-            controller.requestFocus(
-                attributes = AndroidAudioPlayer.speechAudioAttributes(),
-                listenForBecomingNoisy = false,
-                onLoss = { losses.add(it) },
-            ),
+        val lease2 = controller.acquireFocus(
+            attributes = AndroidAudioPlayer.speechAudioAttributes(),
+            listenForBecomingNoisy = false,
+            onLoss = { losses.add(it) },
         )
+        assertNotNull(lease2)
         controller.simulateFocusChangeForTest(AudioManager.AUDIOFOCUS_LOSS)
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertEquals(AndroidAudioFocusController.LossReason.PERMANENT_LOSS, losses.last())
         assertFalse(controller.isFocusActiveForTest)
+        assertEquals(2, abandonCount.get())
+    }
+
+    @Test
+    fun audioFocusControllerTracksMultiOwnerLeasesNoisyRefcountAndIdempotentRelease() {
+        val requestCount = AtomicInteger(0)
+        val abandonCount = AtomicInteger(0)
+        val controller = AndroidAudioFocusController(
+            context = app,
+            mainHandler = Handler(Looper.getMainLooper()),
+            backend = object : AndroidAudioFocusController.FocusBackend {
+                override fun requestFocus(
+                    attributes: AudioAttributes,
+                    focusGain: Int,
+                    listener: AudioManager.OnAudioFocusChangeListener,
+                ): Boolean {
+                    requestCount.incrementAndGet()
+                    return true
+                }
+
+                override fun abandonFocus() {
+                    abandonCount.incrementAndGet()
+                }
+            },
+        )
+
+        val owner1Losses = mutableListOf<AndroidAudioFocusController.LossReason>()
+        val owner2Losses = mutableListOf<AndroidAudioFocusController.LossReason>()
+
+        val lease1 = controller.acquireFocus(
+            attributes = AndroidAudioPlayer.speechAudioAttributes(),
+            listenForBecomingNoisy = false,
+            onLoss = { owner1Losses.add(it) },
+        )
+        assertNotNull(lease1)
+        assertEquals(1, requestCount.get())
+        assertEquals(1, controller.activeLeaseCountForTest)
+        assertTrue(controller.isFocusActiveForTest)
+        assertFalse(controller.isNoisyReceiverRegisteredForTest)
+
+        // Second owner shares existing OS focus without duplicate requestAudioFocus.
+        val lease2 = controller.acquireFocus(
+            attributes = AndroidMicCapture.micAudioAttributes(),
+            focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            listenForBecomingNoisy = true,
+            onLoss = { owner2Losses.add(it) },
+        )
+        assertNotNull(lease2)
+        assertEquals(1, requestCount.get())
+        assertEquals(2, controller.activeLeaseCountForTest)
+        assertTrue(controller.isFocusActiveForTest)
+        assertTrue(controller.isNoisyReceiverRegisteredForTest)
+
+        // Releasing the noisy-listening lease unregisters the receiver but keeps OS focus active.
+        lease2!!.release()
+        assertEquals(0, abandonCount.get())
+        assertEquals(1, controller.activeLeaseCountForTest)
+        assertTrue(controller.isFocusActiveForTest)
+        assertFalse(controller.isNoisyReceiverRegisteredForTest)
+
+        // Idempotent second release on lease2 must not disturb lease1.
+        lease2.release()
+        assertEquals(0, abandonCount.get())
+        assertEquals(1, controller.activeLeaseCountForTest)
+        assertTrue(controller.isFocusActiveForTest)
+
+        // Releasing the final lease abandons OS focus once.
+        lease1!!.release()
+        assertEquals(1, abandonCount.get())
+        assertEquals(0, controller.activeLeaseCountForTest)
+        assertFalse(controller.isFocusActiveForTest)
+        assertFalse(controller.isNoisyReceiverRegisteredForTest)
+
+        // Repeated release and destroy after 1 -> 0 do not double-abandon.
+        lease1.release()
+        controller.destroy()
+        assertEquals(1, abandonCount.get())
+        assertTrue(owner1Losses.isEmpty())
+        assertTrue(owner2Losses.isEmpty())
+    }
+
+    @Test
+    fun duplexMicAndAudioPlayerShareFocusAndSurvivePlaybackCompletion() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+
+        val requestCount = AtomicInteger(0)
+        val abandonCount = AtomicInteger(0)
+        val focusController = AndroidAudioFocusController(
+            context = app,
+            mainHandler = Handler(Looper.getMainLooper()),
+            backend = object : AndroidAudioFocusController.FocusBackend {
+                override fun requestFocus(
+                    attributes: AudioAttributes,
+                    focusGain: Int,
+                    listener: AudioManager.OnAudioFocusChangeListener,
+                ): Boolean {
+                    requestCount.incrementAndGet()
+                    return true
+                }
+
+                override fun abandonFocus() {
+                    abandonCount.incrementAndGet()
+                }
+            },
+        )
+
+        val mic = AndroidMicCapture(
+            activity = activity,
+            requestAudioPermission = {},
+            onPcmChunk = {},
+            audioFocusController = focusController,
+            minBufferSizeProvider = { 4096 },
+            recorderFactory = { _, _ ->
+                object : AndroidMicCapture.RecorderHandle {
+                    override val isInitialized: Boolean = true
+                    override fun startRecording() {}
+                    override fun read(buffer: ByteArray, offset: Int, size: Int): Int {
+                        try {
+                            Thread.sleep(20)
+                        } catch (_: InterruptedException) {
+                            return 0
+                        }
+                        return 0
+                    }
+
+                    override fun stop() {}
+                    override fun release() {}
+                }
+            },
+        )
+
+        val createdPlayers = mutableListOf<FakePlayer>()
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = Executor { it.run() },
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = {},
+            playerFactory = { FakePlayer().also { createdPlayers.add(it) } },
+            audioFocusController = focusController,
+        )
+
+        val micRes = RecordingChannelResult()
+        mic.start(micRes)
+        assertEquals(listOf(true), micRes.successes)
+        assertEquals(1, requestCount.get())
+        assertTrue(focusController.isFocusActiveForTest)
+        assertTrue(focusController.isNoisyReceiverRegisteredForTest)
+        assertEquals(1, focusController.activeLeaseCountForTest)
+
+        // Start WAV playback while mic capture is active.
+        val wavRes = RecordingChannelResult()
+        player.playWavBytes(byteArrayOf(1, 2, 3, 4), waitForCompletion = true, result = wavRes)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, requestCount.get())
+        assertEquals(2, focusController.activeLeaseCountForTest)
+        assertEquals(1, createdPlayers.size)
+        createdPlayers.first().firePrepared()
+        assertEquals(1, createdPlayers.first().startCount)
+
+        // Finishing WAV playback releases only the player's lease; mic keeps focus and noisy receiver.
+        createdPlayers.first().fireCompletion()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(true), wavRes.successes)
+        assertEquals(0, abandonCount.get())
+        assertEquals(1, focusController.activeLeaseCountForTest)
+        assertTrue(focusController.isFocusActiveForTest)
+        assertTrue(focusController.isNoisyReceiverRegisteredForTest)
+
+        // Stopping mic capture transitions 1 -> 0 and abandons OS focus once.
+        mic.stop()
+        assertEquals(1, abandonCount.get())
+        assertEquals(0, focusController.activeLeaseCountForTest)
+        assertFalse(focusController.isFocusActiveForTest)
+        assertFalse(focusController.isNoisyReceiverRegisteredForTest)
+
+        player.destroy()
+        mic.destroy()
+    }
+
+    @Test
+    fun focusLossFansOutToAllActiveDuplexOwnersAndAbandonsOnce() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+
+        val requestCount = AtomicInteger(0)
+        val abandonCount = AtomicInteger(0)
+        val focusController = AndroidAudioFocusController(
+            context = app,
+            mainHandler = Handler(Looper.getMainLooper()),
+            backend = object : AndroidAudioFocusController.FocusBackend {
+                override fun requestFocus(
+                    attributes: AudioAttributes,
+                    focusGain: Int,
+                    listener: AudioManager.OnAudioFocusChangeListener,
+                ): Boolean {
+                    requestCount.incrementAndGet()
+                    return true
+                }
+
+                override fun abandonFocus() {
+                    abandonCount.incrementAndGet()
+                }
+            },
+        )
+
+        val micErrors = mutableListOf<String>()
+        val recorderReleases = AtomicInteger(0)
+        val mic = AndroidMicCapture(
+            activity = activity,
+            requestAudioPermission = {},
+            onPcmChunk = {},
+            audioFocusController = focusController,
+            onCaptureError = { code, _ -> micErrors.add(code) },
+            minBufferSizeProvider = { 4096 },
+            recorderFactory = { _, _ ->
+                object : AndroidMicCapture.RecorderHandle {
+                    override val isInitialized: Boolean = true
+                    override fun startRecording() {}
+                    override fun read(buffer: ByteArray, offset: Int, size: Int): Int {
+                        try {
+                            Thread.sleep(20)
+                        } catch (_: InterruptedException) {
+                            return 0
+                        }
+                        return 0
+                    }
+
+                    override fun stop() {}
+                    override fun release() {
+                        recorderReleases.incrementAndGet()
+                    }
+                }
+            },
+        )
+
+        val createdPlayers = mutableListOf<FakePlayer>()
+        val playerFailCount = AtomicInteger(0)
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = Executor { it.run() },
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = { playerFailCount.incrementAndGet() },
+            playerFactory = { FakePlayer().also { createdPlayers.add(it) } },
+            audioFocusController = focusController,
+        )
+
+        val scenarios = listOf(
+            Triple(
+                { focusController.simulateFocusChangeForTest(AudioManager.AUDIOFOCUS_LOSS) },
+                "android_mic_focus_lost",
+                "android_audio_focus_lost",
+            ),
+            Triple(
+                { focusController.simulateFocusChangeForTest(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) },
+                "android_mic_focus_lost",
+                "android_audio_focus_lost",
+            ),
+            Triple(
+                { focusController.simulateBecomingNoisyForTest() },
+                "android_mic_becoming_noisy",
+                "android_audio_becoming_noisy",
+            ),
+        )
+
+        scenarios.forEachIndexed { idx, (triggerLoss, expectedMicCode, expectedAudioCode) ->
+            val micRes = RecordingChannelResult()
+            mic.start(micRes)
+            assertEquals(listOf(true), micRes.successes)
+
+            val wavRes = RecordingChannelResult()
+            player.playWavBytes(byteArrayOf(9, 8, 7, 6), waitForCompletion = true, result = wavRes)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            createdPlayers.last().firePrepared()
+            assertEquals(idx + 1, requestCount.get())
+            assertEquals(2, focusController.activeLeaseCountForTest)
+
+            triggerLoss()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(expectedMicCode, micErrors.last())
+            assertTrue(wavRes.errors.any { it.contains(expectedAudioCode) })
+            assertEquals(idx + 1, playerFailCount.get())
+            assertTrue(recorderReleases.get() >= idx + 1)
+            assertTrue(createdPlayers.last().releaseCount >= 1)
+            assertEquals(0, focusController.activeLeaseCountForTest)
+            assertFalse(focusController.isFocusActiveForTest)
+            assertFalse(focusController.isNoisyReceiverRegisteredForTest)
+            assertEquals(idx + 1, abandonCount.get())
+            assertTrue(tempAudioFiles().isEmpty())
+        }
+
+        player.destroy()
+        mic.destroy()
     }
 
     @Test
@@ -361,16 +656,20 @@ class AndroidBridgeHardeningTest {
 
     private class FakePlayer : AndroidAudioPlayer.PlayerHandle {
         private var onPrepared: (() -> Unit)? = null
+        private var onCompletion: (() -> Unit)? = null
+        private var onError: ((Int, Int) -> Unit)? = null
         var startCount = 0
         var releaseCount = 0
         override fun setDataSource(path: String) {}
         override fun setOnPreparedListener(listener: () -> Unit) { onPrepared = listener }
-        override fun setOnCompletionListener(listener: () -> Unit) {}
-        override fun setOnErrorListener(listener: (what: Int, extra: Int) -> Unit) {}
+        override fun setOnCompletionListener(listener: () -> Unit) { onCompletion = listener }
+        override fun setOnErrorListener(listener: (what: Int, extra: Int) -> Unit) { onError = listener }
         override fun prepareAsync() {}
         override fun start() { startCount++ }
         override fun release() { releaseCount++ }
         fun firePrepared() { onPrepared?.invoke() }
+        fun fireCompletion() { onCompletion?.invoke() }
+        fun fireError(what: Int, extra: Int) { onError?.invoke(what, extra) }
     }
 
     private class RecordingChannelResult : MethodChannel.Result {

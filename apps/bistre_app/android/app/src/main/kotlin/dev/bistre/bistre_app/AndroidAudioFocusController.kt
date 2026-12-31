@@ -11,11 +11,12 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates Android audio focus (`AudioFocusRequest`) and output-device disconnect broadcasts
- * (`AudioManager.ACTION_AUDIO_BECOMING_NOISY`) for playback, TTS, and microphone capture.
- * Guarantees receiver unregistration and focus abandonment on stop/teardown.
+ * (`AudioManager.ACTION_AUDIO_BECOMING_NOISY`) across concurrent playback, TTS, and microphone
+ * capture owners via explicit [FocusLease] handles.
  */
 class AndroidAudioFocusController(
     private val context: Context,
@@ -38,10 +39,28 @@ class AndroidAudioFocusController(
         fun abandonFocus()
     }
 
+    class FocusLease internal constructor(
+        private val releaseAction: () -> Unit,
+    ) {
+        private val released = AtomicBoolean(false)
+
+        fun release() {
+            if (released.compareAndSet(false, true)) {
+                releaseAction()
+            }
+        }
+    }
+
+    private data class LeaseEntry(
+        val listenForBecomingNoisy: Boolean,
+        val onLoss: (LossReason) -> Unit,
+    )
+
     private val lock = Any()
     private var active = false
     private var activeRequest: AudioFocusRequest? = null
-    private var onLossCallback: ((LossReason) -> Unit)? = null
+    private var nextLeaseId = 1L
+    private val activeLeases = LinkedHashMap<Long, LeaseEntry>()
     private var noisyReceiverRegistered = false
 
     private val noisyReceiver = object : BroadcastReceiver() {
@@ -66,63 +85,125 @@ class AndroidAudioFocusController(
     internal val isNoisyReceiverRegisteredForTest: Boolean
         get() = synchronized(lock) { noisyReceiverRegistered }
 
-    fun requestFocus(
+    internal val activeLeaseCountForTest: Int
+        get() = synchronized(lock) { activeLeases.size }
+
+    fun acquireFocus(
         attributes: AudioAttributes,
         focusGain: Int = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
         listenForBecomingNoisy: Boolean = true,
         onLoss: (LossReason) -> Unit,
-    ): Boolean {
-        abandonFocus()
-        val granted = if (backend != null) {
-            backend.requestFocus(attributes, focusGain, focusChangeListener)
-        } else {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            if (am == null) {
-                true
-            } else {
-                val request = AudioFocusRequest.Builder(focusGain)
-                    .setAudioAttributes(attributes)
-                    .setAcceptsDelayedFocusGain(false)
-                    .setOnAudioFocusChangeListener(focusChangeListener, mainHandler)
-                    .build()
-                val res = try {
-                    am.requestAudioFocus(request)
-                } catch (err: Throwable) {
-                    Log.w(
-                        "Bistre",
-                        "Audio focus request failed: ${err.javaClass.simpleName}: ${err.message}. " +
-                            "Close other audio apps and retry.",
-                    )
-                    AudioManager.AUDIOFOCUS_REQUEST_FAILED
+    ): FocusLease? {
+        synchronized(lock) {
+            if (!active) {
+                if (!requestOsFocusLocked(attributes, focusGain)) {
+                    return null
                 }
-                if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                    synchronized(lock) { activeRequest = request }
-                    true
-                } else {
-                    false
+                active = true
+            }
+            val leaseId = nextLeaseId++
+            activeLeases[leaseId] = LeaseEntry(
+                listenForBecomingNoisy = listenForBecomingNoisy,
+                onLoss = onLoss,
+            )
+            if (listenForBecomingNoisy && !noisyReceiverRegistered) {
+                registerNoisyReceiverLocked()
+            }
+            return FocusLease { releaseLease(leaseId) }
+        }
+    }
+
+    fun destroy() {
+        synchronized(lock) {
+            activeLeases.clear()
+            unregisterNoisyReceiverLocked()
+            if (active) {
+                active = false
+                abandonOsFocusLocked()
+            }
+        }
+    }
+
+    internal fun simulateBecomingNoisyForTest() {
+        dispatchLoss(LossReason.BECOMING_NOISY)
+    }
+
+    internal fun simulateFocusChangeForTest(focusChange: Int) {
+        focusChangeListener.onAudioFocusChange(focusChange)
+    }
+
+    private fun releaseLease(leaseId: Long) {
+        synchronized(lock) {
+            if (activeLeases.remove(leaseId) == null) return
+            if (activeLeases.isEmpty()) {
+                unregisterNoisyReceiverLocked()
+                if (active) {
+                    active = false
+                    abandonOsFocusLocked()
+                }
+            } else if (activeLeases.values.none { it.listenForBecomingNoisy }) {
+                unregisterNoisyReceiverLocked()
+            }
+        }
+    }
+
+    private fun dispatchLoss(reason: LossReason) {
+        val callbacks = synchronized(lock) {
+            if (!active && activeLeases.isEmpty()) return
+            val snapshot = activeLeases.values.map { it.onLoss }
+            activeLeases.clear()
+            unregisterNoisyReceiverLocked()
+            if (active) {
+                active = false
+                abandonOsFocusLocked()
+            }
+            snapshot
+        }
+        if (callbacks.isEmpty()) return
+        if (Looper.myLooper() == mainHandler.looper) {
+            for (cb in callbacks) {
+                cb(reason)
+            }
+        } else {
+            mainHandler.post {
+                for (cb in callbacks) {
+                    cb(reason)
                 }
             }
         }
-        if (!granted) return false
-        synchronized(lock) {
-            active = true
-            onLossCallback = onLoss
-        }
-        if (listenForBecomingNoisy) {
-            registerNoisyReceiver()
-        }
-        return true
     }
 
-    fun abandonFocus() {
-        val reqToAbandon: AudioFocusRequest?
-        synchronized(lock) {
-            active = false
-            onLossCallback = null
-            reqToAbandon = activeRequest
-            activeRequest = null
+    private fun requestOsFocusLocked(attributes: AudioAttributes, focusGain: Int): Boolean {
+        val customBackend = backend
+        if (customBackend != null) {
+            return customBackend.requestFocus(attributes, focusGain, focusChangeListener)
         }
-        unregisterNoisyReceiver()
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+        val request = AudioFocusRequest.Builder(focusGain)
+            .setAudioAttributes(attributes)
+            .setAcceptsDelayedFocusGain(false)
+            .setOnAudioFocusChangeListener(focusChangeListener, mainHandler)
+            .build()
+        val res = try {
+            am.requestAudioFocus(request)
+        } catch (err: Throwable) {
+            Log.w(
+                "Bistre",
+                "Audio focus request failed: ${err.javaClass.simpleName}: ${err.message}. " +
+                    "Close other audio apps and retry.",
+            )
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        }
+        if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            activeRequest = request
+            return true
+        }
+        return false
+    }
+
+    private fun abandonOsFocusLocked() {
+        val reqToAbandon = activeRequest
+        activeRequest = null
         val customBackend = backend
         if (customBackend != null) {
             runCatching { customBackend.abandonFocus() }
@@ -138,65 +219,34 @@ class AndroidAudioFocusController(
         }
     }
 
-    fun destroy() {
-        abandonFocus()
-    }
-
-    internal fun simulateBecomingNoisyForTest() {
-        dispatchLoss(LossReason.BECOMING_NOISY)
-    }
-
-    internal fun simulateFocusChangeForTest(focusChange: Int) {
-        focusChangeListener.onAudioFocusChange(focusChange)
-    }
-
-    private fun dispatchLoss(reason: LossReason) {
-        val cb = synchronized(lock) {
-            if (!active) return
-            onLossCallback
-        }
-        abandonFocus()
-        if (cb != null) {
-            if (Looper.myLooper() == mainHandler.looper) {
-                cb(reason)
-            } else {
-                mainHandler.post { cb(reason) }
-            }
+    private fun registerNoisyReceiverLocked() {
+        if (noisyReceiverRegistered) return
+        try {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                noisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            noisyReceiverRegistered = true
+        } catch (err: Throwable) {
+            Log.w(
+                "Bistre",
+                "Becoming-noisy receiver registration failed: ${err.javaClass.simpleName}: ${err.message}.",
+            )
         }
     }
 
-    private fun registerNoisyReceiver() {
-        synchronized(lock) {
-            if (noisyReceiverRegistered) return
-            try {
-                ContextCompat.registerReceiver(
-                    context.applicationContext,
-                    noisyReceiver,
-                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-                    ContextCompat.RECEIVER_NOT_EXPORTED,
-                )
-                noisyReceiverRegistered = true
-            } catch (err: Throwable) {
-                Log.w(
-                    "Bistre",
-                    "Becoming-noisy receiver registration failed: ${err.javaClass.simpleName}: ${err.message}.",
-                )
-            }
-        }
-    }
-
-    private fun unregisterNoisyReceiver() {
-        synchronized(lock) {
-            if (!noisyReceiverRegistered) return
-            noisyReceiverRegistered = false
-            try {
-                context.applicationContext.unregisterReceiver(noisyReceiver)
-            } catch (err: Throwable) {
-                Log.w(
-                    "Bistre",
-                    "Becoming-noisy receiver unregister failed: ${err.javaClass.simpleName}: ${err.message}.",
-                )
-            }
+    private fun unregisterNoisyReceiverLocked() {
+        if (!noisyReceiverRegistered) return
+        noisyReceiverRegistered = false
+        try {
+            context.applicationContext.unregisterReceiver(noisyReceiver)
+        } catch (err: Throwable) {
+            Log.w(
+                "Bistre",
+                "Becoming-noisy receiver unregister failed: ${err.javaClass.simpleName}: ${err.message}.",
+            )
         }
     }
 }

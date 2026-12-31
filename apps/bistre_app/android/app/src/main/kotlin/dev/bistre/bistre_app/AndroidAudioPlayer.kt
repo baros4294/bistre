@@ -102,6 +102,7 @@ class AndroidAudioPlayer(
     private var currentTempWav: File? = null
     private var pendingWavResult: MethodChannel.Result? = null
     private var progressRunnable: Runnable? = null
+    private var focusLease: AndroidAudioFocusController.FocusLease? = null
 
     internal fun currentGeneration(): Long = generation.get()
     internal fun isDestroyed(): Boolean = destroyed.get()
@@ -158,9 +159,8 @@ class AndroidAudioPlayer(
         }
         queuedWavChunks.clear()
         val myGen = generation.incrementAndGet()
-        releasePlayerInternal(completePendingWith = true, abandonFocus = false)
+        releasePlayerInternal(completePendingWith = true, releaseFocus = true)
         if (!acquirePlaybackFocus(myGen)) {
-            audioFocusController?.abandonFocus()
             if (waitForCompletion) {
                 result.error(
                     "android_audio_focus_denied",
@@ -182,12 +182,21 @@ class AndroidAudioPlayer(
 
     private fun acquirePlaybackFocus(myGen: Long): Boolean {
         val controller = audioFocusController ?: return true
-        return controller.requestFocus(
+        releaseFocusLease()
+        val lease = controller.acquireFocus(
             attributes = speechAudioAttributes(),
             focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
             listenForBecomingNoisy = true,
             onLoss = { reason -> handleFocusOrRouteLoss(myGen, reason) },
-        )
+        ) ?: return false
+        focusLease = lease
+        return true
+    }
+
+    private fun releaseFocusLease() {
+        val lease = focusLease ?: return
+        focusLease = null
+        lease.release()
     }
 
     private fun handleFocusOrRouteLoss(myGen: Long, reason: AndroidAudioFocusController.LossReason) {
@@ -205,7 +214,7 @@ class AndroidAudioPlayer(
                 "Audio playback stopped: Another app took audio focus. Resume playback when audio is available."
         }
         Log.w("Bistre", message)
-        releasePlayerInternal(completePendingWith = null, abandonFocus = true)
+        releasePlayerInternal(completePendingWith = null, releaseFocus = true)
         onPlaybackFailed()
         completePendingWavError(code, message)
     }
@@ -232,12 +241,15 @@ class AndroidAudioPlayer(
                 mainHandler.post {
                     if (generation.get() == myGen) {
                         wavPipelineBusy = false
-                        audioFocusController?.abandonFocus()
                         completePendingWavError(
                             "android_audio_temp_write_failed",
                             "Audio playback failed: Could not write temporary audio file to app cache. Free storage space and retry.",
                         )
-                        drainNextQueuedWav(myGen)
+                        if (queuedWavChunks.isEmpty()) {
+                            releaseFocusLease()
+                        } else {
+                            drainNextQueuedWav(myGen)
+                        }
                     }
                 }
                 return@execute
@@ -257,7 +269,7 @@ class AndroidAudioPlayer(
                     runCatching { tmp.delete() }
                     return@post
                 }
-                releasePlayerInternal(completePendingWith = null, abandonFocus = false)
+                releasePlayerInternal(completePendingWith = null, releaseFocus = false)
                 currentTempWav = tmp
                 val player = playerFactory()
                 runCatching {
@@ -276,7 +288,7 @@ class AndroidAudioPlayer(
                             wavPipelineBusy = false
                             completePendingWav(true)
                             if (queuedWavChunks.isEmpty()) {
-                                audioFocusController?.abandonFocus()
+                                releaseFocusLease()
                             } else {
                                 drainNextQueuedWav(myGen)
                             }
@@ -293,7 +305,7 @@ class AndroidAudioPlayer(
                                 "Audio playback failed: MediaPlayer error (what=$what, extra=$extra). Retry playback or verify the audio format.",
                             )
                             if (queuedWavChunks.isEmpty()) {
-                                audioFocusController?.abandonFocus()
+                                releaseFocusLease()
                             } else {
                                 drainNextQueuedWav(myGen)
                             }
@@ -310,7 +322,7 @@ class AndroidAudioPlayer(
                             "Audio playback failed: MediaPlayer prepare threw ${err.javaClass.simpleName}: ${err.message}. Verify the audio file and retry.",
                         )
                         if (queuedWavChunks.isEmpty()) {
-                            audioFocusController?.abandonFocus()
+                            releaseFocusLease()
                         } else {
                             drainNextQueuedWav(myGen)
                         }
@@ -335,9 +347,8 @@ class AndroidAudioPlayer(
         queuedWavChunks.clear()
         wavPipelineBusy = false
         val myGen = generation.incrementAndGet()
-        releasePlayerInternal(completePendingWith = true, abandonFocus = false)
+        releasePlayerInternal(completePendingWith = true, releaseFocus = true)
         if (!acquirePlaybackFocus(myGen)) {
-            audioFocusController?.abandonFocus()
             return false
         }
         val safeRate = playbackRate.coerceIn(0.25, 4.0).toFloat()
@@ -369,7 +380,7 @@ class AndroidAudioPlayer(
                 if (generation.get() == myGen) {
                     stopProgressPolling()
                     onPlaybackProgress?.invoke(dur, dur, false)
-                    audioFocusController?.abandonFocus()
+                    releaseFocusLease()
                     onPlaybackCompleted?.invoke()
                 }
                 releaseSpecificPlayer(player, null)
@@ -380,14 +391,14 @@ class AndroidAudioPlayer(
                 releaseSpecificPlayer(player, null)
                 if (!destroyed.get() && generation.get() == myGen) {
                     stopProgressPolling()
-                    audioFocusController?.abandonFocus()
+                    releaseFocusLease()
                     notifyPlaybackFailed(detail)
                 }
             }
             player.prepareAsync()
         }.onFailure {
             releaseSpecificPlayer(player, null)
-            audioFocusController?.abandonFocus()
+            releaseFocusLease()
             Log.w("Bistre", "Audio playback failed: Could not start '$path' (${it.message}). Check that the file exists.")
         }.isSuccess
     }
@@ -625,7 +636,7 @@ class AndroidAudioPlayer(
         queuedWavChunks.clear()
         wavPipelineBusy = false
         generation.incrementAndGet()
-        releasePlayerInternal(completePendingWith = true, abandonFocus = true)
+        releasePlayerInternal(completePendingWith = true, releaseFocus = true)
     }
 
     fun destroy() {
@@ -634,7 +645,7 @@ class AndroidAudioPlayer(
         queuedWavChunks.clear()
         wavPipelineBusy = false
         generation.incrementAndGet()
-        releasePlayerInternal(completePendingWith = false, abandonFocus = true)
+        releasePlayerInternal(completePendingWith = false, releaseFocus = true)
     }
 
     private fun releaseSpecificPlayer(player: PlayerHandle, tmp: File?) {
@@ -651,7 +662,7 @@ class AndroidAudioPlayer(
         }
     }
 
-    private fun releasePlayerInternal(completePendingWith: Boolean?, abandonFocus: Boolean) {
+    private fun releasePlayerInternal(completePendingWith: Boolean?, releaseFocus: Boolean) {
         stopProgressPolling()
         activePrepared = false
         activePaused = false
@@ -664,8 +675,8 @@ class AndroidAudioPlayer(
         val tmp = currentTempWav
         currentTempWav = null
         runCatching { tmp?.delete() }
-        if (abandonFocus) {
-            audioFocusController?.abandonFocus()
+        if (releaseFocus) {
+            releaseFocusLease()
         }
     }
 
