@@ -159,13 +159,6 @@ class OtaStorageController {
     return freed;
   });
 
-  Future<List<WalletUsageBucket>> walletUsageByPurpose({
-    required int sinceUnixMs,
-  }) => _folio.guardOr(
-    const <WalletUsageBucket>[],
-    () => _gw.walletUsageByPurpose(sinceUnixMs: sinceUnixMs),
-  );
-
   Future<WalletSpendBreakdown> walletSpendBreakdown({
     required int sinceUnixMs,
   }) => _folio.guardOr(

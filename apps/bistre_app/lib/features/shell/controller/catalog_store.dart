@@ -150,6 +150,11 @@ class CatalogStore extends ChangeNotifier {
         .firstOrNull;
   }
 
+  /// Global enablement flag used by Settings switches (`threadId: null`).
+  bool isSkillEnabledGlobal(String nameOrSlug) =>
+      skillStateFor(nameOrSlug)?.enabledGlobal ?? true;
+
+  /// Effective enablement for the active thread (global && thread override).
   bool isSkillEnabled(String nameOrSlug) =>
       skillStateFor(nameOrSlug)?.effectiveEnabled ?? true;
 

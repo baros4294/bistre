@@ -223,7 +223,7 @@ Widget buildSkillEnableSwitch(
   BistreLocalizationController l10n,
   String skillName,
 ) => BistreSwitch(
-  value: ctrl.catalog.isSkillEnabled(skillName),
+  value: ctrl.catalog.isSkillEnabledGlobal(skillName),
   semanticsLabel: l10n.t(L10nKey.skillsToggleSemantics, {'name': skillName}),
   reduceMotionOverride: ctrl.reduceMotionOverride,
   onChanged: (enabled) => unawaited(

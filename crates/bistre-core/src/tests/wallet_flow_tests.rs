@@ -401,14 +401,21 @@ async fn a_run_its_helpers_are_booked_under_their_own_purpose() -> TestResult {
         .await?;
     run_diagnostics(&mut rx, &chat.thread_id).await?;
     assert_eq!(server.finish().await.len(), 3);
-    let usage = chat.engine.wallet_usage_by_purpose(0).await?;
-    let booked: Vec<_> = usage.iter().map(|u| (u.purpose, u.requests)).collect();
+    let breakdown = chat.engine.wallet_spend_breakdown(0).await?;
+    let booked: Vec<_> = breakdown
+        .by_purpose
+        .iter()
+        .map(|u| (u.purpose, u.requests))
+        .collect();
     assert_eq!(
         booked,
         vec![(SpendPurpose::Chat, 2), (SpendPurpose::Helper, 1)]
     );
-    assert!(usage.iter().all(|u| u.cost.as_micros() > 0), "{usage:?}");
-    let breakdown = chat.engine.wallet_spend_breakdown(0).await?;
+    assert!(
+        breakdown.by_purpose.iter().all(|u| u.cost.as_micros() > 0),
+        "{:?}",
+        breakdown.by_purpose
+    );
     assert_eq!(breakdown.total_requests, 3);
     assert_eq!(breakdown.by_model.len(), 1);
     assert_eq!(

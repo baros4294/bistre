@@ -6,8 +6,7 @@
 
 use bistre_protocol::ThinDeserialize;
 use bistre_protocol::{
-    BackgroundTaskRecord, BootSnapshot, PurposeUsage, SkillStateEntry, ToolApprovalResponse,
-    WalletSpendBreakdown,
+    BackgroundTaskRecord, BootSnapshot, SkillStateEntry, ToolApprovalResponse, WalletSpendBreakdown,
 };
 
 use crate::chat_files::ChatFile;
@@ -133,7 +132,6 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent Json fn wallet_daily_spend_micros() -> MoneyMicros;
             Work Idempotent BinExtra fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
             Reply Idempotent Json fn thread_spend_micros(thread_id: String) -> MoneyMicros;
-            Reply Idempotent Json fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage>;
             Reply Idempotent Json fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
             Work Idempotent Json fn export_wallet_ledger(since_unix_ms: i64, format: String) -> String;
             Work Idempotent BinExtra fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;

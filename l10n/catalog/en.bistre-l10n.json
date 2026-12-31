@@ -1645,6 +1645,18 @@
         }
       }
     },
+    "chat.context.skills": {
+      "message": "Skills ({count})",
+      "context": "Section caption in context breakdown listing skills with per-thread toggles",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
     "chat.context.tool_on_demand": {
       "message": "{name} (on demand)",
       "context": "An MCP tool whose details are loaded only when needed; {name} is the tool's name",
@@ -9813,6 +9825,13 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "settings.safety.spend_by_day": {
+      "message": "By day (UTC)",
+      "context": "Subheading for settled spend grouped by UTC day in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.safety.spend_by_model": {
       "message": "By model",
       "context": "Subheading for settled spend grouped by model in the 30-day breakdown",
@@ -9827,11 +9846,60 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "settings.safety.spend_by_purpose": {
+      "message": "By purpose",
+      "context": "Subheading for settled spend grouped by purpose in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.safety.spend_empty": {
       "message": "No spend recorded in the last 30 days.",
       "context": "Empty state message when no settled spend was recorded in the last 30 days",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.safety.spend_purpose_chat": {
+      "message": "Chat",
+      "context": "Spend purpose label for primary chat requests",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_purpose_helper": {
+      "message": "Helper",
+      "context": "Spend purpose label for delegated helper requests",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_purpose_summary": {
+      "message": "Summary",
+      "context": "Spend purpose label for chat compaction summaries",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_purpose_title": {
+      "message": "Title",
+      "context": "Spend purpose label for automatic thread title generation",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_purpose_translation": {
+      "message": "Translation",
+      "context": "Spend purpose label for message translation requests",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_purpose_voice": {
+      "message": "Voice",
+      "context": "Spend purpose label for read-aloud and live voice requests",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "settings.search.empty": {
@@ -11536,11 +11604,51 @@
         }
       }
     },
+    "skills.toggle_thread_semantics": {
+      "message": "Enable {name} for this chat",
+      "context": "Screen reader label for toggling a skill for the active chat thread",
+      "tone": "concise_action",
+      "max_chars": 64,
+      "placeholders": {
+        "name": {
+          "type": "string",
+          "example": "Review"
+        }
+      }
+    },
     "studio.bg_tasks.daemon_badge": {
       "message": "Background service",
       "context": "Badge on a persistent background server or watcher task",
       "tone": "concise_action",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.full_log": {
+      "message": "Full log",
+      "context": "Button on a Studio background task card to open the complete task log drawer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.full_log_empty": {
+      "message": "No output captured.",
+      "context": "Empty state text inside the Studio background task full log drawer",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.full_log_loading": {
+      "message": "Loading full log...",
+      "context": "Loading text inside the Studio background task full log drawer",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "studio.bg_tasks.full_log_title": {
+      "message": "Task log",
+      "context": "Modal title for the Studio background task full log drawer",
+      "tone": "calm_editorial",
+      "max_chars": 32,
       "placeholders": {}
     },
     "studio.bg_tasks.see_all": {

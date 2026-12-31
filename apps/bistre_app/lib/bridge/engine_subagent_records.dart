@@ -103,18 +103,10 @@ class EngineSkillStateEntry {
     required this.enabledGlobal,
     this.enabledThread,
     required this.effectiveEnabled,
-    required this.loaded,
     required this.notSent,
-    required this.readOnly,
-    required this.disableModelInvocation,
   });
 
   final String slug, name, description, source;
-  final bool enabledGlobal,
-      effectiveEnabled,
-      loaded,
-      notSent,
-      readOnly,
-      disableModelInvocation;
+  final bool enabledGlobal, effectiveEnabled, notSent;
   final bool? enabledThread;
 }

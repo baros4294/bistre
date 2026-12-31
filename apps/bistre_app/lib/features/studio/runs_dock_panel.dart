@@ -350,6 +350,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
             tasks: bgTasks,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             onKillTask: ctrl.sessionOpsController.killBackgroundTask,
+            onLoadTaskOutput: ctrl.sessionOpsController.getBackgroundTaskOutput,
+            onCopyText: ctrl.copyText,
           ),
         ),
       section(

@@ -138,10 +138,6 @@ class GalleryGateway extends RecordingStubGateway {
     on<List<String>>('getProviderApiKeys', (_) => const []);
     on<EngineModelCatalogInfo?>('lookupModelCatalogInfo', (_) => null);
     on<int>('getWalletDailySpendMicros', (_) => 1420000);
-    on<List<WalletUsageBucket>>(
-      'walletUsageByPurpose',
-      (_) => _kWalletBreakdown.byPurpose,
-    );
     on<WalletSpendBreakdown>('walletSpendBreakdown', (_) => _kWalletBreakdown);
     on<String>(
       'exportWalletLedger',

@@ -18,6 +18,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'composer_phone_controls.dart' show buildComposerInteractivePill;
 import 'composer_phone_controls.dart' show ComposerPopoverAnchorScope;
 import 'context_breakdown_popover.dart';
+import 'context_breakdown_skills_section.dart' show ContextSkillToggle;
 import 'context_gauge_painter.dart';
 import 'context_mcp_page.dart';
 
@@ -45,6 +46,7 @@ class ContextGaugeRing extends StatefulWidget {
     this.onShorten,
     this.onOpenPrices,
     this.onToggleMcpTool,
+    this.onToggleSkill,
     this.keepRecentTurns = 4,
     this.showLabel = true,
     this.overLimit = false,
@@ -62,6 +64,7 @@ class ContextGaugeRing extends StatefulWidget {
   final VoidCallback? onOpenPrices;
   final List<EngineSkillStateEntry> skillsState;
   final ContextMcpToolToggle? onToggleMcpTool;
+  final ContextSkillToggle? onToggleSkill;
 
   @override
   State<ContextGaugeRing> createState() => _ContextGaugeRingState();
@@ -167,6 +170,13 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
   Future<void> _handleToggleMcpTool(String sid, String tool, bool on) async {
     if (widget.onToggleMcpTool case final toggle?) {
       await toggle(sid, tool, on);
+      if (mounted) _refreshWithDraft();
+    }
+  }
+
+  Future<void> _handleToggleSkill(String slug, bool on) async {
+    if (widget.onToggleSkill case final toggle?) {
+      await toggle(slug, on);
       if (mounted) _refreshWithDraft();
     }
   }
@@ -367,6 +377,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
         onToggleMcpTool: widget.onToggleMcpTool == null
             ? null
             : _handleToggleMcpTool,
+        onToggleSkill: widget.onToggleSkill == null ? null : _handleToggleSkill,
       ),
     );
   }

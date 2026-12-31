@@ -15,10 +15,7 @@ EngineSkillStateEntry _readSkillStateEntry(BinReader r) =>
       enabledGlobal: r.readBool(),
       enabledThread: r.readOptBool(),
       effectiveEnabled: r.readBool(),
-      loaded: r.readBool(),
       notSent: r.readBool(),
-      readOnly: r.readBool(),
-      disableModelInvocation: r.readBool(),
     );
 
 EngineSkillStateEntry decodeSkillStateEntryBin(Uint8List bytes) =>

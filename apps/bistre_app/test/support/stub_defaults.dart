@@ -81,7 +81,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'powerGuardStatus': _c(const EnginePowerGuardStatus()),
   'checkForUpdates': _c(kDefaultUpdateCheck),
   'getWalletDailySpendMicros': _c(0),
-  'walletUsageByPurpose': _empty<WalletUsageBucket>,
   'walletSpendBreakdown': _c(WalletSpendBreakdown.empty),
   'unlockVault': _c('unlocked'),
   'notifyPowerEvent': _c(0),

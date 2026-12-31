@@ -288,8 +288,6 @@ mod tests {
             std::io::Write::write_all(&mut std::fs::File::create(&blob_path)?, b"spilled output")?;
 
             let threads = assert_future_runs_on_blocking_pool(engine.list_threads(None)).await??;
-            let usage =
-                assert_future_runs_on_blocking_pool(engine.wallet_usage_by_purpose(0)).await??;
             let breakdown =
                 assert_future_runs_on_blocking_pool(engine.wallet_spend_breakdown(0)).await??;
             let stats = assert_future_runs_on_blocking_pool(engine.storage_stats()).await??;
@@ -319,7 +317,7 @@ mod tests {
                 (1, 1, 1, 0)
             );
             assert!(
-                usage.is_empty()
+                breakdown.by_purpose.is_empty()
                     && runs.is_empty()
                     && steps.is_empty()
                     && memories.is_empty()

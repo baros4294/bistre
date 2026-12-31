@@ -427,7 +427,7 @@ fn settle_wallet_dedups_request_id() -> TestRes {
         5,
         bistre_protocol::WalletLedgerStatus::Settled,
     )?;
-    let usage = storage.wallet_usage_by_purpose(0)?;
+    let usage = storage.wallet_spend_breakdown(0)?.by_purpose;
     assert_eq!(usage.len(), 1);
     assert_eq!(
         usage.first().map(|u| (u.requests, u.cost.as_micros())),

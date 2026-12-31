@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -8,6 +9,8 @@ import '../../design/controls/bistre_status_mark.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
+import '../../design/overlays/bistre_modal_dialog.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -22,11 +25,15 @@ class StudioBackgroundTasksSection extends StatefulWidget {
     super.key,
     required this.tasks,
     required this.onKillTask,
+    this.onLoadTaskOutput,
+    this.onCopyText,
     this.reduceMotionOverride = false,
   });
 
   final List<EngineBackgroundTask> tasks;
   final Future<void> Function(String taskId) onKillTask;
+  final Future<EngineBackgroundTask?> Function(String taskId)? onLoadTaskOutput;
+  final void Function(String text)? onCopyText;
   final bool reduceMotionOverride;
 
   @override
@@ -113,6 +120,28 @@ class _StudioBackgroundTasksSectionState
       ],
       spacing: 6,
       max: true,
+    );
+  }
+
+  static bool _hasFullLog(EngineBackgroundTask task) =>
+      (task.outputOverflowPath?.trim().isNotEmpty ?? false) ||
+      '\n'.allMatches(task.outputTail.trim()).length >= 10;
+
+  void _openFullLog(EngineBackgroundTask task) {
+    final loader = widget.onLoadTaskOutput;
+    if (loader == null) return;
+    unawaited(
+      pushBistreModal(
+        context,
+        (onClose) => _BackgroundTaskLogDrawer(
+          task: task,
+          onLoadTaskOutput: loader,
+          onCopyText: widget.onCopyText,
+          onClose: onClose,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        ),
+        reduceMotionOverride: widget.reduceMotionOverride,
+      ),
     );
   }
 
@@ -267,6 +296,14 @@ class _StudioBackgroundTasksSectionState
                     ),
                   ),
                 ).constrain(maxHeight: 160),
+              if (widget.onLoadTaskOutput != null && _hasFullLog(task))
+                EngravedButton(
+                  key: ValueKey<String>('studio_bg_task_full_log_${task.id}'),
+                  label: l10n.t(L10nKey.studioBgTasksFullLog),
+                  compact: true,
+                  icon: BistreUiIcon.code,
+                  onPressed: () => _openFullLog(task),
+                ).align(AlignmentDirectional.centerStart),
             ],
             spacing: 6,
             start: true,
@@ -274,5 +311,128 @@ class _StudioBackgroundTasksSectionState
         ),
       ),
     ], max: true);
+  }
+}
+
+class _BackgroundTaskLogDrawer extends StatefulWidget {
+  const _BackgroundTaskLogDrawer({
+    required this.task,
+    required this.onLoadTaskOutput,
+    required this.onClose,
+    this.onCopyText,
+    this.reduceMotionOverride = false,
+  });
+
+  final EngineBackgroundTask task;
+  final Future<EngineBackgroundTask?> Function(String taskId) onLoadTaskOutput;
+  final void Function(String text)? onCopyText;
+  final VoidCallback onClose;
+  final bool reduceMotionOverride;
+
+  @override
+  State<_BackgroundTaskLogDrawer> createState() =>
+      _BackgroundTaskLogDrawerState();
+}
+
+class _BackgroundTaskLogDrawerState extends State<_BackgroundTaskLogDrawer> {
+  EngineBackgroundTask? _loaded;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fetch());
+  }
+
+  Future<void> _fetch() async {
+    EngineBackgroundTask? result;
+    try {
+      result = await widget.onLoadTaskOutput(widget.task.id);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loaded = result;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  String get _logText =>
+      (_loaded?.outputTail ?? widget.task.outputTail).trimRight();
+
+  void _copy() {
+    final text = _logText;
+    if (text.isEmpty) return;
+    if (widget.onCopyText case final copy?) {
+      copy(text);
+    } else {
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final title = widget.task.label.trim().isNotEmpty
+        ? widget.task.label
+        : l10n.t(L10nKey.studioBgTasksFullLogTitle);
+    final logText = _logText;
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+
+    return BistreModalDialog(
+      key: const Key('studio_bg_task_log_drawer'),
+      title: title,
+      subtitle: widget.task.command,
+      closeLabel: l10n.t(L10nKey.shellClose),
+      onClose: widget.onClose,
+      maxWidth: 680,
+      maxHeight: 560,
+      showDivider: true,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      debugLabel: 'studio_bg_task_log',
+      footer: EngravedButton(
+        key: const Key('studio_bg_task_log_copy_btn'),
+        label: l10n.t(L10nKey.chatCodeCopy),
+        compact: true,
+        icon: BistreUiIcon.copy,
+        onPressed: _loading || logText.isEmpty ? null : _copy,
+      ).align(AlignmentDirectional.centerEnd),
+      child: _loading
+          ? BistreSpacing.symV(16).pad(
+              InkText.caption(
+                l10n.t(L10nKey.studioBgTasksFullLogLoading),
+                color: theme.inkMuted,
+              ),
+            )
+          : logText.isEmpty
+          ? BistreSpacing.symV(16).pad(
+              InkText.caption(
+                l10n.t(L10nKey.studioBgTasksFullLogEmpty),
+                color: theme.inkMuted,
+              ),
+            )
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.codeCardSurface,
+                borderRadius: BistreRadius.chip,
+                border: Border.all(color: hairline),
+              ),
+              child: ScrollEdgeFade.singleChild(
+                fadeColor: theme.codeCardSurface,
+                padding: const EdgeInsetsDirectional.all(10),
+                child: InkText(
+                  logText,
+                  key: const Key('studio_bg_task_log_content'),
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                  textDirection: TextDirection.ltr,
+                ),
+              ),
+            ).constrain(maxHeight: 380),
+    );
   }
 }

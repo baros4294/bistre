@@ -13,11 +13,6 @@ use super::{StorageHandle, query_all};
 use crate::durability::{err_detail, map_sqlite_err};
 use crate::node_lookup::{SnapshotConn, with_deferred_snapshot};
 
-macro_rules! wallet_breakdown_cols {
-    () => {
-        "COUNT(*), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_micros), 0)"
-    };
-}
 macro_rules! wallet_settled_filter {
     () => {
         "FROM wallet_ledger WHERE created_at_ms >= ?1 AND status != 'reserved'"
@@ -35,13 +30,6 @@ const SETTLED_LEDGER_ROWS_SQL: &str = concat!(
     ", thread_id, provider_id, model_id, purpose, status, input_tokens, output_tokens, cost_micros ",
     wallet_settled_filter!(),
     " ORDER BY created_at_ms ASC, id ASC"
-);
-const USAGE_BY_PURPOSE_SQL: &str = concat!(
-    "SELECT purpose, ",
-    wallet_breakdown_cols!(),
-    " ",
-    wallet_settled_filter!(),
-    " GROUP BY purpose"
 );
 const WALLET_SPEND_BREAKDOWN_SQL: &str = concat!(
     "SELECT model_id, provider_id, purpose, created_at_ms, input_tokens, output_tokens, cost_micros ",
@@ -81,13 +69,6 @@ struct ExportedLedgerRow {
 }
 
 impl StorageHandle {
-    /// Settled spend since `since_unix_ms`, one entry per purpose that has any rows, in
-    /// [`SpendPurpose::ALL`] order. Open reservations are left out; a row whose purpose this
-    /// build does not know fails the read rather than being counted as something else.
-    pub fn wallet_usage_by_purpose(&self, since_unix_ms: i64) -> BistreResult<Vec<PurposeUsage>> {
-        wallet_usage_by_purpose_on(&*self.open_reader()?, since_unix_ms)
-    }
-
     /// Unified settled spend breakdown since `since_unix_ms` grouped by model, provider,
     /// purpose (each sorted by highest cost first), and UTC day (chronological). Open
     /// reservations are excluded.
@@ -337,45 +318,6 @@ fn format_ledger_csv(rows: &[ExportedLedgerRow]) -> BistreResult<String> {
         .map_err(|_| err_detail(DiagnosticKey::ExportFailed, "wallet_ledger_csv"))?;
     }
     Ok(out)
-}
-
-fn map_breakdown_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SpendBreakdownRow> {
-    Ok(SpendBreakdownRow {
-        key: row.get(0)?,
-        requests: u64::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
-        input_tokens: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-        output_tokens: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
-        cost: MoneyMicros::from_micros(row.get(4)?),
-    })
-}
-
-fn wallet_usage_by_purpose_on(
-    conn: &rusqlite::Connection,
-    since_unix_ms: i64,
-) -> BistreResult<Vec<PurposeUsage>> {
-    let mut usage: Vec<PurposeUsage> = query_all(
-        conn,
-        USAGE_BY_PURPOSE_SQL,
-        [since_unix_ms],
-        map_breakdown_row,
-    )?
-    .into_iter()
-    .map(|row| {
-        let purpose = SpendPurpose::parse(&row.key)
-            .ok_or_else(|| err_detail(DiagnosticKey::StorageMigrationFailed, "wallet_purpose"))?;
-        Ok(PurposeUsage {
-            purpose,
-            requests: row.requests,
-            input_tokens: row.input_tokens,
-            output_tokens: row.output_tokens,
-            cost: row.cost,
-        })
-    })
-    .collect::<BistreResult<_>>()?;
-    bistre_protocol::sort_by_thin(&mut usage, &mut |a, b| {
-        purpose_rank(a.purpose).cmp(&purpose_rank(b.purpose))
-    });
-    Ok(usage)
 }
 
 fn purpose_rank(purpose: SpendPurpose) -> usize {

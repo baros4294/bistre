@@ -243,7 +243,8 @@ class WalletSpendBreakdown {
       totalRequests == 0 &&
       byModel.isEmpty &&
       byProvider.isEmpty &&
-      byPurpose.isEmpty;
+      byPurpose.isEmpty &&
+      byDay.isEmpty;
 
   static WalletSpendBreakdown fromWireMap(Map<String, Object?> m) =>
       WalletSpendBreakdown(

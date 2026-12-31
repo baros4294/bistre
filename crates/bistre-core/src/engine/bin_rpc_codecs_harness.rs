@@ -30,10 +30,7 @@ pub(super) fn write_skill_state_entry(
     w.write_bool(s.enabled_global);
     w.write_opt_bool(s.enabled_thread);
     w.write_bool(s.effective_enabled);
-    w.write_bool(s.loaded);
     w.write_bool(s.not_sent);
-    w.write_bool(s.read_only);
-    w.write_bool(s.disable_model_invocation);
     Ok(())
 }
 
@@ -285,4 +282,31 @@ pub(super) fn write_local_stt_status(
         w.write_opt_str(m.last_error.as_deref())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skill_state_entry_bin_omits_removed_policy_flags() -> BistreResult<()> {
+        let entry = SkillStateEntry {
+            slug: "s".to_owned(),
+            name: "n".to_owned(),
+            description: "d".to_owned(),
+            source: "m".to_owned(),
+            enabled_global: true,
+            enabled_thread: Some(false),
+            effective_enabled: false,
+            not_sent: true,
+        };
+        let mut buf = Vec::new();
+        let mut w = BinWriter::new(&mut buf);
+        write_skill_state_entry(&mut w, &entry)?;
+        // 4 strings of 1 byte each => 4 * (4 + 1) = 20 bytes
+        // + enabled_global (1) + Some(false) (1) + effective_enabled (1) + not_sent (1) = 24 bytes
+        assert_eq!(buf.len(), 24);
+        assert_eq!(buf.get(20..), Some(&[1, 1, 0, 1][..]));
+        Ok(())
+    }
 }

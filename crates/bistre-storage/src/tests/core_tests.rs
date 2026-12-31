@@ -697,8 +697,9 @@ fn settled_spend_summed_excluding_reservations() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open(dir.path().join("wallet.db"))?;
     seed_mixed_wallet_entries(&storage)?;
-    let usage = storage.wallet_usage_by_purpose(0)?;
-    let rows: Vec<_> = usage
+    let breakdown = storage.wallet_spend_breakdown(0)?;
+    let rows: Vec<_> = breakdown
+        .by_purpose
         .iter()
         .map(|u| {
             (
@@ -714,11 +715,14 @@ fn settled_spend_summed_excluding_reservations() -> TestResult {
         rows,
         vec![
             (SpendPurpose::Chat, 1, 900, 400, 5_000),
-            (SpendPurpose::Title, 2, 22, 5, 500),
             (SpendPurpose::Voice, 1, 40, 0, 700),
+            (SpendPurpose::Title, 2, 22, 5, 500),
         ]
     );
-    assert_eq!(storage.wallet_usage_by_purpose(i64::MAX)?, Vec::new());
+    assert_eq!(
+        storage.wallet_spend_breakdown(i64::MAX)?.by_purpose,
+        Vec::new()
+    );
     // One chat's spend counts its settled rows only.
     let thread = storage.create_thread(None, "spend", ThreadMode::Act, None, None)?;
     storage.record_wallet_entry_with_usage(

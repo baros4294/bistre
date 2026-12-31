@@ -373,6 +373,7 @@ Widget buildComposerContextGauge(
   final canShorten =
       ctrl.visibleBranchNodes.where((n) => n.role == 'user').length >
       _kDefaultKeepRecentTurns;
+  final activeThreadId = ctrl.activeThread?.id;
   return ValueListenableBuilder<EngineContextBreakdown>(
     valueListenable: ctrl.contextBreakdown,
     builder: (context, usage, _) => ContextGaugeRing(
@@ -394,6 +395,13 @@ Widget buildComposerContextGauge(
       onOpenPrices: () => ctrl.openSettings(SettingsTab.trust),
       skillsState: ctrl.memoryCronController.skillsState,
       onToggleMcpTool: (s, t, e) => setMcpToolEnabledFromContext(ctrl, s, t, e),
+      onToggleSkill: activeThreadId == null
+          ? null
+          : (slug, enabled) => ctrl.memoryCronController.setSkillEnabled(
+              slug: slug,
+              enabled: enabled,
+              threadId: activeThreadId,
+            ),
     ),
   );
 }
