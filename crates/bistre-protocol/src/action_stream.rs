@@ -122,33 +122,65 @@ pub struct ActionStreamProjection {
 }
 
 fn is_mention_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '/' | ':' | '-')
+    !ch.is_whitespace() && !ch.is_control()
 }
 
-/// Parses composer or palette text into a canonical [`ActionTriggerRoute`].
+fn utf16_len(s: &str) -> usize {
+    s.chars().map(char::len_utf16).sum()
+}
+
+/// Maps an optional UTF-16 code-unit caret offset to a valid UTF-8 byte boundary and its
+/// exact UTF-16 offset without splitting a surrogate pair. Out-of-range offsets clamp to end.
+fn clamp_utf16_cursor(s: &str, cursor_utf16: Option<usize>) -> (usize, usize) {
+    let total_utf16 = utf16_len(s);
+    let Some(target) = cursor_utf16 else {
+        return (s.len(), total_utf16);
+    };
+    if target >= total_utf16 {
+        return (s.len(), total_utf16);
+    }
+    let mut utf16_pos = 0usize;
+    for (byte_idx, ch) in s.char_indices() {
+        let ch_utf16 = ch.len_utf16();
+        if target <= utf16_pos || target < utf16_pos + ch_utf16 {
+            return (byte_idx, utf16_pos);
+        }
+        utf16_pos += ch_utf16;
+    }
+    (s.len(), total_utf16)
+}
+
+/// Parses composer or palette text up to `cursor_utf16` into a canonical [`ActionTriggerRoute`].
 ///
 /// Rules:
-/// - Leading `/` (ignoring leading whitespace) with no spaces routes to [`ActionTriggerKind::Slash`].
-/// - A trailing `@token` preceded by start-of-string or whitespace routes to [`ActionTriggerKind::Mention`].
+/// - Leading `/` (ignoring leading whitespace) with no spaces before the caret routes to
+///   [`ActionTriggerKind::Slash`].
+/// - A `@token` before the caret preceded by start-of-string or whitespace routes to
+///   [`ActionTriggerKind::Mention`].
 /// - Otherwise routes to [`ActionTriggerKind::Palette`] with the trimmed query.
+/// - `replace_start` and `replace_end` are UTF-16 code-unit offsets into `raw_input`.
 #[must_use]
-pub fn parse_action_trigger(raw_input: &str) -> ActionTriggerRoute {
-    let trimmed_start = raw_input.trim_start();
-    let leading_ws = raw_input.len().saturating_sub(trimmed_start.len());
+pub fn parse_action_trigger(raw_input: &str, cursor_utf16: Option<usize>) -> ActionTriggerRoute {
+    let (prefix_byte_end, prefix_utf16_end) = clamp_utf16_cursor(raw_input, cursor_utf16);
+    let prefix = raw_input.get(..prefix_byte_end).unwrap_or(raw_input);
+
+    let trimmed_start = prefix.trim_start();
+    let leading_ws_bytes = prefix.len().saturating_sub(trimmed_start.len());
     if let Some(after_slash) = trimmed_start.strip_prefix('/')
         && !after_slash.contains(char::is_whitespace)
     {
+        let leading_ws_utf16 = prefix.get(..leading_ws_bytes).map_or(0, utf16_len);
         return ActionTriggerRoute {
             trigger: ActionTriggerKind::Slash,
             prefix: "/".to_owned(),
             query: after_slash.to_owned(),
-            replace_start: leading_ws,
-            replace_end: raw_input.len(),
+            replace_start: leading_ws_utf16,
+            replace_end: prefix_utf16_end,
         };
     }
 
-    if let Some(at_pos) = raw_input.rfind('@')
-        && let Some((before, with_at)) = raw_input.split_at_checked(at_pos)
+    if let Some(at_pos) = prefix.rfind('@')
+        && let Some((before, with_at)) = prefix.split_at_checked(at_pos)
         && let Some(after) = with_at.strip_prefix('@')
     {
         let preceded_ok = before.chars().next_back().is_none_or(char::is_whitespace);
@@ -157,19 +189,19 @@ pub fn parse_action_trigger(raw_input: &str) -> ActionTriggerRoute {
                 trigger: ActionTriggerKind::Mention,
                 prefix: "@".to_owned(),
                 query: after.to_owned(),
-                replace_start: at_pos,
-                replace_end: raw_input.len(),
+                replace_start: utf16_len(before),
+                replace_end: prefix_utf16_end,
             };
         }
     }
 
-    let trimmed = raw_input.trim();
+    let trimmed = prefix.trim();
     ActionTriggerRoute {
         trigger: ActionTriggerKind::Palette,
         prefix: String::new(),
         query: trimmed.to_owned(),
         replace_start: 0,
-        replace_end: raw_input.len(),
+        replace_end: prefix_utf16_end,
     }
 }
 
@@ -177,13 +209,13 @@ pub fn parse_action_trigger(raw_input: &str) -> ActionTriggerRoute {
 #[must_use]
 pub fn query_action_stream(req: &ActionQueryRequest) -> ActionStreamProjection {
     let route = match req.raw_input.as_deref() {
-        Some(raw) => parse_action_trigger(raw),
+        Some(raw) => parse_action_trigger(raw, None),
         None => ActionTriggerRoute {
             trigger: req.trigger,
             prefix: req.trigger.prefix().to_owned(),
             query: req.query.trim().to_owned(),
             replace_start: 0,
-            replace_end: req.query.len(),
+            replace_end: utf16_len(&req.query),
         },
     };
     let needle = route.query.trim().to_lowercase();

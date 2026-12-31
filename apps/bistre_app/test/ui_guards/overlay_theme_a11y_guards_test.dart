@@ -1,4 +1,8 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/controls/bistre_switch.dart';
+import 'package:bistre_app/design/layout/label_control_layout.dart';
+import 'package:bistre_app/design/motion/folio_top_banner.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
@@ -6,8 +10,11 @@ import 'package:bistre_app/design/overlays/popover_geometry.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
+import 'package:bistre_app/features/chat/model_picker/model_picker_popover.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/shared/settings_rows.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -55,7 +62,7 @@ void main() {
     }
   });
 
-  test('Theme presets keep contextRingTrack legible over bgElevated', () {
+  test('Theme presets enforce WCAG 1.4.11 on contextRingTrack, switches, and muted cards', () {
     for (final preset in BistreThemePreset.presets) {
       for (final hc in <bool>[false, true]) {
         final theme = BistreThemeData.resolve(
@@ -64,18 +71,235 @@ void main() {
           highContrast: hc,
           reducedEffects: hc,
         );
-        final lc = BistreContrast.apcaAbsLc(
+        final surfaces = <int>[
+          theme.bgCanvas.toARGB32(),
+          theme.bgSurface.toARGB32(),
+          theme.bgElevated.toARGB32(),
+          theme.codeBg!.toARGB32(),
+        ];
+        final trackMin = BistreContrast.minContrastAcross(
+          theme.contextRingTrack.toARGB32(),
+          surfaces,
+        );
+        final trackLc = BistreContrast.apcaAbsLc(
           theme.contextRingTrack.toARGB32(),
           theme.bgElevated.toARGB32(),
         );
         expect(
-          lc,
+          trackMin,
+          greaterThanOrEqualTo(3.0),
+          reason: '${preset.id} (hc=$hc) contextRingTrack ratio=$trackMin',
+        );
+        expect(
+          trackLc,
           greaterThanOrEqualTo(20.0),
-          reason: '${preset.id} (hc=$hc) contextRingTrack Lc=$lc',
+          reason: '${preset.id} (hc=$hc) contextRingTrack Lc=$trackLc',
+        );
+
+        final switchOffBorder = ArchitecturalSwitchPainter(
+          progress: 0.0,
+          press: 0.0,
+          theme: theme,
+          enabled: true,
+          hovered: false,
+          isRtl: false,
+        ).resolveOffBorder();
+        expect(switchOffBorder, theme.borderControl);
+        expect(
+          BistreContrast.minContrastAcross(
+            switchOffBorder.toARGB32(),
+            surfaces,
+          ),
+          greaterThanOrEqualTo(3.0),
+          reason: '${preset.id} (hc=$hc) off-state switch border',
+        );
+
+        final muted = excludedMutedTheme(theme);
+        expect(muted.borderControl, theme.borderControl);
+        expect(muted.codeBg, theme.codeBg);
+        expect(
+          BistreContrast.minContrastAcross(
+            muted.borderControl.toARGB32(),
+            surfaces,
+          ),
+          greaterThanOrEqualTo(3.0),
+          reason: '${preset.id} (hc=$hc) excludedMutedTheme borderControl',
         );
       }
     }
   });
+
+  test(
+    'Dark syntax palettes obey WCAG 1.4.3 and APCA -Lc 90 anti-halation',
+    () {
+      final palettes = <BistreSyntaxPalette>[
+        BistreSyntaxPalette.slateDark,
+        BistreSyntaxPalette.espressoAmber,
+      ];
+      for (final palette in palettes) {
+        final bg = palette.background.toARGB32();
+        for (final minRatio in <double>[4.5, 7.0]) {
+          final solved = palette.resolvedOn(
+            palette.background,
+            minRatio: minRatio,
+          );
+          for (final token in <Color>[
+            solved.base,
+            solved.comment,
+            solved.string,
+            solved.keyword,
+            solved.typeOrNumber,
+            solved.function,
+          ]) {
+            final fg = token.toARGB32();
+            expect(
+              BistreContrast.contrastRatio(fg, bg),
+              greaterThanOrEqualTo(minRatio),
+              reason: '${palette.id} (min=$minRatio) token WCAG contrast',
+            );
+            expect(
+              BistreContrast.apcaAbsLc(fg, bg),
+              lessThanOrEqualTo(90.0 + 1e-6),
+              reason: '${palette.id} (min=$minRatio) token APCA |Lc| <= 90',
+            );
+          }
+        }
+      }
+      final cappedSlateBase = BistreContrast.solveSyntaxToken(
+        0xFF141820,
+        0xFFE6EDF3,
+      );
+      expect(
+        BistreContrast.apcaAbsLc(cappedSlateBase, 0xFF141820),
+        lessThanOrEqualTo(90.0 + 1e-6),
+      );
+      expect(
+        BistreContrast.contrastRatio(cappedSlateBase, 0xFF141820),
+        greaterThanOrEqualTo(4.5),
+      );
+    },
+  );
+
+  testWidgets(
+    'Model picker badges and selected provider prefixes meet WCAG 1.4.3',
+    (tester) async {
+      final l10n = BistreLocalizationController();
+      const provider = EngineProvider(
+        id: 'prov_test',
+        name: 'TestLab',
+        dialect: 'openai_compatible',
+        baseUrl: 'https://example.invalid/v1',
+        defaultModel: 'acme/alpha-model',
+        keyHint: '****',
+        hasApiKey: true,
+        isEnabled: true,
+        isBuiltin: false,
+        useServerStateCache: false,
+        createdAtMs: 0,
+        updatedAtMs: 0,
+      );
+      for (final preset in BistreThemePreset.presets) {
+        final theme = BistreThemeData.resolve(
+          isDark: preset.theme.isDark,
+          themeId: preset.id,
+        );
+        expect(
+          BistreContrast.minContrastAcross(theme.inkMuted.toARGB32(), <int>[
+            theme.bgElevated.toARGB32(),
+            theme.bgSurface.toARGB32(),
+          ]),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.id} zero-count badge inkMuted contrast',
+        );
+        await pumpFresh(
+          tester,
+          BistreTheme(
+            data: theme,
+            child: buildModelPickerOptionRow(
+              theme,
+              l10n,
+              (
+                provider: provider,
+                modelId: 'acme/alpha-model',
+                vendorGroup: 'acme',
+                catalog: null,
+              ),
+              selected: true,
+              showProviderBadge: false,
+              onSelect: () {},
+            ),
+          ),
+          size: const Size(420, 120),
+          settle: true,
+        );
+        final richText = tester.widget<Text>(
+          find.byWidgetPredicate((w) => w is Text && w.textSpan != null),
+        );
+        final spans = (richText.textSpan! as TextSpan).children!;
+        final prefixColor = (spans.first as TextSpan).style!.color!;
+        expect(prefixColor.a, closeTo(1.0, 1e-6));
+        final selBg = theme.activeSelectionFill(theme.bgElevated);
+        expect(
+          BistreContrast.contrastRatio(
+            prefixColor.toARGB32(),
+            selBg.toARGB32(),
+          ),
+          greaterThanOrEqualTo(4.5),
+          reason: '${preset.id} selected provider prefix over selection fill',
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'FolioTopBanner wraps full message without clipping at 320dp 200% LTR/RTL',
+    (tester) async {
+      const alertText =
+          'Connection interrupted while syncing workspace. Retry to reconnect safely.';
+      for (final dir in <TextDirection>[TextDirection.ltr, TextDirection.rtl]) {
+        await pumpFresh(
+          tester,
+          Directionality(
+            textDirection: dir,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: FolioTopBanner(
+                visible: true,
+                icon: BistreUiIcon.shield,
+                message: alertText,
+                actionLabel: 'Reconnect',
+                onAction: () {},
+                dismissLabel: 'Dismiss',
+                onDismiss: () {},
+                reduceMotionOverride: true,
+              ),
+            ),
+          ),
+          size: const Size(320, 844),
+          textScale: 2.0,
+          settle: true,
+        );
+        expect(tester.takeException(), isNull);
+        final textFinder = find.text(alertText);
+        expect(textFinder, findsOneWidget);
+        final textWidget = tester.widget<Text>(textFinder);
+        expect(textWidget.maxLines, isNull);
+        expect(textWidget.overflow, isNot(TextOverflow.ellipsis));
+
+        final bannerRect = tester.getRect(find.byType(FolioTopBanner));
+        expect(bannerRect.left, greaterThanOrEqualTo(0.0));
+        expect(bannerRect.right, lessThanOrEqualTo(320.5));
+
+        final layoutRender = tester.renderObject<RenderLabelControlLayout>(
+          find.byType(LabelControlLayout),
+        );
+        expect(layoutRender.isStacked, isTrue);
+        final textRect = tester.getRect(textFinder);
+        final actionRect = tester.getRect(find.text('Reconnect'));
+        expect(actionRect.top, greaterThanOrEqualTo(textRect.bottom - 1.0));
+      }
+    },
+  );
 
   testWidgets('BistreModalDialog renders unboxed header icon on desktop', (
     tester,

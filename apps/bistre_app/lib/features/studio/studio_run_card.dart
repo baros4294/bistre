@@ -16,6 +16,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/tool_timeline_model.dart' show ToolActivityEntry;
 import '../shell/controller/folio_controller.dart';
 import 'studio_telemetry_widgets.dart';
 
@@ -36,6 +37,7 @@ Widget buildStudioRunCard(
   FolioController controller, {
   Key? itemKey,
   bool railGliding = false,
+  VoidCallback? onSelectRun,
   VoidCallback? onCompare,
 }) {
   final row = StudioRunLedgerRow(
@@ -43,6 +45,7 @@ Widget buildStudioRunCard(
     run: run,
     controller: controller,
     railGliding: railGliding,
+    onSelectRun: onSelectRun,
     onCompare: onCompare,
   );
   return itemKey == null ? row : KeyedSubtree(key: itemKey, child: row);
@@ -55,12 +58,14 @@ class StudioRunLedgerRow extends StatefulWidget {
     required this.run,
     required this.controller,
     this.railGliding = false,
+    this.onSelectRun,
     this.onCompare,
   });
 
   final EngineAgentRun run;
   final FolioController controller;
   final bool railGliding;
+  final VoidCallback? onSelectRun;
   final VoidCallback? onCompare;
 
   @override
@@ -113,6 +118,11 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
               label: l10n.t(L10nKey.chatUsageCostLabel),
               value: costText,
             ),
+            if (_expanded)
+              AnimatedBuilder(
+                animation: widget.controller.session,
+                builder: (_, _) => _buildToolSummary(theme, l10n, run.id),
+              ),
             if (localizedError != null)
               InkText.caption(
                 localizedError,
@@ -214,7 +224,16 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                     key: ValueKey<String>('studio_run_expand_${run.id}'),
                     expanded: _expanded,
                     semanticsLabel: '$runTitle, $statusText',
-                    onTap: () => setState(() => _expanded = !_expanded),
+                    onTap: () {
+                      final opening = !_expanded;
+                      setState(() => _expanded = opening);
+                      if (opening) {
+                        unawaited(
+                          widget.controller.toolApprovalController
+                              .hydrateRunSteps(run.id),
+                        );
+                      }
+                    },
                     builder: (_, hov, _) => SizedBox.square(
                       dimension: 24,
                       child: VSyncDisclosureChevron(
@@ -330,7 +349,12 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                 key: ValueKey<String>('studio_run_card_${run.id}'),
                 semanticsLabel: '$runTitle, $statusText',
                 selected: isActiveThread,
-                onTap: () => unawaited(ctrl.selectThread(run.threadId)),
+                onTap: () {
+                  widget.onSelectRun?.call();
+                  if (run.threadId != ctrl.activeThread?.id) {
+                    unawaited(ctrl.selectThread(run.threadId));
+                  }
+                },
                 builder: (innerCtx, innerHover, _) => row(
                   innerCtx,
                   hov: hovered || innerHover,
@@ -346,6 +370,77 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
       _buildIndeterminateHaltStrip(theme, l10n, run, ctrl),
     ], max: true);
   }
+
+  Widget _buildToolSummary(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String runId,
+  ) {
+    final steps = widget.controller.toolApprovalController.toolActivitiesForRun(
+      runId,
+    );
+    if (steps.isEmpty) return const SizedBox.shrink();
+    return bistreColumn(
+      [
+        StudioTelemetryRow(
+          key: ValueKey<String>('studio_run_tool_count_$runId'),
+          label: l10n.t(L10nKey.chatToolsTitle),
+          value: '${steps.length}',
+        ),
+        KeyedSubtree(
+          key: ValueKey<String>('studio_run_tools_$runId'),
+          child: bistreColumn(
+            [
+              for (final step in steps)
+                _buildToolStepBreakdownRow(theme, l10n, step),
+            ],
+            spacing: 3,
+            max: true,
+          ),
+        ),
+      ],
+      spacing: 4,
+      max: true,
+    );
+  }
+}
+
+Widget _buildToolStepBreakdownRow(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  ToolActivityEntry step,
+) {
+  final (shape, color) = switch (step.status) {
+    'running' || 'in_progress' => (BistreStatusShape.ring, theme.accentBrass),
+    'pending' ||
+    'awaiting_approval' ||
+    'waiting_approval' => (BistreStatusShape.dot, theme.statusWarn),
+    'completed' ||
+    'confirmed_by_user' ||
+    'ok' => (BistreStatusShape.filledCheck, theme.statusOk),
+    'cancelled' || 'denied' => (BistreStatusShape.dash, theme.inkMuted),
+    _ => (BistreStatusShape.triangle, theme.statusErr),
+  };
+  final dur = formatStudioDurationMs(l10n, step.durationMs);
+  return bistreRow(
+    [
+      BistreStatusMark(shape: shape, color: color, size: 7),
+      InkText.caption(
+        step.toolName,
+        color: theme.inkSecondary,
+        singleLine: true,
+        textDirection: TextDirection.ltr,
+      ).exp,
+      if (dur.isNotEmpty)
+        StudioLtrMetricText(
+          dur,
+          color: theme.inkMuted,
+          textAlign: TextAlign.end,
+        ),
+    ],
+    spacing: 6,
+    max: true,
+  );
 }
 
 Widget _buildIndeterminateHaltStrip(
