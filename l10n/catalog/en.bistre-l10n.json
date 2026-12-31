@@ -3491,6 +3491,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.todo_ledger.add": {
+      "message": "Add task",
+      "context": "Button label to add a new task in the shared todo ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.todo_ledger.add_placeholder": {
+      "message": "Add a task...",
+      "context": "Placeholder text for the inline new-task input in the shared todo ledger",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "chat.todo_ledger.badge": {
       "message": "Work {done}/{total}",
       "context": "Compact badge on the shared todo ledger bar showing completed vs total tasks",
@@ -3504,6 +3518,32 @@
         "total": {
           "type": "int",
           "example": "3"
+        }
+      }
+    },
+    "chat.todo_ledger.delete": {
+      "message": "Delete task",
+      "context": "Semantic label for deleting a task row in the shared todo ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.todo_ledger.edit_title": {
+      "message": "Edit task title",
+      "context": "Semantic label for editing a task title inline in the shared todo ledger",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.todo_ledger.open_proof": {
+      "message": "Open proof: {label}",
+      "context": "Semantic label for opening a proof-of-done link on a todo item",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "todo_repo.rs"
         }
       }
     },
@@ -3522,6 +3562,13 @@
           "example": "3"
         }
       }
+    },
+    "chat.todo_ledger.toggle_status": {
+      "message": "Toggle task status",
+      "context": "Semantic label for toggling completion status on a todo item",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
     },
     "chat.tokens_meta": {
       "message": "↑{input} ↓{output}",

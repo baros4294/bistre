@@ -16,11 +16,15 @@ use tokio::sync::broadcast;
 use crate::agent::RunApprovalPolicy;
 use crate::{BoxFuture, InProcessEngine};
 
-use coordinator::{CRON_CLAIMS, CronRunOutcome, classify_run_for_cron};
+use coordinator::CRON_CLAIMS;
 pub use coordinator::{
     CronPollOutcome, cron_wake_epoch, cron_wake_notify, notify_cron_scheduler,
     poll_due_cron_jobs_with_next_due, release_cron_claim,
 };
+#[cfg(test)]
+pub(crate) use coordinator::{CronRunOutcome, classify_run_for_cron};
+#[cfg(not(test))]
+use coordinator::{CronRunOutcome, classify_run_for_cron};
 pub use schedule::{
     MisfireDecision, MisfirePolicy, compute_next_run_unix_ms, compute_next_run_unix_ms_in_tz,
     evaluate_misfire,

@@ -10,7 +10,7 @@ use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::task_spawn::{ErasedJoinHandle, spawn_blocking_erased, spawn_erased};
 use bistre_core::{InProcessEngine, daemon_launch::WriterLock, daemon_serve::AttachedApps};
 use bistre_crypto::containment::DaemonReadyNotifier;
-use bistre_protocol::{BistreResult, SystemPowerEvent};
+use bistre_protocol::BistreResult;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -133,7 +133,7 @@ async fn spawn_resident_tasks(
     ready_notifier.notify();
     let (eng_resume, pid_path) = (Arc::clone(engine), cli.data_dir.join("daemon.pid"));
     drop(spawn_blocking_erased(move || {
-        if let Err(err) = eng_resume.reconcile_power_event(SystemPowerEvent::DidResume) {
+        if let Err(err) = eng_resume.reconcile_cold_boot() {
             tracing::warn!(key = err.key.as_key(), "startup resume failed");
         }
         let pid = std::process::id().to_string();

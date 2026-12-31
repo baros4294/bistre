@@ -71,42 +71,47 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
   }) async {
     final fn = _audioStartMicCapture;
     if (fn == null) throw UnsupportedError('bistre_audio_start_mic_capture');
-    _micCallable?.close();
-    _micCallable = null;
+    final sessionId = ++_micSessionGen;
     NativeCallable<_EventCbNative>? callable;
     void closeCallable() {
-      if (identical(_micCallable, callable)) _micCallable = null;
-      callable?.close();
+      final current = callable;
+      if (current == null) return;
       callable = null;
+      _activeMicCallables.remove(current);
+      current.close();
     }
 
-    callable = NativeCallable<_EventCbNative>.listener((
+    final listener = NativeCallable<_EventCbNative>.listener((
       int kind,
       Pointer<Uint8> ptr,
       int len,
     ) {
       final bytes = _takeBytes(ptr, len);
+      final isCurrent = _micSessionGen == sessionId;
+      if (kind == _kMicEventEnded) {
+        closeCallable();
+        if (isCurrent) onEnded?.call();
+        return;
+      }
+      if (!isCurrent) return;
       if (kind == _kMicEventPcmFrame) {
         if (bytes.length < 4) return;
         final bd = ByteData.sublistView(bytes);
         final rms = bd.getFloat32(0, Endian.little);
         final pcm = bytes.length > 4 ? bytes.sublist(4) : Uint8List(0);
         onFrame(pcm, rms);
-      } else if (kind == _kMicEventEnded) {
-        closeCallable();
-        onEnded?.call();
       } else if (kind == _kMicEventError) {
-        closeCallable();
         final msg = bytes.isEmpty
             ? 'Microphone capture failed: Native audio error. Retry starting capture.'
             : utf8.decode(bytes, allowMalformed: true);
         onError(msg);
       }
     });
-    _micCallable = callable;
+    callable = listener;
+    _activeMicCallables.add(listener);
     try {
       await _expectVoid(
-        _invokeAsync((id, cb) => fn(id, callable!.nativeFunction, cb)),
+        _invokeAsync((id, cb) => fn(id, listener.nativeFunction, cb)),
       );
     } catch (_) {
       closeCallable();
@@ -116,12 +121,7 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
 
   Future<void> audioStopMicCapture() async {
     final fn = _desktopAudioAsync0(BistreNativeBridge._symAudioStopMicCapture);
-    try {
-      await _expectVoid(_invokeAsync(fn));
-    } finally {
-      _micCallable?.close();
-      _micCallable = null;
-    }
+    await _expectVoid(_invokeAsync(fn));
   }
 }
 

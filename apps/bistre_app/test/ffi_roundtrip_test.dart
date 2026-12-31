@@ -736,6 +736,33 @@ void main() {
       expect((await gateway.listNodes(thread.id)).length, 2);
     },
   );
+
+  test('FFI stream projector returns BistreStreamPushResult by value, replaces lone surrogates, and disposes scratch on shutdown', () async {
+    final tmpDir = _openIsolatedTempDir(gateway);
+    await gateway.init(tmpDir.path);
+    final bridge = BistreNativeBridge.ensureInitialized();
+    final handle = bridge.streamProjectorCreate();
+    expect(handle, isNonZero);
+    try {
+      final first = bridge.streamProjectorPushBin(handle, 'hi \uD83D');
+      expect(first, isNotEmpty);
+      final second = bridge.streamProjectorPushBin(handle, '\uDE00 ok\n\n');
+      expect(second, isNotEmpty);
+
+      final burst = List<String>.filled(
+        120,
+        '## Section Heading\n\nParagraph with **bold** and `code`.\n\n',
+      ).join();
+      final grown = bridge.streamProjectorPushBin(handle, burst);
+      expect(grown.length, greaterThan(4096));
+      expect(bridge.debugHasStreamScratch, isTrue);
+    } finally {
+      bridge.streamProjectorDestroy(handle);
+    }
+
+    await gateway.shutdown();
+    expect(bridge.debugHasStreamScratch, isFalse);
+  });
 }
 
 void _expectVolume(

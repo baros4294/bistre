@@ -8,6 +8,15 @@ final class BistreBuf extends Struct {
   external int len;
 }
 
+/// Value-returned status and byte length from `bistre_stream_projector_push_into`.
+final class BistreStreamPushResult extends Struct {
+  @Int32()
+  external int status;
+
+  @IntPtr()
+  external int len;
+}
+
 typedef _AsyncCbNative = Void Function(
   Uint64 reqId,
   Int32 status,
@@ -43,21 +52,19 @@ typedef _SyncU64VoidNative = Uint64 Function();
 typedef _SyncU64VoidDart = int Function();
 typedef _SyncVoidU64Native = Void Function(Uint64 handle);
 typedef _SyncVoidU64Dart = void Function(int handle);
-typedef _SyncStreamPushIntoNative = Int32 Function(
+typedef _SyncStreamPushIntoNative = BistreStreamPushResult Function(
   Uint64 handle,
   Pointer<Uint8> deltaPtr,
   IntPtr deltaLen,
   Pointer<Uint8> outPtr,
   IntPtr outCap,
-  Pointer<IntPtr> outWritten,
 );
-typedef _SyncStreamPushIntoDart = int Function(
+typedef _SyncStreamPushIntoDart = BistreStreamPushResult Function(
   int handle,
   Pointer<Uint8> deltaPtr,
   int deltaLen,
   Pointer<Uint8> outPtr,
   int outCap,
-  Pointer<IntPtr> outWritten,
 );
 typedef _SyncStreamReadOutNative = IntPtr Function(
   Uint64 handle,
@@ -361,7 +368,6 @@ final class _StreamProjectorScratchPool {
   int _outCap = 0;
   Uint8List? _outView;
 
-  Pointer<IntPtr> _writtenPtr = nullptr;
   int allocCount = 0;
 
   (Pointer<Uint8>, int, Uint8List) _growBuffer(
@@ -373,8 +379,11 @@ final class _StreamProjectorScratchPool {
     while (nextCap < minBytes) {
       nextCap *= 2;
     }
-    if (ptr != nullptr && cap > 0) _free(ptr, cap);
     final nextPtr = _alloc(nextCap);
+    if (nextPtr == nullptr) {
+      throw StateError('Native scratch allocation failed for $nextCap bytes.');
+    }
+    if (ptr != nullptr && cap > 0) _free(ptr, cap);
     allocCount++;
     return (nextPtr, nextCap, nextPtr.asTypedList(nextCap));
   }
@@ -409,8 +418,8 @@ final class _StreamProjectorScratchPool {
       } else if (cu < 0x800) {
         dst[out++] = 0xC0 | (cu >> 6);
         dst[out++] = 0x80 | (cu & 0x3F);
-      } else if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < n) {
-        final lo = value.codeUnitAt(i + 1);
+      } else if (cu >= 0xD800 && cu <= 0xDFFF) {
+        final lo = (cu <= 0xDBFF && i + 1 < n) ? value.codeUnitAt(i + 1) : 0;
         if (lo >= 0xDC00 && lo <= 0xDFFF) {
           final cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00);
           dst[out++] = 0xF0 | (cp >> 18);
@@ -440,26 +449,21 @@ final class _StreamProjectorScratchPool {
   ) {
     final inLen = _encodeUtf8IntoInput(delta);
     _ensureOutCapacity(_kInitialCap);
-    if (_writtenPtr == nullptr) {
-      _writtenPtr = _alloc(sizeOf<IntPtr>()).cast<IntPtr>();
-      allocCount++;
-    }
-    final status = pushInto(
+    final result = pushInto(
       handle,
       inLen == 0 ? nullptr : _inPtr,
       inLen,
       _outPtr,
       _outCap,
-      _writtenPtr,
     );
-    if (status == 0) {
-      final written = _writtenPtr.value;
+    if (result.status == 0) {
+      final written = result.len;
       return written <= 0
           ? Uint8List(0)
           : Uint8List.sublistView(_outView!, 0, written);
     }
-    if (status == 1) {
-      final requiredLen = _writtenPtr.value;
+    if (result.status == 1) {
+      final requiredLen = result.len;
       _ensureOutCapacity(requiredLen);
       final written = readLastOut(handle, _outPtr, _outCap);
       return written <= 0
@@ -472,12 +476,8 @@ final class _StreamProjectorScratchPool {
   void dispose() {
     if (_inPtr != nullptr && _inCap > 0) _free(_inPtr, _inCap);
     if (_outPtr != nullptr && _outCap > 0) _free(_outPtr, _outCap);
-    if (_writtenPtr != nullptr) {
-      _free(_writtenPtr.cast<Uint8>(), sizeOf<IntPtr>());
-    }
     _inPtr = nullptr;
     _outPtr = nullptr;
-    _writtenPtr = nullptr;
     _inCap = _outCap = 0;
     _inView = _outView = null;
   }

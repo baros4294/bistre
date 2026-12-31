@@ -63,16 +63,26 @@ impl HostActionBroker {
         tx.is_some_and(|sender| sender.send(response).is_ok())
     }
 
-    /// Consumes any transient screenshots queued for `run_id` so they appear only on the next turn.
-    pub(crate) fn take_transient_screenshots(&self, run_id: &str) -> Vec<String> {
+    /// Clones any transient screenshots queued for `run_id` without removing them so stream
+    /// retries keep the captured screenshot until the turn succeeds or the run terminates.
+    pub(crate) fn peek_transient_screenshots(&self, run_id: &str) -> Vec<String> {
         lock_or_recover(&self.transient_screenshots, "transient_screenshots")
-            .remove(run_id)
+            .get(run_id)
+            .cloned()
             .unwrap_or_default()
     }
 
     /// Drops any transient screenshots left behind when `run_id` finishes or cancels.
     pub(crate) fn clear_run(&self, run_id: &str) {
         lock_or_recover(&self.transient_screenshots, "transient_screenshots").remove(run_id);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn queue_transient_screenshot_for_test(&self, run_id: &str, b64: String) {
+        lock_or_recover(&self.transient_screenshots, "transient_screenshots")
+            .entry(run_id.to_owned())
+            .or_default()
+            .push(b64);
     }
 
     /// Sends one host-bridge action JSON payload and waits for its response, racing run

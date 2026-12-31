@@ -187,6 +187,169 @@ fn cancelled_run_is_not_reconciled_or_resumed_after_wake() -> TestResult {
 }
 
 #[test]
+fn cold_boot_settles_orphaned_waiting_approval_keeps_live_worker() -> TestResult {
+    use crate::agent::cron::{CronRunOutcome, classify_run_for_cron};
+    use bistre_protocol::CronJobStatus;
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("runner-approval.db"))?;
+    let (events_tx, _) = broadcast::channel(32);
+
+    let orphan_thread =
+        storage.create_thread(None, "OrphanApproval", ThreadMode::Act, None, None)?;
+    let live_thread = storage.create_thread(None, "LiveApproval", ThreadMode::Act, None, None)?;
+    let make_approval_run =
+        |tid: String, call_id: &str| -> Result<String, Box<dyn std::error::Error>> {
+            let run = storage.create_agent_run(CreateAgentRunParams {
+                thread_id: tid,
+                parent_run_id: None,
+                root_node_id: None,
+                mode: ThreadMode::Act,
+                max_steps: 4,
+                unattended_policy: UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+            storage.update_agent_run(
+                run.id.clone(),
+                AgentRunUpdate {
+                    status: Some(RunStatus::WaitingApproval),
+                    ..AgentRunUpdate::default()
+                },
+            )?;
+            storage.upsert_tool_execution_intent(ToolExecutionIntent {
+                run_id: run.id.clone(),
+                tool_call_id: call_id.to_owned(),
+                idempotency_key: format!("idem-{call_id}"),
+                replay_safe: false,
+                state: ToolIntentState::Pending,
+                updated_at_ms: 1_000,
+            })?;
+            Ok(run.id)
+        };
+    let orphan_id = make_approval_run(orphan_thread.id, "call-orphan")?;
+    let live_id = make_approval_run(live_thread.id.clone(), "call-live")?;
+
+    let mut live_workers = HashSet::new();
+    live_workers.insert(live_thread.id);
+    let live_actions = handle_power_event_at(
+        &storage,
+        &AppSettings::default(),
+        &events_tx,
+        SystemPowerEvent::DidResume,
+        MoneyMicros::ZERO,
+        &live_workers,
+        2_000,
+    )?;
+    assert_eq!(live_actions, [] as [RecoveryAction; 0]);
+
+    let live_after_wake = storage.get_agent_run(&live_id)?.ok_or("missing live run")?;
+    assert_eq!(live_after_wake.status, RunStatus::WaitingApproval);
+    assert_eq!(
+        classify_run_for_cron(&live_after_wake),
+        CronRunOutcome::Active
+    );
+    let live_intents = storage.list_tool_execution_intents(&live_id)?;
+    assert_eq!(
+        live_intents.first().map(|i| i.state),
+        Some(ToolIntentState::Pending)
+    );
+
+    let orphan_after_wake = storage.get_agent_run(&orphan_id)?.ok_or("missing orphan")?;
+    assert_eq!(orphan_after_wake.status, RunStatus::Interrupted);
+    assert_eq!(
+        orphan_after_wake.error_key.as_deref(),
+        Some(DiagnosticKey::ToolApprovalRequired.as_key())
+    );
+    assert_eq!(
+        classify_run_for_cron(&orphan_after_wake),
+        CronRunOutcome::Settled(CronJobStatus::Interrupted(Some(
+            DiagnosticKey::ToolApprovalRequired.as_key().to_owned()
+        )))
+    );
+    let orphan_intents = storage.list_tool_execution_intents(&orphan_id)?;
+    assert_eq!(
+        orphan_intents.first().map(|i| i.state),
+        Some(ToolIntentState::Failed)
+    );
+
+    // Cold boot with empty live workers settles the previously live WaitingApproval run too.
+    let cold_actions = reconcile_cold_boot_at(
+        &storage,
+        &AppSettings::default(),
+        &events_tx,
+        MoneyMicros::ZERO,
+        &HashSet::new(),
+        3_000,
+    )?;
+    assert_eq!(cold_actions, [] as [RecoveryAction; 0]);
+    let live_after_boot = storage.get_agent_run(&live_id)?.ok_or("missing live run")?;
+    assert_eq!(live_after_boot.status, RunStatus::Interrupted);
+    assert_eq!(
+        live_after_boot.error_key.as_deref(),
+        Some(DiagnosticKey::ToolApprovalRequired.as_key())
+    );
+    let cold_intents = storage.list_tool_execution_intents(&live_id)?;
+    assert_eq!(
+        cold_intents.first().map(|i| i.state),
+        Some(ToolIntentState::Failed)
+    );
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn wallet_shield_precedes_orphaned_waiting_approval_reconciliation() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("runner-approval-wallet.db"))?;
+    let (events_tx, _) = broadcast::channel(16);
+
+    let thread = storage.create_thread(None, "WalletApproval", ThreadMode::Act, None, None)?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id,
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.update_agent_run(
+        run.id.clone(),
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingApproval),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let settings = AppSettings {
+        wallet_daily_ceiling_micros: Some(MoneyMicros::from_micros(50)),
+        ..AppSettings::default()
+    };
+    let actions = reconcile_cold_boot_at(
+        &storage,
+        &settings,
+        &events_tx,
+        MoneyMicros::from_micros(50),
+        &HashSet::new(),
+        2_000,
+    )?;
+    assert_eq!(
+        actions,
+        vec![RecoveryAction::BlockedByWalletShield {
+            run_id: run.id.clone(),
+        }]
+    );
+    let updated = storage.get_agent_run(&run.id)?.ok_or("missing run")?;
+    assert_eq!(updated.status, RunStatus::Failed);
+    assert_eq!(
+        updated.error_key.as_deref(),
+        Some(DiagnosticKey::WalletCeilingExceeded.as_key())
+    );
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
 fn runner_prod_files_stay_within_450_sloc_budget() -> TestResult {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in ["src/agent/runner.rs", "src/agent/runner/policy.rs"] {

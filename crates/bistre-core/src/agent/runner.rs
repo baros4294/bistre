@@ -135,8 +135,7 @@ pub(crate) fn handle_power_event_at(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReconcileScope {
-    #[cfg(test)]
+pub(crate) enum ReconcileScope {
     ColdBoot,
     LiveWake,
     NetworkRestore,
@@ -145,11 +144,30 @@ enum ReconcileScope {
 impl ReconcileScope {
     const fn skip_waiting_for_tasks(self) -> bool {
         match self {
-            #[cfg(test)]
             Self::ColdBoot => false,
             Self::LiveWake | Self::NetworkRestore => true,
         }
     }
+}
+
+/// Reconciles unfinished durable runs on daemon or app cold boot using an explicit `now_ms`.
+pub(crate) fn reconcile_cold_boot_at(
+    storage: &StorageHandle,
+    settings: &AppSettings,
+    events_tx: &broadcast::Sender<crate::BroadcastEvent>,
+    spent_today: MoneyMicros,
+    live_worker_threads: &HashSet<String>,
+    now_ms: i64,
+) -> BistreResult<Vec<RecoveryAction>> {
+    reconcile_runs_filtered(
+        storage,
+        settings,
+        events_tx,
+        spent_today,
+        ReconcileScope::ColdBoot,
+        live_worker_threads,
+        now_ms,
+    )
 }
 
 /// Inspects unfinished SQLite WAL runs after wake/restart and computes deterministic safe recovery actions.
@@ -166,12 +184,11 @@ pub(crate) fn reconcile_interrupted_runs(
     events_tx: &broadcast::Sender<crate::BroadcastEvent>,
     spent_today: MoneyMicros,
 ) -> BistreResult<Vec<RecoveryAction>> {
-    reconcile_runs_filtered(
+    reconcile_cold_boot_at(
         storage,
         settings,
         events_tx,
         spent_today,
-        ReconcileScope::ColdBoot,
         &HashSet::new(),
         crate::turn_context::utc_now_unix_ms(),
     )
@@ -193,10 +210,8 @@ fn reconcile_runs_filtered(
 
     let mut actions = Vec::new();
     for run in active_runs {
-        if matches!(
-            run.status,
-            RunStatus::WaitingApproval | RunStatus::IndeterminateHalt
-        ) || (scope == ReconcileScope::NetworkRestore && run.status == RunStatus::Running)
+        if run.status == RunStatus::IndeterminateHalt
+            || (scope == ReconcileScope::NetworkRestore && run.status == RunStatus::Running)
             || (scope.skip_waiting_for_tasks() && run.status == RunStatus::WaitingForTasks)
             || live_worker_threads.contains(&run.thread_id)
         {
@@ -257,6 +272,21 @@ fn reconcile_single_run(
         }));
     }
 
+    if run.status == RunStatus::WaitingApproval {
+        if !apply_reconcile_transition(
+            storage,
+            events_tx,
+            &run,
+            RunStatus::Interrupted,
+            Some(DiagnosticKey::ToolApprovalRequired),
+        )? {
+            return Ok(None);
+        }
+        settle_pending_intents_on_orphaned_approval(storage, &run.id, now_ms)?;
+        crate::events::emit_diag(events_tx, DiagnosticKey::ToolApprovalRequired, Some(run.id));
+        return Ok(None);
+    }
+
     if let Some(retry_until) = run.retry_after_ms
         && matches!(run.status, RunStatus::BackoffWait | RunStatus::SleepPaused)
         && retry_until > now_ms
@@ -297,6 +327,26 @@ fn reconcile_single_run(
         run_id: run.id,
         thread_id: run.thread_id,
     }))
+}
+
+fn settle_pending_intents_on_orphaned_approval(
+    storage: &StorageHandle,
+    run_id: &str,
+    now_ms: i64,
+) -> BistreResult<()> {
+    let intents = storage.list_tool_execution_intents(run_id)?;
+    for intent in intents
+        .into_iter()
+        .filter(|intent| intent.state == ToolIntentState::Pending)
+    {
+        storage.transition_tool_execution_intent(
+            intent.run_id,
+            intent.tool_call_id,
+            ToolIntentState::Failed,
+            now_ms,
+        )?;
+    }
+    Ok(())
 }
 
 fn settle_executing_intents_on_wallet_block(

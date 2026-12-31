@@ -179,6 +179,28 @@ abstract interface class EngineThreadGateway {
     String threadId, {
     String? headNodeId,
   });
+  Future<EngineTodoItemRecord> createTodo({
+    required String threadId,
+    required String title,
+    String details = '',
+    String status = 'pending',
+    int priority = 0,
+    int? position,
+    String? createdAtNodeId,
+    String? completedAtNodeId,
+    List<EngineTodoProofLink> proofLinks = const <EngineTodoProofLink>[],
+  });
+  Future<EngineTodoItemRecord> updateTodo(
+    String id, {
+    String? title,
+    String? details,
+    String? status,
+    int? priority,
+    int? position,
+    String? completedAtNodeId,
+    List<EngineTodoProofLink>? proofLinks,
+  });
+  Future<bool> deleteTodo(String id);
   Future<String> rewindCheckpoint({
     required String workspaceRoot,
     required String checkpointId,

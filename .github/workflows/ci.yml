@@ -713,44 +713,33 @@ jobs:
             target/release/libbistre_ffi.so
           key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
 
-  linux-android:
-    name: Linux Android
+  linux-android-lint-test:
+    name: Linux Android Lint & Test
     needs: [plan]
     if: needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     permissions:
-      contents: read # checkout repository for Android arm64 Rust clippy, APK build, ELF/alignment verification, and Kotlin tests
+      contents: read # checkout repository for Android arm64 Rust clippy and Kotlin unit tests
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Setup Rust toolchain for Android CI clippy and fast build
-        if: needs.plan.outputs.nightly_audit != 'true'
+      - name: Setup Rust toolchain for Android CI clippy (read-only cache)
+        if: needs.plan.outputs.android_clippy == 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: clippy
           target: aarch64-linux-android
           cache-shared-key: android-ci-v1-ubuntu-24.04
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
-      - name: Setup Rust toolchain for nightly shipping Android fat-LTO audit
-        if: needs.plan.outputs.nightly_audit == 'true'
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          components: clippy,rust-src
-          target: aarch64-linux-android
-          cache-shared-key: android-arm64-v4
-          cache-workspace-crates: "false"
-          cache-all-crates: "true"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-save-if: "false"
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
-      - name: Restore pinned Android SDK and NDK cache
-        id: ndk-cache
+      - name: Restore pinned Android SDK and NDK cache (read-only)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -778,7 +767,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: Restore Gradle cache
+      - name: Restore Gradle cache (read-only)
         id: gradle-cache
         if: needs.plan.outputs.android_apk == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -797,12 +786,6 @@ jobs:
           key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
           restore-keys: |
             gradle-v4-${{ runner.os }}-x64-
-      - name: Restore cached bistre-tool binary (read-only)
-        if: needs.plan.outputs.android_apk == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-tool
-          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Setup pruned Android Flutter SDK
         if: needs.plan.outputs.android_apk == 'true'
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
@@ -810,8 +793,144 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           target: android
           pub-get: false
-      - name: Build Android arm64-v8a release APK and verify alignment
+      - name: Configure Android Gradle workspace for Kotlin unit tests
         if: needs.plan.outputs.android_apk == 'true'
+        shell: bash
+        env:
+          BISTRE_ALLOW_DEBUG_SIGNING: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.gradle/init.d"
+          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
+          (
+            cd apps/bistre_app
+            flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+            flutter build apk --config-only --debug --target-platform android-arm64 --no-pub -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android
+          )
+      - name: Run Android Kotlin unit tests
+        if: needs.plan.outputs.android_apk == 'true'
+        working-directory: apps/bistre_app/android
+        shell: bash
+        env:
+          BISTRE_ALLOW_DEBUG_SIGNING: "1"
+          GRADLE_CACHE_HIT: ${{ steps.gradle-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          log_tmp="$(mktemp)"; trap 'rm -f "$log_tmp"' EXIT
+          repos=(
+            "https://maven-central.storage-download.googleapis.com/maven2"
+            "https://repo1.maven.org/maven2"
+            "https://maven-central.storage-download.googleapis.com/maven2"
+          )
+          if [ "${GRADLE_CACHE_HIT:-}" = "true" ]; then
+            set +e
+            ./gradlew --offline :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
+              -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[0]}" 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            [ "$rc" -eq 0 ] && exit 0
+            if ! grep -Eiq 'available for offline mode|in offline mode|Could not resolve|MavenArtifactFetcher' "$log_tmp"; then
+              exit "$rc"
+            fi
+          fi
+          for attempt in 1 2 3; do
+            : > "$log_tmp"
+            set +e
+            ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
+              -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[$((attempt - 1))]}" 2>&1 | tee "$log_tmp"
+            rc="${PIPESTATUS[0]}"
+            set -e
+            [ "$rc" -eq 0 ] && exit 0
+            if [ "$attempt" -lt 3 ] && grep -Fq 'MavenArtifactFetcher' "$log_tmp" \
+              && grep -Eq 'IOException|HttpURLConnection|SocketTimeoutException|UnknownHostException' "$log_tmp"; then
+              sleep $((attempt * 5))
+              continue
+            fi
+            exit "$rc"
+          done
+
+  linux-android-apk:
+    name: Linux Android APK
+    needs: [plan]
+    if: needs.plan.outputs.android_apk == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout repository for Android arm64 APK build, ELF/alignment verification, and symbol upload
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Setup Rust toolchain for Android CI fast build
+        if: needs.plan.outputs.nightly_audit != 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          target: aarch64-linux-android
+          cache-shared-key: android-ci-v1-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
+      - name: Setup Rust toolchain for nightly shipping Android fat-LTO audit
+        if: needs.plan.outputs.nightly_audit == 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          components: rust-src
+          target: aarch64-linux-android
+          cache-shared-key: android-arm64-v4
+          cache-workspace-crates: "false"
+          cache-all-crates: "true"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Prepare writable Android SDK cache directories
+        shell: bash
+        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
+      - name: Restore pinned Android SDK and NDK cache
+        id: ndk-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
+          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
+      - name: Provision Android SDK API 36 and pinned NDK r30
+        shell: bash
+        run: bash .github/scripts/provision-android-sdk.sh
+      - name: Setup Temurin JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-*
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/**/*.lock
+            !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/caches/build-cache-*/**/*.lock
+            !~/.gradle/caches/build-cache-*/**/gc.properties
+            !~/.gradle/wrapper/dists/**/*.zip
+            !~/.gradle/wrapper/dists/**/*.lck
+            !~/.gradle/wrapper/dists/**/*.part
+          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          restore-keys: |
+            gradle-v4-${{ runner.os }}-x64-
+      - name: Restore cached bistre-tool binary (read-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool
+          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Setup pruned Android Flutter SDK
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          target: android
+          pub-get: false
+      - name: Build Android arm64-v8a release APK and verify alignment
         shell: bash
         env:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
@@ -869,54 +988,12 @@ jobs:
           PY
           fi
       - name: Upload Android Dart debug symbols
-        if: needs.plan.outputs.android_apk == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: symbols-android-arm64
           path: apps/bistre_app/build/debug-info/
           if-no-files-found: error
           retention-days: 7
-      - name: Run Android Kotlin unit tests
-        if: needs.plan.outputs.android_apk == 'true'
-        working-directory: apps/bistre_app/android
-        shell: bash
-        env:
-          BISTRE_ALLOW_DEBUG_SIGNING: "1"
-          GRADLE_CACHE_HIT: ${{ steps.gradle-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          log_tmp="$(mktemp)"; trap 'rm -f "$log_tmp"' EXIT
-          repos=(
-            "https://maven-central.storage-download.googleapis.com/maven2"
-            "https://repo1.maven.org/maven2"
-            "https://maven-central.storage-download.googleapis.com/maven2"
-          )
-          if [ "${GRADLE_CACHE_HIT:-}" = "true" ]; then
-            set +e
-            ./gradlew --offline :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
-              -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[0]}" 2>&1 | tee "$log_tmp"
-            rc="${PIPESTATUS[0]}"
-            set -e
-            [ "$rc" -eq 0 ] && exit 0
-            if ! grep -Eiq 'available for offline mode|in offline mode|Could not resolve|MavenArtifactFetcher' "$log_tmp"; then
-              exit "$rc"
-            fi
-          fi
-          for attempt in 1 2 3; do
-            : > "$log_tmp"
-            set +e
-            ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
-              -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[$((attempt - 1))]}" 2>&1 | tee "$log_tmp"
-            rc="${PIPESTATUS[0]}"
-            set -e
-            [ "$rc" -eq 0 ] && exit 0
-            if [ "$attempt" -lt 3 ] && grep -Fq 'MavenArtifactFetcher' "$log_tmp" \
-              && grep -Eq 'IOException|HttpURLConnection|SocketTimeoutException|UnknownHostException' "$log_tmp"; then
-              sleep $((attempt * 5))
-              continue
-            fi
-            exit "$rc"
-          done
       - name: Save pinned Android SDK and NDK cache on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -927,7 +1004,7 @@ jobs:
             /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
           key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Trim ephemeral Gradle caches before save
-        if: needs.plan.outputs.android_apk == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -940,7 +1017,7 @@ jobs:
           find "${HOME}/.gradle/caches/build-cache-"* -type f \( -name '*.lock' -o -name 'gc.properties' \) -delete 2>/dev/null || true
           find "${HOME}/.gradle/wrapper/dists" -type f \( -name '*.zip' -o -name '*.lck' -o -name '*.part' \) -delete 2>/dev/null || true
       - name: Save Gradle cache on main
-        if: needs.plan.outputs.android_apk == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1297,7 +1374,8 @@ jobs:
       - linux-rust-test
       - linux-flutter-test
       - linux-desktop
-      - linux-android
+      - linux-android-lint-test
+      - linux-android-apk
       - linux-callgrind
       - windows-rust
       - windows-desktop
@@ -1310,8 +1388,10 @@ jobs:
       PLAN_LINUX_FLUTTER: ${{ needs.plan.outputs.flutter }}
       RES_LINUX_FLUTTER_TEST: ${{ needs.linux-flutter-test.result }}
       RES_LINUX_DESKTOP: ${{ needs.linux-desktop.result }}
-      PLAN_LINUX_ANDROID: ${{ needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true' }}
-      RES_LINUX_ANDROID: ${{ needs.linux-android.result }}
+      PLAN_LINUX_ANDROID_LINT_TEST: ${{ needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true' }}
+      RES_LINUX_ANDROID_LINT_TEST: ${{ needs.linux-android-lint-test.result }}
+      PLAN_LINUX_ANDROID_APK: ${{ needs.plan.outputs.android_apk }}
+      RES_LINUX_ANDROID_APK: ${{ needs.linux-android-apk.result }}
       PLAN_LINUX_CALLGRIND: ${{ needs.plan.outputs.callgrind }}
       RES_LINUX_CALLGRIND: ${{ needs.linux-callgrind.result }}
       PLAN_WINDOWS_RUST: ${{ needs.plan.outputs.windows_rust }}
@@ -1332,7 +1412,8 @@ jobs:
               ("linux-rust-test", os.environ.get("PLAN_LINUX_RUST_TEST") == "true", os.environ.get("RES_LINUX_RUST_TEST", "")),
               ("linux-flutter-test", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_FLUTTER_TEST", "")),
               ("linux-desktop", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_DESKTOP", "")),
-              ("linux-android", os.environ.get("PLAN_LINUX_ANDROID") == "true", os.environ.get("RES_LINUX_ANDROID", "")),
+              ("linux-android-lint-test", os.environ.get("PLAN_LINUX_ANDROID_LINT_TEST") == "true", os.environ.get("RES_LINUX_ANDROID_LINT_TEST", "")),
+              ("linux-android-apk", os.environ.get("PLAN_LINUX_ANDROID_APK") == "true", os.environ.get("RES_LINUX_ANDROID_APK", "")),
               ("linux-callgrind", os.environ.get("PLAN_LINUX_CALLGRIND") == "true", os.environ.get("RES_LINUX_CALLGRIND", "")),
               ("windows-rust", os.environ.get("PLAN_WINDOWS_RUST") == "true", os.environ.get("RES_WINDOWS_RUST", "")),
               ("windows-desktop", os.environ.get("PLAN_WINDOWS_DESKTOP") == "true", os.environ.get("RES_WINDOWS_DESKTOP", "")),

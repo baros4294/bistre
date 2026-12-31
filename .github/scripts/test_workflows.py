@@ -806,14 +806,56 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertNotIn("Windows\\System32", win_release_runs)
 
         writers: dict[str, set[str]] = {}
+        rust_writers: dict[str, set[str]] = {}
         for jname, jdef in ci["jobs"].items():
             for step in jdef.get("steps") or []:
                 uses = str(step.get("uses") or "")
+                with_cfg = step.get("with") or {}
                 if "actions/cache@" in uses or "actions/cache/save@" in uses:
-                    pref = prune_caches.key_prefix(str((step.get("with") or {}).get("key") or ""))
+                    pref = prune_caches.key_prefix(str(with_cfg.get("key") or ""))
                     writers.setdefault(pref, set()).add(jname)
+                if uses.endswith("/setup-rust") and str(with_cfg.get("cache-shared-key") or ""):
+                    if str(with_cfg.get("cache-save-if") or "false").lower() != "false":
+                        rust_writers.setdefault(str(with_cfg["cache-shared-key"]), set()).add(jname)
         dups = {p: sorted(js) for p, js in writers.items() if len(js) > 1}
         self.assertEqual(dups, {}, f"duplicate cache writers in ci.yml: {dups}")
+        rust_dups = {p: sorted(js) for p, js in rust_writers.items() if len(js) > 1}
+        self.assertEqual(rust_dups, {}, f"duplicate rust cache writers in ci.yml: {rust_dups}")
+
+        self.assertNotIn("linux-android", ci["jobs"])
+        lint_job = ci["jobs"]["linux-android-lint-test"]
+        apk_job = ci["jobs"]["linux-android-apk"]
+        self.assertEqual(lint_job["name"], "Linux Android Lint & Test")
+        self.assertEqual(apk_job["name"], "Linux Android APK")
+        self.assertEqual(lint_job["needs"], ["plan"])
+        self.assertEqual(apk_job["needs"], ["plan"])
+
+        lint_steps = lint_job.get("steps") or []
+        lint_runs = "\n".join(str(s.get("run") or "") for s in lint_steps)
+        self.assertIn("cargo clippy --locked --target aarch64-linux-android", lint_runs)
+        self.assertIn("flutter build apk --config-only --debug", lint_runs)
+        self.assertIn(":app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug", lint_runs)
+        self.assertNotIn("testReleaseUnitTest", lint_runs)
+        self.assertNotIn("actions/cache/save@", "\n".join(str(s.get("uses") or "") for s in lint_steps))
+        self.assertNotIn("linux-android-lint-test", {j for js in writers.values() for j in js})
+        self.assertNotIn("linux-android-lint-test", {j for js in rust_writers.values() for j in js})
+
+        apk_steps = apk_job.get("steps") or []
+        apk_runs = "\n".join(str(s.get("run") or "") for s in apk_steps)
+        self.assertIn("build-android-ffi.sh", apk_runs)
+        self.assertIn("flutter build apk --release", apk_runs)
+        self.assertIn("verify-elf", apk_runs)
+        self.assertIn("zipalign\" -c -P 16 4", apk_runs)
+        self.assertIn("REQUEST_INSTALL_PACKAGES", apk_runs)
+        self.assertTrue(
+            any(
+                "actions/upload-artifact@" in str(s.get("uses") or "")
+                and (s.get("with") or {}).get("name") == "symbols-android-arm64"
+                for s in apk_steps
+            )
+        )
+        self.assertIn("linux-android-apk", {j for js in writers.values() for j in js})
+        self.assertIn("linux-android-apk", {j for js in rust_writers.values() for j in js})
 
         self.assertNotIn("linux-rust", ci["jobs"])
         self.assertIn("linux-rust-lint", ci["jobs"])
