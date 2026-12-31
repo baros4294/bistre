@@ -4111,6 +4111,27 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "desktop.alert.action_needed": {
+      "message": "Cần thao tác",
+      "context": "Fallback desktop OS notification body when a background run needs attention",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "desktop.alert.approval_waiting": {
+      "message": "Thao tác đang chờ phê duyệt",
+      "context": "Desktop OS notification body when a tool call is waiting for user approval",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "desktop.alert.reply_ready": {
+      "message": "Phản hồi đã sẵn sàng",
+      "context": "Desktop OS notification body when an assistant reply finishes in an unfocused window",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "diag.attachment.not_sent": {
       "message": "Không gửi được một tệp đính kèm, nên mô hình không thấy tệp đó.",
       "context": "Rust DiagnosticKey::AttachmentNotSent: a file attached to the chat is missing or too large, so the model was not given it (it was told instead)",

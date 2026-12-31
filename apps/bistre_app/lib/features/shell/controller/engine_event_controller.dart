@@ -319,11 +319,19 @@ class EngineEventController {
   }
 
   void _onWindowActionRequested(WindowActionRequestedEvent event) {
-    if (event.action != 'quit') return;
-    unawaited(() async {
-      await _folio.lifecycleController.shutdownEngine();
-      await BistreHostBridge.desktop?.quitWindow();
-    }());
+    switch (event.action) {
+      case 'open' || 'focus':
+        unawaited(
+          BistreHostBridge.desktop?.presentWindow(
+            activationToken: event.activationToken,
+          ),
+        );
+      case 'quit':
+        unawaited(() async {
+          await _folio.lifecycleController.shutdownEngine();
+          await BistreHostBridge.desktop?.quitWindow();
+        }());
+    }
   }
 
   void _onEventStreamRestored() {

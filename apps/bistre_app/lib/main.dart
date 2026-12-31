@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'app/bistre_app_bootstrap.dart';
+import 'app/desktop_host_bootstrap.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
-import 'l10n/l10n_keys.g.dart';
 import 'platform/android_host_contract.dart';
 import 'platform/desktop_host.dart';
+import 'platform/host_bridge.dart';
 import 'platform/host_memory.dart';
 import 'platform/target_platform.dart';
 import 'platform/vault_key_host.dart';
@@ -47,9 +48,8 @@ Future<void> main(List<String> args) async {
           l10nController: handles.l10nController,
           folioController: handles.folioController,
           prewarmedAndroidDir: prewarm?.dataDir,
-          onAfterBootstrap: () {
-            if (kTargetIsLinux) _syncTrayLabels(handles.l10nController);
-          },
+          onAfterBootstrap: () =>
+              DesktopHostBootstrap.syncTrayLabels(handles.l10nController),
         ),
       );
     },
@@ -113,13 +113,6 @@ VoidCallback scheduleBootstrapAfterFirstFrame({
   };
 }
 
-void _syncTrayLabels(BistreLocalizationController l10n) => unawaited(
-  BistreDesktopHost.setTrayLabels(
-    open: l10n.t(L10nKey.trayOpen),
-    quit: l10n.t(L10nKey.trayQuit),
-  ),
-);
-
 /// Pure `WidgetsApp` root shell used by dev runs and widget tests.
 class BistreApp extends StatelessWidget {
   const BistreApp({
@@ -131,22 +124,17 @@ class BistreApp extends StatelessWidget {
   final BistreLocalizationController l10nController;
   final FolioController folioController;
 
-  void _onHostPaste() {
-    final ctx = FocusManager.instance.primaryFocus?.context;
-    if (ctx == null || !ctx.mounted) return;
-    Actions.maybeInvoke<PasteTextIntent>(
-      ctx,
-      const PasteTextIntent(SelectionChangedCause.keyboard),
-    );
-  }
-
   Future<void> _consumePendingHandoffsAfterDisplay(
     FolioController ctrl,
     bool Function() isMounted,
   ) async {
+    if (!kTargetIsAndroid) {
+      await DesktopHostBootstrap.drainPendingLinuxHandoffs(ctrl, isMounted);
+      return;
+    }
     await BistreAndroidHostCallbacks.waitForFirstFrameDisplayed();
     if (!isMounted()) return;
-    final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
+    final xs = await BistreHostBridge.consumePendingHandoffs();
     if (isMounted()) xs.forEach(ctrl.hostHandoffController.enqueueHostHandoff);
   }
 
@@ -155,16 +143,10 @@ class BistreApp extends StatelessWidget {
     l10nController: l10nController,
     folioController: folioController,
     syncAndroidSystemUi: true,
-    onLanguageChanged: () {
-      if (kTargetIsDesktop) _syncTrayLabels(l10nController);
-    },
+    onLanguageChanged: () =>
+        DesktopHostBootstrap.syncTrayLabels(l10nController),
     onAttachPlatformListeners: (ctrl) {
-      void onBounds(DesktopWindowBounds bounds) =>
-          unawaited(ctrl.persistWindowBounds(bounds));
-      if (kTargetIsDesktop) {
-        BistreDesktopHost.attachWindowBoundsListener(onBounds);
-        BistreDesktopHost.attachHostPasteListener(_onHostPaste);
-      }
+      final detachDesktop = DesktopHostBootstrap.attachHostListeners(ctrl);
       final detachAndroid = BistreAndroidHostCallbacks.attachAll(
         onSharedText: (t) => ctrl.hostHandoffController.handleSharedText(t),
         onWorkspaceSync: (r) =>
@@ -174,10 +156,7 @@ class BistreApp extends StatelessWidget {
         ensureHandler: BistreDesktopHost.ensureChannelHandler,
       );
       return () {
-        if (kTargetIsDesktop) {
-          BistreDesktopHost.detachWindowBoundsListener(onBounds);
-          BistreDesktopHost.detachHostPasteListener(_onHostPaste);
-        }
+        detachDesktop();
         detachAndroid();
       };
     },

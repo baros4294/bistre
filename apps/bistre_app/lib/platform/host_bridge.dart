@@ -13,6 +13,7 @@ import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
 import 'host_channel.dart';
+import 'host_handoff_models.dart';
 import 'target_platform.dart';
 
 export 'calm_chime.dart' show NotificationCue;
@@ -53,6 +54,7 @@ abstract interface class DesktopHostDelegate {
   Future<void> setTrayEnabled(bool enabled);
   Future<void> setTrayLabels({required String open, required String quit});
   Future<bool> setAutoStart(bool enabled);
+  Future<void> presentWindow({String? activationToken});
   Future<void> quitWindow();
   Future<bool> playNotificationSound({
     NotificationCue cue = NotificationCue.complete,
@@ -65,6 +67,7 @@ abstract interface class DesktopHostDelegate {
     required String threadTitle,
     required bool masked,
     String? detail,
+    String Function(L10nKey key)? translateKey,
   });
   Future<void> notifyIfUnfocused({
     required String body,
@@ -484,6 +487,18 @@ class BistreHostBridge {
       speakTextAloudImpl(channel, text, locale: locale);
   static Future<bool> trimHostMemory() async =>
       _isSupportedHost && await invokeBool('trimHostMemory');
+  static Future<List<HostHandoff>> consumePendingHandoffs({
+    MethodChannel channel = BistreHostBridge.channel,
+    bool? isSupportedOverride,
+  }) async => !(isSupportedOverride ?? (kTargetIsAndroid || kTargetIsLinux))
+      ? const <HostHandoff>[]
+      : HostHandoff.parseList(
+          await invokeHostChannel<Object?>(
+            channel,
+            'consumePendingHandoffs',
+            null,
+          ),
+        );
   static Future<Map<String, Object?>> runComputerUseAction(
     Map<String, Object?> action, {
     String Function(L10nKey key)? translateKey,
