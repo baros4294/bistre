@@ -338,7 +338,6 @@ fn resolve_confined_dir_canonicalizes_child_rejects_symlink_escape() -> TestResu
     Ok(())
 }
 
-#[cfg(feature = "cap-fs")]
 #[test]
 fn rename_noreplace_in_dir_confines_moves_blocks_symlinks() -> TestResult {
     use bistre_crypto::fs_confinement::rename_noreplace_in_dir;

@@ -61,15 +61,137 @@ enum Wake {
     Closed,
 }
 
-/// How long the housekeeping sleeps: until the next cron deadline, within
-/// [`MIN_SCHEDULE_SLEEP`]..=[`MAX_SCHEDULE_SLEEP`] (and [`IDLE_EXIT_GRACE`] when idle).
-pub(crate) fn housekeeping_wait(until_cron: Duration, idle: bool) -> Duration {
-    let cap = if idle {
-        MAX_SCHEDULE_SLEEP.min(IDLE_EXIT_GRACE)
-    } else {
-        MAX_SCHEDULE_SLEEP
-    };
-    until_cron.clamp(MIN_SCHEDULE_SLEEP, cap)
+/// Actions whose deadlines have expired at a given instant, evaluated in strict priority order:
+/// cron polling first, quiescence memory reclaim second, idle shutdown last.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DueActions {
+    pub(crate) poll_cron: bool,
+    pub(crate) reclaim_memory: bool,
+    pub(crate) check_idle_shutdown: bool,
+}
+
+/// Pure deadline state machine for daemon housekeeping.
+///
+/// Tracks cron polling, post-activity memory reclaim, and idle shutdown as three independent
+/// deadlines so timer wakes never cross-talk or truncate `IDLE_EXIT_GRACE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HousekeepingScheduler {
+    pub(crate) cron_poll_at: tokio::time::Instant,
+    pub(crate) reclaim_at: Option<tokio::time::Instant>,
+    pub(crate) idle_shutdown_at: Option<tokio::time::Instant>,
+    reclaim_dirty: bool,
+    last_reclaimed_activity_ms: Option<i64>,
+    idle_exit_grace: Duration,
+    post_activity_reclaim_delay: Duration,
+}
+
+impl HousekeepingScheduler {
+    pub(crate) const fn new(now: tokio::time::Instant) -> Self {
+        Self::with_delays(now, IDLE_EXIT_GRACE, POST_ACTIVITY_RECLAIM_DELAY)
+    }
+
+    pub(crate) const fn with_delays(
+        now: tokio::time::Instant,
+        idle_exit_grace: Duration,
+        post_activity_reclaim_delay: Duration,
+    ) -> Self {
+        Self {
+            cron_poll_at: now,
+            reclaim_at: Some(now),
+            idle_shutdown_at: None,
+            reclaim_dirty: true,
+            last_reclaimed_activity_ms: None,
+            idle_exit_grace,
+            post_activity_reclaim_delay,
+        }
+    }
+
+    /// Earliest armed deadline across cron polling, post-activity reclaim, and idle shutdown.
+    pub(crate) fn next_deadline(&self) -> tokio::time::Instant {
+        let mut next = self.cron_poll_at;
+        if let Some(reclaim_at) = self.reclaim_at {
+            next = next.min(reclaim_at);
+        }
+        if let Some(idle_shutdown_at) = self.idle_shutdown_at {
+            next = next.min(idle_shutdown_at);
+        }
+        next
+    }
+
+    #[cfg(test)]
+    pub(crate) fn due_actions(&self, now: tokio::time::Instant) -> DueActions {
+        DueActions {
+            poll_cron: self.is_cron_poll_due(now),
+            reclaim_memory: self.is_reclaim_due(now),
+            check_idle_shutdown: self.is_idle_shutdown_due(now),
+        }
+    }
+
+    pub(crate) fn is_cron_poll_due(&self, now: tokio::time::Instant) -> bool {
+        now >= self.cron_poll_at
+    }
+
+    pub(crate) fn is_reclaim_due(&self, now: tokio::time::Instant) -> bool {
+        self.reclaim_dirty && self.reclaim_at.is_some_and(|at| now >= at)
+    }
+
+    pub(crate) fn is_idle_shutdown_due(&self, now: tokio::time::Instant) -> bool {
+        self.idle_shutdown_at.is_some_and(|at| now >= at)
+    }
+
+    pub(crate) fn record_cron_poll(
+        &mut self,
+        now: tokio::time::Instant,
+        now_ms: i64,
+        next_due_ms: Option<i64>,
+    ) {
+        let wait = next_due_ms
+            .map_or(MAX_SCHEDULE_SLEEP, |due| {
+                Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
+            })
+            .clamp(MIN_SCHEDULE_SLEEP, MAX_SCHEDULE_SLEEP);
+        self.cron_poll_at = now + wait;
+        self.reclaim_dirty = true;
+        self.reclaim_at.get_or_insert(now);
+    }
+
+    pub(crate) const fn on_cron_schedule(&mut self, now: tokio::time::Instant) {
+        self.cron_poll_at = now;
+    }
+
+    pub(crate) fn on_lifecycle(&mut self, now: tokio::time::Instant) {
+        self.reclaim_dirty = true;
+        self.reclaim_at = Some(now + self.post_activity_reclaim_delay);
+    }
+
+    pub(crate) fn observe_activity(&mut self, now: tokio::time::Instant, activity_ms: i64) {
+        if self.last_reclaimed_activity_ms != Some(activity_ms) {
+            self.reclaim_dirty = true;
+            if self.reclaim_at.is_none() {
+                self.reclaim_at = Some(now + self.post_activity_reclaim_delay);
+            }
+        }
+    }
+
+    pub(crate) const fn record_reclaim(&mut self, activity_ms: i64) {
+        self.reclaim_at = None;
+        self.reclaim_dirty = false;
+        self.last_reclaimed_activity_ms = Some(activity_ms);
+    }
+
+    pub(crate) const fn defer_reclaim_while_active(&mut self) {
+        self.reclaim_at = None;
+    }
+
+    pub(crate) fn sync_idle(&mut self, now: tokio::time::Instant, idle: bool) {
+        if idle {
+            self.idle_shutdown_at
+                .get_or_insert_with(|| now + self.idle_exit_grace);
+        } else {
+            self.idle_shutdown_at = None;
+        }
+    }
 }
 
 /// Events that change whether work is running (and so the idle exit); deltas do not.
@@ -248,6 +370,20 @@ impl HousekeepingLoop {
     async fn is_idle_async(&mut self) -> bool {
         self.evaluate_state_async(false).await.idle
     }
+
+    async fn run_reclaim(&self) {
+        reclaim_quiescent_memory(self.engine.as_ref()).await;
+        #[cfg(test)]
+        if let Some(counter) = &self.reclaim_count {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    fn emit_shutdown(&self) {
+        if self.shutdown.send(true).is_err() {
+            tracing::debug!("shutdown receiver already dropped");
+        }
+    }
 }
 
 async fn reclaim_quiescent_memory(engine: &InProcessEngine) {
@@ -266,99 +402,61 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
         // Defer first cron/worktree sweep briefly past IPC bind so cold boot never contends.
         tokio::time::sleep(ctx.initial_delay).await;
     }
-    let mut cached_next_cron_ms: Option<i64> = None;
-    let mut needs_cron_poll = true;
     let mut wake_epoch = (ctx.cron_epoch)();
-    let mut last_cron_poll = tokio::time::Instant::now();
-    let mut last_reclaimed_activity_ms: Option<i64> = None;
-    let mut dirty_since_reclaim = true;
-    let mut post_activity_reclaim_at: Option<tokio::time::Instant> = None;
+    #[cfg(test)]
+    let mut scheduler = HousekeepingScheduler::with_delays(
+        tokio::time::Instant::now(),
+        ctx.idle_wait_override.unwrap_or(IDLE_EXIT_GRACE),
+        ctx.post_activity_reclaim_override
+            .unwrap_or(POST_ACTIVITY_RECLAIM_DELAY),
+    );
+    #[cfg(not(test))]
+    let mut scheduler = HousekeepingScheduler::new(tokio::time::Instant::now());
     loop {
-        let now_ms = unix_now_ms();
-        if needs_cron_poll {
+        if scheduler.is_cron_poll_due(tokio::time::Instant::now()) {
             wake_epoch = (ctx.cron_epoch)();
-            cached_next_cron_ms = run_due_cron_jobs(&ctx.engine, &ctx.data_dir, now_ms).await;
-            last_cron_poll = tokio::time::Instant::now();
-            needs_cron_poll = false;
-            dirty_since_reclaim = true;
+            let next_due_ms = run_due_cron_jobs(&ctx.engine, &ctx.data_dir, unix_now_ms()).await;
+            scheduler.record_cron_poll(tokio::time::Instant::now(), unix_now_ms(), next_due_ms);
         }
+
+        let now = tokio::time::Instant::now();
         let activity_ms = ctx.apps.last_activity_ms();
-        let should_reclaim = dirty_since_reclaim || last_reclaimed_activity_ms != Some(activity_ms);
-        let state = ctx.evaluate_state_async(should_reclaim).await;
-        if should_reclaim && !state.has_active_work {
-            reclaim_quiescent_memory(ctx.engine.as_ref()).await;
-            #[cfg(test)]
-            if let Some(counter) = &ctx.reclaim_count {
-                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        scheduler.observe_activity(now, activity_ms);
+        let reclaim_due = scheduler.is_reclaim_due(now);
+        let state = ctx.evaluate_state_async(reclaim_due).await;
+        if reclaim_due {
+            if state.has_active_work {
+                scheduler.defer_reclaim_while_active();
+            } else {
+                ctx.run_reclaim().await;
+                scheduler.record_reclaim(activity_ms);
             }
-            dirty_since_reclaim = false;
-            last_reclaimed_activity_ms = Some(activity_ms);
         }
-        let until_cron = cached_next_cron_ms.map_or(MAX_SCHEDULE_SLEEP, |due| {
-            Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
-        });
-        let idle = state.idle;
-        let base_wait = {
-            #[cfg(test)]
-            {
-                if idle {
-                    ctx.idle_wait_override
-                        .unwrap_or_else(|| housekeeping_wait(until_cron, true))
-                } else {
-                    housekeeping_wait(until_cron, false)
-                }
-            }
-            #[cfg(not(test))]
-            {
-                housekeeping_wait(until_cron, idle)
-            }
-        };
-        let now_inst = tokio::time::Instant::now();
-        let deadline = match post_activity_reclaim_at {
-            Some(reclaim_at) => reclaim_at.min(now_inst + base_wait),
-            None => now_inst + base_wait,
-        };
-        match wait_housekeeping_wake(deadline, &mut ctx, &tray_changed, wake_epoch).await {
-            Wake::Closed => break,
-            Wake::Deadline => {
-                if post_activity_reclaim_at.is_some_and(|at| tokio::time::Instant::now() >= at) {
-                    post_activity_reclaim_at = None;
-                }
-                if idle && ctx.is_idle_async().await {
-                    tracing::info!(
-                        "active-scoped daemon idle after window close; shutting down cleanly"
-                    );
-                    if ctx.shutdown.send(true).is_err() {
-                        tracing::debug!("shutdown receiver already dropped");
-                    }
-                    break;
-                }
-                needs_cron_poll = cached_next_cron_ms.is_some_and(|due| unix_now_ms() >= due)
-                    || last_cron_poll.elapsed() >= MAX_SCHEDULE_SLEEP;
-            }
-            Wake::CronSchedule => needs_cron_poll = true,
-            Wake::Lifecycle if ctx.engine.update_handed_over() && !ctx.apps.any() => {
-                tracing::info!("update handed over and the app left; shutting down");
-                if ctx.shutdown.send(true).is_err() {
-                    tracing::debug!("shutdown receiver already dropped");
-                }
+
+        let now = tokio::time::Instant::now();
+        scheduler.sync_idle(now, state.idle);
+        if scheduler.is_idle_shutdown_due(now) {
+            if ctx.is_idle_async().await {
+                tracing::info!(
+                    "active-scoped daemon idle after window close; shutting down cleanly"
+                );
+                ctx.emit_shutdown();
                 break;
             }
-            Wake::Lifecycle => {
-                dirty_since_reclaim = true;
-                let delay = {
-                    #[cfg(test)]
-                    {
-                        ctx.post_activity_reclaim_override
-                            .unwrap_or(POST_ACTIVITY_RECLAIM_DELAY)
-                    }
-                    #[cfg(not(test))]
-                    {
-                        POST_ACTIVITY_RECLAIM_DELAY
-                    }
-                };
-                post_activity_reclaim_at = Some(tokio::time::Instant::now() + delay);
+            scheduler.sync_idle(tokio::time::Instant::now(), false);
+        }
+
+        let deadline = scheduler.next_deadline();
+        match wait_housekeeping_wake(deadline, &mut ctx, &tray_changed, wake_epoch).await {
+            Wake::Closed => break,
+            Wake::Deadline => {}
+            Wake::CronSchedule => scheduler.on_cron_schedule(tokio::time::Instant::now()),
+            Wake::Lifecycle if ctx.engine.update_handed_over() && !ctx.apps.any() => {
+                tracing::info!("update handed over and the app left; shutting down");
+                ctx.emit_shutdown();
+                break;
             }
+            Wake::Lifecycle => scheduler.on_lifecycle(tokio::time::Instant::now()),
         }
     }
 }

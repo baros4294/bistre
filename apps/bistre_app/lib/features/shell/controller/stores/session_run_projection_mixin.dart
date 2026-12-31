@@ -66,6 +66,13 @@ mixin SessionRunProjectionMixin {
       <String, BackgroundTurnBuffer>{};
   final Map<String, List<ToolActivityEntry>> toolActivitiesByThread =
       <String, List<ToolActivityEntry>>{};
+  final Map<String, List<ToolActivityEntry>> _hydratedRunStepsByRunId =
+      <String, List<ToolActivityEntry>>{};
+  final Map<String, List<ToolActivityEntry>> _liveToolActivitiesByRunId =
+      <String, List<ToolActivityEntry>>{};
+  final Map<String, Future<List<ToolActivityEntry>>> _inFlightRunStepFetches =
+      <String, Future<List<ToolActivityEntry>>>{};
+  int maxCachedRunStepRuns = kMaxCachedRunStepRuns;
   final Set<String> dismissedInterruptions = <String>{};
   final Map<String, List<EngineSteeringMessage>> pendingSteeringByThread =
       <String, List<EngineSteeringMessage>>{};
@@ -300,6 +307,153 @@ mixin SessionRunProjectionMixin {
     }
   }
 
+  bool isRunActive(String runId) =>
+      runId.isNotEmpty && agentRuns.any((r) => r.id == runId && r.isActive);
+
+  String? latestRunIdForThread(String threadId) {
+    EngineAgentRun? latest;
+    for (final run in agentRuns) {
+      if (run.threadId != threadId || run.isSubagent) continue;
+      if (latest == null || run.updatedAtMs > latest.updatedAtMs) latest = run;
+    }
+    return latest?.id;
+  }
+
+  bool hasCachedRunSteps(String runId) =>
+      _hydratedRunStepsByRunId.containsKey(runId);
+
+  bool hasLiveRunSteps(String runId) =>
+      _liveToolActivitiesByRunId[runId]?.isNotEmpty ?? false;
+
+  int get cachedRunStepRunCount => _hydratedRunStepsByRunId.length;
+
+  void _evictRunMapExcess(Map<String, List<ToolActivityEntry>> map) {
+    final limit = maxCachedRunStepRuns < 1 ? 1 : maxCachedRunStepRuns;
+    while (map.length > limit) {
+      String? victim;
+      for (final id in map.keys) {
+        if (!isRunActive(id)) {
+          victim = id;
+          break;
+        }
+      }
+      map.remove(victim ?? map.keys.first);
+    }
+  }
+
+  void initRunToolBucket(String runId) {
+    if (runId.isEmpty) return;
+    final existing = _liveToolActivitiesByRunId.remove(runId);
+    _liveToolActivitiesByRunId[runId] = existing ?? <ToolActivityEntry>[];
+    _evictRunMapExcess(_liveToolActivitiesByRunId);
+  }
+
+  bool recordLiveToolActivity(ToolActivityEntry capped) {
+    var updatedExisting = false;
+    if (capped.runId.isNotEmpty) {
+      final runList = List<ToolActivityEntry>.of(
+        _liveToolActivitiesByRunId.remove(capped.runId) ??
+            const <ToolActivityEntry>[],
+      );
+      final runIdx = runList.indexWhere((e) => e.id == capped.id);
+      if (runIdx >= 0) {
+        runList[runIdx] = capped;
+        updatedExisting = true;
+      } else {
+        runList.add(capped);
+        if (runList.length > kMaxToolActivitiesPerThread) runList.removeAt(0);
+      }
+      _liveToolActivitiesByRunId[capped.runId] = runList;
+      _evictRunMapExcess(_liveToolActivitiesByRunId);
+    }
+    final list = List<ToolActivityEntry>.of(
+      toolActivitiesByThread.remove(capped.threadId) ??
+          const <ToolActivityEntry>[],
+    );
+    final idx = list.indexWhere(
+      (e) => e.id == capped.id && e.runId == capped.runId,
+    );
+    if (idx >= 0) {
+      list[idx] = capped;
+      updatedExisting = true;
+    } else {
+      list.add(capped);
+      if (list.length > kMaxToolActivitiesPerThread) list.removeAt(0);
+    }
+    toolActivitiesByThread[capped.threadId] = list;
+    return updatedExisting;
+  }
+
+  void putHydratedRunSteps(String runId, List<ToolActivityEntry> entries) {
+    if (runId.isEmpty) return;
+    final bounded = entries.length > kMaxToolActivitiesPerThread
+        ? entries.sublist(entries.length - kMaxToolActivitiesPerThread)
+        : entries;
+    _hydratedRunStepsByRunId.remove(runId);
+    _hydratedRunStepsByRunId[runId] = List<ToolActivityEntry>.unmodifiable(
+      bounded,
+    );
+    _evictRunMapExcess(_hydratedRunStepsByRunId);
+  }
+
+  List<ToolActivityEntry> toolActivitiesForRun(String runId) {
+    if (runId.isEmpty) return const <ToolActivityEntry>[];
+    final persisted = _hydratedRunStepsByRunId.remove(runId);
+    if (persisted != null) _hydratedRunStepsByRunId[runId] = persisted;
+    return mergeRunStepActivities(
+      persisted,
+      _liveToolActivitiesByRunId[runId],
+      runIsActive: isRunActive(runId),
+    );
+  }
+
+  Future<List<ToolActivityEntry>> hydrateRunSteps(
+    String runId,
+    Future<List<EngineRunStep>> Function(String runId) fetch, {
+    String threadId = '',
+    bool forceRefresh = false,
+    void Function(Object error)? onError,
+    void Function()? onUpdated,
+  }) {
+    if (runId.isEmpty || runId.startsWith('live:')) {
+      return Future<List<ToolActivityEntry>>.value(toolActivitiesForRun(runId));
+    }
+    if (!forceRefresh && hasCachedRunSteps(runId)) {
+      return Future<List<ToolActivityEntry>>.value(toolActivitiesForRun(runId));
+    }
+    if (!forceRefresh) {
+      final inFlight = _inFlightRunStepFetches[runId];
+      if (inFlight != null) return inFlight;
+    }
+    Future<List<ToolActivityEntry>>? task;
+    task = (() async {
+      try {
+        final rawSteps = await fetch(runId);
+        if (disposed) return const <ToolActivityEntry>[];
+        final mapped = <ToolActivityEntry>[
+          for (final step in rawSteps)
+            if (step.isToolStep)
+              toolActivityFromRunStep(step, threadId: threadId),
+        ];
+        putHydratedRunSteps(runId, mapped);
+        if (!isRunActive(runId)) _liveToolActivitiesByRunId.remove(runId);
+        onUpdated?.call();
+        return toolActivitiesForRun(runId);
+      } catch (e) {
+        onError?.call(e);
+        return toolActivitiesForRun(runId);
+      } finally {
+        if (identical(_inFlightRunStepFetches[runId], task)) {
+          _inFlightRunStepFetches.removeWhere(
+            (id, pending) => id == runId && identical(pending, task),
+          );
+        }
+      }
+    })();
+    _inFlightRunStepFetches[runId] = task;
+    return task;
+  }
+
   void markApprovalResolved(String runId, String callId) {
     if (callId.isEmpty) return;
     final key = _approvalKey(runId, callId);
@@ -352,10 +506,19 @@ mixin SessionRunProjectionMixin {
     markThreadApprovalsResolved(threadId);
     final hadPending = _pendingRunStarts.remove(threadId) != null;
     final prevLen = agentRuns.length;
+    final removedRunIds = <String>{
+      for (final r in agentRuns)
+        if (r.threadId == threadId) r.id,
+    };
     agentRuns = <EngineAgentRun>[
       for (final r in agentRuns)
         if (r.threadId != threadId) r,
     ];
+    for (final runId in removedRunIds) {
+      _hydratedRunStepsByRunId.remove(runId);
+      _liveToolActivitiesByRunId.remove(runId);
+    }
+    _inFlightRunStepFetches.removeWhere((id, _) => removedRunIds.contains(id));
     backgroundTurns.remove(threadId);
     unreadDone.remove(threadId);
     toolActivitiesByThread.remove(threadId);

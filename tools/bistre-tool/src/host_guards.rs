@@ -79,6 +79,7 @@ const DESKTOP_HOST_PLATFORM_ALLOWLIST: &[(&str, &[HostPlatform])] = &[
     ("setAutoStart", WINDOWS_ONLY),
     ("setTrayEnabled", WINDOWS_ONLY),
     ("setTrayLabels", WINDOWS_ONLY),
+    ("presentWindow", LINUX_ONLY),
     ("quitWindow", LINUX_ONLY),
     ("setWindowUrgent", LINUX_ONLY),
     ("commitSavedFile", ANDROID_ONLY),

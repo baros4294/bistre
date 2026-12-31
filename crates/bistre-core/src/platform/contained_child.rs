@@ -47,12 +47,22 @@ impl ContainedChild {
     }
 
     pub fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
-        let res = self.inner.try_wait()?;
         #[cfg(unix)]
-        if res.is_some() {
-            self.armed.store(false, Ordering::Release);
+        {
+            if let Some(pid) = self.inner.id() {
+                if !bistre_crypto::containment::observe_unix_child_exited(pid, false)? {
+                    return Ok(None);
+                }
+                if self.armed.swap(false, Ordering::AcqRel) {
+                    let _killed = bistre_crypto::containment::kill_process_group(pid);
+                }
+            }
+            self.inner.try_wait()
         }
-        Ok(res)
+        #[cfg(not(unix))]
+        {
+            self.inner.try_wait()
+        }
     }
 
     pub async fn wait(&mut self) -> std::io::Result<ExitStatus> {
@@ -63,14 +73,27 @@ impl ContainedChild {
                 .await
                 .map_err(|_| std::io::Error::other("windows child wait task aborted"))?
         }
-        #[cfg(not(windows))]
+        #[cfg(unix)]
         {
-            let res = self.inner.wait().await;
-            #[cfg(unix)]
-            if res.is_ok() {
-                self.armed.store(false, Ordering::Release);
+            if let Some(pid) = self.inner.id() {
+                let armed = Arc::clone(&self.armed);
+                crate::task_spawn::spawn_blocking_erased(move || {
+                    if !armed.load(Ordering::Acquire) {
+                        return Ok(true);
+                    }
+                    bistre_crypto::containment::observe_unix_child_exited(pid, true)
+                })
+                .await
+                .map_err(|_| std::io::Error::other("unix child wait task aborted"))??;
+                if self.armed.swap(false, Ordering::AcqRel) {
+                    let _killed = bistre_crypto::containment::kill_process_group(pid);
+                }
             }
-            res
+            self.inner.wait().await
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            self.inner.wait().await
         }
     }
 
@@ -84,24 +107,28 @@ impl ContainedChild {
             self.inner.start_kill()?;
             self.wait().await.map(drop)
         }
-        #[cfg(not(windows))]
+        #[cfg(unix)]
         {
-            let res = self.inner.kill().await;
-            #[cfg(unix)]
-            if res.is_ok() {
-                self.armed.store(false, Ordering::Release);
+            if let Some(pid) = self.inner.id()
+                && self.armed.swap(false, Ordering::AcqRel)
+            {
+                let _killed = bistre_crypto::containment::kill_process_group(pid);
             }
-            res
+            self.inner.kill().await
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            self.inner.kill().await
         }
     }
 }
 
 /// Lifetime guard returned with every contained child (Windows `KillOnCloseJob`; Unix
-/// lifecycle-coupled process-group guard backed by Linux `pidfd_open`).
-#[derive(Debug, Default)]
+/// lifecycle-coupled process-group guard).
+#[derive(Debug)]
 pub struct ChildContainment {
     #[cfg(windows)]
-    pub(crate) job: Option<KillOnCloseJob>,
+    pub(crate) job: KillOnCloseJob,
     #[cfg(unix)]
     pg_guard: Option<UnixProcessGroupGuard>,
 }
@@ -110,7 +137,7 @@ impl ChildContainment {
     pub fn kill_tree(&self) -> bool {
         #[cfg(windows)]
         {
-            self.job.as_ref().is_some_and(KillOnCloseJob::terminate)
+            self.job.terminate()
         }
         #[cfg(unix)]
         {
@@ -129,10 +156,10 @@ impl ChildContainment {
 impl ChildContainment {
     #[cfg(windows)]
     pub(crate) fn holds(&self, child: &ContainedChild) -> bool {
-        self.job
-            .as_ref()
-            .zip(child.inner.raw_handle())
-            .is_some_and(|(j, h)| j.contains(h.expose_provenance()))
+        child
+            .inner
+            .raw_handle()
+            .is_some_and(|h| self.job.contains(h.expose_provenance()))
     }
 
     #[cfg(unix)]
@@ -140,13 +167,6 @@ impl ChildContainment {
         self.pg_guard
             .as_ref()
             .is_some_and(UnixProcessGroupGuard::is_armed)
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn has_pidfd(&self) -> bool {
-        self.pg_guard
-            .as_ref()
-            .is_some_and(UnixProcessGroupGuard::has_pidfd)
     }
 }
 

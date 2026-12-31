@@ -215,58 +215,6 @@ Future<bool> loadEarlierRenderProjectionPage(
   }
 }
 
-EngineRenderProjection _reconcileProjectionRows(
-  EngineRenderProjection prev,
-  EngineRenderProjection next,
-) {
-  if (prev.threadId != next.threadId ||
-      prev.rows.isEmpty ||
-      next.rows.isEmpty) {
-    return next;
-  }
-  final prevByKey = <String, EngineRenderRow>{
-    for (final row in prev.rows) row.key: row,
-  };
-  var reused = false;
-  final reconciled = List<EngineRenderRow>.generate(next.rows.length, (i) {
-    final incoming = next.rows[i];
-    final existing = prevByKey[incoming.key];
-    if (existing != null &&
-        existing.kind == incoming.kind &&
-        existing.body == incoming.body &&
-        existing.title == incoming.title &&
-        existing.createdAtMs == incoming.createdAtMs &&
-        existing.style.isExcluded == incoming.style.isExcluded &&
-        existing.style.isPinnedReply == incoming.style.isPinnedReply &&
-        existing.style.isPinnedContextStart ==
-            incoming.style.isPinnedContextStart &&
-        existing.style.isIncomplete == incoming.style.isIncomplete &&
-        existing.style.isTruncated == incoming.style.isTruncated &&
-        existing.style.showBottomDivider == incoming.style.showBottomDivider &&
-        existing.style.canAct == incoming.style.canAct &&
-        (existing.turn?.steps.length ?? -1) ==
-            (incoming.turn?.steps.length ?? -1)) {
-      reused = true;
-      return existing;
-    }
-    return incoming;
-  }, growable: false);
-  if (!reused) return next;
-  return EngineRenderProjection(
-    schemaVersion: next.schemaVersion,
-    threadId: next.threadId,
-    rows: reconciled,
-    visibleNodeCount: next.visibleNodeCount,
-    navTurnCount: next.navTurnCount,
-    committedToolCallIds: next.committedToolCallIds,
-    trailingLiveSteps: next.trailingLiveSteps,
-    trailingDurationMs: next.trailingDurationMs,
-    trailingHasSignature: next.trailingHasSignature,
-    hasEarlier: next.hasEarlier,
-    oldestNodeId: next.oldestNodeId,
-  );
-}
-
 /// Seeds [FolioControllerBase.threadStore.renderProjection] from a transactional
 /// boot or thread snapshot so [syncThreadRenderProjection] skips a redundant RPC.
 /// Rejects snapshots whose request flags no longer match live controller state.
@@ -292,10 +240,7 @@ void seedThreadRenderProjection(
   }
   ++store.renderProjectionSeq;
   store
-    ..renderProjection = _reconcileProjectionRows(
-      store.renderProjection,
-      projection,
-    )
+    ..renderProjection = projection
     ..renderProjectionKey = renderProjectionKeyFor(ctrl, threadId);
 }
 
@@ -369,9 +314,9 @@ void syncThreadRenderProjection(
               return;
             }
             store.lastProjectedBranchVersion = branchVersion;
-            store.renderProjection = _reconcileProjectionRows(
-              store.renderProjection,
-              _applyUnfoldedBranches(proj, store.unfoldedBranches),
+            store.renderProjection = _applyUnfoldedBranches(
+              proj,
+              store.unfoldedBranches,
             );
             store.renderProjectionKey = renderProjectionKeyFor(ctrl, threadId);
             store.notify();
