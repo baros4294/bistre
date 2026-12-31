@@ -120,10 +120,20 @@ demo-mp4 *flags:
     Set-Location apps/bistre_app; $env:BISTRE_CAPTURE_DEMO='1'; flutter test --no-pub --timeout=none -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
     $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
 
-# Run desktop binary size and performance ratchets through bistre-tool.
+# Build shipping release-daemon and run desktop binary size and performance ratchets.
+[unix]
 perf *flags: tool-build
+    bash .github/scripts/build-desktop-release.sh rust --platform linux --check-symbols
+    bash .github/scripts/build-desktop-release.sh verify-elf
     ./target/release/bistre-tool size-check
     ./target/release/bistre-tool perf {{flags}}
+
+# Build shipping release-daemon and run desktop binary size and performance ratchets.
+[windows]
+perf *flags: tool-build
+    bash .github/scripts/build-desktop-release.sh rust --platform windows
+    ./target/release/bistre-tool.exe size-check
+    ./target/release/bistre-tool.exe perf {{flags}}
 
 # Validate localization catalogs and generated assets.
 alias i18n := i18n-check

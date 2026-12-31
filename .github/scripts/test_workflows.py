@@ -638,7 +638,9 @@ class WorkflowBehaviorTests(unittest.TestCase):
             (root / ".cargo" / "config.toml").write_text('[env]\nLIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3"\n', encoding="utf-8")
             (bin_dir / "nm").write_text(
                 f'#!/usr/bin/env bash\necho "nm $*" >> "{log_file.as_posix()}"\n'
-                'if [ "${BAD_SYMBOL:-0}" = "1" ]; then echo "0000 T serde::__private::de::Content"; else echo "0000 T main"; fi\n',
+                'if [ "${BAD_SYMBOL:-0}" = "1" ]; then echo "0000 T serde::__private::de::Content"; '
+                'elif [ "${BAD_SYMBOL:-0}" = "backtrace" ]; then echo "0000 T std::backtrace_rs::symbolize::gimli::resolve"; '
+                'else echo "0000 T main"; fi\n',
                 encoding="utf-8",
             )
             for tool in ("strip", "objcopy"):
@@ -718,6 +720,10 @@ class WorkflowBehaviorTests(unittest.TestCase):
             r_bad = subprocess.run([bash, script, "rust", "--platform", "linux", "--check-symbols"], cwd=root, env={**env, "BAD_SYMBOL": "1"}, capture_output=True, text=True)
             self.assertNotEqual(r_bad.returncode, 0)
             self.assertIn("serde::__private::de::Content", r_bad.stderr)
+
+            r_bt = subprocess.run([bash, script, "rust", "--platform", "linux", "--check-symbols"], cwd=root, env={**env, "BAD_SYMBOL": "backtrace"}, capture_output=True, text=True)
+            self.assertNotEqual(r_bt.returncode, 0)
+            self.assertIn("backtrace_rs/gimli/addr2line/rustc_demangle", r_bt.stderr)
 
     def test_build_android_ffi_arm64_modes(self) -> None:
         bash = _bash()
