@@ -7,7 +7,7 @@ on:
     branches: ["main"]
   merge_group:
   schedule:
-    - cron: "0 4 * * *" # nightly full cross-platform, LTO, Android, and Callgrind verification (UTC)
+    - cron: "0 4 * * *" # nightly full cross-platform, fat-LTO, Android, and Callgrind audit (UTC)
   workflow_dispatch:
     inputs:
       pr_number:
@@ -19,7 +19,7 @@ on:
         required: false
         type: string
       full:
-        description: "Run the full CI matrix on main (skip single-commit diff planning)"
+        description: "Run the full CI matrix plus nightly shipping fat-LTO audit on main"
         required: false
         default: false
         type: boolean
@@ -48,25 +48,16 @@ jobs:
     permissions:
       contents: read # checkout repository history to plan affected jobs
     outputs:
-      security: ${{ steps.plan.outputs.security }}
+      rust: ${{ steps.plan.outputs.rust }}
+      workflow_checks: ${{ steps.plan.outputs.workflow_checks }}
       packaging: ${{ steps.plan.outputs.packaging }}
-      rust_linux: ${{ steps.plan.outputs.rust_linux }}
-      rust_windows: ${{ steps.plan.outputs.rust_windows }}
-      rust_test: ${{ steps.plan.outputs.rust_test }}
-      rust_os_matrix: ${{ steps.plan.outputs.rust_os_matrix }}
-      rust_test_matrix: ${{ steps.plan.outputs.rust_test_matrix }}
-      ffi_roundtrip: ${{ steps.plan.outputs.ffi_roundtrip }}
       flutter: ${{ steps.plan.outputs.flutter }}
-      desktop_linux: ${{ steps.plan.outputs.desktop_linux }}
-      desktop_windows: ${{ steps.plan.outputs.desktop_windows }}
-      desktop_os_matrix: ${{ steps.plan.outputs.desktop_os_matrix }}
-      android: ${{ steps.plan.outputs.android }}
       android_clippy: ${{ steps.plan.outputs.android_clippy }}
-      dart_guard: ${{ steps.plan.outputs.dart_guard }}
-      rust_full_workspace: ${{ steps.plan.outputs.rust_full_workspace }}
-      rust_callgrind: ${{ steps.plan.outputs.rust_callgrind }}
-      warm_release_linux: ${{ steps.plan.outputs.warm_release_linux }}
-      impacted_crates: ${{ steps.plan.outputs.impacted_crates }}
+      android_apk: ${{ steps.plan.outputs.android_apk }}
+      callgrind: ${{ steps.plan.outputs.callgrind }}
+      windows_rust: ${{ steps.plan.outputs.windows_rust }}
+      windows_desktop: ${{ steps.plan.outputs.windows_desktop }}
+      nightly_audit: ${{ steps.plan.outputs.nightly_audit }}
       pr_scoped_dispatch: ${{ steps.plan.outputs.pr_scoped_dispatch }}
     steps:
       - name: Checkout repository (shallow)
@@ -190,16 +181,17 @@ jobs:
             fi
           fi
           [ -s "$changed" ] || fallback
-          python3 .github/scripts/ci_planner.py "${base_args[@]}" \
-            --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" --changed-file "$changed"
+          python3 .github/scripts/ci_planner.py "${base_args[@]}" --changed-file "$changed"
 
-  repo-guards:
-    name: Repo Guards
+  linux-rust:
+    name: Linux Rust
     needs: [plan]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
     permissions:
-      contents: read # checkout repository for bistre-tool AST, text, version, and i18n checks
+      contents: read # checkout repository for guards, workflow security, packaging validation, Rust lints, and tests
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -212,24 +204,167 @@ jobs:
         with:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Setup Rust toolchain (cache miss fallback)
-        if: steps.tool-bin-cache.outputs.cache-hit != 'true'
+      - name: Restore cached workflow security tools
+        id: security-tools-cache
+        if: needs.plan.outputs.workflow_checks == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/bistre-ci-security-tools
+          key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
+      - name: Install zizmor workflow scanner (cache miss fallback)
+        if: needs.plan.outputs.workflow_checks == 'true' && steps.security-tools-cache.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: zizmor@1.33.1
+      - name: Restore cached mold linker packages
+        id: mold-cache
+        if: needs.plan.outputs.rust == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install mold fast linker
+        if: needs.plan.outputs.rust == 'true'
+        shell: bash
+        env:
+          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
+      - name: Restore cached MinGW packages
+        id: mingw-cache
+        if: needs.plan.outputs.rust == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mingw-debs
+          key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install MinGW C compiler for Windows cross-clippy
+        if: needs.plan.outputs.rust == 'true'
+        shell: bash
+        env:
+          APT_CACHE_HIT: ${{ steps.mingw-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mingw-debs" gcc-mingw-w64-x86-64-win32
+      - name: Setup Rust toolchain for bistre-tool fallback
+        if: needs.plan.outputs.rust != 'true' && steps.tool-bin-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-      - name: Run bistre-tool checks
+      - name: Setup Rust toolchain, unified Linux cache, and Rust CLI tools
+        if: needs.plan.outputs.rust == 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          components: rustfmt,clippy
+          target: x86_64-pc-windows-gnu
+          cache-shared-key: rust-linux-dev-v1-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
+          install-tools: cargo-nextest@0.9.152,cargo-deny@0.22.0
+      - name: Run repo guards, workflow checks, and packaging validation
         shell: bash
         env:
           TOOL_BIN_CACHE_HIT: ${{ steps.tool-bin-cache.outputs.cache-hit }}
+          RUN_WORKFLOW_CHECKS: ${{ needs.plan.outputs.workflow_checks }}
+          RUN_PACKAGING: ${{ needs.plan.outputs.packaging }}
+          SEC_CACHE_HIT: ${{ steps.security-tools-cache.outputs.cache-hit }}
+          GH_TOKEN: ${{ github.token }}
           CARGO_PROFILE_RELEASE_LTO: "off"
         run: |
           set -euo pipefail
-          if [ "$TOOL_BIN_CACHE_HIT" != "true" ] || [ ! -x "./target/release/bistre-tool" ]; then
+          if [ "$TOOL_BIN_CACHE_HIT" != "true" ] || [ ! -f "./target/release/bistre-tool" ]; then
             echo "::group::Build and test bistre-tool"
             cargo build --locked --release -p bistre-tool
             cargo test --locked --release -p bistre-tool
             echo "::endgroup::"
           fi
-          echo "::group::Run bistre-tool check"
-          ./target/release/bistre-tool check
+          chmod 0755 ./target/release/bistre-tool
+          par_dir="${RUNNER_TEMP}/linux-guards-par"
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          pids=(); specs=()
+          ./target/release/bistre-tool check >"${par_dir}/check.log" 2>&1 &
+          pids+=($!); specs+=("check:bistre-tool check")
+          if [ "$RUN_WORKFLOW_CHECKS" = "true" ]; then
+            tools_dir="${HOME}/.local/share/bistre-ci-security-tools"
+            mkdir -p "$tools_dir"
+            if [ "${SEC_CACHE_HIT:-}" != "true" ] || [ ! -f "${tools_dir}/actionlint" ] || [ ! -f "${tools_dir}/zizmor" ]; then
+              tmp_dir="$(mktemp -d)"
+              archive="actionlint_1.7.12_linux_amd64.tar.gz"
+              bash .github/scripts/with-download-retry.sh curl -fsSL \
+                "https://github.com/rhysd/actionlint/releases/download/v1.7.12/${archive}" -o "${tmp_dir}/${archive}"
+              echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  ${tmp_dir}/${archive}" | sha256sum -c -
+              tar -xzf "${tmp_dir}/${archive}" -C "$tools_dir" actionlint
+              cp -f "$(command -v zizmor)" "${tools_dir}/zizmor"
+              rm -rf "$tmp_dir"
+            fi
+            chmod 0755 "${tools_dir}/actionlint" "${tools_dir}/zizmor"
+            export PATH="${tools_dir}:${PATH}"
+            actionlint >"${par_dir}/actionlint.log" 2>&1 & pids+=($!); specs+=("actionlint:actionlint")
+            zizmor --persona auditor .github/ >"${par_dir}/zizmor.log" 2>&1 & pids+=($!); specs+=("zizmor:zizmor")
+            (python3 -B -m unittest discover -s .github/scripts -p "test_*.py" -v && python3 -B -m unittest discover -s tools -p "test_*.py" -v) >"${par_dir}/pytests.log" 2>&1 & pids+=($!); specs+=("pytests:CI and tool script tests")
+            (bash -n .github/scripts/*.sh && shellcheck -S warning .github/scripts/*.sh) >"${par_dir}/shell.log" 2>&1 & pids+=($!); specs+=("shell:shellcheck")
+          fi
+          if [ "$RUN_PACKAGING" = "true" ]; then
+            (
+              set -euo pipefail
+              sudo apt-get update -qq
+              sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends appstream
+              for script in packaging/linux/*.sh; do
+                [ -f "$script" ] && bash -n "$script"
+              done
+              grep -q 'deb_version=.*~' packaging/linux/build-packages.sh
+              appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml
+              for marker in '/PURGEDATA' '/RELAUNCH' 'PrepareToInstall' 'InitializeUninstall' '--stop' 'CurUninstallStepChanged' 'CloseApplicationsFilter=.*bistre-daemon.exe'; do
+                grep -q -- "$marker" packaging/windows/bistre.iss
+              done
+            ) >"${par_dir}/pkg.log" 2>&1 & pids+=($!); specs+=("pkg:Packaging validation")
+          fi
+          fail=0
+          for i in "${!pids[@]}"; do
+            IFS=: read -r id title <<<"${specs[$i]}"
+            rc=0; wait "${pids[$i]}" || rc=$?
+            echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
+            [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ] && fail=$rc
+          done
+          exit "$fail"
+      - name: Run Linux Rust fmt, deny, FFI isolation, clippy, Windows cross-clippy, and nextest
+        if: needs.plan.outputs.rust == 'true'
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+        run: |
+          set -euo pipefail
+          par_dir="${RUNNER_TEMP}/rust-fast-par"
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          cargo fmt --all -- --check >"${par_dir}/fmt.log" 2>&1 & pid_fmt=$!
+          cargo deny --locked check >"${par_dir}/deny.log" 2>&1 & pid_deny=$!
+          ./target/release/bistre-tool ffi-isolation >"${par_dir}/iso.log" 2>&1 & pid_iso=$!
+          fail=0
+          for pair in "fmt:${pid_fmt}:Rust format" "deny:${pid_deny}:cargo-deny" "iso:${pid_iso}:FFI isolation"; do
+            IFS=: read -r id pid title <<<"$pair"
+            rc=0; wait "$pid" || rc=$?
+            echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
+            [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ] && fail=$rc
+          done
+          [ "$fail" -eq 0 ] || exit "$fail"
+
+          nextest_profile="ci-fast"
+          heavy_args=()
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
+            nextest_profile="ci"
+            heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
+          fi
+
+          echo "::group::Clippy Linux and Windows cross-check"
+          cargo clippy --locked --workspace --features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests" --all-targets -- -D warnings
+          cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+          cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings
+          cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+          echo "::endgroup::"
+
+          echo "::group::Rust nextest suite (workspace and FFI in-process)"
+          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace
+          cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "${PR_SCOPED_DISPATCH:-false}" != "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; }; then
+            cargo test --doc --locked --workspace
+          fi
           echo "::endgroup::"
       - name: Save cached bistre-tool binary on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.tool-bin-cache.outputs.cache-hit != 'true'
@@ -237,694 +372,247 @@ jobs:
         with:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Save cached workflow security tools on main
+        if: needs.plan.outputs.workflow_checks == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.security-tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/bistre-ci-security-tools
+          key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
+      - name: Save cached mold linker packages on main
+        if: needs.plan.outputs.rust == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.mold-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Save cached MinGW packages on main
+        if: needs.plan.outputs.rust == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mingw-debs
+          key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
 
-  dart-lint:
-    name: Dart Lint
+  linux-flutter:
+    name: Linux Flutter
     needs: [plan]
-    if: needs.plan.outputs.dart_guard == 'true'
+    if: needs.plan.outputs.flutter == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
-      contents: read # checkout repository for Dart format, analyzer, and tooling unit tests
+      contents: read # checkout repository for Dart lint, AOT bistre_lints, Linux desktop build, tests, goldens, and FFI round-trip
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Setup Flutter SDK
+      - name: Setup pruned Linux Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          target: linux
+      - name: Restore cached AOT bistre_lints binary
+        id: lints-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/bistre_lints/.dart_tool/bistre_lints
+          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
       - name: Restore cached Dart analyzer driver
         id: dart-analyzer-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.dartServer/.analysis-driver
-            ~/.dartServer/.plugin_manager
-          key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
+          path: ~/.dartServer/.analysis-driver
+          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
           restore-keys: |
-            dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
-      - name: Run Dart format, static analysis, and tooling unit tests
-        shell: bash
-        env:
-          DART_ANALYZER_CACHE_HIT: ${{ steps.dart-analyzer-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          par_dir="${RUNNER_TEMP}/dart-lint-par"
-          rm -rf "$par_dir"; mkdir -p "$par_dir"
-          if [ "${DART_ANALYZER_CACHE_HIT:-}" != "true" ]; then
-            rm -rf "${HOME}/.dartServer/.plugin_manager"
-          fi
-          dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints >"${par_dir}/fmt.log" 2>&1 & pid_fmt=$!
-          dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints >"${par_dir}/analyze.log" 2>&1 & pid_an=$!
-          dart test tools/bistre_lints >"${par_dir}/test.log" 2>&1 & pid_test=$!
-          fail=0
-          for pair in "fmt:${pid_fmt}:Dart format" "analyze:${pid_an}:Dart static analysis" "test:${pid_test}:Dart lints unit tests"; do
-            IFS=: read -r id pid title <<<"$pair"
-            rc=0; wait "$pid" || rc=$?
-            echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
-            [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ] && fail=$rc
-          done
-          exit "$fail"
-      - name: Save cached Dart analyzer driver on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.dartServer/.analysis-driver
-            ~/.dartServer/.plugin_manager
-          key: dart-analyzer-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml', 'tools/bistre_lints/**') }}
-
-  workflow-security:
-    name: Workflow Checks
-    needs: [plan]
-    if: needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read # checkout repository for workflow linting, zizmor, and CI script tests
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Restore cached workflow security tools
-        id: security-tools-cache
+            dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+      - name: Restore cached Linux desktop build packages
+        id: linux-desktop-apt-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.local/share/bistre-ci-security-tools
-          key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
-      - name: Install zizmor workflow scanner (cache miss fallback)
-        if: steps.security-tools-cache.outputs.cache-hit != 'true'
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: zizmor@1.33.1
-      - name: Prepare actionlint and zizmor binaries
+          path: ~/.cache/bistre-linux-desktop-debs
+          key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install Linux desktop build dependencies
         shell: bash
         env:
-          TOOLS_CACHE_HIT: ${{ steps.security-tools-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          tools_dir="${HOME}/.local/share/bistre-ci-security-tools"
-          mkdir -p "$tools_dir"
-          if [ "${TOOLS_CACHE_HIT:-}" != "true" ] || [ ! -f "${tools_dir}/actionlint" ] || [ ! -f "${tools_dir}/zizmor" ]; then
-            tmp_dir="$(mktemp -d)"; trap 'rm -rf "$tmp_dir"' EXIT
-            archive="actionlint_1.7.12_linux_amd64.tar.gz"
-            bash .github/scripts/with-download-retry.sh curl -fsSL \
-              "https://github.com/rhysd/actionlint/releases/download/v1.7.12/${archive}" -o "${tmp_dir}/${archive}"
-            echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  ${tmp_dir}/${archive}" | sha256sum -c -
-            tar -xzf "${tmp_dir}/${archive}" -C "$tools_dir" actionlint
-            cp -f "$(command -v zizmor)" "${tools_dir}/zizmor"
-          fi
-          chmod 0755 "${tools_dir}/actionlint" "${tools_dir}/zizmor"
-          echo "$tools_dir" >> "$GITHUB_PATH"
-      - name: Check GitHub Actions workflows and CI scripts
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          sec_dir="${RUNNER_TEMP}/sec-par"
-          rm -rf "$sec_dir"; mkdir -p "$sec_dir"
-          actionlint >"${sec_dir}/actionlint.log" 2>&1 & pid_al=$!
-          zizmor --persona auditor .github/ >"${sec_dir}/zizmor.log" 2>&1 & pid_zz=$!
-          (python3 -B -m unittest discover -s .github/scripts -p "test_*.py" -v && python3 -B -m unittest discover -s tools -p "test_*.py" -v) >"${sec_dir}/tests.log" 2>&1 & pid_ut=$!
-          (bash -n .github/scripts/*.sh && shellcheck -S warning .github/scripts/*.sh) >"${sec_dir}/shell.log" 2>&1 & pid_sh=$!
-          fail=0
-          for pair in "actionlint:${pid_al}:actionlint" "zizmor:${pid_zz}:zizmor" "tests:${pid_ut}:CI and tool script tests" "shell:${pid_sh}:shellcheck"; do
-            IFS=: read -r id pid title <<<"$pair"
-            rc=0; wait "$pid" || rc=$?
-            echo "::group::${title}"; cat "${sec_dir}/${id}.log"; echo "::endgroup::"
-            [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ] && fail=$rc
-          done
-          exit "$fail"
-      - name: Save cached workflow security tools on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.security-tools-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          APT_CACHE_HIT: ${{ steps.linux-desktop-apt-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-linux-desktop-debs" clang cmake ninja-build libgtk-3-dev liblzma-dev lld
+      - name: Restore cached Linux CI desktop Rust binaries
+        id: desktop-rust-bin-cache
+        if: needs.plan.outputs.nightly_audit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.local/share/bistre-ci-security-tools
-          key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
-
-  rust-lint-linux:
-    name: Rust Lint (Linux)
-    needs: [plan]
-    if: needs.plan.outputs.rust_linux == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read # checkout repository for Linux Rust formatting, Clippy, cargo-deny, and FFI isolation
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Restore cached bistre-tool binary (Linux)
-        id: tool-bin-cache
+          path: |
+            target/release/bistre-daemon
+            target/release/libbistre_ffi.so
+          key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+      - name: Restore cached bistre-tool binary (read-only)
+        id: bistre-tool-bin-cache
+        if: needs.plan.outputs.nightly_audit == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Setup Rust toolchain, Linux lint cache, and cargo-deny
-        id: setup-rust
+      - name: Setup Rust toolchain for CI fast-release build (fallback)
+        if: needs.plan.outputs.nightly_audit != 'true' && (steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || ((github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))) && steps.bistre-tool-bin-cache.outputs.cache-hit != 'true'))
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          components: rustfmt,clippy
-          cache-shared-key: rust-lint-linux-v1-ubuntu-24.04
+          cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
-          install-tools: cargo-deny@0.22.0
-      - name: Run Linux Rust format, clippy, deny, and FFI isolation
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
+      - name: Setup Rust toolchain for nightly shipping fat-LTO audit
+        if: needs.plan.outputs.nightly_audit == 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          components: rust-src
+          cache-shared-key: rust-desktop-release-v4-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-all-crates: "true"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run Dart lints, AOT bistre_lints, and Linux Rust desktop build in parallel
         shell: bash
         env:
-          RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
-          IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
+          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+          NEED_BISTRE_TOOL: ${{ needs.plan.outputs.nightly_audit == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
+          DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
+          LINTS_BIN_CACHE_HIT: ${{ steps.lints-bin-cache.outputs.cache-hit }}
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
         run: |
           set -euo pipefail
-          par_dir="${RUNNER_TEMP}/rust-lint-linux-par"
+          par_dir="${RUNNER_TEMP}/linux-flutter-par"
           rm -rf "$par_dir"; mkdir -p "$par_dir"
-          tool_bin="target/release/bistre-tool"
-          if [ ! -x "$tool_bin" ]; then
-            echo "::group::Build bistre-tool (release)"
-            cargo build --locked --release -p bistre-tool
-            echo "::endgroup::"
-          fi
-          clippy_pkg_args=(--workspace)
-          clippy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
-          run_ffi_inproc=true
-          if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
-            clippy_pkg_args=(); clippy_feature_args=(); run_ffi_inproc=false; heavy_feats=()
-            while IFS= read -r crate; do
-              crate="${crate%$'\r'}"
-              [ -n "$crate" ] || continue
-              clippy_pkg_args+=(-p "$crate")
-              [ "$crate" = "bistre-ffi" ] && run_ffi_inproc=true
-              if [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; then
-                heavy_feats+=("${crate}?/heavy-tests")
-              fi
-            done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
-            if [ "${#heavy_feats[@]}" -gt 0 ]; then
-              clippy_feature_args=(--features "$(IFS=,; printf '%s' "${heavy_feats[*]}")")
-            fi
-          fi
-          cargo fmt --all -- --check >"${par_dir}/fmt.log" 2>&1 & pid_fmt=$!
-          cargo deny --locked check >"${par_dir}/deny.log" 2>&1 & pid_deny=$!
-          "./${tool_bin}" ffi-isolation >"${par_dir}/ffi_iso.log" 2>&1 & pid_iso=$!
+
           (
-            cargo clippy --locked "${clippy_pkg_args[@]}" "${clippy_feature_args[@]}" --all-targets -- -D warnings
-            if [ "$run_ffi_inproc" = true ]; then
-              cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+            set -euo pipefail
+            lints_bin="tools/bistre_lints/.dart_tool/bistre_lints"
+            if [ "${LINTS_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f "$lints_bin" ]; then
+              mkdir -p tools/bistre_lints/.dart_tool
+              dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$lints_bin"
             fi
-          ) >"${par_dir}/clippy.log" 2>&1 & pid_cl=$!
-          fail=0
-          for pair in "fmt:${pid_fmt}:Rust format" "clippy:${pid_cl}:Clippy Linux" "deny:${pid_deny}:cargo-deny" "ffi_iso:${pid_iso}:FFI isolation and crate boundaries"; do
-            IFS=: read -r id pid title <<<"$pair"
-            rc=0; wait "$pid" || rc=$?
-            echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
-            [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ] && fail=$rc
+            chmod 0755 "$lints_bin"
+            dart format --output=none --set-exit-if-changed apps/bistre_app/lib apps/bistre_app/test tools/bistre_lints >"${par_dir}/fmt.log" 2>&1 & pid_fmt=$!
+            "./${lints_bin}" apps/bistre_app tools/bistre_lints >"${par_dir}/lints.log" 2>&1 & pid_bl=$!
+            dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints >"${par_dir}/analyze.log" 2>&1 & pid_an=$!
+            dart test tools/bistre_lints >"${par_dir}/ltest.log" 2>&1 & pid_lt=$!
+            rc=0
+            for pid in "$pid_fmt" "$pid_bl" "$pid_an" "$pid_lt"; do wait "$pid" || rc=$?; done
+            exit "$rc"
+          ) >"${par_dir}/dart.log" 2>&1 & pid_dart=$!
+
+          (
+            set -euo pipefail
+            pids=()
+            if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+              bash .github/scripts/build-desktop-release.sh rust --platform linux --check-symbols >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
+            elif [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f target/release/bistre-daemon ] && [ -f target/release/libbistre_ffi.so ]; then
+              chmod 0755 target/release/bistre-daemon
+              echo "Using cached CI Linux daemon and FFI binaries." >"${par_dir}/rust-bin.log"
+            else
+              env -u RUSTFLAGS CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+                bash .github/scripts/build-desktop-release.sh rust --platform linux --ci-fast >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
+            fi
+            if [ "${NEED_BISTRE_TOOL:-false}" = "true" ] && [ ! -f target/release/bistre-tool ]; then
+              mkdir -p target/release
+              (
+                set -euo pipefail
+                CARGO_TARGET_DIR=target-tool env -u RUSTFLAGS CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+                  cargo build --locked --profile release-ci -p bistre-tool
+                cp -f target-tool/release-ci/bistre-tool target/release/bistre-tool
+              ) >"${par_dir}/tool-bin.log" 2>&1 & pids+=($!)
+            fi
+            rc=0
+            for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
+            [ "$rc" -eq 0 ] || exit "$rc"
+            chmod 0755 target/release/bistre-daemon
+            if [ "${NEED_BISTRE_TOOL:-false}" = "true" ]; then
+              chmod 0755 target/release/bistre-tool
+            fi
+          ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
+
+          rc_dart=0; wait "$pid_dart" || rc_dart=$?
+          rc_rust=0; wait "$pid_rust" || rc_rust=$?
+          for pair in "fmt:Dart format" "lints:AOT bistre_lints" "analyze:Dart analyze" "ltest:bistre_lints tests" "dart:Dart runner" "rust-bin:Rust desktop build" "tool-bin:bistre-tool fallback" "rust:Rust runner"; do
+            IFS=: read -r id title <<<"$pair"
+            if [ -s "${par_dir}/${id}.log" ]; then
+              echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
+            fi
           done
-          exit "$fail"
-
-  rust-lint-windows-cross:
-    name: Rust Lint (Windows Cross)
-    needs: [plan]
-    if: >-
-      needs.plan.outputs.rust_linux == 'true' && (
-        (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) ||
-        (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule'))
-      )
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read # checkout repository for Linux-hosted Windows target Clippy cross-check
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Setup Rust toolchain and Windows cross-check cache
-        id: setup-rust
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          components: clippy
-          target: x86_64-pc-windows-gnu
-          cache-shared-key: rust-lint-win-cross-v1-ubuntu-24.04
-          cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
-      - name: Restore cached MinGW packages (Linux)
-        id: mingw-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mingw-debs
-          key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Install MinGW C compiler (Linux)
-        if: >-
-          (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) ||
-          (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && (steps.mingw-cache.outputs.cache-hit != 'true' || steps.setup-rust.outputs.cache-hit != 'true'))
+          [ "$rc_dart" -eq 0 ] || exit "$rc_dart"
+          [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
+      - name: Build Linux desktop bundle, run self-test, Flutter tests, goldens, and FFI round-trip
         shell: bash
         env:
-          APT_CACHE_HIT: ${{ steps.mingw-cache.outputs.cache-hit }}
-        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mingw-debs" gcc-mingw-w64-x86-64-win32
-      - name: Save cached MinGW packages on main
-        if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mingw-debs
-          key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Run Windows cross-check Clippy (x86_64-pc-windows-gnu)
-        shell: bash
-        env:
-          RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
-          IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
-          RUN_WINDOWS_CROSS_CHECK: ${{ needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') }}
-          WARM_WINDOWS_CROSS_CACHE: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.setup-rust.outputs.cache-hit != 'true' }}
-        run: |
-          set -euo pipefail
-          clippy_pkg_args=(--workspace)
-          run_ffi_inproc=true
-          if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
-            clippy_pkg_args=(); run_ffi_inproc=false
-            while IFS= read -r crate; do
-              crate="${crate%$'\r'}"
-              [ -n "$crate" ] || continue
-              clippy_pkg_args+=(-p "$crate")
-              [ "$crate" = "bistre-ffi" ] && run_ffi_inproc=true
-            done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
-          fi
-          if [ "${RUN_WINDOWS_CROSS_CHECK:-false}" = "true" ]; then
-            cargo clippy --locked --target x86_64-pc-windows-gnu "${clippy_pkg_args[@]}" --all-targets -- -D warnings
-            if [ "$run_ffi_inproc" = true ]; then
-              cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
-            fi
-          elif [ "${WARM_WINDOWS_CROSS_CACHE:-false}" = "true" ]; then
-            cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets
-            cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine
-          fi
-
-  rust-lint-android:
-    name: Rust Lint (Android)
-    needs: [plan]
-    if: needs.plan.outputs.android_clippy == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read # checkout repository for Android arm64 Rust Clippy
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Setup Rust toolchain and Android lint cache
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          components: clippy
-          target: aarch64-linux-android
-          cache-shared-key: rust-lint-android-v2-ubuntu-24.04
-          cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
-      - name: Prepare writable Android SDK cache directories
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
-      - name: Restore pinned Android SDK and NDK cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Provision Android SDK API 36 and pinned NDK r30
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh
-      - name: Run Android Rust Clippy (aarch64)
-        shell: bash
-        run: |
-          set -euo pipefail
-          tc="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          CC_aarch64_linux_android="${tc}/aarch64-linux-android29-clang" \
-          AR_aarch64_linux_android="${tc}/llvm-ar" \
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc}/aarch64-linux-android29-clang" \
-            cargo clippy --locked --target aarch64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi \
-              --features bistre-ffi/in-process-engine -- -D warnings
-
-  rust-lint-windows:
-    name: Rust Lint (Windows)
-    needs: [plan]
-    if: needs.plan.outputs.rust_windows == 'true'
-    runs-on: windows-2025
-    timeout-minutes: 20
-    permissions:
-      contents: read # checkout repository for native Windows Clippy checks
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Enable Windows symlink privilege (Developer Mode)
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
-          New-Item -Path $key -Force | Out-Null
-          Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
-      - name: Exclude build and toolchain caches from Windows Defender
-        shell: pwsh
-        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
-      - name: Setup Rust toolchain and Windows lint cache
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          components: clippy
-          cache-shared-key: rust-lint-windows-v1-windows-2025
-          cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
-      - name: Run native Windows Clippy checks
-        shell: bash
-        env:
-          RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
-          IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
-        run: |
-          set -euo pipefail
-          clippy_pkg_args=(--workspace)
-          run_ffi_inproc=true
-          if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
-            clippy_pkg_args=(); run_ffi_inproc=false
-            while IFS= read -r crate; do
-              crate="${crate%$'\r'}"
-              [ -n "$crate" ] || continue
-              clippy_pkg_args+=(-p "$crate")
-              [ "$crate" = "bistre-ffi" ] && run_ffi_inproc=true
-            done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
-          fi
-          cargo clippy --locked "${clippy_pkg_args[@]}" --all-targets -- -D warnings
-          if [ "$run_ffi_inproc" = true ]; then
-            cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
-          fi
-
-  rust-test:
-    name: Rust Tests (${{ matrix.label }})
-    needs: [plan]
-    if: needs.plan.outputs.rust_test == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.rust_test_matrix) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    env:
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-    permissions:
-      contents: read # checkout repository for sharded Rust nextest runs
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Restore cached mold linker packages (Linux)
-        id: mold-cache
-        if: runner.os == 'Linux'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mold-debs
-          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Install mold fast linker (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
-        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
-      - name: Save cached mold linker packages on main
-        if: runner.os == 'Linux' && matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.mold-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mold-debs
-          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Enable Windows symlink privilege (Developer Mode)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
-          New-Item -Path $key -Force | Out-Null
-          Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
-      - name: Exclude build and toolchain caches from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
-      - name: Setup Rust toolchain, cargo cache, and cargo-nextest
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          cache-shared-key: rust-fortress-v5-${{ matrix.os }}
-          cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && matrix.shard == 1 }}
-          install-tools: cargo-nextest@0.9.152
-      - name: Run sharded Rust nextest suite
-        shell: bash
-        env:
-          RUNNER_OS_NAME: ${{ runner.os }}
-          EVENT_NAME: ${{ github.event_name }}
-          GITHUB_REF: ${{ github.ref }}
-          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
-          RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
-          IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
-          SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: ${{ matrix.shards }}
-        run: |
-          set -euo pipefail
-          nextest_profile="ci-fast"
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
-            nextest_profile="ci"
-          fi
-          nextest_args=(--workspace)
-          doctest_args=(--workspace)
-          run_doctests=true
-          heavy_feature_args=()
-          need_daemon=false
-          if [ "${RUST_FULL_WORKSPACE:-true}" != "true" ] && [ -n "${IMPACTED_CRATES:-}" ] && [ "$IMPACTED_CRATES" != "[]" ]; then
-            nextest_args=(); doctest_args=(); has_daemon=false; has_ffi=false; heavy_feats=()
-            while IFS= read -r crate; do
-              crate="${crate%$'\r'}"
-              [ -n "$crate" ] || continue
-              nextest_args+=(-p "$crate")
-              if [ -f "crates/${crate}/src/lib.rs" ] || [ -f "tools/${crate}/src/lib.rs" ]; then
-                doctest_args+=(-p "$crate")
-              fi
-              [ "$crate" = "bistre-daemon" ] && has_daemon=true
-              [ "$crate" = "bistre-ffi" ] && has_ffi=true
-              if [ "$nextest_profile" = "ci" ] && { [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; }; then
-                heavy_feats+=("${crate}?/heavy-tests")
-              fi
-            done < <(jq -r '.[]' <<<"$IMPACTED_CRATES")
-            [ "${#doctest_args[@]}" -eq 0 ] && run_doctests=false
-            [ "$has_ffi" = true ] && [ "$has_daemon" != true ] && need_daemon=true
-            [ "${#heavy_feats[@]}" -gt 0 ] && heavy_feature_args=(--features "$(IFS=,; printf '%s' "${heavy_feats[*]}")")
-          elif [ "$nextest_profile" = "ci" ]; then
-            heavy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
-          fi
-          partition_args=()
-          [ "${SHARD_TOTAL:-1}" -gt 1 ] && partition_args=(--partition "count:${SHARD_INDEX}/${SHARD_TOTAL}")
-          [ "$need_daemon" = true ] && cargo build --locked -p bistre-daemon
-          cargo nextest run --locked --profile "$nextest_profile" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
-          is_main_or_nightly=false
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "${PR_SCOPED_DISPATCH:-false}" != "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; }; then
-            is_main_or_nightly=true
-          fi
-          if [ "$is_main_or_nightly" = true ] && [ "$RUNNER_OS_NAME" = "Linux" ] && [ "${SHARD_INDEX:-1}" -eq "${SHARD_TOTAL:-1}" ] && [ "$run_doctests" = true ]; then
-            cargo test --doc --locked "${doctest_args[@]}"
-          fi
-      - name: Check cached libbistre_ffi library on main
-        id: ffi-lib-cache
-        if: runner.os == 'Linux' && matrix.shard == 1 && github.ref == 'refs/heads/main' && needs.plan.outputs.pr_scoped_dispatch != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
-          lookup-only: true
-      - name: Build libbistre_ffi library for Flutter cache on main
-        if: runner.os == 'Linux' && matrix.shard == 1 && github.ref == 'refs/heads/main' && needs.plan.outputs.pr_scoped_dispatch != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: cargo build --locked -p bistre-ffi
-      - name: Save cached libbistre_ffi library on main
-        if: runner.os == 'Linux' && matrix.shard == 1 && github.ref == 'refs/heads/main' && needs.plan.outputs.pr_scoped_dispatch != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
-
-  ffi-roundtrip:
-    name: FFI Round-Trip (${{ matrix.label }})
-    needs: [plan]
-    if: needs.plan.outputs.ffi_roundtrip == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.rust_os_matrix) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-    permissions:
-      contents: read # checkout repository for daemon/FFI build and live Flutter-to-Rust FFI round-trip test
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Restore cached mold linker packages (Linux)
-        id: mold-cache
-        if: runner.os == 'Linux'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mold-debs
-          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Install mold fast linker (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
-        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
-      - name: Enable Windows symlink privilege (Developer Mode)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
-          New-Item -Path $key -Force | Out-Null
-          Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
-      - name: Exclude build and toolchain caches from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
-      - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: true
-      - name: Setup Rust toolchain, cargo cache, and cargo-nextest
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          cache-shared-key: rust-fortress-v5-${{ matrix.os }}
-          cache-workspace-crates: "false"
-          cache-save-if: "false"
-          install-tools: cargo-nextest@0.9.152
-      - name: Build daemon and FFI library
-        shell: bash
-        run: cargo build --locked -p bistre-daemon -p bistre-ffi
-      - name: Run live Rust C-ABI FFI round-trip test
-        working-directory: apps/bistre_app
-        shell: bash
-        env:
+          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+          RUN_BOOT_SMOKE: ${{ github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
           BISTRE_VAULT_PASSPHRASE: ci-test-only-vault-passphrase
         run: |
           set -euo pipefail
-          if [ -f "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll" ]; then
-            BISTRE_FFI_LIB="$(cygpath -m "${GITHUB_WORKSPACE}/target/debug/bistre_ffi.dll")"
-            export BISTRE_FFI_LIB
-          else
-            export BISTRE_FFI_LIB="${GITHUB_WORKSPACE}/target/debug/libbistre_ffi.so"
-          fi
-          flutter test --no-pub test/ffi_roundtrip_test.dart
-      - name: Run FFI in-process nextest suite
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          GITHUB_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          nextest_profile="ci-fast"
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
-            nextest_profile="ci"
-          fi
-          cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
+          echo "::group::Build Flutter Linux release bundle"
+          bash .github/scripts/build-desktop-release.sh flutter --platform linux
+          mkdir -p apps/bistre_app/build/linux/x64/release/bundle/lib
+          cp -f target/release/libbistre_ffi.so apps/bistre_app/build/linux/x64/release/bundle/lib/libbistre_ffi.so
+          cp -f target/release/bistre-daemon apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
+          chmod 0755 apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
+          echo "::endgroup::"
 
-  flutter-test:
-    name: Flutter Tests (Linux)
-    needs: [plan]
-    if: needs.plan.outputs.flutter == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
-    permissions:
-      contents: read # checkout repository for Flutter unit, UI guard, gallery golden, and demo smoke tests
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Restore cached libbistre_ffi library
-        id: ffi-lib-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
-      - name: Restore cached mold linker packages (FFI cache miss)
-        id: mold-cache
-        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mold-debs
-          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Install mold fast linker (FFI cache miss)
-        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        shell: bash
-        env:
-          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
-        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
-      - name: Setup Rust toolchain (FFI cache miss)
-        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          cache-shared-key: rust-fortress-v5-ubuntu-24.04
-          cache-workspace-crates: "false"
-          cache-save-if: "false"
-      - name: Build libbistre_ffi library (FFI cache miss)
-        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: cargo build --locked -p bistre-ffi
-      - name: Restore cached Arabic fallback font
-        id: arabic-font-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
-          key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Provision Arabic fallback font on cache miss
-        if: steps.arabic-font-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: bash .github/scripts/ci-helpers.sh arabic-font
-      - name: Save Arabic fallback font cache
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.arabic-font-cache.outputs.cache-hit != 'true'
+          echo "::group::Verify daemon health, self-test, and nightly size/ELF checks"
+          tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
+          rm -rf "$tmp_dir"; mkdir -p "$tmp_dir"; trap 'rm -rf "$tmp_dir"' EXIT
+          health_json="$(./target/release/bistre-daemon --health-check --data-dir "$tmp_dir" 2>&1)"
+          echo "$health_json"
+          echo "$health_json" | grep -q '"wal_mode_active":true'
+          echo "$health_json" | grep -q '"status_key":"diag.ok"'
+          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+            bash .github/scripts/build-desktop-release.sh verify-elf
+            ./target/release/bistre-tool size-check
+          fi
+          xvfb-run -a timeout 60 ./apps/bistre_app/build/linux/x64/release/bundle/bistre_app --self-test
+          if [ "${RUN_BOOT_SMOKE:-false}" = "true" ]; then
+            xvfb-run -a ./target/release/bistre-tool perf --mode smoke
+          fi
+          echo "::endgroup::"
+
+          echo "::group::Flutter unit, UI guard, parallel gallery golden, and demo smoke tests"
+          (
+            cd apps/bistre_app
+            env BISTRE_EXCLUDE_FFI=1 BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare \
+              BISTRE_FFI_LIB="${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" \
+              flutter test --no-pub --run-skipped -j 4 --exclude-tags ffi
+          )
+          echo "::endgroup::"
+
+          echo "::group::Live Rust C-ABI FFI round-trip test"
+          (
+            cd apps/bistre_app
+            env BISTRE_FFI_LIB="${GITHUB_WORKSPACE}/target/release/libbistre_ffi.so" \
+              BISTRE_DAEMON_EXE="${GITHUB_WORKSPACE}/target/release/bistre-daemon" \
+              flutter test --no-pub test/ffi_roundtrip_test.dart
+          )
+          echo "::endgroup::"
+      - name: Save cached Linux desktop build packages on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.linux-desktop-apt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
-          key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Run Flutter unit, UI guard, gallery golden, and demo capture smoke tests
-        working-directory: apps/bistre_app
-        shell: bash
-        env:
-          BISTRE_EXCLUDE_FFI: "1"
-        run: |
-          set -euo pipefail
-          echo "::group::Flutter unit and UI guard tests"
-          flutter test --no-pub -j 2 --exclude-tags ffi
-          echo "::endgroup::"
-          echo "::group::UI gallery golden bijection and headless demo capture smoke"
-          export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          env BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare \
-            flutter test --no-pub --run-skipped -j 2 test/gallery_test.dart test/demo_capture.dart
-          echo "::endgroup::"
+          path: ~/.cache/bistre-linux-desktop-debs
+          key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Save cached AOT bistre_lints binary on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.lints-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/bistre_lints/.dart_tool/bistre_lints
+          key: bistre-lints-bin-v1-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('tools/bistre_lints/bin/**', 'tools/bistre_lints/lib/**', 'tools/bistre_lints/pubspec.yaml', 'pubspec.lock') }}
+      - name: Save cached Dart analyzer driver on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.dart-analyzer-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.dartServer/.analysis-driver
+          key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
+      - name: Save cached Linux CI desktop Rust binaries on main
+        if: needs.plan.outputs.nightly_audit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/bistre-daemon
+            target/release/libbistre_ffi.so
+          key: bistre-desktop-rust-bin-linux-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -934,271 +622,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  flutter-desktop:
-    name: Desktop Release (${{ matrix.label }})
+  linux-android:
+    name: Linux Android
     needs: [plan]
-    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.desktop_os_matrix) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read # checkout repository for desktop release builds and perf budgets
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Exclude build and toolchain caches from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
-      - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: true
-      - name: Restore cached Linux desktop build packages
-        id: linux-desktop-apt-cache
-        if: runner.os == 'Linux'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-linux-desktop-debs
-          key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Install Linux desktop build dependencies
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          APT_CACHE_HIT: ${{ steps.linux-desktop-apt-cache.outputs.cache-hit }}
-        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-linux-desktop-debs" clang cmake ninja-build libgtk-3-dev liblzma-dev lld
-      - name: Save cached Linux desktop build packages on main
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.linux-desktop-apt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-linux-desktop-debs
-          key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Restore cached desktop release Rust binaries
-        id: desktop-rust-bin-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target/release/bistre-daemon
-            target/release/bistre-daemon.exe
-            target/release/libbistre_ffi.so
-            target/release/bistre_ffi.dll
-          key: bistre-desktop-rust-bin-v4-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
-      - name: Restore cached bistre-tool binary (Linux)
-        id: bistre-tool-bin-cache
-        if: runner.os == 'Linux'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-tool
-          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Restore cached bistre-tool binary (Windows)
-        id: bistre-tool-win-bin-cache
-        if: runner.os == 'Windows'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-tool.exe
-          key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Setup Rust toolchain and desktop release dependency cache (fallback)
-        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || (runner.os == 'Linux' && steps.bistre-tool-bin-cache.outputs.cache-hit != 'true') || (runner.os == 'Windows' && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true')
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          components: rust-src
-          cache-shared-key: rust-desktop-release-v3-${{ matrix.os }}
-          cache-workspace-crates: "false"
-          cache-all-crates: "true"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' }}
-      - name: Build release daemon, FFI, and Flutter bundle in parallel, and verify daemon
-        shell: bash
-        env:
-          RUNNER_OS_NAME: ${{ runner.os }}
-          DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
-          RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=lld', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
-        run: |
-          set -euo pipefail
-          par_dir="${RUNNER_TEMP}/desktop-par"
-          rm -rf "$par_dir"; mkdir -p "$par_dir"
-          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            platform="linux"; daemon_bin="target/release/bistre-daemon"; ffi_lib="target/release/libbistre_ffi.so"; tool_bin="target/release/bistre-tool"
-          else
-            platform="windows"; daemon_bin="target/release/bistre-daemon.exe"; ffi_lib="target/release/bistre_ffi.dll"; tool_bin="target/release/bistre-tool.exe"
-          fi
-          (
-            set -euo pipefail
-            pids=(); logs=()
-            if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f "$daemon_bin" ] && [ -f "$ffi_lib" ]; then
-              if [ "$platform" = "linux" ]; then chmod 0755 "$daemon_bin"; fi
-              echo "Using cached release daemon and FFI binaries."
-            else
-              extra_args=()
-              if [ "$platform" = "linux" ]; then extra_args=(--check-symbols); fi
-              bash .github/scripts/build-desktop-release.sh rust --platform "$platform" "${extra_args[@]}" >"${par_dir}/desktop-rust.log" 2>&1 &
-              pids+=($!); logs+=("${par_dir}/desktop-rust.log")
-            fi
-            if [ ! -f "$tool_bin" ]; then
-              mkdir -p target/release
-              (
-                set -euo pipefail
-                CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release -p bistre-tool
-                cp -f "target-tool/release/$(basename "$tool_bin")" "$tool_bin"
-              ) >"${par_dir}/tool.log" 2>&1 &
-              pids+=($!); logs+=("${par_dir}/tool.log")
-            fi
-            rc=0
-            for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
-            for lf in "${logs[@]}"; do cat "$lf"; done
-            [ "$rc" -eq 0 ] || exit "$rc"
-            if [ "$platform" = "linux" ]; then chmod 0755 "$tool_bin"; fi
-          ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
-          bash .github/scripts/build-desktop-release.sh flutter --platform "$platform" >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
-          rc_rust=0; wait "$pid_rust" || rc_rust=$?
-          rc_fl=0; wait "$pid_fl" || rc_fl=$?
-          echo "::group::Build release daemon, FFI, and bistre-tool"; cat "${par_dir}/rust.log"; echo "::endgroup::"
-          echo "::group::Build Flutter ${platform} release bundle"; cat "${par_dir}/flutter.log"; echo "::endgroup::"
-          [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
-          [ "$rc_fl" -eq 0 ] || exit "$rc_fl"
-          if [ "$platform" = "linux" ]; then
-            mkdir -p apps/bistre_app/build/linux/x64/release/bundle/lib
-            cp -f "$ffi_lib" apps/bistre_app/build/linux/x64/release/bundle/lib/libbistre_ffi.so
-            cp -f "$daemon_bin" apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
-            chmod 0755 apps/bistre_app/build/linux/x64/release/bundle/bistre-daemon
-          else
-            cp -f "$ffi_lib" apps/bistre_app/build/windows/x64/runner/Release/bistre_ffi.dll
-            cp -f "$daemon_bin" apps/bistre_app/build/windows/x64/runner/Release/bistre-daemon.exe
-          fi
-          tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
-          rm -rf "$tmp_dir"; mkdir -p "$tmp_dir"; trap 'rm -rf "$tmp_dir"' EXIT
-          health_json="$("./${daemon_bin}" --health-check --data-dir "$tmp_dir" 2>&1)"
-          echo "$health_json"
-          echo "$health_json" | grep -q '"wal_mode_active":true'
-          echo "$health_json" | grep -q '"status_key":"diag.ok"'
-          if [ "$platform" = "linux" ]; then bash .github/scripts/build-desktop-release.sh verify-elf; fi
-      - name: Save cached desktop release Rust binaries on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target/release/bistre-daemon
-            target/release/bistre-daemon.exe
-            target/release/libbistre_ffi.so
-            target/release/bistre_ffi.dll
-          key: bistre-desktop-rust-bin-v4-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
-      - name: Save cached Windows bistre-tool binary on main
-        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-tool.exe
-          key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Enforce desktop size, self-test, and boot smoke
-        shell: bash
-        env:
-          RUNNER_OS_NAME: ${{ runner.os }}
-          RUN_BOOT_SMOKE: ${{ github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
-        run: |
-          set -euo pipefail
-          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            tool_bin="./target/release/bistre-tool"
-            chmod 0755 "$tool_bin"
-            "$tool_bin" size-check
-            xvfb-run -a timeout 60 ./apps/bistre_app/build/linux/x64/release/bundle/bistre_app --self-test
-            if [ "$RUN_BOOT_SMOKE" = "true" ]; then
-              xvfb-run -a "$tool_bin" perf --mode smoke
-            fi
-          else
-            tool_bin="./target/release/bistre-tool.exe"
-            "$tool_bin" size-check
-            self_test_ps1="${RUNNER_TEMP}/run-self-test.ps1"
-            cat <<'PS1' > "$self_test_ps1"
-          $ErrorActionPreference = "Stop"
-          $exe = (Resolve-Path "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe").Path
-          $outLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-out.log"
-          $errLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-err.log"
-          $p = Start-Process $exe -ArgumentList "--self-test" -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
-          $null = $p.Handle
-          if (-not $p.WaitForExit(60000)) {
-            Stop-Process -Id $p.Id -Force -ErrorAction Ignore
-            if (Test-Path $outLog) { Get-Content $outLog }
-            if (Test-Path $errLog) { Get-Content $errLog }
-            throw "bistre_app.exe --self-test timed out after 60 s"
-          }
-          if (Test-Path $outLog) { Get-Content $outLog }
-          if (Test-Path $errLog) { Get-Content $errLog }
-          if ($p.ExitCode -ne 0) { throw "bistre_app.exe --self-test failed with exit code $($p.ExitCode)" }
-          PS1
-            pwsh -NoProfile -File "$self_test_ps1"
-            if [ "$RUN_BOOT_SMOKE" = "true" ]; then
-              "$tool_bin" perf --mode smoke
-            fi
-          fi
-
-  android-apk-verify:
-    name: Android APK Verify
-    needs: [plan]
-    if: needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: read # checkout repository for Android arm64 APK build, ELF verification, and Kotlin tests
+      contents: read # checkout repository for Android arm64 Rust clippy, APK build, ELF/alignment verification, and Kotlin tests
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Setup Temurin JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: "25"
-      - name: Restore Gradle cache
-        id: gradle-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/caches/build-cache-*
-            ~/.gradle/wrapper/dists
-            !~/.gradle/caches/modules-2/**/*.lock
-            !~/.gradle/caches/modules-2/**/gc.properties
-            !~/.gradle/caches/build-cache-*/**/*.lock
-            !~/.gradle/caches/build-cache-*/**/gc.properties
-            !~/.gradle/wrapper/dists/**/*.zip
-            !~/.gradle/wrapper/dists/**/*.lck
-            !~/.gradle/wrapper/dists/**/*.part
-          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
-          restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-v3-
-      - name: Install Gradle Maven Central mirror init script
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "${HOME}/.gradle/init.d"
-          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
-      - name: Setup Rust toolchain and Android arm64 cache
+      - name: Setup Rust toolchain for Android CI clippy and fast build
+        if: needs.plan.outputs.nightly_audit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          components: rust-src
+          components: clippy
           target: aarch64-linux-android
-          cache-shared-key: android-arm64-v3
+          cache-shared-key: android-ci-v1-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
+      - name: Setup Rust toolchain for nightly shipping Android fat-LTO audit
+        if: needs.plan.outputs.nightly_audit == 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          components: clippy,rust-src
+          target: aarch64-linux-android
+          cache-shared-key: android-arm64-v4
           cache-workspace-crates: "false"
           cache-all-crates: "true"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-      - name: Restore cached bistre-tool binary (read-only from main cache)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-tool
-          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          pub-cache: true
-          pub-get: false
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Prepare writable Android SDK cache directories
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
@@ -1214,45 +670,115 @@ jobs:
       - name: Provision Android SDK API 36 and pinned NDK r30
         shell: bash
         run: bash .github/scripts/provision-android-sdk.sh
-      - name: Build Android arm64-v8a direct release APK
-        working-directory: apps/bistre_app
+      - name: Run Android Rust Clippy (aarch64)
+        if: needs.plan.outputs.android_clippy == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tc="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC_aarch64_linux_android="${tc}/aarch64-linux-android29-clang" \
+          AR_aarch64_linux_android="${tc}/llvm-ar" \
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${tc}/aarch64-linux-android29-clang" \
+            cargo clippy --locked --target aarch64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi \
+              --features bistre-ffi/in-process-engine -- -D warnings
+      - name: Setup Temurin JDK 25
+        if: needs.plan.outputs.android_apk == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Restore Gradle cache
+        id: gradle-cache
+        if: needs.plan.outputs.android_apk == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-*
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/**/*.lock
+            !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/caches/build-cache-*/**/*.lock
+            !~/.gradle/caches/build-cache-*/**/gc.properties
+            !~/.gradle/wrapper/dists/**/*.zip
+            !~/.gradle/wrapper/dists/**/*.lck
+            !~/.gradle/wrapper/dists/**/*.part
+          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          restore-keys: |
+            gradle-v4-${{ runner.os }}-x64-
+      - name: Restore cached bistre-tool binary (read-only)
+        if: needs.plan.outputs.android_apk == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool
+          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Setup pruned Android Flutter SDK
+        if: needs.plan.outputs.android_apk == 'true'
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          target: android
+          pub-get: false
+      - name: Build Android arm64-v8a release APK and verify alignment
+        if: needs.plan.outputs.android_apk == 'true'
         shell: bash
         env:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
+          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
         run: |
           set -euo pipefail
+          mkdir -p "${HOME}/.gradle/init.d"
+          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
           par_dir="${RUNNER_TEMP}/bistre-android-par"
           rm -rf "$par_dir"; mkdir -p "$par_dir"
-          bash ../../.github/scripts/build-android-ffi.sh arm64-v8a >"${par_dir}/ffi.log" 2>&1 & pid_ffi=$!
-          (flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile) >"${par_dir}/pub.log" 2>&1 & pid_pub=$!
+          ffi_args=(arm64-v8a)
+          [ "${NIGHTLY_AUDIT:-false}" != "true" ] && ffi_args+=(--ci-fast)
+          bash .github/scripts/build-android-ffi.sh "${ffi_args[@]}" >"${par_dir}/ffi.log" 2>&1 & pid_ffi=$!
+          (cd apps/bistre_app && (flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile)) >"${par_dir}/pub.log" 2>&1 & pid_pub=$!
           rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
           rc_pub=0; wait "$pid_pub" || rc_pub=$?
           echo "::group::Build Android arm64-v8a libbistre_ffi.so"; cat "${par_dir}/ffi.log"; echo "::endgroup::"
           echo "::group::Resolve Dart dependencies"; cat "${par_dir}/pub.log"; echo "::endgroup::"
           [ "$rc_ffi" -eq 0 ] || exit "$rc_ffi"
           [ "$rc_pub" -eq 0 ] || exit "$rc_pub"
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 \
-            --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart \
-            --dart-define=BISTRE_TARGET_PLATFORM=android \
-            --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
-      - name: Save pinned Android SDK and NDK cache on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Verify APK budgets, zipalign, 16 KiB ELF alignment, and permissions
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -x "./target/release/bistre-tool" ]; then
-            cargo build --locked --release -p bistre-tool
+
+          # Keep pub enabled on Flutter 3.50.x release APK builds so plugin injection stays intact.
+          (
+            cd apps/bistre_app
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 \
+              --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart \
+              --dart-define=BISTRE_TARGET_PLATFORM=android \
+              --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
+          )
+
+          apk="apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -f ./target/release/bistre-tool ]; then
+            CARGO_TARGET_DIR=target-tool cargo build --locked --profile release-ci -p bistre-tool
+            mkdir -p target/release
+            cp -f target-tool/release-ci/bistre-tool target/release/bistre-tool
           fi
-          ./target/release/bistre-tool verify-apk apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk
+          chmod 0755 ./target/release/bistre-tool
+          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+            ./target/release/bistre-tool verify-apk "$apk"
+          else
+            ./target/release/bistre-tool verify-elf "$apk"
+            "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/zipalign" -c -P 16 4 "$apk"
+            "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES
+            python3 - "$apk" <<'PY'
+          import sys, zipfile
+          forbidden = {"assets/flutter_assets/NOTICES.Z", "assets/flutter_assets/shaders/ink_sparkle.frag", "assets/flutter_assets/shaders/stretch_effect.frag"}
+          with zipfile.ZipFile(sys.argv[1]) as zf:
+              names = set(zf.namelist())
+              if "lib/arm64-v8a/libbistre_ffi.so" not in names:
+                  raise SystemExit("ERROR: release APK missing lib/arm64-v8a/libbistre_ffi.so")
+              bad = sorted(forbidden.intersection(names))
+              if bad:
+                  raise SystemExit(f"ERROR: release APK must strip {bad}")
+          print("OK: Android CI-fast APK libbistre_ffi.so, 16 KiB ELF, zipalign, permissions, and stripped assets passed.")
+          PY
+          fi
       - name: Upload Android Dart debug symbols
+        if: needs.plan.outputs.android_apk == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: symbols-android-arm64
@@ -1260,6 +786,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Run Android Kotlin unit tests
+        if: needs.plan.outputs.android_apk == 'true'
         working-directory: apps/bistre_app/android
         shell: bash
         env:
@@ -1273,10 +800,9 @@ jobs:
             "https://repo1.maven.org/maven2"
             "https://maven-central.storage-download.googleapis.com/maven2"
           )
-          rc=0
           if [ "${GRADLE_CACHE_HIT:-}" = "true" ]; then
             set +e
-            ./gradlew --offline testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
+            ./gradlew --offline :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
               -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[0]}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
@@ -1288,7 +814,7 @@ jobs:
           for attempt in 1 2 3; do
             : > "$log_tmp"
             set +e
-            ./gradlew testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
+            ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
               -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[$((attempt - 1))]}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
@@ -1300,8 +826,17 @@ jobs:
             fi
             exit "$rc"
           done
+      - name: Save pinned Android SDK and NDK cache on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.ndk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
+          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Trim ephemeral Gradle caches before save
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.android_apk == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1314,7 +849,7 @@ jobs:
           find "${HOME}/.gradle/caches/build-cache-"* -type f \( -name '*.lock' -o -name 'gc.properties' \) -delete 2>/dev/null || true
           find "${HOME}/.gradle/wrapper/dists" -type f \( -name '*.zip' -o -name '*.lck' -o -name '*.part' \) -delete 2>/dev/null || true
       - name: Save Gradle cache on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.android_apk == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1328,97 +863,12 @@ jobs:
             !~/.gradle/wrapper/dists/**/*.zip
             !~/.gradle/wrapper/dists/**/*.lck
             !~/.gradle/wrapper/dists/**/*.part
-          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+          key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
 
-  packaging-validate:
-    name: Packaging Validation
+  linux-callgrind:
+    name: Linux Callgrind
     needs: [plan]
-    if: needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read # checkout packaging manifests and scripts for static validation
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Install appstream validator (Linux)
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends appstream
-      - name: Validate Linux packaging scripts, AppStream metainfo, and Windows Inno Setup manifest
-        shell: bash
-        run: |
-          set -euo pipefail
-          for script in packaging/linux/*.sh; do
-            if [ -f "$script" ]; then bash -n "$script"; fi
-          done
-          grep -q 'deb_version=.*~' packaging/linux/build-packages.sh
-          appstreamcli validate --no-net packaging/linux/dev.bistre.bistre_app.metainfo.xml
-          for marker in '/PURGEDATA' '/RELAUNCH' 'PrepareToInstall' 'InitializeUninstall' '--stop' 'CurUninstallStepChanged' 'CloseApplicationsFilter=.*bistre-daemon.exe'; do
-            grep -q -- "$marker" packaging/windows/bistre.iss
-          done
-          echo "OK: packaging scripts and installer manifests validated."
-
-  warm-release-linux-cache:
-    name: Warm Linux Release Cache
-    needs: [plan]
-    if: >-
-      github.ref == 'refs/heads/main' && (
-        github.event_name == 'schedule' ||
-        (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') ||
-        (github.event_name == 'push' && needs.plan.outputs.warm_release_linux == 'true')
-      )
-    runs-on: ubuntu-24.04
-    container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
-    timeout-minutes: 25
-    permissions:
-      contents: read # checkout repository to warm glibc 2.31 release Rust dependency cache
-    steps:
-      - name: Install Linux release build dependencies (glibc 2.31 container)
-        shell: bash
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          set -euo pipefail
-          apt-get update -qq
-          apt-get install -y --no-install-recommends ca-certificates curl git clang lld cmake pkg-config
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          bash .github/scripts/install-rust.sh --component rust-src
-      - name: Restore and save glibc 2.31 release Rust dependency cache
-        id: release-linux-rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          shared-key: release-linux-glibc231-v3
-          cache-workspace-crates: false
-          cache-all-crates: true
-          save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
-          cache-bin: false
-      - name: Compile desktop release dependencies on cache miss
-        if: steps.release-linux-rust-cache.outputs.cache-hit != 'true'
-        shell: bash
-        env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
-        run: bash .github/scripts/build-desktop-release.sh rust --platform linux --glibc231
-
-  rust-bench-stress:
-    name: Rust Benchmarks (Linux)
-    needs: [plan]
-    if: (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')))
+    if: needs.plan.outputs.callgrind == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -1432,13 +882,13 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Restore cached mold and valgrind packages (Linux)
+      - name: Restore cached mold and valgrind packages
         id: valgrind-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bistre-mold-valgrind-debs
           key: mold-valgrind-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Install mold fast linker and valgrind (Linux)
+      - name: Install mold fast linker and valgrind
         shell: bash
         env:
           APT_CACHE_HIT: ${{ steps.valgrind-cache.outputs.cache-hit }}
@@ -1473,16 +923,272 @@ jobs:
               raise SystemExit("ERROR: failed to parse Ir summary from callgrind output")
           ir = int(m.group(1))
           base_path = pathlib.Path(".guard/callgrind_baseline.json")
-          if not base_path.is_file():
-              raise SystemExit(f"ERROR: missing Callgrind baseline `{base_path}` (measured Ir: {ir:,})")
-          base = json.loads(base_path.read_text(encoding="utf-8")).get("ir")
+          base = json.loads(base_path.read_text(encoding="utf-8")).get("ir") if base_path.is_file() else None
           if not isinstance(base, int) or base <= 0:
-              raise SystemExit(f"ERROR: invalid `ir` in `{base_path}`: {base!r}")
+              raise SystemExit(f"ERROR: invalid or missing Callgrind baseline `{base_path}` (measured Ir: {ir:,})")
           delta = ((ir - base) * 100.0) / base
           print(f"Callgrind Ir: {ir:,} (delta {delta:+.2f}% vs baseline {base:,}, cap +3.0%)")
           if delta > 3.0:
               raise SystemExit(1)
           PY
+
+  windows-rust:
+    name: Windows Rust
+    needs: [plan]
+    if: needs.plan.outputs.windows_rust == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    permissions:
+      contents: read # checkout repository for native Windows Rust nextest suite and nightly Clippy
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Enable Windows symlink privilege (Developer Mode)
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
+      - name: Exclude build and toolchain caches from Windows Defender
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
+      - name: Setup Rust toolchain, Windows dev cache, and cargo-nextest
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          components: ${{ needs.plan.outputs.nightly_audit == 'true' && 'clippy' || '' }}
+          cache-shared-key: rust-windows-dev-v1-windows-2025
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+          install-tools: cargo-nextest@0.9.152
+      - name: Run unsharded Windows Rust nextest suite and nightly Clippy
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+        run: |
+          set -euo pipefail
+          nextest_profile="ci-fast"
+          heavy_args=()
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
+            nextest_profile="ci"
+            heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
+          fi
+          echo "::group::Windows nextest suite"
+          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace
+          cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
+          echo "::endgroup::"
+          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+            echo "::group::Native Windows Clippy (nightly)"
+            cargo clippy --locked --workspace --all-targets -- -D warnings
+            cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+            echo "::endgroup::"
+          fi
+
+  windows-desktop:
+    name: Windows Desktop
+    needs: [plan]
+    if: needs.plan.outputs.windows_desktop == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout repository for Windows desktop release build, FFI round-trip, and self-test
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Exclude build and toolchain caches from Windows Defender
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
+      - name: Setup pruned Windows Flutter SDK
+        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          target: windows
+      - name: Restore cached Windows CI desktop Rust binaries
+        id: desktop-rust-bin-cache
+        if: needs.plan.outputs.nightly_audit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/bistre-daemon.exe
+            target/release/bistre_ffi.dll
+          key: bistre-desktop-rust-bin-win-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+      - name: Restore cached Windows bistre-tool binary
+        id: bistre-tool-win-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool.exe
+          key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Setup Rust toolchain for Windows CI fast-release build (fallback)
+        if: needs.plan.outputs.nightly_audit != 'true' && (steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true')
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          cache-shared-key: rust-windows-ci-release-v1-windows-2025
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+      - name: Setup Rust toolchain for nightly shipping Windows fat-LTO audit
+        if: needs.plan.outputs.nightly_audit == 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          components: rust-src
+          cache-shared-key: rust-desktop-release-v4-windows-2025
+          cache-workspace-crates: "false"
+          cache-all-crates: "true"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build Windows daemon, FFI, and Flutter release bundle in parallel
+        shell: bash
+        env:
+          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+          DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
+        run: |
+          set -euo pipefail
+          par_dir="${RUNNER_TEMP}/win-desktop-par"
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
+          (
+            set -euo pipefail
+            pids=()
+            if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+              bash .github/scripts/build-desktop-release.sh rust --platform windows >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
+            elif [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f target/release/bistre-daemon.exe ] && [ -f target/release/bistre_ffi.dll ]; then
+              echo "Using cached CI Windows daemon and FFI binaries." >"${par_dir}/rust-bin.log"
+            else
+              env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
+            fi
+            if [ ! -f target/release/bistre-tool.exe ]; then
+              mkdir -p target/release
+              (
+                set -euo pipefail
+                CARGO_TARGET_DIR=target-tool env -u RUSTFLAGS cargo build --locked --profile release-ci -p bistre-tool
+                cp -f target-tool/release-ci/bistre-tool.exe target/release/bistre-tool.exe
+              ) >"${par_dir}/tool-bin.log" 2>&1 & pids+=($!)
+            fi
+            rc=0
+            for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
+            exit "$rc"
+          ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
+          bash .github/scripts/build-desktop-release.sh flutter --platform windows >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
+          rc_rust=0; wait "$pid_rust" || rc_rust=$?
+          rc_fl=0; wait "$pid_fl" || rc_fl=$?
+          for pair in "rust-bin:Windows Rust build" "tool-bin:Windows bistre-tool" "rust:Rust runner" "flutter:Flutter Windows bundle"; do
+            IFS=: read -r id title <<<"$pair"
+            if [ -s "${par_dir}/${id}.log" ]; then
+              echo "::group::${title}"; cat "${par_dir}/${id}.log"; echo "::endgroup::"
+            fi
+          done
+          [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
+          [ "$rc_fl" -eq 0 ] || exit "$rc_fl"
+          cp -f target/release/bistre_ffi.dll apps/bistre_app/build/windows/x64/runner/Release/bistre_ffi.dll
+          cp -f target/release/bistre-daemon.exe apps/bistre_app/build/windows/x64/runner/Release/bistre-daemon.exe
+          tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"
+          rm -rf "$tmp_dir"; mkdir -p "$tmp_dir"; trap 'rm -rf "$tmp_dir"' EXIT
+          health_json="$(./target/release/bistre-daemon.exe --health-check --data-dir "$tmp_dir" 2>&1)"
+          echo "$health_json"
+          echo "$health_json" | grep -q '"wal_mode_active":true'
+          echo "$health_json" | grep -q '"status_key":"diag.ok"'
+      - name: Run Windows FFI round-trip, self-test, boot smoke, and nightly size check
+        shell: bash
+        env:
+          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+          BISTRE_VAULT_PASSPHRASE: ci-test-only-vault-passphrase
+        run: |
+          set -euo pipefail
+          echo "::group::Live Windows Rust C-ABI FFI round-trip test"
+          (
+            cd apps/bistre_app
+            BISTRE_FFI_LIB="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")" \
+            BISTRE_DAEMON_EXE="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre-daemon.exe")" \
+              flutter test --no-pub test/ffi_roundtrip_test.dart
+          )
+          echo "::endgroup::"
+
+          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+            ./target/release/bistre-tool.exe size-check
+          fi
+          self_test_ps1="${RUNNER_TEMP}/run-self-test.ps1"
+          cat <<'PS1' > "$self_test_ps1"
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "apps/bistre_app/build/windows/x64/runner/Release/bistre_app.exe").Path
+          $outLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-out.log"
+          $errLog = Join-Path $env:RUNNER_TEMP "bistre-self-test-err.log"
+          $p = Start-Process $exe -ArgumentList "--self-test" -NoNewWindow -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+          $null = $p.Handle
+          if (-not $p.WaitForExit(60000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction Ignore
+            if (Test-Path $outLog) { Get-Content $outLog }
+            if (Test-Path $errLog) { Get-Content $errLog }
+            throw "bistre_app.exe --self-test timed out after 60 s"
+          }
+          if (Test-Path $outLog) { Get-Content $outLog }
+          if (Test-Path $errLog) { Get-Content $errLog }
+          if ($p.ExitCode -ne 0) { throw "bistre_app.exe --self-test failed with exit code $($p.ExitCode)" }
+          PS1
+          pwsh -NoProfile -File "$self_test_ps1"
+          ./target/release/bistre-tool.exe perf --mode smoke
+      - name: Save cached Windows CI desktop Rust binaries on main
+        if: needs.plan.outputs.nightly_audit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/bistre-daemon.exe
+            target/release/bistre_ffi.dll
+          key: bistre-desktop-rust-bin-win-v1-${{ env.RUST_VERSION }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
+      - name: Save cached Windows bistre-tool binary on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.bistre-tool-win-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool.exe
+          key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+
+  nightly-release-audit:
+    name: Nightly Release Audit
+    needs: [plan]
+    if: needs.plan.outputs.nightly_audit == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout repository to verify glibc 2.31 shipping fat-LTO build and warm release cache
+    steps:
+      - name: Install Linux glibc 2.31 release build dependencies
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl git clang lld cmake pkg-config binutils
+          git config --system --add safe.directory '*'
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash .github/scripts/install-rust.sh --component rust-src
+      - name: Restore and save glibc 2.31 release Rust dependency cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: release-linux-glibc231-v4
+          cache-workspace-crates: false
+          cache-all-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+      - name: Verify glibc 2.31 shipping fat-LTO Rust daemon and FFI build
+        shell: bash
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
+        run: bash .github/scripts/build-desktop-release.sh rust --platform linux --glibc231 --check-symbols
 
   ci-gate:
     name: ci-gate
@@ -1492,52 +1198,28 @@ jobs:
     if: always()
     needs:
       - plan
-      - repo-guards
-      - dart-lint
-      - workflow-security
-      - packaging-validate
-      - warm-release-linux-cache
-      - rust-lint-linux
-      - rust-lint-windows-cross
-      - rust-lint-android
-      - rust-lint-windows
-      - rust-test
-      - ffi-roundtrip
-      - rust-bench-stress
-      - flutter-test
-      - flutter-desktop
-      - android-apk-verify
+      - linux-rust
+      - linux-flutter
+      - linux-android
+      - linux-callgrind
+      - windows-rust
+      - windows-desktop
+      - nightly-release-audit
     env:
       RES_PLAN: ${{ needs.plan.result }}
-      PLAN_DART_LINT: ${{ needs.plan.outputs.dart_guard }}
-      PLAN_WORKFLOW_SECURITY: ${{ needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group' }}
-      PLAN_PACKAGING: ${{ needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
-      PLAN_WARM_RELEASE_LINUX: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || (github.event_name == 'push' && needs.plan.outputs.warm_release_linux == 'true')) }}
-      PLAN_RUST_LINT_LINUX: ${{ needs.plan.outputs.rust_linux }}
-      PLAN_RUST_LINT_WIN_CROSS: ${{ needs.plan.outputs.rust_linux == 'true' && ((needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) || (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule'))) }}
-      PLAN_RUST_LINT_ANDROID: ${{ needs.plan.outputs.android_clippy }}
-      PLAN_RUST_LINT_WINDOWS: ${{ needs.plan.outputs.rust_windows }}
-      PLAN_RUST_TEST: ${{ needs.plan.outputs.rust_test }}
-      PLAN_FFI_ROUNDTRIP: ${{ needs.plan.outputs.ffi_roundtrip }}
-      PLAN_BENCH_STRESS: ${{ (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
-      PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
-      PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
-      RES_GUARD: ${{ needs.repo-guards.result }}
-      RES_DART_LINT: ${{ needs.dart-lint.result }}
-      RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}
-      RES_PACKAGING: ${{ needs.packaging-validate.result }}
-      RES_WARM_RELEASE_LINUX: ${{ needs.warm-release-linux-cache.result }}
-      RES_RUST_LINT_LINUX: ${{ needs.rust-lint-linux.result }}
-      RES_RUST_LINT_WIN_CROSS: ${{ needs.rust-lint-windows-cross.result }}
-      RES_RUST_LINT_ANDROID: ${{ needs.rust-lint-android.result }}
-      RES_RUST_LINT_WINDOWS: ${{ needs.rust-lint-windows.result }}
-      RES_RUST_TEST: ${{ needs.rust-test.result }}
-      RES_FFI_ROUNDTRIP: ${{ needs.ffi-roundtrip.result }}
-      RES_BENCH_STRESS: ${{ needs.rust-bench-stress.result }}
-      RES_FLUTTER: ${{ needs.flutter-test.result }}
-      RES_DESKTOP: ${{ needs.flutter-desktop.result }}
-      RES_ANDROID_APK: ${{ needs.android-apk-verify.result }}
+      RES_LINUX_RUST: ${{ needs.linux-rust.result }}
+      PLAN_LINUX_FLUTTER: ${{ needs.plan.outputs.flutter }}
+      RES_LINUX_FLUTTER: ${{ needs.linux-flutter.result }}
+      PLAN_LINUX_ANDROID: ${{ needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true' }}
+      RES_LINUX_ANDROID: ${{ needs.linux-android.result }}
+      PLAN_LINUX_CALLGRIND: ${{ needs.plan.outputs.callgrind }}
+      RES_LINUX_CALLGRIND: ${{ needs.linux-callgrind.result }}
+      PLAN_WINDOWS_RUST: ${{ needs.plan.outputs.windows_rust }}
+      RES_WINDOWS_RUST: ${{ needs.windows-rust.result }}
+      PLAN_WINDOWS_DESKTOP: ${{ needs.plan.outputs.windows_desktop }}
+      RES_WINDOWS_DESKTOP: ${{ needs.windows-desktop.result }}
+      PLAN_NIGHTLY: ${{ needs.plan.outputs.nightly_audit == 'true' && github.ref == 'refs/heads/main' }}
+      RES_NIGHTLY: ${{ needs.nightly-release-audit.result }}
     steps:
       - name: Enforce all planned CI gates passed and publish summary
         shell: bash
@@ -1546,21 +1228,13 @@ jobs:
           import os, pathlib, sys
           rows = [
               ("plan", True, os.environ.get("RES_PLAN", "")),
-              ("repo-guards", True, os.environ.get("RES_GUARD", "")),
-              ("dart-lint", os.environ.get("PLAN_DART_LINT") == "true", os.environ.get("RES_DART_LINT", "")),
-              ("workflow-security", os.environ.get("PLAN_WORKFLOW_SECURITY") == "true", os.environ.get("RES_WORKFLOW_SECURITY", "")),
-              ("packaging-validate", os.environ.get("PLAN_PACKAGING") == "true", os.environ.get("RES_PACKAGING", "")),
-              ("warm-release-linux-cache", os.environ.get("PLAN_WARM_RELEASE_LINUX") == "true", os.environ.get("RES_WARM_RELEASE_LINUX", "")),
-              ("rust-lint-linux", os.environ.get("PLAN_RUST_LINT_LINUX") == "true", os.environ.get("RES_RUST_LINT_LINUX", "")),
-              ("rust-lint-windows-cross", os.environ.get("PLAN_RUST_LINT_WIN_CROSS") == "true", os.environ.get("RES_RUST_LINT_WIN_CROSS", "")),
-              ("rust-lint-android", os.environ.get("PLAN_RUST_LINT_ANDROID") == "true", os.environ.get("RES_RUST_LINT_ANDROID", "")),
-              ("rust-lint-windows", os.environ.get("PLAN_RUST_LINT_WINDOWS") == "true", os.environ.get("RES_RUST_LINT_WINDOWS", "")),
-              ("rust-test", os.environ.get("PLAN_RUST_TEST") == "true", os.environ.get("RES_RUST_TEST", "")),
-              ("ffi-roundtrip", os.environ.get("PLAN_FFI_ROUNDTRIP") == "true", os.environ.get("RES_FFI_ROUNDTRIP", "")),
-              ("rust-bench-stress", os.environ.get("PLAN_BENCH_STRESS") == "true", os.environ.get("RES_BENCH_STRESS", "")),
-              ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
-              ("flutter-desktop", os.environ.get("PLAN_DESKTOP") == "true", os.environ.get("RES_DESKTOP", "")),
-              ("android-apk-verify", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_APK", "")),
+              ("linux-rust", True, os.environ.get("RES_LINUX_RUST", "")),
+              ("linux-flutter", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_FLUTTER", "")),
+              ("linux-android", os.environ.get("PLAN_LINUX_ANDROID") == "true", os.environ.get("RES_LINUX_ANDROID", "")),
+              ("linux-callgrind", os.environ.get("PLAN_LINUX_CALLGRIND") == "true", os.environ.get("RES_LINUX_CALLGRIND", "")),
+              ("windows-rust", os.environ.get("PLAN_WINDOWS_RUST") == "true", os.environ.get("RES_WINDOWS_RUST", "")),
+              ("windows-desktop", os.environ.get("PLAN_WINDOWS_DESKTOP") == "true", os.environ.get("RES_WINDOWS_DESKTOP", "")),
+              ("nightly-release-audit", os.environ.get("PLAN_NIGHTLY") == "true", os.environ.get("RES_NIGHTLY", "")),
           ]
           failed = [(n, r) for n, p, r in rows if (p and r != "success") or ((not p) and r not in ("skipped", "success"))]
           if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -1573,8 +1247,7 @@ jobs:
                   "| :--- | :--- | :--- |",
               ]
               lines.extend(f"| `{n}` | `{'yes' if p else 'no'}` | `{r or 'unknown'}` |" for n, p, r in rows)
-              with pathlib.Path(summary_path).open("a", encoding="utf-8") as fh:
-                  fh.write("\n".join(lines) + "\n")
+              pathlib.Path(summary_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
           if failed:
               for n, r in failed:
                   print(f"ERROR: CI gate {n} finished with '{r}'", file=sys.stderr)
@@ -1582,17 +1255,22 @@ jobs:
           print("OK: all Bistre CI gates passed.")
           PY
 
-  prune-caches:
-    name: Prune Caches
-    needs: [ci-gate]
-    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+  post-ci:
+    name: Post CI
+    needs: [plan, ci-gate]
+    if: >-
+      always() && !cancelled() && (
+        (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')) ||
+        (needs.ci-gate.result == 'success' && needs.plan.outputs.pr_scoped_dispatch == 'true' && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write # prune superseded GitHub Actions caches after main CI finishes
-      contents: read # sparse checkout .github/scripts and .github/workflows for cache allowlist
+      actions: write # prune caches on main and dispatch release-tag or automerge on workflow_dispatch handoffs
+      contents: read # sparse checkout main CI scripts or read Cargo.toml version via API
     steps:
-      - name: Checkout CI scripts and workflows
+      - name: Checkout CI scripts and workflows on main
+        if: github.ref == 'refs/heads/main'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
@@ -1600,7 +1278,8 @@ jobs:
           sparse-checkout: |
             .github/scripts
             .github/workflows
-      - name: Prune superseded and excess CI caches
+      - name: Prune superseded and excess CI caches on main
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1617,18 +1296,8 @@ jobs:
             fi
           done < <(jq -r '.delete_ids[]' <<<"$plan_json")
           echo "Pruned ${deleted} cache entries: ${plan_json}"
-
-  trigger-release-tag:
-    name: Dispatch Release Tag
-    needs: [ci-gate]
-    if: needs.ci-gate.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read # read Cargo.toml and check existing release tags via GitHub API
-      actions: write # dispatch release-tag.yml when GITHUB_TOKEN-triggered main CI suppresses workflow_run
-    steps:
-      - name: Dispatch release-tag.yml when main has an untagged version
+      - name: Dispatch release-tag.yml when main workflow_dispatch passes on untagged version
+        if: needs.ci-gate.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1649,17 +1318,8 @@ jobs:
           [ -z "$active" ] || { echo "release-tag.yml run ${active} already active; skipping."; exit 0; }
           gh workflow run release-tag.yml --repo "$REPO" --ref main -f "tested_sha=${TESTED_SHA}"
           echo "Dispatched release-tag.yml on main for ${TESTED_SHA} (${tag})."
-
-  trigger-automerge:
-    name: Dispatch Automerge
-    needs: [plan, ci-gate]
-    if: needs.ci-gate.result == 'success' && needs.plan.outputs.pr_scoped_dispatch == 'true' && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write # dispatch automerge.yml on main when GITHUB_TOKEN-dispatched PR CI suppresses workflow_run
-    steps:
-      - name: Dispatch automerge.yml for verified PR
+      - name: Dispatch automerge.yml for verified PR-scoped workflow_dispatch
+        if: needs.ci-gate.result == 'success' && needs.plan.outputs.pr_scoped_dispatch == 'true' && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

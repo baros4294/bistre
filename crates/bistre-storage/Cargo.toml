@@ -30,6 +30,6 @@ tracing.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
-bistre-storage = { path = ".", features = ["test-support", "failpoints"] }
+bistre-protocol = { workspace = true, features = ["failpoints"] }
 proptest.workspace = true
 tempfile.workspace = true

@@ -639,8 +639,9 @@ class WorkflowBehaviorTests(unittest.TestCase):
             (bin_dir / "cargo").write_text(
                 f'#!/usr/bin/env bash\n'
                 f'echo "cargo strip=${{CARGO_PROFILE_RELEASE_DAEMON_STRIP:-unset}} cflags=${{CFLAGS_x86_64_unknown_linux_gnu:-}} sqlite=${{LIBSQLITE3_FLAGS:-}} rf=${{RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
-                'mkdir -p target/x86_64-unknown-linux-gnu/release-daemon\n'
-                'touch target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so\n',
+                'mkdir -p target/x86_64-unknown-linux-gnu/release-daemon target/release-ci\n'
+                'touch target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so\n'
+                'touch target/release-ci/bistre-daemon target/release-ci/libbistre_ffi.so\n',
                 encoding="utf-8",
             )
             (root / ".cargo").mkdir()
@@ -657,6 +658,17 @@ class WorkflowBehaviorTests(unittest.TestCase):
             path_val = f"{bin_dir.as_posix()}:{os.environ.get('PATH', '')}" if os.name != "nt" else f"{bin_dir};{os.environ.get('PATH', '')}"
             env = {**os.environ, "PATH": path_val}
 
+            r_fast = subprocess.run([bash, script, "rust", "--platform", "linux", "--ci-fast"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(r_fast.returncode, 0, r_fast.stderr)
+            fast_log = log_file.read_text(encoding="utf-8")
+            fast_cargos = [ln for ln in fast_log.splitlines() if ln.startswith("cargo ")]
+            self.assertEqual(len(fast_cargos), 1)
+            self.assertIn("--profile release-ci -p bistre-daemon -p bistre-ffi", fast_cargos[0])
+            self.assertNotIn("build-std", fast_log)
+            self.assertTrue((root / "target" / "release" / "bistre-daemon").is_file())
+            self.assertTrue((root / "target" / "release" / "libbistre_ffi.so").is_file())
+
+            log_file.write_text("", encoding="utf-8")
             r_plain = subprocess.run([bash, script, "rust", "--platform", "linux"], cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(r_plain.returncode, 0, r_plain.stderr)
             plain_log = log_file.read_text(encoding="utf-8")
@@ -666,6 +678,8 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertIn("-Z checksum-freshness", plain_log)
             self.assertIn("sqlite=-USQLITE_ENABLE_FTS3 -DSQLITE_OMIT_EXPLAIN", plain_log)
             self.assertEqual(plain_cargos[0].split(" args=")[0], plain_cargos[1].split(" args=")[0])
+            self.assertIn("rustc --locked --profile release-daemon", plain_cargos[1])
+            self.assertIn("--crate-type cdylib", plain_cargos[1])
             self.assertIn("pack-relative-relocs", plain_log)
             self.assertNotIn("strip --strip-all", plain_log)
             self.assertEqual(plain_log.count("objcopy -R .eh_frame"), 2)
@@ -686,6 +700,61 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertNotEqual(r_bad.returncode, 0)
             self.assertIn("serde::__private::de::Content", r_bad.stderr)
 
+    def test_build_android_ffi_arm64_modes(self) -> None:
+        bash = _bash()
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            fake_scripts = root / ".github" / "scripts"
+            fake_scripts.mkdir(parents=True)
+            script = fake_scripts / "build-android-ffi.sh"
+            shutil.copy2(SCRIPTS_DIR / "build-android-ffi.sh", script)
+            ndk_bin = root / "ndk" / "toolchains" / "llvm" / "prebuilt" / "linux-x86_64" / "bin"
+            ndk_bin.mkdir(parents=True)
+            for tool in ("aarch64-linux-android29-clang", "llvm-ar"):
+                p = ndk_bin / tool
+                p.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+                p.chmod(0o755)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            log_file = root / "android.log"
+            (bin_dir / "cargo").write_text(
+                f'#!/usr/bin/env bash\n'
+                f'echo "cargo lto=${{CARGO_PROFILE_RELEASE_LTO:-unset}} cgu=${{CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-unset}} rf=${{CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
+                'mkdir -p "${CARGO_TARGET_DIR}/aarch64-linux-android/release-ci" "${CARGO_TARGET_DIR}/aarch64-linux-android/release"\n'
+                'printf "elf" > "${CARGO_TARGET_DIR}/aarch64-linux-android/release-ci/libbistre_ffi.so"\n'
+                'printf "elf" > "${CARGO_TARGET_DIR}/aarch64-linux-android/release/libbistre_ffi.so"\n',
+                encoding="utf-8",
+            )
+            for p in bin_dir.iterdir():
+                p.chmod(0o755)
+            env = {**os.environ, "ANDROID_NDK_HOME": (root / "ndk").as_posix()}
+            run_sh = lambda *args: subprocess.run(
+                [
+                    bash, "-c",
+                    'uname() { echo Linux; }; export -f uname; bp="$1"; command -v cygpath >/dev/null 2>&1 && bp="$(cygpath -u "$1")"; export PATH="${bp}:$PATH"; shift; bash "$@"',
+                    "_", bin_dir.as_posix(), script.as_posix(), *args,
+                ],
+                cwd=root, env=env, capture_output=True, text=True,
+            )
+
+            r_fast = run_sh("arm64-v8a", "--ci-fast")
+            self.assertEqual(r_fast.returncode, 0, r_fast.stderr)
+            fast_log = log_file.read_text(encoding="utf-8")
+            self.assertIn("--profile release-ci --target aarch64-linux-android", fast_log)
+            self.assertIn("--crate-type cdylib", fast_log)
+            self.assertIn("max-page-size=16384", fast_log)
+            self.assertNotIn("build-std", fast_log)
+
+            log_file.write_text("", encoding="utf-8")
+            r_ship = run_sh("arm64-v8a")
+            self.assertEqual(r_ship.returncode, 0, r_ship.stderr)
+            ship_log = log_file.read_text(encoding="utf-8")
+            self.assertIn("lto=fat cgu=1", ship_log)
+            self.assertIn("-Z build-std=std,panic_abort", ship_log)
+            self.assertIn("--crate-type cdylib", ship_log)
+            self.assertIn("max-page-size=16384", ship_log)
+            self.assertTrue((root / "apps/bistre_app/android/app/src/main/jniLibs/arm64-v8a/libbistre_ffi.so").is_file())
+
     def test_ci_yml_gate_single_writer_cache_invariants(self) -> None:
         ci_text = (WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8")
         ci = yaml.safe_load(ci_text)
@@ -696,7 +765,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertEqual(refs - plan_outs, set())
         self.assertEqual(plan_outs - refs, set())
         gate_needs = set(ci["jobs"]["ci-gate"]["needs"])
-        post_gate = {"ci-gate", "prune-caches", "trigger-release-tag", "trigger-automerge"}
+        post_gate = {"ci-gate", "post-ci"}
         self.assertEqual(gate_needs, set(ci["jobs"]) - post_gate)
 
         sync_text = (WORKFLOWS_DIR / "sync-goldens.yml").read_text(encoding="utf-8")
@@ -708,6 +777,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertIn('.headBranch == "main"', release_text)
         self.assertIn("git config --system --add safe.directory", release_text)
         self.assertIn('git -C "$flutter_root" rev-parse HEAD', release_text)
+        self.assertLess(release_text.index("git config --system --add safe.directory '*'"), release_text.index("subosito/flutter-action"))
 
         writers: dict[str, set[str]] = {}
         for jname, jdef in ci["jobs"].items():

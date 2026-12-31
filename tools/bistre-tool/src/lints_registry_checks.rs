@@ -1,6 +1,7 @@
-//! Verifies every `bistre_lints` rule registered in `tools/bistre_lints/lib/`
-//! is enabled (`true`) under `plugins.bistre_lints.diagnostics` in root
-//! `analysis_options.yaml`, with no missing, disabled, or unknown rules.
+//! Verifies every `bistre_lints` rule registered in
+//! `tools/bistre_lints/lib/bistre_lints.dart` matches 1:1 with the rules
+//! documented in `docs/CI_RELEASE.md`, and forbids re-enabling the slow
+//! `analysis_server_plugin` (`plugins.bistre_lints`) in root `analysis_options.yaml`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -9,29 +10,32 @@ use std::sync::LazyLock;
 use regex_lite::Regex;
 
 use crate::Finding;
-use crate::scan_util::{StaticRegex, clean_yaml_scalar, resolve_re, strip_slash_line_comments};
+use crate::scan_util::{StaticRegex, resolve_re, strip_slash_line_comments};
 use crate::workspace::WorkspaceIndex;
 
 const RULE_NAME: &str = "bistre-lints-registry-sync";
 const ANALYSIS_OPTIONS_REL: &str = "analysis_options.yaml";
+const CI_DOC_REL: &str = "docs/CI_RELEASE.md";
 const LINTS_LIB_REL: &str = "tools/bistre_lints/lib";
-const LINTS_MAIN_REL: &str = "tools/bistre_lints/lib/main.dart";
+const LINTS_REGISTRY_REL: &str = "tools/bistre_lints/lib/bistre_lints.dart";
 
-pub(crate) static REGISTER_RE: StaticRegex = LazyLock::new(|| {
-    Regex::new(r"registry\.registerLintRule\(\s*(?:const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(")
-});
+pub(crate) static REGISTER_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"\b([A-Za-z_][A-Za-z0-9_]*)\.code\b"));
 
 pub(crate) static CLASS_RE: StaticRegex =
     LazyLock::new(|| Regex::new(r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)\b"));
 
 pub(crate) static LINT_CODE_RE: StaticRegex =
-    LazyLock::new(|| Regex::new(r#"LintCode\(\s*(?:name\s*:\s*)?['"]([A-Za-z0-9_]+)['"]"#));
+    LazyLock::new(|| Regex::new(r#"BistreLintCode\(\s*['"]([A-Za-z0-9_]+)['"]"#));
 
-/// Cross-checks `registry.registerLintRule(...)` rules and their `LintCode`
-/// names in `tools/bistre_lints/lib/` against `plugins.bistre_lints.diagnostics`
-/// in root `analysis_options.yaml`.
+pub(crate) static DOC_LINT_CODE_RE: StaticRegex =
+    LazyLock::new(|| Regex::new(r"`(bistre_(?:forbid|require)_[a-z0-9_]+)`"));
+
+/// Cross-checks `allBistreLintRules` in `tools/bistre_lints/lib/bistre_lints.dart`
+/// against `docs/CI_RELEASE.md`, and rejects `plugins.bistre_lints` in root
+/// `analysis_options.yaml`.
 pub fn check_bistre_lints_registry_sync(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
-    let lints_dart_files: Vec<&str> = idx
+    let lints_dart_files: Vec<(&str, &str)> = idx
         .files
         .iter()
         .filter_map(|(rel, text)| {
@@ -39,83 +43,99 @@ pub fn check_bistre_lints_registry_sync(idx: &WorkspaceIndex, findings: &mut Vec
                 && Path::new(rel)
                     .extension()
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("dart")))
-            .then_some(text.as_str())
+            .then_some((rel.as_str(), text.as_str()))
         })
         .collect();
     if lints_dart_files.is_empty() {
         return;
     }
-    let Some(analysis_text) = idx.get(ANALYSIS_OPTIONS_REL) else {
+
+    if let Some(analysis_text) = idx.get(ANALYSIS_OPTIONS_REL)
+        && let Some(line_no) = find_bistre_lints_plugin_line(analysis_text)
+    {
         findings.push(Finding::error(
             ANALYSIS_OPTIONS_REL,
+            line_no,
+            RULE_NAME,
+            "Root `analysis_options.yaml` enables `plugins.bistre_lints` (`analysis_server_plugin`), which adds ~60-80s overhead to `dart analyze`.",
+            "Remove `plugins.bistre_lints` from `analysis_options.yaml` and run the standalone AOT CLI (`tools/bistre_lints/bin/bistre_lints.dart`) via `just lint-dart` (see `docs/CI_RELEASE.md`).",
+        ));
+    }
+
+    let Some(registry_text) = idx.get(LINTS_REGISTRY_REL) else {
+        findings.push(Finding::error(
+            LINTS_REGISTRY_REL,
             1,
             RULE_NAME,
-            "Root `analysis_options.yaml` is missing while `tools/bistre_lints/lib/` exists.",
-            "Restore root `analysis_options.yaml` with `plugins.bistre_lints.diagnostics` (see `docs/CI_RELEASE.md`).",
+            "Standalone `bistre_lints` rule registry `tools/bistre_lints/lib/bistre_lints.dart` is missing.",
+            "Export `allBistreLintRules` from `tools/bistre_lints/lib/bistre_lints.dart` and document every rule in `docs/CI_RELEASE.md`.",
         ));
         return;
     };
 
-    let mut registered_classes = BTreeSet::new();
-    let mut class_to_code = BTreeMap::new();
-    for text in lints_dart_files {
-        scan_lints_dart_source(text, &mut registered_classes, &mut class_to_code, findings);
-    }
-    check_bistre_lints_registry_parsed(
-        analysis_text,
-        &registered_classes,
-        &class_to_code,
-        findings,
-    );
-}
+    let Some(doc_text) = idx.get(CI_DOC_REL) else {
+        findings.push(Finding::error(
+            CI_DOC_REL,
+            1,
+            RULE_NAME,
+            "`docs/CI_RELEASE.md` is missing while `tools/bistre_lints/lib/` exists.",
+            "Restore `docs/CI_RELEASE.md` listing every active `bistre_*` rule.",
+        ));
+        return;
+    };
 
-fn check_bistre_lints_registry_parsed(
-    analysis_text: &str,
-    registered_classes: &BTreeSet<String>,
-    class_to_code: &BTreeMap<String, String>,
-    findings: &mut Vec<Finding>,
-) {
+    let registered_classes = extract_registered_rule_classes(registry_text, findings);
     if registered_classes.is_empty() {
         findings.push(Finding::error(
-            LINTS_MAIN_REL,
+            LINTS_REGISTRY_REL,
             1,
             RULE_NAME,
-            "No `registry.registerLintRule(...)` registrations were found in `tools/bistre_lints/lib/`.",
-            "Register every `bistre_lints` rule in `tools/bistre_lints/lib/main.dart` and enable it in `analysis_options.yaml`.",
+            "No `<RuleClass>.code` registrations were found in `allBistreLintRules`.",
+            "Register every `bistre_lints` rule in `allBistreLintRules` inside `tools/bistre_lints/lib/bistre_lints.dart`.",
         ));
         return;
     }
 
-    let registered_codes = resolve_registered_codes(registered_classes, class_to_code, findings);
-    let Some(diagnostics) = parse_bistre_lints_diagnostics(analysis_text) else {
-        findings.push(Finding::error(
-            ANALYSIS_OPTIONS_REL,
-            1,
-            RULE_NAME,
-            "Root `analysis_options.yaml` is missing `plugins.bistre_lints.diagnostics`.",
-            "Add `plugins.bistre_lints.diagnostics` with every registered `bistre_*` rule set to `true` (see `docs/CI_RELEASE.md`).",
-        ));
-        return;
-    };
+    let mut class_to_code = BTreeMap::new();
+    for (_, text) in lints_dart_files {
+        let stripped = strip_slash_line_comments(text);
+        collect_class_lint_codes(&stripped, &mut class_to_code, findings);
+    }
 
-    compare_registry_and_diagnostics(&registered_codes, &diagnostics, findings);
+    let registered_codes = resolve_registered_codes(&registered_classes, &class_to_code, findings);
+    let documented_codes = extract_documented_lint_codes(doc_text, findings);
+    compare_registry_and_docs(&registered_codes, &documented_codes, findings);
 }
 
-fn scan_lints_dart_source(
-    text: &str,
-    registered_classes: &mut BTreeSet<String>,
-    class_to_code: &mut BTreeMap<String, String>,
+fn extract_registered_rule_classes(
+    registry_text: &str,
     findings: &mut Vec<Finding>,
-) {
-    let stripped = strip_slash_line_comments(text);
-    if let Some(re) = resolve_re(&REGISTER_RE, "REGISTER_RE", findings) {
-        for cap in re.captures_iter(&stripped) {
-            if let Some(m) = cap.get(1) {
-                registered_classes.insert(m.as_str().to_owned());
-            }
-        }
-    }
-    collect_class_lint_codes(&stripped, class_to_code, findings);
+) -> BTreeSet<String> {
+    let stripped = strip_slash_line_comments(registry_text);
+    let Some(start) = stripped.find("allBistreLintRules") else {
+        return BTreeSet::new();
+    };
+    let Some(tail) = stripped.get(start..) else {
+        return BTreeSet::new();
+    };
+    let Some(open) = tail.find('[') else {
+        return BTreeSet::new();
+    };
+    let Some(after_open) = tail.get(open + 1..) else {
+        return BTreeSet::new();
+    };
+    let Some(close) = after_open.find(']') else {
+        return BTreeSet::new();
+    };
+    let Some(list_body) = after_open.get(..close) else {
+        return BTreeSet::new();
+    };
+    let Some(re) = resolve_re(&REGISTER_RE, "REGISTER_RE", findings) else {
+        return BTreeSet::new();
+    };
+    re.captures_iter(list_body)
+        .filter_map(|cap| cap.get(1).map(|m| m.as_str().to_owned()))
+        .collect()
 }
 
 fn collect_class_lint_codes(
@@ -164,14 +184,14 @@ fn resolve_registered_codes(
             registered_codes.insert(code_name.clone());
         } else {
             findings.push(Finding::error(
-                LINTS_MAIN_REL,
+                LINTS_REGISTRY_REL,
                 1,
                 RULE_NAME,
                 format!(
-                    "Registered lint rule class `{class_name}` has no resolvable `LintCode` definition in `{LINTS_LIB_REL}/`."
+                    "Registered lint rule class `{class_name}` has no resolvable `BistreLintCode` definition in `{LINTS_LIB_REL}/`."
                 ),
                 format!(
-                    "Define a `LintCode` constant inside `{class_name}` under `{LINTS_LIB_REL}/` and enable it in `{ANALYSIS_OPTIONS_REL}`."
+                    "Define a `BistreLintCode` constant inside `{class_name}` under `{LINTS_LIB_REL}/` and document it in `{CI_DOC_REL}`."
                 ),
             ));
         }
@@ -179,114 +199,75 @@ fn resolve_registered_codes(
     registered_codes
 }
 
-fn parse_bistre_lints_diagnostics(yaml: &str) -> Option<BTreeMap<String, (usize, String)>> {
-    let mut in_plugins = false;
-    let mut bistre_indent: Option<usize> = None;
-    let mut diag_indent: Option<usize> = None;
-    let mut entries = BTreeMap::new();
-    let mut found_section = false;
+fn extract_documented_lint_codes(
+    doc_text: &str,
+    findings: &mut Vec<Finding>,
+) -> BTreeMap<String, usize> {
+    let Some(re) = resolve_re(&DOC_LINT_CODE_RE, "DOC_LINT_CODE_RE", findings) else {
+        return BTreeMap::new();
+    };
+    let mut documented = BTreeMap::new();
+    for (idx, line) in doc_text.lines().enumerate() {
+        for cap in re.captures_iter(line) {
+            if let Some(m) = cap.get(1) {
+                documented.entry(m.as_str().to_owned()).or_insert(idx + 1);
+            }
+        }
+    }
+    documented
+}
 
+fn find_bistre_lints_plugin_line(yaml: &str) -> Option<usize> {
+    let mut in_plugins = false;
     for (idx, raw) in yaml.lines().enumerate() {
-        let line_no = idx + 1;
         let trimmed = raw.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
         let indent = raw.len() - raw.trim_start().len();
-
         if indent == 0 {
             in_plugins = trimmed == "plugins:" || trimmed.starts_with("plugins: #");
-            bistre_indent = None;
-            diag_indent = None;
             continue;
         }
-        if !in_plugins {
-            continue;
-        }
-        if let Some(bi) = bistre_indent
-            && indent <= bi
-        {
-            bistre_indent = None;
-            diag_indent = None;
-        }
-        if bistre_indent.is_none() {
-            if trimmed == "bistre_lints:" || trimmed.starts_with("bistre_lints: #") {
-                bistre_indent = Some(indent);
-            }
-            continue;
-        }
-        if let Some(di) = diag_indent
-            && indent <= di
-        {
-            diag_indent = None;
-        }
-        if diag_indent.is_none() {
-            if trimmed == "diagnostics:" || trimmed.starts_with("diagnostics: #") {
-                diag_indent = Some(indent);
-                found_section = true;
-            }
-            continue;
-        }
-        if let Some((key_raw, val_raw)) = trimmed.split_once(':') {
-            let key = clean_yaml_scalar(key_raw);
-            let val = clean_yaml_scalar(val_raw);
-            if !key.is_empty() {
-                entries.insert(key, (line_no, val));
-            }
+        if in_plugins && (trimmed == "bistre_lints:" || trimmed.starts_with("bistre_lints: #")) {
+            return Some(idx + 1);
         }
     }
-
-    found_section.then_some(entries)
+    None
 }
 
-fn compare_registry_and_diagnostics(
+fn compare_registry_and_docs(
     registered_codes: &BTreeSet<String>,
-    diagnostics: &BTreeMap<String, (usize, String)>,
+    documented_codes: &BTreeMap<String, usize>,
     findings: &mut Vec<Finding>,
 ) {
     for code in registered_codes {
-        match diagnostics.get(code) {
-            None => {
-                findings.push(Finding::error(
-                    ANALYSIS_OPTIONS_REL,
-                    1,
-                    RULE_NAME,
-                    format!(
-                        "Registered lint rule `{code}` is missing from `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}`."
-                    ),
-                    format!(
-                        "Add `{code}: true` under `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}` (see `docs/CI_RELEASE.md`)."
-                    ),
-                ));
-            }
-            Some((line_no, val)) if val != "true" => {
-                findings.push(Finding::error(
-                    ANALYSIS_OPTIONS_REL,
-                    *line_no,
-                    RULE_NAME,
-                    format!(
-                        "Registered lint rule `{code}` is set to `{val}` instead of `true` in `{ANALYSIS_OPTIONS_REL}`."
-                    ),
-                    format!(
-                        "Set `{code}: true` under `plugins.bistre_lints.diagnostics` in `{ANALYSIS_OPTIONS_REL}` (see `docs/CI_RELEASE.md`)."
-                    ),
-                ));
-            }
-            Some(_) => {}
+        if !documented_codes.contains_key(code) {
+            findings.push(Finding::error(
+                CI_DOC_REL,
+                1,
+                RULE_NAME,
+                format!(
+                    "Registered lint rule `{code}` in `{LINTS_REGISTRY_REL}` is missing from `{CI_DOC_REL}`."
+                ),
+                format!(
+                    "Document `` `{code}` `` in `{CI_DOC_REL}` alongside the active `bistre_lints` rules."
+                ),
+            ));
         }
     }
 
-    for (name, (line_no, _)) in diagnostics {
-        if !registered_codes.contains(name) {
+    for (code, line_no) in documented_codes {
+        if !registered_codes.contains(code) {
             findings.push(Finding::error(
-                ANALYSIS_OPTIONS_REL,
+                CI_DOC_REL,
                 *line_no,
                 RULE_NAME,
                 format!(
-                    "`{ANALYSIS_OPTIONS_REL}` references unknown or unregistered lint rule `{name}` under `plugins.bistre_lints.diagnostics`."
+                    "`{CI_DOC_REL}` documents unknown or unregistered lint rule `{code}`."
                 ),
                 format!(
-                    "Remove stale rule `{name}` from `{ANALYSIS_OPTIONS_REL}` or register it in `{LINTS_MAIN_REL}` (see `docs/CI_RELEASE.md`)."
+                    "Remove stale rule `{code}` from `{CI_DOC_REL}` or register it in `{LINTS_REGISTRY_REL}`."
                 ),
             ));
         }

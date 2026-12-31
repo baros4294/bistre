@@ -1,21 +1,16 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Enforces that technical Settings inputs (URL, endpoint, API key, JSON,
 /// command, cron, share code, sync coordinates) set `technical: true` or an
 /// explicit `textDirection` so RTL locales do not reverse technical text.
-class RequireTechnicalInputLtrRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class RequireTechnicalInputLtrRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_require_technical_input_ltr',
     'Technical Settings input must set `technical: true` or explicit `textDirection` for RTL safety.',
     correctionMessage: 'Pass `technical: true` (recommended) or an explicit `textDirection: TextDirection.ltr`.',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const Set<String> targetWidgets = <String>{
@@ -38,27 +33,7 @@ class RequireTechnicalInputLtrRule extends AnalysisRule {
     r'shareCode|providerImport|ownerRepo)',
   );
 
-  RequireTechnicalInputLtrRule()
-    : super(
-        name: 'bistre_require_technical_input_ltr',
-        description: 'Requires technical Settings inputs in apps/bistre_app/lib to set `technical: true` or `textDirection`.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registerCallVisitor(registry, this, (node, args) {
-      if (isViolation(node, args)) reportAtNode(node);
-    });
-  }
-
-  /// Pure helper shared by the live analyzer plugin and unit tests.
+  /// Pure helper shared by the CLI runner and unit tests.
   static bool isViolation(
     AstNode node,
     ArgumentList args, {

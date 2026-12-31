@@ -93,10 +93,6 @@ const SHOWCASE_REQUIRED_MARKERS: &[(&str, &str)] = &[
     ("main", "`main` branch target"),
     ("source-sha:", "`source-sha:` freshness tracking trailer"),
     (
-        "test/demo_capture.dart",
-        "`test/demo_capture.dart` frame capture step",
-    ),
-    (
         "bistre-demo-desktop.png",
         "desktop hero PNG (`bistre-demo-desktop.png`)",
     ),
@@ -156,16 +152,35 @@ pub fn check_showcase_asset_freshness(idx: &WorkspaceIndex, findings: &mut Vec<F
         }
     }
 
-    let has_all = wf_text.contains("tools/assemble_demo_mp4.py --all");
-    let has_split = wf_text.contains("tools/assemble_demo_mp4.py --preset")
+    let has_capture_legacy = wf_text.contains("test/demo_capture.dart");
+    let has_capture_split = wf_text.contains("demo_capture_desktop_test.dart")
+        && wf_text.contains("demo_capture_mobile_test.dart");
+    let has_capture_matrix = wf_text.contains("test/demo_capture_")
         && wf_text.contains("desktop")
         && wf_text.contains("mobile");
-    if !has_all && !has_split {
+    if !has_capture_legacy && !has_capture_split && !has_capture_matrix {
         findings.push(Finding::error(
             PUBLISH_DEMO_WORKFLOW_REL,
             1,
             SHOWCASE_FRESHNESS_RULE,
-            "Showcase asset workflow is missing `tools/assemble_demo_mp4.py --all` or preset-split `--preset` (desktop + mobile) assembly/audit step.",
+            "Showcase asset workflow is missing desktop/mobile `test/demo_capture_*_test.dart` capture step.",
+            "Keep `.github/workflows/publish-demo-assets.yml` wired to run `demo_capture_desktop_test.dart` and `demo_capture_mobile_test.dart` (see `docs/CI_RELEASE.md`).",
+        ));
+    }
+
+    let has_all = wf_text.contains("tools/assemble_demo_mp4.py --all");
+    let has_preset_split = wf_text.contains("tools/assemble_demo_mp4.py --preset")
+        && wf_text.contains("desktop")
+        && wf_text.contains("mobile");
+    let has_flag_split = wf_text.contains("tools/assemble_demo_mp4.py")
+        && wf_text.contains("--desktop")
+        && wf_text.contains("--mobile");
+    if !has_all && !has_preset_split && !has_flag_split {
+        findings.push(Finding::error(
+            PUBLISH_DEMO_WORKFLOW_REL,
+            1,
+            SHOWCASE_FRESHNESS_RULE,
+            "Showcase asset workflow is missing `tools/assemble_demo_mp4.py` (`--all`, `--preset`, or `--desktop`/`--mobile`) audit/assembly step.",
             "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs (see `docs/CI_RELEASE.md`).",
         ));
     }
@@ -265,20 +280,7 @@ pub fn check_desktop_self_test_gate_sync(idx: &WorkspaceIndex, findings: &mut Ve
 }
 
 fn check_ci_desktop_self_test(ci_yaml: &str, findings: &mut Vec<Finding>) {
-    let Some((job_line, body)) = extract_job_block(ci_yaml, "flutter-desktop") else {
-        findings.push(Finding::error(
-            CI_WORKFLOW_REL,
-            1,
-            DESKTOP_SELF_TEST_RULE,
-            "CI workflow `.github/workflows/ci.yml` is missing the `flutter-desktop` job required for the desktop `--self-test` smoke gate.",
-            format!(
-                "Keep the `flutter-desktop` job wired with Linux and Windows `--self-test` smoke gates in `{CI_WORKFLOW_REL}` (see `{CI_DOC_REL}`)."
-            ),
-        ));
-        return;
-    };
-
-    let has_linux = body.lines().any(|line| {
+    let has_linux = ci_yaml.lines().any(|line| {
         let code = strip_shell_comment(line);
         code.contains("--self-test")
             && (code.contains("xvfb-run") || code.contains("bistre_app --self-test"))
@@ -286,16 +288,16 @@ fn check_ci_desktop_self_test(ci_yaml: &str, findings: &mut Vec<Finding>) {
     if !has_linux {
         findings.push(Finding::error(
             CI_WORKFLOW_REL,
-            job_line,
+            1,
             DESKTOP_SELF_TEST_RULE,
-            "CI job `flutter-desktop` is missing the Linux desktop `--self-test` smoke gate.",
+            "CI workflow `.github/workflows/ci.yml` is missing the Linux desktop `--self-test` smoke gate.",
             format!(
-                "Run `xvfb-run -a ... bistre_app --self-test` inside `flutter-desktop` in `{CI_WORKFLOW_REL}` (see `{CI_DOC_REL}`)."
+                "Run `xvfb-run -a ... bistre_app --self-test` in the Linux desktop CI job in `{CI_WORKFLOW_REL}` (see `{CI_DOC_REL}`)."
             ),
         ));
     }
 
-    let has_windows = body.lines().any(|line| {
+    let has_windows = ci_yaml.lines().any(|line| {
         let code = strip_shell_comment(line);
         code.contains("--self-test")
             && (code.contains("bistre_app.exe") || code.contains("ArgumentList"))
@@ -303,11 +305,11 @@ fn check_ci_desktop_self_test(ci_yaml: &str, findings: &mut Vec<Finding>) {
     if !has_windows {
         findings.push(Finding::error(
             CI_WORKFLOW_REL,
-            job_line,
+            1,
             DESKTOP_SELF_TEST_RULE,
-            "CI job `flutter-desktop` is missing the Windows desktop `--self-test` smoke gate.",
+            "CI workflow `.github/workflows/ci.yml` is missing the Windows desktop `--self-test` smoke gate.",
             format!(
-                "Run `bistre_app.exe --self-test` inside `flutter-desktop` in `{CI_WORKFLOW_REL}` (see `{CI_DOC_REL}`)."
+                "Run `bistre_app.exe --self-test` in the Windows desktop CI job in `{CI_WORKFLOW_REL}` (see `{CI_DOC_REL}`)."
             ),
         ));
     }

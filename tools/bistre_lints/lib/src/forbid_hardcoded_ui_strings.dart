@@ -1,46 +1,19 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Rejects multi-word hardcoded string literals passed to `showBistreConfirmDialog`
 /// `message` or any widget/helper `semanticsLabel` under `apps/bistre_app/lib/`.
-class ForbidHardcodedUiStringsRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidHardcodedUiStringsRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_hardcoded_ui_strings',
     'Hardcoded multi-word UI string literal must be localized via L10nKey.',
     correctionMessage: 'Add a key to l10n/catalog/*.bistre-l10n.json, run `just i18n-gen`, and use `l10n.t(L10nKey....)`.',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static final RegExp _alphaWord = RegExp(r'[A-Za-z]{2,}');
 
-  ForbidHardcodedUiStringsRule()
-    : super(
-        name: 'bistre_forbid_hardcoded_ui_strings',
-        description: 'Forbids hardcoded multi-word string literals in `showBistreConfirmDialog` `message` and `semanticsLabel` parameters.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registerCallVisitor(registry, this, (node, args) {
-      for (final violation in findViolations(node, args)) {
-        reportAtNode(violation);
-      }
-    });
-  }
-
-  /// Pure helper shared by the live analyzer plugin and unit tests.
+  /// Pure helper shared by the CLI runner and unit tests.
   /// Returns every violating argument expression in [args].
   static List<AstNode> findViolations(
     AstNode node,

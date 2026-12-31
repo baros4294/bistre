@@ -1,10 +1,7 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Static unlimited-item UI scaling AST rule for `apps/bistre_app/lib/**`:
@@ -19,12 +16,11 @@ import 'package:bistre_lints/src/target_path.dart';
 /// 3. `BistreSegmentedControl` with `> 3` static options, or dynamic
 ///    `for (...)` / `.map(...)` / `List.generate` options (unless on the narrow
 ///    schema-backed `schema_settings_sheet.dart` allowlist).
-class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidHorizontalExtensibleChipsRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_horizontal_extensible_chips',
     'Horizontal extensible chip/wrap row, unapproved Axis.horizontal scroller, or dynamic/oversized segmented control violates unlimited-item UI scaling.',
     correctionMessage: 'Use a vertical list or compact vertical searchable dropdown (BistreDropdown(searchable: true) or VerticalFuzzyPicker) backed by FuzzySearchIndex; reserve horizontal chips/segments strictly for fixed 2-3 item enums (see docs/UI_DESIGN.md).',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const int _maxFixedHorizontalChoices = 3;
@@ -58,28 +54,7 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     'apps/bistre_app/lib/features/settings/shared/schema_settings_sheet.dart',
   };
 
-  ForbidHorizontalExtensibleChipsRule()
-    : super(
-        name: 'bistre_forbid_horizontal_extensible_chips',
-        description: 'Forbids horizontal extensible chip/wrap rows, unapproved Axis.horizontal scrollers, and dynamic/oversized segmented controls in apps/bistre_app/lib/**.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    final relPath = repoRelativePath(normalizedRulePath(context));
-    registerCallVisitor(registry, this, (node, args) {
-      if (isViolation(node, args, filePath: relPath)) reportAtNode(node);
-    });
-  }
-
-  /// Pure helper for unit tests and plugin visitor.
+  /// Pure helper for unit tests and CLI visitor.
   static bool isViolation(
     AstNode node,
     ArgumentList args, {

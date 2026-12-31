@@ -1,10 +1,14 @@
 name: Setup Flutter SDK
-description: Install the pinned Flutter SDK with cache, Windows unzip shim, and optional workspace pub get.
+description: Install the pinned Flutter SDK with per-target cache pruning, Windows unzip shim, and optional workspace pub get.
 
 inputs:
   flutter-version:
     description: Pinned Flutter SDK version
     required: true
+  target:
+    description: Target profile to keep in cached SDK (linux, windows, android, or all)
+    required: false
+    default: "all"
   pub-cache:
     description: Enable Flutter pub cache ("true" or "false")
     required: false
@@ -22,22 +26,59 @@ runs:
       shell: bash
       run: bash .github/scripts/ensure-windows-unzip.sh
     - name: Setup Flutter SDK (Linux)
+      id: flutter-linux
       if: runner.os == 'Linux'
       uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
       with:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
         cache: true
-        cache-path: /home/runner/.flutter/stable-${{ inputs.flutter-version }}-x64
+        cache-key: "flutter-v2-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
+        cache-path: /home/runner/.flutter/stable-${{ inputs.flutter-version }}-x64-${{ inputs.target }}
         pub-cache: ${{ inputs.pub-cache == 'true' }}
     - name: Setup Flutter SDK (non-Linux)
+      id: flutter-other
       if: runner.os != 'Linux'
       uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
       with:
         flutter-version: ${{ inputs.flutter-version }}
         channel: stable
         cache: true
+        cache-key: "flutter-v2-${{ inputs.target }}-:os:-:channel:-:version:-:arch:-:hash:"
         pub-cache: ${{ inputs.pub-cache == 'true' }}
+    - name: Prune unused Flutter SDK engines before cache save
+      shell: bash
+      env:
+        PRUNE_TARGET: ${{ inputs.target }}
+      run: |
+        set -euo pipefail
+        [ -n "${FLUTTER_ROOT:-}" ] && [ -d "$FLUTTER_ROOT" ] || exit 0
+        # Keep $FLUTTER_ROOT/.git intact: Flutter bin/internal/shared.sh requires it.
+        rm -rf "${FLUTTER_ROOT}/bin/cache/flutter_web_sdk"
+        eng="${FLUTTER_ROOT}/bin/cache/artifacts/engine"
+        [ -d "$eng" ] || exit 0
+        case "${PRUNE_TARGET:-all}" in
+          linux)
+            rm -rf "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/windows-* "${eng}/linux-x64-profile"
+            ;;
+          windows)
+            rm -rf "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/linux-* "${eng}/windows-x64-profile"
+            ;;
+          android)
+            rm -rf "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/windows-* \
+              "${eng}/linux-x64-profile" "${eng}/linux-x64-release" \
+              "${eng}/android-arm" "${eng}/android-arm-profile" "${eng}/android-arm-release" \
+              "${eng}/android-x64" "${eng}/android-x64-profile" "${eng}/android-x64-release" \
+              "${eng}/android-arm64-profile"
+            ;;
+          all)
+            rm -rf "${eng}"/ios-* "${eng}"/darwin-*
+            ;;
+          *)
+            echo "ERROR: unsupported setup-flutter target '${PRUNE_TARGET}'" >&2
+            exit 2
+            ;;
+        esac
     - name: Resolve Dart workspace dependencies
       if: inputs.pub-get == 'true'
       shell: bash

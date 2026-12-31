@@ -1,19 +1,13 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Quarantines synchronous `dart:io` filesystem `*Sync` calls out of `apps/bistre_app/lib/**`
 /// so UI and host code never stall the Flutter UI isolate on disk I/O.
-class ForbidSyncIoInFeaturesRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidSyncIoInFeaturesRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_sync_io_in_features',
     'Synchronous dart:io filesystem call is forbidden inside apps/bistre_app/lib/**.',
     correctionMessage: 'Use async dart:io APIs or move host I/O to Rust bistre-core; never call *Sync filesystem methods on the UI isolate.',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const Set<String> forbiddenSyncMethods = <String>{
@@ -54,44 +48,14 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
     'apps/bistre_app/lib/platform/host_memory.dart',
   };
 
-  ForbidSyncIoInFeaturesRule()
-    : super(
-        name: 'bistre_forbid_sync_io_in_features',
-        description: 'Quarantines dart:io *Sync filesystem calls out of apps/bistre_app/lib/**.',
-      );
+  static bool isAllowlistedPath(String repoRelPath) =>
+      _pre2eSyncIoAllowlist.contains(repoRelPath);
 
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    final repoRelPath = repoRelativePath(normalizedRulePath(context));
-    if (_pre2eSyncIoAllowlist.contains(repoRelPath)) return;
-    registry.addMethodInvocation(this, _SyncIoVisitor(this));
-  }
-
-  /// Pure helper for unit tests and plugin visitor.
+  /// Pure helper for unit tests and CLI visitor.
   static bool isViolation(MethodInvocation node, {String? repoRelPath}) {
     if (repoRelPath != null && _pre2eSyncIoAllowlist.contains(repoRelPath)) {
       return false;
     }
     return forbiddenSyncMethods.contains(node.methodName.name);
-  }
-}
-
-class _SyncIoVisitor extends SimpleAstVisitor<void> {
-  _SyncIoVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidSyncIoInFeaturesRule.isViolation(node)) {
-      rule.reportAtNode(node);
-    }
   }
 }

@@ -1,10 +1,6 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Enforces shallow control-flow nesting in `apps/bistre_app/lib/**` (see
 /// `SOUL.md`, `AGENTS.md` invariant 3, and `docs/ARCHITECTURE.md`).
@@ -13,34 +9,14 @@ import 'package:bistre_lints/src/target_path.dart';
 /// `try`) per function/closure body, treating `else if` chains as flat (same
 /// depth as the parent `if`) and resetting depth inside nested function
 /// expressions or local function declarations.
-class ForbidDeepNestingRule extends AnalysisRule {
+abstract final class ForbidDeepNestingRule {
   static const int maxDepth = 6;
 
-  static const LintCode code = LintCode(
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_deep_nesting',
     'Control-flow nesting exceeds the maximum allowed depth of 6.',
     correctionMessage: 'Flatten control flow with early returns, guard clauses, or extract a focused helper (see SOUL.md and docs/ARCHITECTURE.md).',
-    severity: DiagnosticSeverity.ERROR,
   );
-
-  ForbidDeepNestingRule()
-    : super(
-        name: 'bistre_forbid_deep_nesting',
-        description:
-            'Forbids control-flow nesting deeper than $maxDepth levels in apps/bistre_app/lib/**.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registry.addBlockFunctionBody(this, _DeepNestingRuleVisitor(this));
-  }
 
   /// Finds all control-flow statements nested deeper than [maxDepth] inside
   /// [body] (resetting depth at nested function/closure boundaries).
@@ -48,19 +24,6 @@ class ForbidDeepNestingRule extends AnalysisRule {
     final collector = _DepthTracker();
     body.block.accept(collector);
     return collector.violations;
-  }
-}
-
-class _DeepNestingRuleVisitor extends SimpleAstVisitor<void> {
-  _DeepNestingRuleVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitBlockFunctionBody(BlockFunctionBody node) {
-    for (final violation in ForbidDeepNestingRule.findViolations(node)) {
-      rule.reportAtNode(violation);
-    }
   }
 }
 

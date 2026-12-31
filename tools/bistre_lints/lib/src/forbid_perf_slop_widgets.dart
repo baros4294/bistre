@@ -1,22 +1,17 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Static anti-perf-slop AST rule for `apps/bistre_app/lib/**`:
 /// 1. Nested or recursive `IntrinsicWidth` (O(2^n) layout explosion).
 /// 2. `shrinkWrap: true` on `ListView`/`GridView`/`CustomScrollView` (zero exemption for MessageNavRail).
 /// 3. Inline closure allocations passed to cached Markdown/display widgets.
-class ForbidPerfSlopWidgetsRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidPerfSlopWidgetsRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_perf_slop_widgets',
     'Flutter layout/rebuild performance anti-pattern (nested IntrinsicWidth, shrinkWrap: true list, or inline closure on cached Markdown widget).',
     correctionMessage: 'Use bounded Sliver/CustomMultiChildLayout sizing instead of nested IntrinsicWidth or shrinkWrap: true, and pass stable method tear-offs or structured fields instead of inline closures to Markdown/display widgets.',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const Set<String> _intrinsicWidgets = <String>{
@@ -55,27 +50,7 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     'onOpenLink',
   };
 
-  ForbidPerfSlopWidgetsRule()
-    : super(
-        name: 'bistre_forbid_perf_slop_widgets',
-        description: 'Forbids nested IntrinsicWidth, shrinkWrap: true lists, and inline closures on cached Markdown widgets.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registerCallVisitor(registry, this, (node, args) {
-      if (isViolation(node, args)) reportAtNode(node);
-    });
-  }
-
-  /// Pure helper for unit tests and plugin visitor.
+  /// Pure helper for unit tests and CLI visitor.
   static bool isViolation(
     AstNode node,
     ArgumentList args, {

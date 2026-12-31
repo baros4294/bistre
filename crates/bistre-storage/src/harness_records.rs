@@ -120,7 +120,7 @@ impl StorageHandle {
         }
         self.write_tx(move |tx| {
             crate::fail_point_bail!("delete_workspace_checkpoints");
-            #[cfg(feature = "failpoints")]
+            #[cfg(any(test, feature = "failpoints"))]
             if let Some(path) = tx.path() {
                 crate::fail_point_bail!(&format!("delete_workspace_checkpoints:{path}"));
             }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Single-source desktop release build and Linux ELF guard shared by ci.yml and release.yml.
 # Usage:
-#   build-desktop-release.sh rust --platform <linux|windows> [--glibc231] [--check-symbols]
+#   build-desktop-release.sh rust --platform <linux|windows> [--ci-fast] [--glibc231] [--check-symbols]
 #   build-desktop-release.sh flutter --platform <linux|windows>
 #   build-desktop-release.sh verify-elf
 set -euo pipefail
@@ -44,10 +44,11 @@ check_daemon_symbols() {
 }
 
 build_rust() {
-  local platform="" glibc231=false check_symbols=false
+  local platform="" ci_fast=false glibc231=false check_symbols=false
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --platform) platform="${2:?}"; shift 2 ;;
+      --ci-fast) ci_fast=true; shift ;;
       --glibc231) glibc231=true; shift ;;
       --check-symbols) check_symbols=true; shift ;;
       *) echo "ERROR: unknown option '$1'" >&2; exit 2 ;;
@@ -55,6 +56,23 @@ build_rust() {
   done
 
   mkdir -p target/release
+  if [ "$ci_fast" = true ]; then
+    # Fast CI release build: prebuilt sysroot std, opt-level=2, lto=off, cgu=16, single Cargo pass.
+    if [ "$platform" = "linux" ]; then
+      cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
+      cp -f target/release-ci/bistre-daemon target/release/bistre-daemon
+      cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
+    elif [ "$platform" = "windows" ]; then
+      cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
+      cp -f target/release-ci/bistre-daemon.exe target/release/bistre-daemon.exe
+      cp -f target/release-ci/bistre_ffi.dll target/release/bistre_ffi.dll
+    else
+      echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
+      exit 2
+    fi
+    return 0
+  fi
+
   local base_flags="${RUSTFLAGS:-}"
   local sqlite_flags
   sqlite_flags="$(resolve_sqlite_flags)"
@@ -89,10 +107,11 @@ build_rust() {
     fi
     objcopy -R .eh_frame -R .gcc_except_table target/release/bistre-daemon
 
+    # Emit cdylib only so Cargo keeps Lto::OnlyBitcode and reuses bistre-daemon's build-std deps.
     env "${common_env[@]}" \
-      cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
+      cargo rustc --locked --profile release-daemon --target x86_64-unknown-linux-gnu \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
-        -p bistre-ffi
+        -p bistre-ffi --lib --crate-type cdylib
     cp -f target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so target/release/libbistre_ffi.so
     if [ "$check_symbols" = true ]; then
       strip --strip-all target/release/libbistre_ffi.so
@@ -114,9 +133,9 @@ build_rust() {
     cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
 
     env "${common_env[@]}" \
-      cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc \
+      cargo rustc --locked --profile release-daemon --target x86_64-pc-windows-msvc \
         -Z checksum-freshness -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size \
-        -p bistre-ffi
+        -p bistre-ffi --lib --crate-type cdylib
     cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll target/release/bistre_ffi.dll
   else
     echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
@@ -137,6 +156,7 @@ build_flutter() {
     assets_dir="build/linux/x64/release/bundle/data/flutter_assets"
   elif [ "$platform" = "windows" ]; then
     assets_dir="build/windows/x64/runner/Release/data/flutter_assets"
+    export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
   else
     echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
     exit 2

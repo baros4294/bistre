@@ -1,9 +1,6 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Enforces Bistre's dark brown soot-and-sepia pigment palette and critical-only
@@ -14,43 +11,14 @@ import 'package:bistre_lints/src/target_path.dart';
 ///   literals with aggressive/vivid red hues outside critical/destructive
 ///   semantic contexts (such as `statusErr`, `danger`, `destructive`, `error`,
 ///   `critical`) and outside `BistreHsv.hueSpectrumColors` in `bistre_theme.dart`.
-class ForbidNonCriticalRedRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidNonCriticalRedRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_non_critical_red',
     'Aggressive or decorative red color literal detected outside a critical/destructive semantic token.',
     correctionMessage: 'Preserve Bistre dark brown soot-and-sepia pigment tokens and reserve red strictly for critical/destructive states such as theme.statusErr (see docs/UI_DESIGN.md).',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const Set<String> _forbiddenRedMembers = <String>{'red', 'redAccent'};
-
-  ForbidNonCriticalRedRule()
-    : super(
-        name: 'bistre_forbid_non_critical_red',
-        description: 'Forbids raw aggressive red Color literals and Colors.red outside critical/destructive semantic tokens in apps/bistre_app/lib/**.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    final relPath = repoRelativePath(normalizedRulePath(context));
-    registerCallAndMemberVisitor(
-      registry,
-      this,
-      onCall: (node, args) {
-        if (isCallViolation(node, args, filePath: relPath)) reportAtNode(node);
-      },
-      onMember: (node) {
-        if (isMemberViolation(node, filePath: relPath)) reportAtNode(node);
-      },
-    );
-  }
 
   /// Returns true when an enclosing identifier marks a critical, error, or
   /// destructive semantic token (or the HSV color-picker spectrum helper).

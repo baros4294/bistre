@@ -35,9 +35,17 @@ lint-rust: tool-build
     cargo clippy -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
     ./target/release/bistre-tool ffi-isolation
 
-# Lint Dart/Flutter app and custom lints package.
+# Lint Dart/Flutter app and run the standalone AOT bistre_lints CLI.
+[unix]
 lint-dart:
     dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints
+    bin="tools/bistre_lints/.dart_tool/bistre_lints"; if [ ! -x "$bin" ] || [ -n "$(find tools/bistre_lints/bin tools/bistre_lints/lib tools/bistre_lints/pubspec.yaml pubspec.lock -newer "$bin" -print -quit 2>/dev/null)" ]; then mkdir -p tools/bistre_lints/.dart_tool && dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o "$bin"; fi; "$bin" apps/bistre_app tools/bistre_lints
+
+# Lint Dart/Flutter app and run the standalone AOT bistre_lints CLI.
+[windows]
+lint-dart:
+    dart analyze --fatal-infos --fatal-warnings apps/bistre_app tools/bistre_lints
+    $bin = 'tools/bistre_lints/.dart_tool/bistre_lints.exe'; $stale = -not (Test-Path $bin); if (-not $stale) { $binTime = (Get-Item $bin).LastWriteTimeUtc; $stale = @(Get-ChildItem -Path tools/bistre_lints/bin,tools/bistre_lints/lib -Recurse -File -Filter *.dart; Get-Item tools/bistre_lints/pubspec.yaml,pubspec.lock) | Where-Object { $_.LastWriteTimeUtc -gt $binTime } | Select-Object -First 1 }; if ($stale) { New-Item -ItemType Directory -Force tools/bistre_lints/.dart_tool | Out-Null; dart compile exe tools/bistre_lints/bin/bistre_lints.dart -o $bin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; & $bin apps/bistre_app tools/bistre_lints
 
 # Format all Rust and Dart sources in place.
 fmt:
@@ -61,13 +69,13 @@ test-rust:
 [unix]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-    BISTRE_EXCLUDE_FFI=1 BISTRE_SKIP_NATIVE_HOOK=1 flutter test --no-pub --exclude-tags ffi
+    BISTRE_EXCLUDE_FFI=1 flutter test --no-pub -j 4 --exclude-tags ffi
 
 # Run Flutter unit and UI guard tests (excludes native FFI tests).
 [windows]
 [working-directory: 'apps/bistre_app']
 test-flutter:
-    $env:BISTRE_EXCLUDE_FFI='1'; $env:BISTRE_SKIP_NATIVE_HOOK='1'; flutter test --no-pub --exclude-tags ffi
+    $env:BISTRE_EXCLUDE_FFI='1'; flutter test --no-pub -j 4 --exclude-tags ffi
 
 # Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).
 [unix]
@@ -85,32 +93,32 @@ test-tools:
     $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B -m unittest discover -s .github/scripts -p "test_*.py" -v
     $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py -B -m unittest discover -s tools -p "test_*.py" -v
 
-# Run Flutter UI gallery golden tests.
+# Run Flutter UI gallery golden tests across all 4 parallel shards.
 [unix]
 [working-directory: 'apps/bistre_app']
 test-goldens:
-    BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
+    BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery -j 4
 
-# Run Flutter UI gallery golden tests.
+# Run Flutter UI gallery golden tests across all 4 parallel shards.
 [windows]
 [working-directory: 'apps/bistre_app']
 test-goldens:
-    $env:BISTRE_CAPTURE_GALLERY='1'; $env:BISTRE_GOLDENS='compare'; flutter test --no-pub -P gallery test/gallery_test.dart
+    $env:BISTRE_CAPTURE_GALLERY='1'; $env:BISTRE_GOLDENS='compare'; flutter test --no-pub -P gallery -j 4
 
-# Capture, encode at CRF 1, and audit 1080p60 H.264 MP4 walkthroughs and static hero PNGs
-# under apps/bistre_app/build/demo_mp4/. Publish all 4 assembled assets to the orphan `assets`
-# branch (`demos/bistre-demo-desktop.png`, `demos/bistre-demo-mobile.png`,
+# Capture via direct raw-RGBA ffmpeg pipe at CRF 1 and audit 1080p60 H.264 MP4 walkthroughs
+# and static hero PNGs under apps/bistre_app/build/demo_mp4/. Publish all 4 assembled assets
+# to the orphan `assets` branch (`demos/bistre-demo-desktop.png`, `demos/bistre-demo-mobile.png`,
 # `demos/bistre-demo-60fps.mp4`, and `demos/bistre-demo-mobile-60fps.mp4`) to keep `main` lightweight.
 [unix]
 demo-mp4 *flags:
-    cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart
-    python3 tools/assemble_demo_mp4.py {{ if flags == "" { "--all" } else { flags } }}
+    cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
+    python3 tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
 
-# Capture, encode at CRF 1, and audit 1080p60 H.264 MP4 walkthroughs and static hero PNGs.
+# Capture via direct raw-RGBA ffmpeg pipe at CRF 1 and audit 1080p60 H.264 MP4 walkthroughs and hero PNGs.
 [windows]
 demo-mp4 *flags:
-    Set-Location apps/bistre_app; $env:BISTRE_CAPTURE_DEMO='1'; flutter test --no-pub --timeout=none test/demo_capture.dart
-    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py tools/assemble_demo_mp4.py {{ if flags == "" { "--all" } else { flags } }}
+    Set-Location apps/bistre_app; $env:BISTRE_CAPTURE_DEMO='1'; flutter test --no-pub --timeout=none -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart
+    $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } elseif (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'py' }; & $py tools/assemble_demo_mp4.py {{ if flags == "" { "--all --audit-only" } else { flags } }}
 
 # Run desktop binary size and performance ratchets through bistre-tool.
 perf *flags: tool-build

@@ -1,13 +1,9 @@
-"""Source frame, MP4 faststart atom, ffprobe metadata, caption span, and keyframe auditing."""
+"""MP4 faststart atom, ffprobe metadata, caption span, and keyframe fidelity auditing."""
 
 from __future__ import annotations
 
-import concurrent.futures
-import hashlib
-import io
 import json
 import math
-import os
 import struct
 import subprocess
 from pathlib import Path
@@ -45,7 +41,7 @@ ToolRunner = Callable[..., subprocess.CompletedProcess[Any]]
 
 
 class DemoMp4Error(RuntimeError):
-    """Raised when encoding, MP4 box parsing, ffprobe audit, or frame audit fails."""
+    """Raised when MP4 box parsing, ffprobe audit, caption validation, or keyframe audit fails."""
 
 
 def default_run_tool(cmd: Sequence[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[Any]:
@@ -85,12 +81,10 @@ def compute_image_max_stddev(
     ffmpeg_bin: str = "ffmpeg",
     *,
     run_tool: ToolRunner = default_run_tool,
-    raw_bytes: bytes | None = None,
 ) -> float:
     """Return max RGB channel stddev via Pillow, or decode raw RGB24 via ffmpeg."""
     if _HAS_PIL:
-        source: Any = io.BytesIO(raw_bytes) if raw_bytes is not None else image_path
-        with Image.open(source) as img:
+        with Image.open(image_path) as img:
             return float(max(ImageStat.Stat(img.convert("RGB")).stddev))
     return rgb24_max_stddev(decode_rgb24(image_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool))
 
@@ -135,6 +129,18 @@ def validate_caption_manifest(
             f"{manifest_path}: total_frames={total_frames} != frame_count={expected_frame_count}"
         )
 
+    mid_frame_index = payload.get("mid_frame_index")
+    if mid_frame_index is not None:
+        if (
+            isinstance(mid_frame_index, bool)
+            or not isinstance(mid_frame_index, int)
+            or mid_frame_index <= 0
+            or (isinstance(total_frames, int) and mid_frame_index >= total_frames)
+        ):
+            violations.append(
+                f"{manifest_path}: invalid mid_frame_index={mid_frame_index!r} for total_frames={total_frames!r}"
+            )
+
     spans = payload.get("captions")
     if not isinstance(spans, list) or not spans:
         return violations + [f"{manifest_path}: captions list is missing or empty"]
@@ -162,67 +168,6 @@ def validate_caption_manifest(
             violations.append(f"{manifest_path.name}[{scene_id}]: end_frame={end_f} >= total_frames={total_frames}")
         prev_end = end_f
     return violations
-
-
-def audit_source_frames(
-    frames_dir: Path,
-    *,
-    start_number: int,
-    frame_count: int,
-    check_loop_wrap: bool = True,
-    max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
-    ffmpeg_bin: str = "ffmpeg",
-    run_tool: ToolRunner = default_run_tool,
-) -> dict[str, Any]:
-    """Audit source PNG frames for blank frames, loop wrap continuity, and captions.json."""
-    inode_to_digest: dict[tuple[int, int], bytes] = {}
-    frame_digests: list[tuple[int, bytes]] = []
-    digest_futures: dict[bytes, concurrent.futures.Future[float]] = {}
-    max_workers = max(1, min(frame_count, os.cpu_count() or 1))
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        for offset in range(frame_count):
-            idx = start_number + offset
-            path = frames_dir / f"frame_{idx:04d}.png"
-            st = path.stat()
-            inode_key = (st.st_dev, st.st_ino) if st.st_ino != 0 else None
-            digest = inode_to_digest.get(inode_key) if inode_key is not None else None
-            if digest is None:
-                raw = path.read_bytes()
-                digest = hashlib.blake2b(raw, digest_size=16).digest()
-                if inode_key is not None:
-                    inode_to_digest[inode_key] = digest
-                if digest not in digest_futures:
-                    digest_futures[digest] = executor.submit(
-                        compute_image_max_stddev,
-                        path,
-                        ffmpeg_bin=ffmpeg_bin,
-                        run_tool=run_tool,
-                        raw_bytes=raw,
-                    )
-            frame_digests.append((idx, digest))
-        digest_stddevs = {d: fut.result() for d, fut in digest_futures.items()}
-
-    blank_frames = [(idx, digest_stddevs[d]) for idx, d in frame_digests if digest_stddevs[d] < BLANK_STDDEV_THRESHOLD]
-    if blank_frames:
-        sample = ", ".join(f"frame_{i:04d}.png (stddev={s:.2f})" for i, s in blank_frames[:5])
-        raise DemoMp4Error(f"FAIL-CLOSED: detected {len(blank_frames)} blank source frame(s) below stddev {BLANK_STDDEV_THRESHOLD}: {sample}")
-
-    loop_diff = 0.0
-    if check_loop_wrap and frame_count >= 2:
-        first_p = frames_dir / f"frame_{start_number:04d}.png"
-        last_p = frames_dir / f"frame_{start_number + frame_count - 1:04d}.png"
-        loop_diff = compute_image_mean_abs_diff(first_p, last_p, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
-        if loop_diff >= max_loop_diff:
-            raise DemoMp4Error(f"FAIL-CLOSED: source loop_wrap_diff_mean={loop_diff:.4f} >= {max_loop_diff}")
-
-    manifest_path = frames_dir / "captions.json"
-    if manifest_path.is_file():
-        violations = validate_caption_manifest(manifest_path, expected_frame_count=frame_count)
-        if violations:
-            raise DemoMp4Error("FAIL-CLOSED: demo caption manifest audit failed:\n  - " + "\n  - ".join(violations))
-
-    return {"frame_count": frame_count, "blank_frames": 0, "loop_wrap_diff_mean": loop_diff}
 
 
 def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
@@ -354,11 +299,18 @@ def estimate_frame_count(video_stream: dict[str, Any], fmt: dict[str, Any]) -> i
     raise DemoMp4Error("Unable to determine total frame count from ffprobe metadata")
 
 
-def keyframe_indices(total_frames: int) -> list[tuple[str, int]]:
+def keyframe_indices(
+    total_frames: int, *, mid_frame_index: int | None = None
+) -> list[tuple[str, int]]:
     """Return (label, frame_index) pairs for start, mid-transition, and settled frames."""
     if total_frames <= 0:
         raise DemoMp4Error(f"total_frames must be positive, got {total_frames}")
-    return [("start", 0), ("mid", total_frames // 2), ("settled", total_frames - 1)]
+    mid = (
+        mid_frame_index
+        if isinstance(mid_frame_index, int) and 0 < mid_frame_index < total_frames
+        else total_frames // 2
+    )
+    return [("start", 0), ("mid", mid), ("settled", total_frames - 1)]
 
 
 def extract_and_audit_keyframes(
@@ -366,8 +318,8 @@ def extract_and_audit_keyframes(
     keyframes_dir: Path,
     total_frames: int,
     *,
-    source_frames_dir: Path | None = None,
-    source_start_number: int = 0,
+    mid_frame_index: int | None = None,
+    reference_frames: dict[str, Path] | None = None,
     check_loop_wrap: bool = True,
     max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
     ffmpeg_bin: str = "ffmpeg",
@@ -379,7 +331,10 @@ def extract_and_audit_keyframes(
     for old in keyframes_dir.glob("keyframe_*.png"):
         old.unlink()
 
-    targets = [(label, idx, keyframes_dir / f"keyframe_{label}.png") for label, idx in keyframe_indices(total_frames)]
+    targets = [
+        (label, idx, keyframes_dir / f"keyframe_{label}.png")
+        for label, idx in keyframe_indices(total_frames, mid_frame_index=mid_frame_index)
+    ]
     cmd: list[str] = [ffmpeg_bin, "-hide_banner", "-y"]
     for _label, frame_idx, _out_path in targets:
         seek_secs = max(0.0, (frame_idx - 0.25) / TARGET_FRAMERATE) if frame_idx > 0 else 0.0
@@ -396,18 +351,17 @@ def extract_and_audit_keyframes(
     blank_frames: list[str] = []
     color_drifts: list[str] = []
     extracted: dict[str, Path] = {}
-    for label, frame_idx, out_path in targets:
+    for label, _frame_idx, out_path in targets:
         std = compute_image_max_stddev(out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
         results.append((label, out_path, std))
         extracted[label] = out_path
         if std < BLANK_STDDEV_THRESHOLD:
             blank_frames.append(f"{label} ({out_path.name}, stddev={std:.2f})")
-        if source_frames_dir is not None:
-            src_png = source_frames_dir / f"frame_{source_start_number + frame_idx:04d}.png"
-            if src_png.is_file():
-                diff = compute_image_mean_abs_diff(src_png, out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
-                if diff > MAX_KEYFRAME_MEAN_RGB_DIFF:
-                    color_drifts.append(f"{label} ({out_path.name} vs {src_png.name}: mean_rgb_diff={diff:.2f})")
+        ref_png = reference_frames.get(label) if reference_frames is not None else None
+        if ref_png is not None and ref_png.is_file():
+            diff = compute_image_mean_abs_diff(ref_png, out_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool)
+            if diff > MAX_KEYFRAME_MEAN_RGB_DIFF:
+                color_drifts.append(f"{label} ({out_path.name} vs {ref_png.name}: mean_rgb_diff={diff:.2f})")
 
     if blank_frames:
         raise DemoMp4Error(f"FAIL-CLOSED: detected blank keyframe(s) below stddev {BLANK_STDDEV_THRESHOLD}: {', '.join(blank_frames)}")
@@ -434,8 +388,8 @@ def audit_mp4(
     mp4_path: Path,
     *,
     keyframes_dir: Path | None = None,
-    source_frames_dir: Path | None = None,
-    source_start_number: int = 0,
+    mid_frame_index: int | None = None,
+    reference_frames: dict[str, Path] | None = None,
     exact_width: int | None = None,
     exact_height: int | None = None,
     min_width: int | None = None,
@@ -465,8 +419,8 @@ def audit_mp4(
     if keyframes_dir is not None:
         total_frames = estimate_frame_count(video_stream, fmt)
         keyframe_results, loop_diff = extract_and_audit_keyframes(
-            mp4_path, keyframes_dir, total_frames, source_frames_dir=source_frames_dir,
-            source_start_number=source_start_number, check_loop_wrap=check_loop_wrap,
+            mp4_path, keyframes_dir, total_frames, mid_frame_index=mid_frame_index,
+            reference_frames=reference_frames, check_loop_wrap=check_loop_wrap,
             max_loop_diff=max_loop_diff, ffmpeg_bin=ffmpeg_bin, passthrough_args=passthrough_args,
             run_tool=run_tool,
         )

@@ -342,8 +342,8 @@ fn showcase_asset_freshness_verifies_publish_workflow_doc() -> Result<(), String
         "  publish:\n",
         "    steps:\n",
         "      - run: echo refs/heads/main source-sha:\n",
-        "      - run: flutter test test/demo_capture.dart\n",
-        "      - run: python3 tools/assemble_demo_mp4.py --all\n",
+        "      - run: flutter test test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart\n",
+        "      - run: python3 tools/assemble_demo_mp4.py --desktop --audit-only && python3 tools/assemble_demo_mp4.py --mobile --audit-only\n",
         "      - run: echo bistre-demo-desktop.png bistre-demo-mobile.png bistre-demo-60fps.mp4 bistre-demo-mobile-60fps.mp4 refs/heads/assets\n",
     );
     crate::io_util::write_string(
@@ -436,33 +436,33 @@ fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(
     crate::lints_registry_checks::check_bistre_lints_registry_sync(&repo_idx, &mut repo_findings);
     assert!(
         repo_findings.is_empty(),
-        "expected current repo bistre_lints registry to match analysis_options.yaml: {repo_findings:?}"
+        "expected current repo bistre_lints registry to match docs/CI_RELEASE.md without plugin enabled: {repo_findings:?}"
     );
 
     let root = crate::io_util::create_scratch_dir("bistre_lints_registry_sync")?;
     crate::io_util::write_string(
-        &root.join("tools/bistre_lints/lib/main.dart"),
+        &root.join("tools/bistre_lints/lib/bistre_lints.dart"),
         concat!(
-            "void register(PluginRegistry registry) {\n",
-            "  registry.registerLintRule(AlphaRule());\n",
-            "  registry.registerLintRule(BetaRule());\n",
-            "  registry.registerLintRule(GammaRule());\n",
-            "}\n",
+            "const List<BistreLintCode> allBistreLintRules = <BistreLintCode>[\n",
+            "  AlphaRule.code,\n",
+            "  GammaRule.code,\n",
+            "];\n",
         ),
     )?;
     crate::io_util::write_string(
         &root.join("tools/bistre_lints/lib/src/rules.dart"),
         concat!(
-            "class AlphaRule extends AnalysisRule {\n",
-            "  static const LintCode code = LintCode('bistre_alpha', 'msg');\n",
+            "abstract final class AlphaRule {\n",
+            "  static const BistreLintCode code = BistreLintCode('bistre_forbid_alpha', 'msg', correctionMessage: 'fix');\n",
             "}\n",
-            "class BetaRule extends AnalysisRule {\n",
-            "  static const LintCode code = LintCode(name: 'bistre_beta', 'msg');\n",
-            "}\n",
-            "class GammaRule extends AnalysisRule {\n",
-            "  static const LintCode code = LintCode('bistre_gamma', 'msg');\n",
+            "abstract final class GammaRule {\n",
+            "  static const BistreLintCode code = BistreLintCode('bistre_require_gamma', 'msg', correctionMessage: 'fix');\n",
             "}\n",
         ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/CI_RELEASE.md"),
+        "Active rules: `bistre_forbid_alpha`, `bistre_forbid_stale_unknown`.\n",
     )?;
     crate::io_util::write_string(
         &root.join("analysis_options.yaml"),
@@ -470,10 +470,6 @@ fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(
             "plugins:\n",
             "  bistre_lints:\n",
             "    path: tools/bistre_lints\n",
-            "    diagnostics:\n",
-            "      bistre_alpha: true\n",
-            "      bistre_beta: false\n",
-            "      bistre_stale_unknown: true\n",
         ),
     )?;
 
@@ -484,20 +480,24 @@ fn bistre_lints_registry_sync_passes_on_current_repo_catches_drift() -> Result<(
     );
     let _cleanup = std::fs::remove_dir_all(&root);
 
-    assert_eq!(bad.len(), 3, "expected missing + false + stale: {bad:?}");
+    assert_eq!(
+        bad.len(),
+        3,
+        "expected plugin-re-enabled + missing doc + stale doc: {bad:?}"
+    );
     assert!(bad.iter().all(|f| f.rule == "bistre-lints-registry-sync"));
     assert!(
-        bad.iter()
-            .any(|f| f.message.contains("bistre_gamma") && f.message.contains("missing"))
+        bad.iter().any(
+            |f| f.file == "analysis_options.yaml" && f.message.contains("plugins.bistre_lints")
+        )
     );
     assert!(
         bad.iter()
-            .any(|f| f.message.contains("bistre_beta") && f.message.contains("false"))
+            .any(|f| f.message.contains("bistre_require_gamma") && f.message.contains("missing"))
     );
-    assert!(
-        bad.iter()
-            .any(|f| f.message.contains("bistre_stale_unknown") && f.message.contains("unknown"))
-    );
+    assert!(bad.iter().any(
+        |f| f.message.contains("bistre_forbid_stale_unknown") && f.message.contains("unknown")
+    ));
     Ok(())
 }
 
@@ -578,7 +578,30 @@ fn desktop_self_test_gate_sync_passes_current_repo_catches() -> Result<(), Strin
         concat!(
             "name: CI\n",
             "jobs:\n",
-            "  flutter-desktop:\n",
+            "  linux-flutter:\n",
+            "    steps:\n",
+            "      - run: xvfb-run -a ./bistre_app --self-test\n",
+            "  windows-desktop:\n",
+            "    steps:\n",
+            "      - run: Start-Process bistre_app.exe -ArgumentList '--self-test'\n",
+        ),
+    )?;
+    let mut split_ok = Vec::new();
+    crate::workflow_checks::check_desktop_self_test_gate_sync(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut split_ok,
+    );
+    assert!(
+        split_ok.is_empty(),
+        "expected split linux-flutter + windows-desktop CI topology to pass: {split_ok:?}"
+    );
+
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "name: CI\n",
+            "jobs:\n",
+            "  linux-flutter:\n",
             "    steps:\n",
             "      - run: |\n",
             "          # xvfb-run -a ./bistre_app --self-test\n",

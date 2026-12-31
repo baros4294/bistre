@@ -1,11 +1,7 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Forbids dual sidebars, multi-column section splits, master-detail splits,
 /// and grid menus inside `apps/bistre_app/lib/features/settings/**`:
@@ -18,12 +14,11 @@ import 'package:bistre_lints/src/target_path.dart';
 /// column per page. Clean single-column drill-down subpages (using
 /// `SettingsSubpageHeader` and vertically stacked `SettingsDrilldownRow` items)
 /// are allowed for deep multi-entity configuration.
-class ForbidSettingsMultiColumnRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidSettingsMultiColumnRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_settings_multi_column',
     'Settings views must use one sidebar and a single continuous scrolling vertical column (or a clean single-column drill-down subpage) instead of dual sidebars, two-column splits, master-detail panes, or grid menus.',
     correctionMessage: 'Stack BistreSettingsSection / SchemaSettingsSheet / SettingsDrilldownRow items vertically or drill into a single-column subpage with SettingsSubpageHeader (see docs/UI_DESIGN.md).',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const Set<String> _forbiddenWidgets = <String>{
@@ -41,27 +36,7 @@ class ForbidSettingsMultiColumnRule extends AnalysisRule {
 
   static const Set<String> _rowCalls = <String>{'Row', 'bistreRow'};
 
-  ForbidSettingsMultiColumnRule()
-    : super(
-        name: 'bistre_forbid_settings_multi_column',
-        description: 'Forbids multi-column section splits and grid menus in apps/bistre_app/lib/features/settings/**.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreSettingsLib(context)) return;
-    registerCallVisitor(registry, this, (node, args) {
-      if (isCallViolation(node, args)) reportAtNode(node);
-    });
-  }
-
-  /// Pure helper for unit tests and plugin visitor.
+  /// Pure helper for unit tests and CLI visitor.
   static bool isCallViolation(
     AstNode node,
     ArgumentList args, {

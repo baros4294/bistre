@@ -108,16 +108,19 @@ jobs:
           rust_version="$(sed -nE 's/^  RUST_VERSION: "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' .github/workflows/ci.yml | head -n 1)"
           [[ "$flutter_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf 'flutter_version=%s\nrust_version=%s\n' "$flutter_version" "$rust_version" >> "$GITHUB_OUTPUT"
-      - name: Setup Flutter SDK
+      - name: Setup pruned Linux Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs in contents: read job on verified same-repo SHA
         with:
           flutter-version: ${{ steps.toolchain.outputs.flutter_version }}
+          target: linux
       - name: Restore cached libbistre_ffi library
         id: ffi-lib-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/libbistre_ffi.so
-          key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
+          path: |
+            target/release/bistre-daemon
+            target/release/libbistre_ffi.so
+          key: bistre-desktop-rust-bin-linux-v1-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - name: Restore cached mold linker packages on FFI cache miss
         id: mold-cache
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
@@ -137,23 +140,17 @@ jobs:
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
         with:
-          cache-shared-key: rust-fortress-v5-ubuntu-24.04
+          cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: "false"
       - name: Build libbistre_ffi library on cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         shell: bash
-        run: cargo build --locked -p bistre-ffi
-      - name: Restore cached Arabic fallback font
-        id: arabic-font-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
-          key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Provision Arabic fallback font on cache miss
-        if: steps.arabic-font-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: bash .github/scripts/ci-helpers.sh arabic-font
+        run: |
+          set -euo pipefail
+          cargo build --locked --profile release-ci -p bistre-ffi
+          mkdir -p target/release
+          cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
       - name: Render, validate, and stage Linux UI gallery goldens
         id: render
         working-directory: apps/bistre_app
@@ -163,9 +160,8 @@ jobs:
         run: |
           set -euo pipefail
           stage_dir="$(mktemp -d)"; trap 'rm -rf "$stage_dir"' EXIT
-          export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           rm -rf build/ui_gallery
-          env BISTRE_GOLDENS=write flutter test --no-pub -P gallery test/gallery_test.dart
+          env BISTRE_GOLDENS=write flutter test --no-pub -P gallery -j 4
           python3 - "$stage_dir" <<'PY'
           import pathlib, re, shutil, struct, sys
           SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+\.png$")
@@ -186,7 +182,7 @@ jobs:
           mkdir -p test/goldens/linux
           rm -f test/goldens/linux/*.png
           cp "$stage_dir"/*.png test/goldens/linux/
-          env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
+          env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery -j 4
           if [ -z "$(git status --porcelain -- test/goldens/linux)" ]; then
             echo "Linux goldens are already up to date."
             printf 'changed=false\npng_count=0\n' >> "$GITHUB_OUTPUT"

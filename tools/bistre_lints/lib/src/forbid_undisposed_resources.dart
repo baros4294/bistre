@@ -1,20 +1,15 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Bans direct `ui.instantiateImageCodecWithSize` calls and undisposed `ui.ImmutableBuffer`,
 /// `ui.ImageDescriptor`, `ui.Picture`, or `TextPainter` allocations outside `try / finally`.
-class ForbidUndisposedResourcesRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidUndisposedResourcesRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_undisposed_resources',
     'Native handle (ImmutableBuffer, ImageDescriptor, Picture, TextPainter) must be disposed in try/finally; direct instantiateImageCodecWithSize is forbidden.',
     correctionMessage: 'Use ImmutableBuffer + ImageDescriptor + instantiateCodec and dispose every native handle inside a try/finally block or State.dispose().',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const Set<String> _immutableBufferCtors = <String>{
@@ -24,26 +19,6 @@ class ForbidUndisposedResourcesRule extends AnalysisRule {
   };
 
   static const Set<String> _imageDescriptorCtors = <String>{'encoded', 'raw'};
-
-  ForbidUndisposedResourcesRule()
-    : super(
-        name: 'bistre_forbid_undisposed_resources',
-        description: 'Forbids direct ui.instantiateImageCodecWithSize calls and requires try/finally disposal for ui.ImmutableBuffer, ui.ImageDescriptor, ui.Picture, and TextPainter.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registerCallVisitor(registry, this, (node, _) {
-      if (isViolation(node)) reportAtNode(node);
-    });
-  }
 
   /// Identifies unconditionally banned `ui.instantiateImageCodecWithSize` calls.
   static bool isBannedDirectCodecCall(AstNode node) =>

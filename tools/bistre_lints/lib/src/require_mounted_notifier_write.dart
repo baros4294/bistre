@@ -1,53 +1,57 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
+import 'package:bistre_lints/src/notifier_decls.dart';
 
 /// Requires a `_disposed` or `mounted` guard after `await` before assigning
 /// `<notifier>.value = ...` on a `ValueNotifier`, preventing post-dispose throws.
-class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class RequireMountedBeforeNotifierWriteRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_require_mounted_before_notifier_write',
     'ValueNotifier.value assignment after await requires a `_disposed` or `mounted` guard.',
     correctionMessage: 'Check `if (_disposed) return;` or `if (!mounted) return;` after `await` before writing `.value =`.',
-    severity: DiagnosticSeverity.ERROR,
   );
 
-  RequireMountedBeforeNotifierWriteRule()
-    : super(
-        name: 'bistre_require_mounted_before_notifier_write',
-        description: 'Requires a _disposed or mounted guard after await before assigning ValueNotifier.value =.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registry.addBlockFunctionBody(this, _AsyncNotifierWriteVisitor(this));
-  }
-
   /// Pure helper returning all unguarded `.value =` assignments after `await` in an async block.
-  static List<AssignmentExpression> findViolations(BlockFunctionBody body) {
+  ///
+  /// When [knownNotifierNames] is omitted (for example in single-file unit tests),
+  /// collects syntactic `ValueNotifier` declarations from the enclosing [CompilationUnit].
+  static List<AssignmentExpression> findViolations(
+    BlockFunctionBody body, {
+    Set<String>? knownNotifierNames,
+  }) {
     if (!body.isAsynchronous) return const <AssignmentExpression>[];
     final parent = body.parent;
     // Static methods write to process-lifetime static ValueNotifiers with no dispose lifecycle.
     if (parent is MethodDeclaration && parent.isStatic) {
       return const <AssignmentExpression>[];
     }
-    final tracker = _AsyncBlockTracker();
+    final notifiers = knownNotifierNames ?? _collectEnclosingNotifiers(body);
+    final tracker = _AsyncBlockTracker(notifiers);
     tracker.scanStatements(body.block.statements, afterAwait: false);
     return tracker.violations;
   }
 
-  static bool _isNotifierValueWrite(AssignmentExpression node) {
+  static Set<String> _collectEnclosingNotifiers(AstNode node) {
+    AstNode? cur = node;
+    while (cur != null && cur is! CompilationUnit) {
+      cur = cur.parent;
+    }
+    if (cur is! CompilationUnit) return const <String>{};
+    final summary = extractNotifierDeclSummary(cur);
+    final table = NotifierDeclTable.fromSummaries(<NotifierDeclSummary>[
+      summary,
+    ]);
+    return <String>{
+      ...table.publicNotifierNames,
+      ...collectUnitNotifierNames(cur, notifierTypes: table.notifierTypes),
+    };
+  }
+
+  static bool _isNotifierValueWrite(
+    AssignmentExpression node,
+    Set<String> knownNotifierNames,
+  ) {
     final lhs = node.leftHandSide;
     String? targetName;
     String? propName;
@@ -56,7 +60,16 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
       propName = lhs.identifier.name;
     } else if (lhs is PropertyAccess) {
       propName = lhs.propertyName.name;
-      final t = lhs.target;
+      var t = lhs.target;
+      while (t is ParenthesizedExpression || t is PostfixExpression) {
+        if (t is ParenthesizedExpression) {
+          t = t.expression;
+        } else if (t is PostfixExpression && t.operator.lexeme == '!') {
+          t = t.operand;
+        } else {
+          break;
+        }
+      }
       if (t is SimpleIdentifier) {
         targetName = t.name;
       } else if (t is PropertyAccess) {
@@ -70,19 +83,7 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
     if (lower.contains('notifier') || lower.contains('valuenotifier')) {
       return true;
     }
-    // Check resolved static type when available.
-    if (lhs is PrefixedIdentifier) {
-      final staticType = lhs.prefix.staticType?.getDisplayString();
-      if (staticType != null && staticType.startsWith('ValueNotifier')) {
-        return true;
-      }
-    } else if (lhs is PropertyAccess) {
-      final staticType = lhs.target?.staticType?.getDisplayString();
-      if (staticType != null && staticType.startsWith('ValueNotifier')) {
-        return true;
-      }
-    }
-    return false;
+    return knownNotifierNames.contains(targetName);
   }
 
   static bool _containsAwait(AstNode node) {
@@ -112,6 +113,9 @@ class RequireMountedBeforeNotifierWriteRule extends AnalysisRule {
 }
 
 class _AsyncBlockTracker {
+  _AsyncBlockTracker(this.knownNotifierNames);
+
+  final Set<String> knownNotifierNames;
   final List<AssignmentExpression> violations = <AssignmentExpression>[];
 
   bool scanStatements(List<Statement> stmts, {required bool afterAwait}) {
@@ -173,14 +177,14 @@ class _AsyncBlockTracker {
         continue;
       }
 
-      // Check assignments in this statement (only flag if seenAwait is already true, OR an await
-      // precedes the assignment inside the same statement).
+      // Check assignments in this statement (only flag if seenAwait is already true).
       final assignFinder = _AssignmentFinder();
       stmt.accept(assignFinder);
       if (seenAwait) {
         for (final assign in assignFinder.assignments) {
           if (RequireMountedBeforeNotifierWriteRule._isNotifierValueWrite(
             assign,
+            knownNotifierNames,
           )) {
             violations.add(assign);
           }
@@ -228,20 +232,5 @@ class _AssignmentFinder extends RecursiveAstVisitor<void> {
   void visitAssignmentExpression(AssignmentExpression node) {
     assignments.add(node);
     super.visitAssignmentExpression(node);
-  }
-}
-
-class _AsyncNotifierWriteVisitor extends SimpleAstVisitor<void> {
-  _AsyncNotifierWriteVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitBlockFunctionBody(BlockFunctionBody node) {
-    for (final v in RequireMountedBeforeNotifierWriteRule.findViolations(
-      node,
-    )) {
-      rule.reportAtNode(v);
-    }
   }
 }
