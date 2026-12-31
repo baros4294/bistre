@@ -1,13 +1,16 @@
-import 'dart:math' as math;
-
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_thread_tile.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -106,80 +109,236 @@ void main() {
       addTearDown(harness.dispose);
       final buttons = find.byType(BistreIconButton);
       expect(buttons, findsWidgets);
-      var minVisualDim = double.infinity;
       var minHitDim = double.infinity;
-      final mobileTargets = <({Rect visual, Rect hit})>[];
+      final mobileTargets = <Rect>[];
       for (final elem in buttons.evaluate()) {
         final box = elem.renderObject as RenderBox?;
         if (box == null || !box.hasSize || box.size.isEmpty) continue;
-        final visual = box.localToGlobal(Offset.zero) & box.size;
-        if (visual.right <= 0 || visual.left >= 390) continue;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        if (rect.right <= 0 || rect.left >= 390) continue;
         final d = box.size.shortestSide;
-        if (d < minVisualDim) minVisualDim = d;
-        final expander = find.descendant(
-          of: find.byElementPredicate((e) => identical(e, elem)),
-          matching: find.byType(TapTargetExpander),
-        );
-        var hit = visual;
-        if (expander.evaluate().isNotEmpty) {
-          final hitBox = expander.evaluate().first.renderObject as RenderBox?;
-          if (hitBox != null && hitBox.hasSize) {
-            final hd = hitBox.semanticBounds.shortestSide;
-            if (hd < minHitDim) minHitDim = hd;
-            hit = hitBox.semanticBounds.shift(
-              hitBox.localToGlobal(Offset.zero),
-            );
-          }
-        }
-        mobileTargets.add((visual: visual, hit: hit));
+        if (d < minHitDim) minHitDim = d;
+        mobileTargets.add(rect);
       }
-      final rows = <List<({Rect visual, Rect hit})>>[];
-      for (final t in mobileTargets) {
+      final rows = <List<Rect>>[];
+      for (final rect in mobileTargets) {
         final row = rows
-            .where(
-              (r) =>
-                  (r.first.visual.center.dy - t.visual.center.dy).abs() <= 20.0,
-            )
+            .where((r) => (r.first.center.dy - rect.center.dy).abs() <= 20.0)
             .firstOrNull;
-        row != null ? row.add(t) : rows.add([t]);
+        row != null ? row.add(rect) : rows.add([rect]);
       }
       final overlapViolations = <String>[];
-      var minEffectiveTapWidth = double.infinity;
       for (final row in rows) {
-        row.sort((a, b) => a.visual.center.dx.compareTo(b.visual.center.dx));
-        for (var i = 0; i < row.length; i++) {
-          final cur = row[i];
-          var effLeft = cur.hit.left;
-          var effRight = cur.hit.right;
-          if (i > 0) {
-            final prev = row[i - 1];
-            if (cur.visual.left < prev.visual.right - 0.5) {
-              overlapViolations.add(
-                'visual overlap ${prev.visual} vs ${cur.visual}',
-              );
-            }
-            effLeft = math.max(
-              effLeft,
-              (prev.visual.right + cur.visual.left) / 2,
-            );
+        row.sort((a, b) => a.center.dx.compareTo(b.center.dx));
+        for (var i = 1; i < row.length; i++) {
+          final prev = row[i - 1], cur = row[i];
+          if (cur.left < prev.right - 0.5) {
+            overlapViolations.add('hit overlap $prev vs $cur');
           }
-          if (i + 1 < row.length) {
-            final next = row[i + 1];
-            effRight = math.min(
-              effRight,
-              (cur.visual.right + next.visual.left) / 2,
-            );
-          }
-          final effW = effRight - effLeft;
-          if (effW < minEffectiveTapWidth) minEffectiveTapWidth = effW;
         }
       }
-      expect(minVisualDim, greaterThanOrEqualTo(24.0));
+      expect(mobileTargets, isNotEmpty);
       expect(minHitDim, greaterThanOrEqualTo(44.0));
       expect(overlapViolations, isEmpty);
-      expect(minEffectiveTapWidth, greaterThanOrEqualTo(36.0));
+
+      // Verify real edge pointer taps on a phone shell icon button register.
+      final addBtn = find.byKey(const Key('composer_add_button'));
+      final addRect = tester.getRect(addBtn);
+      expect(addRect.shortestSide, greaterThanOrEqualTo(44.0));
+      for (final edge in <Offset>[
+        Offset(addRect.left + 2, addRect.center.dy),
+        Offset(addRect.right - 2, addRect.center.dy),
+        Offset(addRect.center.dx, addRect.top + 2),
+        Offset(addRect.center.dx, addRect.bottom - 2),
+      ]) {
+        await tester.tapAt(edge);
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+      }
     },
   );
+
+  testWidgets('Guard 4b: phone compact bars accept edge taps across 44 dp', (
+    tester,
+  ) async {
+    var branchDelta = 0, navOpens = 0, compares = 0, copies = 0, engraved = 0;
+    var chipSelected = false;
+    const usage = NodeUsageMeta(
+      modelId: 'test-chat-model',
+      inputTokens: 120,
+      outputTokens: 64,
+      costKnown: false,
+    );
+    Future<void> expectEdgeTaps(Finder target, int Function() reads) async {
+      final rect = tester.getRect(target);
+      expect(rect.shortestSide, greaterThanOrEqualTo(44.0));
+      final before = reads();
+      for (final pt in <Offset>[
+        Offset(rect.left + 2, rect.center.dy),
+        Offset(rect.right - 2, rect.center.dy),
+        Offset(rect.center.dx, rect.top + 2),
+        Offset(rect.center.dx, rect.bottom - 2),
+      ]) {
+        await tester.tapAt(pt);
+        await tester.pump();
+      }
+      expect(reads() - before, 4);
+    }
+
+    await pumpFresh(
+      tester,
+      Builder(
+        builder: (ctx) {
+          final theme = BistreTheme.of(ctx), l10n = BistreLocalizations.of(ctx);
+          final actionBtn = passageActionBuilder(l10n, dimension: 28);
+          return Align(
+            alignment: Alignment.topLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buildPassageBranchPager(
+                  theme,
+                  l10n,
+                  index: 1,
+                  total: 3,
+                  onDelta: (d) => branchDelta += d,
+                  onOpenNavigator: () => navOpens++,
+                  onToggleCompare: () => compares++,
+                ),
+                bistreRow([
+                  ?actionBtn(
+                    BistreUiIcon.copy,
+                    L10nKey.chatActionCopy,
+                    () => copies++,
+                  ),
+                  const CostUnavailableButton(
+                    key: Key('guard4b_cost'),
+                    usage: usage,
+                  ),
+                ], spacing: 2),
+                bistreRow([
+                  EngravedButton(
+                    key: const Key('guard4b_engraved'),
+                    label: 'Run',
+                    compact: true,
+                    onPressed: () => engraved++,
+                  ),
+                  InkChip(
+                    key: const Key('guard4b_chip'),
+                    label: 'Filter',
+                    selected: chipSelected,
+                    onSelected: () => chipSelected = !chipSelected,
+                  ),
+                ], spacing: 4),
+              ],
+            ),
+          );
+        },
+      ),
+      size: const Size(390, 844),
+      settle: true,
+    );
+
+    final pagerButtons = find.descendant(
+      of: find.byKey(const ValueKey<String>('passage_branch_pager')),
+      matching: find.byType(BistreIconButton),
+    );
+    await expectEdgeTaps(pagerButtons.at(0), () => -branchDelta);
+    await expectEdgeTaps(pagerButtons.at(1), () => branchDelta);
+    await expectEdgeTaps(pagerButtons.at(2), () => compares);
+    await expectEdgeTaps(
+      find.byKey(const ValueKey<String>('passage_branch_counter')),
+      () => navOpens,
+    );
+    await expectEdgeTaps(find.bySemanticsLabel('Copy'), () => copies);
+    await expectEdgeTaps(
+      find.byKey(const Key('guard4b_engraved')),
+      () => engraved,
+    );
+    final chipRect = tester.getRect(find.byKey(const Key('guard4b_chip')));
+    expect(chipRect.shortestSide, greaterThanOrEqualTo(44.0));
+    await tester.tapAt(Offset(chipRect.left + 2, chipRect.top + 2));
+    await tester.pump();
+    expect(chipSelected, isTrue);
+
+    final costRect = tester.getRect(find.byKey(const Key('guard4b_cost')));
+    expect(costRect.shortestSide, greaterThanOrEqualTo(44.0));
+    await tester.tapAt(Offset(costRect.left + 2, costRect.bottom - 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(BistreAnchoredPopover), findsOneWidget);
+  });
+
+  testWidgets('Guard 4c: compact bars fit 320 dp at 200% text scale in RTL', (
+    tester,
+  ) async {
+    const usage = NodeUsageMeta(
+      modelId: 'test-chat-model',
+      inputTokens: 120,
+      outputTokens: 64,
+      costKnown: false,
+    );
+    await pumpFresh(
+      tester,
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 640),
+          textScaler: TextScaler.linear(2.0),
+        ),
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Builder(
+            builder: (ctx) {
+              final theme = BistreTheme.of(ctx);
+              final l10n = BistreLocalizations.of(ctx);
+              final actionBtn = passageActionBuilder(l10n, dimension: 28);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  buildPassageBranchPager(
+                    theme,
+                    l10n,
+                    index: 1,
+                    total: 3,
+                    onDelta: (_) {},
+                    onOpenNavigator: () {},
+                    onToggleCompare: () {},
+                  ),
+                  bistreWrap(
+                    [
+                      ?actionBtn(
+                        BistreUiIcon.edit,
+                        L10nKey.chatActionEdit,
+                        () {},
+                      ),
+                      ?actionBtn(
+                        BistreUiIcon.copy,
+                        L10nKey.chatActionCopy,
+                        () {},
+                      ),
+                      ?actionBtn(
+                        BistreUiIcon.refresh,
+                        L10nKey.chatActionRegenerate,
+                        () {},
+                      ),
+                      const CostUnavailableButton(usage: usage),
+                    ],
+                    spacing: 2,
+                    runSpacing: 2,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+      size: const Size(320, 640),
+      settle: true,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'Guard 6: rendered Markdown blockquotes, callouts, feed omit bare left bars',

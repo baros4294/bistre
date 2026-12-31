@@ -152,7 +152,7 @@ class FloatingVoicePill extends StatelessWidget {
             ),
           ),
         ),
-        if (!hasError && mediaWidth >= 360 && normalText) ...[
+        if (!hasError && mediaWidth >= 420 && normalText) ...[
           const SizedBox(width: BistreSpacing.s8),
           VoiceElapsedReadout(
             running:
@@ -259,38 +259,44 @@ List<Widget> _buildPillActions(
     return <Widget>[
       Flexible(
         flex: 3,
-        child: bistreRow([
-          AudioTextAction(
-            label: l10n.t(
-              paused ? L10nKey.voicePillResumeMic : L10nKey.voicePillPauseMic,
+        child: bistreWrap(
+          [
+            AudioTextAction(
+              label: l10n.t(
+                paused ? L10nKey.voicePillResumeMic : L10nKey.voicePillPauseMic,
+              ),
+              textColor: secondaryInk,
+              withHoverHint: true,
+              onPressed: () => unawaited(
+                paused ? vc.resumeDictation() : vc.pauseDictation(),
+              ),
             ),
-            textColor: secondaryInk,
-            withHoverHint: true,
-            onPressed: () =>
-                unawaited(paused ? vc.resumeDictation() : vc.pauseDictation()),
-          ).flexible,
-          iconBtn(
-            BistreUiIcon.audioLines,
-            waxInk,
-            l10n.t(L10nKey.voicePillStartLive),
-            () => unawaited(vc.escalateDictationToLiveVoice()),
-          ),
-          if (!paused)
             iconBtn(
-              BistreUiIcon.close,
-              secondaryInk,
-              l10n.t(L10nKey.threadCancel),
-              () => unawaited(vc.cancelDictation()),
-              key: const Key('voice_pill_cancel_dictation'),
+              BistreUiIcon.audioLines,
+              waxInk,
+              l10n.t(L10nKey.voicePillStartLive),
+              () => unawaited(vc.escalateDictationToLiveVoice()),
             ),
-          iconBtn(
-            paused ? BistreUiIcon.close : BistreUiIcon.stop,
-            paused ? secondaryInk : waxInk,
-            l10n.t(L10nKey.voicePillStop),
-            () => unawaited(vc.stopDictation()),
-            key: const Key('voice_pill_commit_dictation'),
-          ),
-        ], spacing: 2),
+            if (!paused)
+              iconBtn(
+                BistreUiIcon.close,
+                secondaryInk,
+                l10n.t(L10nKey.threadCancel),
+                () => unawaited(vc.cancelDictation()),
+                key: const Key('voice_pill_cancel_dictation'),
+              ),
+            iconBtn(
+              paused ? BistreUiIcon.close : BistreUiIcon.stop,
+              paused ? secondaryInk : waxInk,
+              l10n.t(L10nKey.voicePillStop),
+              () => unawaited(vc.stopDictation()),
+              key: const Key('voice_pill_commit_dictation'),
+            ),
+          ],
+          spacing: 0,
+          runSpacing: 2,
+          center: true,
+        ),
       ),
     ];
   }

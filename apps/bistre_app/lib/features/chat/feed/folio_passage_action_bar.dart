@@ -279,8 +279,8 @@ extension _PassageActionBar on _PassageItemState {
           if (!editing)
             _buildOverflowButton(l10n, isAssistant, phone, dimension: dim),
         ],
-        spacing: touch ? 10.0 : 4.0,
-        runSpacing: touch ? 8.0 : 4.0,
+        spacing: touch ? 2.0 : 4.0,
+        runSpacing: touch ? 2.0 : 4.0,
         alignment: phone ? WrapAlignment.start : WrapAlignment.end,
         center: true,
       );
