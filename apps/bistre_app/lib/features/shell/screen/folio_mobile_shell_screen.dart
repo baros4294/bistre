@@ -18,7 +18,8 @@ import '../../settings/shell/settings_workspace.dart';
 import '../../sidebar/folio_sidebar.dart';
 import '../chrome/header_branch_switcher.dart';
 import '../controller/folio_controller.dart';
-import 'folio_shell_overlays.dart' show buildSharedChatModalOverlays;
+import 'folio_shell_overlays.dart'
+    show buildBootStateGate, buildSharedChatModalOverlays;
 import 'folio_shell_parts.dart';
 import 'folio_toast_overlay_host.dart';
 import 'shell_layout_state.dart';
@@ -242,21 +243,11 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleBackNavigation();
       },
-      child: ListenableBuilder(
-        listenable: ctrl.session,
-        builder: (context, _) => switch (ctrl.bootState) {
-          BootState.loading => ColoredBox(color: theme.bgCanvas),
-          BootState.failed => BootFailedPage(
-            onRetry: () => unawaited(ctrl.lifecycleController.retryBootstrap()),
-            diagnosticKey: ctrl.lastDiagnosticKey,
-            diagnosticDetail: ctrl.lastDiagnosticDetail,
-            bootDataDir: ctrl.session.bootDataDir,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-          ),
-          BootState.ready => ViewportLayoutScope(
-            child: _buildReadyShell(context, theme, l10n, ctrl),
-          ),
-        },
+      child: buildBootStateGate(
+        ctrl,
+        readyBuilder: (context) => ViewportLayoutScope(
+          child: _buildReadyShell(context, theme, l10n, ctrl),
+        ),
       ),
     );
   }
