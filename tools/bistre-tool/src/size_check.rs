@@ -237,6 +237,121 @@ pub fn run_size_check(repo_root: &Path, platform: TargetPlatform) -> Result<Size
     })
 }
 
+/// Returns staged bundle-relative artifact budgets for `platform` when checking an installed or staged directory.
+pub const fn staged_bundle_budgets(platform: TargetPlatform) -> [SizeBudget; 4] {
+    match platform {
+        TargetPlatform::Linux => [
+            SizeBudget {
+                name: "binary_bistre_daemon",
+                relative_path: "bistre-daemon",
+                is_dir: false,
+                budget_bytes: DESKTOP_DAEMON_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_DAEMON_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "binary_bistre_ffi",
+                relative_path: "lib/libbistre_ffi.so",
+                is_dir: false,
+                budget_bytes: DESKTOP_FFI_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_FFI_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "app_so",
+                relative_path: "lib/libapp.so",
+                is_dir: false,
+                budget_bytes: DESKTOP_APP_SO_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_APP_SO_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "release_bundle_linux",
+                relative_path: ".",
+                is_dir: true,
+                budget_bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES,
+            },
+        ],
+        TargetPlatform::Windows => [
+            SizeBudget {
+                name: "binary_bistre_daemon",
+                relative_path: "bistre-daemon.exe",
+                is_dir: false,
+                budget_bytes: DESKTOP_DAEMON_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_DAEMON_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "binary_bistre_ffi",
+                relative_path: "bistre_ffi.dll",
+                is_dir: false,
+                budget_bytes: DESKTOP_FFI_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_FFI_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "app_so",
+                relative_path: "data/app.so",
+                is_dir: false,
+                budget_bytes: DESKTOP_APP_SO_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_APP_SO_HARD_FAIL_BYTES,
+            },
+            SizeBudget {
+                name: "release_bundle_windows",
+                relative_path: ".",
+                is_dir: true,
+                budget_bytes: DESKTOP_BUNDLE_BUDGET_BYTES,
+                hard_fail_bytes: DESKTOP_BUNDLE_HARD_FAIL_BYTES,
+            },
+        ],
+    }
+}
+
+/// Measures all desktop release artifacts inside a staged/installed `bundle_dir` (e.g. `/opt/bistre`).
+///
+/// Excludes the separately budgeted daemon and FFI binaries from the Flutter bundle directory total
+/// so the bundle ratchet matches `run_size_check` against the unstaged Flutter release output.
+pub fn run_size_check_bundle(
+    bundle_dir: &Path,
+    platform: TargetPlatform,
+) -> Result<SizeReport, String> {
+    let budgets = staged_bundle_budgets(platform);
+    let excluded_bins = [budgets[0].relative_path, budgets[1].relative_path];
+    let mut measurements = Vec::with_capacity(budgets.len());
+    let mut failures = 0_usize;
+
+    for budget in &budgets {
+        let m = if budget.is_dir {
+            let (_, all_entries) = dir_file_sizes(bundle_dir)?;
+            let mut filtered: Vec<(String, u64)> = all_entries
+                .into_iter()
+                .filter(|(rel, _)| !excluded_bins.contains(&rel.as_str()))
+                .collect();
+            let bytes = filtered
+                .iter()
+                .fold(0_u64, |acc, (_, sz)| acc.saturating_add(*sz));
+            let mut m = evaluate_size(budget, bytes);
+            m.path = bundle_dir.display().to_string();
+            if matches!(m.status, SizeStatus::Over | SizeStatus::Fail) {
+                m.top_files = select_top_files(&mut filtered, TOP_FILES_LIMIT);
+            }
+            m
+        } else {
+            let full_path = bundle_dir.join(budget.relative_path);
+            let bytes = file_size_bytes(&full_path)?;
+            let mut m = evaluate_size(budget, bytes);
+            m.path = full_path.display().to_string();
+            m
+        };
+        if m.status == SizeStatus::Fail {
+            failures += 1;
+        }
+        measurements.push(m);
+    }
+
+    Ok(SizeReport {
+        platform,
+        measurements,
+        failures,
+    })
+}
+
 /// Formats a human-readable summary of `report`.
 pub fn format_size_report(report: &SizeReport) -> String {
     let mut out = format!("bistre-tool size-check ({})\n", report.platform.as_str());
