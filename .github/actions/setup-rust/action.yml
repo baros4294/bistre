@@ -30,6 +30,10 @@ inputs:
     description: Optional comma-separated tool spec for taiki-e/install-action
     required: false
     default: ""
+  linux-linker:
+    description: Optional Linux linker mode (supports "mold" on Ubuntu runners)
+    required: false
+    default: ""
 
 outputs:
   cache-hit:
@@ -56,6 +60,30 @@ runs:
         echo "::group::Install Rust toolchain"
         bash .github/scripts/install-rust.sh "${args[@]}"
         echo "::endgroup::"
+    - name: Validate Linux linker input
+      if: inputs.linux-linker != '' && inputs.linux-linker != 'mold'
+      shell: bash
+      env:
+        LINUX_LINKER: ${{ inputs.linux-linker }}
+      run: |
+        echo "ERROR: unsupported linux-linker '${LINUX_LINKER}' (expected 'mold')." >&2
+        exit 1
+    - name: Restore cached mold linker packages
+      id: mold-cache
+      if: runner.os == 'Linux' && inputs.linux-linker == 'mold'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/bistre-mold-debs
+        key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+    - name: Install mold fast linker and configure Cargo linker flags
+      if: runner.os == 'Linux' && inputs.linux-linker == 'mold'
+      shell: bash
+      env:
+        APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
+        printf 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold\n' >> "$GITHUB_ENV"
     - name: Restore Rust cargo cache
       id: rust-cache
       if: inputs.cache-shared-key != ''
