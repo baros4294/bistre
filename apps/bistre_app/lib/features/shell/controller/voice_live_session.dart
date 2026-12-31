@@ -7,13 +7,36 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
     return BistreHostBridge.stopMicCapture();
   }
 
+  VoidCallback _attachLiveVoicePcmListener(int gen, String sid) =>
+      BistreHostBridge.attachMicPcmListener((pcm) {
+        if (!_med.isLiveVoiceActive(gen, sid)) return;
+        try {
+          final bytes = base64Decode(pcm);
+          if (bytes.length >= 2) {
+            _med.pushVoiceAmplitude(computePcm16RmsNormalized(bytes));
+          }
+        } on FormatException catch (e) {
+          _folio.noteNonFatal('live_voice_mic_pcm_decode', e);
+        }
+        unawaited(_gw.sendLiveVoicePcmChunk(sessionId: sid, pcmBase64: pcm));
+      });
+
   Future<void> toggleLiveVoiceSession() async {
-    if (_ses.disposed || _med.liveVoiceConnecting) return;
-    if (_med.liveVoiceSessionId != null) return stopLiveVoice();
+    if (_ses.disposed) return;
+    switch (_med.liveVoiceLifecycle) {
+      case LiveVoiceConnecting():
+        return;
+      case LiveVoiceActive() || LiveVoiceHandsFree():
+        return stopLiveVoice();
+      case LiveVoiceIdle() || LiveVoiceError():
+        break;
+    }
     if (_med.dictatingActive || _ses.chatState.dictationPaused) {
       await stopDictation();
     }
-    if (_ses.disposed) return;
+    if (_ses.disposed || _med.liveVoiceConnecting || _med.liveVoiceActive) {
+      return;
+    }
     final provider = _folio.activeProvider;
     final model = _folio.activeModelId.trim();
     if (provider == null || model.isEmpty) {
@@ -23,21 +46,15 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
     }
     final realtime =
         provider.dialect == 'openai' || provider.dialect == 'google_gemini';
-    _ses.chatState.liveVoiceHandsFree = !realtime;
-    _med
-      ..liveVoiceError = null
-      ..setLiveVoiceTranscript('', isUser: false);
     if (!realtime) {
-      _med.liveVoiceSessionId = 'hands_free';
-      return runHandsFreeVoiceTurn();
+      final gen = _med.beginLiveVoiceHandsFree();
+      return _runHandsFreeTurnForGen(gen);
     }
     await _startRealtimeLiveVoice(provider.id, model);
   }
 
   Future<void> _startRealtimeLiveVoice(String providerId, String model) async {
-    _med
-      ..liveVoiceConnecting = true
-      ..liveVoiceState = 'connecting';
+    final gen = _med.beginLiveVoiceConnecting();
     _notifyVoiceControls();
     try {
       final sid = await _gw.startLiveVoiceSession(
@@ -49,52 +66,51 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
             _folio.activeAssistant?.systemPrompt ??
             '',
       );
-      if (_ses.disposed) {
+      if (_ses.disposed || !_med.activateLiveVoice(gen, sid)) {
         unawaited(_gw.stopLiveVoiceSession(sid));
         return;
       }
-      _med.liveVoiceSessionId = sid;
-      BistreHostBridge.attachMicPcmListener((pcm) {
-        if (_med.liveVoiceSessionId case final id?) {
-          try {
-            final bytes = base64Decode(pcm);
-            if (bytes.length >= 2) {
-              _med.pushVoiceAmplitude(computePcm16RmsNormalized(bytes));
-            }
-          } on FormatException catch (e) {
-            _folio.noteNonFatal('live_voice_mic_pcm_decode', e);
-          }
-          unawaited(_gw.sendLiveVoicePcmChunk(sessionId: id, pcmBase64: pcm));
-        }
-      });
+      _notifyVoiceControls();
+      final detachPcm = _attachLiveVoicePcmListener(gen, sid);
       final micStarted = await BistreHostBridge.startMicCapture();
-      if (_ses.disposed || _med.liveVoiceSessionId != sid) {
-        BistreHostBridge.detachMicPcmListener();
-        if (micStarted) await BistreHostBridge.stopMicCapture();
+      if (_ses.disposed || !_med.isLiveVoiceActive(gen, sid)) {
+        detachPcm();
+        if (micStarted && !_med.liveVoiceActive) {
+          await BistreHostBridge.stopMicCapture();
+        }
         return;
       }
       if (!micStarted) {
         final detail = lastHostAudioError?.compactSummary;
-        await stopLiveVoice();
-        _med
-          ..liveVoiceState = 'error'
-          ..liveVoiceError = 'diag.voice.mic_unavailable';
+        _med.resetVoiceAmplitude();
+        detachPcm();
+        if (_med.failLiveVoice(gen, 'diag.voice.mic_unavailable')) {
+          _notifyVoiceControls();
+        }
         if (detail != null && detail.isNotEmpty) _showMicUnavailable(detail);
+        await _folio.nonFatalVoid(
+          'stop_live_voice',
+          () => _gw.stopLiveVoiceSession(sid),
+        );
       }
     } catch (e) {
-      _med
-        ..liveVoiceSessionId = null
-        ..liveVoiceState = 'error'
-        ..liveVoiceError = FolioControllerBase.extractDiagKey(e);
-    } finally {
-      _med.liveVoiceConnecting = false;
-      _notifyVoiceControls();
+      if (!_ses.disposed &&
+          _med.failLiveVoice(gen, FolioControllerBase.extractDiagKey(e))) {
+        _notifyVoiceControls();
+      }
     }
   }
 
   Future<void> runHandsFreeVoiceTurn() async {
-    if (_ses.disposed || _med.liveVoiceSessionId != 'hands_free') return;
-    _med.liveVoiceState = 'listening';
+    if (_ses.disposed) return;
+    if (_med.liveVoiceLifecycle case LiveVoiceHandsFree(:final gen)) {
+      await _runHandsFreeTurnForGen(gen);
+    }
+  }
+
+  Future<void> _runHandsFreeTurnForGen(int gen) async {
+    if (_ses.disposed || !_med.isLiveVoiceHandsFree(gen)) return;
+    _med.updateLiveVoicePhase(gen, 'listening');
     _notifyVoiceControls();
     final seq = ++_ses.chatState.dictationSeq;
     final heard = (await _resolveDictationText(
@@ -102,7 +118,7 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
       allowCancelled: false,
     ))?.trim();
     if (_ses.disposed ||
-        _med.liveVoiceSessionId != 'hands_free' ||
+        !_med.isLiveVoiceHandsFree(gen) ||
         heard == null ||
         heard.isEmpty) {
       return;
@@ -112,79 +128,86 @@ mixin _VoiceLiveSession on _VoiceControllerBase {
   }
 
   Future<void> stopLiveVoice() async {
-    final sid = _med.liveVoiceSessionId;
-    final wasHandsFree = _ses.chatState.liveVoiceHandsFree;
+    final prev = _med.liveVoiceLifecycle;
     final pendingFallback = _ses.chatState.dictationFallbackCompleter;
-    if (sid == null &&
-        !wasHandsFree &&
+    if (prev is LiveVoiceIdle &&
         pendingFallback == null &&
-        _med.liveVoiceState == 'idle' &&
-        _med.liveVoiceError == null &&
         _med.liveVoiceTranscript.isEmpty) {
       return;
     }
-    _ses.chatState
-      ..liveVoiceHandsFree = false
-      ..dictationFallbackCompleter = null;
-    _med.clearLiveVoiceUi();
+    _ses.chatState.dictationFallbackCompleter = null;
+    _med.resetLiveVoiceToIdle();
+    _notifyVoiceControls();
     if (pendingFallback != null && !pendingFallback.isCompleted) {
       pendingFallback.complete(false);
     }
-    if (wasHandsFree) await BistreHostBridge.stopVoiceDictation();
+    if (prev is LiveVoiceHandsFree) {
+      await BistreHostBridge.stopVoiceDictation();
+    }
     await _stopMicAndResetAmplitude();
     await BistreHostBridge.stopAudioPlayback();
-    if (sid != null && sid != 'hands_free') {
+    if (prev case LiveVoiceActive(:final sessionId)) {
       await _folio.nonFatalVoid(
         'stop_live_voice',
-        () => _gw.stopLiveVoiceSession(sid),
+        () => _gw.stopLiveVoiceSession(sessionId),
+      );
+    }
+  }
+
+  void handleLiveVoiceStateEvent(LiveVoiceStateEvent event) {
+    if (_ses.disposed) return;
+    final active = _med.liveVoiceLifecycle;
+    if (active is! LiveVoiceActive || event.sessionId != active.sessionId) {
+      return;
+    }
+    if (event.state == 'interrupted') {
+      unawaited(BistreHostBridge.stopAudioPlayback());
+      _med.liveVoiceLifecycle = LiveVoiceActive(active.gen, active.sessionId);
+    } else if (event.state == 'error') {
+      _med.liveVoiceLifecycle = LiveVoiceError(
+        active.gen,
+        FolioControllerBase.extractDiagKey(event.detail ?? ''),
+      );
+      unawaited(_stopMicAndResetAmplitude());
+    } else if (event.state == 'closed') {
+      _med.resetLiveVoiceToIdle();
+      unawaited(_stopMicAndResetAmplitude());
+    } else {
+      _med.liveVoiceLifecycle = LiveVoiceActive(
+        active.gen,
+        active.sessionId,
+        event.state,
       );
     }
     _notifyVoiceControls();
   }
 
-  void handleLiveVoiceStateEvent(LiveVoiceStateEvent event) {
-    final sid = _med.liveVoiceSessionId;
-    if (_ses.disposed ||
-        (sid == null && !_med.liveVoiceConnecting) ||
-        (sid != null && event.sessionId != sid)) {
-      return;
-    }
-    _med.liveVoiceState = event.state;
-    if (event.state == 'interrupted') {
-      unawaited(BistreHostBridge.stopAudioPlayback());
-      _med.liveVoiceState = 'listening';
-    } else if (event.state == 'error' || event.state == 'closed') {
-      if (event.state == 'error') {
-        _med.liveVoiceError = FolioControllerBase.extractDiagKey(
-          event.detail ?? '',
-        );
-      }
-      _med.liveVoiceSessionId = null;
-      unawaited(_stopMicAndResetAmplitude());
-    }
-    _notifyVoiceControls();
-  }
-
   void handleLiveVoiceTranscriptEvent(LiveVoiceTranscriptEvent event) {
-    if (_ses.disposed || event.sessionId != _med.liveVoiceSessionId) return;
-    final isUser = event.role == 'user';
-    final reset =
-        event.isFinal ||
-        isUser != _med.liveVoiceTranscriptIsUser ||
-        _med.liveVoiceTranscript.length > 600;
-    _med.setLiveVoiceTranscript(
-      reset ? event.text : '${_med.liveVoiceTranscript}${event.text}',
-      isUser: isUser,
-    );
+    if (_ses.disposed) return;
+    if (_med.liveVoiceLifecycle case LiveVoiceActive(:final sessionId)
+        when sessionId == event.sessionId) {
+      final isUser = event.role == 'user';
+      final reset =
+          event.isFinal ||
+          isUser != _med.liveVoiceTranscriptIsUser ||
+          _med.liveVoiceTranscript.length > 600;
+      _med.setLiveVoiceTranscript(
+        reset ? event.text : '${_med.liveVoiceTranscript}${event.text}',
+        isUser: isUser,
+      );
+    }
   }
 
   void handleLiveVoiceAudioEvent(LiveVoiceAudioEvent event) {
-    if (_ses.disposed || event.sessionId != _med.liveVoiceSessionId) return;
-    try {
-      final wav = base64Decode(event.wavBase64);
-      if (wav.isNotEmpty) unawaited(BistreHostBridge.playWavBytes(wav));
-    } on FormatException catch (e) {
-      _folio.noteNonFatal('live_voice_audio_decode', e);
+    if (_ses.disposed) return;
+    if (_med.liveVoiceLifecycle case LiveVoiceActive(:final sessionId)
+        when sessionId == event.sessionId) {
+      try {
+        final wav = base64Decode(event.wavBase64);
+        if (wav.isNotEmpty) unawaited(BistreHostBridge.playWavBytes(wav));
+      } on FormatException catch (e) {
+        _folio.noteNonFatal('live_voice_audio_decode', e);
+      }
     }
   }
 }

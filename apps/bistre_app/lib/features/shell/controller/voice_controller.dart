@@ -35,8 +35,8 @@ abstract class _VoiceControllerBase {
   bool get dictatingActive => _med.dictatingActive;
   bool get dictatingTranscribing => _med.dictatingTranscribing;
   bool get dictationPaused => _ses.chatState.dictationPaused;
-  bool get liveVoiceHandsFree => _ses.chatState.liveVoiceHandsFree;
-  bool get liveVoiceActive => _med.liveVoiceSessionId != null;
+  bool get liveVoiceHandsFree => _med.liveVoiceHandsFree;
+  bool get liveVoiceActive => _med.liveVoiceActive;
   bool get liveVoiceConnecting => _med.liveVoiceConnecting;
   String? get liveVoiceSessionId => _med.liveVoiceSessionId;
   String get liveVoiceState => _med.liveVoiceState;
@@ -224,7 +224,7 @@ class VoiceController extends _VoiceControllerBase with _VoiceLiveSession {
       await stopDictation();
       return null;
     }
-    if (liveVoiceActive) await stopLiveVoice();
+    if (liveVoiceActive || liveVoiceConnecting) await stopLiveVoice();
     if (_ses.disposed) return null;
     final seq = ++_ses.chatState.dictationSeq;
     _ses.chatState.dictationPaused = false;

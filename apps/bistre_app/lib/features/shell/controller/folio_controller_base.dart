@@ -403,9 +403,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
     unawaited(flushPendingDraft());
     BistreHostBridge.detachMicPcmListener();
     unawaited(BistreHostBridge.stopMicCapture());
-    if (media.liveVoiceSessionId case final activeVoiceId?) {
-      media.liveVoiceSessionId = null;
-      unawaited(gateway.stopLiveVoiceSession(activeVoiceId));
+    if (media.resetLiveVoiceToIdle() case LiveVoiceActive(:final sessionId)) {
+      unawaited(gateway.stopLiveVoiceSession(sessionId));
     }
     stores.dispose();
     super.dispose();
