@@ -77,8 +77,29 @@ class MainActivity : FlutterActivity() {
             cacheDirProvider = { cacheDir },
             ioExecutor = lifecycleCoordinator.asGuardedExecutor(),
             mainHandler = lifecycleCoordinator.handler,
-            onPlaybackFailed = { mediaPlaybackFailed() },
+            onPlaybackFailed = { mediaPlaybackFailed(null) },
             audioFocusController = obtainAudioFocusController(),
+            onPlaybackProgress = { positionMs, durationMs, isPlaying ->
+                lifecycleCoordinator.invokeChannelMethod(
+                    HOST_CHANNEL,
+                    AndroidHostContract.CALLBACK_MEDIA_PLAYBACK_PROGRESS,
+                    mapOf(
+                        "positionMs" to positionMs,
+                        "durationMs" to durationMs,
+                        "isPlaying" to isPlaying,
+                    ),
+                )
+            },
+            onPlaybackCompleted = {
+                lifecycleCoordinator.invokeChannelMethod(
+                    HOST_CHANNEL,
+                    AndroidHostContract.CALLBACK_MEDIA_PLAYBACK_COMPLETED,
+                    null,
+                )
+            },
+            onPlaybackFailedWithDetail = { detail ->
+                mediaPlaybackFailed(detail)
+            },
         ).also { audioPlayer = it }
 
     private fun obtainTtsController(): AndroidTtsController =
@@ -351,11 +372,12 @@ class MainActivity : FlutterActivity() {
             .isSuccess
     }
 
-    private fun mediaPlaybackFailed() {
+    private fun mediaPlaybackFailed(detail: String? = null) {
+        val payload = if (detail.isNullOrBlank()) null else mapOf("message" to detail)
         lifecycleCoordinator.invokeChannelMethod(
             HOST_CHANNEL,
             AndroidHostContract.CALLBACK_MEDIA_PLAYBACK_FAILED,
-            null,
+            payload,
         )
     }
 

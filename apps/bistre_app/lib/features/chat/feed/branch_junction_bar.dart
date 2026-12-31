@@ -247,10 +247,14 @@ Widget buildPassageBranchPager(
             semanticsLabel: '$indicator, ${l10n.t(L10nKey.chatBranchesTitle)}',
             expanded: navigatorOpen,
             onTap: onOpenNavigator,
-            builder: (_, hov, foc) => bistrePanel(
-              hov || foc || navigatorOpen ? theme.hoverTint : null,
-              radius: BistreRadius.tiny,
-              child: counterText,
+            builder: (_, hov, foc) => Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: bistrePanel(
+                hov || foc || navigatorOpen ? theme.hoverTint : null,
+                radius: BistreRadius.tiny,
+                child: counterText,
+              ),
             ),
           ),
         );
@@ -262,7 +266,7 @@ Widget buildPassageBranchPager(
       final tightScale =
           MediaQuery.sizeOf(context).width < 360 && textScaleOf(context) >= 1.5;
       final btnDim = tightScale ? 26.0 : (touch ? 32.0 : 24.0);
-      final rowGap = tightScale ? 2.0 : (touch ? 8.0 : 0.0);
+      final rowGap = tightScale ? 0.0 : (touch ? 2.0 : 0.0);
       Widget navBtn(BistreUiIcon icon, L10nKey key, VoidCallback? onPressed) =>
           BistreIconButton(
             icon: icon,

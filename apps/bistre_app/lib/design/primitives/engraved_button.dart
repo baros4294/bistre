@@ -314,7 +314,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               hovered: hovered,
               pressed: pressed,
             );
-            return EaseDecoration(
+            final surface = EaseDecoration(
               snap: pressed,
               decoration: bistreBox(
                 color: palette.bg,
@@ -331,6 +331,12 @@ class _EngravedButtonState extends State<EngravedButton> {
                 fg: palette.fg,
               ),
             ).constrain(minHeight: minH, minWidth: 40);
+            return widget.expand
+                ? Center(
+                    heightFactor: 1.0,
+                    child: SizedBox(width: double.infinity, child: surface),
+                  )
+                : Center(widthFactor: 1.0, heightFactor: 1.0, child: surface);
           },
         ),
       ),

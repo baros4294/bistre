@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -29,9 +31,12 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   void setUserScrolling(bool active) {
     if (_disposed || _userScrolling == active) return;
     _userScrolling = active;
-    if (!active && (_textCh.hasPending || _thinkingCh.hasPending)) {
-      _lastPublishFrame = null;
-      _schedule();
+    if (!active) {
+      _cancelThrottleTimer();
+      if (_textCh.hasPending || _thinkingCh.hasPending) {
+        _lastPublishFrame = null;
+        _schedule();
+      }
     }
   }
 
@@ -63,6 +68,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   final _LiveChannel _textCh = _LiveChannel();
   final _LiveChannel _thinkingCh = _LiveChannel();
   int? _frameCallbackId;
+  Timer? _throttleTimer;
   Duration? _lastFrame;
   Duration? _lastPublishFrame;
 
@@ -170,6 +176,23 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
           .accessibilityFeatures
           .disableAnimations;
 
+  void _cancelThrottleTimer() {
+    _throttleTimer?.cancel();
+    _throttleTimer = null;
+  }
+
+  void _scheduleThrottleTimer(Duration delay) {
+    if (_disposed || _throttleTimer != null) return;
+    _throttleTimer = Timer(delay, () {
+      _throttleTimer = null;
+      if (_disposed) return;
+      if (value == null || (!_textCh.hasPending && !_thinkingCh.hasPending)) {
+        return;
+      }
+      _scheduleFrame();
+    });
+  }
+
   void _scheduleFrame() => _frameCallbackId ??= SchedulerBinding.instance
       .scheduleFrameCallback(_onVsyncFrame);
 
@@ -181,6 +204,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
       flush();
       return;
     }
+    if (_throttleTimer != null) return;
     _scheduleFrame();
   }
 
@@ -210,11 +234,15 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
       return;
     }
     final interval = _effectiveMinInterval;
-    if (interval > Duration.zero &&
-        _lastPublishFrame != null &&
-        timestamp - _lastPublishFrame! < interval) {
-      _scheduleFrame();
-      return;
+    if (interval > Duration.zero && _lastPublishFrame != null) {
+      final elapsed = timestamp - _lastPublishFrame!;
+      if (elapsed < interval) {
+        final remaining = elapsed < Duration.zero
+            ? interval
+            : interval - elapsed;
+        _scheduleThrottleTimer(remaining);
+        return;
+      }
     }
     if (_pacingActive) {
       _revealFrame(timestamp, turn);
@@ -261,6 +289,7 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
   }
 
   void _stopFrameCallback() {
+    _cancelThrottleTimer();
     final id = _frameCallbackId;
     if (id != null) {
       SchedulerBinding.instance.cancelFrameCallbackWithId(id);

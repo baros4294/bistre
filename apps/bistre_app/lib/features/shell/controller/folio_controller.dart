@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
 import '../../../platform/pasted_file_staging.dart';
+import '../../chat/audio/audio_playback_session.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'agent_run_controller.dart';
 import 'assistant_catalog_controller.dart';
@@ -133,6 +134,8 @@ class FolioController extends FolioControllerBase
       _lazy('threadSearchController', ThreadSearchController.new);
   ThreadTransferController get threadTransferController =>
       _lazy('threadTransferController', ThreadTransferController.new);
+  AudioPlaybackSession get audioPlaybackSession =>
+      threadTransferController.audioSession;
   ProviderCatalogController get providerCatalogController =>
       _lazy('providerCatalogController', ProviderCatalogController.new);
   ModelCatalogController get modelCatalogController =>
@@ -262,6 +265,10 @@ class FolioController extends FolioControllerBase
   @override
   void dispose() {
     if (disposed) return;
+    final transfer = _lazyControllers['threadTransferController'];
+    if (transfer is ThreadTransferController) {
+      transfer.dispose();
+    }
     unawaited(PastedFileStaging.wipeOwner(this, dataDir: session.bootDataDir));
     super.dispose();
   }

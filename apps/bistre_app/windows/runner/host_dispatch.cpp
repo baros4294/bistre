@@ -367,12 +367,99 @@ void DispatchDesktopHostCall(
                                    "Retry after the window finishes starting."));
       return;
     }
+    double playback_rate = 1.0;
+    auto rate_it = args->find(flutter::EncodableValue("playbackRate"));
+    if (rate_it != args->end()) {
+      if (const auto* d = std::get_if<double>(&rate_it->second)) {
+        playback_rate = *d;
+      } else if (const auto* i = std::get_if<int32_t>(&rate_it->second)) {
+        playback_rate = static_cast<double>(*i);
+      } else if (const auto* i64 = std::get_if<int64_t>(&rate_it->second)) {
+        playback_rate = static_cast<double>(*i64);
+      }
+    }
     HostError err;
     ReplyBoolOrError(
         media->Play(ctx.hwnd, Utf8ToWide(GetStringArg(*args, "path")),
                     Utf8ToWide(GetStringArg(*args, "title")),
-                    GetBoolArg(*args, "video", false), &err),
+                    GetBoolArg(*args, "video", false),
+                    GetIntArg(*args, "startPositionMs", 0), playback_rate,
+                    &err),
         err, *result);
+    return;
+  }
+  if (method == "pauseAudioPlayback") {
+    HostMedia* media = ctx.peek_media ? ctx.peek_media() : nullptr;
+    result->Success(flutter::EncodableValue(media != nullptr && media->Pause()));
+    return;
+  }
+  if (method == "resumeAudioPlayback") {
+    HostMedia* media = ctx.peek_media ? ctx.peek_media() : nullptr;
+    result->Success(flutter::EncodableValue(media != nullptr && media->Resume()));
+    return;
+  }
+  if (method == "seekAudioPlayback" && args != nullptr) {
+    HostMedia* media = ctx.peek_media ? ctx.peek_media() : nullptr;
+    const int64_t pos_ms = GetIntArg(*args, "positionMs", 0);
+    result->Success(
+        flutter::EncodableValue(media != nullptr && media->Seek(pos_ms)));
+    return;
+  }
+  if (method == "setAudioPlaybackRate" && args != nullptr) {
+    HostMedia* media = ctx.peek_media ? ctx.peek_media() : nullptr;
+    double rate = 1.0;
+    auto rate_it = args->find(flutter::EncodableValue("rate"));
+    if (rate_it != args->end()) {
+      if (const auto* d = std::get_if<double>(&rate_it->second)) {
+        rate = *d;
+      } else if (const auto* i = std::get_if<int32_t>(&rate_it->second)) {
+        rate = static_cast<double>(*i);
+      } else if (const auto* i64 = std::get_if<int64_t>(&rate_it->second)) {
+        rate = static_cast<double>(*i64);
+      }
+    }
+    result->Success(
+        flutter::EncodableValue(media != nullptr && media->SetRate(rate)));
+    return;
+  }
+  if (method == "probeAudioFile" && args != nullptr) {
+    const std::wstring path = Utf8ToWide(GetStringArg(*args, "path"));
+    const int bar_count =
+        static_cast<int>(GetIntArg(*args, "barCount", 44));
+    auto shared_result =
+        std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(
+            std::move(result));
+    auto host_alive = ctx.host_alive;
+    auto post_task = ctx.post_platform_task;
+    HostMedia::ProbeAudioFileAsync(
+        path, bar_count,
+        [shared_result, host_alive, post_task](HostAudioProbeResult probe) mutable {
+          auto deliver = [shared_result, host_alive,
+                          probe = std::move(probe)]() {
+            if (host_alive && !host_alive->load(std::memory_order_acquire)) {
+              return;
+            }
+            if (!probe.ok) {
+              ReplyHostError(*shared_result, probe.error);
+              return;
+            }
+            flutter::EncodableList bars_list;
+            bars_list.reserve(probe.bars.size());
+            for (double v : probe.bars) {
+              bars_list.emplace_back(v);
+            }
+            flutter::EncodableMap out;
+            out[flutter::EncodableValue("durationMs")] =
+                flutter::EncodableValue(probe.duration_ms);
+            out[flutter::EncodableValue("peaks")] =
+                flutter::EncodableValue(std::move(bars_list));
+            shared_result->Success(flutter::EncodableValue(std::move(out)));
+          };
+          if (post_task && post_task(deliver)) {
+            return;
+          }
+          deliver();
+        });
     return;
   }
   if (method == "computerUse" && args != nullptr) {

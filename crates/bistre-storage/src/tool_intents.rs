@@ -12,7 +12,9 @@ use crate::thread_repo::exec_cached;
 
 pub use bistre_protocol::storage_dto::{ToolExecutionIntent, ToolIntentState};
 
-fn map_tool_intent_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ToolExecutionIntent> {
+pub(crate) fn map_tool_intent_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<ToolExecutionIntent> {
     Ok(ToolExecutionIntent {
         run_id: row.get(0)?,
         tool_call_id: row.get(1)?,
@@ -22,6 +24,46 @@ fn map_tool_intent_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ToolExecutio
             .unwrap_or(ToolIntentState::Indeterminate),
         updated_at_ms: row.get(5)?,
     })
+}
+
+pub(crate) fn load_active_tool_intents_batch(
+    conn: &Connection,
+    run_ids: &[&str],
+) -> BistreResult<std::collections::HashMap<String, Vec<ToolExecutionIntent>>> {
+    let mut by_run: std::collections::HashMap<String, Vec<ToolExecutionIntent>> =
+        std::collections::HashMap::new();
+    for chunk in run_ids.chunks(64) {
+        let placeholders = vec!["?"; chunk.len()].join(", ");
+        let sql = format!(
+            "SELECT run_id, tool_call_id, idempotency_key, replay_safe, state, updated_at_ms FROM tool_execution_intents WHERE state IN ('pending', 'executing', 'indeterminate') AND run_id IN ({placeholders}) ORDER BY updated_at_ms ASC, tool_call_id ASC"
+        );
+        let rows = crate::query_all(
+            conn,
+            &sql,
+            rusqlite::params_from_iter(chunk.iter()),
+            map_tool_intent_row,
+        )?;
+        for intent in rows {
+            by_run
+                .entry(intent.run_id.clone())
+                .or_default()
+                .push(intent);
+        }
+    }
+    Ok(by_run)
+}
+
+/// Fails `pending` intents whose owning run is no longer resumable or halted (for example
+/// Wallet Shield blocked, orphaned `WaitingApproval`, interrupted subagent, or terminal runs).
+pub(crate) fn fail_non_resumable_pending_intents_in_tx(
+    tx: &Transaction<'_>,
+    now_ms: i64,
+) -> BistreResult<usize> {
+    exec_cached(
+        tx,
+        "UPDATE tool_execution_intents SET state = 'failed', updated_at_ms = ?1 WHERE state = 'pending' AND NOT EXISTS (SELECT 1 FROM agent_runs WHERE agent_runs.id = tool_execution_intents.run_id AND agent_runs.status IN ('running', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt'))",
+        [now_ms],
+    )
 }
 
 /// Recovers in-flight `tool_execution_intents` atomically inside boot recovery's `BEGIN IMMEDIATE` tx:

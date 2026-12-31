@@ -22,6 +22,8 @@ object AndroidHostContract {
     const val CALLBACK_MIC_PCM_CHUNK = "onMicPcmChunk"
     const val CALLBACK_DICTATION_PARTIAL = "onDictationPartial"
     const val CALLBACK_MEDIA_PLAYBACK_FAILED = "onMediaPlaybackFailed"
+    const val CALLBACK_MEDIA_PLAYBACK_PROGRESS = "onMediaPlaybackProgress"
+    const val CALLBACK_MEDIA_PLAYBACK_COMPLETED = "onMediaPlaybackCompleted"
 
     val DESKTOP_HOST_CALLBACKS: Set<String> = setOf(
         CALLBACK_FLUTTER_UI_DISPLAYED,
@@ -33,6 +35,8 @@ object AndroidHostContract {
         CALLBACK_MIC_PCM_CHUNK,
         CALLBACK_DICTATION_PARTIAL,
         CALLBACK_MEDIA_PLAYBACK_FAILED,
+        CALLBACK_MEDIA_PLAYBACK_PROGRESS,
+        CALLBACK_MEDIA_PLAYBACK_COMPLETED,
     )
 
     // Dart-to-Host cold-start replay, display gate, and idle compaction methods on `bistre/desktop_host`.

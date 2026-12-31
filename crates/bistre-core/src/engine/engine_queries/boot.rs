@@ -220,27 +220,70 @@ pub(super) fn run_background_integrity_with_reclaim(
     storage.verify_integrity_background()
 }
 
-/// Runs interrupted-run recovery during engine open, logging any non-fatal failure,
-/// and schedules deferred background storage verification on clean-booted databases.
-pub(crate) fn recover_interrupted_on_boot(
-    storage: &Arc<StorageHandle>,
+/// Broadcasts reconciled run transitions and diagnostics from an atomic cold-boot sweep,
+/// returning `(run_id, thread_id)` pairs that must resume or wait asynchronously.
+pub(crate) fn broadcast_cold_boot_batch(
     events_tx: &tokio::sync::broadcast::Sender<crate::BroadcastEvent>,
-) {
-    match crate::durability::recover_interrupted_runs(storage, events_tx) {
-        Ok(report) => {
-            let now_ms = turn_context::utc_now_unix_ms();
-            if let Err(err) = crate::engine::run_machine::recovery::consume_boot_recovery_report(
-                storage, events_tx, report, now_ms,
-            ) {
-                crate::events::warn_err(&err, "consuming boot recovery report failed");
+    batch: bistre_storage::InterruptedRecoveryBatch,
+) -> Vec<(String, String)> {
+    for run in batch.recovered_runs {
+        crate::events::emit(
+            events_tx,
+            bistre_protocol::EngineEvent::RunStateChanged { run },
+        );
+    }
+    for (key, detail) in batch.diagnostics {
+        crate::events::emit_diag(events_tx, key, detail);
+    }
+    batch
+        .actions
+        .into_iter()
+        .filter_map(|action| match action {
+            bistre_protocol::run_machine::RecoveryAction::AutoResume { run_id, thread_id }
+            | bistre_protocol::run_machine::RecoveryAction::WaitUntil {
+                run_id, thread_id, ..
+            } => Some((run_id, thread_id)),
+            bistre_protocol::run_machine::RecoveryAction::BlockedByWalletShield { .. }
+            | bistre_protocol::run_machine::RecoveryAction::IndeterminateHalt { .. } => None,
+        })
+        .collect()
+}
+
+/// Runs unified atomic cold-boot reconciliation synchronously inside `InProcessEngine::open`
+/// so `boot_snapshot` always reads reconciled states, schedules returned `AutoResume` and
+/// `WaitUntil` workers asynchronously on the engine runtime, and queues deferred background
+/// storage integrity verification on clean-booted databases.
+pub(crate) fn reconcile_cold_boot_on_open(engine: &Arc<InProcessEngine>) {
+    let now_ms = engine.engine_now_unix_ms();
+    match engine.storage.reconcile_cold_boot_atomic(now_ms) {
+        Ok(batch) => {
+            let resumable = broadcast_cold_boot_batch(&engine.events_tx, batch);
+            if !resumable.is_empty()
+                && let Ok(handle) = tokio::runtime::Handle::try_current()
+            {
+                let weak_engine = Arc::downgrade(engine);
+                crate::task_spawn::spawn_on_erased(&handle, async move {
+                    let Some(eng) = weak_engine.upgrade() else {
+                        return;
+                    };
+                    if eng.storage.is_shutting_down() {
+                        return;
+                    }
+                    for (run_id, thread_id) in resumable {
+                        if eng.storage.is_shutting_down() {
+                            break;
+                        }
+                        eng.resume_auto_resumed_run_async(&run_id, &thread_id).await;
+                    }
+                });
             }
         }
         Err(err) => {
-            crate::events::warn_err(&err, "boot recovery of interrupted agent runs failed");
+            crate::events::warn_err(&err, "atomic cold-boot recovery failed");
         }
     }
-    if storage.boot_integrity_skipped() {
-        spawn_deferred_integrity_check(Arc::downgrade(storage), events_tx.clone());
+    if engine.storage.boot_integrity_skipped() {
+        spawn_deferred_integrity_check(Arc::downgrade(&engine.storage), engine.events_tx.clone());
     }
 }
 

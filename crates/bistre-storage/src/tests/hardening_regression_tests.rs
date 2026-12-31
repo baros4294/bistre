@@ -205,8 +205,12 @@ fn recovery_interrupts_empty_tool_name_orphaned_terminal_run_steps() -> TestResu
         },
     )?;
 
-    let batch = storage.recover_interrupted_runs_atomic(&["read"])?;
+    let batch = storage.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch.interrupted_non_idempotent_steps, 2);
+    assert_eq!(
+        storage.get_agent_run(&active_run.id)?.map(|r| r.status),
+        Some(RunStatus::IndeterminateHalt)
+    );
     assert_eq!(
         storage
             .list_run_steps(&active_run.id)?
@@ -222,9 +226,13 @@ fn recovery_interrupts_empty_tool_name_orphaned_terminal_run_steps() -> TestResu
         Some(RunStepStatus::Interrupted)
     );
 
-    let second = storage.recover_interrupted_runs_atomic(&["read"])?;
+    let second = storage.reconcile_cold_boot_atomic(3_000)?;
     assert_eq!(second.interrupted_non_idempotent_steps, 0);
     assert_eq!(second.recovered_runs.len(), 0);
+    assert_eq!(
+        storage.get_agent_run(&active_run.id)?.map(|r| r.status),
+        Some(RunStatus::IndeterminateHalt)
+    );
     Ok(())
 }
 

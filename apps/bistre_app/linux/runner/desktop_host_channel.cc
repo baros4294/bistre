@@ -1,5 +1,8 @@
 #include "desktop_host_channel.h"
 
+#include <atomic>
+#include <memory>
+
 #include "desktop_host_dialogs.h"
 #include "desktop_host_raii.h"
 #include "desktop_host_window.h"
@@ -21,6 +24,7 @@ struct DesktopHostChannel {
   DesktopHostMethodHandler app_handler = nullptr;
   gpointer app_user_data = nullptr;
   GQueue* pending_handoffs = nullptr;
+  std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 namespace {
@@ -69,6 +73,64 @@ FlMethodResponse* consume_pending_handoffs(DesktopHostChannel* host) {
   return FL_METHOD_RESPONSE(fl_method_success_response_new(list));
 }
 
+gint64 lookup_int_arg(FlValue* args, const gchar* key, gint64 fallback) {
+  if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) return fallback;
+  FlValue* val = fl_value_lookup_string(args, key);
+  if (val == nullptr) return fallback;
+  if (fl_value_get_type(val) == FL_VALUE_TYPE_INT) return fl_value_get_int(val);
+  if (fl_value_get_type(val) == FL_VALUE_TYPE_FLOAT) {
+    return static_cast<gint64>(fl_value_get_float(val));
+  }
+  return fallback;
+}
+
+gdouble lookup_double_arg(FlValue* args, const gchar* key, gdouble fallback) {
+  if (args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) return fallback;
+  FlValue* val = fl_value_lookup_string(args, key);
+  if (val == nullptr) return fallback;
+  if (fl_value_get_type(val) == FL_VALUE_TYPE_FLOAT) return fl_value_get_float(val);
+  if (fl_value_get_type(val) == FL_VALUE_TYPE_INT) {
+    return static_cast<gdouble>(fl_value_get_int(val));
+  }
+  return fallback;
+}
+
+struct AsyncProbeContext {
+  std::shared_ptr<std::atomic<bool>> alive;
+  FlMethodCall* call;
+};
+
+void probe_audio_done_cb(gboolean ok,
+                         gint64 duration_ms,
+                         const gdouble* peaks,
+                         gsize peak_count,
+                         const gchar* error_message,
+                         gpointer user_data) {
+  auto* ctx = static_cast<AsyncProbeContext*>(user_data);
+  if (ctx == nullptr) return;
+  if (ctx->alive && ctx->alive->load(std::memory_order_acquire) && ctx->call != nullptr) {
+    if (ok && duration_ms > 0 && peaks != nullptr && peak_count > 0) {
+      g_autoptr(FlValue) peak_list = fl_value_new_list();
+      for (gsize i = 0; i < peak_count; ++i) {
+        fl_value_append_take(peak_list, fl_value_new_float(peaks[i]));
+      }
+      g_autoptr(FlValue) result = fl_value_new_map();
+      fl_value_set_string_take(result, "durationMs", fl_value_new_int(duration_ms));
+      fl_value_set_string_take(result, "peaks", fl_value_ref(peak_list));
+      g_autoptr(FlMethodResponse) response =
+          FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+      desktop_host_channel_respond(ctx->call, response, "probeAudioFile");
+    } else {
+      g_autoptr(FlMethodResponse) response = make_host_error(
+          "linux_media_probe_failed",
+          error_message != nullptr ? error_message : "Failed to probe audio file");
+      desktop_host_channel_respond(ctx->call, response, "probeAudioFile");
+    }
+  }
+  if (ctx->call != nullptr) g_object_unref(ctx->call);
+  delete ctx;
+}
+
 FlMethodResponse* handle_sync_host_method(DesktopHostChannel* host, GtkWindow* window,
                                           const gchar* method, FlValue* args, gboolean has_map) {
   if (has_map && g_strcmp0(method, "playMediaFile") == 0) {
@@ -77,11 +139,27 @@ FlMethodResponse* handle_sync_host_method(DesktopHostChannel* host, GtkWindow* w
       return make_host_error("linux_media_invalid_path",
                              "playMediaFile requires a non-empty local path");
     }
-    if (host_media_play(path)) {
+    const gint64 start_ms = lookup_int_arg(args, "startPositionMs", 0);
+    const gdouble rate = lookup_double_arg(args, "playbackRate", 1.0);
+    if (host_media_play(path, start_ms, rate)) {
       return make_bool_success(TRUE);
     }
     return make_host_error("linux_media_play_failed",
                            "Failed to start media playback for requested file");
+  }
+  if (g_strcmp0(method, "pauseAudioPlayback") == 0) {
+    return make_bool_success(host_media_pause());
+  }
+  if (g_strcmp0(method, "resumeAudioPlayback") == 0) {
+    return make_bool_success(host_media_resume());
+  }
+  if (has_map && g_strcmp0(method, "seekAudioPlayback") == 0) {
+    const gint64 pos_ms = lookup_int_arg(args, "positionMs", 0);
+    return make_bool_success(host_media_seek(pos_ms));
+  }
+  if (has_map && g_strcmp0(method, "setAudioPlaybackRate") == 0) {
+    const gdouble rate = lookup_double_arg(args, "rate", 1.0);
+    return make_bool_success(host_media_set_rate(rate));
   }
   if (g_strcmp0(method, "stopAudioPlayback") == 0) {
     host_media_stop();
@@ -145,6 +223,20 @@ void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_
         &host->dialog_state, window, call, args, GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
     return;
   }
+  if (has_map && g_strcmp0(method, "probeAudioFile") == 0) {
+    const gchar* path = lookup_optional_string(args, "path");
+    if (path == nullptr || *path == '\0') {
+      g_autoptr(FlMethodResponse) response = make_host_error(
+          "linux_media_invalid_path", "probeAudioFile requires a non-empty local path");
+      desktop_host_channel_respond(call, response, "probeAudioFile");
+      return;
+    }
+    const gint bar_count = static_cast<gint>(lookup_int_arg(args, "barCount", 44));
+    g_object_ref(call);
+    auto* ctx = new AsyncProbeContext{host->alive, call};
+    host_media_probe_async(path, bar_count, probe_audio_done_cb, ctx);
+    return;
+  }
   if (host->app_handler != nullptr &&
       host->app_handler(method, call, host->app_user_data)) {
     return;
@@ -173,11 +265,36 @@ void drag_data_received_cb(GtkWidget* widget, GdkDragContext* context, gint x,
   gtk_drag_finish(context, count > 0 && channel != nullptr, FALSE, time);
 }
 
-// A file that started but cannot be decoded: the app opens it in its default app.
-void media_failed_cb(gpointer user_data) {
+void media_progress_cb(gint64 position_ms,
+                       gint64 duration_ms,
+                       gboolean is_playing,
+                       gpointer user_data) {
   if (user_data == nullptr) return;
-  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(user_data), "onMediaPlaybackFailed",
-                                  nullptr, nullptr, nullptr, nullptr);
+  g_autoptr(FlValue) payload = fl_value_new_map();
+  fl_value_set_string_take(payload, "positionMs", fl_value_new_int(position_ms));
+  fl_value_set_string_take(payload, "durationMs", fl_value_new_int(duration_ms));
+  fl_value_set_string_take(payload, "isPlaying", fl_value_new_bool(is_playing));
+  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(user_data),
+                                  "onMediaPlaybackProgress", payload, nullptr,
+                                  nullptr, nullptr);
+}
+
+void media_completed_cb(gint64 duration_ms, gpointer user_data) {
+  if (user_data == nullptr) return;
+  g_autoptr(FlValue) payload = fl_value_new_map();
+  fl_value_set_string_take(payload, "durationMs", fl_value_new_int(duration_ms));
+  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(user_data),
+                                  "onMediaPlaybackCompleted", payload, nullptr,
+                                  nullptr, nullptr);
+}
+
+void media_failed_cb(const gchar* message, gpointer user_data) {
+  if (user_data == nullptr) return;
+  g_autoptr(FlValue) payload =
+      message != nullptr ? fl_value_new_string(message) : nullptr;
+  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(user_data),
+                                  "onMediaPlaybackFailed", payload, nullptr,
+                                  nullptr, nullptr);
 }
 
 // 16 kHz mono 16-bit signed LE PCM chunk from Linux mic capture, encoded as Base64.
@@ -236,13 +353,20 @@ DesktopHostChannel* desktop_host_channel_attach(GtkWindow* window,
   host->drag_handler_id =
       g_signal_connect(view, "drag-data-received", G_CALLBACK(drag_data_received_cb), host);
   fl_method_channel_set_method_call_handler(host->channel.get(), host_method_cb, host, nullptr);
-  host_media_init(media_failed_cb, host->channel.get());
+  const HostMediaCallbacks media_cbs{
+      media_progress_cb,
+      media_completed_cb,
+      media_failed_cb,
+      host->channel.get(),
+  };
+  host_media_init(&media_cbs);
   host_mic_set_callback(mic_chunk_cb, host->channel.get());
   return host;
 }
 
 void desktop_host_channel_destroy(DesktopHostChannel* host) {
   if (host == nullptr) return;
+  if (host->alive) host->alive->store(false, std::memory_order_release);
   host->window = nullptr;
   host->app_handler = nullptr;
   host->app_user_data = nullptr;
@@ -263,7 +387,7 @@ void desktop_host_channel_destroy(DesktopHostChannel* host) {
   host_mic_stop();
   host_mic_set_callback(nullptr, nullptr);
   host_media_stop();
-  host_media_init(nullptr, nullptr);
+  host_media_init(nullptr);
 
   if (host->channel) {
     fl_method_channel_set_method_call_handler(host->channel.get(), nullptr, nullptr, nullptr);

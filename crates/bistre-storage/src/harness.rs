@@ -264,6 +264,7 @@ fn load_agent_run(conn: &Connection, id: &str) -> BistreResult<Option<AgentRunRe
 
 #[path = "harness_events.rs"]
 mod events;
+pub(crate) use events::load_incomplete_tool_steps_batch;
 
 #[path = "harness_records.rs"]
 mod records;

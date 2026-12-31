@@ -102,14 +102,14 @@ fn failpoint_before_turn_commit_rolls_back() -> TestResult {
     let branch = storage.list_branch(&thread_id, &user_id)?;
     assert_eq!(branch.len(), 1);
 
-    // Boot recovery marks the run Failed with hydrated WAL text and releases the unsettled reservation.
-    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    // Boot recovery keeps the replay-safe run Running (AutoResume) with hydrated WAL text and releases the unsettled reservation.
+    let batch = storage.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch.recovered_runs.len(), 1);
     let rec = batch
         .recovered_runs
         .first()
         .ok_or("missing recovered run")?;
-    assert_eq!(rec.status, RunStatus::Failed);
+    assert_eq!(rec.status, RunStatus::Running);
     assert_eq!(rec.partial_text_buffer, "streamed-partial");
     assert_eq!(storage.release_all_wallet_reservations()?, 1);
     assert_eq!(storage.sum_wallet_spend_micros()?, MoneyMicros::ZERO);
@@ -164,7 +164,7 @@ fn failpoint_after_turn_commit_consistent_run() -> TestResult {
     }
 
     // Boot recovery sees the run is ALREADY Completed and the wallet is ALREADY settled.
-    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    let batch = storage.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch.recovered_runs.len(), 0);
     assert_eq!(storage.release_all_wallet_reservations()?, 0);
 
@@ -252,7 +252,7 @@ fn manual_continue_commit_unifies_run_wallet() -> TestResult {
     assert_eq!(committed.run.as_ref().map(|r| r.step_index), Some(2));
     assert_eq!(
         storage
-            .recover_interrupted_runs_atomic(&[])?
+            .reconcile_cold_boot_atomic(2_000)?
             .recovered_runs
             .len(),
         0
@@ -308,7 +308,7 @@ fn wal_backpressure_restages_without_gaps() -> TestResult {
     assert_eq!(fp.hit_count("wal_queue_full"), 3);
     drop(fp);
 
-    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    let batch = storage.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch.recovered_runs.len(), 1);
     let rec = batch.recovered_runs.first().ok_or("missing run")?;
     assert_eq!(rec.partial_text_buffer, expected);
@@ -427,7 +427,7 @@ fn waiting_for_tasks_is_active_recovered_on_boot() -> TestResult {
             .all(|r| r.status == RunStatus::WaitingForTasks)
     );
 
-    let batch = storage.recover_interrupted_runs_atomic(&[])?;
+    let batch = storage.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch.recovered_runs.len(), 2);
     let primary_after = storage
         .get_agent_run(&primary.id)?
@@ -435,13 +435,13 @@ fn waiting_for_tasks_is_active_recovered_on_boot() -> TestResult {
     let subagent_after = storage
         .get_agent_run(&subagent.id)?
         .ok_or("missing subagent run")?;
-    assert_eq!(primary_after.status, RunStatus::Failed);
+    assert_eq!(primary_after.status, RunStatus::Running);
     assert_eq!(subagent_after.status, RunStatus::Interrupted);
     assert_eq!(
         subagent_after.stop_reason.as_deref(),
         Some("daemon_restart")
     );
-    assert_eq!(storage.list_agent_runs(None, true, 50)?.len(), 0);
+    assert_eq!(storage.list_agent_runs(None, true, 50)?.len(), 1);
     let _stats = storage.shutdown()?;
     Ok(())
 }

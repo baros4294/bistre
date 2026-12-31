@@ -1,7 +1,7 @@
 part of 'attachment_lightbox_viewer.dart';
 
 Widget _lightboxTap(double minSize, Widget child) =>
-    TapTargetExpander(minSize: minSize, child: child);
+    AdaptiveTapTarget(minSize: minSize, child: child);
 
 extension _AttachmentLightboxBars on _AttachmentViewerModalState {
   Widget _buildHeaderBar(
@@ -12,7 +12,6 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
     final att = _current;
     final metadata = _metadataLine(l10n);
     final hasCopyText = _loadedText != null && _loadedText!.isNotEmpty;
-    final btnTarget = isCompact ? 48.0 : minTapTarget;
     final btnDim = isCompact ? 40.0 : 34.0;
     final accent = theme.reducedEffects
         ? theme.borderControl
@@ -84,37 +83,28 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
             ),
           ),
           if (hasCopyText)
-            _lightboxTap(
-              btnTarget,
-              BistreCopyIconButton(
-                key: const Key('lightbox_copy_text'),
-                size: 14,
-                dimension: btnDim,
-                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                onCopy: _copyLoadedText,
-              ),
+            BistreCopyIconButton(
+              key: const Key('lightbox_copy_text'),
+              size: 14,
+              dimension: btnDim,
+              semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+              onCopy: _copyLoadedText,
             ),
           if (_hasGallery)
-            _lightboxTap(
-              btnTarget,
-              BistreIconButton(
-                key: const Key('lightbox_index_toggle'),
-                icon: BistreUiIcon.search,
-                size: 14,
-                dimension: btnDim,
-                active: _indexOpen,
-                semanticsLabel: l10n.t(L10nKey.viewerIndexToggle),
-                onPressed: _toggleIndex,
-              ),
-            ),
-          _lightboxTap(
-            btnTarget,
-            bistreCloseButton(
-              l10n.t(L10nKey.shellClose),
-              widget.onClose,
-              size: 15,
+            BistreIconButton(
+              key: const Key('lightbox_index_toggle'),
+              icon: BistreUiIcon.search,
+              size: 14,
               dimension: btnDim,
+              active: _indexOpen,
+              semanticsLabel: l10n.t(L10nKey.viewerIndexToggle),
+              onPressed: _toggleIndex,
             ),
+          bistreCloseButton(
+            l10n.t(L10nKey.shellClose),
+            widget.onClose,
+            size: 15,
+            dimension: btnDim,
           ),
         ],
         spacing: 8,
@@ -174,22 +164,39 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
       );
     }
     if (att.mimeType.toLowerCase().startsWith('audio/')) {
+      final session = widget.audioSession;
+      final track = AudioTrackDescriptor(
+        id: att.id.isNotEmpty ? att.id : att.name,
+        path: att.path,
+        title: att.name,
+        sizeBytes: att.sizeBytes,
+        transcript: att.inlineReference,
+      );
       return Padding(
         padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: AudioPlaybackCard(
-              key: ValueKey<String>('lightbox_audio_${att.id}'),
-              title: att.name,
-              sizeBytes: att.sizeBytes,
-              transcript: att.inlineReference,
-              initiallyExpandedTranscript: att.inlineReference.isNotEmpty,
-              reduceMotionOverride: widget.reduceMotionOverride,
-              onPlay: widget.onPlay,
-              onPause: widget.onStop,
-              onCopiedTranscript: widget.onCopied,
-            ),
+            child: session != null
+                ? SessionAudioPlaybackCard(
+                    key: ValueKey<String>('lightbox_audio_${att.id}'),
+                    session: session,
+                    track: track,
+                    initiallyExpandedTranscript: att.inlineReference.isNotEmpty,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                    onCopiedTranscript: widget.onCopied,
+                  )
+                : AudioPlaybackCard(
+                    key: ValueKey<String>('lightbox_audio_${att.id}'),
+                    title: att.name,
+                    sizeBytes: att.sizeBytes,
+                    transcript: att.inlineReference,
+                    initiallyExpandedTranscript: att.inlineReference.isNotEmpty,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                    onPlay: widget.onPlay,
+                    onPause: widget.onStop,
+                    onCopiedTranscript: widget.onCopied,
+                  ),
           ),
         ),
       );
@@ -231,15 +238,12 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
       ])
         if (cb != null)
           isCompact
-              ? _lightboxTap(
-                  target,
-                  BistreIconButton(
-                    icon: i,
-                    size: 15,
-                    dimension: 38,
-                    semanticsLabel: l10n.t(k),
-                    onPressed: cb,
-                  ),
+              ? BistreIconButton(
+                  icon: i,
+                  size: 15,
+                  dimension: 38,
+                  semanticsLabel: l10n.t(k),
+                  onPressed: cb,
                 )
               : EngravedButton(
                   label: l10n.t(k),
@@ -261,19 +265,23 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
           key: key,
           semanticsLabel: l10n.t(sem),
           onTap: onTap,
-          builder: (_, hovered, _) => SizedBox.square(
-            dimension: dim,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: onTap != null && hovered ? theme.hoverTint : null,
-                borderRadius: BistreRadius.control,
-              ),
-              child: Center(
-                child: InkText.compact(
-                  label,
-                  color: onTap != null ? theme.inkPrimary : theme.inkMuted,
-                  fontWeight: FontWeight.w500,
-                  singleLine: true,
+          builder: (_, hovered, _) => Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: SizedBox.square(
+              dimension: dim,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: onTap != null && hovered ? theme.hoverTint : null,
+                  borderRadius: BistreRadius.control,
+                ),
+                child: Center(
+                  child: InkText.compact(
+                    label,
+                    color: onTap != null ? theme.inkPrimary : theme.inkMuted,
+                    fontWeight: FontWeight.w500,
+                    singleLine: true,
+                  ),
                 ),
               ),
             ),
@@ -319,16 +327,13 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
                     _activeIndex < _items.length - 1,
                   ),
                 ])
-                  _lightboxTap(
-                    target,
-                    BistreIconButton(
-                      key: key,
-                      icon: icon,
-                      size: 14,
-                      dimension: navDim,
-                      semanticsLabel: l10n.t(sem),
-                      onPressed: enabled ? () => _stepItem(delta) : null,
-                    ),
+                  BistreIconButton(
+                    key: key,
+                    icon: icon,
+                    size: 14,
+                    dimension: navDim,
+                    semanticsLabel: l10n.t(sem),
+                    onPressed: enabled ? () => _stepItem(delta) : null,
                   ),
               ], spacing: 4),
             if (showZoom)
@@ -349,16 +354,20 @@ extension _AttachmentLightboxBars on _AttachmentViewerModalState {
                         key: const Key('lightbox_zoom_reset'),
                         semanticsLabel: l10n.t(L10nKey.viewerZoomReset),
                         onTap: _zoom.reset,
-                        builder: (_, hovered, _) => Padding(
-                          padding: BistreSpacing.xy(6, 4),
-                          child: InkText.caption(
-                            '${_zoom.percent}%',
-                            color: hovered
-                                ? theme.inkPrimary
-                                : theme.inkSecondary,
-                            fontWeight: FontWeight.w500,
-                            singleLine: true,
-                            tabularFigures: true,
+                        builder: (_, hovered, _) => Center(
+                          widthFactor: 1.0,
+                          heightFactor: 1.0,
+                          child: Padding(
+                            padding: BistreSpacing.xy(6, 4),
+                            child: InkText.caption(
+                              '${_zoom.percent}%',
+                              color: hovered
+                                  ? theme.inkPrimary
+                                  : theme.inkSecondary,
+                              fontWeight: FontWeight.w500,
+                              singleLine: true,
+                              tabularFigures: true,
+                            ),
                           ),
                         ),
                       ),

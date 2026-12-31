@@ -1,4 +1,6 @@
-import 'package:flutter/scheduler.dart';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -10,6 +12,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/folio_message_cards.dart' show middleEllipsis;
 import 'audio_playback_controls.dart';
+import 'audio_playback_session.dart';
 import 'audio_waveform_scrubber.dart';
 
 export 'audio_waveform_geometry.dart'
@@ -25,18 +28,19 @@ enum AudioPlaybackState {
   error,
 }
 
-/// Hairline-framed audio player with narrow 60 fps listenables, VSYNC waveform
-/// scrubber, vertical speed selector, and collapsible transcript.
+/// Hairline-framed audio player bound to external playback state, decoded
+/// waveform peaks, and a narrow [ValueListenable<Duration>] playhead.
 class AudioPlaybackCard extends StatefulWidget {
   const AudioPlaybackCard({
     super.key,
     required this.title,
-    this.duration = const Duration(seconds: 92),
-    this.initialPosition = Duration.zero,
-    this.initialSpeed = 1.0,
-    this.initialState = AudioPlaybackState.idle,
+    this.duration = Duration.zero,
+    this.position = Duration.zero,
+    this.positionListenable,
+    this.speed = 1.0,
+    this.state = AudioPlaybackState.idle,
     this.sizeBytes = 0,
-    this.waveformBars,
+    this.waveformBars = const <double>[],
     this.transcript = '',
     this.errorDetail,
     this.initiallyExpandedTranscript = false,
@@ -52,11 +56,12 @@ class AudioPlaybackCard extends StatefulWidget {
 
   final String title, transcript;
   final String? errorDetail;
-  final Duration duration, initialPosition;
-  final double initialSpeed;
-  final AudioPlaybackState initialState;
+  final Duration duration, position;
+  final ValueListenable<Duration>? positionListenable;
+  final double speed;
+  final AudioPlaybackState state;
   final int sizeBytes;
-  final List<double>? waveformBars;
+  final List<double> waveformBars;
   final bool initiallyExpandedTranscript, reduceMotionOverride;
   final VoidCallback? onPlay, onPause, onCopiedTranscript, onOpenViewer;
   final VoidCallback? onRetry;
@@ -67,115 +72,59 @@ class AudioPlaybackCard extends StatefulWidget {
   State<AudioPlaybackCard> createState() => _AudioPlaybackCardState();
 }
 
-class _AudioPlaybackCardState extends State<AudioPlaybackCard>
-    with SingleTickerProviderStateMixin {
-  late AudioPlaybackState _state = widget.initialState;
-  late double _speed = widget.initialSpeed;
+class _AudioPlaybackCardState extends State<AudioPlaybackCard> {
   late bool _transcriptOpen = widget.initiallyExpandedTranscript;
-  late List<double> _bars =
-      widget.waveformBars ?? deriveAudioWaveformBars(widget.title);
-  late final ValueNotifier<Duration> _positionNotifier =
-      ValueNotifier<Duration>(widget.initialPosition);
+  late final ValueNotifier<Duration> _fallbackPositionNotifier =
+      ValueNotifier<Duration>(widget.position);
   final ValueNotifier<Duration?> _hoverPositionNotifier =
       ValueNotifier<Duration?>(null);
   final GlobalKey<AudioCopyTranscriptButtonState> _copyKey =
       GlobalKey<AudioCopyTranscriptButtonState>();
 
   String _announcement = '';
-  Ticker? _ticker;
-  Duration? _lastTickElapsed;
 
-  @override
-  void initState() {
-    super.initState();
-    _ticker = createTicker(_onTick);
-    _syncTicker();
-  }
+  ValueListenable<Duration> get _activePositionListenable =>
+      widget.positionListenable ?? _fallbackPositionNotifier;
 
   @override
   void didUpdateWidget(covariant AudioPlaybackCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.title != widget.title ||
-        oldWidget.waveformBars != widget.waveformBars) {
-      _bars = widget.waveformBars ?? deriveAudioWaveformBars(widget.title);
-    }
-    if (oldWidget.initialPosition != widget.initialPosition) {
-      _positionNotifier.value = widget.initialPosition;
-    }
-    if (oldWidget.initialState != widget.initialState) {
-      _state = widget.initialState;
-      _syncTicker();
+    if (widget.positionListenable == null &&
+        oldWidget.position != widget.position) {
+      _fallbackPositionNotifier.value = widget.position;
     }
   }
 
   @override
   void dispose() {
-    _ticker?.dispose();
-    _positionNotifier.dispose();
+    _fallbackPositionNotifier.dispose();
     _hoverPositionNotifier.dispose();
     super.dispose();
   }
 
-  void _syncTicker() {
-    _lastTickElapsed = null;
-    if (_state == AudioPlaybackState.playing) {
-      if (_ticker != null && !_ticker!.isActive) _ticker!.start();
-    } else {
-      _ticker?.stop();
-    }
-  }
-
-  void _onTick(Duration elapsed) {
-    final prev = _lastTickElapsed;
-    _lastTickElapsed = elapsed;
-    if (!mounted || prev == null || _state != AudioPlaybackState.playing) {
-      return;
-    }
-    final deltaMs = ((elapsed - prev).inMilliseconds * _speed).round();
-    if (deltaMs <= 0) return;
-    final nextMs = _positionNotifier.value.inMilliseconds + deltaMs;
-    final totalMs = widget.duration.inMilliseconds;
-    if (totalMs > 0 && nextMs >= totalMs) {
-      _ticker?.stop();
-      _lastTickElapsed = null;
-      _positionNotifier.value = widget.duration;
-      setState(() => _state = AudioPlaybackState.paused);
-      widget.onPause?.call();
-      return;
-    }
-    _positionNotifier.value = Duration(milliseconds: nextMs);
-  }
-
   void _togglePlayPause(BistreLocalizationController l10n) {
-    if (_state == AudioPlaybackState.error ||
-        _state == AudioPlaybackState.buffering) {
+    if (widget.state == AudioPlaybackState.error ||
+        widget.state == AudioPlaybackState.buffering) {
       return;
     }
-    final pausing = _state == AudioPlaybackState.playing;
-    if (!pausing &&
-        _positionNotifier.value >= widget.duration &&
-        widget.duration > Duration.zero) {
-      _positionNotifier.value = Duration.zero;
-    }
+    final pausing = widget.state == AudioPlaybackState.playing;
     setState(() {
-      _state = pausing ? AudioPlaybackState.paused : AudioPlaybackState.playing;
       _announcement = l10n.t(
         pausing ? L10nKey.audioStatePaused : L10nKey.audioStatePlaying,
       );
     });
-    _syncTicker();
     (pausing ? widget.onPause : widget.onPlay)?.call();
   }
 
   void _handleSeek(Duration target, BistreLocalizationController l10n) {
     if (!mounted) return;
-    final clamped = Duration(
-      milliseconds: target.inMilliseconds.clamp(
-        0,
-        widget.duration.inMilliseconds,
-      ),
-    );
-    _positionNotifier.value = clamped;
+    final maxMs = widget.duration.inMilliseconds;
+    final clamped = maxMs > 0
+        ? Duration(milliseconds: target.inMilliseconds.clamp(0, maxMs))
+        : Duration.zero;
+    if (widget.positionListenable == null) {
+      _fallbackPositionNotifier.value = clamped;
+    }
     setState(() {
       _announcement = l10n.t(L10nKey.audioSeekAnnouncement, {
         'position': formatAudioTimecode(clamped),
@@ -187,14 +136,13 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
 
   void _handleSpeedSelected(double speed, BistreLocalizationController l10n) {
     setState(() {
-      _speed = speed;
       _announcement =
           '${l10n.t(L10nKey.audioSpeedLabel)} ${formatPlaybackSpeed(speed)}';
     });
     widget.onSpeedChanged?.call(speed);
   }
 
-  Color _railAccent(BistreThemeData theme) => switch (_state) {
+  Color _railAccent(BistreThemeData theme) => switch (widget.state) {
     AudioPlaybackState.playing ||
     AudioPlaybackState.buffering ||
     AudioPlaybackState.transcribing =>
@@ -203,14 +151,17 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
     AudioPlaybackState.idle || AudioPlaybackState.paused => theme.inkMuted,
   };
 
-  String _stateLabel(BistreLocalizationController l10n) => switch (_state) {
-    AudioPlaybackState.playing => l10n.t(L10nKey.audioStatePlaying),
-    AudioPlaybackState.paused => l10n.t(L10nKey.audioStatePaused),
-    AudioPlaybackState.buffering => l10n.t(L10nKey.asyncPanelLoading),
-    AudioPlaybackState.transcribing => l10n.t(L10nKey.audioStateTranscribing),
-    AudioPlaybackState.error => l10n.t(L10nKey.audioStateError),
-    AudioPlaybackState.idle => '',
-  };
+  String _stateLabel(BistreLocalizationController l10n) =>
+      switch (widget.state) {
+        AudioPlaybackState.playing => l10n.t(L10nKey.audioStatePlaying),
+        AudioPlaybackState.paused => l10n.t(L10nKey.audioStatePaused),
+        AudioPlaybackState.buffering => l10n.t(L10nKey.asyncPanelLoading),
+        AudioPlaybackState.transcribing => l10n.t(
+          L10nKey.audioStateTranscribing,
+        ),
+        AudioPlaybackState.error => l10n.t(L10nKey.audioStateError),
+        AudioPlaybackState.idle => '',
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -225,9 +176,9 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
         : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
     final borderColor = theme.reducedEffects
         ? theme.borderControl
-        : _state == AudioPlaybackState.error
+        : widget.state == AudioPlaybackState.error
         ? theme.statusErr.withValues(alpha: theme.isDark ? 0.46 : 0.36)
-        : _state == AudioPlaybackState.playing
+        : widget.state == AudioPlaybackState.playing
         ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.42 : 0.34)
         : theme.borderHairline;
     final accentInk = readableAudioInk(theme, _railAccent(theme), surfaceFill);
@@ -236,7 +187,7 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
     final hasTranscript = trimmedTranscript.isNotEmpty;
     final errorDetail = widget.errorDetail?.trim() ?? '';
     final showErrorRow =
-        _state == AudioPlaybackState.error &&
+        widget.state == AudioPlaybackState.error &&
         (errorDetail.isNotEmpty || widget.onRetry != null);
     final cardBody = bistreColumn([
       BistreLiveStatus.announcer(announcement: _announcement),
@@ -245,14 +196,14 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
           _buildHeaderRow(theme, l10n, accentInk, mutedInk),
           buildAudioPlaybackTransport(
             context,
-            isPlaying: _state == AudioPlaybackState.playing,
+            isPlaying: widget.state == AudioPlaybackState.playing,
             disabled:
-                _state == AudioPlaybackState.error ||
-                _state == AudioPlaybackState.buffering,
-            speed: _speed,
+                widget.state == AudioPlaybackState.error ||
+                widget.state == AudioPlaybackState.buffering,
+            speed: widget.speed,
             duration: widget.duration,
-            bars: _bars,
-            positionListenable: _positionNotifier,
+            bars: widget.waveformBars,
+            positionListenable: _activePositionListenable,
             hoverPositionListenable: _hoverPositionNotifier,
             surfaceFill: surfaceFill,
             accentInk: accentInk,
@@ -338,7 +289,7 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
       if (stateText.isNotEmpty) stateText,
       if (widget.sizeBytes > 0) l10n.fileSize(widget.sizeBytes),
     ];
-    final isError = _state == AudioPlaybackState.error;
+    final isError = widget.state == AudioPlaybackState.error;
     return bistreRow([
       BistreUiIcon.audioLines.glyph(14, accentInk),
       Directionality(
@@ -372,5 +323,83 @@ class _AudioPlaybackCardState extends State<AudioPlaybackCard>
           ),
         ),
     ], spacing: 8);
+  }
+}
+
+/// Binds an [AudioTrackDescriptor] to a shared [AudioPlaybackSession] so feed
+/// cards and the attachment lightbox share one real playback clock, decoded
+/// duration, and waveform cache.
+class SessionAudioPlaybackCard extends StatefulWidget {
+  const SessionAudioPlaybackCard({
+    super.key,
+    required this.session,
+    required this.track,
+    this.initiallyExpandedTranscript = false,
+    this.reduceMotionOverride = false,
+    this.onCopiedTranscript,
+    this.onOpenViewer,
+  });
+
+  final AudioPlaybackSession session;
+  final AudioTrackDescriptor track;
+  final bool initiallyExpandedTranscript;
+  final bool reduceMotionOverride;
+  final VoidCallback? onCopiedTranscript;
+  final VoidCallback? onOpenViewer;
+
+  @override
+  State<SessionAudioPlaybackCard> createState() =>
+      _SessionAudioPlaybackCardState();
+}
+
+class _SessionAudioPlaybackCardState extends State<SessionAudioPlaybackCard> {
+  @override
+  void initState() {
+    super.initState();
+    widget.session.ensureLoaded(widget.track);
+  }
+
+  @override
+  void didUpdateWidget(covariant SessionAudioPlaybackCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session ||
+        oldWidget.track.id != widget.track.id ||
+        oldWidget.track.path != widget.track.path) {
+      widget.session.ensureLoaded(widget.track);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final positionListenable = widget.session.positionListenableFor(
+      widget.track.id,
+    );
+    return ListenableBuilder(
+      listenable: widget.session,
+      builder: (_, _) {
+        final snap = widget.session.snapshotFor(widget.track.id);
+        return AudioPlaybackCard(
+          title: widget.track.title,
+          duration: snap.duration,
+          positionListenable: positionListenable,
+          speed: snap.speed,
+          state: snap.state,
+          sizeBytes: widget.track.sizeBytes,
+          waveformBars: snap.waveformBars,
+          transcript: widget.track.transcript,
+          errorDetail: snap.errorDetail,
+          initiallyExpandedTranscript: widget.initiallyExpandedTranscript,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          onPlay: () => unawaited(widget.session.play(widget.track)),
+          onPause: () => unawaited(widget.session.pause(widget.track.id)),
+          onSeek: (pos) => unawaited(widget.session.seek(widget.track.id, pos)),
+          onSpeedChanged: (s) =>
+              unawaited(widget.session.setSpeed(widget.track.id, s)),
+          onRetry: () => unawaited(widget.session.retry(widget.track)),
+          onCopiedTranscript: widget.onCopiedTranscript,
+          onOpenViewer: widget.onOpenViewer,
+        );
+      },
+    );
   }
 }

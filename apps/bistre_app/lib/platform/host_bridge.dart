@@ -140,6 +140,16 @@ abstract interface class DesktopHostDelegate implements HostAlertDelegate {
   });
 }
 
+/// Periodic playback progress payload emitted by native hosts.
+typedef HostMediaPlaybackProgress = ({
+  int positionMs,
+  int durationMs,
+  bool isPlaying,
+});
+
+/// Decoded audio duration and normalized amplitude peaks from native or WAV probing.
+typedef HostAudioProbeResult = ({int durationMs, List<double> peaks});
+
 /// Cross-platform native host bridge (`bistre/desktop_host` MethodChannel) shared
 /// by Android and Desktop builds without pulling desktop-only chrome, tray, window
 /// bounds, or calm-chime code into Android AOT snapshots.
@@ -162,7 +172,10 @@ class BistreHostBridge {
   static final _micPcmListeners = <void Function(String)>{};
   static final _dictationPartialListeners = <void Function(String)>{};
   static final _filesDroppedListeners = <void Function(List<String>)>{};
-  static final _mediaPlaybackFailedListeners = <VoidCallback>{};
+  static final _mediaPlaybackFailedListeners = <void Function(String?)>{};
+  static final _mediaPlaybackProgressListeners =
+      <void Function(HostMediaPlaybackProgress)>{};
+  static final _mediaPlaybackCompletedListeners = <void Function(int)>{};
   static double _lastMicInputLevel = 0.0;
   static bool _channelHandlerAttached = false;
 
@@ -193,8 +206,43 @@ class BistreHostBridge {
   static Future<void> _handleHostCall(MethodCall call) async {
     switch (call.method) {
       case 'onMediaPlaybackFailed':
-        for (final l in List<VoidCallback>.of(_mediaPlaybackFailedListeners)) {
-          l();
+        final detail = switch (call.arguments) {
+          final String s when s.trim().isNotEmpty => s.trim(),
+          final Map<Object?, Object?> m => (m['message'] as String?)?.trim(),
+          _ => null,
+        };
+        for (final l in List<void Function(String?)>.of(
+          _mediaPlaybackFailedListeners,
+        )) {
+          l(detail);
+        }
+      case 'onMediaPlaybackProgress':
+        if (call.arguments case final Map<Object?, Object?> raw) {
+          final posMs = (raw['positionMs'] as num?)?.toInt() ?? 0;
+          final durMs = (raw['durationMs'] as num?)?.toInt() ?? 0;
+          final playing = raw['isPlaying'] == true;
+          final progress = (
+            positionMs: posMs < 0 ? 0 : posMs,
+            durationMs: durMs < 0 ? 0 : durMs,
+            isPlaying: playing,
+          );
+          for (final l in List<void Function(HostMediaPlaybackProgress)>.of(
+            _mediaPlaybackProgressListeners,
+          )) {
+            l(progress);
+          }
+        }
+      case 'onMediaPlaybackCompleted':
+        final durMs = switch (call.arguments) {
+          final Map<Object?, Object?> m =>
+            ((m['durationMs'] as num?)?.toInt() ?? 0).clamp(0, 1 << 30),
+          final num n => n.toInt().clamp(0, 1 << 30),
+          _ => 0,
+        };
+        for (final l in List<void Function(int)>.of(
+          _mediaPlaybackCompletedListeners,
+        )) {
+          l(durMs);
         }
       case 'onFilesDropped':
         if (call.arguments case final List<Object?> raw) {
@@ -279,11 +327,29 @@ class BistreHostBridge {
     return () => listeners.remove(callback);
   }
 
-  static VoidCallback attachMediaPlaybackFailedListener(VoidCallback cb) =>
-      _attachListener(_mediaPlaybackFailedListeners, cb);
+  static VoidCallback attachMediaPlaybackFailedListener(
+    void Function(String? detail) cb,
+  ) => _attachListener(_mediaPlaybackFailedListeners, cb);
 
-  static void detachMediaPlaybackFailedListener(VoidCallback cb) =>
-      _mediaPlaybackFailedListeners.remove(cb);
+  static void detachMediaPlaybackFailedListener(
+    void Function(String? detail) cb,
+  ) => _mediaPlaybackFailedListeners.remove(cb);
+
+  static VoidCallback attachMediaPlaybackProgressListener(
+    void Function(HostMediaPlaybackProgress progress) cb,
+  ) => _attachListener(_mediaPlaybackProgressListeners, cb);
+
+  static void detachMediaPlaybackProgressListener(
+    void Function(HostMediaPlaybackProgress progress) cb,
+  ) => _mediaPlaybackProgressListeners.remove(cb);
+
+  static VoidCallback attachMediaPlaybackCompletedListener(
+    void Function(int durationMs) cb,
+  ) => _attachListener(_mediaPlaybackCompletedListeners, cb);
+
+  static void detachMediaPlaybackCompletedListener(
+    void Function(int durationMs) cb,
+  ) => _mediaPlaybackCompletedListeners.remove(cb);
 
   static VoidCallback attachFilesDroppedListener(
     void Function(List<String> paths) cb,
@@ -501,13 +567,58 @@ class BistreHostBridge {
     required String path,
     required String title,
     required bool video,
-  }) async =>
+    int startPositionMs = 0,
+    double playbackRate = 1.0,
+  }) async {
+    clearLastHostAudioError();
+    return _isSupportedHost &&
+        await invokeBool('playMediaFile', {
+          'path': path,
+          'title': title,
+          'video': video,
+          'startPositionMs': startPositionMs < 0 ? 0 : startPositionMs,
+          'playbackRate': playbackRate,
+        });
+  }
+
+  static Future<bool> pauseAudioPlayback() async =>
+      _isSupportedHost && await invokeBool('pauseAudioPlayback');
+
+  static Future<bool> resumeAudioPlayback() async =>
+      _isSupportedHost && await invokeBool('resumeAudioPlayback');
+
+  static Future<bool> seekAudioPlayback(Duration position) async {
+    final ms = position.inMilliseconds;
+    return _isSupportedHost &&
+        await invokeBool('seekAudioPlayback', {'positionMs': ms < 0 ? 0 : ms});
+  }
+
+  static Future<bool> setAudioPlaybackRate(double rate) async =>
       _isSupportedHost &&
-      await invokeBool('playMediaFile', {
-        'path': path,
-        'title': title,
-        'video': video,
-      });
+      await invokeBool('setAudioPlaybackRate', {'rate': rate});
+
+  static Future<HostAudioProbeResult?> probeAudioFile({
+    required String path,
+    int barCount = 44,
+  }) async {
+    if (!_isSupportedHost || path.trim().isEmpty) return null;
+    final raw = await invoke<Map<Object?, Object?>?>('probeAudioFile', null, {
+      'path': path,
+      'barCount': barCount,
+    });
+    if (raw == null) return null;
+    final durMs = (raw['durationMs'] as num?)?.toInt() ?? 0;
+    final rawPeaks = raw['peaks'];
+    if (durMs <= 0 || rawPeaks is! List<Object?> || rawPeaks.isEmpty) {
+      return null;
+    }
+    final peaks = <double>[
+      for (final item in rawPeaks)
+        if (item is num && item.isFinite) item.toDouble().clamp(0.16, 1.0),
+    ];
+    if (peaks.isEmpty) return null;
+    return (durationMs: durMs, peaks: List<double>.unmodifiable(peaks));
+  }
 
   static Future<bool> playWavBytes(
     List<int> wavBytes, {

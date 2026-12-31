@@ -1,9 +1,15 @@
 #include "host_media.h"
 
 #include <mfapi.h>
+#include <mfidl.h>
 #include <mfmediaengine.h>
+#include <mfreadwrite.h>
+#include <propvarutil.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <thread>
 #include <utility>
 
 struct MediaCallbackState {
@@ -16,6 +22,8 @@ namespace {
 
 // Engine events arrive on a Media Foundation thread; they reach the UI thread as this.
 constexpr UINT kEngineEventMessage = WM_APP + 0x51;
+constexpr UINT_PTR kProgressTimerId = 1;
+constexpr UINT kProgressIntervalMs = 60;
 constexpr wchar_t kEventWindowClass[] = L"BistreMediaEvents";
 constexpr wchar_t kVideoWindowClass[] = L"BistreVideoWindow";
 // First size of a video window (96-DPI logical pixels), before the file reports its own.
@@ -23,6 +31,38 @@ constexpr int kVideoWindowWidth = 960;
 constexpr int kVideoWindowHeight = 540;
 // A video window covers at most this share of the work area, in percent.
 constexpr int kMaxWorkAreaPercent = 80;
+
+using MFCreateSourceReaderFromURLFn = HRESULT(STDAPICALLTYPE*)(
+    LPCWSTR pwszURL,
+    IMFAttributes* pAttributes,
+    IMFSourceReader** ppSourceReader);
+
+double ClampPlaybackRate(double rate) {
+  if (!std::isfinite(rate) || rate < 0.25) return 0.25;
+  if (rate > 4.0) return 4.0;
+  return rate;
+}
+
+std::string DescribeMediaEngineError(IMFMediaEngine* engine) {
+  if (engine == nullptr) return "Media Foundation playback error.";
+  ScopedComPtr<IMFMediaError> error;
+  if (FAILED(engine->GetError(&error.ptr)) || error.ptr == nullptr) {
+    return "Media Foundation failed to decode audio.";
+  }
+  const USHORT code = error.ptr->GetErrorCode();
+  switch (code) {
+    case MF_MEDIA_ENGINE_ERR_ABORTED:
+      return "Audio playback was aborted.";
+    case MF_MEDIA_ENGINE_ERR_NETWORK:
+      return "Audio source became unreadable.";
+    case MF_MEDIA_ENGINE_ERR_DECODE:
+      return "Audio file could not be decoded.";
+    case MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED:
+      return "Audio format is not supported by Media Foundation.";
+    default:
+      return "Media Foundation playback failed (code " + std::to_string(code) + ").";
+  }
+}
 
 UINT WindowDpiOr96(HWND hwnd) {
   if (hwnd == nullptr) return 96;
@@ -55,7 +95,11 @@ class EngineNotify : public IMFMediaEngineNotify {
   }
 
   STDMETHODIMP EventNotify(DWORD event, DWORD_PTR, DWORD) override {
-    if (event == MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA || event == MF_MEDIA_ENGINE_EVENT_ENDED ||
+    if (event == MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA ||
+        event == MF_MEDIA_ENGINE_EVENT_PLAYING ||
+        event == MF_MEDIA_ENGINE_EVENT_PAUSE ||
+        event == MF_MEDIA_ENGINE_EVENT_SEEKED ||
+        event == MF_MEDIA_ENGINE_EVENT_ENDED ||
         event == MF_MEDIA_ENGINE_EVENT_ERROR) {
       if (auto state = state_.lock()) {
         if (state->alive.load(std::memory_order_acquire) &&
@@ -98,10 +142,216 @@ HostMedia* FromWindow(HWND hwnd) {
   return reinterpret_cast<HostMedia*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 }
 
+HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count) {
+  HostAudioProbeResult out;
+  const int safe_bars = std::max(8, std::min(128, bar_count));
+  if (path.empty()) {
+    out.error = MakeHostError("MEDIA_PROBE_INVALID_ARGS", "Audio probe failed",
+                              "Audio file path is empty",
+                              "Provide a valid local audio file path.");
+    return out;
+  }
+
+  HMODULE mfreadwrite =
+      LoadLibraryExW(L"mfreadwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (mfreadwrite == nullptr) {
+    out.error = MakeWin32Error("MEDIA_PROBE_UNAVAILABLE", "Audio probe failed",
+                               "LoadLibraryExW(mfreadwrite.dll)", GetLastError(),
+                               "Verify Windows Media Foundation is installed.");
+    return out;
+  }
+  auto* create_reader = reinterpret_cast<MFCreateSourceReaderFromURLFn>(
+      GetProcAddress(mfreadwrite, "MFCreateSourceReaderFromURL"));
+  if (create_reader == nullptr) {
+    FreeLibrary(mfreadwrite);
+    out.error = MakeHostError("MEDIA_PROBE_UNAVAILABLE", "Audio probe failed",
+                              "MFCreateSourceReaderFromURL symbol missing",
+                              "Verify Windows Media Foundation is installed.");
+    return out;
+  }
+
+  const HRESULT co_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  const bool co_init = SUCCEEDED(co_hr);
+  const HRESULT mf_hr = MFStartup(MF_VERSION);
+  if (FAILED(mf_hr)) {
+    if (co_init) CoUninitialize();
+    FreeLibrary(mfreadwrite);
+    out.error = MakeHResultError("MEDIA_PROBE_INIT_FAILED", "Audio probe failed",
+                                 "MFStartup", mf_hr,
+                                 "Verify Windows Media Foundation is installed.");
+    return out;
+  }
+
+  ScopedComPtr<IMFSourceReader> reader;
+  HRESULT hr = create_reader(path.c_str(), nullptr, &reader.ptr);
+  if (SUCCEEDED(hr)) {
+    hr = reader.ptr->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
+  }
+  if (SUCCEEDED(hr)) {
+    hr = reader.ptr->SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE);
+  }
+
+  ScopedComPtr<IMFMediaType> partial_type;
+  if (SUCCEEDED(hr)) {
+    hr = MFCreateMediaType(&partial_type.ptr);
+  }
+  if (SUCCEEDED(hr)) {
+    hr = partial_type.ptr->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+  }
+  if (SUCCEEDED(hr)) {
+    hr = partial_type.ptr->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+  }
+  if (SUCCEEDED(hr)) {
+    hr = partial_type.ptr->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+  }
+  if (SUCCEEDED(hr)) {
+    hr = reader.ptr->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+                                         nullptr, partial_type.ptr);
+  }
+
+  ScopedComPtr<IMFMediaType> actual_type;
+  UINT32 sample_rate = 0;
+  UINT32 channels = 1;
+  if (SUCCEEDED(hr)) {
+    hr = reader.ptr->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+                                         &actual_type.ptr);
+  }
+  if (SUCCEEDED(hr) && actual_type.ptr != nullptr) {
+    actual_type.ptr->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &sample_rate);
+    actual_type.ptr->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels);
+    if (channels == 0) channels = 1;
+  }
+
+  int64_t duration_ms = 0;
+  if (SUCCEEDED(hr)) {
+    PROPVARIANT var;
+    PropVariantInit(&var);
+    if (SUCCEEDED(reader.ptr->GetPresentationAttribute(
+            MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &var))) {
+      if (var.vt == VT_UI8) {
+        duration_ms = static_cast<int64_t>(var.uhVal.QuadPart / 10000ULL);
+      } else if (var.vt == VT_I8) {
+        duration_ms = static_cast<int64_t>(var.hVal.QuadPart / 10000LL);
+      }
+      PropVariantClear(&var);
+    }
+  }
+
+  constexpr int kCoarseBins = 512;
+  std::vector<double> coarse_peaks;
+  coarse_peaks.reserve(kCoarseBins);
+  int64_t total_frames = 0;
+  constexpr int64_t kMaxFrames = 48000LL * 60LL * 20LL;
+
+  if (SUCCEEDED(hr)) {
+    double bin_peak = 0.0;
+    int64_t bin_frames = 0;
+    const int64_t target_frames_per_bin =
+        (duration_ms > 0 && sample_rate > 0)
+            ? std::max<int64_t>(
+                  1, (duration_ms * static_cast<int64_t>(sample_rate)) /
+                         (1000LL * kCoarseBins))
+            : 256;
+
+    while (total_frames < kMaxFrames) {
+      DWORD stream_flags = 0;
+      ScopedComPtr<IMFSample> sample;
+      hr = reader.ptr->ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0,
+                                  nullptr, &stream_flags, nullptr, &sample.ptr);
+      if (FAILED(hr) || (stream_flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
+        break;
+      }
+      if (sample.ptr == nullptr) continue;
+
+      ScopedComPtr<IMFMediaBuffer> buffer;
+      if (FAILED(sample.ptr->ConvertToContiguousBuffer(&buffer.ptr)) ||
+          buffer.ptr == nullptr) {
+        continue;
+      }
+      BYTE* data = nullptr;
+      DWORD max_len = 0;
+      DWORD cur_len = 0;
+      if (FAILED(buffer.ptr->Lock(&data, &max_len, &cur_len)) ||
+          data == nullptr) {
+        continue;
+      }
+      const int16_t* pcm = reinterpret_cast<const int16_t*>(data);
+      const size_t sample_count = cur_len / sizeof(int16_t);
+      const size_t stride = std::max<size_t>(1, channels);
+      for (size_t i = 0; i + stride <= sample_count; i += stride) {
+        double frame_peak = 0.0;
+        for (size_t ch = 0; ch < stride; ++ch) {
+          const double v =
+              std::abs(static_cast<double>(pcm[i + ch])) / 32768.0;
+          if (v > frame_peak) frame_peak = v;
+        }
+        if (frame_peak > bin_peak) bin_peak = frame_peak;
+        ++bin_frames;
+        ++total_frames;
+        if (bin_frames >= target_frames_per_bin) {
+          coarse_peaks.push_back(bin_peak);
+          bin_peak = 0.0;
+          bin_frames = 0;
+        }
+      }
+      buffer.ptr->Unlock();
+    }
+    if (bin_frames > 0) {
+      coarse_peaks.push_back(bin_peak);
+    }
+  }
+
+  if (duration_ms <= 0 && sample_rate > 0 && total_frames > 0) {
+    duration_ms = (total_frames * 1000LL) / static_cast<int64_t>(sample_rate);
+  }
+
+  reader.Release();
+  actual_type.Release();
+  partial_type.Release();
+  MFShutdown();
+  if (co_init) CoUninitialize();
+  FreeLibrary(mfreadwrite);
+
+  if (FAILED(hr) && coarse_peaks.empty() && duration_ms <= 0) {
+    out.error = MakeHResultError("MEDIA_PROBE_FAILED", "Audio probe failed",
+                                 "IMFSourceReader", hr,
+                                 "Verify the audio file is valid and readable.");
+    return out;
+  }
+
+  std::vector<double> bars(static_cast<size_t>(safe_bars), 0.0);
+  if (!coarse_peaks.empty()) {
+    double max_peak = 0.0;
+    for (int i = 0; i < safe_bars; ++i) {
+      const size_t start =
+          (static_cast<size_t>(i) * coarse_peaks.size()) / safe_bars;
+      const size_t end = std::max<size_t>(
+          start + 1,
+          (static_cast<size_t>(i + 1) * coarse_peaks.size()) / safe_bars);
+      double bucket = 0.0;
+      for (size_t j = start; j < end && j < coarse_peaks.size(); ++j) {
+        if (coarse_peaks[j] > bucket) bucket = coarse_peaks[j];
+      }
+      bars[static_cast<size_t>(i)] = bucket;
+      if (bucket > max_peak) max_peak = bucket;
+    }
+    if (max_peak > 1e-6) {
+      for (double& v : bars) {
+        v = std::max(0.0, std::min(1.0, v / max_peak));
+      }
+    }
+  }
+
+  out.ok = true;
+  out.duration_ms = duration_ms;
+  out.bars = std::move(bars);
+  return out;
+}
+
 }  // namespace
 
-HostMedia::HostMedia(std::function<void()> on_failed)
-    : on_failed_(std::move(on_failed)),
+HostMedia::HostMedia(HostMediaCallbacks callbacks)
+    : callbacks_(std::move(callbacks)),
       callback_state_(std::make_shared<MediaCallbackState>()) {
   RegisterClassOnce(kEventWindowClass, &HostMedia::EventProc, nullptr);
   RegisterClassOnce(kVideoWindowClass, &HostMedia::VideoProc,
@@ -133,6 +383,8 @@ bool HostMedia::Play(HWND owner,
                      const std::wstring& path,
                      const std::wstring& title,
                      bool video,
+                     int64_t start_position_ms,
+                     double playback_rate,
                      HostError* out_error) {
   Stop();
   if (event_window_ == nullptr || !callback_state_) {
@@ -160,6 +412,8 @@ bool HostMedia::Play(HWND owner,
     }
     mf_started_ = true;
   }
+  pending_start_position_ms_ = start_position_ms > 0 ? start_position_ms : 0;
+  playback_rate_ = ClampPlaybackRate(playback_rate);
   const uint32_t gen =
       callback_state_->generation.fetch_add(1, std::memory_order_acq_rel) + 1;
   generation_ = gen;
@@ -227,6 +481,8 @@ bool HostMedia::Play(HWND owner,
     }
   }
   if (SUCCEEDED(hr)) {
+    engine_->SetDefaultPlaybackRate(playback_rate_);
+    engine_->SetPlaybackRate(playback_rate_);
     stage = "IMFMediaEngine::Play";
     hr = engine_->Play();
   }
@@ -238,10 +494,54 @@ bool HostMedia::Play(HWND owner,
                               "Verify the file codec is supported by Media Foundation."));
     return false;
   }
+  if (!video) {
+    StartProgressTimer();
+  }
   return true;
 }
 
+bool HostMedia::Pause() {
+  if (engine_ == nullptr) return false;
+  const HRESULT hr = engine_->Pause();
+  if (FAILED(hr)) return false;
+  StopProgressTimer();
+  EmitProgress();
+  return true;
+}
+
+bool HostMedia::Resume() {
+  if (engine_ == nullptr) return false;
+  engine_->SetPlaybackRate(playback_rate_);
+  const HRESULT hr = engine_->Play();
+  if (FAILED(hr)) return false;
+  if (video_window_ == nullptr) {
+    StartProgressTimer();
+  }
+  EmitProgress();
+  return true;
+}
+
+bool HostMedia::Seek(int64_t position_ms) {
+  if (engine_ == nullptr) return false;
+  const double target_sec =
+      std::max(0.0, static_cast<double>(position_ms) / 1000.0);
+  const HRESULT hr = engine_->SetCurrentTime(target_sec);
+  if (FAILED(hr)) return false;
+  EmitProgress();
+  return true;
+}
+
+bool HostMedia::SetRate(double rate) {
+  playback_rate_ = ClampPlaybackRate(rate);
+  if (engine_ == nullptr) return false;
+  engine_->SetDefaultPlaybackRate(playback_rate_);
+  const HRESULT hr = engine_->SetPlaybackRate(playback_rate_);
+  return SUCCEEDED(hr);
+}
+
 void HostMedia::Stop() {
+  StopProgressTimer();
+  pending_start_position_ms_ = 0;
   generation_ = callback_state_
                     ? callback_state_->generation.fetch_add(1, std::memory_order_acq_rel) + 1
                     : generation_ + 1;
@@ -258,6 +558,48 @@ void HostMedia::Stop() {
   }
 }
 
+void HostMedia::ProbeAudioFileAsync(
+    const std::wstring& path,
+    int bar_count,
+    std::function<void(HostAudioProbeResult)> on_done) {
+  std::thread([path, bar_count, on_done = std::move(on_done)]() mutable {
+    HostAudioProbeResult res = ProbeAudioFileSync(path, bar_count);
+    if (on_done) {
+      on_done(std::move(res));
+    }
+  }).detach();
+}
+
+void HostMedia::StartProgressTimer() {
+  if (event_window_ != nullptr) {
+    SetTimer(event_window_, kProgressTimerId, kProgressIntervalMs, nullptr);
+  }
+}
+
+void HostMedia::StopProgressTimer() {
+  if (event_window_ != nullptr) {
+    KillTimer(event_window_, kProgressTimerId);
+  }
+}
+
+void HostMedia::EmitProgress() {
+  if (engine_ == nullptr || video_window_ != nullptr || !callbacks_.on_progress) {
+    return;
+  }
+  const double cur_sec = engine_->GetCurrentTime();
+  const double dur_sec = engine_->GetDuration();
+  const int64_t pos_ms =
+      (std::isfinite(cur_sec) && cur_sec > 0.0)
+          ? static_cast<int64_t>(cur_sec * 1000.0)
+          : 0;
+  const int64_t dur_ms =
+      (std::isfinite(dur_sec) && dur_sec > 0.0)
+          ? static_cast<int64_t>(dur_sec * 1000.0)
+          : 0;
+  const bool is_playing = !engine_->IsPaused() && !engine_->IsEnded();
+  callbacks_.on_progress(pos_ms, dur_ms, is_playing);
+}
+
 void HostMedia::OnEngineEvent(DWORD event, uint32_t generation) {
   if (!callback_state_ || !callback_state_->alive.load(std::memory_order_acquire) ||
       engine_ == nullptr || generation != generation_) {
@@ -266,14 +608,41 @@ void HostMedia::OnEngineEvent(DWORD event, uint32_t generation) {
   switch (event) {
     case MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA:
       FitVideoWindow();
+      if (pending_start_position_ms_ > 0) {
+        const double target_sec =
+            static_cast<double>(pending_start_position_ms_) / 1000.0;
+        pending_start_position_ms_ = 0;
+        engine_->SetCurrentTime(target_sec);
+      }
+      engine_->SetPlaybackRate(playback_rate_);
+      EmitProgress();
       break;
-    case MF_MEDIA_ENGINE_EVENT_ENDED:
+    case MF_MEDIA_ENGINE_EVENT_PLAYING:
+      if (video_window_ == nullptr) StartProgressTimer();
+      EmitProgress();
+      break;
+    case MF_MEDIA_ENGINE_EVENT_PAUSE:
+      StopProgressTimer();
+      EmitProgress();
+      break;
+    case MF_MEDIA_ENGINE_EVENT_SEEKED:
+      EmitProgress();
+      break;
+    case MF_MEDIA_ENGINE_EVENT_ENDED: {
+      const bool was_audio = (video_window_ == nullptr);
+      EmitProgress();
       Stop();
+      if (was_audio && callbacks_.on_completed) {
+        callbacks_.on_completed();
+      }
       break;
-    case MF_MEDIA_ENGINE_EVENT_ERROR:
+    }
+    case MF_MEDIA_ENGINE_EVENT_ERROR: {
+      const std::string detail = DescribeMediaEngineError(engine_);
       Stop();
-      if (on_failed_) on_failed_();
+      if (callbacks_.on_failed) callbacks_.on_failed(detail);
       break;
+    }
     default:
       break;
   }
@@ -329,6 +698,12 @@ LRESULT CALLBACK HostMedia::EventProc(HWND hwnd, UINT message, WPARAM wparam, LP
   if (message == kEngineEventMessage) {
     if (HostMedia* self = FromWindow(hwnd)) {
       self->OnEngineEvent(static_cast<DWORD>(wparam), static_cast<uint32_t>(lparam));
+    }
+    return 0;
+  }
+  if (message == WM_TIMER && wparam == kProgressTimerId) {
+    if (HostMedia* self = FromWindow(hwnd)) {
+      self->EmitProgress();
     }
     return 0;
   }

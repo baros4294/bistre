@@ -9,6 +9,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/file_transfer_host.dart';
 import '../../../platform/host_bridge.dart';
 import '../../../platform/pasted_file_staging.dart';
+import '../../chat/audio/audio_playback_session.dart';
 import 'folio_controller.dart';
 import 'kv_persistence_helper.dart';
 import 'stores/thread_workspace_helpers.dart';
@@ -19,6 +20,9 @@ class ThreadTransferController {
   ThreadTransferController(this._folio);
 
   final FolioController _folio;
+  final AudioPlaybackSession audioSession = AudioPlaybackSession();
+
+  void dispose() => audioSession.dispose();
 
   BistreEngineGateway get _gw => _folio.gateway;
   ThreadStore get _ts => _folio.threadStore;
@@ -183,13 +187,31 @@ class ThreadTransferController {
     if (!started) await openInAppOf(attachment);
   }
 
-  void onMediaPlaybackFailed() {
+  void onMediaPlaybackProgress(HostMediaPlaybackProgress progress) =>
+      audioSession.handleHostProgress(progress);
+
+  void onMediaPlaybackCompleted([int durationMs = 0]) =>
+      audioSession.handleHostCompleted(durationMs);
+
+  void onMediaPlaybackFailed([String? detail]) {
+    if (audioSession.activeTrackId != null) {
+      audioSession.handleHostFailed(detail);
+      return;
+    }
     final attachment = _med.playingAttachment;
     _med.playingAttachment = null;
-    if (attachment != null) unawaited(openInAppOf(attachment));
+    if (attachment != null && attachment.mimeType.startsWith('video/')) {
+      unawaited(openInAppOf(attachment));
+    }
   }
 
-  Future<void> stopPlayback() => BistreHostBridge.stopAudioPlayback();
+  Future<void> stopPlayback() async {
+    if (audioSession.activeTrackId != null) {
+      await audioSession.stopAll();
+      return;
+    }
+    await BistreHostBridge.stopAudioPlayback();
+  }
 
   Future<void> saveFileWithOutcome({
     required String title,

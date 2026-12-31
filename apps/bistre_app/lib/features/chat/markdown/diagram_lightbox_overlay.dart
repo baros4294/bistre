@@ -113,24 +113,30 @@ class _DiagramLightboxOverlayState extends State<DiagramLightboxOverlay>
             ? () => _zoom.zoomOut(reduced: _reduced)
             : null,
       ),
-      TapTargetExpander(
-        minSize: phone ? minTapTarget : 32,
+      AdaptiveTapTarget(
+        compact: true,
         child: BistreInteractive(
           key: const Key('diagram_lightbox_zoom_reset'),
           semanticsLabel: l10n.t(L10nKey.viewerZoomReset),
           onTap: () => _zoom.reset(reduced: _reduced),
-          builder: (_, hovered, focused) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: (hovered || focused) ? theme.hoverTint : null,
-              borderRadius: BistreRadius.tiny,
-            ),
-            child: BistreSpacing.xy(8, 4).pad(
-              InkText.caption(
-                '${_zoom.percent}%',
-                color: _zoom.isZoomed ? theme.accentBrass : theme.inkSecondary,
-                fontWeight: FontWeight.w600,
-                tabularFigures: true,
-                textDirection: TextDirection.ltr,
+          builder: (_, hovered, focused) => Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: (hovered || focused) ? theme.hoverTint : null,
+                borderRadius: BistreRadius.tiny,
+              ),
+              child: BistreSpacing.xy(8, 4).pad(
+                InkText.caption(
+                  '${_zoom.percent}%',
+                  color: _zoom.isZoomed
+                      ? theme.accentBrass
+                      : theme.inkSecondary,
+                  fontWeight: FontWeight.w600,
+                  tabularFigures: true,
+                  textDirection: TextDirection.ltr,
+                ),
               ),
             ),
           ),
