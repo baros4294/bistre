@@ -988,3 +988,103 @@ async fn resume_paused_survives_prepare_step_clears_end_turn_or()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn transient_screenshot_survives_transport_retry_overflow_compaction()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::engine::run_machine::RunEvent;
+    use crate::test_support::{MockServer, Scripted};
+
+    let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let ok_chunk = json!({
+        "choices": [{ "delta": { "content": "Saw the screen." }, "finish_reason": "stop" }],
+        "usage": { "prompt_tokens": 10, "completion_tokens": 4 }
+    });
+    let server = MockServer::start(vec![
+        Scripted::json(
+            503,
+            &json!({ "error": { "message": "service unavailable" } }),
+        ),
+        Scripted::json(
+            400,
+            &json!({ "error": { "message": "maximum context length exceeded: prompt is too long" } }),
+        ),
+        Scripted::sse(format!("data: {ok_chunk}\n\ndata: [DONE]\n\n")),
+    ])
+    .await?;
+
+    let mut harness = StepTestHarness::new(8, 0)?;
+    harness.provider.base_url = server.base().to_owned();
+    let mut run = harness.durable_run();
+    harness
+        .services
+        .host_actions
+        .queue_transient_screenshot_for_test(run.run_id, png_b64.to_owned());
+    let state = RunMachineState::new(RunMachineConfig {
+        run_id: run.run_id.to_owned(),
+        thread_id: run.thread_id.to_owned(),
+        kind: RunKind::Primary,
+        max_steps: 20,
+        max_transport_retries: 6,
+        max_consecutive_tool_failures: 5,
+    });
+
+    let ev1 = run.invoke_llm_effect(&state, "req-1".to_owned(), 1).await;
+    assert!(
+        matches!(
+            ev1,
+            RunEvent::StreamFailed {
+                backoff_ms: Some(_),
+                ..
+            }
+        ),
+        "expected transient retryable StreamFailed, got {ev1:?}"
+    );
+    assert_eq!(
+        harness
+            .services
+            .host_actions
+            .peek_transient_screenshots(run.run_id),
+        vec![png_b64.to_owned()],
+        "screenshot must stay queued after transient transport error"
+    );
+
+    let ev2 = run.invoke_llm_effect(&state, "req-2".to_owned(), 1).await;
+    assert!(
+        matches!(ev2, RunEvent::ContextCompacted),
+        "expected ContextCompacted after overflow, got {ev2:?}"
+    );
+    assert_eq!(
+        harness
+            .services
+            .host_actions
+            .peek_transient_screenshots(run.run_id),
+        vec![png_b64.to_owned()],
+        "screenshot must stay queued after ProviderContextOverflow compaction"
+    );
+
+    let ev3 = run.invoke_llm_effect(&state, "req-3".to_owned(), 1).await;
+    assert!(
+        matches!(ev3, RunEvent::StreamCompleted(_)),
+        "expected StreamCompleted on final retry, got {ev3:?}"
+    );
+    assert!(
+        harness
+            .services
+            .host_actions
+            .peek_transient_screenshots(run.run_id)
+            .is_empty(),
+        "HostActionBroker must clear transient screenshots only after success"
+    );
+
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 3);
+    for (idx, req) in seen.iter().enumerate() {
+        let body = std::str::from_utf8(&req.body)?;
+        assert!(
+            body.contains(png_b64),
+            "request {idx} missing transient screenshot payload"
+        );
+    }
+    Ok(())
+}

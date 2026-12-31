@@ -104,13 +104,14 @@ fn prepare_win_stdio(
 }
 
 /// Spawns `cmd` suspended via `CreateProcessW`, assigns `hProcess` to `job`, and resumes
-/// `hThread` directly via `ResumeThread` (no thread-snapshot scans).
+/// `hThread` directly via `ResumeThread` (no thread-snapshot scans). Terminates the suspended
+/// process without resuming if job assignment fails.
 pub fn spawn_contained_windows_process(
     cmd: &std::process::Command,
     stdio: [bool; 3],
     creation_flags: u32,
-    job: Option<&KillOnCloseJob>,
-) -> std::io::Result<(SpawnedWindowsChild, bool)> {
+    job: &KillOnCloseJob,
+) -> std::io::Result<SpawnedWindowsChild> {
     let (mut cmdline, env_block, cwd_wide) =
         crate::daemon_env_win32::build_command_spawn_inputs(cmd)?;
     let (child_in, parent_in) = prepare_win_stdio(stdio[0], false)?;
@@ -151,21 +152,27 @@ pub fn spawn_contained_windows_process(
         OwnedWinHandle::new(pi.hProcess as usize).ok_or_else(std::io::Error::last_os_error)?;
     let thread =
         OwnedWinHandle::new(pi.hThread as usize).ok_or_else(std::io::Error::last_os_error)?;
-    let assigned = job.is_some_and(|j| j.assign(process.0));
+    if !job.assign(process.0) {
+        let err = std::io::Error::last_os_error();
+        let _killed = terminate_win_process(process.0);
+        drop(thread);
+        return Err(err);
+    }
     // SAFETY: `thread` is the primary thread handle returned by `CreateProcessW(CREATE_SUSPENDED)`.
     let resumed = unsafe { win_th::ResumeThread(thread.0 as win_fd::HANDLE) };
     drop(thread);
     if resumed == u32::MAX {
         let err = std::io::Error::last_os_error();
-        if assigned && let Some(active_job) = job {
-            let _terminated = active_job.terminate();
-        }
+        let _terminated = job.terminate();
         let _killed = terminate_win_process(process.0);
         return Err(err);
     }
-    Ok((
-        SpawnedWindowsChild::new(process, pi.dwProcessId, parent_in, parent_out, parent_err),
-        assigned,
+    Ok(SpawnedWindowsChild::new(
+        process,
+        pi.dwProcessId,
+        parent_in,
+        parent_out,
+        parent_err,
     ))
 }
 
@@ -226,6 +233,19 @@ impl KillOnCloseJob {
             }
         }
         Some(job)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_active_process_limit(max_processes: u32) -> Option<Self> {
+        let job = Self::new()?;
+        // SAFETY: zeroed JOBOBJECT_EXTENDED_LIMIT_INFORMATION is a valid POD struct.
+        let mut info: win_job::JOBOBJECT_EXTENDED_LIMIT_INFORMATION =
+            unsafe { core::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags = win_job::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | win_job::JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
+            | win_job::JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        info.BasicLimitInformation.ActiveProcessLimit = max_processes;
+        set_job_info(job.raw(), win_job::JobObjectExtendedLimitInformation, &info).then_some(job)
     }
 
     #[cfg(test)]

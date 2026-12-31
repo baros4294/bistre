@@ -50,8 +50,11 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
   ) => switch (status) {
     'running' || 'in_progress' => (BistreStatusShape.ring, theme.accentBrass),
     'pending' ||
+    'awaiting_approval' ||
     'waiting_approval' => (BistreStatusShape.dot, theme.statusWarn),
-    'completed' || 'ok' => (BistreStatusShape.filledCheck, theme.statusOk),
+    'completed' ||
+    'confirmed_by_user' ||
+    'ok' => (BistreStatusShape.filledCheck, theme.statusOk),
     'cancelled' || 'denied' => (BistreStatusShape.dash, theme.inkMuted),
     _ => (BistreStatusShape.triangle, theme.statusErr),
   };

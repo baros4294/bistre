@@ -2,19 +2,40 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart' show TextDirection, immutable;
 
-import '../../../bridge/action_stream.dart' show parseActionTrigger;
+import '../../../bridge/action_stream.dart'
+    show ActionTriggerRoute, parseActionTrigger;
 import '../../../design/primitives/bistre_icons.dart';
 
-/// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text]
-/// via the single Rust trigger-prefix router (`bistre_protocol::parse_action_trigger`).
-(String prefix, String query) parseComposerTrigger(String text) {
-  final route = parseActionTrigger(text);
-  return route.prefix.isEmpty ? ('', '') : (route.prefix, route.query);
+/// Extracts the active `/` slash or `@` mention trigger route (prefix, query, and
+/// UTF-16 replacement span) from composer [text] at [cursorUtf16] via the single
+/// Rust trigger-prefix router (`bistre_protocol::parse_action_trigger`).
+ActionTriggerRoute parseComposerTrigger(String text, {int? cursorUtf16}) {
+  final route = parseActionTrigger(text, cursorUtf16: cursorUtf16);
+  return route.prefix.isEmpty ? ActionTriggerRoute.empty : route;
 }
 
-/// Replaces the trailing `@mention` token in [text] with [replacement].
-String replaceComposerMentionToken(String text, String replacement) =>
-    text.replaceFirst(RegExp(r'@[a-zA-Z0-9._/:-]*$'), replacement);
+/// Replaces the active `@mention` span in [text] using [route] (or by parsing
+/// [text] at [cursorUtf16] when [route] is omitted) and returns the updated text
+/// paired with the new collapsed UTF-16 caret offset right after [replacement].
+({String text, int cursorOffset}) replaceComposerMentionToken(
+  String text,
+  String replacement, {
+  int? cursorUtf16,
+  ActionTriggerRoute? route,
+}) {
+  final resolved =
+      route ?? parseComposerTrigger(text, cursorUtf16: cursorUtf16);
+  if (resolved.prefix != '@') {
+    final fallbackCaret = (cursorUtf16 != null && cursorUtf16 >= 0)
+        ? cursorUtf16.clamp(0, text.length)
+        : text.length;
+    return (text: text, cursorOffset: fallbackCaret);
+  }
+  final start = resolved.replaceStart.clamp(0, text.length);
+  final end = resolved.replaceEnd.clamp(start, text.length);
+  final nextText = text.replaceRange(start, end, replacement);
+  return (text: nextText, cursorOffset: start + replacement.length);
+}
 
 /// One selectable entry in the vertical `@` mention or `/` slash command menu.
 @immutable

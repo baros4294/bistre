@@ -15,6 +15,50 @@ class BistreNativeBridge {
   /// Creates a bridge bound to [lib] without eagerly resolving any FFI symbols.
   BistreNativeBridge.fromLibrary(DynamicLibrary lib) : _lib = lib;
 
+  /// Creates a bridge with injected FFI callbacks for pure-Dart unit tests.
+  BistreNativeBridge.forTesting({
+    Pointer<Uint8> Function(int len)? alloc,
+    void Function(Pointer<Uint8> ptr, int len)? free,
+    BistreStreamPushResult Function(
+      int handle,
+      Pointer<Uint8> deltaPtr,
+      int deltaLen,
+      Pointer<Uint8> outPtr,
+      int outCap,
+    )?
+    streamProjectorPushInto,
+    int Function(int handle, Pointer<Uint8> outPtr, int outCap)?
+    streamProjectorReadLastOut,
+    void Function(
+      int reqId,
+      Pointer<NativeFunction<_EventCbNative>> eventCb,
+      Pointer<NativeFunction<_AsyncCbNative>> cb,
+    )?
+    audioStartMicCapture,
+    void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb)?
+    audioStopMicCapture,
+    void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb)?
+    shutdownRuntimeFn,
+  }) : _lib = DynamicLibrary.process() {
+    if (alloc != null) _alloc = alloc;
+    if (free != null) _free = free;
+    if (streamProjectorPushInto != null) {
+      _streamProjectorPushInto = streamProjectorPushInto;
+    }
+    if (streamProjectorReadLastOut != null) {
+      _streamProjectorReadLastOut = streamProjectorReadLastOut;
+    }
+    if (audioStartMicCapture != null) {
+      _audioStartMicCapture = audioStartMicCapture;
+    }
+    if (audioStopMicCapture != null) {
+      _symCache[_symAudioStopMicCapture] = audioStopMicCapture;
+    }
+    if (shutdownRuntimeFn != null) {
+      _symCache['bistre_shutdown_runtime'] = shutdownRuntimeFn;
+    }
+  }
+
   static BistreNativeBridge? _instance;
   static bool _probeFailed = false;
   static bool _runtimeInitialized = false;
@@ -56,10 +100,10 @@ class BistreNativeBridge {
               .asFunction<_Async2Dart>())
           as _Async2Dart;
 
-  late final _AllocDart _alloc = _lib.lookupFunction<_AllocNative, _AllocDart>(
+  late _AllocDart _alloc = _lib.lookupFunction<_AllocNative, _AllocDart>(
     'bistre_alloc_bytes',
   );
-  late final _FreeDart _free = _lib.lookupFunction<_FreeNative, _FreeDart>(
+  late _FreeDart _free = _lib.lookupFunction<_FreeNative, _FreeDart>(
     'bistre_free_bytes',
   );
   late final _SyncBuf2Dart _resolveEndpointBin = _lib
@@ -74,11 +118,11 @@ class BistreNativeBridge {
       .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
         'bistre_stream_projector_create',
       );
-  late final _SyncStreamPushIntoDart _streamProjectorPushInto = _lib
+  late _SyncStreamPushIntoDart _streamProjectorPushInto = _lib
       .lookupFunction<_SyncStreamPushIntoNative, _SyncStreamPushIntoDart>(
         'bistre_stream_projector_push_into',
       );
-  late final _SyncStreamReadOutDart _streamProjectorReadLastOut = _lib
+  late _SyncStreamReadOutDart _streamProjectorReadLastOut = _lib
       .lookupFunction<_SyncStreamReadOutNative, _SyncStreamReadOutDart>(
         'bistre_stream_projector_read_last_out',
       );
@@ -90,6 +134,10 @@ class BistreNativeBridge {
   late final _SyncBuf1UsizeDart _tryTakePrewarmedBootSnapshotBin = _lib
       .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
         'bistre_try_take_prewarmed_boot_snapshot_bin',
+      );
+  late final _SyncBuf1UsizeDart _parseActionTriggerBin = _lib
+      .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
+        'bistre_parse_action_trigger_bin',
       );
   late final _Async4Dart _synthesizeSpeech = _lib
       .lookupFunction<_Async4Native, _Async4Dart>('bistre_synthesize_speech');
@@ -109,7 +157,7 @@ class BistreNativeBridge {
           'bistre_audio_set_volume',
         )
       : null;
-  late final _AsyncEventCbDart? _audioStartMicCapture =
+  late _AsyncEventCbDart? _audioStartMicCapture =
       BistreNativeAudioBridge._isDesktopAudioSupported
       ? _lib.lookupFunction<_AsyncEventCbNative, _AsyncEventCbDart>(
           'bistre_audio_start_mic_capture',
@@ -119,7 +167,12 @@ class BistreNativeBridge {
   static const String _symAudioListDevices = 'bistre_audio_list_devices';
   static const String _symAudioStopMicCapture = 'bistre_audio_stop_mic_capture';
   static const String _symAudioProbe = 'bistre_audio_probe';
-  NativeCallable<_EventCbNative>? _micCallable;
+  int _micSessionGen = 0;
+  final Set<NativeCallable<_EventCbNative>> _activeMicCallables =
+      <NativeCallable<_EventCbNative>>{};
+
+  bool get debugHasStreamScratch => _streamScratch != null;
+  int get debugActiveMicCallableCount => _activeMicCallables.length;
 
   late final NativeCallable<_AsyncCbNative> _asyncCallable =
       NativeCallable<_AsyncCbNative>.listener(_onAsyncResult);
@@ -292,8 +345,12 @@ class BistreNativeBridge {
   void streamProjectorDestroy(int handle) =>
       _syncVoidU64('bistre_stream_projector_destroy')(handle);
 
-  Uint8List parseActionTriggerBin(String rawInput) =>
-      _syncBytes1('bistre_parse_action_trigger_bin', utf8.encode(rawInput));
+  Uint8List parseActionTriggerBin(String rawInput, {int? cursorUtf16}) =>
+      _withUtf8(
+        rawInput,
+        (p, l) =>
+            _takeBufBytes(_parseActionTriggerBin(p, l, cursorUtf16 ?? -1)),
+      );
   Uint8List queryActionStreamBin(Uint8List requestBytes) =>
       _syncBytes1('bistre_query_action_stream_bin', requestBytes);
   Uint8List projectBranchCompareBin(Uint8List requestBytes) =>
@@ -341,8 +398,15 @@ class BistreNativeBridge {
     ),
   );
 
-  Future<void> shutdownRuntime() =>
-      _expectVoid(_invokeAsync(_async0('bistre_shutdown_runtime')));
+  Future<void> shutdownRuntime() async {
+    try {
+      await _expectVoid(_invokeAsync(_async0('bistre_shutdown_runtime')));
+    } finally {
+      _streamScratch?.dispose();
+      _streamScratch = null;
+    }
+  }
+
   Future<void> reclaimIdleMemory() =>
       _expectVoid(_invokeAsync(_async0('bistre_reclaim_idle_memory')));
   Future<void> reconnectEventStream() =>

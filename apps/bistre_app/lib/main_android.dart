@@ -77,7 +77,7 @@ class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
   }
 
   Future<void> _consumePendingHandoffsAfterReady(FolioController ctrl) async {
-    final xs = await BistreAndroidHostCallbacks.consumePendingHandoffs();
+    final xs = await BistreHostBridge.consumePendingHandoffs();
     if (!mounted || xs.isEmpty) return;
     var hasFolder = false;
     for (final h in xs) {

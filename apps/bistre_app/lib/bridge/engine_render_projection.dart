@@ -7,7 +7,7 @@ import 'history_bin.dart' show readContextChipsBin, readProjectedNodes;
 
 part 'engine_render_projection_bin.dart';
 
-const int _kRenderBinVersion = 1;
+const int _kRenderBinVersion = 2;
 
 typedef _J = Map<String, Object?>;
 
@@ -156,6 +156,7 @@ class EngineRenderRow {
     this.planSummary,
     this.branchFold,
     this.displayFrameBin,
+    this.contentHash = 0,
   });
 
   final String key, kind, role, body;
@@ -163,7 +164,7 @@ class EngineRenderRow {
   final String? nodeId, parentId, title, providerMetaJson;
   final String? askQuestion, planTitle, planSummary;
   final int? nodeIndex;
-  final int createdAtMs;
+  final int createdAtMs, contentHash;
   final List<String> coveredNodeIds, askOptions, actions;
   final List<EngineContextChip> contextChips;
   final List<EngineNodeAttachment> attachments;

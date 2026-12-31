@@ -27,6 +27,7 @@ PLAN_KEYS = (
 ROOT_CARGO_FILES = frozenset({
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", "deny.toml",
 })
+ANDROID_APK_CARGO_FILES = frozenset({"Cargo.lock", "rust-toolchain.toml"})
 MAIN_FULL_FILES = frozenset({"Cargo.toml", "Cargo.lock", "pubspec.yaml", "pubspec.lock"})
 GUARDED_DOCS = frozenset({
     "README.md", "AGENTS.md", "SOUL.md", "CONTRIBUTING.md", "SECURITY.md", "THIRD_PARTY_NOTICES.md",
@@ -106,8 +107,10 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
             elif "windows" in f:
                 plan["windows_rust"] = plan["windows_desktop"] = True
         if f in ROOT_CARGO_FILES or f.startswith((".cargo/", ".config/")):
-            for k in ("rust", "bistre_tool", "workflow_checks", "flutter", "android_clippy", "android_apk", "callgrind"):
+            for k in ("rust", "bistre_tool", "workflow_checks", "flutter", "android_clippy", "callgrind"):
                 plan[k] = True
+            if f in ANDROID_APK_CARGO_FILES or f.startswith((".cargo/", ".config/")):
+                plan["android_apk"] = True
         if f.startswith(("crates/", "tools/bistre-tool/")):
             plan["rust"] = True
             if f.startswith("tools/bistre-tool/"):

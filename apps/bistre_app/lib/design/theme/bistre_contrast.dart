@@ -207,19 +207,24 @@ abstract final class BistreContrast {
     );
   }
 
-  /// Solves a single syntax token ARGB color so it reaches >= [minRatio] on [bgArgb].
-  static int solveSyntaxToken(
-    int bgArgb,
-    int fgArgb, {
-    double minRatio = 4.5,
-  }) => ensureContrast(
-    fgArgb,
-    <int>[bgArgb],
-    towardArgb: isDarkBackground(bgArgb) ? 0xFFFFFFFF : 0xFF000000,
-    minRatio: minRatio,
-  );
+  /// Solves a single syntax token ARGB color so it reaches >= [minRatio] on [bgArgb]
+  /// and caps dark-mode halation at `|Lc| <= 90.0` while preserving `>= [minRatio]`.
+  static int solveSyntaxToken(int bgArgb, int fgArgb, {double minRatio = 4.5}) {
+    final dark = isDarkBackground(bgArgb);
+    final surfaces = <int>[bgArgb];
+    final solved = ensureContrast(
+      fgArgb,
+      surfaces,
+      towardArgb: dark ? 0xFFFFFFFF : 0xFF000000,
+      minRatio: minRatio,
+    );
+    if (!dark) return solved;
+    final capped = capDarkHalation(solved, bgArgb, surfaces, minApcaLc: 45.0);
+    return contrastRatio(capped, bgArgb) >= minRatio ? capped : solved;
+  }
 
-  /// Solves 5 syntax token ARGB colors so each reaches >= [minRatio] on [bgArgb].
+  /// Solves 5 syntax token ARGB colors so each reaches >= [minRatio] on [bgArgb]
+  /// and caps dark-mode halation at `|Lc| <= 90.0`.
   static (int, int, int, int, int) solveSyntaxTokens(
     int bgArgb,
     int base,
@@ -229,10 +234,7 @@ abstract final class BistreContrast {
     int typeOrNumber, {
     double minRatio = 4.5,
   }) {
-    final toward = isDarkBackground(bgArgb) ? 0xFFFFFFFF : 0xFF000000;
-    final surfaces = <int>[bgArgb];
-    int s(int c) =>
-        ensureContrast(c, surfaces, towardArgb: toward, minRatio: minRatio);
+    int s(int c) => solveSyntaxToken(bgArgb, c, minRatio: minRatio);
     return (s(base), s(comment), s(string), s(keyword), s(typeOrNumber));
   }
 

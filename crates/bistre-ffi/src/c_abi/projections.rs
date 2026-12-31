@@ -68,16 +68,27 @@ pub extern "C" fn bistre_stream_projector_create() -> u64 {
     catch_unwind(api::stream_projector_create).unwrap_or(0)
 }
 
+/// Result returned by value from [`bistre_stream_projector_push_into`].
+///
+/// `status` is `0` on success (`len` holds bytes written), `1` when `out_cap` is too small
+/// (`len` holds required capacity for [`bistre_stream_projector_read_last_out`]), or `-1` on error.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BistreStreamPushResult {
+    pub status: i32,
+    pub len: usize,
+}
+
 /// Pushes a UTF-8 delta chunk into a streaming projector and writes the compact binary
 /// `DisplayFrameDelta` into caller-provided `out_ptr[..out_cap]`.
 ///
-/// Returns `0` on success (`*out_written` holds bytes written), `1` when `out_cap` is too small
-/// (`*out_written` holds required capacity for [`bistre_stream_projector_read_last_out`]), or `-1`
-/// on error.
+/// Returns [`BistreStreamPushResult`] by value with `status == 0` on success (`len` = bytes
+/// written), `status == 1` when `out_cap` is too small (`len` = required capacity for
+/// [`bistre_stream_projector_read_last_out`]), or `status == -1` on error.
 ///
 /// # Safety
-/// `delta_ptr` must be valid for `delta_len` bytes, `out_ptr` valid for `out_cap` writable bytes,
-/// and `out_written` a valid writable pointer for the duration of the call.
+/// `delta_ptr` must be valid for `delta_len` bytes and `out_ptr` valid for `out_cap` writable
+/// bytes for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bistre_stream_projector_push_into(
@@ -86,11 +97,7 @@ pub unsafe extern "C" fn bistre_stream_projector_push_into(
     delta_len: usize,
     out_ptr: *mut u8,
     out_cap: usize,
-    out_written: *mut usize,
-) -> i32 {
-    if out_written.is_null() {
-        return -1;
-    }
+) -> BistreStreamPushResult {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let delta = unsafe { borrow_utf8_lossy(delta_ptr, delta_len) };
@@ -101,19 +108,17 @@ pub unsafe extern "C" fn bistre_stream_projector_push_into(
             unsafe { core::slice::from_raw_parts_mut(out_ptr, out_cap) }
         };
         match api::stream_projector_push_into(handle, &delta, out_slice) {
-            Ok(written) => {
-                // SAFETY: `out_written` is non-null and writable per contract.
-                unsafe { *out_written = written };
-                0
-            }
-            Err(required) => {
-                // SAFETY: `out_written` is non-null and writable per contract.
-                unsafe { *out_written = required };
-                1
-            }
+            Ok(written) => BistreStreamPushResult {
+                status: 0,
+                len: written,
+            },
+            Err(required) => BistreStreamPushResult {
+                status: 1,
+                len: required,
+            },
         }
     }))
-    .unwrap_or(-1)
+    .unwrap_or(BistreStreamPushResult { status: -1, len: 0 })
 }
 
 /// Copies the cached encoded delta payload from the previous `bistre_stream_projector_push_into`
@@ -157,7 +162,8 @@ pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
     }
 }
 
-/// Parses raw composer or palette input into a compact binary `ActionTriggerRoute` payload.
+/// Parses raw composer or palette input up to `cursor_utf16` (negative = end of text)
+/// into a compact binary `ActionTriggerRoute` payload.
 ///
 /// # Safety
 /// `input_ptr` must be valid for `input_len` bytes for the duration of the call.
@@ -166,11 +172,16 @@ pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
 pub unsafe extern "C" fn bistre_parse_action_trigger_bin(
     input_ptr: *const u8,
     input_len: usize,
+    cursor_utf16: isize,
 ) -> BistreBuf {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let input = unsafe { borrow_utf8_lossy(input_ptr, input_len) };
-        into_raw_buf(api::parse_action_trigger_bin(&input))
+        let cursor = match usize::try_from(cursor_utf16) {
+            Ok(offset) => Some(offset),
+            Err(_) => None,
+        };
+        into_raw_buf(api::parse_action_trigger_bin(&input, cursor))
     }))
     .unwrap_or_else(|_| into_raw_buf(Vec::new()))
 }

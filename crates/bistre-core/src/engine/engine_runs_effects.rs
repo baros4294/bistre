@@ -41,7 +41,7 @@ impl DurableRun<'_> {
         note_write("run_started_emit", res);
     }
 
-    async fn invoke_llm_effect(
+    pub(super) async fn invoke_llm_effect(
         &mut self,
         state: &RunMachineState,
         request_id: String,
@@ -94,7 +94,11 @@ impl DurableRun<'_> {
         let step_id = step_rec.as_ref().map(|s| s.id.as_str());
         let (outcome, ms) = self.stream_one_llm_call(&mut step, &request_id).await;
         match outcome {
-            Ok(res) => self.handle_stream_ok(state, &mut step, (&request_id, step_id, ms), res),
+            Ok(res) => {
+                let ev = self.handle_stream_ok(state, &mut step, (&request_id, step_id, ms), res);
+                self.services.host_actions.clear_run(self.run_id);
+                ev
+            }
             Err(err) => self.handle_stream_err(state, &mut step, (&request_id, step_id, ms), err),
         }
     }

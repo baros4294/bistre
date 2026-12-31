@@ -386,8 +386,11 @@ class _MemoizedFeedRowState extends State<_MemoizedFeedRow> {
     final sources = isAst && nodeId != null
         ? ctrl.threadBranchController.groundingFor(nodeId)
         : const <EngineGroundingSource>[];
+    final Object rowKey = row.contentHash != 0
+        ? (row.key, row.contentHash)
+        : row;
     return (
-      row,
+      rowKey,
       rowCtx.projection.threadId,
       compareState,
       pager != null && nodeId != null ? ctrl.descendantCountFor(nodeId) : 0,

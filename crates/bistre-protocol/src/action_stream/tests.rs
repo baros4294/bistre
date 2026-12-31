@@ -21,24 +21,109 @@ fn sample_item(id: &str, token: &str, label: &str, desc: &str) -> ActionItemInpu
 
 #[test]
 fn parse_action_trigger_routes_slash_mention_palette() {
-    let slash = parse_action_trigger("  /comp");
+    let slash = parse_action_trigger("  /comp", None);
     assert_eq!(slash.trigger, ActionTriggerKind::Slash);
     assert_eq!(slash.prefix, "/");
     assert_eq!(slash.query, "comp");
     assert_eq!(slash.replace_start, 2);
+    assert_eq!(slash.replace_end, 7);
 
-    let mention = parse_action_trigger("check @file:src/main.rs");
+    let mention = parse_action_trigger("check @file:src/main.rs", None);
     assert_eq!(mention.trigger, ActionTriggerKind::Mention);
     assert_eq!(mention.prefix, "@");
     assert_eq!(mention.query, "file:src/main.rs");
     assert_eq!(mention.replace_start, 6);
+    assert_eq!(mention.replace_end, 23);
 
-    let email = parse_action_trigger("user@example.com");
+    let email = parse_action_trigger("user@example.com", None);
     assert_eq!(email.trigger, ActionTriggerKind::Palette);
     assert_eq!(email.prefix, "");
 
-    let spaced_slash = parse_action_trigger("/btw what is rust");
+    let spaced_slash = parse_action_trigger("/btw what is rust", None);
     assert_eq!(spaced_slash.trigger, ActionTriggerKind::Palette);
+}
+
+#[test]
+fn parse_action_trigger_supports_unicode_mentions_and_utf16_spans() {
+    // Latin diacritics & Vietnamese
+    let vi = parse_action_trigger("xem @file:báo_cáo_quý.md", None);
+    assert_eq!(vi.trigger, ActionTriggerKind::Mention);
+    assert_eq!(vi.prefix, "@");
+    assert_eq!(vi.query, "file:báo_cáo_quý.md");
+    assert_eq!(vi.replace_start, 4);
+    assert_eq!(
+        vi.replace_end,
+        "xem @file:báo_cáo_quý.md".encode_utf16().count()
+    );
+
+    // CJK mention
+    let cjk = parse_action_trigger("確認 @日本語/仕様書.md", None);
+    assert_eq!(cjk.trigger, ActionTriggerKind::Mention);
+    assert_eq!(cjk.query, "日本語/仕様書.md");
+    assert_eq!(cjk.replace_start, 3);
+    assert_eq!(
+        cjk.replace_end,
+        "確認 @日本語/仕様書.md".encode_utf16().count()
+    );
+
+    // Emoji (UTF-16 surrogate pairs) before and inside mention
+    let emoji_input = "hi 🚀 @file:🚀_notes.md";
+    let emoji = parse_action_trigger(emoji_input, None);
+    assert_eq!(emoji.trigger, ActionTriggerKind::Mention);
+    assert_eq!(emoji.query, "file:🚀_notes.md");
+    // "hi " (3) + "🚀" (2) + " " (1) = 6 UTF-16 code units
+    assert_eq!(emoji.replace_start, 6);
+    assert_eq!(emoji.replace_end, emoji_input.encode_utf16().count());
+
+    // Control characters break mention tokens
+    let ctrl = parse_action_trigger("check @file:bad\u{0007}name", None);
+    assert_eq!(ctrl.trigger, ActionTriggerKind::Palette);
+}
+
+#[test]
+fn parse_action_trigger_respects_mid_message_cursor_and_surrogate_clamping() {
+    // Mid-message Unicode mention with trailing text
+    let text = "check @file:báo_cáo before merge";
+    let caret = "check @file:báo_cáo".encode_utf16().count();
+    let mid = parse_action_trigger(text, Some(caret));
+    assert_eq!(mid.trigger, ActionTriggerKind::Mention);
+    assert_eq!(mid.prefix, "@");
+    assert_eq!(mid.query, "file:báo_cáo");
+    assert_eq!(mid.replace_start, 6);
+    assert_eq!(mid.replace_end, caret);
+
+    // Caret moved past whitespace dismisses mention
+    let after_space = parse_action_trigger(text, Some(caret + 1));
+    assert_eq!(after_space.trigger, ActionTriggerKind::Palette);
+    assert_eq!(after_space.prefix, "");
+
+    // Email after an earlier mention: caret inside earlier mention opens it, caret at end excludes email
+    let mixed = "see @file:a.rs or mail user@example.com";
+    let at_mention_end = "see @file:a.rs".encode_utf16().count();
+    let earlier = parse_action_trigger(mixed, Some(at_mention_end));
+    assert_eq!(earlier.trigger, ActionTriggerKind::Mention);
+    assert_eq!(earlier.query, "file:a.rs");
+    assert_eq!(earlier.replace_start, 4);
+    assert_eq!(earlier.replace_end, at_mention_end);
+
+    let at_email_end = parse_action_trigger(mixed, None);
+    assert_eq!(at_email_end.trigger, ActionTriggerKind::Palette);
+
+    // Mid-surrogate cursor snaps cleanly without splitting the surrogate pair
+    let surr = "@🚀x";
+    // "@" = 1 UTF-16 unit, "🚀" = 2 UTF-16 units (offsets 1..3), "x" = 1 unit (offset 3..4)
+    let mid_surr = parse_action_trigger(surr, Some(2));
+    assert_eq!(mid_surr.trigger, ActionTriggerKind::Mention);
+    assert_eq!(mid_surr.query, "");
+    assert_eq!(mid_surr.replace_start, 0);
+    assert_eq!(mid_surr.replace_end, 1);
+
+    // Out-of-range cursor clamps to end of input
+    let clamped = parse_action_trigger(surr, Some(999));
+    assert_eq!(clamped.trigger, ActionTriggerKind::Mention);
+    assert_eq!(clamped.query, "🚀x");
+    assert_eq!(clamped.replace_start, 0);
+    assert_eq!(clamped.replace_end, 4);
 }
 
 #[test]

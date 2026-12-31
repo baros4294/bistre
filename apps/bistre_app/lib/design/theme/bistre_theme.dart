@@ -171,6 +171,56 @@ class BistreThemeData {
   Color get borderControl => _borderControl ?? borderHairline;
   String get effectiveSyntaxThemeId => syntaxThemeId;
 
+  BistreThemeData copyWith({
+    bool? isDark,
+    Color? bgCanvas,
+    Color? bgSurface,
+    Color? bgElevated,
+    Color? inkPrimary,
+    Color? inkSecondary,
+    Color? inkMuted,
+    Color? accentWax,
+    Color? onAccentWax,
+    Color? accentBrass,
+    Color? statusOk,
+    Color? statusWarn,
+    Color? statusErr,
+    Color? borderHairline,
+    Color? borderControl,
+    Color? selectionFill,
+    Color? hoverTint,
+    Color? scrim,
+    Color? windowBorder,
+    BistreTypographyConfig? typography,
+    bool? reducedEffects,
+    String? syntaxThemeId,
+    Color? codeBg,
+  }) => BistreThemeData(
+    isDark: isDark ?? this.isDark,
+    bgCanvas: bgCanvas ?? this.bgCanvas,
+    bgSurface: bgSurface ?? this.bgSurface,
+    bgElevated: bgElevated ?? this.bgElevated,
+    inkPrimary: inkPrimary ?? this.inkPrimary,
+    inkSecondary: inkSecondary ?? this.inkSecondary,
+    inkMuted: inkMuted ?? this.inkMuted,
+    accentWax: accentWax ?? this.accentWax,
+    onAccentWax: onAccentWax ?? this.onAccentWax,
+    accentBrass: accentBrass ?? this.accentBrass,
+    statusOk: statusOk ?? this.statusOk,
+    statusWarn: statusWarn ?? this.statusWarn,
+    statusErr: statusErr ?? this.statusErr,
+    borderHairline: borderHairline ?? this.borderHairline,
+    borderControl: borderControl ?? _borderControl,
+    selectionFill: selectionFill ?? this.selectionFill,
+    hoverTint: hoverTint ?? this.hoverTint,
+    scrim: scrim ?? this.scrim,
+    windowBorder: windowBorder ?? this.windowBorder,
+    typography: typography ?? this.typography,
+    reducedEffects: reducedEffects ?? this.reducedEffects,
+    syntaxThemeId: syntaxThemeId ?? this.syntaxThemeId,
+    codeBg: codeBg ?? this.codeBg,
+  );
+
   /// Resolves a complete theme combining color preset, accent, typography, and contrast overrides.
   static BistreThemeData resolve({
     required bool isDark,
@@ -274,8 +324,20 @@ class BistreThemeData {
   Color storageSegmentColor(String kind) =>
       Color(BistreContrast.storageSegmentArgb(kind, isDark: isDark));
 
-  Color get contextRingTrack =>
-      reducedEffects ? borderControl : Color(isDark ? 0xFF827B72 : 0xFF9B9082);
+  Color get contextRingTrack => reducedEffects
+      ? borderControl
+      : Color(
+          BistreContrast.ensureBorderContrast(
+            isDark ? 0xFF827B72 : 0xFF9B9082,
+            <int>[
+              bgCanvas.toARGB32(),
+              bgSurface.toARGB32(),
+              bgElevated.toARGB32(),
+              if (codeBg case final code?) code.toARGB32(),
+            ],
+            isDark: isDark,
+          ),
+        );
 
   Color recessedSurfaceOn(
     Color hostSurface, {

@@ -14,7 +14,6 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/timeline/tool_timeline_view.dart';
 import '../shell/controller/folio_controller.dart';
 import 'studio_telemetry_widgets.dart';
 
@@ -53,20 +52,40 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
   bool _copiedTelemetry = false;
   Timer? _copiedResetTimer;
 
+  void _onSessionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _hydrateSelectedRuns() {
+    final ctrl = widget.controller.toolApprovalController;
+    if (_baselineId.isNotEmpty) unawaited(ctrl.hydrateRunSteps(_baselineId));
+    if (_candidateId.isNotEmpty && _candidateId != _baselineId) {
+      unawaited(ctrl.hydrateRunSteps(_candidateId));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.controller.session.addListener(_onSessionChanged);
     _syncIds(initial: true);
+    _hydrateSelectedRuns();
   }
 
   @override
   void didUpdateWidget(covariant StudioRunComparisonLedger oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller.session, widget.controller.session)) {
+      oldWidget.controller.session.removeListener(_onSessionChanged);
+      widget.controller.session.addListener(_onSessionChanged);
+    }
     _syncIds(initial: false);
+    _hydrateSelectedRuns();
   }
 
   @override
   void dispose() {
+    widget.controller.session.removeListener(_onSessionChanged);
     _copiedResetTimer?.cancel();
     _swapCtrl.dispose();
     super.dispose();
@@ -116,9 +135,9 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     EngineAgentRun run,
   ) {
     final (statusKey, shape, color) = runStatusPresentation(theme, run.status);
-    final tools =
-        widget.controller.session.toolActivitiesByThread[run.threadId] ??
-        const <ToolActivityEntry>[];
+    final tools = widget.controller.toolApprovalController.toolActivitiesForRun(
+      run.id,
+    );
     var totalMs = 0, measured = 0;
     for (final t in tools) {
       if (t.durationMs > 0) {
@@ -190,13 +209,19 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
       'baseline',
       L10nKey.studioCompareBaseline,
       _baselineId,
-      (id) => setState(() => _baselineId = id),
+      (id) {
+        setState(() => _baselineId = id);
+        _hydrateSelectedRuns();
+      },
     );
     final cand = picker(
       'candidate',
       L10nKey.studioCompareCandidate,
       _candidateId,
-      (id) => setState(() => _candidateId = id),
+      (id) {
+        setState(() => _candidateId = id);
+        _hydrateSelectedRuns();
+      },
     );
     final swap = BistreIconButton(
       key: const ValueKey<String>('studio_compare_swap'),

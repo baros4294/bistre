@@ -3491,6 +3491,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.todo_ledger.add": {
+      "message": "إضافة مهمة",
+      "context": "Button label to add a new task in the shared todo ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.todo_ledger.add_placeholder": {
+      "message": "أضف مهمة...",
+      "context": "Placeholder text for the inline new-task input in the shared todo ledger",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "chat.todo_ledger.badge": {
       "message": "العمل {done}/{total}",
       "context": "Compact badge on the shared todo ledger bar showing completed vs total tasks",
@@ -3504,6 +3518,32 @@
         "total": {
           "type": "int",
           "example": "3"
+        }
+      }
+    },
+    "chat.todo_ledger.delete": {
+      "message": "حذف المهمة",
+      "context": "Semantic label for deleting a task row in the shared todo ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "chat.todo_ledger.edit_title": {
+      "message": "تعديل عنوان المهمة",
+      "context": "Semantic label for editing a task title inline in the shared todo ledger",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "chat.todo_ledger.open_proof": {
+      "message": "فتح الدليل: {label}",
+      "context": "Semantic label for opening a proof-of-done link on a todo item",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "label": {
+          "type": "string",
+          "example": "todo_repo.rs"
         }
       }
     },
@@ -3522,6 +3562,13 @@
           "example": "3"
         }
       }
+    },
+    "chat.todo_ledger.toggle_status": {
+      "message": "تبديل حالة المهمة",
+      "context": "Semantic label for toggling completion status on a todo item",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
     },
     "chat.tokens_meta": {
       "message": "↑{input} ↓{output}",
@@ -4109,6 +4156,27 @@
       "context": "Tooltip and screen-reader label for the OS dictation microphone button",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "desktop.alert.action_needed": {
+      "message": "يلزم اتخاذ إجراء",
+      "context": "Fallback desktop OS notification body when a background run needs attention",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "desktop.alert.approval_waiting": {
+      "message": "إجراء بانتظار الموافقة",
+      "context": "Desktop OS notification body when a tool call is waiting for user approval",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "desktop.alert.reply_ready": {
+      "message": "الرد جاهز",
+      "context": "Desktop OS notification body when an assistant reply finishes in an unfocused window",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "diag.attachment.not_sent": {

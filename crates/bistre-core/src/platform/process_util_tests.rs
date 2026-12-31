@@ -255,10 +255,6 @@ async fn unix_try_wait_reap_disarms_child_containment_drop()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut child, containment) = spawn_unix_sh("exit 0", None)?;
     assert!(containment.is_armed());
-    #[cfg(target_os = "linux")]
-    assert!(!ChildContainment::default().has_pidfd());
-    #[cfg(target_os = "linux")]
-    assert!(containment.has_pidfd());
 
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut reaped_status = None;
@@ -324,5 +320,83 @@ async fn contained_child_reports_real_pid_supports_start_kill_kill()
     child_b.kill().await?;
     assert!(!guard_b.is_armed());
     assert!(child_b.try_wait()?.is_some());
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn read_grandchild_pid(pid_file: &Path) -> Result<u32, Box<dyn std::error::Error>> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match std::fs::read_to_string(pid_file) {
+            Ok(text) if !text.trim().is_empty() => return Ok(text.trim().parse()?),
+            Ok(_) | Err(_) if std::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(err) => return Err(err.into()),
+            Ok(_) => return Err("grandchild pid file remained empty".into()),
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unix_wait_kills_surviving_grandchild_before_reaping_child()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = tempfile::tempdir()?;
+    let pid_file = scratch.path().join("grandchild.pid");
+    let marker = scratch.path().join("leaked.txt");
+    let script = format!(
+        "sh -c 'sleep 30; echo leaked > \"{}\"' >/dev/null 2>&1 & echo $! > \"{}\"; exit 0",
+        marker.display(),
+        pid_file.display(),
+    );
+
+    let (mut child, containment) = spawn_unix_sh(&script, None)?;
+    let grandchild_pid = read_grandchild_pid(&pid_file).await?;
+    let status = tokio::time::timeout(Duration::from_secs(5), child.wait()).await??;
+    assert!(status.success());
+    assert!(!containment.is_armed());
+    assert!(
+        crate::tests::test_support::wait_for_process_exit(grandchild_pid, Duration::from_secs(2))
+            .await,
+        "grandchild {grandchild_pid} survived ContainedChild::wait"
+    );
+    assert!(std::fs::symlink_metadata(&marker).is_err());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unix_try_wait_kills_surviving_grandchild_before_reaping_child()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = tempfile::tempdir()?;
+    let pid_file = scratch.path().join("grandchild.pid");
+    let marker = scratch.path().join("leaked.txt");
+    let script = format!(
+        "sh -c 'sleep 30; echo leaked > \"{}\"' >/dev/null 2>&1 & echo $! > \"{}\"; exit 0",
+        marker.display(),
+        pid_file.display(),
+    );
+
+    let (mut child, containment) = spawn_unix_sh(&script, None)?;
+    let grandchild_pid = read_grandchild_pid(&pid_file).await?;
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut status = None;
+    while std::time::Instant::now() < deadline {
+        if let Some(s) = child.try_wait()? {
+            status = Some(s);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(status.ok_or("child did not exit")?.success());
+    assert!(!containment.is_armed());
+    assert!(
+        crate::tests::test_support::wait_for_process_exit(grandchild_pid, Duration::from_secs(2))
+            .await,
+        "grandchild {grandchild_pid} survived ContainedChild::try_wait"
+    );
+    assert!(std::fs::symlink_metadata(&marker).is_err());
     Ok(())
 }

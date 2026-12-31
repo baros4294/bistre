@@ -13,7 +13,12 @@ import 'ui_display_prefs.dart';
 
 export 'stores/session_diagnostics_mixin.dart'
     show ConnectivityPhase, ThreadBackoffState, ThreadDiagnosticState;
-export 'stores/session_run_helpers.dart' show approvalSummary;
+export 'stores/session_run_helpers.dart'
+    show
+        approvalSummary,
+        capToolActivityEntry,
+        mergeRunStepActivities,
+        toolActivityFromRunStep;
 export 'stores/session_run_projection_mixin.dart' show BackgroundTurnBuffer;
 
 /// Standalone store for engine boot lifecycle, active runs, live streaming,

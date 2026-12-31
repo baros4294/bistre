@@ -113,6 +113,46 @@ fn validate_branch_fold_commit(
     Ok(())
 }
 
+fn collect_folded_span_ids_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    fold: &DagNode,
+) -> BistreResult<Vec<String>> {
+    const SQL: &str = "WITH RECURSIVE span(id, depth) AS (
+        SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2
+        UNION ALL
+        SELECT e.parent_id, s.depth + 1
+        FROM span s
+        CROSS JOIN dag_edges e
+          ON e.thread_id = ?1 AND e.child_id = s.id AND e.ord = 0
+        CROSS JOIN nodes n
+          ON n.thread_id = ?1 AND n.id = e.parent_id
+        WHERE s.depth < ?3 AND (?4 IS NULL OR e.parent_id != ?4)
+    )
+    SELECT id FROM span";
+    let NodePayload::BranchFold {
+        folded_branch_head, ..
+    } = fold.payload.as_ref()
+    else {
+        return Ok(Vec::new());
+    };
+    let stop_at_hex = match fold.parents.as_slice() {
+        [anc, _] => Some(anc.to_hex().as_str().to_owned()),
+        _ => None,
+    };
+    let head_hex = folded_branch_head.to_hex();
+    crate::query_all(
+        tx,
+        SQL,
+        params![
+            &fold.thread_id,
+            head_hex.as_str(),
+            crate::MAX_BRANCH_DEPTH,
+            stop_at_hex.as_deref()
+        ],
+        |row| row.get(0),
+    )
+}
+
 impl StorageHandle {
     /// Persists a content-addressed [`DagNode`] and its parent edges atomically.
     pub fn put_dag_node(&self, node: DagNode) -> BistreResult<DagNode> {
@@ -214,13 +254,20 @@ impl StorageHandle {
                     STORAGE_DETAIL_HEAD_CONFLICT,
                 ));
             }
+            let folded_span_ids = collect_folded_span_ids_in_tx(tx, &fold)?;
             let fts_active = shared.fts_active();
             for node in std::iter::once(&fold).chain(&tail) {
                 insert_dag_node_in_tx(tx, node, fts_active)?;
             }
             let head_id = tail.last().unwrap_or(&fold).id;
             let head_hex = head_id.to_hex();
-            mutations::remap_fold_tail_side_tables_in_tx(tx, &fold.thread_id, &remap)?;
+            mutations::remap_fold_tail_side_tables_in_tx(
+                tx,
+                &fold.thread_id,
+                fold.id,
+                &folded_span_ids,
+                &remap,
+            )?;
             upsert_dag_ref_in_tx(
                 tx,
                 &DagRef {
@@ -250,6 +297,7 @@ impl StorageHandle {
                 tx,
                 &fold.thread_id,
                 head_hex.as_str(),
+                &folded_span_ids,
                 &remap,
             )?;
             Ok(head_id)

@@ -96,6 +96,42 @@ mixin _FolioControllerDelegates on FolioControllerBase {
         notifyOnComplete: notifyOnComplete,
         generation: generation,
       );
+  Future<EngineTodoItemRecord?> createTodo(
+    String title, {
+    String details = '',
+    String status = 'pending',
+    int priority = 0,
+    List<EngineTodoProofLink> proofLinks = const <EngineTodoProofLink>[],
+  }) => _f.threadBranchController.createTodo(
+    title,
+    details: details,
+    status: status,
+    priority: priority,
+    proofLinks: proofLinks,
+  );
+  Future<EngineTodoItemRecord?> toggleTodoStatus(String todoId) =>
+      _f.threadBranchController.toggleTodoStatus(todoId);
+  Future<EngineTodoItemRecord?> updateTodo(
+    String todoId, {
+    String? title,
+    String? details,
+    String? status,
+    int? priority,
+    int? position,
+    String? completedAtNodeId,
+    List<EngineTodoProofLink>? proofLinks,
+  }) => _f.threadBranchController.updateTodo(
+    todoId,
+    title: title,
+    details: details,
+    status: status,
+    priority: priority,
+    position: position,
+    completedAtNodeId: completedAtNodeId,
+    proofLinks: proofLinks,
+  );
+  Future<bool> deleteTodo(String todoId) =>
+      _f.threadBranchController.deleteTodo(todoId);
   Future<void> refreshWorkspaceHooks() =>
       _f.threadWorkspaceController.refreshWorkspaceHooks();
   Future<ProviderAdvancedConfig> loadProviderAdvanced(String providerId) =>
