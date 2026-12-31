@@ -331,6 +331,12 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     _followLanguage();
     widget.l10nController.addListener(_followLanguage);
     BistreHostBridge.attachFilesDroppedListener(_onFilesDropped);
+    BistreHostBridge.attachMediaPlaybackProgressListener(
+      _onMediaPlaybackProgress,
+    );
+    BistreHostBridge.attachMediaPlaybackCompletedListener(
+      _onMediaPlaybackCompleted,
+    );
     BistreHostBridge.attachMediaPlaybackFailedListener(_onMediaPlaybackFailed);
     _detachPlatformListeners = widget.onAttachPlatformListeners?.call(
       widget.folioController,
@@ -410,6 +416,12 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
       _hostListenersAttached = false;
       widget.l10nController.removeListener(_followLanguage);
       BistreHostBridge.detachFilesDroppedListener(_onFilesDropped);
+      BistreHostBridge.detachMediaPlaybackProgressListener(
+        _onMediaPlaybackProgress,
+      );
+      BistreHostBridge.detachMediaPlaybackCompletedListener(
+        _onMediaPlaybackCompleted,
+      );
       BistreHostBridge.detachMediaPlaybackFailedListener(
         _onMediaPlaybackFailed,
       );
@@ -431,8 +443,20 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
     );
   }
 
-  void _onMediaPlaybackFailed() =>
-      widget.folioController.threadTransferController.onMediaPlaybackFailed();
+  void _onMediaPlaybackProgress(HostMediaPlaybackProgress progress) => widget
+      .folioController
+      .threadTransferController
+      .onMediaPlaybackProgress(progress);
+
+  void _onMediaPlaybackCompleted(int durationMs) => widget
+      .folioController
+      .threadTransferController
+      .onMediaPlaybackCompleted(durationMs);
+
+  void _onMediaPlaybackFailed(String? detail) => widget
+      .folioController
+      .threadTransferController
+      .onMediaPlaybackFailed(detail);
 
   void _onFilesDropped(List<String> paths) => paths.forEach(
     widget.folioController.attachmentController.attachLocalFile,

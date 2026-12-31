@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../audio/audio_playback_card.dart';
+import '../audio/audio_playback_session.dart';
 import '../composer/composer_attachments_tray.dart' show attachmentTypeBadgeFor;
 import 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
 import 'sent_picture_thumb.dart';
@@ -145,12 +146,14 @@ class SentAttachmentStrip extends StatelessWidget {
     required this.attachments,
     required this.onOpenAttachment,
     this.attachmentPath,
+    this.audioSession,
     this.frameless = false,
     this.reduceMotionOverride = false,
   });
 
   final List<EngineNodeAttachment> attachments;
   final String Function(EngineNodeAttachment)? attachmentPath;
+  final AudioPlaybackSession? audioSession;
   final ValueChanged<EngineNodeAttachment> onOpenAttachment;
   final bool frameless, reduceMotionOverride;
 
@@ -286,12 +289,27 @@ class SentAttachmentStrip extends StatelessWidget {
         for (final a in audios)
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
-            child: AudioPlaybackCard(
-              title: a.name,
-              sizeBytes: a.sizeBytes,
-              reduceMotionOverride: reduceMotionOverride,
-              onOpenViewer: () => onOpenAttachment(a),
-            ),
+            child: audioSession != null
+                ? SessionAudioPlaybackCard(
+                    key: ValueKey<String>(
+                      'feed_audio_${a.blobRelPath.isNotEmpty ? a.blobRelPath : a.name}',
+                    ),
+                    session: audioSession!,
+                    track: AudioTrackDescriptor(
+                      id: a.blobRelPath.isNotEmpty ? a.blobRelPath : a.name,
+                      path: attachmentPath?.call(a) ?? '',
+                      title: a.name,
+                      sizeBytes: a.sizeBytes,
+                    ),
+                    reduceMotionOverride: reduceMotionOverride,
+                    onOpenViewer: () => onOpenAttachment(a),
+                  )
+                : AudioPlaybackCard(
+                    title: a.name,
+                    sizeBytes: a.sizeBytes,
+                    reduceMotionOverride: reduceMotionOverride,
+                    onOpenViewer: () => onOpenAttachment(a),
+                  ),
           ),
         if (files.isNotEmpty || overflow > 0)
           frameless

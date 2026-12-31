@@ -23,26 +23,6 @@ String formatPlaybackSpeed(double speed) =>
     ? '${speed.toStringAsFixed(1)}x'
     : '${speed.toStringAsFixed(2)}x';
 
-/// Derives a deterministic speech-envelope bar profile in `[0.18, 1.0]`.
-List<double> deriveAudioWaveformBars(String seed, {int count = 44}) {
-  var hash = 2166136261;
-  for (var i = 0; i < seed.length; i++) {
-    hash ^= seed.codeUnitAt(i);
-    hash = (hash * 16777619) & 0x7fffffff;
-  }
-  return List<double>.generate(count, (i) {
-    final t = count > 1 ? i / (count - 1) : 0.5;
-    final edge = 0.45 + 0.55 * math.sin(t * math.pi);
-    final phrase = 0.65 + 0.35 * math.sin(t * math.pi * 3.5 + (hash % 7) * 0.4);
-    hash = (hash * 1103515245 + 12345) & 0x7fffffff;
-    final jitter = ((hash >> 16) & 0x3ff) / 1023.0;
-    return (0.18 + 0.82 * edge * phrase * (0.42 + 0.58 * jitter)).clamp(
-      0.18,
-      1.0,
-    );
-  }, growable: false);
-}
-
 /// Returns normalized playback progress in `[0.0, 1.0]`.
 double audioProgressFraction(Duration position, Duration duration) {
   final totalMs = duration.inMilliseconds;

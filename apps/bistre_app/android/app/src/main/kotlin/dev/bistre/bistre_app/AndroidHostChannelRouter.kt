@@ -238,12 +238,33 @@ internal class AndroidHostChannelRouter(
             }
             "playMediaFile" -> {
                 val path = call.argument<String>("path")
+                val startPositionMs = call.argument<Number>("startPositionMs")?.toLong() ?: 0L
+                val playbackRate = call.argument<Number>("playbackRate")?.toDouble() ?: 1.0
                 val started = path != null && if (call.argument<Boolean>("video") == true) {
                     playVideo(path, call.argument<String>("title") ?: "")
                 } else {
-                    obtainAudioPlayer().playSound(path)
+                    obtainAudioPlayer().playSound(path, startPositionMs, playbackRate)
                 }
                 result.success(started)
+            }
+            "pauseAudioPlayback" -> {
+                result.success(obtainAudioPlayer().pause())
+            }
+            "resumeAudioPlayback" -> {
+                result.success(obtainAudioPlayer().resume())
+            }
+            "seekAudioPlayback" -> {
+                val positionMs = call.argument<Number>("positionMs")?.toLong() ?: 0L
+                result.success(obtainAudioPlayer().seekTo(positionMs))
+            }
+            "setAudioPlaybackRate" -> {
+                val rate = call.argument<Number>("rate")?.toDouble() ?: 1.0
+                result.success(obtainAudioPlayer().setPlaybackRate(rate))
+            }
+            "probeAudioFile" -> {
+                val path = call.argument<String>("path").orEmpty()
+                val barCount = call.argument<Number>("barCount")?.toInt() ?: 44
+                obtainAudioPlayer().probeAudioFile(path, barCount, result)
             }
             "playWavBytes" -> {
                 val bytes = call.argument<ByteArray>("bytes")

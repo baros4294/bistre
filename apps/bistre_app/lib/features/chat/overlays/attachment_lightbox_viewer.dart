@@ -16,6 +16,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller_models.dart';
 import '../audio/audio_playback_card.dart';
+import '../audio/audio_playback_session.dart';
 import '../composer/composer_attachments_tray.dart' show attachmentTypeBadgeFor;
 import '../feed/folio_message_cards.dart'
     show attachmentIconFor, middleEllipsis;
@@ -47,6 +48,7 @@ class AttachmentViewerModal extends StatefulWidget {
     this.onPlay,
     this.onStop,
     this.onCopied,
+    this.audioSession,
   });
 
   final ComposerAttachment attachment;
@@ -57,6 +59,7 @@ class AttachmentViewerModal extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback? onOpenFolder, onOpenInApp, onSaveCopy, onCopyPicture;
   final VoidCallback? onPlay, onStop, onCopied;
+  final AudioPlaybackSession? audioSession;
 
   @override
   State<AttachmentViewerModal> createState() => _AttachmentViewerModalState();
@@ -145,7 +148,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
 
   @override
   void dispose() {
-    widget.onStop?.call();
+    if (!_current.mimeType.toLowerCase().startsWith('audio/')) {
+      widget.onStop?.call();
+    }
     _zoom
       ..removeListener(_syncChromeProminence)
       ..dispose();
