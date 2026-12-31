@@ -22,6 +22,7 @@ use crate::RenderRow;
 pub use binary::{
     decode_diff_display_frame, decode_display_frame, decode_display_frame_delta,
     encode_diff_display_frame, encode_display_frame, encode_display_frame_delta,
+    encode_display_frame_delta_into,
 };
 pub use diff::{project_diff_frame, project_diff_summary};
 #[cfg(feature = "markdown")]

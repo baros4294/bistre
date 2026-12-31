@@ -20,8 +20,9 @@ use bistre_core::privacy_policy::{
     CachedCapability, active_capabilities, apply_next_heal_with_extracted,
     apply_openrouter_media_privacy, clear_raw_exchange, endpoint_hash, enforce_privacy_invariants,
     filter_cross_origin_redirect_headers, get_raw_exchange, import_settings_json, is_public_ip,
-    live_ws_target, merge_extra_body_preserving_privacy, record_request_if_allowed, redact_secrets,
-    require_secure_provider_url,
+    is_raw_exchange_capture_enabled, live_ws_target, merge_extra_body_preserving_privacy,
+    record_request_if_allowed, redact_secrets, require_secure_provider_url,
+    set_raw_exchange_capture_enabled,
 };
 use bistre_core::remote_cleanup::{INITIAL_RETRY_BACKOFF_MS, drain_pending_remote_deletions};
 use bistre_crypto::{LocalSecretVault, VaultKey};
@@ -237,6 +238,14 @@ fn https_default_blocks_remote_allows_loopback() {
 /// and `diag_log` scrub `ai-provider:v1:` credential-bearing share codes.
 #[test]
 fn raw_exchange_fails_closed_scrubs_codes() {
+    struct CaptureReset;
+    impl Drop for CaptureReset {
+        fn drop(&mut self) {
+            set_raw_exchange_capture_enabled(false);
+            clear_raw_exchange();
+        }
+    }
+
     let share_token = [
         "ai-provider:v1:",
         "eyJuYW1lIjoiVGVzdCIsImFwaUtleSI6InNlY3JldCJ9",
@@ -245,6 +254,18 @@ fn raw_exchange_fails_closed_scrubs_codes() {
     let payload = json!({ "note": share_token, "model": "test-chat-model" });
 
     clear_raw_exchange();
+    assert!(!is_raw_exchange_capture_enabled());
+    record_request_if_allowed(
+        "req_default_off",
+        "https://api.example.invalid/v1/chat/completions",
+        &payload,
+        false,
+    );
+    assert_eq!(get_raw_exchange("req_default_off"), None);
+
+    set_raw_exchange_capture_enabled(true);
+    let reset = CaptureReset;
+
     record_request_if_allowed(
         "req_private_1",
         "https://openrouter.ai/api/v1/chat/completions",
@@ -260,7 +281,7 @@ fn raw_exchange_fails_closed_scrubs_codes() {
         false,
     );
     let recorded = get_raw_exchange("req_public_1").map(|e| e.request_body);
-    clear_raw_exchange();
+    drop(reset);
     assert!(recorded.is_some());
     assert!(
         !recorded.as_deref().unwrap_or("").contains("eyJuYW1l"),

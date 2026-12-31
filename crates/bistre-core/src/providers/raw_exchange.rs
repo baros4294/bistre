@@ -6,6 +6,7 @@
 use bistre_protocol::ThinDeserialize;
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::lock_or_recover;
@@ -37,6 +38,32 @@ pub struct RawExchange {
 struct RawLog(Mutex<VecDeque<RawExchange>>);
 
 static LOG: LazyLock<RawLog> = LazyLock::new(RawLog::default);
+
+static CAPTURE_ENABLED: LazyLock<AtomicBool> = LazyLock::new(|| {
+    let enabled = std::env::var("BISTRE_CAPTURE_RAW_EXCHANGE")
+        .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    AtomicBool::new(enabled)
+});
+
+/// Returns whether opt-in in-memory raw exchange capture is enabled (default `false`).
+#[must_use]
+pub fn is_capture_enabled() -> bool {
+    CAPTURE_ENABLED.load(Ordering::Relaxed)
+}
+
+/// Enables or disables in-memory raw exchange capture. Disabling clears retained entries.
+pub fn set_capture_enabled(enabled: bool) {
+    CAPTURE_ENABLED.store(enabled, Ordering::Relaxed);
+    if !enabled {
+        LOG.clear();
+    }
+}
+
+/// Returns `true` only when opt-in capture is enabled and `private_requests` is `false`.
+#[must_use]
+pub(crate) fn capture_allowed(private_requests: bool) -> bool {
+    !private_requests && is_capture_enabled()
+}
 
 fn scrub_share_codes(text: &str) -> String {
     crate::platform::redact_scan::scrub_share_codes(text)
@@ -142,23 +169,16 @@ impl RawLog {
         }
     }
 
-    fn append_response(&self, request_id: &str, bytes: &[u8]) {
+    fn commit_response(&self, request_id: &str, mut response: String, truncated: bool) {
+        if truncated && response.capacity() > MAX_RAW_BYTES {
+            response.shrink_to(MAX_RAW_BYTES);
+        }
         let mut log = lock_or_recover(&self.0, "raw_exchanges");
         let Some(entry) = log.iter_mut().rev().find(|e| e.request_id == request_id) else {
             return;
         };
-        let remaining = MAX_RAW_BYTES.saturating_sub(entry.response.len());
-        if remaining == 0 {
-            entry.truncated = true;
-            return;
-        }
-        let (prefix, prefix_clipped) = bounded_utf8_prefix(bytes, remaining);
-        entry.response.push_str(prefix.as_ref());
-        let clipped = prefix_clipped | clip(&mut entry.response, MAX_RAW_BYTES);
-        if clipped && entry.response.capacity() > MAX_RAW_BYTES {
-            entry.response.shrink_to(MAX_RAW_BYTES);
-        }
-        entry.truncated |= clipped;
+        entry.response = response;
+        entry.truncated |= truncated;
     }
 
     fn get(&self, request_id: &str) -> Option<RawExchange> {
@@ -178,29 +198,92 @@ impl RawLog {
     }
 }
 
-/// Starts the record of `request_id` only when `private_requests` is `false`.
-/// Under `Private requests` / ZDR this fails closed and records nothing in memory.
+/// Bounded per-request SSE response buffer that commits into `LOG` at most once on stream end.
+/// Inactive (zero allocations, zero locks) unless opt-in capture is enabled and `!private_requests`.
+#[derive(Debug, Default)]
+pub(crate) struct RawResponseBuffer {
+    request_id: Option<String>,
+    response: String,
+    truncated: bool,
+}
+
+impl RawResponseBuffer {
+    /// Creates an active response buffer only when `request_id` is present, capture is enabled,
+    /// and `private_requests` is `false`.
+    #[must_use]
+    pub(crate) fn new(request_id: Option<&str>, private_requests: bool) -> Self {
+        let Some(id) = request_id else {
+            return Self::default();
+        };
+        if !capture_allowed(private_requests) {
+            return Self::default();
+        }
+        Self {
+            request_id: Some(id.to_owned()),
+            response: String::new(),
+            truncated: false,
+        }
+    }
+
+    /// Appends raw response bytes locally up to [`MAX_RAW_BYTES`] without locking `LOG`.
+    pub(crate) fn push(&mut self, bytes: &[u8]) {
+        if self.request_id.is_none() || bytes.is_empty() {
+            return;
+        }
+        let remaining = MAX_RAW_BYTES.saturating_sub(self.response.len());
+        if remaining == 0 {
+            self.truncated = true;
+            return;
+        }
+        let (prefix, prefix_clipped) = bounded_utf8_prefix(bytes, remaining);
+        self.response.push_str(prefix.as_ref());
+        let clipped = prefix_clipped | clip(&mut self.response, MAX_RAW_BYTES);
+        if clipped && self.response.capacity() > MAX_RAW_BYTES {
+            self.response.shrink_to(MAX_RAW_BYTES);
+        }
+        self.truncated |= clipped;
+    }
+}
+
+impl Drop for RawResponseBuffer {
+    fn drop(&mut self) {
+        let Some(request_id) = self.request_id.take() else {
+            return;
+        };
+        if !is_capture_enabled() {
+            return;
+        }
+        if self.response.is_empty() && !self.truncated {
+            return;
+        }
+        let response = std::mem::take(&mut self.response);
+        LOG.commit_response(&request_id, response, self.truncated);
+    }
+}
+
+/// Starts the record of `request_id` only when opt-in capture is enabled and `private_requests`
+/// is `false`. Under `Private requests` / ZDR this fails closed and records nothing in memory.
 pub fn record_request_if_allowed(
     request_id: &str,
     url: &str,
     body: &serde_json::Value,
     private_requests: bool,
 ) {
-    if private_requests {
+    if !capture_allowed(private_requests) {
         return;
     }
     LOG.record_request(request_id, url, body);
 }
 
-/// Starts the record of `request_id` from a [`crate::privacy_policy::WireBody`] when
-/// `private_requests` is `false`.
+/// Starts the record of `request_id` from a [`crate::privacy_policy::WireBody`] when opt-in
+/// capture is enabled and `private_requests` is `false`.
 pub(crate) fn record_wire_body_if_allowed(
     request_id: &str,
     url: &str,
     body: &crate::privacy_policy::WireBody,
     private_requests: bool,
 ) {
-    if private_requests {
+    if !capture_allowed(private_requests) {
         return;
     }
     match body.as_json_bytes() {
@@ -211,16 +294,7 @@ pub(crate) fn record_wire_body_if_allowed(
     }
 }
 
-/// Adds streamed response bytes to `request_id`'s record, up to [`MAX_RAW_BYTES`].
-/// Ignored when `private_requests` is `true` or no matching request was recorded.
-pub(crate) fn append_response_if_allowed(request_id: &str, bytes: &[u8], private_requests: bool) {
-    if private_requests {
-        return;
-    }
-    LOG.append_response(request_id, bytes);
-}
-
-/// Clears all in-memory raw exchange records (invoked on thread delete and data wipe).
+/// Clears all in-memory raw exchange records (invoked on idle reclaim, thread delete, and wipe).
 pub fn clear() {
     LOG.clear();
 }
@@ -229,6 +303,35 @@ pub fn clear() {
 #[must_use]
 pub fn get(request_id: &str) -> Option<RawExchange> {
     LOG.get(request_id)
+}
+
+#[cfg(test)]
+pub(crate) fn retained_capacity_for_test() -> usize {
+    lock_or_recover(&LOG.0, "raw_exchanges").capacity()
+}
+
+#[cfg(test)]
+pub(crate) struct CaptureTestGuard {
+    _lock: std::sync::MutexGuard<'static, ()>,
+    prev: bool,
+}
+
+#[cfg(test)]
+impl Drop for CaptureTestGuard {
+    fn drop(&mut self) {
+        set_capture_enabled(self.prev);
+        clear();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn lock_capture_for_test(enabled: bool) -> CaptureTestGuard {
+    static TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+    let guard = lock_or_recover(&TEST_LOCK, "raw_exchange_test_lock");
+    let prev = is_capture_enabled();
+    clear();
+    set_capture_enabled(enabled);
+    CaptureTestGuard { _lock: guard, prev }
 }
 
 #[cfg(test)]
@@ -251,7 +354,16 @@ mod tests {
         }
         assert_eq!(log.get(&id(0)), None, "the oldest is dropped");
         log.record_request(&id(1), "u", &serde_json::json!({ "retry": true }));
-        log.append_response(&id(1), "data: \u{e9}".repeat(MAX_RAW_BYTES).as_bytes());
+        let mut buf = RawResponseBuffer {
+            request_id: Some(id(1)),
+            response: String::new(),
+            truncated: false,
+        };
+        buf.push("data: \u{e9}".repeat(MAX_RAW_BYTES).as_bytes());
+        let resp = std::mem::take(&mut buf.response);
+        let truncated = buf.truncated;
+        buf.request_id = None;
+        log.commit_response(&id(1), resp, truncated);
         let kept = log.get(&id(1)).ok_or("kept")?;
         assert!(kept.request_body.contains("retry"));
         assert!(kept.truncated);
@@ -309,7 +421,8 @@ mod tests {
         ]
         .concat();
 
-        // Fail-closed under private_requests = true.
+        // Fail-closed under private_requests = true even when opt-in capture is enabled.
+        let _cap = lock_capture_for_test(true);
         let private_body =
             WireBody::JsonBytes(format!(r#"{{"note":"{share_token}"}}"#).into_bytes());
         record_wire_body_if_allowed(
@@ -363,7 +476,16 @@ mod tests {
             &serde_json::json!({ "ok": true }),
         );
         let huge_chunk = vec![b'a'; MAX_RAW_BYTES * 4];
-        log.append_response("req_cap", &huge_chunk);
+        let mut buf = RawResponseBuffer {
+            request_id: Some("req_cap".to_owned()),
+            response: String::new(),
+            truncated: false,
+        };
+        buf.push(&huge_chunk);
+        let resp = std::mem::take(&mut buf.response);
+        let truncated = buf.truncated;
+        buf.request_id = None;
+        log.commit_response("req_cap", resp, truncated);
         {
             let guard = lock_or_recover(&log.0, "raw_exchanges");
             let entry = guard
@@ -382,6 +504,43 @@ mod tests {
         let guard = lock_or_recover(&log.0, "raw_exchanges");
         assert!(guard.is_empty());
         assert_eq!(guard.capacity(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn opt_in_capture_gates_recording_and_buffers_response_until_drop() -> Result<(), &'static str>
+    {
+        let off = lock_capture_for_test(false);
+        record_request_if_allowed(
+            "req_off",
+            "https://api.example.invalid/v1",
+            &serde_json::json!({ "ok": true }),
+            false,
+        );
+        assert_eq!(get("req_off"), None);
+        drop(off);
+
+        let _on = lock_capture_for_test(true);
+        record_request_if_allowed(
+            "req_on",
+            "https://api.example.invalid/v1?api_key=secret",
+            &serde_json::json!({ "ok": true }),
+            false,
+        );
+        {
+            let mut buf = RawResponseBuffer::new(Some("req_on"), false);
+            buf.push(b"data: chunk1\n\n");
+            buf.push(b"data: chunk2\n\n");
+            let mid = get("req_on").ok_or("mid entry")?;
+            assert!(
+                mid.response.is_empty(),
+                "response must stay buffered locally until stream finishes"
+            );
+        }
+        let done = get("req_on").ok_or("done entry")?;
+        assert_eq!(done.response, "data: chunk1\n\ndata: chunk2\n\n");
+        assert!(done.url.contains("REDACTED"));
+        assert!(!done.url.contains("secret"));
         Ok(())
     }
 }

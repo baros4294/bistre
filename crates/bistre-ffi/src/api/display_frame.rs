@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use bistre_protocol::{
     DiffDisplayFrame, DisplayFrame, DisplayFrameDelta, StreamFrameProjector,
     encode_diff_display_frame, encode_display_frame, encode_display_frame_delta,
+    encode_display_frame_delta_into,
 };
 use parking_lot::Mutex;
 
@@ -13,6 +14,7 @@ const MAX_STREAM_PROJECTORS: usize = 64;
 
 struct StreamEntry {
     projector: StreamFrameProjector,
+    encode_scratch: Vec<u8>,
     last_out: Vec<u8>,
 }
 
@@ -20,6 +22,7 @@ impl Default for StreamEntry {
     fn default() -> Self {
         Self {
             projector: StreamFrameProjector::new(),
+            encode_scratch: Vec::new(),
             last_out: Vec::new(),
         }
     }
@@ -143,16 +146,19 @@ pub fn stream_projector_push_into(
     let mut reg = STREAM_REGISTRY.lock();
     let entry = reg.get_or_insert_mut(handle);
     let frame_delta = entry.projector.push_delta(delta);
-    let encoded = encode_display_frame_delta(&frame_delta).unwrap_or_else(|_| {
-        encode_display_frame_delta(&DisplayFrameDelta::default()).unwrap_or_else(|_| Vec::new())
-    });
-    let len = encoded.len();
+    if encode_display_frame_delta_into(&frame_delta, &mut entry.encode_scratch).is_err()
+        && encode_display_frame_delta_into(&DisplayFrameDelta::default(), &mut entry.encode_scratch)
+            .is_err()
+    {
+        entry.encode_scratch.clear();
+    }
+    let len = entry.encode_scratch.len();
     if let Some(dst) = out.get_mut(..len) {
-        dst.copy_from_slice(&encoded);
+        dst.copy_from_slice(&entry.encode_scratch);
         entry.last_out = Vec::new();
         Ok(len)
     } else {
-        entry.last_out = encoded;
+        entry.last_out = std::mem::take(&mut entry.encode_scratch);
         Err(len)
     }
 }
@@ -180,6 +186,7 @@ pub fn stream_projector_read_last_out(handle: u64, out: &mut [u8]) -> usize {
 pub fn stream_projector_reset(handle: u64) {
     if let Some(entry) = STREAM_REGISTRY.lock().get_mut(handle) {
         entry.projector.reset();
+        entry.encode_scratch = Vec::new();
         entry.last_out = Vec::new();
     }
 }
@@ -189,10 +196,12 @@ pub fn stream_projector_destroy(handle: u64) {
     STREAM_REGISTRY.lock().remove(handle);
 }
 
-/// Releases any cached overflow output buffers retained across active streaming projector handles.
+/// Releases cached scratch and overflow output buffers retained across active projector handles.
 pub(crate) fn shrink_idle_buffers() {
     let mut reg = STREAM_REGISTRY.lock();
     for (_, entry) in &mut reg.handles {
+        entry.projector.shrink_scratch();
+        entry.encode_scratch = Vec::new();
         entry.last_out = Vec::new();
     }
     if reg.handles.is_empty() && reg.handles.capacity() > 4 {
@@ -288,8 +297,29 @@ mod tests {
             Some(0),
             "in-place push must not retain last_out capacity"
         );
-        stream_projector_reset(handle);
+        let scratch_ptr_before = STREAM_REGISTRY
+            .lock()
+            .get_mut(handle)
+            .map(|e| (e.encode_scratch.as_ptr(), e.encode_scratch.capacity()));
+        assert!(stream_projector_push_into(handle, "next\n\n", &mut grown).is_ok());
+        let scratch_ptr_after = STREAM_REGISTRY
+            .lock()
+            .get_mut(handle)
+            .map(|e| (e.encode_scratch.as_ptr(), e.encode_scratch.capacity()));
+        assert_eq!(
+            scratch_ptr_after, scratch_ptr_before,
+            "steady-state push_into must reuse encode_scratch without reallocating"
+        );
         shrink_idle_buffers();
+        assert_eq!(
+            STREAM_REGISTRY
+                .lock()
+                .get_mut(handle)
+                .map(|e| e.encode_scratch.capacity()),
+            Some(0),
+            "shrink_idle_buffers must release encode_scratch capacity"
+        );
+        stream_projector_reset(handle);
         stream_projector_destroy(handle);
         Ok(())
     }
