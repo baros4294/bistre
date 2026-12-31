@@ -329,7 +329,7 @@ async fn contained_child_reports_real_pid_supports_start_kill_kill()
 async fn read_grandchild_pid(pid_file: &Path) -> Result<u32, Box<dyn std::error::Error>> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        match std::fs::read_to_string(pid_file) {
+        match bistre_protocol::read_bounded_to_string(pid_file, 1024) {
             Ok(text) if !text.trim().is_empty() => return Ok(text.trim().parse()?),
             Ok(_) | Err(_) if std::time::Instant::now() < deadline => {
                 tokio::time::sleep(Duration::from_millis(10)).await;
