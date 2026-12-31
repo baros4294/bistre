@@ -189,17 +189,12 @@ fn crash_during_dispatch_recovers_on_boot() -> TestRes {
             .all(|i| i.state == ToolIntentState::Executing)
     );
 
-    let batch = storage.recover_interrupted_runs_atomic(&[
-        "read",
-        "grep",
-        "glob",
-        "diff",
-        "skill_load",
-        "mcp_schema",
-        "history_search",
-        "history_open",
-    ])?;
+    let batch = storage.reconcile_cold_boot_atomic(3_000)?;
     assert_eq!(batch.recovered_runs.len(), 1);
+    assert_eq!(
+        batch.recovered_runs.first().map(|r| r.status),
+        Some(bistre_protocol::RunStatus::IndeterminateHalt)
+    );
     assert_eq!(batch.interrupted_non_idempotent_steps, 1);
     assert_eq!(batch.interrupted_replay_safe_steps, 1);
     assert_eq!(batch.indeterminate_tool_intents, 1);
@@ -556,19 +551,28 @@ fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
     };
 
     // At cursor == MAX_RETAINED_EVENT_LOG_ROWS (4096), recovery must NOT prune cursor 0.
-    setup_thread_run(&storage)?;
+    let (_, _, first_run_id) = setup_thread_run(&storage)?;
     storage.write(move |conn| {
         seed(conn, 0).map_err(crate::durability::map_sqlite_err)?;
         seed(conn, MAX_RETAINED_EVENT_LOG_ROWS - 1).map_err(crate::durability::map_sqlite_err)?;
         Ok(())
     })?;
-    let batch_at_cap = storage.recover_interrupted_runs_atomic(&[])?;
+    let batch_at_cap = storage.reconcile_cold_boot_atomic(1_000)?;
     assert_eq!(batch_at_cap.recovered_runs.len(), 1);
     assert_eq!(
         storage.latest_event_cursor()?.cursor,
         u64::try_from(MAX_RETAINED_EVENT_LOG_ROWS)?
     );
     assert!(exists(&storage, 0)?);
+
+    // Mark first run terminal so the second pass logs exactly one recovery event.
+    storage.update_agent_run(
+        first_run_id,
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::Completed),
+            ..crate::AgentRunUpdate::default()
+        },
+    )?;
 
     // At cursor == MAX_RETAINED_EVENT_LOG_ROWS + 128 (4224, on 128 cadence), recovery prunes <= 128 only.
     setup_thread_run(&storage)?;
@@ -578,7 +582,7 @@ fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
         seed(conn, MAX_RETAINED_EVENT_LOG_ROWS + 127).map_err(crate::durability::map_sqlite_err)?;
         Ok(())
     })?;
-    let batch_above_cap = storage.recover_interrupted_runs_atomic(&[])?;
+    let batch_above_cap = storage.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch_above_cap.recovered_runs.len(), 1);
     assert_eq!(
         storage.latest_event_cursor()?.cursor,
@@ -586,6 +590,45 @@ fn recover_interrupted_runs_prunes_above_cap() -> TestRes {
     );
     assert!(!exists(&storage, 128)?);
     assert!(exists(&storage, 129)?);
+    Ok(())
+}
+
+#[test]
+fn cold_boot_recovery_200_runs_single_tx_and_zero_write_clean_boot() -> TestRes {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cold_boot_200.sqlite"))?;
+
+    // Clean boot: zero SQLite writes.
+    let commits_before_clean = storage.write_commit_count();
+    let clean = storage.reconcile_cold_boot_atomic(10_000)?;
+    assert_eq!(clean.recovered_runs.len(), 0);
+    assert_eq!(storage.write_commit_count(), commits_before_clean);
+
+    let thread = storage.create_thread(None, "Batch200", ThreadMode::Act, None, None)?;
+    for _ in 0..200 {
+        storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: UnattendedPolicy::default(),
+            worktree_path: None,
+        })?;
+    }
+
+    let commits_before = storage.write_commit_count();
+    let started = Instant::now();
+    let batch = storage.reconcile_cold_boot_atomic(20_000)?;
+    let elapsed = started.elapsed();
+    assert_eq!(batch.recovered_runs.len(), 200);
+    assert_eq!(batch.actions.len(), 200);
+    assert_eq!(storage.write_commit_count() - commits_before, 1);
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "200-run cold-boot recovery took {} ms",
+        elapsed.as_millis()
+    );
     Ok(())
 }
 

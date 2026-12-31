@@ -273,15 +273,8 @@ fn cold_boot_settles_orphaned_waiting_approval_keeps_live_worker() -> TestResult
     );
 
     // Cold boot with empty live workers settles the previously live WaitingApproval run too.
-    let cold_actions = reconcile_cold_boot_at(
-        &storage,
-        &AppSettings::default(),
-        &events_tx,
-        MoneyMicros::ZERO,
-        &HashSet::new(),
-        3_000,
-    )?;
-    assert_eq!(cold_actions, [] as [RecoveryAction; 0]);
+    let cold_batch = storage.reconcile_cold_boot_atomic(3_000)?;
+    assert_eq!(cold_batch.actions, [] as [RecoveryAction; 0]);
     let live_after_boot = storage.get_agent_run(&live_id)?.ok_or("missing live run")?;
     assert_eq!(live_after_boot.status, RunStatus::Interrupted);
     assert_eq!(
@@ -301,11 +294,10 @@ fn cold_boot_settles_orphaned_waiting_approval_keeps_live_worker() -> TestResult
 fn wallet_shield_precedes_orphaned_waiting_approval_reconciliation() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open(dir.path().join("runner-approval-wallet.db"))?;
-    let (events_tx, _) = broadcast::channel(16);
 
     let thread = storage.create_thread(None, "WalletApproval", ThreadMode::Act, None, None)?;
     let run = storage.create_agent_run(CreateAgentRunParams {
-        thread_id: thread.id,
+        thread_id: thread.id.clone(),
         parent_run_id: None,
         root_node_id: None,
         mode: ThreadMode::Act,
@@ -325,16 +317,21 @@ fn wallet_shield_precedes_orphaned_waiting_approval_reconciliation() -> TestResu
         wallet_daily_ceiling_micros: Some(MoneyMicros::from_micros(50)),
         ..AppSettings::default()
     };
-    let actions = reconcile_cold_boot_at(
-        &storage,
-        &settings,
-        &events_tx,
+    storage.save_settings(settings)?;
+    storage.record_wallet_entry_with_usage(
+        Some(thread.id),
+        "p".to_owned(),
+        "test-chat-model".to_owned(),
         MoneyMicros::from_micros(50),
-        &HashSet::new(),
-        2_000,
+        10,
+        10,
+        bistre_protocol::WalletLedgerStatus::Settled,
+        bistre_protocol::SpendPurpose::Chat,
     )?;
+    let now_ms = crate::turn_context::utc_now_unix_ms();
+    let batch = storage.reconcile_cold_boot_atomic(now_ms)?;
     assert_eq!(
-        actions,
+        batch.actions,
         vec![RecoveryAction::BlockedByWalletShield {
             run_id: run.id.clone(),
         }]

@@ -281,20 +281,28 @@ impl InProcessEngine {
     async fn on_database_swapped(&self) {
         self.revoke_approvals();
         self.exact_token_cache.clear();
-        let events_tx = self.events_tx.clone();
-        if let Err(err) = off_worker(&self.storage, move |s| {
-            if let Err(err) = crate::durability::recover_interrupted_runs(s, &events_tx) {
-                crate::events::warn_err(&err, "restore recovery of interrupted agent runs failed");
-            }
+        let now_ms = self.engine_now_unix_ms();
+        let resumable = match off_worker(&self.storage, move |s| {
+            let batch = s.reconcile_cold_boot_atomic(now_ms);
             crate::events::note_write(
                 "restore_reconcile_background_tasks",
-                s.reconcile_stale_background_tasks(crate::turn_context::utc_now_unix_ms()),
+                s.reconcile_stale_background_tasks(now_ms),
             );
-            Ok(())
+            batch
         })
         .await
         {
-            crate::events::warn_err(&err, "restore post-swap recovery task failed");
+            Ok(batch) => {
+                crate::engine::engine_queries::broadcast_cold_boot_batch(&self.events_tx, batch)
+            }
+            Err(err) => {
+                crate::events::warn_err(&err, "restore post-swap recovery task failed");
+                Vec::new()
+            }
+        };
+        for (run_id, thread_id) in resumable {
+            self.resume_auto_resumed_run_async(&run_id, &thread_id)
+                .await;
         }
         #[cfg(feature = "desktop-host")]
         crate::cron::notify_cron_scheduler();

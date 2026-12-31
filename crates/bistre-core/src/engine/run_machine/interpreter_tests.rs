@@ -13,11 +13,9 @@ use tempfile::tempdir;
 use tokio::sync::Notify;
 
 use crate::InProcessEngine;
-use crate::agent::{RecoveryAction, reconcile_interrupted_runs};
-use crate::engine::durability::RecoveryReport;
+use crate::agent::RecoveryAction;
 use crate::engine::run_machine::RunEvent;
 use crate::engine::run_machine::interpreter::wait_persisted_backoff;
-use crate::engine::run_machine::recovery::consume_boot_recovery_report;
 use crate::tests::test_support::{MockServer, Scripted, TEST_LOCAL_MODEL};
 use crate::turn_context::utc_now_unix_ms;
 
@@ -102,15 +100,11 @@ async fn persisted_backoff_reconciles_wait_until() -> TestRes {
         .retry_after_ms
         .ok_or("expected non-null retry_after_ms")?;
     assert!(retry_after_ms > utc_now_unix_ms());
-    let settings = engine.storage.load_settings()?;
-    let actions = reconcile_interrupted_runs(
-        &engine.storage,
-        &settings,
-        &engine.events_tx,
-        MoneyMicros::ZERO,
-    )?;
+    let batch = engine
+        .storage
+        .reconcile_cold_boot_atomic(utc_now_unix_ms())?;
     assert_eq!(
-        actions,
+        batch.actions,
         vec![RecoveryAction::WaitUntil {
             run_id: run.id.clone(),
             thread_id: thread.id.clone(),
@@ -275,15 +269,10 @@ fn boot_recovery_keeps_intents_uncompleted() -> TestRes {
         state: ToolIntentState::Pending,
         updated_at_ms: now,
     };
-    st.upsert_tool_execution_intent(i1.clone())?;
-    st.upsert_tool_execution_intent(i2.clone())?;
-    let report = RecoveryReport {
-        interrupted_run_ids: vec![failed_run.id.clone()],
-        replayable_tool_intents: vec![i1, i2],
-        ..RecoveryReport::default()
-    };
-    let summary = consume_boot_recovery_report(st, &engine.events_tx, report, now)?;
-    assert_eq!(summary.replayed_safe_intents, Vec::<String>::new());
+    st.upsert_tool_execution_intent(i1)?;
+    st.upsert_tool_execution_intent(i2)?;
+    let batch = st.reconcile_cold_boot_atomic(now)?;
+    assert_eq!(batch.replayable_tool_intents.len(), 1);
     let failed_intents = st.list_tool_execution_intents(&failed_run.id)?;
     let live_intents = st.list_tool_execution_intents(&live_run.id)?;
     assert_eq!(failed_intents.len(), 1);
@@ -403,10 +392,9 @@ fn waiting_for_tasks_reconciles_on_wake() -> TestRes {
         Some(RunStatus::WaitingForTasks)
     );
 
-    let settings = st.load_settings()?;
-    let actions = reconcile_interrupted_runs(st, &settings, &engine.events_tx, MoneyMicros::ZERO)?;
+    let batch = st.reconcile_cold_boot_atomic(utc_now_unix_ms())?;
     assert_eq!(
-        actions,
+        batch.actions,
         vec![RecoveryAction::AutoResume {
             run_id: run.id.clone(),
             thread_id: thread.id,
@@ -798,5 +786,222 @@ async fn cancel_parked_run_clears_retry_after_ms_is_idempotent() -> TestRes {
 
     let second = engine.cancel_active_run_inner(&thread.id).await?;
     assert!(!second);
+    Ok(())
+}
+
+#[test]
+fn cold_boot_restart_reconciles_all_run_states_atomically() -> TestRes {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let now = utc_now_unix_ms();
+    let future_deadline = now + 300_000;
+    let past_deadline = now - 60_000;
+
+    let ids = {
+        let st = bistre_storage::StorageHandle::open(&db_path)?;
+        let mk = |title: &str,
+                  status: RunStatus,
+                  retry: Option<i64>,
+                  owner: Option<&str>|
+         -> Result<String, Box<dyn std::error::Error>> {
+            let th = st.create_thread(None, title, ThreadMode::Act, None, None)?;
+            let run = st.create_agent_run(primary_run_params(&th.id, None, 4))?;
+            st.update_agent_run(
+                run.id.clone(),
+                AgentRunUpdate {
+                    status: Some(status),
+                    retry_after_ms: Some(retry),
+                    worktree_owner: owner.map(|o| Some(o.to_owned())),
+                    ..AgentRunUpdate::default()
+                },
+            )?;
+            Ok(run.id)
+        };
+        let running_safe = mk("running-safe", RunStatus::Running, None, None)?;
+        st.upsert_tool_execution_intent(ToolExecutionIntent {
+            run_id: running_safe.clone(),
+            tool_call_id: "c_read".to_owned(),
+            idempotency_key: "k_read".to_owned(),
+            replay_safe: true,
+            state: ToolIntentState::Executing,
+            updated_at_ms: now,
+        })?;
+        let sleep_future = mk(
+            "sleep-future",
+            RunStatus::SleepPaused,
+            Some(future_deadline),
+            None,
+        )?;
+        let sleep_expired = mk(
+            "sleep-expired",
+            RunStatus::SleepPaused,
+            Some(past_deadline),
+            None,
+        )?;
+        let backoff_future = mk(
+            "backoff-future",
+            RunStatus::BackoffWait,
+            Some(future_deadline),
+            None,
+        )?;
+        let waiting = mk("waiting-approval", RunStatus::WaitingApproval, None, None)?;
+        st.upsert_tool_execution_intent(ToolExecutionIntent {
+            run_id: waiting.clone(),
+            tool_call_id: "c_wait_read".to_owned(),
+            idempotency_key: "k_wait_read".to_owned(),
+            replay_safe: true,
+            state: ToolIntentState::Pending,
+            updated_at_ms: now,
+        })?;
+        let non_idem = mk("non-idem", RunStatus::Running, None, None)?;
+        st.upsert_tool_execution_intent(ToolExecutionIntent {
+            run_id: non_idem.clone(),
+            tool_call_id: "c_shell".to_owned(),
+            idempotency_key: "k_shell".to_owned(),
+            replay_safe: false,
+            state: ToolIntentState::Executing,
+            updated_at_ms: now,
+        })?;
+        let already_halted = mk("halted", RunStatus::IndeterminateHalt, None, None)?;
+        let subagent = mk("subagent", RunStatus::Running, None, Some("subagent"))?;
+        st.shutdown()?;
+        (
+            running_safe,
+            sleep_future,
+            sleep_expired,
+            backoff_future,
+            waiting,
+            non_idem,
+            already_halted,
+            subagent,
+        )
+    };
+
+    // First real cold-boot restart via InProcessEngine::open.
+    {
+        let engine = InProcessEngine::open(dir.path(), None)?;
+        let st = engine.storage();
+        let status_of = |id: &str| st.get_agent_run(id).map(|r| r.map(|x| x.status));
+        assert_eq!(status_of(&ids.0)?, Some(RunStatus::Running));
+        assert_eq!(
+            st.list_tool_execution_intents(&ids.0)?
+                .first()
+                .map(|i| i.state),
+            Some(ToolIntentState::Pending)
+        );
+        let sf = st.get_agent_run(&ids.1)?.ok_or("missing sleep_future")?;
+        assert_eq!(
+            (sf.status, sf.retry_after_ms),
+            (RunStatus::BackoffWait, Some(future_deadline))
+        );
+        assert_eq!(status_of(&ids.2)?, Some(RunStatus::Running));
+        let bf = st.get_agent_run(&ids.3)?.ok_or("missing backoff_future")?;
+        assert_eq!(
+            (bf.status, bf.retry_after_ms),
+            (RunStatus::BackoffWait, Some(future_deadline))
+        );
+        assert_eq!(status_of(&ids.4)?, Some(RunStatus::Interrupted));
+        assert_eq!(
+            st.list_tool_execution_intents(&ids.4)?
+                .first()
+                .map(|i| i.state),
+            Some(ToolIntentState::Failed)
+        );
+        assert_eq!(status_of(&ids.5)?, Some(RunStatus::IndeterminateHalt));
+        assert_eq!(
+            st.list_tool_execution_intents(&ids.5)?
+                .first()
+                .map(|i| i.state),
+            Some(ToolIntentState::Indeterminate)
+        );
+        assert_eq!(status_of(&ids.6)?, Some(RunStatus::IndeterminateHalt));
+        let sub = st.get_agent_run(&ids.7)?.ok_or("missing subagent")?;
+        assert_eq!(
+            (sub.status, sub.stop_reason.as_deref()),
+            (RunStatus::Interrupted, Some("daemon_restart"))
+        );
+    }
+
+    // Second restart must preserve both IndeterminateHalt runs untouched.
+    let reopened = InProcessEngine::open(dir.path(), None)?;
+    assert_eq!(
+        reopened.storage().get_agent_run(&ids.5)?.map(|r| r.status),
+        Some(RunStatus::IndeterminateHalt)
+    );
+    assert_eq!(
+        reopened.storage().get_agent_run(&ids.6)?.map(|r| r.status),
+        Some(RunStatus::IndeterminateHalt)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cold_boot_open_schedules_auto_resume_worker_async() -> TestRes {
+    let dir = tempdir()?;
+    let mock = MockServer::start(vec![Scripted::sse(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"resumed after boot\"}}]}\n\ndata: [DONE]\n\n",
+    )])
+    .await?;
+
+    let vault_bytes = [7_u8; 32];
+    let (thread_id, run_id) = {
+        let engine = InProcessEngine::open(
+            dir.path(),
+            Some(bistre_crypto::VaultKey::from_slice(&vault_bytes)?),
+        )?;
+        let custom = engine
+            .create_provider(
+                "Boot Resume".to_owned(),
+                ProviderDialect::CustomOpenAi,
+                format!("{}/v1", mock.base()),
+                TEST_LOCAL_MODEL.to_owned(),
+                String::new(),
+                String::new(),
+                None,
+            )
+            .await?;
+        let mut settings = engine.storage.load_settings()?;
+        settings.pricing_auto_refresh = false;
+        settings.active_provider_id = custom.id;
+        engine.storage.save_settings(settings)?;
+        let thread = engine
+            .create_thread(None, "auto-resume".to_owned(), ThreadMode::Act, None, None)
+            .await?;
+        let st = engine.storage();
+        let root = st.append_node(
+            thread.id.clone(),
+            None,
+            NodeRole::User,
+            "continue".to_owned(),
+            None,
+        )?;
+        let run = st.create_agent_run(primary_run_params(&thread.id, Some(root.id), 4))?;
+        engine.shutdown().await?;
+        (thread.id, run.id)
+    };
+
+    // Reopen engine in Tokio runtime: open reconciles atomically and spawns async auto-resume.
+    let reopened = InProcessEngine::open(
+        dir.path(),
+        Some(bistre_crypto::VaultKey::from_slice(&vault_bytes)?),
+    )?;
+    let mut final_status = None;
+    for _ in 0..100 {
+        if let Some(rec) = reopened.storage().get_agent_run(&run_id)?
+            && rec.status == RunStatus::Completed
+        {
+            final_status = Some(rec.status);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(final_status, Some(RunStatus::Completed));
+    let nodes = reopened.storage().list_nodes(&thread_id)?;
+    assert!(
+        nodes
+            .iter()
+            .any(|n| n.content.contains("resumed after boot"))
+    );
+    reopened.shutdown().await?;
     Ok(())
 }

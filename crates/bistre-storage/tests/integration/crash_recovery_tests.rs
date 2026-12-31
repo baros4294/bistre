@@ -60,15 +60,22 @@ fn unclean_drop_recovers_wal_preserves_fts_pgsz_hydrates_chunks() -> TestResult 
         Some("durable_crash_marker_alpha")
     );
 
-    let batch = reopened.recover_interrupted_runs_atomic(&[])?;
+    let batch = reopened.reconcile_cold_boot_atomic(2_000)?;
     assert_eq!(batch.recovered_runs.len(), 1);
     let rec = batch
         .recovered_runs
         .first()
         .ok_or("missing recovered run")?;
     assert_eq!(rec.id, run_id);
-    assert_eq!(rec.status, RunStatus::Failed);
+    assert_eq!(rec.status, RunStatus::Running);
     assert_eq!(rec.partial_text_buffer, "streamed-before-crash");
+    assert_eq!(
+        batch.actions,
+        vec![bistre_protocol::run_machine::RecoveryAction::AutoResume {
+            run_id,
+            thread_id: thread_id.clone(),
+        }]
+    );
 
     let ro = Connection::open(&db_path)?;
     verify_db_integrity(&ro, &db_path)?;

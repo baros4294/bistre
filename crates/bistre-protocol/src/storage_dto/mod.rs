@@ -219,6 +219,8 @@ pub struct ToolExecutionIntent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InterruptedRecoveryBatch {
     pub recovered_runs: Vec<AgentRunRecord>,
+    pub actions: Vec<crate::run_machine::RecoveryAction>,
+    pub diagnostics: Vec<(crate::DiagnosticKey, Option<String>)>,
     pub interrupted_non_idempotent_steps: u32,
     pub interrupted_replay_safe_steps: u32,
     pub recovered_cron_jobs: u32,
