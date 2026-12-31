@@ -341,7 +341,7 @@ std::vector<double> bucket_and_normalize(const std::vector<double>& chunks, int 
   }
   for (double& p : peaks) {
     const double scaled = std::pow(p / max_val, 0.72);
-    p = std::clamp(0.16 + 0.84 * scaled, 0.16, 1.0);
+    p = std::max(0.16, std::min(1.0, 0.16 + 0.84 * scaled));
   }
   return peaks;
 }
@@ -596,7 +596,7 @@ void host_media_probe_async(const gchar* path,
   }
   auto* job = new ProbeJob();
   job->path = path;
-  job->bar_count = std::clamp(bar_count, kMinBarCount, kMaxBarCount);
+  job->bar_count = std::max(kMinBarCount, std::min(kMaxBarCount, bar_count));
   job->callback = callback;
   job->user_data = user_data;
   GThread* thread = g_thread_new("bistre-audio-probe", probe_thread_main, job);
