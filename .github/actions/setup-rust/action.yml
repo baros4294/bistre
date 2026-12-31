@@ -18,6 +18,10 @@ inputs:
     description: Whether to cache workspace crates ("true" or "false")
     required: false
     default: "false"
+  cache-all-crates:
+    description: Whether to preserve non-lockfile crates such as -Z build-std stdlib deps ("true" or "false")
+    required: false
+    default: "false"
   cache-save-if:
     description: Whether to save the Rust cargo cache ("true" or "false")
     required: false
@@ -59,6 +63,7 @@ runs:
       with:
         shared-key: ${{ inputs.cache-shared-key }}
         cache-workspace-crates: ${{ inputs.cache-workspace-crates }}
+        cache-all-crates: ${{ inputs.cache-all-crates }}
         save-if: ${{ inputs.cache-save-if }}
         cache-bin: false
     - name: Ensure unzip shim (Windows)

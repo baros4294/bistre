@@ -19,6 +19,11 @@ jobs:
     name: Render Linux Goldens
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # inspect PR metadata and checkout verified same-repo commit SHA
       pull-requests: read # verify open same-repo PR target before checkout
@@ -113,6 +118,19 @@ jobs:
         with:
           path: target/debug/libbistre_ffi.so
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Restore cached mold linker packages on FFI cache miss
+        id: mold-cache
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install mold fast linker on FFI cache miss
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
       - name: Setup Rust toolchain on FFI cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs in contents: read job on verified same-repo SHA
@@ -125,9 +143,6 @@ jobs:
       - name: Build libbistre_ffi library on cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         shell: bash
-        env:
-          CARGO_INCREMENTAL: "0"
-          CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo build --locked -p bistre-ffi
       - name: Restore cached Arabic fallback font
         id: arabic-font-cache

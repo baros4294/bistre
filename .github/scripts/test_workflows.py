@@ -186,10 +186,15 @@ elif args[0] == "api" and "/contents/Cargo.toml" in args[1]:
 elif args[0] == "api" and "/git/ref/tags/" in args[1]:
     mode = st.get("tag_lookup", "404")
     if mode == "200":
+        print(json.dumps({"ref": "refs/tags/v1.2.3", "object": {"sha": st.get("tag_sha", st["main_sha"]), "type": "commit"}}))
         save(); raise SystemExit(0)
     save()
     sys.stderr.write("gh: Not Found (HTTP 404)\n" if mode == "404" else "gh: Forbidden (HTTP 403)\n")
     raise SystemExit(1)
+elif args[0] == "api" and "/releases" in " ".join(args):
+    print(json.dumps(st.get("releases", [])))
+elif args[0] == "api" and "/workflows/release.yml/runs" in " ".join(args):
+    print(json.dumps({"workflow_runs": st.get("release_runs", [])}))
 elif args[0] == "api" and args[1].endswith("/git/refs"):
     st["created_tags"].append(args)
 elif args[:2] == ["workflow", "run"]:
@@ -233,12 +238,13 @@ class WorkflowBehaviorTests(unittest.TestCase):
             "PERMANENT_BRANCHES",
         ):
             self.assertNotIn(forbidden, wf_text)
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", wf_text)
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             _install_python_shim(root, "gh", _AUTOMERGE_STUB)
             state_path = root / "state.json"
-            good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
-            shas = [c * 40 for c in "abcdefghij"]
+            good_check = [{"id": 100, "name": "ci-gate", "status": "completed", "conclusion": "success", "app": {"id": 15368}}]
+            shas = [c * 40 for c in "abcdefghijkl"]
             state = {
                 "open_prs": [
                     _make_pr(10, "phase2/clean-sheet-dag-ui", shas[0], "owner", assoc="OWNER"),
@@ -251,8 +257,17 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     _make_pr(17, "feat/fork-owner", shas[7], "owner", repo="fork/bistre", assoc="OWNER"),
                     _make_pr(18, "feat/untrusted-human", shas[8], "random-user", assoc="CONTRIBUTOR"),
                     _make_pr(19, "feat/owner-blocked", shas[9], "owner", state="blocked", assoc="OWNER"),
+                    _make_pr(23, "feat/spoofed-app-gate", shas[10], "owner", assoc="OWNER"),
+                    _make_pr(24, "feat/stale-pass-gate", shas[11], "owner", assoc="OWNER"),
                 ],
-                "checks": {s: good_check for s in shas},
+                "checks": {
+                    **{s: good_check for s in shas[:10]},
+                    shas[10]: [{"id": 200, "name": "ci-gate", "status": "completed", "conclusion": "success", "app": {"id": 99999}}],
+                    shas[11]: [
+                        {"id": 100, "name": "ci-gate", "status": "completed", "conclusion": "success", "app": {"id": 15368}},
+                        {"id": 101, "name": "ci-gate", "status": "completed", "conclusion": "failure", "app": {"id": 15368}},
+                    ],
+                },
                 "approved": [], "merged": [], "deleted_refs": [], "dispatches": [], "calls": [],
             }
             state_path.write_text(json.dumps(state), encoding="utf-8")
@@ -274,7 +289,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             root = pathlib.Path(td)
             _install_python_shim(root, "gh", _AUTOMERGE_STUB)
             state_path = root / "state.json"
-            good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
+            good_check = [{"id": 100, "name": "ci-gate", "status": "completed", "conclusion": "success", "app": {"id": 15368}}]
             shas = [c * 40 for c in "1234567890"]
             state = {
                 "open_prs": [
@@ -321,7 +336,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             root = pathlib.Path(td)
             _install_python_shim(root, "gh", _AUTOMERGE_STUB)
             state_path = root / "state.json"
-            good_check = [{"name": "ci-gate", "status": "completed", "conclusion": "success"}]
+            good_check = [{"id": 100, "name": "ci-gate", "status": "completed", "conclusion": "success", "app": {"id": 15368}}]
             state = {
                 "open_prs": [
                     _make_pr(20, "feat/fail-422", "1" * 40, "owner"),
@@ -458,15 +473,105 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertIn("ref=refs/tags/v1.2.3", s1["created_tags"][0])
             self.assertEqual(len(s1["dispatches"]), 1)
 
-            sp.write_text(json.dumps({"main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "created_tags": [], "dispatches": [], "calls": []}), encoding="utf-8")
+            # Existing tag at same SHA with no release and only failed release.yml run recovers by dispatching release.yml.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "releases": [],
+                "release_runs": [{"head_branch": "v1.2.3", "status": "completed", "conclusion": "failure"}],
+                "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
             r2 = _run_inline("release-tag.yml", root, base_env)
-            self.assertEqual(r2.returncode, 0)
-            self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["created_tags"], [])
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            s2 = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s2["created_tags"], [])
+            self.assertEqual(len(s2["dispatches"]), 1)
+
+            # Existing tag with a GitHub Release or non-failed release.yml run does not re-dispatch.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "releases": [{"tag_name": "v1.2.3"}], "release_runs": [],
+                "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r2b = _run_inline("release-tag.yml", root, base_env)
+            self.assertEqual(r2b.returncode, 0, r2b.stderr)
+            self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["dispatches"], [])
+
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "releases": [],
+                "release_runs": [{"head_branch": "v1.2.3", "status": "in_progress", "conclusion": None}],
+                "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r2c = _run_inline("release-tag.yml", root, base_env)
+            self.assertEqual(r2c.returncode, 0, r2c.stderr)
+            self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["dispatches"], [])
 
             sp.write_text(json.dumps({"main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "403", "created_tags": [], "dispatches": [], "calls": []}), encoding="utf-8")
             r3 = _run_inline("release-tag.yml", root, base_env)
             self.assertNotEqual(r3.returncode, 0)
             self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["created_tags"], [])
+
+    def test_release_ci_duplicate_published_release_gate(self) -> None:
+        bash = _bash()
+        rel_wf = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8"))
+        ci_script = rel_wf["jobs"]["ci"]["steps"][0]["run"]
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "gh").write_text(
+                '#!/usr/bin/env bash\n'
+                'if [ "$1" = "run" ]; then echo "1"; exit 0; fi\n'
+                'if [ "$1" = "api" ]; then printf "%s" "$STUB_RELEASES_JSON"; exit 0; fi\n'
+                'echo "unexpected gh args: $*" >&2; exit 2\n',
+                encoding="utf-8",
+            )
+            (bin_dir / "gh").chmod(0o755)
+            if not shutil.which("jq"):
+                jq_py = bin_dir / "_jq_shim.py"
+                jq_py.write_text(
+                    'import json, sys\n'
+                    'raw_out = False; tag = ""; args = sys.argv[1:]; i = 0\n'
+                    'while i < len(args):\n'
+                    '    a = args[i]\n'
+                    '    if a == "--arg": tag = args[i + 2]; i += 3; continue\n'
+                    '    if a in ("--raw-output",): raw_out = True\n'
+                    '    elif a.startswith("-") and not a.startswith("--") and "r" in a[1:]: raw_out = True\n'
+                    '    i += 1\n'
+                    'text = sys.stdin.read(); dec = json.JSONDecoder(); pos = 0; items = []\n'
+                    'while pos < len(text):\n'
+                    '    while pos < len(text) and text[pos].isspace(): pos += 1\n'
+                    '    if pos >= len(text): break\n'
+                    '    obj, pos = dec.raw_decode(text, pos)\n'
+                    '    items.extend(obj if isinstance(obj, list) else [obj])\n'
+                    'ids = [str(r["id"]) for r in items if r.get("tag_name") == tag and not r.get("draft")]\n'
+                    'res = ", ".join(ids)\n'
+                    'print(res if raw_out else json.dumps(res))\n',
+                    encoding="utf-8",
+                )
+                (bin_dir / "jq").write_text(
+                    f'#!/usr/bin/env bash\nexec "{pathlib.Path(sys.executable).as_posix()}" "{jq_py.as_posix()}" "$@"\n',
+                    encoding="utf-8",
+                )
+                (bin_dir / "jq").chmod(0o755)
+
+            path_val = f"{bin_dir.as_posix()}:{os.environ.get('PATH', '')}" if os.name != "nt" else f"{bin_dir};{os.environ.get('PATH', '')}"
+            base_env = {
+                **os.environ, "PATH": path_val, "GH_TOKEN": "tok", "REPO": "owner/bistre",
+                "SHA": "a" * 40, "REF_TYPE": "tag", "RELEASE_TAG": "v1.2.3", "RELEASE_CI_RETRY_DELAY_SECONDS": "0",
+            }
+            for label, payload, expect_ok in (
+                ("no-release", "[]", True),
+                ("draft-only", '[{"id":11,"tag_name":"v1.2.3","draft":true}]', True),
+                ("other-tag-published", '[{"id":12,"tag_name":"v1.2.2","draft":false}]', True),
+                ("published-duplicate", '[{"id":12,"tag_name":"v1.2.2","draft":false}]\n[{"id":42,"tag_name":"v1.2.3","draft":false}]', False),
+            ):
+                res = subprocess.run([bash, "-c", ci_script], env={**base_env, "STUB_RELEASES_JSON": payload}, capture_output=True, text=True)
+                if expect_ok:
+                    self.assertEqual(res.returncode, 0, f"{label} failed: {res.stderr}")
+                else:
+                    self.assertNotEqual(res.returncode, 0, f"{label} unexpectedly passed")
+                    self.assertIn("42", res.stderr)
 
     def test_download_retry_install_rust_scripts(self) -> None:
         bash = _bash()
@@ -533,11 +638,13 @@ class WorkflowBehaviorTests(unittest.TestCase):
             log_file = root / "calls.log"
             (bin_dir / "cargo").write_text(
                 f'#!/usr/bin/env bash\n'
-                f'echo "cargo strip=${{CARGO_PROFILE_RELEASE_DAEMON_STRIP:-unset}} cflags=${{CFLAGS_x86_64_unknown_linux_gnu:-}} rf=${{RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
+                f'echo "cargo strip=${{CARGO_PROFILE_RELEASE_DAEMON_STRIP:-unset}} cflags=${{CFLAGS_x86_64_unknown_linux_gnu:-}} sqlite=${{LIBSQLITE3_FLAGS:-}} rf=${{RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
                 'mkdir -p target/x86_64-unknown-linux-gnu/release-daemon\n'
                 'touch target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so\n',
                 encoding="utf-8",
             )
+            (root / ".cargo").mkdir()
+            (root / ".cargo" / "config.toml").write_text('[env]\nLIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3"\n', encoding="utf-8")
             (bin_dir / "nm").write_text(
                 f'#!/usr/bin/env bash\necho "nm $*" >> "{log_file.as_posix()}"\n'
                 'if [ "${BAD_SYMBOL:-0}" = "1" ]; then echo "0000 T serde::__private::de::Content"; else echo "0000 T main"; fi\n',
@@ -553,7 +660,12 @@ class WorkflowBehaviorTests(unittest.TestCase):
             r_plain = subprocess.run([bash, script, "rust", "--platform", "linux"], cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(r_plain.returncode, 0, r_plain.stderr)
             plain_log = log_file.read_text(encoding="utf-8")
+            plain_cargos = [ln for ln in plain_log.splitlines() if ln.startswith("cargo ")]
+            self.assertEqual(len(plain_cargos), 2)
             self.assertIn("strip=unset", plain_log)
+            self.assertIn("-Z checksum-freshness", plain_log)
+            self.assertIn("sqlite=-USQLITE_ENABLE_FTS3 -DSQLITE_OMIT_EXPLAIN", plain_log)
+            self.assertEqual(plain_cargos[0].split(" args=")[0], plain_cargos[1].split(" args=")[0])
             self.assertIn("pack-relative-relocs", plain_log)
             self.assertNotIn("strip --strip-all", plain_log)
             self.assertEqual(plain_log.count("objcopy -R .eh_frame"), 2)
@@ -562,10 +674,13 @@ class WorkflowBehaviorTests(unittest.TestCase):
             r_sym = subprocess.run([bash, script, "rust", "--platform", "linux", "--glibc231", "--check-symbols"], cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(r_sym.returncode, 0, r_sym.stderr)
             sym_log = log_file.read_text(encoding="utf-8")
+            sym_cargos = [ln for ln in sym_log.splitlines() if ln.startswith("cargo ")]
+            self.assertEqual(len(sym_cargos), 2)
+            self.assertEqual(sym_cargos[0].split(" args=")[0], sym_cargos[1].split(" args=")[0])
             self.assertIn("strip=none", sym_log)
             self.assertNotIn("pack-relative-relocs", sym_log)
             self.assertIn("nm -C", sym_log)
-            self.assertIn("strip --strip-all", sym_log)
+            self.assertEqual(sym_log.count("strip --strip-all"), 2)
 
             r_bad = subprocess.run([bash, script, "rust", "--platform", "linux", "--check-symbols"], cwd=root, env={**env, "BAD_SYMBOL": "1"}, capture_output=True, text=True)
             self.assertNotEqual(r_bad.returncode, 0)

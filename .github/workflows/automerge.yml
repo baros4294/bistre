@@ -30,6 +30,7 @@ jobs:
         github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.head_branch != 'main'
       ) ||
       (
@@ -297,8 +298,13 @@ jobs:
                   state["failed_prs"].append(f"#{pr_num}")
                   return
               runs = [r for page in parse_json_pages(out) for r in (page.get("check_runs", []) if isinstance(page, dict) else [])]
-              if not any(r.get("name") == "ci-gate" and r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs):
-                  print(f"PR #{pr_num} ({head_sha}) lacks passing ci-gate; skipping.")
+              gate_runs = [
+                  r for r in runs
+                  if r.get("name") == "ci-gate" and (r.get("app") or {}).get("id") == 15368
+              ]
+              latest_gate = max(gate_runs, key=lambda r: int(r.get("id") or 0), default=None)
+              if not latest_gate or latest_gate.get("status") != "completed" or latest_gate.get("conclusion") != "success":
+                  print(f"PR #{pr_num} ({head_sha}) lacks latest passing GitHub Actions ci-gate; skipping.")
                   return
               blocked_by_review = has_changes_requested(pr_num, head_sha)
               if blocked_by_review is None:

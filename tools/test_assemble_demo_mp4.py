@@ -137,10 +137,15 @@ class CommandConstructionTests(unittest.TestCase):
     def test_detect_fps_mode_parse_args_help(self) -> None:
         modern = subprocess.CompletedProcess(["ffmpeg"], 0, stdout="  -fps_mode[:spec] mode\n", stderr="")
         legacy = subprocess.CompletedProcess(["ffmpeg"], 0, stdout="  -vsync mode\n", stderr="")
-        with mock.patch.object(mod, "_run_tool", return_value=modern):
+        mod.detect_fps_mode_support.cache_clear()
+        with mock.patch.object(mod, "_run_tool", return_value=modern) as mocked:
             self.assertTrue(mod.detect_fps_mode_support("ffmpeg"))
+            self.assertTrue(mod.detect_fps_mode_support("ffmpeg"))
+            self.assertEqual(mocked.call_count, 1)
+        mod.detect_fps_mode_support.cache_clear()
         with mock.patch.object(mod, "_run_tool", return_value=legacy):
             self.assertFalse(mod.detect_fps_mode_support("ffmpeg"))
+        mod.detect_fps_mode_support.cache_clear()
 
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as ctx:
@@ -269,9 +274,12 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
             mp4.write_bytes(b"mp4")
             kf_dir = root / "kf"
 
+            seen_cmds: list[list[str]] = []
+
             def fake_ok(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[object]:
                 if binary_stdout:
                     return _fake_decode_tool(cmd, binary_stdout=True)
+                seen_cmds.append(list(cmd))
                 for arg in cmd:
                     if arg.endswith(".png"):
                         _write_synthetic_png(Path(arg), blank=False)
@@ -280,6 +288,9 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
             results, loop_diff = audit.extract_and_audit_keyframes(mp4, kf_dir, total_frames=12, run_tool=fake_ok)
             self.assertEqual([lbl for lbl, _, _ in results], ["start", "mid", "settled"])
             self.assertEqual(loop_diff, 0.0)
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertEqual(seen_cmds[0].count("-ss"), 3)
+            self.assertNotIn("-vf", seen_cmds[0])
 
             def fake_blank(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[object]:
                 if binary_stdout:

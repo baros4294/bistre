@@ -14,6 +14,7 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dry-run' }}
   RUST_VERSION: "1.100.1"
   FLUTTER_VERSION: "3.50.1"
@@ -28,6 +29,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read # list the CI runs of this commit
+      contents: read # check whether a published GitHub Release already exists for this tag
     steps:
       - name: Require a full CI run that passed on this commit
         shell: bash
@@ -35,6 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           set -euo pipefail
           transient='(429|500|502|503|504)|too many requests|bad gateway|service unavailable|gateway timeout|internal server error|connection reset|connection refused|broken pipe|timed out|i/o timeout|tls handshake timeout|temporary failure in name resolution|no such host|\beof\b'
@@ -53,6 +56,24 @@ jobs:
           if [ "${out:-0}" -eq 0 ]; then
             echo "ERROR: no full CI run passed on ${SHA}; start one with: gh workflow run ci.yml --ref <branch>" >&2
             exit 1
+          fi
+          if [ "$REF_TYPE" = "tag" ]; then
+            rel_out=""
+            for attempt in 1 2 3; do
+              rc=0
+              rel_out="$(gh api --paginate "repos/${REPO}/releases?per_page=100" 2>&1)" || rc=$?
+              [ "$rc" -eq 0 ] && break
+              echo "$rel_out" >&2
+              if [ "$attempt" -lt 3 ] && printf '%s' "${rel_out,,}" | grep -Eq "$transient"; then
+                sleep "$delay"; continue
+              fi
+              exit "$rc"
+            done
+            pub_ids="$(printf '%s' "$rel_out" | jq -sr --arg tag "$RELEASE_TAG" '[add[]? | select(.tag_name == $tag and (.draft | not)) | .id] | map(tostring) | join(", ")')"
+            if [ -n "$pub_ids" ]; then
+              echo "ERROR: published GitHub Release already exists for ${RELEASE_TAG} (${pub_ids}); refusing to run tag release." >&2
+              exit 1
+            fi
           fi
 
   build-release-tools:
@@ -130,7 +151,7 @@ jobs:
           apt-get update -qq
           apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file zstd \
             clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
-          mkdir -p /opt/hostedtoolcache /home/runner/.pub-cache
+          mkdir -p /opt/hostedtoolcache /home/runner/.flutter /home/runner/.pub-cache
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -143,6 +164,7 @@ jobs:
         with: # zizmor: ignore[cache-poisoning] -- container-scoped glibc 2.31 dependency cache; read-only on tags, --locked build
           shared-key: release-linux-glibc231-v3
           cache-workspace-crates: false
+          cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -150,7 +172,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-          cache-path: /opt/hostedtoolcache/flutter/stable-${{ env.FLUTTER_VERSION }}-x64
+          cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64
           pub-cache: true
           pub-cache-path: /home/runner/.pub-cache
       - name: Trust checkout and Flutter SDK and pin SOURCE_DATE_EPOCH
@@ -238,6 +260,7 @@ jobs:
           (cd dist && sha256sum bistre-* > "sha256sums-linux-x64.txt")
           cat dist/sha256sums-linux-x64.txt
       - name: Attest build provenance (Sigstore)
+        if: github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "dist/bistre-*"
@@ -262,16 +285,9 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Exclude workspace and Cargo home from Windows Defender
+      - name: Exclude build and toolchain caches from Windows Defender
         shell: pwsh
-        env:
-          WORKSPACE_DIR: ${{ github.workspace }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ((Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
-            $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-            Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
-          }
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash .github/scripts/install-rust.sh --component rust-src
@@ -279,6 +295,7 @@ jobs:
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v3-windows-2025 cache; --locked build
           shared-key: rust-desktop-release-v3-windows-2025
           cache-workspace-crates: false
+          cache-all-crates: true
           save-if: false
           cache-bin: false
       - name: Restore cached Windows bistre-tool binary (read-only)
@@ -365,6 +382,7 @@ jobs:
           cp -a apps/bistre_app/build/windows/x64/runner/Release/. stage/
           cp -f target/release/bistre_ffi.dll stage/bistre_ffi.dll
           cp target/release/bistre-daemon.exe stage/
+          find stage -exec touch -d "@${SOURCE_DATE_EPOCH}" {} +
           iscc_bin="$(command -v iscc || true)"
           [ -z "$iscc_bin" ] && [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] && iscc_bin="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -n "$iscc_bin" ] || { echo "ERROR: ISCC.exe not found" >&2; exit 1; }
@@ -385,6 +403,7 @@ jobs:
           (cd dist && sha256sum bistre-* > "sha256sums-windows-x64.txt")
           cat dist/sha256sums-windows-x64.txt
       - name: Attest build provenance (Sigstore)
+        if: github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "dist/bistre-*"
@@ -414,9 +433,12 @@ jobs:
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Gradle cache; verified by verification-metadata.xml
           path: |
             ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-*
             ~/.gradle/wrapper/dists
             !~/.gradle/caches/modules-2/**/*.lock
             !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/caches/build-cache-*/**/*.lock
+            !~/.gradle/caches/build-cache-*/**/gc.properties
             !~/.gradle/wrapper/dists/**/*.zip
             !~/.gradle/wrapper/dists/**/*.lck
             !~/.gradle/wrapper/dists/**/*.part
@@ -436,6 +458,7 @@ jobs:
         with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped android-arm64-v3 cache; --locked build
           shared-key: android-arm64-v3
           cache-workspace-crates: false
+          cache-all-crates: true
           save-if: false
           cache-bin: false
       - name: Restore cached bistre-tool binary (read-only)
@@ -448,6 +471,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+          cache-path: /home/runner/.flutter/stable-${{ env.FLUTTER_VERSION }}-x64
           pub-cache: true
       - name: Prepare writable Android SDK cache directories
         shell: bash
@@ -480,7 +504,7 @@ jobs:
           echo "::group::Resolve Dart dependencies"; cat "${par_dir}/pub.log"; echo "::endgroup::"
           [ "$rc_ffi" -eq 0 ] || exit "$rc_ffi"
           [ "$rc_pub" -eq 0 ] || exit "$rc_pub"
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 \
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --no-pub --target-platform android-arm64 \
             --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart \
             --dart-define=BISTRE_TARGET_PLATFORM=android \
             --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
@@ -605,9 +629,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb rpm
-          sudo apt-get install -y ./dist/bistre-*-linux-x64.deb
+          if ! command -v xvfb-run >/dev/null 2>&1 || ! command -v rpm >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb rpm
+          fi
+          if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./dist/bistre-*-linux-x64.deb; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./dist/bistre-*-linux-x64.deb
+          fi
           /opt/bistre/bistre-daemon --health-check --data-dir "$(mktemp -d)" | grep -q '"status_key":"diag.ok"'
           xvfb-run -a timeout 60 /usr/bin/bistre --self-test
           sudo apt-get remove -y bistre
@@ -628,6 +657,14 @@ jobs:
     permissions:
       contents: read # minimal read permission for artifact smoke testing
     steps:
+      - name: Exclude smoke directories from Windows Defender
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
+            $paths = @($env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:RUNNER_TOOL_CACHE) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+            if ($paths.Count -gt 0) { Add-MpPreference -ExclusionPath $paths }
+          }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bistre-windows-x64
@@ -712,8 +749,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo cyclonedx --format json --all --override-filename bistre-sbom-default
-          cargo cyclonedx --format json --manifest-path crates/bistre-ffi/Cargo.toml --features in-process-engine --override-filename bistre-sbom-android
+          cargo metadata --locked --format-version 1 >/dev/null
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || { echo "ERROR: could not read commit timestamp" >&2; exit 1; }
+          export SOURCE_DATE_EPOCH
+          cargo cyclonedx --format json --target all --all --override-filename bistre-sbom-default
+          cargo cyclonedx --format json --target aarch64-linux-android --all --manifest-path crates/bistre-ffi/Cargo.toml --features in-process-engine --override-filename bistre-sbom-android
           mkdir -p dist
           for shipped in bistre-ffi:bistre-sbom-default:engine-ipc:20 bistre-ffi:bistre-sbom-android:engine-android:50 bistre-daemon:bistre-sbom-default:daemon:50; do
             IFS=: read -r crate prefix name floor <<<"$shipped"
@@ -726,6 +767,7 @@ jobs:
           (cd dist && sha256sum bistre-*.cdx.json > sha256sums-sbom.txt)
           cat dist/sha256sums-sbom.txt
       - name: Attest CycloneDX SBOM provenance (Sigstore)
+        if: github.ref_type == 'tag'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "dist/bistre-*.cdx.json"
@@ -880,9 +922,10 @@ jobs:
           remote = {a["name"]: a["size"] for a in json.loads(os.environ["REMOTE_ASSETS_JSON"]).get("assets", [])}
           local = {p.name: p.stat().st_size for p in sorted(pathlib.Path("dist").iterdir()) if p.is_file()}
           missing = [n for n in local if n not in remote]
+          extra = [n for n in remote if n not in local]
           mismatched = [(n, local[n], remote[n]) for n in local if n in remote and remote[n] != local[n]]
-          if missing or mismatched or not local:
-              raise SystemExit(f"ERROR: draft release verification failed missing={missing} mismatched={mismatched}")
+          if missing or extra or mismatched or not local:
+              raise SystemExit(f"ERROR: draft release verification failed missing={missing} extra={extra} mismatched={mismatched}")
           print(f"OK: verified {len(local)} uploaded draft release assets match local byte sizes.")
           PY
       - name: Attest signed OTA manifest provenance (Sigstore)

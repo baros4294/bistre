@@ -21,6 +21,8 @@ DIST_DIR="$4"
 APP_ID="dev.bistre.bistre_app"
 APPIMAGETOOL_VERSION="1.9.1"
 APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+APPIMAGE_RUNTIME_VERSION="20251108"
+APPIMAGE_RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 
 mkdir -p "$DIST_DIR"
 work_dir="$(mktemp -d)"
@@ -51,7 +53,11 @@ repo_root_abs="$(pwd)"
 # 1. Portable tar.gz archive (parallel)
 (
   set -euo pipefail
-  tar -czf "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.tar.gz" -C "$STAGE_DIR" .
+  tar_args=(--sort=name --owner=0 --group=0 --numeric-owner)
+  if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    tar_args+=(--mtime="@${SOURCE_DATE_EPOCH}")
+  fi
+  tar "${tar_args[@]}" -cf - -C "$STAGE_DIR" . | gzip -n > "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.tar.gz"
 ) >"${work_dir}/tar.log" 2>&1 &
 pid_tar=$!
 
@@ -176,13 +182,20 @@ APPRUN
   chmod 0755 "${appdir}/AppRun"
 
   tool_bin="${work_dir}/appimagetool-x86_64.AppImage"
-  bash .github/scripts/with-download-retry.sh curl -fsSL \
+  bash .github/scripts/with-download-retry.sh curl --proto '=https' --tlsv1.2 -fsSL \
     "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
     -o "$tool_bin"
   echo "${APPIMAGETOOL_SHA256}  ${tool_bin}" | sha256sum -c -
   chmod 0755 "$tool_bin"
 
+  runtime_bin="${work_dir}/runtime-x86_64"
+  bash .github/scripts/with-download-retry.sh curl --proto '=https' --tlsv1.2 -fsSL \
+    "https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_VERSION}/runtime-x86_64" \
+    -o "$runtime_bin"
+  echo "${APPIMAGE_RUNTIME_SHA256}  ${runtime_bin}" | sha256sum -c -
+
   ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool_bin" \
+    --runtime-file "$runtime_bin" \
     "$appdir" "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.AppImage"
   chmod 0755 "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.AppImage"
 ) >"${work_dir}/appimage.log" 2>&1 &
@@ -206,6 +219,8 @@ pid_appimage=$!
 %global debug_package %{nil}
 %global _build_id_links none
 %global __os_install_post %{nil}
+%global _clamp_mtime_to_source_date_epoch 1
+%global use_source_date_epoch_as_buildtime 1
 
 Name:           bistre
 Version:        ${rpm_version}

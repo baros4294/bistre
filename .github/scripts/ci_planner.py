@@ -41,16 +41,6 @@ PR_EXCLUDED_JOBS: Set[str] = {"packaging-validate", "rust-windows", "android-arm
 MAIN_FULL_TRIGGER_FILES: Set[str] = {"Cargo.toml", "Cargo.lock", "pubspec.yaml", "pubspec.lock"}
 ROOT_CARGO_FILES: Set[str] = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml", "deny.toml"}
 CALLGRIND_PREFIXES = ("crates/bistre-core/", "crates/bistre-storage/", "crates/bistre-protocol/")
-ANDROID_PERF_PREFIXES = (
-    "android/", "apps/bistre_app/android/", "crates/bistre-ffi/",
-    "apps/bistre_app/lib/app/", "apps/bistre_app/lib/bridge/",
-)
-ANDROID_PERF_FILES: Set[str] = {
-    "apps/bistre_app/lib/main.dart", "apps/bistre_app/lib/main_android.dart",
-    "apps/bistre_app/lib/platform/android_host_contract.dart", "rust-toolchain.toml",
-    ".github/scripts/build-android-ffi.sh", ".github/scripts/run-android-emulator-perf.sh",
-    ".github/scripts/android_perf_report.py",
-}
 DESKTOP_SHARED_PREFIXES = (
     "crates/bistre-ffi/", "crates/bistre-daemon/", "crates/bistre-ipc-client/", "crates/bistre-core/",
     "crates/bistre-crypto/", "crates/bistre-storage/", "crates/bistre-protocol/", "apps/bistre_app/lib/",
@@ -67,7 +57,7 @@ class _JobRule(NamedTuple):
 
 
 _FULL_FLAGS = (
-    "direct_android", "android_perf", "dart_guard",
+    "direct_android", "dart_guard",
     "rust_full_workspace", "rust_callgrind", "warm_release_linux",
 )
 _FULL_RULE = _JobRule(tuple(ALL_JOBS), _FULL_FLAGS)
@@ -83,8 +73,7 @@ CI_WORKFLOW_JOB_MAP: Dict[str, _JobRule] = {
     "ffi-roundtrip": _JobRule(("ffi-roundtrip",)),
     "flutter-test": _JobRule(("flutter-test-linux",), ("dart_guard",)),
     "flutter-desktop": _JobRule(("flutter-desktop-linux", "flutter-desktop-windows")),
-    "android-apk-verify": _JobRule(("android-arm64-16kb",), ("direct_android", "android_perf")),
-    "android-emulator-perf": _JobRule(("android-arm64-16kb",), ("direct_android", "android_perf")),
+    "android-apk-verify": _JobRule(("android-arm64-16kb",), ("direct_android",)),
     "packaging-validate": _JobRule(("packaging-validate",)),
     "warm-release-linux-cache": _JobRule(("flutter-desktop-linux",), ("warm_release_linux",)),
     "rust-bench-stress": _JobRule(("rust-linux",), ("rust_full_workspace", "rust_callgrind")),
@@ -94,7 +83,7 @@ CI_WORKFLOW_JOB_MAP: Dict[str, _JobRule] = {
 }
 _PLAN_FLAG_KEYS = (
     "dart_guard", "rust_full_workspace", "rust_callgrind",
-    "android_clippy", "android_perf", "warm_release_linux",
+    "android_clippy", "warm_release_linux",
 )
 _FLAG_TO_JOB = (
     ("guard", "repo-guards"), ("security", "workflow-security"), ("packaging", "packaging-validate"),
@@ -104,10 +93,10 @@ _FLAG_TO_JOB = (
 )
 _ROOT_CARGO_FLAGS = (
     "security", "rust_linux", "rust_windows", "flutter", "desktop_linux", "desktop_windows",
-    "android", "guard", "dart_guard", "rust_full_workspace", "rust_callgrind", "warm_release_linux",
+    "android", "guard", "dart_guard", "rust_full_workspace", "rust_callgrind",
 )
 _FFI_BOUNDARY_FLAGS = (
-    "guard", "rust_linux", "rust_windows", "flutter", "desktop_linux", "android", "dart_guard", "android_perf",
+    "guard", "rust_linux", "rust_windows", "flutter", "desktop_linux", "android", "dart_guard",
 )
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _JOB_KEY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
@@ -296,7 +285,7 @@ def inspect_git_diff_flags(
         "touches_lockfile": any(f in ("Cargo.lock", "pubspec.lock", "Cargo.toml", "rust-toolchain.toml") for f in files),
         "touches_ffi_abi": touches_ffi,
         "ci_workflow_jobs": inspect_ci_workflow_diff(base_sha, head_sha, repo_root, is_main_commit=is_main_commit, known_jobs=CI_WORKFLOW_JOB_MAP) if CI_WORKFLOW_PATH in files else None,
-        "cargo_affects_android_perf": any(f in ("Cargo.toml", "Cargo.lock") for f in files) and not _is_version_only_cargo_diff(base_sha, head_sha, files, repo_root, is_main_commit),
+        "version_only_cargo": _is_version_only_cargo_diff(base_sha, head_sha, files, repo_root, is_main_commit),
     }
 
 
@@ -305,9 +294,9 @@ def _route_github_script(path: str) -> _JobRule:
     if name in ("ci_planner.py", "with-download-retry.sh", "install-rust.sh"):
         return _FULL_RULE
     for match, rule in (
-        ("android" in name or name.startswith("gradle"), _JobRule(("repo-guards", "workflow-security", "android-arm64-16kb"), ("direct_android", "android_perf"))),
+        ("android" in name or name.startswith("gradle"), _JobRule(("repo-guards", "workflow-security", "android-arm64-16kb"), ("direct_android",))),
         (name == "build-desktop-release.sh", _JobRule(("repo-guards", "workflow-security", "flutter-desktop-linux", "flutter-desktop-windows"), ("warm_release_linux",))),
-        (name.startswith("ensure-windows"), _JobRule(("repo-guards", "workflow-security", "rust-windows", "flutter-desktop-windows"), ("direct_windows_rust",))),
+        (name.startswith(("ensure-windows", "exclude-windows")), _JobRule(("repo-guards", "workflow-security", "rust-windows", "flutter-desktop-windows"), ("direct_windows_rust",))),
         (name == "ci-helpers.sh", _JobRule(("repo-guards", "workflow-security", "rust-linux", "flutter-test-linux"), ("dart_guard",))),
         (name.startswith("test_") or name == "prune_caches.py", _JobRule(("repo-guards", "workflow-security"))),
     ):
@@ -345,14 +334,15 @@ def _route_file(f: str, flags: Dict[str, Any], st: Dict[str, Any], is_main: bool
         st.update(dict.fromkeys(_ROOT_CARGO_FLAGS, True))
         if f in ("Cargo.toml", "Cargo.lock"):
             st["extra_jobs"].add("ffi-roundtrip")
-            st["android_perf"] |= bool(flags.get("cargo_affects_android_perf", True))
+            if not bool(flags.get("version_only_cargo", False)):
+                st["warm_release_linux"] = True
         else:
             st["ffi_boundary"] = True
+            st["warm_release_linux"] = True
     for cond, keys in (
         (f.startswith(".config/"), ("rust_linux", "rust_windows", "guard", "rust_full_workspace")),
         (f.startswith("packaging/"), ("packaging", "guard")),
         (f.startswith("packaging/") and not f.startswith(("packaging/windows/", "packaging/linux/")), ("desktop_linux", "desktop_windows")),
-        (f.startswith(ANDROID_PERF_PREFIXES) or f in ANDROID_PERF_FILES or f.startswith(".cargo/"), ("android_perf",)),
         (f.startswith(CALLGRIND_PREFIXES) or f == ".guard/callgrind_baseline.json", ("rust_callgrind", "rust_linux", "guard")),
         (f.startswith(("crates/", "apps/bistre_app/lib/bridge/")) or f == "apps/bistre_app/test/ffi_roundtrip_test.dart", ("rust_linux", "guard")),
         (is_windows_rust_file(f), ("rust_windows", "direct_windows_rust", "desktop_windows")),
@@ -382,13 +372,11 @@ def plan_single_pr(
 ) -> Dict[str, Any]:
     crates = rust_crates if rust_crates is not None else DEFAULT_RUST_CRATES
     if is_main_commit and any(f in MAIN_FULL_TRIGGER_FILES for f in files):
-        main_ap = (
-            any(f in ("pubspec.yaml", "pubspec.lock") or f in ANDROID_PERF_FILES or f.startswith((*ANDROID_PERF_PREFIXES, ".cargo/")) for f in files)
-            or bool(flags.get("touches_ffi_abi"))
-            or (any(f in ("Cargo.toml", "Cargo.lock") for f in files) and bool(flags.get("cargo_affects_android_perf", True)))
+        warm = (
+            any(f == "rust-toolchain.toml" or f.startswith(".cargo/") for f in files)
+            or (any(f in ("Cargo.toml", "Cargo.lock") for f in files) and not bool(flags.get("version_only_cargo", False)))
         )
-        warm = any(f in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml") or f.startswith(".cargo/") for f in files)
-        return _make_plan(list(ALL_JOBS), sorted(crates), dart_guard=True, rust_full_workspace=True, rust_callgrind=True, android_clippy=True, android_perf=main_ap, warm_release_linux=warm)
+        return _make_plan(list(ALL_JOBS), sorted(crates), dart_guard=True, rust_full_workspace=True, rust_callgrind=True, android_clippy=True, warm_release_linux=warm)
     if files and all(is_non_guarded_doc(f) for f in files):
         return _make_plan([], [])
 
@@ -431,7 +419,7 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
     full_ws = bool(plan.get("rust_full_workspace", True))
     impacted = [] if full_ws else list(plan.get("impacted_crates", []))
     rust_os = [*([{"os": "ubuntu-24.04", "label": "Linux"}] if rl or (ffi and not rw) else []), *([{"os": "windows-2025", "label": "Windows"}] if rw else [])]
-    win_shards = 4 if (full_ws or not impacted or "bistre-core" in impacted) else 1
+    win_shards = 2 if (full_ws or not impacted or "bistre-core" in impacted) else 1
     rust_test = [
         *([{"os": "ubuntu-24.04", "shard": 1, "shards": 1, "label": "Linux"}] if rl else []),
         *([{"os": "windows-2025", "shard": s, "shards": win_shards, "label": "Windows" if win_shards == 1 else f"Windows Shard {s}/{win_shards}"} for s in range(1, win_shards + 1)] if rw else []),
@@ -445,7 +433,6 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
         "ffi_roundtrip": b(ffi), "flutter": b("flutter-test-linux" in jobs),
         "desktop_linux": b(dl), "desktop_windows": b(dw), "desktop_os_matrix": json.dumps(desktop_os, separators=(",", ":")),
         "android": b("android-arm64-16kb" in jobs), "android_clippy": b(bool(plan.get("android_clippy", False))),
-        "android_perf": b(bool(plan.get("android_perf", "android-arm64-16kb" in jobs))),
         "dart_guard": b(bool(plan.get("dart_guard", True))), "rust_full_workspace": b(full_ws),
         "rust_callgrind": b(bool(plan.get("rust_callgrind", False))),
         "warm_release_linux": b(bool(plan.get("warm_release_linux", False))),

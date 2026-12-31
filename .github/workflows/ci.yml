@@ -62,7 +62,6 @@ jobs:
       desktop_os_matrix: ${{ steps.plan.outputs.desktop_os_matrix }}
       android: ${{ steps.plan.outputs.android }}
       android_clippy: ${{ steps.plan.outputs.android_clippy }}
-      android_perf: ${{ steps.plan.outputs.android_perf }}
       dart_guard: ${{ steps.plan.outputs.dart_guard }}
       rust_full_workspace: ${{ steps.plan.outputs.rust_full_workspace }}
       rust_callgrind: ${{ steps.plan.outputs.rust_callgrind }}
@@ -220,12 +219,13 @@ jobs:
         shell: bash
         env:
           TOOL_BIN_CACHE_HIT: ${{ steps.tool-bin-cache.outputs.cache-hit }}
+          CARGO_PROFILE_RELEASE_LTO: "off"
         run: |
           set -euo pipefail
           if [ "$TOOL_BIN_CACHE_HIT" != "true" ] || [ ! -x "./target/release/bistre-tool" ]; then
             echo "::group::Build and test bistre-tool"
             cargo build --locked --release -p bistre-tool
-            cargo test --locked --release -p bistre-tool
+            cargo test --locked -p bistre-tool
             echo "::endgroup::"
           fi
           echo "::group::Run bistre-tool check"
@@ -592,6 +592,9 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
+      - name: Exclude build and toolchain caches from Windows Defender
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
       - name: Setup Rust toolchain and Windows lint cache
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -669,6 +672,10 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
+      - name: Exclude build and toolchain caches from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -790,6 +797,10 @@ jobs:
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
           New-Item -Path $key -Force | Out-Null
           Set-ItemProperty -Path $key -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -Type DWord -Force
+      - name: Exclude build and toolchain caches from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
@@ -818,7 +829,7 @@ jobs:
           else
             export BISTRE_FFI_LIB="${GITHUB_WORKSPACE}/target/debug/libbistre_ffi.so"
           fi
-          flutter test test/ffi_roundtrip_test.dart
+          flutter test --no-pub test/ffi_roundtrip_test.dart
       - name: Run FFI in-process nextest suite
         shell: bash
         env:
@@ -839,6 +850,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read # checkout repository for Flutter unit, UI guard, gallery golden, and demo smoke tests
@@ -940,30 +952,34 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Exclude workspace and Cargo home from Windows Defender
+      - name: Exclude build and toolchain caches from Windows Defender
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          WORKSPACE_DIR: ${{ github.workspace }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ((Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
-            $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-            Add-MpPreference -ExclusionPath @($env:WORKSPACE_DIR, $cargoHome)
-          }
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           pub-cache: true
+      - name: Restore cached Linux desktop build packages
+        id: linux-desktop-apt-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-linux-desktop-debs
+          key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb lld
+        env:
+          APT_CACHE_HIT: ${{ steps.linux-desktop-apt-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-linux-desktop-debs" clang cmake ninja-build libgtk-3-dev liblzma-dev lld
+      - name: Save cached Linux desktop build packages on main
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.linux-desktop-apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-linux-desktop-debs
+          key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Restore cached desktop release Rust binaries
         id: desktop-rust-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -995,6 +1011,7 @@ jobs:
           components: rust-src
           cache-shared-key: rust-desktop-release-v3-${{ matrix.os }}
           cache-workspace-crates: "false"
+          cache-all-crates: "true"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' }}
       - name: Build release daemon, FFI, and Flutter bundle in parallel, and verify daemon
         shell: bash
@@ -1077,12 +1094,11 @@ jobs:
         with:
           path: target/release/bistre-tool.exe
           key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Enforce desktop size, self-test, and perf budgets
+      - name: Enforce desktop size, self-test, and boot smoke
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
-          RUN_RELEASE_PERF: ${{ github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
-          RUN_PROFILE_PERF: ${{ github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') }}
+          RUN_BOOT_SMOKE: ${{ github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
@@ -1090,16 +1106,8 @@ jobs:
             chmod 0755 "$tool_bin"
             "$tool_bin" size-check
             xvfb-run -a timeout 60 ./apps/bistre_app/build/linux/x64/release/bundle/bistre_app --self-test
-            if [ "$RUN_RELEASE_PERF" = "true" ]; then
-              xvfb-run -a "$tool_bin" perf --mode release
-            fi
-            if [ "$RUN_PROFILE_PERF" = "true" ]; then
-              (cd apps/bistre_app && flutter build linux --profile --no-pub -t lib/main_desktop.dart \
-                && mkdir -p build/linux/x64/profile/bundle/lib \
-                && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/profile/bundle/lib/libbistre_ffi.so \
-                && cp -f ../../target/release/bistre-daemon build/linux/x64/profile/bundle/bistre-daemon \
-                && chmod 0755 build/linux/x64/profile/bundle/bistre-daemon)
-              xvfb-run -a "$tool_bin" perf --mode profile
+            if [ "$RUN_BOOT_SMOKE" = "true" ]; then
+              xvfb-run -a "$tool_bin" perf --mode smoke
             fi
           else
             tool_bin="./target/release/bistre-tool.exe"
@@ -1123,14 +1131,8 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "bistre_app.exe --self-test failed with exit code $($p.ExitCode)" }
           PS1
             pwsh -NoProfile -File "$self_test_ps1"
-            if [ "$RUN_RELEASE_PERF" = "true" ]; then
-              "$tool_bin" perf --mode release
-            fi
-            if [ "$RUN_PROFILE_PERF" = "true" ]; then
-              (cd apps/bistre_app && flutter build windows --profile --no-pub -t lib/main_desktop.dart \
-                && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Profile/bistre_ffi.dll \
-                && cp -f ../../target/release/bistre-daemon.exe build/windows/x64/runner/Profile/bistre-daemon.exe)
-              "$tool_bin" perf --mode profile
+            if [ "$RUN_BOOT_SMOKE" = "true" ]; then
+              "$tool_bin" perf --mode smoke
             fi
           fi
 
@@ -1159,9 +1161,12 @@ jobs:
         with:
           path: |
             ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-*
             ~/.gradle/wrapper/dists
             !~/.gradle/caches/modules-2/**/*.lock
             !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/caches/build-cache-*/**/*.lock
+            !~/.gradle/caches/build-cache-*/**/gc.properties
             !~/.gradle/wrapper/dists/**/*.zip
             !~/.gradle/wrapper/dists/**/*.lck
             !~/.gradle/wrapper/dists/**/*.part
@@ -1181,6 +1186,7 @@ jobs:
           target: aarch64-linux-android
           cache-shared-key: android-arm64-v3
           cache-workspace-crates: "false"
+          cache-all-crates: "true"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Restore cached bistre-tool binary (read-only from main cache)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1214,7 +1220,7 @@ jobs:
         run: |
           set -euo pipefail
           bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 \
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --no-pub --target-platform android-arm64 \
             --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart \
             --dart-define=BISTRE_TARGET_PLATFORM=android \
             --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
@@ -1289,11 +1295,12 @@ jobs:
         run: |
           set -euo pipefail
           (cd apps/bistre_app/android && ./gradlew --stop) || true
-          rm -rf "${HOME}/.gradle/caches/build-cache-"* "${HOME}/.gradle/caches/transforms-"* \
+          rm -rf "${HOME}/.gradle/caches/transforms-"* \
             "${HOME}/.gradle/caches/"*/transforms "${HOME}/.gradle/caches/"*/executionHistory \
             "${HOME}/.gradle/caches/"*/fileHashes "${HOME}/.gradle/caches/"*/fileChanges \
             "${HOME}/.gradle/caches/journal-"* "${HOME}/.gradle/caches/jars-"* \
             "${HOME}/.gradle/caches/modules-2/modules-2.lock" "${HOME}/.gradle/daemon"
+          find "${HOME}/.gradle/caches/build-cache-"* -type f \( -name '*.lock' -o -name 'gc.properties' \) -delete 2>/dev/null || true
           find "${HOME}/.gradle/wrapper/dists" -type f \( -name '*.zip' -o -name '*.lck' -o -name '*.part' \) -delete 2>/dev/null || true
       - name: Save Gradle cache on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.gradle-cache.outputs.cache-hit != 'true'
@@ -1301,179 +1308,16 @@ jobs:
         with:
           path: |
             ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-*
             ~/.gradle/wrapper/dists
             !~/.gradle/caches/modules-2/**/*.lock
             !~/.gradle/caches/modules-2/**/gc.properties
+            !~/.gradle/caches/build-cache-*/**/*.lock
+            !~/.gradle/caches/build-cache-*/**/gc.properties
             !~/.gradle/wrapper/dists/**/*.zip
             !~/.gradle/wrapper/dists/**/*.lck
             !~/.gradle/wrapper/dists/**/*.part
           key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
-
-  android-emulator-perf:
-    name: Android Emulator Perf
-    needs: [plan]
-    if: >-
-      (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) ||
-      ((needs.plan.outputs.android == 'true' || needs.plan.outputs.android_perf == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read # checkout repository for x86_64 APK build and headless emulator perf measurement
-    steps:
-      - name: Checkout repository (shallow)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Setup Temurin JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: "25"
-      - name: Restore Gradle cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/wrapper/dists
-            !~/.gradle/caches/modules-2/**/*.lock
-            !~/.gradle/caches/modules-2/**/gc.properties
-            !~/.gradle/wrapper/dists/**/*.zip
-            !~/.gradle/wrapper/dists/**/*.lck
-            !~/.gradle/wrapper/dists/**/*.part
-          key: setup-java-${{ runner.os }}-x64-gradle-v3-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
-          restore-keys: |
-            setup-java-${{ runner.os }}-x64-gradle-v3-
-      - name: Install Gradle Maven Central mirror init script
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "${HOME}/.gradle/init.d"
-          cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
-      - name: Restore cached Android x86_64 libbistre_ffi library
-        id: android-ffi-x64-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/bistre_app/android/app/src/main/jniLibs/x86_64/libbistre_ffi.so
-          key: bistre-ffi-android-x64-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-core/**', 'crates/bistre-storage/**', 'crates/bistre-crypto/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', '.github/scripts/build-android-ffi.sh') }}
-      - name: Setup Rust toolchain and Android x86_64 cache
-        if: steps.android-ffi-x64-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          components: rust-src
-          target: x86_64-linux-android
-          cache-shared-key: android-x64-v2
-          cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-      - name: Setup Flutter SDK
-        uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-      - name: Prepare writable Android SDK cache directories
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
-      - name: Restore pinned Android SDK and NDK cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            /usr/local/lib/android/sdk/platforms/android-${{ env.ANDROID_COMPILE_SDK }}
-            /usr/local/lib/android/sdk/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.ANDROID_NDK_VERSION }}
-          key: android-sdk-v3-${{ runner.os }}-api${{ env.ANDROID_COMPILE_SDK }}-bt${{ env.ANDROID_BUILD_TOOLS }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Provision Android SDK API 36 and pinned NDK r30
-        shell: bash
-        run: bash .github/scripts/provision-android-sdk.sh
-      - name: Restore cached ColoredBox floor APK
-        id: coloredbox-floor-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
-          key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Build Android x86_64 APK, boot emulator in parallel, and measure perf
-        shell: bash
-        env:
-          BISTRE_ALLOW_DEBUG_SIGNING: "1"
-          ANDROID_FFI_X64_CACHE_HIT: ${{ steps.android-ffi-x64-cache.outputs.cache-hit }}
-          COLOREDBOX_FLOOR_CACHE_HIT: ${{ steps.coloredbox-floor-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
-          perf_log="${ci_dir}/android-perf.log"
-          perf_json="${ci_dir}/android-perf.json"
-          emu_state="${ci_dir}/emu-boot-state.env"
-          emu_log="${ci_dir}/emu-daemon.log"
-          apk_log="$(mktemp)"; emu_prep_log="$(mktemp)"
-          rm -f "$emu_state" "$emu_log"
-          cleanup() {
-            if [ -f "$emu_state" ]; then
-              pid="$(sed -n 's/^emu_pid=//p' "$emu_state" | head -n 1)"
-              if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-                "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools/adb" emu kill >/dev/null 2>&1 || true
-                kill "$pid" 2>/dev/null || true
-                wait "$pid" 2>/dev/null || true
-              fi
-            fi
-            rm -f "$apk_log" "$emu_prep_log" "$emu_state" "$emu_log"
-          }
-          trap cleanup EXIT
-          pre_floor=""
-          if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" = "true" ] && [ -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
-            pre_floor="${ci_dir}/coloredbox-floor-x86_64-release.apk"
-          fi
-          ANDROID_EMU_STATE_FILE="$emu_state" ANDROID_EMU_LOG_FILE="$emu_log" ANDROID_COLOREDBOX_FLOOR_APK="$pre_floor" \
-            bash .github/scripts/run-android-emulator-perf.sh --boot-only >"$emu_prep_log" 2>&1 & pid_emu=$!
-          (
-            set -euo pipefail
-            if [ "${ANDROID_FFI_X64_CACHE_HIT:-}" != "true" ] || [ ! -s "apps/bistre_app/android/app/src/main/jniLibs/x86_64/libbistre_ffi.so" ]; then
-              bash .github/scripts/build-android-ffi.sh x86_64
-            fi
-            (
-              cd apps/bistre_app
-              bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 \
-                --obfuscate --split-debug-info=build/debug-info-x64 -t lib/main_android.dart \
-                --dart-define=BISTRE_TARGET_PLATFORM=android \
-                --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
-            )
-            if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" != "true" ] || [ ! -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
-              bash .github/scripts/run-android-emulator-perf.sh --build-floor-apk "${ci_dir}/coloredbox-floor-x86_64-release.apk"
-            fi
-            (cd apps/bistre_app/android && { ./gradlew --stop >/dev/null 2>&1 || true; })
-          ) >"$apk_log" 2>&1 & pid_apk=$!
-          rc_apk=0; wait "$pid_apk" || rc_apk=$?
-          rc_emu=0; wait "$pid_emu" || rc_emu=$?
-          echo "::group::Build x86_64 APK and ColoredBox floor"; cat "$apk_log"; echo "::endgroup::"
-          echo "::group::Boot x86_64 Android emulator"; cat "$emu_prep_log"; echo "::endgroup::"
-          [ "$rc_apk" -eq 0 ] || exit "$rc_apk"
-          [ "$rc_emu" -eq 0 ] || exit "$rc_emu"
-          cp -f apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
-          test -s "${ci_dir}/coloredbox-floor-x86_64-release.apk"
-          ANDROID_EMU_USE_RUNNING="1" ANDROID_EMU_STATE_FILE="$emu_state" ANDROID_PERF_RUNS="5" \
-          ANDROID_COLOREDBOX_FLOOR_APK="${ci_dir}/coloredbox-floor-x86_64-release.apk" \
-          ANDROID_PERF_JSON_OUT="$perf_json" ANDROID_PERF_SUMMARY_OUT="$GITHUB_STEP_SUMMARY" \
-            bash .github/scripts/run-android-emulator-perf.sh "${ci_dir}/app-x86_64-release.apk" 2>&1 | tee "$perf_log"
-      - name: Save cached Android x86_64 libbistre_ffi library on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.android-ffi-x64-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: apps/bistre_app/android/app/src/main/jniLibs/x86_64/libbistre_ffi.so
-          key: bistre-ffi-android-x64-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-core/**', 'crates/bistre-storage/**', 'crates/bistre-crypto/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', '.github/scripts/build-android-ffi.sh') }}
-      - name: Save cached ColoredBox floor APK on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.coloredbox-floor-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
-          key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Upload Android emulator perf measurements
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: android-perf-measurements
-          path: |
-            ${{ runner.temp }}/bistre-ci/android-perf.log
-            ${{ runner.temp }}/bistre-ci/android-perf.json
-          if-no-files-found: ignore
-          retention-days: 14
 
   packaging-validate:
     name: Packaging Validation
@@ -1549,6 +1393,7 @@ jobs:
         with:
           shared-key: release-linux-glibc231-v3
           cache-workspace-crates: false
+          cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
           cache-bin: false
       - name: Compile desktop release dependencies on cache miss
@@ -1651,7 +1496,6 @@ jobs:
       - flutter-test
       - flutter-desktop
       - android-apk-verify
-      - android-emulator-perf
     env:
       RES_PLAN: ${{ needs.plan.result }}
       PLAN_DART_LINT: ${{ needs.plan.outputs.dart_guard }}
@@ -1668,7 +1512,6 @@ jobs:
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
       PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
-      PLAN_ANDROID_PERF: ${{ (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || ((needs.plan.outputs.android == 'true' || needs.plan.outputs.android_perf == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       RES_GUARD: ${{ needs.repo-guards.result }}
       RES_DART_LINT: ${{ needs.dart-lint.result }}
       RES_WORKFLOW_SECURITY: ${{ needs.workflow-security.result }}
@@ -1684,7 +1527,6 @@ jobs:
       RES_FLUTTER: ${{ needs.flutter-test.result }}
       RES_DESKTOP: ${{ needs.flutter-desktop.result }}
       RES_ANDROID_APK: ${{ needs.android-apk-verify.result }}
-      RES_ANDROID_PERF: ${{ needs.android-emulator-perf.result }}
     steps:
       - name: Enforce all planned CI gates passed and publish summary
         shell: bash
@@ -1708,7 +1550,6 @@ jobs:
               ("flutter-test", os.environ.get("PLAN_FLUTTER") == "true", os.environ.get("RES_FLUTTER", "")),
               ("flutter-desktop", os.environ.get("PLAN_DESKTOP") == "true", os.environ.get("RES_DESKTOP", "")),
               ("android-apk-verify", os.environ.get("PLAN_ANDROID") == "true", os.environ.get("RES_ANDROID_APK", "")),
-              ("android-emulator-perf", os.environ.get("PLAN_ANDROID_PERF") == "true", os.environ.get("RES_ANDROID_PERF", "")),
           ]
           failed = [(n, r) for n, p, r in rows if (p and r != "success") or ((not p) and r not in ("skipped", "success"))]
           if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):

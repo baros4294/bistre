@@ -156,6 +156,11 @@ jobs:
     if: needs.check-freshness.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
     permissions:
       contents: read
     outputs:
@@ -194,6 +199,19 @@ jobs:
         with:
           path: target/debug/libbistre_ffi.so
           key: bistre-ffi-debug-v2-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'crates/bistre-ipc-client/**', 'crates/bistre-crypto/**', 'Cargo.toml', 'Cargo.lock') }}
+      - name: Restore cached mold linker packages on FFI cache miss
+        id: mold-cache
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-mold-debs
+          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
+      - name: Install mold fast linker on FFI cache miss
+        if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          APT_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
       - name: Setup Rust toolchain on FFI cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
@@ -206,9 +224,6 @@ jobs:
       - name: Build libbistre_ffi library on cache miss
         if: steps.ffi-lib-cache.outputs.cache-hit != 'true'
         shell: bash
-        env:
-          CARGO_INCREMENTAL: "0"
-          CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo build --locked -p bistre-ffi
       - name: Upload libbistre_ffi artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -241,12 +256,23 @@ jobs:
           ref: ${{ needs.check-freshness.outputs.source_sha }}
           fetch-depth: 1
           persist-credentials: false
+      - name: Restore cached ffmpeg and Python Pillow packages
+        id: demo-ffmpeg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-demo-ffmpeg-debs
+          key: demo-ffmpeg-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Install ffmpeg and Python Pillow
         shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg python3-pil
+        env:
+          APT_CACHE_HIT: ${{ steps.demo-ffmpeg-cache.outputs.cache-hit }}
+        run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-demo-ffmpeg-debs" ffmpeg python3-pil
+      - name: Save cached ffmpeg and Python Pillow packages
+        if: matrix.preset == 'desktop' && steps.demo-ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bistre-demo-ffmpeg-debs
+          key: demo-ffmpeg-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Setup Flutter SDK
         uses: ./.github/actions/setup-flutter # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout on verified refs/heads/main
         with:

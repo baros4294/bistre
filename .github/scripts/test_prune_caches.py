@@ -40,11 +40,17 @@ class PruneCachesTests(unittest.TestCase):
             "v0-rust-rust-fortress-v5-",
             "bistre-desktop-rust-bin-v4-",
             "android-sdk-v3-",
+            "linux-desktop-debs-v1-",
+            "demo-ffmpeg-debs-v1-",
             "noto-arabic-font-ubuntu-24.04-v1",
             "flutter-",
         ):
             self.assertIn(expected, prefixes)
         self.assertNotIn("v0-rust-android-clippy-v1", prefixes)
+        self.assertNotIn("coloredbox-floor-apk-v1-", prefixes)
+        self.assertNotIn("bistre-ffi-android-x64-v1-", prefixes)
+        self.assertTrue(prune_caches.is_protected_cache("linux-desktop-debs-v1-Linux-ubuntu-24.04"))
+        self.assertTrue(prune_caches.is_protected_cache("demo-ffmpeg-debs-v1-Linux-ubuntu-24.04"))
 
     def test_evicts_non_main_retired_superseded_caches(self) -> None:
         active = ("v0-rust-lint-v1", "flutter-")

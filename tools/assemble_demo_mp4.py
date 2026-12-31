@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import functools
 import re
 import shutil
 import subprocess
@@ -95,6 +96,7 @@ def _run_tool(
     return _audit.default_run_tool(cmd, binary_stdout=binary_stdout)
 
 
+@functools.lru_cache(maxsize=4)
 def detect_fps_mode_support(ffmpeg_bin: str = "ffmpeg") -> bool:
     """Return True if ffmpeg supports -fps_mode cfr, or False to fall back to -vsync cfr."""
     proc = _run_tool([ffmpeg_bin, "-hide_banner", "-h", "long"])
