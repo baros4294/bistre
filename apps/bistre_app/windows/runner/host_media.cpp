@@ -144,7 +144,7 @@ HostMedia* FromWindow(HWND hwnd) {
 
 HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count) {
   HostAudioProbeResult out;
-  const int safe_bars = std::clamp(bar_count, 8, 128);
+  const int safe_bars = std::max(8, std::min(128, bar_count));
   if (path.empty()) {
     out.error = MakeHostError("MEDIA_PROBE_INVALID_ARGS", "Audio probe failed",
                               "Audio file path is empty",
@@ -337,7 +337,7 @@ HostAudioProbeResult ProbeAudioFileSync(const std::wstring& path, int bar_count)
     }
     if (max_peak > 1e-6) {
       for (double& v : bars) {
-        v = std::clamp(v / max_peak, 0.0, 1.0);
+        v = std::max(0.0, std::min(1.0, v / max_peak));
       }
     }
   }
