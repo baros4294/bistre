@@ -68,6 +68,8 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   /// The text when the list opened: an unchanged field lists every model.
   String _openedWith = '';
   bool _suppressNextFocusOpen = false;
+  bool _dismissedByEscape = false;
+  bool _suppressBlurCommit = false;
   List<EngineProviderModel>? _cachedModels;
   FuzzySearchIndex<EngineProviderModel>? _cachedIndex;
 
@@ -79,6 +81,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   @override
   void initState() {
     super.initState();
+    _openedWith = widget.textController.text;
     widget.focusNode.addListener(_onInputFocusChanged);
     _overlayScope.addListener(_onOverlayFocusChanged);
   }
@@ -91,11 +94,25 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       widget.focusNode,
       _onInputFocusChanged,
     );
+    if (oldWidget.textController != widget.textController) {
+      _openedWith = widget.textController.text;
+      _dismissedByEscape = false;
+    } else if (!_hasFocusWithin &&
+        !_isOpen &&
+        !isImeComposing(widget.textController.value)) {
+      _openedWith = widget.textController.text;
+    }
     if (oldWidget.controller != widget.controller ||
         oldWidget.providerId != widget.providerId) {
       _cachedModels = null;
       _cachedIndex = null;
     }
+  }
+
+  @override
+  void deactivate() {
+    _commitDraftOnExit(fromDeactivate: true);
+    super.deactivate();
   }
 
   @override
@@ -115,16 +132,25 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
         '';
   }
 
-  void _scheduleCloseIfBlurred() {
+  void _scheduleCloseIfBlurred({bool skipCommit = false}) {
     if (_hasFocusWithin) return;
+    if (skipCommit) _suppressBlurCommit = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_hasFocusWithin) _close();
+      if (mounted && !_hasFocusWithin) {
+        if (!_suppressBlurCommit) _commitDraftOnExit();
+        _suppressBlurCommit = false;
+        _close();
+      }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _onInputFocusChanged() {
-    if (!widget.focusNode.hasFocus) return _scheduleCloseIfBlurred();
+    if (!widget.focusNode.hasFocus) {
+      return _scheduleCloseIfBlurred(
+        skipCommit: isImeComposing(widget.textController.value),
+      );
+    }
     if (_suppressNextFocusOpen) {
       _suppressNextFocusOpen = false;
       return;
@@ -141,14 +167,17 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
         event,
         scope: _overlayScope,
         anchorFocus: widget.focusNode,
-        onDismiss: () => _close(restoreFocus: true),
+        onDismiss: () {
+          _dismissedByEscape = true;
+          _close(restoreFocus: true);
+        },
       );
 
   void _dismissFromRegistry() {
     if (mounted) _close(restoreFocus: true);
   }
 
-  void _open() {
+  void _open({bool preserveOpenedWith = false}) {
     if (_isOpen) return;
     final ctrl = widget.controller;
     final pid = _effectiveProviderId();
@@ -157,7 +186,11 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
         ctrl.loadingModelsProviderId != pid) {
       unawaited(_hydrateOrFetch(ctrl, pid));
     }
-    _openedWith = widget.textController.text;
+    if (!preserveOpenedWith) {
+      _openedWith = widget.textController.text;
+    }
+    _dismissedByEscape = false;
+    _suppressBlurCommit = false;
     AnchoredPopoverRegistry.register(_dismissFromRegistry);
     setState(() => _highlight = 0);
     _portal.show();
@@ -209,15 +242,38 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     return _cachedIndex!.search(query);
   }
 
+  void _commitDraftOnExit({bool fromDeactivate = false}) {
+    if (_dismissedByEscape || isImeComposing(widget.textController.value)) {
+      return;
+    }
+    final raw = widget.textController.text;
+    if (raw == _openedWith) return;
+    final clean = raw.trim();
+    if (clean.isEmpty || clean == _openedWith.trim()) return;
+    if (!fromDeactivate && raw != clean) {
+      widget.textController.setTextCollapsed(clean);
+    }
+    _openedWith = clean;
+    if (fromDeactivate) {
+      final cb = widget.onSelectedModel;
+      scheduleMicrotask(() => cb(clean));
+    } else {
+      widget.onSelectedModel(clean);
+    }
+  }
+
   void _commit(String id) {
     final clean = id.trim();
+    final previous = _openedWith.trim();
+    _dismissedByEscape = false;
+    _suppressBlurCommit = false;
     if (!isImeComposing(widget.textController.value) &&
         widget.textController.text != clean) {
       widget.textController.setTextCollapsed(clean);
     }
     _openedWith = clean;
     _close(restoreFocus: true);
-    if (clean.isNotEmpty) widget.onSelectedModel(clean);
+    if (clean.isNotEmpty && clean != previous) widget.onSelectedModel(clean);
   }
 
   void _submit() {
@@ -246,6 +302,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     }
     if (key == LogicalKeyboardKey.escape) {
       if (!_isOpen) return KeyEventResult.ignored;
+      _dismissedByEscape = true;
       _close(restoreFocus: true);
       return KeyEventResult.handled;
     }
@@ -283,6 +340,11 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
         child: TapRegion(
           groupId: _tapGroup,
           onTapOutside: (_) {
+            if (isImeComposing(widget.textController.value)) {
+              _suppressBlurCommit = true;
+            } else {
+              _commitDraftOnExit();
+            }
             _close();
             widget.focusNode.unfocus();
             _overlayScope.unfocus();
@@ -313,7 +375,9 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                 ),
               ),
               onChanged: (_) {
-                if (!_isOpen) _open();
+                _dismissedByEscape = false;
+                _suppressBlurCommit = false;
+                if (!_isOpen) _open(preserveOpenedWith: true);
                 setState(() => _highlight = 0);
               },
             ).constrain(minHeight: widget.formField ? 40 : 0),
