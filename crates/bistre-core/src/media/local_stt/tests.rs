@@ -1392,4 +1392,402 @@ mod desktop_tests {
         drop(server.finish().await);
         Ok(())
     }
+
+    #[derive(Debug)]
+    struct BlockingShutdownHandle {
+        model_id: String,
+        stats: Arc<MockRuntimeStats>,
+        shutdown_entered: Arc<Notify>,
+        shutdown_release: Arc<Notify>,
+    }
+
+    impl LoadedWorkerHandle for BlockingShutdownHandle {
+        fn transcribe<'a>(
+            &'a self,
+            wav_bytes: &'a [u8],
+            language: Option<&'a str>,
+        ) -> RuntimeFuture<'a, Result<String, LocalSttError>> {
+            let model_id = self.model_id.clone();
+            let lang = language.unwrap_or("auto").to_owned();
+            let len = wav_bytes.len();
+            let stats = Arc::clone(&self.stats);
+            Box::pin(async move {
+                stats.transcriptions.fetch_add(1, Ordering::SeqCst);
+                Ok(format!("transcript:{model_id}:{lang}:{len}"))
+            })
+        }
+
+        fn shutdown(&mut self) -> RuntimeFuture<'_, ()> {
+            let stats = Arc::clone(&self.stats);
+            let entered = Arc::clone(&self.shutdown_entered);
+            let release = Arc::clone(&self.shutdown_release);
+            Box::pin(async move {
+                entered.notify_one();
+                release.notified().await;
+                stats.unloads.fetch_add(1, Ordering::SeqCst);
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct BlockingLifecycleRuntime {
+        stats: Arc<MockRuntimeStats>,
+        load_entered: Option<Arc<Notify>>,
+        load_release: Option<Arc<Notify>>,
+        shutdown_entered: Option<Arc<Notify>>,
+        shutdown_release: Option<Arc<Notify>>,
+    }
+
+    impl SttRuntime for BlockingLifecycleRuntime {
+        fn load_model<'a>(
+            &'a self,
+            model_id: &'a str,
+            _model_path: &'a Path,
+        ) -> RuntimeFuture<'a, Result<Box<dyn LoadedWorkerHandle>, LocalSttError>> {
+            let id = model_id.to_owned();
+            let stats = Arc::clone(&self.stats);
+            let load_entered = self.load_entered.clone();
+            let load_release = self.load_release.clone();
+            let shutdown_entered = self.shutdown_entered.clone();
+            let shutdown_release = self.shutdown_release.clone();
+            Box::pin(async move {
+                stats.loads.fetch_add(1, Ordering::SeqCst);
+                if let (Some(entered), Some(release)) = (load_entered, load_release) {
+                    entered.notify_one();
+                    release.notified().await;
+                }
+                if let (Some(entered), Some(release)) = (shutdown_entered, shutdown_release) {
+                    return Ok(Box::new(BlockingShutdownHandle {
+                        model_id: id,
+                        stats,
+                        shutdown_entered: entered,
+                        shutdown_release: release,
+                    }) as Box<dyn LoadedWorkerHandle>);
+                }
+                Ok(Box::new(MockHandle {
+                    model_id: id,
+                    stats,
+                }) as Box<dyn LoadedWorkerHandle>)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn remove_model_waits_for_blocked_load_model_unloads_worker() -> TestResult {
+        let payload = b"ggml-fake-weights".to_vec();
+        let spec = make_test_spec(
+            "model-race",
+            "https://example.com/race.bin".to_owned(),
+            &payload,
+        );
+        let dir = tempfile::tempdir()?;
+        let model_path = dir.path().join(model_rel_file(&spec));
+        if let Some(parent) = model_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        bistre_protocol::atomic_write_bytes_private(&model_path, &payload)?;
+
+        let stats = Arc::new(MockRuntimeStats::default());
+        let load_entered = Arc::new(Notify::new());
+        let load_release = Arc::new(Notify::new());
+        let mgr = Arc::new(LocalSttManager::with_components(
+            dir.path().to_path_buf(),
+            vec![spec],
+            None,
+            None,
+            Arc::new(BlockingLifecycleRuntime {
+                stats: Arc::clone(&stats),
+                load_entered: Some(Arc::clone(&load_entered)),
+                load_release: Some(Arc::clone(&load_release)),
+                shutdown_entered: None,
+                shutdown_release: None,
+            }),
+            Duration::from_secs(60),
+        ));
+
+        let mgr_tx = Arc::clone(&mgr);
+        let transcribe_task = crate::task_spawn::spawn_erased_value(async move {
+            mgr_tx
+                .transcribe(LocalTranscriptionRequest {
+                    audio: AudioSegment::Pcm16Mono16k(vec![0_u8; 3200]),
+                    model_id: Some(spec.id.to_owned()),
+                    language: Some("en".to_owned()),
+                })
+                .await
+        });
+
+        load_entered.notified().await;
+        let mgr_rm = Arc::clone(&mgr);
+        let remove_task =
+            crate::task_spawn::spawn_erased_value(
+                async move { mgr_rm.remove_model(spec.id).await },
+            );
+
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !remove_task.is_finished(),
+            "remove_model must wait for slot.file_lock while load_model runs"
+        );
+        assert!(std::fs::symlink_metadata(&model_path).is_ok());
+
+        load_release.notify_one();
+        let tx_res = transcribe_task.await??;
+        assert_eq!(tx_res.model_id, spec.id);
+        let removed = remove_task.await??;
+        assert!(removed);
+        assert_eq!(stats.loads.load(Ordering::SeqCst), 1);
+        assert_eq!(stats.unloads.load(Ordering::SeqCst), 1);
+        assert_eq!(mgr.status().active_loaded_model_id, None);
+        assert!(std::fs::symlink_metadata(&model_path).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn transcribe_after_remove_model_lock_returns_model_not_installed() -> TestResult {
+        let payload = b"ggml-fake-weights".to_vec();
+        let spec = make_test_spec(
+            "model-lock-order",
+            "https://example.com/order.bin".to_owned(),
+            &payload,
+        );
+        let dir = tempfile::tempdir()?;
+        let model_path = dir.path().join(model_rel_file(&spec));
+        if let Some(parent) = model_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        bistre_protocol::atomic_write_bytes_private(&model_path, &payload)?;
+
+        let stats = Arc::new(MockRuntimeStats::default());
+        let shutdown_entered = Arc::new(Notify::new());
+        let shutdown_release = Arc::new(Notify::new());
+        let mgr = Arc::new(LocalSttManager::with_components(
+            dir.path().to_path_buf(),
+            vec![spec],
+            None,
+            None,
+            Arc::new(BlockingLifecycleRuntime {
+                stats: Arc::clone(&stats),
+                load_entered: None,
+                load_release: None,
+                shutdown_entered: Some(Arc::clone(&shutdown_entered)),
+                shutdown_release: Some(Arc::clone(&shutdown_release)),
+            }),
+            Duration::from_secs(60),
+        ));
+
+        let _first = mgr
+            .transcribe(LocalTranscriptionRequest {
+                audio: AudioSegment::Pcm16Mono16k(vec![0_u8; 3200]),
+                model_id: Some(spec.id.to_owned()),
+                language: None,
+            })
+            .await?;
+        assert_eq!(stats.loads.load(Ordering::SeqCst), 1);
+
+        let mgr_rm = Arc::clone(&mgr);
+        let remove_task =
+            crate::task_spawn::spawn_erased_value(
+                async move { mgr_rm.remove_model(spec.id).await },
+            );
+        shutdown_entered.notified().await;
+
+        let mgr_tx = Arc::clone(&mgr);
+        let transcribe_task = crate::task_spawn::spawn_erased_value(async move {
+            mgr_tx
+                .transcribe(LocalTranscriptionRequest {
+                    audio: AudioSegment::Pcm16Mono16k(vec![0_u8; 3200]),
+                    model_id: Some(spec.id.to_owned()),
+                    language: None,
+                })
+                .await
+        });
+
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !transcribe_task.is_finished(),
+            "transcribe must wait for slot.file_lock held by remove_model"
+        );
+
+        shutdown_release.notify_one();
+        assert!(remove_task.await??);
+        let err = transcribe_task
+            .await?
+            .err()
+            .ok_or("transcribe after remove_model must fail")?;
+        assert_eq!(err, LocalSttError::ModelNotInstalled(spec.id.to_owned()));
+        assert_eq!(stats.loads.load(Ordering::SeqCst), 1);
+        assert_eq!(stats.unloads.load(Ordering::SeqCst), 1);
+        assert_eq!(mgr.status().active_loaded_model_id, None);
+        Ok(())
+    }
+
+    async fn read_http_request_head(
+        stream: &mut tokio::net::TcpStream,
+    ) -> Result<String, std::io::Error> {
+        use tokio::io::AsyncReadExt as _;
+        let mut buf = Vec::with_capacity(1024);
+        let mut chunk = [0_u8; 512];
+        loop {
+            let n = stream.read(&mut chunk).await?;
+            if n == 0 {
+                break;
+            }
+            if let Some(slice) = chunk.get(..n) {
+                buf.extend_from_slice(slice);
+            }
+            if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= 8192 {
+                break;
+            }
+        }
+        Ok(String::from_utf8_lossy(&buf).into_owned())
+    }
+
+    #[tokio::test]
+    async fn download_206_part_length_drift_restarts_cleanly() -> TestResult {
+        use tokio::io::AsyncWriteExt as _;
+
+        let payload: Vec<u8> = (0_u8..=255).cycle().take(16 * 1024).collect();
+        let split = 4 * 1024;
+        let prefix = payload.get(..split).ok_or("prefix slice")?;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+
+        let spec = make_test_spec(
+            "test-206-drift",
+            format!("http://{addr}/drift.bin"),
+            &payload,
+        );
+        let dir = tempfile::tempdir()?;
+        let rt_spec = seed_dummy_runtime(dir.path())?;
+        let part_path = dir.path().join(model_rel_part_file(&spec));
+        if let Some(parent) = part_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        bistre_protocol::atomic_write_bytes_private(&part_path, prefix)?;
+
+        let drift_path = part_path.clone();
+        let full_payload = payload.clone();
+        let server_task = crate::task_spawn::spawn_erased_value(async move {
+            let (mut s1, _) = listener.accept().await?;
+            let req1 = read_http_request_head(&mut s1).await?;
+            // Shrink .part after prepare_download_paths but before open_and_hash_part.
+            bistre_protocol::atomic_write_bytes_private(&drift_path, &[0x11_u8; 1024])
+                .map_err(std::io::Error::other)?;
+            let rem = full_payload.len().saturating_sub(split);
+            let head1 = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {split}-{}/{}\r\nContent-Length: {rem}\r\n\r\n",
+                full_payload.len() - 1,
+                full_payload.len()
+            );
+            s1.write_all(head1.as_bytes()).await?;
+            s1.flush().await?;
+
+            // Keep s1 open without sending the 206 body to prove fail-fast abort.
+            let (mut s2, _) = listener.accept().await?;
+            let req2 = read_http_request_head(&mut s2).await?;
+            let head2 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                full_payload.len()
+            );
+            s2.write_all(head2.as_bytes()).await?;
+            s2.write_all(&full_payload).await?;
+            s2.flush().await?;
+            drop(s1);
+            Ok::<(String, String), std::io::Error>((req1, req2))
+        });
+
+        let mgr = LocalSttManager::with_components(
+            dir.path().to_path_buf(),
+            vec![spec],
+            Some(rt_spec),
+            Some(ota_client()?),
+            Arc::new(MockRuntime {
+                stats: Arc::new(MockRuntimeStats::default()),
+            }),
+            Duration::from_secs(60),
+        );
+
+        let installed =
+            tokio::time::timeout(Duration::from_secs(10), mgr.download_model(spec.id, |_| {}))
+                .await??;
+        let (req1, req2) = server_task.await??;
+        assert!(
+            req1.to_ascii_lowercase()
+                .contains(&format!("range: bytes={split}-"))
+        );
+        assert!(!req2.to_ascii_lowercase().contains("range:"));
+
+        let (digest, len) = bistre_crypto::sha256_file(&installed)?;
+        assert_eq!(len, spec.size_bytes);
+        assert_eq!(digest, spec.sha256);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn download_206_mismatched_content_range_restarts_cleanly() -> TestResult {
+        let payload: Vec<u8> = (0_u8..=255).cycle().take(16 * 1024).collect();
+        let split = 4 * 1024;
+        let prefix = payload.get(..split).ok_or("prefix slice")?;
+        let bad_range = format!("bytes 0-{}/{}", payload.len() - 1, payload.len());
+        let server = MockServer::start(vec![
+            Scripted {
+                status: 206,
+                headers: vec![
+                    (
+                        "Content-Type".to_owned(),
+                        "application/octet-stream".to_owned(),
+                    ),
+                    ("Content-Range".to_owned(), bad_range),
+                    ("Content-Length".to_owned(), payload.len().to_string()),
+                ],
+                body: ScriptedBody::PartialThenHang(Vec::new()),
+            },
+            Scripted::bytes(&payload),
+        ])
+        .await?;
+
+        let spec = make_test_spec(
+            "test-206-bad-range",
+            format!("{}/bad_range.bin", server.base()),
+            &payload,
+        );
+        let dir = tempfile::tempdir()?;
+        let rt_spec = seed_dummy_runtime(dir.path())?;
+        let part_path = dir.path().join(model_rel_part_file(&spec));
+        if let Some(parent) = part_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        bistre_protocol::atomic_write_bytes_private(&part_path, prefix)?;
+
+        let mgr = LocalSttManager::with_components(
+            dir.path().to_path_buf(),
+            vec![spec],
+            Some(rt_spec),
+            Some(ota_client()?),
+            Arc::new(MockRuntime {
+                stats: Arc::new(MockRuntimeStats::default()),
+            }),
+            Duration::from_secs(60),
+        );
+
+        let installed =
+            tokio::time::timeout(Duration::from_secs(10), mgr.download_model(spec.id, |_| {}))
+                .await??;
+        let (digest, len) = bistre_crypto::sha256_file(&installed)?;
+        assert_eq!(len, spec.size_bytes);
+        assert_eq!(digest, spec.sha256);
+
+        let reqs = server.finish().await;
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(
+            reqs.first().and_then(|r| r.header("range")),
+            Some(format!("bytes={split}-").as_str())
+        );
+        assert_eq!(reqs.get(1).and_then(|r| r.header("range")), None);
+        Ok(())
+    }
 }

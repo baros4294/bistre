@@ -396,6 +396,11 @@ async fn open_part_for_response(
     resume_offset: u64,
     declared_size: u64,
 ) -> Result<OpenPart, LocalSttError> {
+    if status.as_u16() == 206 && !is_partial {
+        return Err(LocalSttError::DownloadFailed(
+            "unexpected_partial_content_range".to_owned(),
+        ));
+    }
     if !is_partial && !status.is_success() {
         return Err(LocalSttError::DownloadFailed(format!(
             "http_{}",
@@ -457,7 +462,7 @@ fn open_and_hash_part(
             .read(true)
             .write(true)
             .open(part_path)
-            .map_err(|err| LocalSttError::Io(err.to_string()))?;
+            .map_err(|err| LocalSttError::DownloadFailed(format!("resume_part_open:{err}")))?;
         let mut hasher = Sha256Stream::new();
         let mut buf = vec![0_u8; 64 * 1024];
         let mut bytes_read = 0_u64;
@@ -473,11 +478,14 @@ fn open_and_hash_part(
             }
             bytes_read = bytes_read.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
         }
-        if bytes_read == expected_offset {
-            file.seek(SeekFrom::End(0))
-                .map_err(|err| LocalSttError::Io(err.to_string()))?;
-            return Ok((file, hasher, bytes_read));
+        if bytes_read != expected_offset {
+            return Err(LocalSttError::DownloadFailed(format!(
+                "resume_offset_drift:expected_{expected_offset}_actual_{bytes_read}"
+            )));
         }
+        file.seek(SeekFrom::End(0))
+            .map_err(|err| LocalSttError::Io(err.to_string()))?;
+        return Ok((file, hasher, bytes_read));
     }
     let mut opts = OpenOptions::new();
     opts.write(true).create(true).truncate(true);
