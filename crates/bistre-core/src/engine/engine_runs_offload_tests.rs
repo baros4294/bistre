@@ -1,8 +1,12 @@
 //! Current-thread Tokio proof tests verifying that `execute_durable_stream_loop`,
-//! `DurableRun::ensure_turn_snapshot`, and `RunEffectAdapter` persistence offload SQLite I/O
-//! onto Tokio's blocking pool without starving the async worker.
+//! `DurableRun::prepare_step`, `DurableRun::prepare_hydrated_tool_catalog`, and
+//! `RunEffectAdapter` persistence offload SQLite I/O onto Tokio's blocking pool without starving
+//! the async worker.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
 use bistre_protocol::{
@@ -20,7 +24,7 @@ use super::run_machine::{RunEffect, RunKind, RunMachineConfig, RunMachineState};
 use crate::agent::RunApprovalPolicy;
 use crate::credentials::KeyRing;
 use crate::off_worker::test_util::{
-    assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    BlockingPoolGate, assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
 };
 use crate::providers::AtomicStopSignal;
 use crate::registry::{CatalogScope, ModalitySet};
@@ -148,29 +152,94 @@ impl OffloadHarness {
     }
 }
 
+/// Proves `fut` executes in exactly one `off_worker::blocking` hop with zero inline SQLite
+/// read-pool checkouts on the async worker before or after that hop.
+async fn assert_single_blocking_hop_no_inline_sqlite<T, Fut>(
+    storage: &bistre_storage::StorageHandle,
+    fut: Fut,
+) -> Result<T, Box<dyn std::error::Error>>
+where
+    Fut: Future<Output = T>,
+{
+    let gate1 = BlockingPoolGate::acquire()?;
+    let mut fut = Box::pin(fut);
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+
+    // First poll while both the blocking pool and read pool are held: must offload (Pending)
+    // without touching SQLite inline.
+    let first_poll = {
+        let _quiesce = storage.quiesce_read_pool();
+        Pin::as_mut(&mut fut).poll(&mut cx)
+    };
+    gate1.release().await?;
+    assert!(
+        matches!(first_poll, Poll::Pending),
+        "future completed inline instead of offloading onto the blocking pool"
+    );
+
+    // Acquiring gate2 on a single-blocking-thread runtime blocks until hop #1 finishes, then
+    // holds the sole blocking thread again. Polling with the read pool quiesced must now complete
+    // immediately (Ready), proving no second blocking hop and no post-hop inline SQLite reads.
+    let gate2 = BlockingPoolGate::acquire()?;
+    let second_poll = {
+        let _quiesce = storage.quiesce_read_pool();
+        Pin::as_mut(&mut fut).poll(&mut cx)
+    };
+    gate2.release().await?;
+    match second_poll {
+        Poll::Ready(val) => Ok(val),
+        Poll::Pending => {
+            Err("future spawned more than one blocking-pool hop instead of coalescing".into())
+        }
+    }
+}
+
 #[test]
-fn ensure_turn_snapshot_offloads_to_blocking_pool_on_current_thread() -> TestResult {
+fn prepare_step_runs_in_single_blocking_hop_with_zero_inline_sqlite() -> TestResult {
     run_with_single_blocking_thread(|| async {
         let harness = OffloadHarness::new()?;
         let mut run = harness.durable_run();
 
-        let (mode, ctx_window) = assert_future_runs_on_blocking_pool(async {
-            let snap = run.ensure_turn_snapshot().await.map_err(|(e, _)| e)?;
-            Ok::<(ThreadMode, Option<u64>), bistre_protocol::BistreError>((
-                snap.mode,
-                snap.ctx_window,
-            ))
-        })
-        .await??;
-        assert_eq!(mode, ThreadMode::Act);
-        assert_eq!(ctx_window, Some(64_000));
+        let cold =
+            assert_single_blocking_hop_no_inline_sqlite(&harness.storage, run.prepare_step())
+                .await?;
+        let super::engine_runs::StepPrep::Ready(cold_step) = cold else {
+            return Err("expected Ready on cold prepare_step".into());
+        };
+        assert_eq!(cold_step.ctx_window, Some(64_000));
+        assert!(cold_step.tool_catalog.capability_token.is_some());
 
-        let hit_mode = assert_future_runs_on_blocking_pool(async {
-            let snap = run.ensure_turn_snapshot().await.map_err(|(e, _)| e)?;
-            Ok::<ThreadMode, bistre_protocol::BistreError>(snap.mode)
-        })
-        .await??;
-        assert_eq!(hit_mode, ThreadMode::Act);
+        let warm =
+            assert_single_blocking_hop_no_inline_sqlite(&harness.storage, run.prepare_step())
+                .await?;
+        let super::engine_runs::StepPrep::Ready(warm_step) = warm else {
+            return Err("expected Ready on warm prepare_step".into());
+        };
+        assert_eq!(warm_step.ctx_window, Some(64_000));
+        assert_eq!(
+            warm_step.effective_system_prompt,
+            cold_step.effective_system_prompt
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn prepare_hydrated_tool_catalog_runs_in_single_blocking_hop() -> TestResult {
+    run_with_single_blocking_thread(|| async {
+        let harness = OffloadHarness::new()?;
+        let mut run = harness.durable_run();
+
+        let (catalog, branch_tokens, ctx_window) = assert_single_blocking_hop_no_inline_sqlite(
+            &harness.storage,
+            run.prepare_hydrated_tool_catalog(1),
+        )
+        .await?
+        .map_err(|(err, _)| err)?;
+        assert!(catalog.capability_token.is_some());
+        assert!(branch_tokens > 0);
+        assert_eq!(ctx_window, Some(64_000));
         Ok(())
     })
 }

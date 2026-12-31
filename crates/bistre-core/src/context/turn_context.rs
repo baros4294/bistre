@@ -15,7 +15,8 @@ use crate::{
 use bistre_protocol::BistreResult;
 
 pub(crate) use billing::{
-    PromptBudget, finalize_step_metrics, provider_tools_on, reserve_paid_request, spending_capped,
+    PromptBudget, finalize_step_metrics, provider_tools_on, reserve_paid_request,
+    reserve_paid_request_sync, spending_capped,
 };
 pub(crate) use history_fold::{force_fold_active_branch, maybe_fold_active_branch};
 #[cfg(test)]
@@ -174,6 +175,17 @@ pub(crate) fn emit_delta(
     );
 }
 
+/// Returns true when any user turn in `history` carries an audio or video attachment that may
+/// require async transcription or keyframe fallback.
+pub(crate) fn history_has_audio_or_video(history: &[NodeRecord]) -> bool {
+    history.iter().any(|n| {
+        n.role == NodeRole::User
+            && crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref())
+                .iter()
+                .any(|a| a.mime_type.starts_with("audio/") || a.mime_type.starts_with("video/"))
+    })
+}
+
 /// Runs non-native audio transcription and video keyframe extraction fallbacks on an
 /// ephemeral outbound `history` copy when the active target does not natively read audio/video.
 pub(crate) async fn apply_media_fallbacks(
@@ -183,13 +195,7 @@ pub(crate) async fn apply_media_fallbacks(
     reads: Option<crate::registry::ModalitySet>,
     history: &mut [NodeRecord],
 ) {
-    let has_av = history.iter().any(|n| {
-        n.role == NodeRole::User
-            && crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref())
-                .iter()
-                .any(|a| a.mime_type.starts_with("audio/") || a.mime_type.starts_with("video/"))
-    });
-    if !has_av {
+    if !history_has_audio_or_video(history) {
         return;
     }
     let (st_owned, vault_owned) = (Arc::clone(storage), Arc::clone(&services.vault));

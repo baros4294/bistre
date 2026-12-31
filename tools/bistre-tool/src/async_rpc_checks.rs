@@ -39,7 +39,11 @@ fn parse_async_rpc_macro_arms(
     parser.parse2(tokens)
 }
 
-const ALLOWED_INLINE_STORAGE_METHODS: &[&str] = &["try_replay_live_events_from_ring", "clone"];
+const ALLOWED_INLINE_STORAGE_METHODS: &[&str] = &[
+    "try_replay_live_events_from_ring",
+    "latest_event_cursor",
+    "clone",
+];
 const OFFLOAD_CALLEES: &[&str] = &[
     "off_worker",
     "blocking",
