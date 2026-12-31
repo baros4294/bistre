@@ -192,7 +192,31 @@ fn decode_cursor_event_row(
     }
 }
 
-fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> {
+pub(crate) fn load_incomplete_tool_steps_batch(
+    conn: &rusqlite::Connection,
+    run_ids: &[&str],
+) -> BistreResult<std::collections::HashMap<String, Vec<RunStepRecord>>> {
+    let mut by_run: std::collections::HashMap<String, Vec<RunStepRecord>> =
+        std::collections::HashMap::new();
+    for chunk in run_ids.chunks(64) {
+        let placeholders = vec!["?"; chunk.len()].join(", ");
+        let sql = format!(
+            "SELECT id, run_id, step_index, kind, tool_name, risk_tier, idempotency_key, status, input_json, output_json, duration_ms, created_at_ms, completed_at_ms FROM run_steps WHERE kind = 'tool_call' AND completed_at_ms IS NULL AND run_id IN ({placeholders}) ORDER BY step_index ASC, created_at_ms ASC"
+        );
+        let rows = crate::query_all(
+            conn,
+            &sql,
+            rusqlite::params_from_iter(chunk.iter()),
+            map_run_step_row,
+        )?;
+        for step in rows {
+            by_run.entry(step.run_id.clone()).or_default().push(step);
+        }
+    }
+    Ok(by_run)
+}
+
+pub(crate) fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> {
     Ok(RunStepRecord {
         id: row.get(0)?,
         run_id: row.get(1)?,

@@ -66,7 +66,8 @@ jobs:
               "Linux Android Lint & Test",
               "Linux Android APK",
               "Linux Callgrind",
-              "Windows Rust",
+              "Windows Rust (1)",
+              "Windows Rust (2)",
               "Windows Desktop",
               "ci-gate",
           )
@@ -133,6 +134,41 @@ jobs:
               print(f"main moved past {tested_sha}; its own CI run tags it.")
               raise SystemExit(0)
 
+          _, cargo_b64, _ = gh_retry(["api", f"repos/{repo}/contents/Cargo.toml?ref={tested_sha}", "--jq", ".content"])
+          cargo_text = base64.b64decode(cargo_b64).decode("utf-8")
+          m = SEMVER_RE.search(cargo_text)
+          if not m:
+              raise SystemExit(f"ERROR: Cargo.toml at {tested_sha} has no valid SemVer workspace version")
+          tag = f"v{m.group(1)}"
+
+          rc, out, err = gh_retry(["api", f"repos/{repo}/git/ref/tags/{tag}"], check=False)
+          if rc == 0:
+              ref_obj = json.loads(out or "{}").get("object") or {}
+              tag_sha = str(ref_obj.get("sha") or "").strip()
+              if tag_sha != tested_sha:
+                  print(f"{tag} already exists at {tag_sha or 'unknown'}; nothing to release.")
+                  raise SystemExit(0)
+              _, rel_raw, _ = gh_retry(["api", "--paginate", f"repos/{repo}/releases?per_page=100"])
+              if any(isinstance(r, dict) and r.get("tag_name") == tag for r in parse_json_pages(rel_raw)):
+                  print(f"{tag} already has a GitHub Release; nothing to release.")
+                  raise SystemExit(0)
+              _, runs_raw, _ = gh_retry(["api", f"repos/{repo}/actions/workflows/release.yml/runs?branch={tag}&per_page=20"])
+              rel_runs = json.loads(runs_raw or "{}").get("workflow_runs") or []
+              has_non_failed = any(
+                  r.get("head_branch") == tag
+                  and (r.get("status") != "completed" or r.get("conclusion") not in ("failure", "cancelled", "timed_out"))
+                  for r in rel_runs
+              )
+              if has_non_failed:
+                  print(f"{tag} already has a non-failed release.yml run; nothing to release.")
+                  raise SystemExit(0)
+              create_tag = False
+          elif NOT_FOUND_RE.search(f"{err}\n{out}".lower()):
+              create_tag = True
+          else:
+              sys.stderr.write(err or out)
+              raise SystemExit(f"ERROR: tag lookup failed for {tag} (exit {rc}); refusing to create tag.")
+
           if event_name == "workflow_run" and workflow_run_id_raw.isdigit():
               run_id = int(workflow_run_id_raw)
               missing = missing_required_jobs(run_id)
@@ -191,13 +227,6 @@ jobs:
                       f"gh workflow run ci.yml --ref main -f full=true"
                   )
 
-          _, cargo_b64, _ = gh_retry(["api", f"repos/{repo}/contents/Cargo.toml?ref={tested_sha}", "--jq", ".content"])
-          cargo_text = base64.b64decode(cargo_b64).decode("utf-8")
-          m = SEMVER_RE.search(cargo_text)
-          if not m:
-              raise SystemExit(f"ERROR: Cargo.toml at {tested_sha} has no valid SemVer workspace version")
-          tag = f"v{m.group(1)}"
-
           def dispatch_release(tag_name: str, action_msg: str) -> None:
               for attempt in range(1, 6):
                   rc_d, _, _ = gh_retry(["workflow", "run", "release.yml", "--repo", repo, "--ref", tag_name], check=False)
@@ -208,32 +237,8 @@ jobs:
                       time.sleep(dispatch_delay)
               raise SystemExit(f"ERROR: failed to dispatch release.yml for {tag_name}")
 
-          rc, out, err = gh_retry(["api", f"repos/{repo}/git/ref/tags/{tag}"], check=False)
-          if rc == 0:
-              ref_obj = json.loads(out or "{}").get("object") or {}
-              tag_sha = str(ref_obj.get("sha") or "").strip()
-              if tag_sha != tested_sha:
-                  print(f"{tag} already exists at {tag_sha or 'unknown'}; nothing to release.")
-                  raise SystemExit(0)
-              _, rel_raw, _ = gh_retry(["api", "--paginate", f"repos/{repo}/releases?per_page=100"])
-              if any(isinstance(r, dict) and r.get("tag_name") == tag for r in parse_json_pages(rel_raw)):
-                  print(f"{tag} already has a GitHub Release; nothing to release.")
-                  raise SystemExit(0)
-              _, runs_raw, _ = gh_retry(["api", f"repos/{repo}/actions/workflows/release.yml/runs?branch={tag}&per_page=20"])
-              rel_runs = json.loads(runs_raw or "{}").get("workflow_runs") or []
-              has_non_failed = any(
-                  r.get("head_branch") == tag
-                  and (r.get("status") != "completed" or r.get("conclusion") not in ("failure", "cancelled", "timed_out"))
-                  for r in rel_runs
-              )
-              if has_non_failed:
-                  print(f"{tag} already has a non-failed release.yml run; nothing to release.")
-                  raise SystemExit(0)
-              dispatch_release(tag, f"Recovered {tag} ({tested_sha}) and dispatched release.yml.")
-          if not NOT_FOUND_RE.search(f"{err}\n{out}".lower()):
-              sys.stderr.write(err or out)
-              raise SystemExit(f"ERROR: tag lookup failed for {tag} (exit {rc}); refusing to create tag.")
-
-          gh_retry(["api", f"repos/{repo}/git/refs", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={tested_sha}", "--silent"])
-          dispatch_release(tag, f"Tagged {tested_sha} as {tag} and started its release.")
+          if create_tag:
+              gh_retry(["api", f"repos/{repo}/git/refs", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={tested_sha}", "--silent"])
+              dispatch_release(tag, f"Tagged {tested_sha} as {tag} and started its release.")
+          dispatch_release(tag, f"Recovered {tag} ({tested_sha}) and dispatched release.yml.")
           PY

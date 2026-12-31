@@ -5,6 +5,7 @@
 //! verified deterministically without async runtimes or wall-clock drift.
 
 pub mod continuation_types;
+pub mod recovery;
 pub mod replay_types;
 pub mod status;
 mod step_helpers;
@@ -15,6 +16,11 @@ mod types;
 use crate::{DiagnosticKey, RunStatus};
 pub use continuation_types::{
     ContinuationPlan, ContinuationTier, IncompleteReason, MAX_AUTO_CONTINUATIONS, RunDisposition,
+};
+pub use recovery::{
+    IndeterminateToolEvidence, IntentSettlementPolicy, ReconcileScope, RecoveryAction,
+    RunRecoveryDecision, RunRecoveryTransition, collect_replayable_intents, decide_run_recovery,
+    find_indeterminate_tool_evidence, is_indeterminate_tool_step,
 };
 pub use replay_types::{ManualClock, ProviderStreamRequest, RuntimeClock, continuation_tier_label};
 pub use status::{

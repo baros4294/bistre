@@ -104,6 +104,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
         onDismiss: _popoverCtrl.hide,
       ),
       builder: (_, open) => AdaptiveTapTarget(
+        compact: true,
         child: HoverHint(
           message: tooltip,
           child: BistreInteractive(
@@ -124,68 +125,72 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         alpha: theme.isDark ? 0.55 : 0.65,
                       ),
                     );
-              return buildComposerInteractivePill(
-                theme,
-                open: open,
-                hovered: hovered,
-                reducedMotion: reducedMotion,
-                accent: theme.accentBrass,
-                restFill: pressed ? pressedFill : null,
-                bordered:
-                    open || ((hovered || pressed) && theme.reducedEffects),
-                child:
-                    (widget.compact
-                            ? BistreSpacing.xy(4, 4)
-                            : BistreSpacing.steb(6, 5, 6, 5))
-                        .pad(
-                          bistreRow([
-                            LabIcon(
-                              iconSlug: activeProv.iconSlug,
-                              customIconPath: activeProv.customIconPath,
-                              dialect: activeProv.dialect,
-                              providerName: activeProv.name,
-                              modelId: modelName,
-                              size: 14,
-                            ),
-                            Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textDirection: TextDirection.ltr,
-                              style: BistreTypography.bodyCompact(
-                                theme.inkPrimary,
-                                config: theme.typography,
-                              ).copyWith(fontWeight: FontWeight.w600),
-                            ).constrain(maxWidth: maxW).flexible,
-                            if (showEffortInline) ...[
-                              SizedBox(
-                                width: 1,
-                                height: 12,
-                                child: ColoredBox(color: hairline),
+              return Center(
+                widthFactor: 1.0,
+                heightFactor: 1.0,
+                child: buildComposerInteractivePill(
+                  theme,
+                  open: open,
+                  hovered: hovered,
+                  reducedMotion: reducedMotion,
+                  accent: theme.accentBrass,
+                  restFill: pressed ? pressedFill : null,
+                  bordered:
+                      open || ((hovered || pressed) && theme.reducedEffects),
+                  child:
+                      (widget.compact
+                              ? BistreSpacing.xy(4, 4)
+                              : BistreSpacing.steb(6, 5, 6, 5))
+                          .pad(
+                            bistreRow([
+                              LabIcon(
+                                iconSlug: activeProv.iconSlug,
+                                customIconPath: activeProv.customIconPath,
+                                dialect: activeProv.dialect,
+                                providerName: activeProv.name,
+                                modelId: modelName,
+                                size: 14,
                               ),
                               Text(
-                                effortLabel,
+                                label,
                                 maxLines: 1,
-                                softWrap: false,
                                 overflow: TextOverflow.ellipsis,
+                                textDirection: TextDirection.ltr,
                                 style: BistreTypography.bodyCompact(
-                                  isExplicitThinkingValue(effort)
-                                      ? theme.accentBrass
-                                      : theme.inkMuted,
+                                  theme.inkPrimary,
                                   config: theme.typography,
-                                ).copyWith(fontWeight: FontWeight.w500),
+                                ).copyWith(fontWeight: FontWeight.w600),
+                              ).constrain(maxWidth: maxW).flexible,
+                              if (showEffortInline) ...[
+                                SizedBox(
+                                  width: 1,
+                                  height: 12,
+                                  child: ColoredBox(color: hairline),
+                                ),
+                                Text(
+                                  effortLabel,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: BistreTypography.bodyCompact(
+                                    isExplicitThinkingValue(effort)
+                                        ? theme.accentBrass
+                                        : theme.inkMuted,
+                                    config: theme.typography,
+                                  ).copyWith(fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                              VSyncDisclosureChevron(
+                                open: open,
+                                vertical: true,
+                                size: 12,
+                                color: theme.inkMuted,
+                                reduceMotionOverride: ctrl.reduceMotionOverride,
                               ),
-                            ],
-                            VSyncDisclosureChevron(
-                              open: open,
-                              vertical: true,
-                              size: 12,
-                              color: theme.inkMuted,
-                              reduceMotionOverride: ctrl.reduceMotionOverride,
-                            ),
-                          ], spacing: widget.compact ? 4 : 6),
-                        ),
-              ).constrain(minHeight: 32);
+                            ], spacing: widget.compact ? 4 : 6),
+                          ),
+                ).constrain(minHeight: 32),
+              );
             },
           ),
         ),

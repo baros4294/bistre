@@ -175,7 +175,8 @@ _REQUIRED_CI_JOBS = (
     "Linux Android Lint & Test",
     "Linux Android APK",
     "Linux Callgrind",
-    "Windows Rust",
+    "Windows Rust (1)",
+    "Windows Rust (2)",
     "Windows Desktop",
     "ci-gate",
 )
@@ -517,7 +518,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         cargo_b64 = base64.b64encode(b'[workspace.package]\nversion = "1.2.3"\n').decode("ascii")
         full_jobs = _full_ci_jobs()
         selective_jobs = [
-            {**j, "conclusion": "skipped"} if j["name"] == "Windows Rust" else j
+            {**j, "conclusion": "skipped"} if j["name"] == "Windows Rust (2)" else j
             for j in full_jobs
             if j["name"] != "Linux Rust Test (1)"
         ]
@@ -549,7 +550,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             }), encoding="utf-8")
             r_sel_wf = _run_inline("release-tag.yml", root, base_env)
             self.assertNotEqual(r_sel_wf.returncode, 0)
-            self.assertIn("Windows Rust", r_sel_wf.stderr)
+            self.assertIn("Windows Rust (2)", r_sel_wf.stderr)
             self.assertIn("Linux Rust Test (1)", r_sel_wf.stderr)
             s_sel_wf = json.loads(sp.read_text(encoding="utf-8"))
             self.assertEqual(s_sel_wf["created_tags"], [])
@@ -564,7 +565,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
             }), encoding="utf-8")
             r_sel_disp = _run_inline("release-tag.yml", root, dispatch_env)
             self.assertNotEqual(r_sel_disp.returncode, 0)
-            self.assertIn("Windows Rust", r_sel_disp.stderr)
+            self.assertIn("Windows Rust (2)", r_sel_disp.stderr)
             self.assertIn("Linux Rust Test (1)", r_sel_disp.stderr)
             self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["created_tags"], [])
 
@@ -624,10 +625,94 @@ class WorkflowBehaviorTests(unittest.TestCase):
             self.assertNotEqual(r3.returncode, 0)
             self.assertEqual(json.loads(sp.read_text(encoding="utf-8"))["created_tags"], [])
 
+    def test_release_tag_checks_existing_tag_before_required_ci_jobs(self) -> None:
+        sha = "a" * 40
+        older_sha = "b" * 40
+        cargo_b64 = base64.b64encode(b'[workspace.package]\nversion = "1.2.3"\n').decode("ascii")
+        non_android_jobs = [
+            {**j, "conclusion": "skipped"} if j["name"] == "Linux Android APK" else j
+            for j in _full_ci_jobs()
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            _install_python_shim(root, "gh", _RELEASE_TAG_STUB)
+            sp = root / "state.json"
+            base_env = {
+                "STUB_STATE": str(sp), "REPO": "owner/bistre", "EVENT_NAME": "workflow_run",
+                "WORKFLOW_RUN_ID": "701", "WORKFLOW_RUN_SHA": sha,
+                "RELEASE_TAG_RETRY_DELAY_SECONDS": "0", "RELEASE_TAG_CI_POLL_DELAY_SECONDS": "0",
+                "RELEASE_TAG_DISPATCH_DELAY_SECONDS": "0",
+            }
+
+            # Path-filtered main CI run (Linux Android APK skipped) exits 0 when Cargo.toml version is already tagged on an earlier commit.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": older_sha,
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_earlier = _run_inline("release-tag.yml", root, base_env)
+            self.assertEqual(r_earlier.returncode, 0, r_earlier.stderr)
+            self.assertIn("already exists", r_earlier.stdout)
+            s_earlier = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_earlier["created_tags"], [])
+            self.assertEqual(s_earlier["dispatches"], [])
+            self.assertFalse(any("/actions/runs/" in " ".join(c) and "/jobs" in " ".join(c) for c in s_earlier["calls"]))
+
+            # Path-filtered main CI run exits 0 when tag at tested_sha already has a GitHub Release.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "releases": [{"tag_name": "v1.2.3"}], "release_runs": [],
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_released = _run_inline("release-tag.yml", root, base_env)
+            self.assertEqual(r_released.returncode, 0, r_released.stderr)
+            self.assertIn("already has a GitHub Release", r_released.stdout)
+            s_released = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_released["created_tags"], [])
+            self.assertEqual(s_released["dispatches"], [])
+            self.assertFalse(any("/actions/runs/" in " ".join(c) and "/jobs" in " ".join(c) for c in s_released["calls"]))
+
+            # Path-filtered workflow_dispatch also exits 0 without polling CI runs when version is already tagged.
+            dispatch_env = {**base_env, "EVENT_NAME": "workflow_dispatch", "WORKFLOW_RUN_ID": "", "INPUT_TESTED_SHA": sha}
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": older_sha,
+                "ci_runs": [{"id": 702, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"}],
+                "run_jobs": {"702": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_disp_tagged = _run_inline("release-tag.yml", root, dispatch_env)
+            self.assertEqual(r_disp_tagged.returncode, 0, r_disp_tagged.stderr)
+            s_disp_tagged = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertFalse(any("/workflows/ci.yml/runs" in " ".join(c) for c in s_disp_tagged["calls"]))
+            self.assertFalse(any("/actions/runs/" in " ".join(c) and "/jobs" in " ".join(c) for c in s_disp_tagged["calls"]))
+
+            # Untagged Cargo.toml version still enforces Linux Android APK strictly and fails closed.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "404",
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_untagged = _run_inline("release-tag.yml", root, base_env)
+            self.assertNotEqual(r_untagged.returncode, 0)
+            self.assertIn("Linux Android APK", r_untagged.stderr)
+            s_untagged = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_untagged["created_tags"], [])
+            self.assertEqual(s_untagged["dispatches"], [])
+
+            # Recovery dispatch for an unreleased tag at tested_sha still enforces Linux Android APK strictly.
+            sp.write_text(json.dumps({
+                "main_sha": sha, "cargo_b64": cargo_b64, "tag_lookup": "200", "tag_sha": sha,
+                "releases": [], "release_runs": [{"head_branch": "v1.2.3", "status": "completed", "conclusion": "failure"}],
+                "run_jobs": {"701": non_android_jobs}, "created_tags": [], "dispatches": [], "calls": [],
+            }), encoding="utf-8")
+            r_recover_incomplete = _run_inline("release-tag.yml", root, base_env)
+            self.assertNotEqual(r_recover_incomplete.returncode, 0)
+            self.assertIn("Linux Android APK", r_recover_incomplete.stderr)
+            s_recover = json.loads(sp.read_text(encoding="utf-8"))
+            self.assertEqual(s_recover["created_tags"], [])
+            self.assertEqual(s_recover["dispatches"], [])
+
     def test_release_ci_duplicate_published_release_gate(self) -> None:
         full_jobs = _full_ci_jobs()
         selective_jobs = [
-            {**j, "conclusion": "skipped"} if j["name"] == "Windows Rust" else j
+            {**j, "conclusion": "skipped"} if j["name"] == "Windows Rust (2)" else j
             for j in full_jobs
             if j["name"] != "Linux Rust Test (1)"
         ]
@@ -643,17 +728,17 @@ class WorkflowBehaviorTests(unittest.TestCase):
                 "RELEASE_CI_RETRY_DELAY_SECONDS": "0",
             }
 
-            # Selective main push run that skipped Windows Rust and omitted Linux Rust Test (1) must fail closed.
+            # Selective main push run that skipped Windows Rust (2) and omitted Linux Rust Test (1) must fail closed.
             sp.write_text(json.dumps({
                 "ci_runs": [{"id": 101, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"}],
                 "run_jobs": {"101": selective_jobs}, "releases_raw": "[]", "calls": [],
             }), encoding="utf-8")
             r_sel = _run_inline("release.yml", root, {**base_env, "REF_TYPE": "branch"}, job_id="ci")
             self.assertNotEqual(r_sel.returncode, 0)
-            self.assertIn("Windows Rust", r_sel.stderr)
+            self.assertIn("Windows Rust (2)", r_sel.stderr)
             self.assertIn("Linux Rust Test (1)", r_sel.stderr)
 
-            # Two partial runs whose union covers all 11 jobs must still fail because no single run passed all 11.
+            # Two partial runs whose union covers all 12 jobs must still fail because no single run passed all 12.
             sp.write_text(json.dumps({
                 "ci_runs": [
                     {"id": 102, "head_branch": "main", "event": "push", "status": "completed", "conclusion": "success"},
@@ -756,13 +841,20 @@ class WorkflowBehaviorTests(unittest.TestCase):
             (bin_dir / "cargo").write_text(
                 f'#!/usr/bin/env bash\n'
                 f'tdir="${{CARGO_TARGET_DIR:-target}}"\n'
-                f'echo "cargo tdir=${{tdir}} strip=${{CARGO_PROFILE_RELEASE_DAEMON_STRIP:-unset}} cflags=${{CFLAGS_x86_64_unknown_linux_gnu:-}} wincflags=${{CFLAGS_x86_64_pc_windows_msvc:-}} sqlite=${{LIBSQLITE3_FLAGS:-}} rf=${{RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
+                f'echo "cargo tdir=${{tdir}} jobs=${{CARGO_BUILD_JOBS:-unset}} strip=${{CARGO_PROFILE_RELEASE_DAEMON_STRIP:-unset}} cflags=${{CFLAGS_x86_64_unknown_linux_gnu:-}} wincflags=${{CFLAGS_x86_64_pc_windows_msvc:-}} sqlite=${{LIBSQLITE3_FLAGS:-}} rf=${{RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
                 'mkdir -p "${tdir}/x86_64-unknown-linux-gnu/release-daemon" "${tdir}/x86_64-pc-windows-msvc/release-daemon" target/release-ci\n'
                 'touch "${tdir}/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon" "${tdir}/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so"\n'
                 'touch "${tdir}/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe" "${tdir}/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll"\n'
                 'touch target/release-ci/bistre-daemon target/release-ci/libbistre_ffi.so\n',
                 encoding="utf-8",
             )
+            (bin_dir / "nproc").write_text("#!/usr/bin/env bash\necho 4\n", encoding="utf-8")
+            (bin_dir / "flutter").write_text(
+                f'#!/usr/bin/env bash\n'
+                f'echo "flutter cmake=${{CMAKE_BUILD_PARALLEL_LEVEL:-unset}} args=$*" >> "{log_file.as_posix()}"\n',
+                encoding="utf-8",
+            )
+            (root / "apps" / "bistre_app").mkdir(parents=True)
             (root / ".cargo").mkdir()
             (root / ".cargo" / "config.toml").write_text('[env]\nLIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3"\n', encoding="utf-8")
             (bin_dir / "nm").write_text(
@@ -777,13 +869,16 @@ class WorkflowBehaviorTests(unittest.TestCase):
             for p in bin_dir.iterdir():
                 p.chmod(0o755)
             path_val = f"{bin_dir.as_posix()}:{os.environ.get('PATH', '')}" if os.name != "nt" else f"{bin_dir};{os.environ.get('PATH', '')}"
-            env = {**os.environ, "PATH": path_val}
+            env = {k: v for k, v in os.environ.items() if k not in ("CARGO_BUILD_JOBS", "CMAKE_BUILD_PARALLEL_LEVEL")}
+            env["PATH"] = path_val
+            env["NUMBER_OF_PROCESSORS"] = "4"
 
             r_fast = subprocess.run([bash, script, "rust", "--platform", "linux", "--ci-fast"], cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(r_fast.returncode, 0, r_fast.stderr)
             fast_log = log_file.read_text(encoding="utf-8")
             fast_cargos = [ln for ln in fast_log.splitlines() if ln.startswith("cargo ")]
             self.assertEqual(len(fast_cargos), 1)
+            self.assertIn("jobs=2 ", fast_cargos[0])
             self.assertIn("--profile release-ci -p bistre-daemon -p bistre-ffi", fast_cargos[0])
             self.assertNotIn("build-std", fast_log)
             self.assertTrue((root / "target" / "release" / "bistre-daemon").is_file())
@@ -840,11 +935,30 @@ class WorkflowBehaviorTests(unittest.TestCase):
             win_ffi = next(ln for ln in win_cargos if " -p bistre-ffi" in ln)
             self.assertIn("tdir=target ", win_daemon)
             self.assertIn("tdir=target-ffi ", win_ffi)
+            self.assertIn("jobs=1 ", win_daemon)
+            self.assertIn("jobs=1 ", win_ffi)
             self.assertIn("--target x86_64-pc-windows-msvc", win_daemon)
             self.assertIn("--crate-type cdylib", win_ffi)
             self.assertTrue((root / "target" / "release" / "bistre-daemon.exe").is_file())
             self.assertTrue((root / "target" / "release" / "bistre_ffi.dll").is_file())
             self.assertFalse((root / "target-ffi").exists())
+
+            log_file.write_text("", encoding="utf-8")
+            r_win_override = subprocess.run(
+                [bash, script, "rust", "--platform", "windows"],
+                cwd=root,
+                env={**env, "CARGO_BUILD_JOBS": "2"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(r_win_override.returncode, 0, r_win_override.stderr)
+            for ln in [l for l in log_file.read_text(encoding="utf-8").splitlines() if l.startswith("cargo ")]:
+                self.assertIn("jobs=2 ", ln)
+
+            log_file.write_text("", encoding="utf-8")
+            r_win_fl = subprocess.run([bash, script, "flutter", "--platform", "windows"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(r_win_fl.returncode, 0, r_win_fl.stderr)
+            self.assertIn("flutter cmake=2 ", log_file.read_text(encoding="utf-8"))
 
             r_bad = subprocess.run([bash, script, "rust", "--platform", "linux", "--check-symbols"], cwd=root, env={**env, "BAD_SYMBOL": "1"}, capture_output=True, text=True)
             self.assertNotEqual(r_bad.returncode, 0)
@@ -945,8 +1059,25 @@ class WorkflowBehaviorTests(unittest.TestCase):
                 runs = "\n".join(str(s.get("run") or "") for s in (wf_doc["jobs"][job_id].get("steps") or []))
                 self.assertIn("--self-test", runs, f"{wf_name} job {job_id} missing --self-test gate")
 
-        # Windows Flutter cache restore must prefer native bsdtar before subosito/flutter-action
-        # without adding C:\Windows\System32 to GITHUB_PATH (which shadows GNU find/sort in bash).
+        # Windows Rust and Flutter cache restores must prefer native bsdtar before Swatinem/rust-cache
+        # and subosito/flutter-action without adding C:\Windows\System32 to GITHUB_PATH.
+        setup_rust_text = (SCRIPTS_DIR.parent / "actions" / "setup-rust" / "action.yml").read_text(encoding="utf-8")
+        setup_rust_doc = yaml.safe_load(setup_rust_text)
+        setup_rust_steps = (setup_rust_doc.get("runs") or {}).get("steps") or []
+        setup_rust_bsdtar_idx = next(
+            (i for i, s in enumerate(setup_rust_steps) if "prefer-windows-bsdtar.sh" in str(s.get("run") or "")),
+            None,
+        )
+        setup_rust_cache_idx = next(
+            (i for i, s in enumerate(setup_rust_steps) if "Swatinem/rust-cache" in str(s.get("uses") or "")),
+            None,
+        )
+        self.assertIsNotNone(setup_rust_bsdtar_idx, "setup-rust missing prefer-windows-bsdtar.sh")
+        self.assertIsNotNone(setup_rust_cache_idx, "setup-rust missing Swatinem/rust-cache")
+        self.assertLess(setup_rust_bsdtar_idx, setup_rust_cache_idx)
+        self.assertIn("runner.os == 'Windows'", str(setup_rust_steps[setup_rust_bsdtar_idx].get("if") or ""))
+        self.assertNotIn("Windows\\System32", setup_rust_text)
+
         setup_flutter_text = (SCRIPTS_DIR.parent / "actions" / "setup-flutter" / "action.yml").read_text(encoding="utf-8")
         self.assertIn("prefer-windows-bsdtar.sh", setup_flutter_text)
         self.assertLess(
@@ -961,16 +1092,26 @@ class WorkflowBehaviorTests(unittest.TestCase):
             (i for i, s in enumerate(win_release_steps) if "prefer-windows-bsdtar.sh" in str(s.get("run") or "")),
             None,
         )
+        rust_cache_idx = next(
+            (i for i, s in enumerate(win_release_steps) if "Swatinem/rust-cache" in str(s.get("uses") or "")),
+            None,
+        )
         flutter_idx = next(
             (i for i, s in enumerate(win_release_steps) if "subosito/flutter-action" in str(s.get("uses") or "")),
             None,
         )
         self.assertIsNotNone(bsdtar_idx, "release.yml build-desktop-windows missing prefer-windows-bsdtar.sh")
+        self.assertIsNotNone(rust_cache_idx, "release.yml build-desktop-windows missing Swatinem/rust-cache")
         self.assertIsNotNone(flutter_idx, "release.yml build-desktop-windows missing subosito/flutter-action")
+        self.assertLess(bsdtar_idx, rust_cache_idx)
         self.assertLess(bsdtar_idx, flutter_idx)
         win_release_runs = "\n".join(str(s.get("run") or "") for s in win_release_steps)
         self.assertIn("rm -f cache.tar", win_release_runs)
         self.assertNotIn("Windows\\System32", win_release_runs)
+
+        # .cargo/config.toml must not hardcode build.jobs so parallel release scripts control worker budgets.
+        cargo_cfg_text = (SCRIPTS_DIR.parent.parent / ".cargo" / "config.toml").read_text(encoding="utf-8")
+        self.assertNotRegex(cargo_cfg_text, r"(?m)^\s*jobs\s*=")
 
         writers: dict[str, set[str]] = {}
         rust_writers: dict[str, set[str]] = {}
@@ -1121,9 +1262,23 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertNotIn("bistre-tool-bin", test_text)
         self.assertIn("--workspace --exclude bistre-tool --partition", test_runs)
         self.assertIn("cargo test --doc --locked --workspace --exclude bistre-tool", test_runs)
-        win_rust_runs = "\n".join(str(s.get("run") or "") for s in (ci["jobs"]["windows-rust"].get("steps") or []))
-        self.assertIn("--workspace --exclude bistre-tool", win_rust_runs)
-        self.assertIn("-p bistre-tool", win_rust_runs)
+        win_rust_job = ci["jobs"]["windows-rust"]
+        self.assertEqual(win_rust_job["name"], "Windows Rust")
+        self.assertEqual((win_rust_job.get("strategy") or {}).get("fail-fast"), False)
+        self.assertEqual(((win_rust_job.get("strategy") or {}).get("matrix") or {}).get("shard"), [1, 2])
+        for step in win_rust_job.get("steps") or []:
+            uses = str(step.get("uses") or "")
+            if "./.github/actions/setup-rust" in uses:
+                with_cfg = step.get("with") or {}
+                self.assertIn("matrix.shard == 1", str(with_cfg.get("cache-save-if") or ""))
+                self.assertIn("matrix.shard == 2", str(with_cfg.get("components") or ""))
+        win_rust_runs = "\n".join(str(s.get("run") or "") for s in (win_rust_job.get("steps") or []))
+        self.assertIn('--workspace --exclude bistre-tool --partition "hash:${SHARD}/2"', win_rust_runs)
+        self.assertIn('if [ "$SHARD" = "2" ]; then', win_rust_runs)
+        shard2_block = win_rust_runs.split('if [ "$SHARD" = "2" ]; then', 1)[1]
+        self.assertIn("-p bistre-tool", shard2_block)
+        self.assertIn("-p bistre-ffi --features in-process-engine", shard2_block)
+        self.assertIn("cargo clippy --locked --workspace --all-targets", shard2_block)
 
     def test_shared_rust_cache_key_linux_linker_parity(self) -> None:
         setup_rust_path = SCRIPTS_DIR.parent / "actions" / "setup-rust" / "action.yml"

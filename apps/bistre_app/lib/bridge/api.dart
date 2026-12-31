@@ -39,6 +39,23 @@ class BistreNativeBridge {
     audioStopMicCapture,
     void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb)?
     shutdownRuntimeFn,
+    void Function(Pointer<NativeFunction<_EventCbNative>> cb)?
+    subscribeEventsFn,
+    void Function(int reqId, Pointer<NativeFunction<_AsyncCbNative>> cb)?
+    unsubscribeEventsFn,
+    void Function(
+      int reqId,
+      Pointer<Uint8> p1,
+      int len1,
+      Pointer<Uint8> p2,
+      int len2,
+      Pointer<Uint8> p3,
+      int len3,
+      Pointer<Uint8> p4,
+      int len4,
+      Pointer<NativeFunction<_AsyncCbNative>> cb,
+    )?
+    synthesizeSpeechFn,
   }) : _lib = DynamicLibrary.process() {
     if (alloc != null) _alloc = alloc;
     if (free != null) _free = free;
@@ -56,6 +73,15 @@ class BistreNativeBridge {
     }
     if (shutdownRuntimeFn != null) {
       _symCache['bistre_shutdown_runtime'] = shutdownRuntimeFn;
+    }
+    if (subscribeEventsFn != null) {
+      _subscribeEvents = subscribeEventsFn;
+    }
+    if (unsubscribeEventsFn != null) {
+      _symCache['bistre_unsubscribe_events'] = unsubscribeEventsFn;
+    }
+    if (synthesizeSpeechFn != null) {
+      _synthesizeSpeech = synthesizeSpeechFn;
     }
   }
 
@@ -139,9 +165,9 @@ class BistreNativeBridge {
       .lookupFunction<_SyncBuf1UsizeNative, _SyncBuf1UsizeDart>(
         'bistre_parse_action_trigger_bin',
       );
-  late final _Async4Dart _synthesizeSpeech = _lib
+  late _Async4Dart _synthesizeSpeech = _lib
       .lookupFunction<_Async4Native, _Async4Dart>('bistre_synthesize_speech');
-  late final _SubscribeDart _subscribeEvents = _lib
+  late _SubscribeDart _subscribeEvents = _lib
       .lookupFunction<_SubscribeNative, _SubscribeDart>(
         'bistre_subscribe_events',
       );
@@ -166,6 +192,7 @@ class BistreNativeBridge {
   static const String _symAudioStopPlayback = 'bistre_audio_stop_playback';
   static const String _symAudioListDevices = 'bistre_audio_list_devices';
   static const String _symAudioStopMicCapture = 'bistre_audio_stop_mic_capture';
+  int _eventStreamGen = 0;
   int _micSessionGen = 0;
   final Set<NativeCallable<_EventCbNative>> _activeMicCallables =
       <NativeCallable<_EventCbNative>>{};
@@ -227,6 +254,11 @@ class BistreNativeBridge {
   (Pointer<Uint8>, int) _copyBytes(List<int> bytes) {
     if (bytes.isEmpty) return (nullptr, 0);
     final ptr = _alloc(bytes.length);
+    if (ptr == nullptr) {
+      throw StateError(
+        'Native buffer allocation failed for ${bytes.length} bytes.',
+      );
+    }
     ptr.asTypedList(bytes.length).setAll(0, bytes);
     return (ptr, bytes.length);
   }
@@ -429,11 +461,15 @@ class BistreNativeBridge {
     required String text,
     String? voice,
   }) {
-    final p = _copyUtf8(providerId);
-    final m = _copyUtf8(modelId);
-    final t = _copyUtf8(text);
-    final v = voice == null ? (nullptr, 0) : _copyUtf8(voice);
+    (Pointer<Uint8>, int) p = (nullptr, 0);
+    (Pointer<Uint8>, int) m = (nullptr, 0);
+    (Pointer<Uint8>, int) t = (nullptr, 0);
+    (Pointer<Uint8>, int) v = (nullptr, 0);
     try {
+      p = _copyUtf8(providerId);
+      m = _copyUtf8(modelId);
+      t = _copyUtf8(text);
+      if (voice != null) v = _copyUtf8(voice);
       return _expectBytes(
         _invokeAsync(
           (id, cb) => _synthesizeSpeech(
@@ -467,8 +503,16 @@ class BistreNativeBridge {
   }
 
   Stream<EventFrame> subscribeEvents() {
+    final gen = ++_eventStreamGen;
     late final StreamController<EventFrame> controller;
     NativeCallable<_EventCbNative>? callable;
+    void closeCallable() {
+      final current = callable;
+      if (current == null) return;
+      callable = null;
+      current.close();
+    }
+
     controller = StreamController<EventFrame>(
       onListen: () {
         callable = NativeCallable<_EventCbNative>.listener((
@@ -478,8 +522,7 @@ class BistreNativeBridge {
         ) {
           final bytes = _takeBytes(ptr, len);
           if (kind == _kEventClosed) {
-            callable?.close();
-            callable = null;
+            closeCallable();
             if (!controller.isClosed) unawaited(controller.close());
             return;
           }
@@ -489,7 +532,11 @@ class BistreNativeBridge {
         });
         _subscribeEvents(callable!.nativeFunction);
       },
-      onCancel: () => unawaited(unsubscribeEvents()),
+      onCancel: () {
+        if (_eventStreamGen == gen) {
+          unawaited(unsubscribeEvents());
+        }
+      },
     );
     return controller.stream;
   }

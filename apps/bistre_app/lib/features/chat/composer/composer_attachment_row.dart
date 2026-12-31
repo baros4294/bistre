@@ -105,7 +105,6 @@ Widget buildComposerAttachmentRow(
         )
       : icon.glyph(14, theme.accentBrass);
 
-  final target = compact ? 48.0 : minTapTarget;
   void openPreview() => ctrl.threadTransferController.openAttachmentPreview(
     att,
     siblings: ctrl.attachments,
@@ -164,8 +163,8 @@ Widget buildComposerAttachmentRow(
           ),
           child: bistreRow(
             [
-              TapTargetExpander(
-                minSize: target,
+              AdaptiveTapTarget(
+                compact: !compact,
                 child: PressableArea(
                   label: att.name,
                   onPressed: openPreview,
@@ -204,14 +203,11 @@ Widget buildComposerAttachmentRow(
                       semanticsLabel: l10n.t(L10nKey.subagentActionInspect),
                       onPressed: openPreview,
                     ),
-                  TapTargetExpander(
-                    minSize: target,
-                    child: bistreCloseButton(
-                      l10n.t(L10nKey.shellRemove),
-                      () => ctrl.attachmentController.removeAttachment(att.id),
-                      size: 11,
-                      dimension: compact ? 48.0 : 24.0,
-                    ),
+                  bistreCloseButton(
+                    l10n.t(L10nKey.shellRemove),
+                    () => ctrl.attachmentController.removeAttachment(att.id),
+                    size: 11,
+                    dimension: compact ? 48.0 : 24.0,
                   ),
                 ], spacing: 2),
               ),

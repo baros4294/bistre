@@ -67,6 +67,31 @@ seed_ffi_target_dir() {
   done
 }
 
+resolve_cpu_count() {
+  local cpus
+  cpus="$(nproc 2>/dev/null || printf '%s' "${NUMBER_OF_PROCESSORS:-4}")"
+  if ! [[ "$cpus" =~ ^[0-9]+$ ]] || [ "$cpus" -lt 1 ]; then
+    cpus=4
+  fi
+  printf '%s' "$cpus"
+}
+
+resolve_cargo_build_jobs() {
+  local concurrent_rust_builds="${1:?}"
+  if [ -n "${CARGO_BUILD_JOBS:-}" ]; then
+    printf '%s' "$CARGO_BUILD_JOBS"
+    return 0
+  fi
+  local cpus jobs
+  cpus="$(resolve_cpu_count)"
+  # Reserve half the runner's vCPUs for concurrent Flutter compilation and split the rest across Rust builds.
+  jobs=$(( cpus / (2 * concurrent_rust_builds) ))
+  if [ "$jobs" -lt 1 ]; then
+    jobs=1
+  fi
+  printf '%s' "$jobs"
+}
+
 build_rust() {
   local platform="" ci_fast=false glibc231=false check_symbols=false
   while [ "$#" -gt 0 ]; do
@@ -81,13 +106,15 @@ build_rust() {
 
   mkdir -p target/release
   if [ "$ci_fast" = true ]; then
+    local fast_jobs
+    fast_jobs="$(resolve_cargo_build_jobs 1)"
     # Fast CI release build: prebuilt sysroot std, opt-level=2, lto=off, cgu=16, single Cargo pass.
     if [ "$platform" = "linux" ]; then
-      cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
+      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
       cp -f target/release-ci/bistre-daemon target/release/bistre-daemon
       cp -f target/release-ci/libbistre_ffi.so target/release/libbistre_ffi.so
     elif [ "$platform" = "windows" ]; then
-      cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
+      CARGO_BUILD_JOBS="$fast_jobs" cargo build --locked --profile release-ci -p bistre-daemon -p bistre-ffi
       cp -f target/release-ci/bistre-daemon.exe target/release/bistre-daemon.exe
       cp -f target/release-ci/bistre_ffi.dll target/release/bistre_ffi.dll
     else
@@ -100,6 +127,8 @@ build_rust() {
   local base_flags="${RUSTFLAGS:-}"
   local sqlite_flags
   sqlite_flags="$(resolve_sqlite_flags)"
+  local parallel_jobs
+  parallel_jobs="$(resolve_cargo_build_jobs 2)"
   local base_target_dir="${CARGO_TARGET_DIR:-target}"
   local ffi_target_dir="${base_target_dir}-ffi"
   local par_dir
@@ -118,6 +147,7 @@ build_rust() {
     fi
     local common_env=(
       RUSTC_BOOTSTRAP=1
+      "CARGO_BUILD_JOBS=${parallel_jobs}"
       CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort
       ${strip_env[@]+"${strip_env[@]}"}
       "LIBSQLITE3_FLAGS=${sqlite_flags}"
@@ -163,6 +193,7 @@ build_rust() {
     local rf="${base_flags:+${base_flags} }${WIN_RUSTFLAGS_COMMON}"
     local common_env=(
       RUSTC_BOOTSTRAP=1
+      "CARGO_BUILD_JOBS=${parallel_jobs}"
       CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort
       "LIBSQLITE3_FLAGS=${sqlite_flags}"
       "CFLAGS_x86_64_pc_windows_msvc=${WIN_CFLAGS}"
@@ -212,7 +243,7 @@ build_flutter() {
     assets_dir="build/linux/x64/release/bundle/data/flutter_assets"
   elif [ "$platform" = "windows" ]; then
     assets_dir="build/windows/x64/runner/Release/data/flutter_assets"
-    export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+    export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
   else
     echo "ERROR: --platform must be linux or windows (got '${platform}')" >&2
     exit 2

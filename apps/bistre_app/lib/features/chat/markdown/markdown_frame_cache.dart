@@ -88,7 +88,10 @@ abstract final class MarkdownFrameCache {
         budgetExhausted = true;
         continue;
       }
-      staged.add((source: source, raw: raw, bytes: entryBytes));
+      final owned = raw.buffer.lengthInBytes == raw.lengthInBytes
+          ? raw
+          : Uint8List.fromList(raw);
+      staged.add((source: source, raw: owned, bytes: entryBytes));
       stagedBytes += entryBytes;
     }
 

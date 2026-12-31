@@ -84,6 +84,10 @@ runs:
         set -euo pipefail
         bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-mold-debs" mold
         printf 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold\n' >> "$GITHUB_ENV"
+    - name: Prefer native Windows bsdtar for cache restore
+      if: runner.os == 'Windows'
+      shell: bash
+      run: bash .github/scripts/prefer-windows-bsdtar.sh
     - name: Restore Rust cargo cache
       id: rust-cache
       if: inputs.cache-shared-key != ''

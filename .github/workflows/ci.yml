@@ -1108,10 +1108,14 @@ jobs:
     if: needs.plan.outputs.windows_rust == 'true'
     runs-on: windows-2025
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
     permissions:
-      contents: read # checkout repository for native Windows Rust nextest suite and nightly Clippy
+      contents: read # checkout repository for sharded native Windows Rust nextest suite and nightly Clippy
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1130,18 +1134,19 @@ jobs:
       - name: Setup Rust toolchain, Windows dev cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          components: ${{ needs.plan.outputs.nightly_audit == 'true' && 'clippy' || '' }}
+          components: ${{ matrix.shard == 2 && needs.plan.outputs.nightly_audit == 'true' && 'clippy' || '' }}
           cache-shared-key: rust-windows-dev-v1-windows-2025
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+          cache-save-if: ${{ matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
           install-tools: cargo-nextest@0.9.152
-      - name: Run unsharded Windows Rust nextest suite and nightly Clippy
+      - name: Run sharded Windows Rust nextest suite and nightly Clippy
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
           NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
           RUN_BISTRE_TOOL: ${{ needs.plan.outputs.bistre_tool }}
+          SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           nextest_profile="ci-fast"
@@ -1150,18 +1155,24 @@ jobs:
             nextest_profile="ci"
             heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
           fi
-          echo "::group::Windows nextest suite"
-          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace --exclude bistre-tool
-          if [ "${RUN_BISTRE_TOOL:-false}" = "true" ]; then
-            cargo nextest run --locked --profile "$nextest_profile" -p bistre-tool
-          fi
-          cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
+          echo "::group::Windows nextest shard ${SHARD}/2"
+          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace --exclude bistre-tool --partition "hash:${SHARD}/2"
           echo "::endgroup::"
-          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
-            echo "::group::Native Windows Clippy (nightly)"
-            cargo clippy --locked --workspace --all-targets -- -D warnings
-            cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+          if [ "$SHARD" = "2" ]; then
+            if [ "${RUN_BISTRE_TOOL:-false}" = "true" ]; then
+              echo "::group::Windows bistre-tool nextest suite"
+              cargo nextest run --locked --profile "$nextest_profile" -p bistre-tool
+              echo "::endgroup::"
+            fi
+            echo "::group::Windows FFI in-process nextest suite"
+            cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
             echo "::endgroup::"
+            if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+              echo "::group::Native Windows Clippy (nightly)"
+              cargo clippy --locked --workspace --all-targets -- -D warnings
+              cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+              echo "::endgroup::"
+            fi
           fi
 
   windows-desktop:

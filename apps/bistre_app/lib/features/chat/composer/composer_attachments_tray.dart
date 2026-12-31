@@ -242,8 +242,8 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
     required String totalSize,
     required bool compact,
     required bool reduceMotionOverride,
-  }) => TapTargetExpander(
-    minSize: compact ? 48.0 : minTapTarget,
+  }) => AdaptiveTapTarget(
+    minSize: compact ? 48.0 : null,
     child: BistreInteractive(
       key: const Key('composer_att_drawer_toggle'),
       onTap: () => setState(() => _expanded = !_expanded),

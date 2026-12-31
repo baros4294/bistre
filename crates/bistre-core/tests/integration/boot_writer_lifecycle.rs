@@ -115,7 +115,7 @@ fn dirty_boot_recovers_reservation_run_tool_intent_cron_job() -> TestResult {
     let recovered_run = storage
         .get_agent_run(&run_id)?
         .ok_or("seeded agent run missing after recovery")?;
-    assert_eq!(recovered_run.status, RunStatus::Failed);
+    assert_eq!(recovered_run.status, RunStatus::IndeterminateHalt);
 
     let intents = storage.list_tool_execution_intents(&run_id)?;
     assert_eq!(intents.len(), 1);
