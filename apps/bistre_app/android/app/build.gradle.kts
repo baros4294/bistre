@@ -1,8 +1,23 @@
+import java.io.File
 import java.util.Properties
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+class RobolectricSdkDirArgumentProvider(
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val sdkDir: Provider<File>,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> =
+        listOf("-Drobolectric.dependency.dir=${sdkDir.get().absolutePath}")
 }
 
 val robolectricSdkVersions = listOf(
@@ -42,14 +57,14 @@ val keystoreProps = Properties().apply {
         propsFile.inputStream().use { load(it) }
     }
 }
-val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val envKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
     ?: keystoreProps.getProperty("storeFile")
 val hasReleaseSigning = !envKeystorePath.isNullOrBlank() && file(envKeystorePath).isFile
 // C1: on CI a release build never silently falls back to the debug key. Only a job that
 // explicitly builds a debug-signed intermediate (re-signed later by the release signing job,
 // or the unshipped CI check build) sets BISTRE_ALLOW_DEBUG_SIGNING=1.
-val onCi = System.getenv("CI") == "true"
-val debugSigningAllowed = System.getenv("BISTRE_ALLOW_DEBUG_SIGNING") == "1"
+val onCi = providers.environmentVariable("CI").orNull == "true"
+val debugSigningAllowed = providers.environmentVariable("BISTRE_ALLOW_DEBUG_SIGNING").orNull == "1"
 if (onCi && !hasReleaseSigning && !debugSigningAllowed) {
     throw GradleException(
         "Release signing keystore missing on CI (set ANDROID_KEYSTORE_PATH, or BISTRE_ALLOW_DEBUG_SIGNING=1 for an unshipped build)",
@@ -143,12 +158,12 @@ android {
                 providers.gradleProperty("robolectric.dependency.repo.url")
                     .orElse(providers.systemProperty("robolectric.dependency.repo.url"))
                     .orNull
+            val robolectricSdkDirArg = RobolectricSdkDirArgumentProvider(
+                stageRobolectricSdks.map { it.destinationDir },
+            )
             all {
-                it.dependsOn(stageRobolectricSdks)
-                it.systemProperty(
-                    "robolectric.dependency.dir",
-                    robolectricSdkDir.get().asFile.absolutePath,
-                )
+                it.maxParallelForks = 2
+                it.jvmArgumentProviders.add(robolectricSdkDirArg)
                 it.systemProperty("robolectric.offline", robolectricOffline)
                 if (!robolectricRepoUrl.isNullOrBlank()) {
                     it.systemProperty("robolectric.dependency.repo.url", robolectricRepoUrl)
@@ -161,11 +176,11 @@ android {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = file(envKeystorePath!!)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
                     ?: keystoreProps.getProperty("storePassword")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
                     ?: keystoreProps.getProperty("keyAlias")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
                     ?: keystoreProps.getProperty("keyPassword")
             }
         }
@@ -214,12 +229,13 @@ flutter {
 // Strip unused Material fragment shaders and unreferenced NOTICES.Z (repo retains THIRD_PARTY_NOTICES.md).
 // Flutter's copyFlutterAssetsRelease runs after mergeReleaseAssets and writes into its own intermediates dir.
 tasks.matching { it.name == "copyFlutterAssetsRelease" }.configureEach {
+    val flutterAssetsDir = layout.buildDirectory.dir(
+        "intermediates/assets/release/copyFlutterAssetsRelease/flutter_assets",
+    )
     doLast {
-        val flutterAssetsDir = layout.buildDirectory.dir(
-            "intermediates/assets/release/copyFlutterAssetsRelease/flutter_assets",
-        ).get().asFile
-        flutterAssetsDir.resolve("NOTICES.Z").delete()
-        val shaderDir = flutterAssetsDir.resolve("shaders")
+        val dir = flutterAssetsDir.get().asFile
+        dir.resolve("NOTICES.Z").delete()
+        val shaderDir = dir.resolve("shaders")
         listOf("ink_sparkle.frag", "stretch_effect.frag").forEach { name ->
             shaderDir.resolve(name).delete()
         }

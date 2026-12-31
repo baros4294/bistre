@@ -6,9 +6,8 @@
 /// (`demos/bistre-demo-60fps.mp4` and `demos/bistre-demo-mobile-60fps.mp4` on the orphan `assets`
 /// branch, captured at
 /// `16 ms` VSYNC steps via
-/// `cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart`
-/// from `apps/bistre_app/test/demo_capture.dart` and assembled via
-/// `python3 tools/assemble_demo_mp4.py --all`) covering end-to-end motion smoothness, easing and
+/// `cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub -j 2 test/demo_capture_desktop_test.dart test/demo_capture_mobile_test.dart`
+/// and audited via `python3 tools/assemble_demo_mp4.py --all --audit-only`) covering end-to-end motion smoothness, easing and
 /// spring settlement, frame-to-frame continuity, zero layout jank/glitches/overflows/clipping,
 /// zero blank or flash frames, and clean state transitions.
 library;

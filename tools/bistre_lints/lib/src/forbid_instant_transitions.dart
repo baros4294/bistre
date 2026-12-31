@@ -1,10 +1,6 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Enforces `docs/UI_DESIGN.md` Section 6: require smooth, critically damped
 /// vsync transitions across all popovers, menus, dialogs, subpages, panels, and
@@ -12,12 +8,11 @@ import 'package:bistre_lints/src/target_path.dart';
 /// `showDialog`/`showGeneralDialog`/`RawDialogRoute`, `PageRouteBuilder` with
 /// `Duration.zero`/`BistreMotion.instant` or missing `transitionsBuilder`, and
 /// unconditional `Duration.zero` on `AnimatedSwitcher`/`FolioSwitchTransition`.
-class ForbidInstantTransitionsRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidInstantTransitionsRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_instant_transitions',
     'Un-animated dialog/route or unconditional Duration.zero transition violates smooth critically damped motion (docs/UI_DESIGN.md Section 6).',
     correctionMessage: 'Use BistreModalRoute, FolioOverlay, FolioSwitchTransition, or DisclosureReveal with critically damped vsync motion and 0 ms only when BistreMotion.shouldReduceMotion(context) is true.',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const Set<String> _forbiddenRawDialogCalls = <String>{
@@ -31,27 +26,7 @@ class ForbidInstantTransitionsRule extends AnalysisRule {
     'FolioSwitchTransition',
   };
 
-  ForbidInstantTransitionsRule()
-    : super(
-        name: 'bistre_forbid_instant_transitions',
-        description: 'Forbids un-animated dialog/route transitions and unconditional Duration.zero transitions in apps/bistre_app/lib.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registerCallVisitor(registry, this, (node, args) {
-      if (isViolation(node, args)) reportAtNode(node);
-    });
-  }
-
-  /// Pure helper exposed for unit tests and plugin visitor.
+  /// Pure helper exposed for unit tests and CLI visitor.
   static bool isViolation(
     AstNode node,
     ArgumentList args, {

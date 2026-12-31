@@ -1,10 +1,7 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
 
-/// Shared AST helpers resolving import prefixes (`import '...' as w;`) consistently across
-/// both live analyzer sessions (resolved AST) and unit tests (`parseString` unresolved AST).
+/// Shared AST helpers resolving import prefixes (`import '...' as w;`) consistently
+/// across standalone AOT CLI scans and unit tests (`parseString` unresolved AST).
 
 final Expando<Set<String>> _prefixCache = Expando<Set<String>>(
   'bistre_lints_import_prefixes',
@@ -123,53 +120,4 @@ bool isRawColorExpression(Expression expr, Set<String> prefixes) {
     }
   }
   return false;
-}
-
-/// Registers [onCall] for both constructor and method invocations.
-void registerCallVisitor(
-  RuleVisitorRegistry registry,
-  AnalysisRule rule,
-  void Function(AstNode node, ArgumentList args) onCall,
-) {
-  final visitor = _CallVisitor(onCall);
-  registry.addInstanceCreationExpression(rule, visitor);
-  registry.addMethodInvocation(rule, visitor);
-}
-
-/// Registers [onCall] for calls and [onMember] for member accesses.
-void registerCallAndMemberVisitor(
-  RuleVisitorRegistry registry,
-  AnalysisRule rule, {
-  required void Function(AstNode node, ArgumentList args) onCall,
-  required void Function(AstNode node) onMember,
-}) {
-  final visitor = _CallAndMemberVisitor(onCall, onMember);
-  registry.addInstanceCreationExpression(rule, visitor);
-  registry.addMethodInvocation(rule, visitor);
-  registry.addPrefixedIdentifier(rule, visitor);
-  registry.addPropertyAccess(rule, visitor);
-}
-
-class _CallVisitor extends SimpleAstVisitor<void> {
-  _CallVisitor(this.onCall);
-  final void Function(AstNode node, ArgumentList args) onCall;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) =>
-      onCall(node, node.argumentList);
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) =>
-      onCall(node, node.argumentList);
-}
-
-class _CallAndMemberVisitor extends _CallVisitor {
-  _CallAndMemberVisitor(super.onCall, this.onMember);
-  final void Function(AstNode node) onMember;
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) => onMember(node);
-
-  @override
-  void visitPropertyAccess(PropertyAccess node) => onMember(node);
 }

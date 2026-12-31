@@ -1,42 +1,16 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Mechanically enforces `AGENTS.md` §5: never silence Dart errors with empty
 /// `catch` / `on Type {}` clauses, silent-return catches (`null`, `false`, `[]`, `''`, `{}`),
 /// or silent `.catchError(...)` callbacks.
-class ForbidEmptyCatchRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidEmptyCatchRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_empty_catch',
     'Error handler silently discards failures.',
     correctionMessage:
         'Propagate the error or log it through a named error handler.',
-    severity: DiagnosticSeverity.ERROR,
   );
-
-  ForbidEmptyCatchRule()
-    : super(
-        name: 'bistre_forbid_empty_catch',
-        description: 'Forbids empty or silent-returning catch/on clauses and catchError callbacks.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isCatchEnforcedFile(context)) return;
-    final visitor = _EmptyCatchVisitor(this);
-    registry.addCatchClause(this, visitor);
-    registry.addMethodInvocation(this, visitor);
-  }
 
   static const Set<String> _broadCatchTypes = <String>{
     'Object',
@@ -104,25 +78,5 @@ class ForbidEmptyCatchRule extends AnalysisRule {
       return _isSilentExpression(body.expression);
     }
     return false;
-  }
-}
-
-class _EmptyCatchVisitor extends SimpleAstVisitor<void> {
-  _EmptyCatchVisitor(this.rule);
-
-  final AnalysisRule rule;
-
-  @override
-  void visitCatchClause(CatchClause node) {
-    if (ForbidEmptyCatchRule.isEmptyCatch(node)) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidEmptyCatchRule.isEmptyCatchErrorCall(node)) {
-      rule.reportAtNode(node);
-    }
   }
 }

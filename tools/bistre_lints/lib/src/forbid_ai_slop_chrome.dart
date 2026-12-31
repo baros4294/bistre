@@ -1,11 +1,7 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/blockquote_border_guard.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Static anti-AI-slop UI chrome AST rule for `apps/bistre_app/lib/**`:
@@ -34,12 +30,11 @@ import 'package:bistre_lints/src/target_path.dart';
 ///    rounded-rectangle container) or using clean rounded-rectangle containers
 ///    (`FolioSurface.callout`, `BistreRadius.card`/`chip`) with uniform `1 px`
 ///    hairline borders is allowed.
-class ForbidAiSlopChromeRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class ForbidAiSlopChromeRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_forbid_ai_slop_chrome',
     'AI-slop UI chrome detected (gratuitous gradient, heavy/raw BoxShadow glow, nested bordered box-in-box, decorative emoji in UI copy, or standalone colorized left-border blockquote/callout bar without rounded-rectangle corners).',
     correctionMessage: 'Use stepped Sepia Book tonal surfaces, pair colorized left-border accents with rounded-rectangle corners (or use rounded-rectangle FolioSurface.callout containers with uniform 1px borderHairline borders), pre-compiled .vec icons, and approved theme shadow tokens (see docs/UI_DESIGN.md).',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   static const double _maxInlineShadowBlur = 16.0;
@@ -74,29 +69,6 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
     'Expanded',
     'Flexible',
   };
-
-  ForbidAiSlopChromeRule()
-    : super(
-        name: 'bistre_forbid_ai_slop_chrome',
-        description: 'Forbids gratuitous gradients, heavy/raw BoxShadow glows, direct nested bordered boxes, and decorative emoji in apps/bistre_app/lib/**.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    final relPath = repoRelativePath(normalizedRulePath(context));
-    final visitor = _AiSlopChromeVisitor(this, relPath);
-    registry.addInstanceCreationExpression(this, visitor);
-    registry.addMethodInvocation(this, visitor);
-    registry.addSimpleStringLiteral(this, visitor);
-    registry.addInterpolationString(this, visitor);
-  }
 
   /// Returns true when [text] contains a decorative emoji codepoint.
   static bool containsDecorativeEmoji(String text) {
@@ -252,48 +224,5 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
       }
     }
     return false;
-  }
-}
-
-class _AiSlopChromeVisitor extends SimpleAstVisitor<void> {
-  _AiSlopChromeVisitor(this.rule, this.filePath);
-
-  final AnalysisRule rule;
-  final String filePath;
-
-  @override
-  void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    if (ForbidAiSlopChromeRule.isCallViolation(
-      node,
-      node.argumentList,
-      filePath: filePath,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitMethodInvocation(MethodInvocation node) {
-    if (ForbidAiSlopChromeRule.isCallViolation(
-      node,
-      node.argumentList,
-      filePath: filePath,
-    )) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitSimpleStringLiteral(SimpleStringLiteral node) {
-    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
-      rule.reportAtNode(node);
-    }
-  }
-
-  @override
-  void visitInterpolationString(InterpolationString node) {
-    if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
-      rule.reportAtNode(node);
-    }
   }
 }

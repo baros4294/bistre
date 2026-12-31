@@ -6,7 +6,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import shutil
 import struct
 import subprocess
@@ -107,34 +106,35 @@ def _fake_decode_tool(
     return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
 
-class CommandConstructionTests(unittest.TestCase):
+class CliAndCaptionTests(unittest.TestCase):
     def test_presets_target_build_demo_mp4(self) -> None:
+        self.assertEqual(mod.DESKTOP_PRESET.direct_dir, Path("apps/bistre_app/build/demo_mp4/desktop"))
         self.assertEqual(mod.DESKTOP_PRESET.output_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-60fps.mp4"))
         self.assertEqual(mod.DESKTOP_PRESET.hero_png_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-desktop.png"))
+        self.assertEqual(mod.MOBILE_PRESET.direct_dir, Path("apps/bistre_app/build/demo_mp4/mobile"))
         self.assertEqual(mod.MOBILE_PRESET.output_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile-60fps.mp4"))
         self.assertEqual(mod.MOBILE_PRESET.hero_png_path, Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile.png"))
 
-    def test_build_encode_command_flags_crf_validation(self) -> None:
-        cmd = mod.build_encode_command(
-            Path("/tmp/frames"), Path("/tmp/out.mp4"),
-            supports_fps_mode=True, start_number=1, ffmpeg_bin="/usr/bin/ffmpeg",
-        )
-        self.assertEqual(cmd[0], "/usr/bin/ffmpeg")
-        self.assertEqual(cmd[cmd.index("-fps_mode") + 1], "cfr")
-        self.assertEqual(cmd[cmd.index("-vf") + 1], mod.FULL_RANGE_SCALE_VF)
-        self.assertEqual(cmd[cmd.index("-crf") + 1], "1")
-        self.assertEqual(cmd[cmd.index("-color_range") + 1], "pc")
-        self.assertEqual(cmd[cmd.index("-movflags") + 1], "+faststart")
-        self.assertEqual(cmd[-1], str(Path("/tmp/out.mp4")))
+    def test_cli_flags_desktop_mobile_audit_only(self) -> None:
+        parsed_desktop = mod.parse_args(["--desktop", "--audit-only"])
+        self.assertTrue(parsed_desktop.desktop)
+        self.assertEqual(parsed_desktop.audit_only, mod.AUDIT_PRESET_SENTINEL)
+        self.assertEqual(mod._selected_presets(parsed_desktop), [mod.DESKTOP_PRESET])
 
-        legacy = mod.build_encode_command(Path("/tmp/frames"), Path("/tmp/out.mp4"), supports_fps_mode=False)
-        self.assertEqual(legacy[legacy.index("-vsync") + 1], "cfr")
-        self.assertNotIn("-fps_mode", legacy)
+        parsed_mobile = mod.parse_args(["--mobile", "--audit-only"])
+        self.assertTrue(parsed_mobile.mobile)
+        self.assertEqual(mod._selected_presets(parsed_mobile), [mod.MOBILE_PRESET])
 
-        with self.assertRaises(mod.DemoMp4Error):
-            mod.build_encode_command(Path("/tmp/frames"), Path("/tmp/out.mp4"), crf=0, supports_fps_mode=True)
+        parsed_explicit = mod.parse_args(["--audit-only", "custom.mp4"])
+        self.assertEqual(parsed_explicit.audit_only, "custom.mp4")
 
-    def test_detect_fps_mode_parse_args_help(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as ctx:
+            mod.parse_args(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn("--audit-only", buf.getvalue())
+
+    def test_detect_fps_mode_support_caches_result(self) -> None:
         modern = subprocess.CompletedProcess(["ffmpeg"], 0, stdout="  -fps_mode[:spec] mode\n", stderr="")
         legacy = subprocess.CompletedProcess(["ffmpeg"], 0, stdout="  -vsync mode\n", stderr="")
         mod.detect_fps_mode_support.cache_clear()
@@ -147,70 +147,13 @@ class CommandConstructionTests(unittest.TestCase):
             self.assertFalse(mod.detect_fps_mode_support("ffmpeg"))
         mod.detect_fps_mode_support.cache_clear()
 
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as ctx:
-            mod.parse_args(["--help"])
-        self.assertEqual(ctx.exception.code, 0)
-        self.assertIn("frame_%04d.png", buf.getvalue())
-
-
-class SourceAuditTests(unittest.TestCase):
-    def test_discover_frame_sequence_contiguous_check(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for idx in (1, 2, 3):
-                (root / f"frame_{idx:04d}.png").write_bytes(b"png")
-            self.assertEqual(mod.discover_frame_sequence(root), (1, 3))
-            (root / "frame_0005.png").write_bytes(b"png")
-            with self.assertRaises(mod.DemoMp4Error) as ctx:
-                mod.discover_frame_sequence(root)
-            self.assertIn("Non-contiguous", str(ctx.exception))
-
-    def test_audit_source_frames_rejects_blank_or_loop_mismatch(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_synthetic_png(root / "frame_0000.png", blank=False)
-            _write_synthetic_png(root / "frame_0001.png", blank=True)
-            _write_synthetic_png(root / "frame_0002.png", blank=False)
-            with self.assertRaises(mod.DemoMp4Error) as ctx:
-                audit.audit_source_frames(root, start_number=0, frame_count=3, run_tool=_fake_decode_tool)
-            self.assertIn("blank source frame", str(ctx.exception))
-
-            _write_synthetic_png(root / "frame_0001.png", blank=False)
-            _write_synthetic_png(root / "frame_0002.png", blank=False, shift=4)
-            with self.assertRaises(mod.DemoMp4Error) as ctx2:
-                audit.audit_source_frames(root, start_number=0, frame_count=3, run_tool=_fake_decode_tool)
-            self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
-
-    def test_audit_source_frames_deduplicates_hardlinks(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            frame0 = root / "frame_0000.png"
-            _write_synthetic_png(frame0, blank=False, shift=0)
-            os.link(frame0, root / "frame_0001.png")
-            frame2 = root / "frame_0002.png"
-            _write_synthetic_png(frame2, blank=False, shift=4)
-            shutil.copyfile(frame2, root / "frame_0003.png")
-            os.link(frame0, root / "frame_0004.png")
-
-            orig = audit.compute_image_max_stddev
-            calls: list[str] = []
-
-            def spy(image_path: Path, ffmpeg_bin: str = "ffmpeg", *, run_tool: object = audit.default_run_tool, raw_bytes: bytes | None = None) -> float:
-                calls.append(image_path.name)
-                return orig(image_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool, raw_bytes=raw_bytes)  # type: ignore[arg-type]
-
-            with mock.patch.object(audit, "compute_image_max_stddev", side_effect=spy):
-                result = audit.audit_source_frames(root, start_number=0, frame_count=5, run_tool=_fake_decode_tool)
-            self.assertEqual(result["frame_count"], 5)
-            self.assertEqual(len(calls), 2)
-
     def test_validate_caption_manifest_monotonic_spans(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "captions.json"
             manifest.write_text(
                 json.dumps({
                     "total_frames": 300,
+                    "mid_frame_index": 150,
                     "captions": [
                         {"scene_id": "a", "text": "Open settings", "start_frame": 48, "end_frame": 120},
                         {"scene_id": "b", "text": "Switch theme", "start_frame": 120, "end_frame": 200},
@@ -223,6 +166,7 @@ class SourceAuditTests(unittest.TestCase):
             manifest.write_text(
                 json.dumps({
                     "total_frames": 300,
+                    "mid_frame_index": 300,
                     "captions": [
                         {"scene_id": "a", "text": "Bad", "start_frame": 0, "end_frame": 20},
                         {"scene_id": "b", "text": "Overlap", "start_frame": 15, "end_frame": 300},
@@ -231,6 +175,7 @@ class SourceAuditTests(unittest.TestCase):
                 encoding="utf-8",
             )
             violations = audit.validate_caption_manifest(manifest, expected_frame_count=300)
+            self.assertTrue(any("mid_frame_index" in v for v in violations))
             self.assertTrue(any("start_frame=0" in v for v in violations))
             self.assertTrue(any("dwell" in v for v in violations))
             self.assertTrue(any("overlapping span" in v for v in violations))
@@ -273,7 +218,6 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
             mp4 = root / "demo.mp4"
             mp4.write_bytes(b"mp4")
             kf_dir = root / "kf"
-
             seen_cmds: list[list[str]] = []
 
             def fake_ok(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[object]:
@@ -307,27 +251,83 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
 
 @unittest.skipUnless(
     shutil.which("ffmpeg") and shutil.which("ffprobe"),
-    "ffmpeg and ffprobe are required for end-to-end encode and audit test",
+    "ffmpeg and ffprobe are required for end-to-end direct raw-RGBA audit test",
 )
 class EndToEndFfmpegTests(unittest.TestCase):
-    def test_end_to_end_encode_audit_keyframes_hero_png(self) -> None:
+    def test_end_to_end_direct_rgba_pipe_audit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            frames, keyframes = root / "frames", root / "keyframes"
-            frames.mkdir()
-            for idx in range(6):
-                _write_synthetic_png(frames / f"frame_{idx:04d}.png", blank=False, width=64, height=64)
-            out_mp4, hero_png = root / "walkthrough.mp4", root / "hero.png"
-            rc = mod.main([
-                "--frames-dir", str(frames), "--output", str(out_mp4),
-                "--hero-png", str(hero_png), "--keyframes-dir", str(keyframes),
-                "--exact-width", "64", "--exact-height", "64",
-            ])
-            self.assertEqual(rc, 0)
-            self.assertTrue(out_mp4.is_file())
-            self.assertTrue(hero_png.is_file())
-            for label in ("start", "mid", "settled"):
-                self.assertTrue((keyframes / f"keyframe_{label}.png").is_file())
+            direct_dir = root / "desktop"
+            direct_dir.mkdir()
+            w, h, total_frames = 64, 64, 80
+            rgba_a, rgba_b = bytearray(), bytearray()
+            for y in range(h):
+                for x in range(w):
+                    rgba_a.extend((32, 28, 24, 255) if ((x // 4 + y // 4) % 2 == 0) else (235, 224, 206, 255))
+                    rgba_b.extend((32, 28, 24, 255) if (((x + 4) // 4 + y // 4) % 2 == 0) else (235, 224, 206, 255))
+
+            raw_stream = bytes(rgba_a) * 30 + bytes(rgba_b) * 20 + bytes(rgba_a) * 30
+            direct_mp4 = direct_dir / "bistre-demo-60fps.mp4"
+            supports_fps = mod.detect_fps_mode_support("ffmpeg")
+            cmd = [
+                "ffmpeg", "-hide_banner", "-y",
+                "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-r", "60", "-i", "pipe:0",
+                "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.2", "-pix_fmt", "yuv420p",
+                "-vf", mod.FULL_RANGE_SCALE_VF,
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "pc",
+                *mod.cfr_flags(supports_fps), "-r", "60",
+                "-preset", "veryfast", "-crf", "1", "-maxrate", "25M", "-bufsize", "50M",
+                "-movflags", "+faststart", str(direct_mp4),
+            ]
+            proc = subprocess.run(cmd, input=raw_stream, capture_output=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", errors="replace"))
+
+            _write_synthetic_png(direct_dir / "frame_first.png", blank=False, width=w, height=h, shift=0)
+            _write_synthetic_png(direct_dir / "frame_mid.png", blank=False, width=w, height=h, shift=4)
+            _write_synthetic_png(direct_dir / "frame_last.png", blank=False, width=w, height=h, shift=0)
+            (direct_dir / "captions.json").write_text(
+                json.dumps({
+                    "preset": "desktop",
+                    "total_frames": total_frames,
+                    "mid_frame_index": 40,
+                    "captions": [
+                        {"scene_id": "welcome", "text": "Start local-first chats", "start_frame": 10, "end_frame": 60},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+
+            staged_mp4 = root / "bistre-demo-60fps.mp4"
+            staged_hero = root / "bistre-demo-desktop.png"
+            preset = mod.DemoPreset(
+                name="desktop", direct_dir=direct_dir, output_path=staged_mp4,
+                hero_png_path=staged_hero, exact_width=w, exact_height=h,
+            )
+            report = mod.audit_direct_preset(
+                preset, keyframes_root=root / "keyframes", check_loop_wrap=True,
+                max_loop_diff=audit.LOOP_WRAP_DIFF_MAX, ffmpeg_bin="ffmpeg", ffprobe_bin="ffprobe",
+            )
+            self.assertTrue(staged_mp4.is_file())
+            self.assertTrue(staged_hero.is_file())
+            self.assertLess(report["loop_wrap_diff_mean"], audit.LOOP_WRAP_DIFF_MAX)
+
+            # Fail closed when captions.json total_frames disagrees with MP4 nb_frames.
+            (direct_dir / "captions.json").write_text(
+                json.dumps({
+                    "total_frames": total_frames + 5,
+                    "mid_frame_index": 40,
+                    "captions": [
+                        {"scene_id": "welcome", "text": "Start local-first chats", "start_frame": 10, "end_frame": 60},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            with self.assertRaises(mod.DemoMp4Error) as ctx:
+                mod.audit_direct_preset(
+                    preset, keyframes_root=root / "keyframes_bad", check_loop_wrap=True,
+                    max_loop_diff=audit.LOOP_WRAP_DIFF_MAX, ffmpeg_bin="ffmpeg", ffprobe_bin="ffprobe",
+                )
+            self.assertIn("total_frames", str(ctx.exception))
 
 
 if __name__ == "__main__":

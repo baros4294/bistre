@@ -1,46 +1,20 @@
-import 'package:analyzer/analysis_rule/analysis_rule.dart';
-import 'package:analyzer/analysis_rule/rule_context.dart';
-import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/error/error.dart';
-import 'package:bistre_lints/src/target_path.dart';
+import 'package:bistre_lints/src/lint_rule.dart';
 
 /// Requires every `CustomPainter.paint(Canvas canvas, Size size)` implementation to check
 /// `.isFinite` before drawing so NaN/Infinite layout metrics never crash Skia/Impeller.
-class RequireFiniteCustomPainterRule extends AnalysisRule {
-  static const LintCode code = LintCode(
+abstract final class RequireFiniteCustomPainterRule {
+  static const BistreLintCode code = BistreLintCode(
     'bistre_require_finite_custom_painter',
     'CustomPainter.paint must verify `.isFinite` on size/coordinates before drawing.',
     correctionMessage: 'Guard the start of paint() with `if (!size.width.isFinite || !size.height.isFinite) return;` (or `size.isFinite`).',
-    severity: DiagnosticSeverity.ERROR,
   );
 
   /// Temporary shrinking pre-2B baseline for legacy CustomPainter subclasses.
   static const Set<String> _pre2bPainterAllowlist = <String>{
     'BistreSliderPainter',
   };
-
-  RequireFiniteCustomPainterRule()
-    : super(
-        name: 'bistre_require_finite_custom_painter',
-        description: 'Requires .isFinite guard in CustomPainter.paint methods in apps/bistre_app/lib.',
-      );
-
-  @override
-  LintCode get diagnosticCode => code;
-
-  @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
-    if (!isBistreAppLib(context)) return;
-    registry.addClassDeclaration(
-      this,
-      _CustomPainterVisitor(this, allowLegacyBaseline: true),
-    );
-  }
 
   /// Pure helper returning the offending `paint` method when a `CustomPainter` subclass
   /// omits `.isFinite`, or `null` when valid.
@@ -79,23 +53,5 @@ class _IsFiniteFinder extends RecursiveAstVisitor<void> {
       found = true;
     }
     super.visitSimpleIdentifier(node);
-  }
-}
-
-class _CustomPainterVisitor extends SimpleAstVisitor<void> {
-  _CustomPainterVisitor(this.rule, {required this.allowLegacyBaseline});
-
-  final AnalysisRule rule;
-  final bool allowLegacyBaseline;
-
-  @override
-  void visitClassDeclaration(ClassDeclaration node) {
-    final badPaint = RequireFiniteCustomPainterRule.findViolation(
-      node,
-      allowLegacyBaseline: allowLegacyBaseline,
-    );
-    if (badPaint != null) {
-      rule.reportAtNode(badPaint);
-    }
   }
 }
