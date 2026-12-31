@@ -65,6 +65,8 @@ class PressFeedback extends StatefulWidget {
   State<PressFeedback> createState() => _PressFeedbackState();
 }
 
+final Matrix4 _kIdentityMatrix = Matrix4.identity();
+
 class _PressFeedbackState extends State<PressFeedback>
     with SingleTickerProviderStateMixin {
   AnimationController? _hoverCtrl;
@@ -179,13 +181,13 @@ class _PressFeedbackState extends State<PressFeedback>
       final t = BistreMotion.easeOut.transform(_hoverCtrl?.value ?? 0.0);
       s = 1.0 + (widget.hoverScale - 1.0) * t;
     }
-    final transformed = s == 1.0
-        ? widget.child
-        : Transform(
-            alignment: Alignment.center,
-            transform: Matrix4.identity()..scaleByDouble(s, s, 1, 1),
-            child: widget.child,
-          );
+    final transformed = Transform(
+      alignment: Alignment.center,
+      transform: s == 1.0
+          ? _kIdentityMatrix
+          : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+      child: widget.child,
+    );
     if (_external) return transformed;
     return MouseRegion(
       opaque: false,

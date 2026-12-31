@@ -114,18 +114,15 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     return null;
   }
 
-  void _onHighlightGateReady() {
-    if (!CodeHighlightGate.isReady) return;
-    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
-    if (mounted) setState(() {});
-  }
+  late Listenable _modalGateListenable;
+
+  static Listenable _buildModalGateListenable(FolioController c) =>
+      Listenable.merge(<Listenable>[CodeHighlightGate.ready, c.stores.modal]);
 
   @override
   void initState() {
     super.initState();
-    if (!CodeHighlightGate.isReady) {
-      CodeHighlightGate.ready.addListener(_onHighlightGateReady);
-    }
+    _modalGateListenable = _buildModalGateListenable(widget.controller);
     _setControllerListeners(widget.controller, attach: true);
     _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
     _detachHostListeners = attachShellHostListeners(
@@ -155,6 +152,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   void didUpdateWidget(covariant FolioShellScreen old) {
     super.didUpdateWidget(old);
     if (old.controller == widget.controller) return;
+    _modalGateListenable = _buildModalGateListenable(widget.controller);
     _setControllerListeners(old.controller, attach: false);
     _setControllerListeners(widget.controller, attach: true);
     _hadConfiguredProvider = widget.controller.hasConfiguredProvider;
@@ -163,7 +161,6 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
 
   @override
   void dispose() {
-    CodeHighlightGate.ready.removeListener(_onHighlightGateReady);
     _setControllerListeners(widget.controller, attach: false);
     _detachHostListeners?.call();
     _nav.dispose();
@@ -366,18 +363,31 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       fit: StackFit.expand,
       children: [
         _buildSurfaceSwitch(ctrl, chatScoped),
-        if (CodeHighlightGate.isReady)
-          Builder(
-            builder: (context) => buildFolioModalOverlays(
-              controller: ctrl,
-              canDockInspector: ViewportLayoutScope.canDockInspectorOf(context),
-              onTriggerFindInChat: _openSearchAndFocus,
-              onTriggerSearch: _toggleGlobalSearch,
-              onToggleSidebar: () => _nav.toggleSidebar(ctrl),
-              onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
-              globalSearchInitialQuery: _globalSearchInitialQuery,
-            ),
-          ),
+        Builder(
+          builder: (context) {
+            final canDock = ViewportLayoutScope.canDockInspectorOf(context);
+            return ListenableSelector<bool>(
+              listenable: _modalGateListenable,
+              selector: () =>
+                  CodeHighlightGate.isReady ||
+                  hasShellModalOverlayOpen(ctrl) ||
+                  (!canDock &&
+                      (ctrl.workbenchOpen ||
+                          ctrl.inspectedSubagentRun != null)),
+              builder: (_, mountedOverlays, _) => mountedOverlays
+                  ? buildFolioModalOverlays(
+                      controller: ctrl,
+                      canDockInspector: canDock,
+                      onTriggerFindInChat: _openSearchAndFocus,
+                      onTriggerSearch: _toggleGlobalSearch,
+                      onToggleSidebar: () => _nav.toggleSidebar(ctrl),
+                      onSelectGlobalSearchHit: _handleSelectGlobalSearchHit,
+                      globalSearchInitialQuery: _globalSearchInitialQuery,
+                    )
+                  : const SizedBox.shrink(),
+            );
+          },
+        ),
         buildFolioToastOverlay(theme, l10n, ctrl),
       ],
     );

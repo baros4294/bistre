@@ -148,6 +148,16 @@ class _BistreInteractiveState extends State<BistreInteractive> {
         child: content,
       );
     }
+    if (widget.pressScale != 1.0 || widget.hoverScale != 1.0) {
+      content = PressFeedback(
+        enabled: active,
+        pressScale: widget.pressScale,
+        hoverScale: widget.hoverScale,
+        hovered: hovered,
+        pressed: pressed,
+        child: content,
+      );
+    }
     Widget child = Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) {
@@ -165,16 +175,6 @@ class _BistreInteractiveState extends State<BistreInteractive> {
     if (SelectionContainer.maybeOf(context) != null) {
       child = DefaultSelectionStyle.merge(
         mouseCursor: MouseCursor.defer,
-        child: child,
-      );
-    }
-    if (widget.pressScale != 1.0 || widget.hoverScale != 1.0) {
-      child = PressFeedback(
-        enabled: active,
-        pressScale: widget.pressScale,
-        hoverScale: widget.hoverScale,
-        hovered: hovered,
-        pressed: pressed,
         child: child,
       );
     }

@@ -218,15 +218,14 @@ class _ShellSurfaceTransitionState extends State<ShellSurfaceTransition>
   @override
   Widget build(BuildContext context) {
     final exiting = !widget.visible;
-    final body = exiting
-        ? IgnorePointer(
-            child: ExcludeFocus(child: ExcludeSemantics(child: widget.child)),
-          )
-        : widget.child;
-    if (_reduced ||
-        (widget.visible && !_driver.isAnimating && _driver.value >= 1.0)) {
-      return body;
-    }
+    final body = IgnorePointer(
+      ignoring: exiting,
+      child: ExcludeFocus(
+        excluding: exiting,
+        child: ExcludeSemantics(excluding: exiting, child: widget.child),
+      ),
+    );
+    if (_reduced) return body;
     final layer = widget.beginOffset != Offset.zero
         ? SlideTransition(
             position: _slide,
