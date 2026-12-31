@@ -327,11 +327,12 @@ fn memory_cjk_secure_delete(conn: &Connection) -> BistreResult<i64> {
 }
 
 fn corrupt_memory_cjk_index(store: &StorageHandle) -> BistreResult<()> {
-    store.write_tx(|tx| {
-        tx.execute("DELETE FROM memory_entries_fts_cjk_data WHERE id = 1", [])
-            .map_err(map_sqlite_err)?;
-        Ok(())
-    })
+    let conn = Connection::open(&*store.db_path).map_err(map_sqlite_err)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(map_sqlite_err)?;
+    conn.execute("DELETE FROM memory_entries_fts_cjk_data WHERE id = 1", [])
+        .map_err(map_sqlite_err)?;
+    Ok(())
 }
 
 fn mk_memory(
@@ -388,11 +389,7 @@ fn memory_cjk_corrupt_index_falls_back_rebuilds_keeps_secure_delete() -> BistreR
     assert_eq!(sd_before, 1);
     drop(reader);
 
-    store.write_tx(|tx| {
-        tx.execute("DELETE FROM memory_entries_fts_cjk_data WHERE id = 1", [])
-            .map_err(map_sqlite_err)?;
-        Ok(())
-    })?;
+    corrupt_memory_cjk_index(&store)?;
 
     // Corrupt CJK index triggers scan fallback, marks FTS stale, and drops search triggers.
     let hits = store.search_memory_entries("破損復旧", None, None, 10)?;

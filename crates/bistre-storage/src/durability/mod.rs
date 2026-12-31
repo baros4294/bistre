@@ -12,6 +12,7 @@ pub use bistre_protocol::{
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
     StorageErrorKind, classify_storage_error, format_exported_thread_json, sanitize_portable_meta,
 };
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, Error as SqlErr, ErrorCode, OpenFlags};
 
 pub use integrity::{
@@ -123,6 +124,15 @@ pub(crate) fn release_sqlite_memory() {
     }
 }
 
+/// Enables SQLite defensive mode and disables `trusted_schema` on `conn` via safe `DbConfig` calls.
+pub(crate) fn harden_sqlite_connection(conn: &Connection) -> BistreResult<()> {
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)
+        .map_err(map_sqlite_err)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)
+        .map_err(map_sqlite_err)?;
+    Ok(())
+}
+
 /// Applies role-aware SQLite PRAGMAs on every connection open (`D3-01..D3-05`, `D4-05`).
 pub fn configure_sqlite_connection(conn: &Connection, role: ConnectionRole) -> BistreResult<()> {
     configure_sqlite_connection_with_sync(conn, role, false)
@@ -133,18 +143,19 @@ fn configure_sqlite_connection_with_sync(
     role: ConnectionRole,
     fast_sync: bool,
 ) -> BistreResult<()> {
+    harden_sqlite_connection(conn)?;
     // `synchronous = FULL` guarantees WAL commit durability across SIGKILL and OS crash/power loss.
     let cache = sqlite_cache_size(role, cfg!(target_os = "android"));
     let mmap = sqlite_mmap_size(cfg!(target_os = "android"));
     let sql = match (role, fast_sync) {
         (ConnectionRole::ReadWrite, false) => format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
+            "PRAGMA trusted_schema = OFF; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
         (ConnectionRole::ReadWrite, true) => format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
+            "PRAGMA trusted_schema = OFF; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
         (ConnectionRole::ReadOnly, _) => format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA query_only = ON; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
+            "PRAGMA query_only = ON; PRAGMA trusted_schema = OFF; PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
     };
     exec_batch(conn, &sql)
@@ -206,7 +217,7 @@ pub(crate) fn open_fresh_writer_pre_wal(db_path: &Path) -> BistreResult<Connecti
     exec_batch(
         &conn,
         &format!(
-            "PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
+            "PRAGMA trusted_schema = OFF; PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA cache_size = {cache}; PRAGMA mmap_size = {mmap};"
         ),
     )?;
     conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
@@ -228,7 +239,7 @@ pub(crate) fn finalize_fresh_writer_wal(conn: &Connection, fast_sync: bool) -> B
 /// zero-schema-load PRAGMAs now in a single `execute_batch` and deferring `synchronous`/`cache_size`
 /// until the first write.
 pub(crate) fn open_configured_writer_clean(db_path: &Path) -> BistreResult<Connection> {
-    const CLEAN_RW_FAST: &str = "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA mmap_size = 0;";
+    const CLEAN_RW_FAST: &str = "PRAGMA trusted_schema = OFF; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA journal_size_limit = 8388608; PRAGMA wal_autocheckpoint = 1000; PRAGMA secure_delete = ON; PRAGMA recursive_triggers = ON; PRAGMA mmap_size = 0;";
     let conn = open_writer_connection(db_path, false)?;
     exec_batch(&conn, CLEAN_RW_FAST)?;
     conn.set_prepared_statement_cache_capacity(sqlite_stmt_cache_cap(cfg!(target_os = "android")));
@@ -245,6 +256,7 @@ pub(crate) fn open_writer_connection(
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
     }
     let conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)?;
+    harden_sqlite_connection(&conn)?;
     configure_sqlite_lookaside(&conn, ConnectionRole::ReadWrite)?;
     Ok(conn)
 }
@@ -253,6 +265,22 @@ pub(crate) fn open_writer_connection(
 pub(crate) fn open_readonly_connection(db_path: &Path) -> BistreResult<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)?;
+    harden_sqlite_connection(&conn)?;
+    configure_sqlite_lookaside(&conn, ConnectionRole::ReadOnly)?;
+    configure_sqlite_connection(&conn, ConnectionRole::ReadOnly)?;
+    Ok(conn)
+}
+
+/// Opens a quarantined read-only connection for auditing untrusted SQLite files with defensive
+/// mode enabled and `trusted_schema`, triggers, and views disabled before any query runs.
+pub(crate) fn open_quarantined_readonly_connection(db_path: &Path) -> BistreResult<Connection> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(db_path, flags).map_err(map_sqlite_err)?;
+    harden_sqlite_connection(&conn)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, false)
+        .map_err(map_sqlite_err)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_VIEW, false)
+        .map_err(map_sqlite_err)?;
     configure_sqlite_lookaside(&conn, ConnectionRole::ReadOnly)?;
     configure_sqlite_connection(&conn, ConnectionRole::ReadOnly)?;
     Ok(conn)

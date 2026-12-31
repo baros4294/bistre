@@ -738,3 +738,125 @@ fn concurrent_latest_event_cursor_never_observes_torn_epoch_pair()
     assert_eq!(final_cur.cursor, HIGH_CURSOR);
     Ok(())
 }
+
+fn copy_and_mutate_backup(
+    src: &Path,
+    dst: &Path,
+    sql: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::copy(src, dst)?;
+    let conn = Connection::open(dst)?;
+    conn.execute_batch(sql)?;
+    Ok(())
+}
+
+#[test]
+fn restore_rejects_injected_triggers_views_tampered_ddl_and_extra_vtables()
+-> Result<(), Box<dyn std::error::Error>> {
+    let src_dir = tempfile::tempdir()?;
+    let stage_dir = tempfile::tempdir()?;
+    let db_path = src_dir.path().join("live.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Clean Seed", ThreadMode::Act, None, None)?;
+    storage.append_node(thread.id, None, NodeRole::User, "hello".to_owned(), None)?;
+    let base_backup = src_dir.path().join("base.sqlite3");
+    storage.backup_database(&base_backup)?;
+
+    let cases = [
+        (
+            "extra_trigger.sqlite3",
+            "CREATE TRIGGER evil_kv AFTER INSERT ON kv_meta BEGIN INSERT INTO kv_meta(key, value) VALUES('pwned', '1'); END;",
+            "restore_schema_unexpected_object",
+        ),
+        (
+            "extra_view.sqlite3",
+            "CREATE VIEW evil_view AS SELECT id FROM threads;",
+            "restore_schema_unexpected_view",
+        ),
+        (
+            "tampered_nodes_ai.sqlite3",
+            "DROP TRIGGER nodes_ai; CREATE TRIGGER nodes_ai AFTER INSERT ON nodes BEGIN INSERT INTO kv_meta(key, value) VALUES('tampered', '1'); END;",
+            "restore_schema_definition_mismatch",
+        ),
+        (
+            "extra_vtab.sqlite3",
+            "CREATE VIRTUAL TABLE evil_fts USING fts5(body);",
+            "restore_schema_unexpected_object",
+        ),
+    ];
+
+    let target_db = stage_dir.path().join("bistre.sqlite");
+    for (filename, sql, expected_detail) in cases {
+        let crafted = src_dir.path().join(filename);
+        copy_and_mutate_backup(&base_backup, &crafted, sql)?;
+        let Err(err) = restore::stage_backup_with_kv(&crafted, &target_db, &[("override", "1")])
+        else {
+            return Err(format!("{filename} must be rejected by schema audit").into());
+        };
+        assert_eq!(err.key, DiagnosticKey::InvalidInput);
+        assert_eq!(err.detail_code.as_deref(), Some(expected_detail));
+        let leftovers: Vec<String> = std::fs::read_dir(stage_dir.path())?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "rejected {filename} leaked temp files: {leftovers:?}"
+        );
+    }
+
+    storage.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn restore_rejects_symlink_and_allows_stat1_and_missing_fts_triggers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let thread = storage.create_thread(None, "Valid Backup", ThreadMode::Act, None, None)?;
+    storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "preserved payload".to_owned(),
+        None,
+    )?;
+    let backup_path = dir.path().join("valid.sqlite3");
+    storage.backup_database(&backup_path)?;
+
+    #[cfg(unix)]
+    {
+        let link_path = dir.path().join("symlink_backup.sqlite3");
+        std::os::unix::fs::symlink(&backup_path, &link_path)?;
+        let Err(sym_err) = storage.restore_database(&link_path) else {
+            return Err("symlink backup source must be rejected".into());
+        };
+        assert_eq!(sym_err.key, DiagnosticKey::InvalidInput);
+        assert_eq!(
+            sym_err.detail_code.as_deref(),
+            Some("restore_source_not_regular_file")
+        );
+    }
+
+    // Valid backup with `sqlite_stat1` (from ANALYZE / PRAGMA optimize) and dropped optional FTS5
+    // sync triggers must still pass canonical schema audit and restore cleanly.
+    let stat_and_fallback_backup = dir.path().join("stat1_no_triggers.sqlite3");
+    copy_and_mutate_backup(
+        &backup_path,
+        &stat_and_fallback_backup,
+        &format!("ANALYZE; {}", schema::DROP_SEARCH_TRIGGERS_SQL),
+    )?;
+    let staged = storage
+        .stage_restore_database(&stat_and_fallback_backup, &[("restore.override.key", "ok")])?;
+    let report = storage.commit_staged_restore(staged)?;
+    assert_eq!(report.thread_count, 1);
+    assert_eq!(
+        storage.get_kv_meta("restore.override.key")?.as_deref(),
+        Some("ok")
+    );
+    assert_eq!(storage.list_nodes(&thread.id)?.len(), 1);
+    storage.shutdown()?;
+    Ok(())
+}

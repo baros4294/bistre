@@ -1516,3 +1516,66 @@ fn shutdown_under_load_drains_queued_tasks_rejects_subsequent() -> TestResult {
     reopened.shutdown()?;
     Ok(())
 }
+
+fn assert_hardened_connection(conn: &Connection, label: &str) -> TestResult {
+    use rusqlite::config::DbConfig;
+    let trusted_pragma: i64 = conn.pragma_query_value(None, "trusted_schema", |r| r.get(0))?;
+    assert_eq!(
+        trusted_pragma, 0,
+        "{label}: PRAGMA trusted_schema must be 0"
+    );
+    assert!(
+        conn.db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE)?,
+        "{label}: SQLITE_DBCONFIG_DEFENSIVE must be enabled"
+    );
+    assert!(
+        !conn.db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA)?,
+        "{label}: SQLITE_DBCONFIG_TRUSTED_SCHEMA must be disabled"
+    );
+    Ok(())
+}
+
+#[test]
+fn all_connection_openers_enforce_defensive_and_untrusted_schema() -> TestResult {
+    use rusqlite::config::DbConfig;
+    let dir = tempdir()?;
+    let db_path = dir.path().join("hardened.sqlite");
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+
+    let rw = open_writer_connection(&db_path, false)?;
+    assert_hardened_connection(&rw, "open_writer_connection")?;
+    assert!(
+        rw.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
+            .is_err(),
+        "defensive writer must refuse direct FTS5 shadow table mutation"
+    );
+    drop(rw);
+
+    let configured = crate::durability::open_configured_writer(&db_path, false)?;
+    assert_hardened_connection(&configured, "open_configured_writer")?;
+    drop(configured);
+
+    let clean = crate::durability::open_configured_writer_clean(&db_path)?;
+    assert_hardened_connection(&clean, "open_configured_writer_clean")?;
+    drop(clean);
+
+    let fresh_path = dir.path().join("fresh_pre_wal.sqlite");
+    let fresh = crate::durability::open_fresh_writer_pre_wal(&fresh_path)?;
+    assert_hardened_connection(&fresh, "open_fresh_writer_pre_wal")?;
+    drop(fresh);
+
+    let ro = crate::durability::open_readonly_connection(&db_path)?;
+    assert_hardened_connection(&ro, "open_readonly_connection")?;
+    drop(ro);
+
+    let quarantined = crate::durability::open_quarantined_readonly_connection(&db_path)?;
+    assert_hardened_connection(&quarantined, "open_quarantined_readonly_connection")?;
+    assert!(!quarantined.db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER)?);
+    assert!(!quarantined.db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_VIEW)?);
+    let query_only: i64 = quarantined.pragma_query_value(None, "query_only", |r| r.get(0))?;
+    assert_eq!(query_only, 1);
+    Ok(())
+}
