@@ -21,17 +21,17 @@ use crate::node_lookup::with_deferred_snapshot;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms, query_opt};
 
-pub(crate) use read::list_dag_nodes_on;
 #[cfg(test)]
 pub(crate) use read::{
-    LIST_DAG_NODES_BY_KIND_SQL, LIST_DAG_NODES_SQL, WALK_DAG_BRANCH_SQL,
-    try_fast_decode_message_payload,
+    LIST_DAG_NODES_BY_KIND_SQL, LIST_DAG_NODES_SQL, LOAD_REACHABLE_DAG_SUBGRAPH_SQL,
+    WALK_DAG_BRANCH_SQL, try_fast_decode_message_payload,
 };
 use read::{
     decode_dag_node_with_parents, get_dag_node_on, get_dag_ref_on, list_dag_refs_on,
     load_thread_dag_on, load_thread_edges_map, map_raw_node_row, select_dag_node_sql,
     walk_dag_branch_on,
 };
+pub(crate) use read::{list_dag_nodes_on, load_reachable_dag_subgraph_on};
 use write::build_multi_values_sql;
 pub(crate) use write::{
     insert_dag_node_in_tx, insert_verified_dag_nodes_batch_in_tx, upsert_dag_ref_in_tx,

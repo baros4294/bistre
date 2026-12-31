@@ -109,63 +109,135 @@ pub fn rewrite_relocatable_kv(
     value
 }
 
-/// Reusable single-pass ID reference rewriter (`O(len)` for standard 36-byte UUID keys with
-/// zero allocations when no keys match, and a safe fallback for synthetic non-UUID keys).
-#[derive(Debug)]
-pub struct IdRefRewriter<'a> {
-    pairs: &'a [(String, String)],
-    lookup: HashMap<&'a str, &'a str>,
-    all_uuid: bool,
+fn is_uuid_36(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 36
+        && b.get(8) == Some(&b'-')
+        && b.get(13) == Some(&b'-')
+        && b.get(18) == Some(&b'-')
+        && b.get(23) == Some(&b'-')
 }
 
-impl<'a> IdRefRewriter<'a> {
+fn is_lower_hex_byte(b: u8) -> bool {
+    matches!(b, b'0'..=b'9' | b'a'..=b'f')
+}
+
+fn is_hex64(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 64 && b.iter().all(|&c| is_lower_hex_byte(c))
+}
+
+/// Owned, incrementally populated single-pass ID reference rewriter (`O(len)` for 36-byte
+/// hyphenated UUIDs and 64-byte lowercase BLAKE3 hex IDs with zero allocations on misses, plus
+/// a fallback list for non-standard keys).
+#[derive(Debug, Default)]
+pub struct IdRefRewriter {
+    uuid_map: HashMap<String, String>,
+    hex64_map: HashMap<String, String>,
+    fallback_pairs: Vec<(String, String)>,
+}
+
+impl IdRefRewriter {
+    /// Creates an empty rewriter without allocating any map or vector capacity.
     #[must_use]
-    pub fn new(pairs: &'a [(String, String)]) -> Self {
-        let all_uuid = pairs.iter().all(|(old, _)| {
-            let b = old.as_bytes();
-            b.len() == 36
-                && b.get(8) == Some(&b'-')
-                && b.get(13) == Some(&b'-')
-                && b.get(18) == Some(&b'-')
-                && b.get(23) == Some(&b'-')
-        });
-        let lookup = pairs
-            .iter()
-            .map(|(old, new)| (old.as_str(), new.as_str()))
-            .collect();
-        Self {
-            pairs,
-            lookup,
-            all_uuid,
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns `true` when no replacement mappings have been inserted.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.uuid_map.is_empty() && self.hex64_map.is_empty() && self.fallback_pairs.is_empty()
+    }
+
+    /// Inserts an `(old_id, new_id)` replacement pair into the matching length/format bucket.
+    pub fn insert(&mut self, old: impl Into<String>, new: impl Into<String>) {
+        let old = old.into();
+        let new = new.into();
+        if old.is_empty() || old == new {
+            return;
+        }
+        if is_hex64(&old) {
+            self.hex64_map.insert(old, new);
+        } else if is_uuid_36(&old) {
+            self.uuid_map.insert(old, new);
+        } else if let Some((_, existing_new)) =
+            self.fallback_pairs.iter_mut().find(|(k, _)| *k == old)
+        {
+            *existing_new = new;
+        } else {
+            self.fallback_pairs.push((old, new));
         }
     }
 
     #[must_use]
     pub fn rewrite(&self, mut text: String) -> String {
-        if text.is_empty() || self.pairs.is_empty() {
+        if text.is_empty() || self.is_empty() {
             return text;
         }
-        if !self.all_uuid {
-            for (old, new) in self.pairs {
+        let has_hex64 = !self.hex64_map.is_empty() && text.len() >= 64;
+        let has_uuid = !self.uuid_map.is_empty() && text.len() >= 36;
+        if has_hex64 || has_uuid {
+            text = self.rewrite_fixed_ids(text, has_hex64, has_uuid);
+        }
+        if !self.fallback_pairs.is_empty() {
+            for (old, new) in &self.fallback_pairs {
                 if text.contains(old.as_str()) {
                     text = text.replace(old.as_str(), new.as_str());
                 }
             }
-            return text;
         }
+        text
+    }
+
+    fn rewrite_fixed_ids(&self, text: String, has_hex64: bool, has_uuid: bool) -> String {
         let bytes = text.as_bytes();
-        let Some(last_start) = bytes.len().checked_sub(36) else {
+        let min_len = if has_uuid { 36 } else { 64 };
+        let Some(last_start) = bytes.len().checked_sub(min_len) else {
             return text;
         };
         let mut out: Option<String> = None;
-        let (mut copied_until, mut i) = (0_usize, 0_usize);
+        let (mut copied_until, mut i, mut hex_run_end) = (0_usize, 0_usize, 0_usize);
         while i <= last_start {
-            if bytes.get(i + 8) == Some(&b'-')
+            if has_hex64
+                && i + 64 <= bytes.len()
+                && bytes.get(i).is_some_and(|&b| is_lower_hex_byte(b))
+            {
+                if hex_run_end <= i {
+                    hex_run_end = i + 1;
+                    while bytes
+                        .get(hex_run_end)
+                        .is_some_and(|&b| is_lower_hex_byte(b))
+                    {
+                        hex_run_end += 1;
+                    }
+                }
+                if hex_run_end >= i + 64
+                    && let Some(cand) = text.get(i..i + 64)
+                    && let Some(repl) = self.hex64_map.get(cand)
+                {
+                    let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
+                    if let Some(prefix) = text.get(copied_until..i) {
+                        buf.push_str(prefix);
+                    }
+                    buf.push_str(repl);
+                    i += 64;
+                    copied_until = i;
+                    continue;
+                }
+                if !has_uuid && hex_run_end - i < 64 {
+                    i = hex_run_end + 1;
+                    continue;
+                }
+            }
+            if has_uuid
+                && i + 36 <= bytes.len()
+                && bytes.get(i + 8) == Some(&b'-')
                 && bytes.get(i + 13) == Some(&b'-')
                 && bytes.get(i + 18) == Some(&b'-')
                 && bytes.get(i + 23) == Some(&b'-')
                 && let Some(cand) = text.get(i..i + 36)
-                && let Some(&repl) = self.lookup.get(cand)
+                && let Some(repl) = self.uuid_map.get(cand)
             {
                 let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
                 if let Some(prefix) = text.get(copied_until..i) {

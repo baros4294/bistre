@@ -10,7 +10,7 @@ use bistre_protocol::{
 };
 use rusqlite::{Connection, params};
 
-use crate::durability::err_detail;
+use crate::durability::{err_detail, map_sqlite_err};
 use crate::node_lookup::SnapshotConn;
 use crate::{query_all, query_opt};
 
@@ -61,7 +61,7 @@ const LIST_DAG_REFS_SQL: &str = select_dag_ref_sql!(" WHERE thread_id = ?1 ORDER
 fn row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> BistreResult<&'a str> {
     r.get_ref(idx)
         .and_then(|v| Ok(v.as_str()?))
-        .map_err(crate::durability::map_sqlite_err)
+        .map_err(map_sqlite_err)
 }
 
 fn load_secondary_edges_by_id(
@@ -69,14 +69,10 @@ fn load_secondary_edges_by_id(
     thread_id: &str,
 ) -> BistreResult<HashMap<NodeId, Vec<NodeId>>> {
     let sql = "SELECT child_id, parent_id FROM dag_edges WHERE thread_id = ?1 AND ord > 0 ORDER BY child_id, ord ASC";
-    let mut stmt = snap
-        .prepare_cached(sql)
-        .map_err(crate::durability::map_sqlite_err)?;
-    let mut rows = stmt
-        .query([thread_id])
-        .map_err(crate::durability::map_sqlite_err)?;
+    let mut stmt = snap.prepare_cached(sql).map_err(map_sqlite_err)?;
+    let mut rows = stmt.query([thread_id]).map_err(map_sqlite_err)?;
     let mut map: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
-    while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+    while let Some(r) = rows.next().map_err(map_sqlite_err)? {
         let child_id = NodeId::parse(row_str(r, 0)?)?;
         let parent_id = NodeId::parse(row_str(r, 1)?)?;
         map.entry(child_id).or_default().push(parent_id);
@@ -85,15 +81,13 @@ fn load_secondary_edges_by_id(
 }
 
 fn opt_row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> BistreResult<Option<&'a str>> {
-    match r.get_ref(idx).map_err(crate::durability::map_sqlite_err)? {
+    let corrupt = || err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT);
+    match r.get_ref(idx).map_err(map_sqlite_err)? {
         rusqlite::types::ValueRef::Null => Ok(None),
-        rusqlite::types::ValueRef::Text(bytes) => std::str::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT)),
-        _ => Err(err_detail(
-            DiagnosticKey::InternalError,
-            crate::STORAGE_DETAIL_CORRUPT,
-        )),
+        rusqlite::types::ValueRef::Text(b) => {
+            std::str::from_utf8(b).map(Some).map_err(|_| corrupt())
+        }
+        _ => Err(corrupt()),
     }
 }
 
@@ -194,7 +188,7 @@ pub(crate) fn try_fast_decode_message_payload(
 
 fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &Arc<str>) -> BistreResult<DagNode> {
     let id = NodeId::parse(row_str(r, 0)?)?;
-    let primary_parent = match r.get_ref(1).map_err(crate::durability::map_sqlite_err)? {
+    let primary_parent = match r.get_ref(1).map_err(map_sqlite_err)? {
         rusqlite::types::ValueRef::Text(bytes) => {
             let s = std::str::from_utf8(bytes).map_err(|_| {
                 err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT)
@@ -223,7 +217,7 @@ fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &Arc<str>) -> BistreRes
         serde_json::from_str::<NodePayload>(payload_json)
             .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT))?
     };
-    let created_at_ms: i64 = r.get(7).map_err(crate::durability::map_sqlite_err)?;
+    let created_at_ms: i64 = r.get(7).map_err(map_sqlite_err)?;
     let parents = primary_parent.map_or_else(NodeParents::empty, NodeParents::one);
     Ok(DagNode {
         id,
@@ -322,10 +316,51 @@ pub(super) fn list_dag_refs_on(conn: &Connection, thread_id: &str) -> BistreResu
 
 pub(crate) const WALK_DAG_BRANCH_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = e.parent_id WHERE b.depth < ?3 ) SELECT n.thread_id, n.id, n.kind, n.payload_json, n.created_at_ms FROM branch b CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = b.id ORDER BY b.depth DESC";
 
+pub(crate) const LOAD_REACHABLE_DAG_SUBGRAPH_SQL: &str = "WITH RECURSIVE reachable(id) AS ( SELECT id FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION SELECT CASE WHEN leg.k = 0 THEN e.parent_id ELSE substr(n.payload_json, instr(n.payload_json, '\"folded_branch_head\":\"') + 22, 64) END FROM reachable r CROSS JOIN (SELECT 0 AS k UNION ALL SELECT 1 AS k) leg LEFT JOIN dag_edges e ON leg.k = 0 AND e.thread_id = ?1 AND e.child_id = r.id LEFT JOIN nodes n ON leg.k = 1 AND n.thread_id = ?1 AND n.id = r.id AND n.kind = 'branch_fold' WHERE (leg.k = 0 AND e.parent_id IS NOT NULL) OR (leg.k = 1 AND instr(n.payload_json, '\"folded_branch_head\":\"') > 0) LIMIT ?3 + 1 ) SELECT n.id, n.parent_id, n.kind, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms, (SELECT group_concat(e.parent_id, ',' ORDER BY e.ord ASC) FROM dag_edges e WHERE e.thread_id = ?1 AND e.child_id = n.id AND e.ord > 0) FROM reachable r CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = r.id ORDER BY n.created_at_ms ASC, n.rowid ASC";
+
 const WALK_DAG_BRANCH_EDGES_SQL: &str = "WITH RECURSIVE branch(id, depth) AS ( SELECT id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT e.parent_id, b.depth + 1 FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id AND e.ord = 0 WHERE b.depth < ?3 ) SELECT e.child_id, e.parent_id FROM branch b CROSS JOIN dag_edges e ON e.thread_id = ?1 AND e.child_id = b.id ORDER BY e.child_id, e.ord ASC";
 
 pub(crate) const LIST_DAG_NODES_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY created_at_ms ASC, rowid ASC";
 pub(crate) const LIST_DAG_NODES_BY_KIND_SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 AND kind = ?2 ORDER BY created_at_ms ASC, rowid ASC";
+
+pub(crate) fn load_reachable_dag_subgraph_on(
+    snap: SnapshotConn<'_>,
+    thread_id: &str,
+    leaf_id: &NodeId,
+) -> BistreResult<Vec<DagNode>> {
+    let leaf_hex = leaf_id.to_hex();
+    let mut stmt = snap
+        .prepare_cached(LOAD_REACHABLE_DAG_SUBGRAPH_SQL)
+        .map_err(map_sqlite_err)?;
+    let mut rows = stmt
+        .query(params![
+            thread_id,
+            leaf_hex.as_str(),
+            crate::MAX_BRANCH_DEPTH
+        ])
+        .map_err(map_sqlite_err)?;
+    let shared_thread_id: Arc<str> = Arc::from(thread_id);
+    let mut out = Vec::new();
+    while let Some(r) = rows.next().map_err(map_sqlite_err)? {
+        let mut node = map_dag_payload_row(r, &shared_thread_id)?;
+        if let Some(extra_csv) = opt_row_str(r, 8)? {
+            for raw in extra_csv.split(',') {
+                node.parents.push(NodeId::parse(raw)?);
+            }
+        }
+        out.push(node);
+    }
+    if out.is_empty() {
+        return Err(crate::durability::not_found());
+    }
+    if i64::try_from(out.len()).unwrap_or(i64::MAX) > crate::MAX_BRANCH_DEPTH {
+        return Err(err_detail(
+            DiagnosticKey::InvalidInput,
+            "dag_traversal_limit",
+        ));
+    }
+    Ok(out)
+}
 
 pub(crate) fn list_dag_nodes_on(
     snap: SnapshotConn<'_>,
@@ -337,18 +372,16 @@ pub(crate) fn list_dag_nodes_on(
     } else {
         LIST_DAG_NODES_SQL
     };
-    let mut stmt = snap
-        .prepare_cached(sql)
-        .map_err(crate::durability::map_sqlite_err)?;
+    let mut stmt = snap.prepare_cached(sql).map_err(map_sqlite_err)?;
     let mut rows = if let Some(k) = kind {
         stmt.query(params![thread_id, k.as_str()])
     } else {
         stmt.query([thread_id])
     }
-    .map_err(crate::durability::map_sqlite_err)?;
+    .map_err(map_sqlite_err)?;
     let shared_thread_id: Arc<str> = Arc::from(thread_id);
     let mut out = Vec::new();
-    while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+    while let Some(r) = rows.next().map_err(map_sqlite_err)? {
         out.push(map_dag_payload_row(r, &shared_thread_id)?);
     }
     if out.is_empty() {
@@ -420,15 +453,11 @@ pub(super) fn load_thread_dag_on(
     thread_id: &str,
 ) -> BistreResult<InMemoryDag> {
     const SQL: &str = "SELECT id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms FROM nodes WHERE thread_id = ?1 ORDER BY rowid ASC";
-    let mut stmt = snap
-        .prepare_cached(SQL)
-        .map_err(crate::durability::map_sqlite_err)?;
-    let mut rows = stmt
-        .query([thread_id])
-        .map_err(crate::durability::map_sqlite_err)?;
+    let mut stmt = snap.prepare_cached(SQL).map_err(map_sqlite_err)?;
+    let mut rows = stmt.query([thread_id]).map_err(map_sqlite_err)?;
     let shared_thread_id: Arc<str> = Arc::from(thread_id);
     let mut decoded = Vec::new();
-    while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
+    while let Some(r) = rows.next().map_err(map_sqlite_err)? {
         decoded.push(map_dag_payload_row(r, &shared_thread_id)?);
     }
     let mut extra_edges = if decoded.is_empty() {
