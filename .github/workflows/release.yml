@@ -78,7 +78,6 @@ jobs:
 
   build-release-tools:
     name: Build Release Tools (linux-x64)
-    if: github.ref_type == 'tag'
     needs: [ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -135,22 +134,59 @@ jobs:
     name: Build Desktop (linux-x64)
     needs: [ci]
     runs-on: ubuntu-24.04
-    container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
+    container:
+      image: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
+      volumes:
+        - /home/runner/.flutter:/home/runner/.flutter
+        - /home/runner/.pub-cache:/home/runner/.pub-cache
     timeout-minutes: 35
     permissions:
       contents: read # checkout source for Linux desktop release build
       id-token: write # OIDC token for Sigstore build-provenance attestation
       attestations: write # store build-provenance attestation
     steps:
-      - name: Install Linux release dependencies (glibc 2.31 container)
+      - name: Bootstrap zstd for glibc 2.31 cache compatibility
         shell: bash
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           set -euo pipefail
           apt-get update -qq
-          apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils zip jq file zstd \
-            clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream
+          apt-get install -y --no-install-recommends zstd
+      - name: Restore cached Linux glibc 2.31 release packages
+        id: release-linux-apt-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # zizmor: ignore[cache-poisoning] -- read-only on tags, saved only on main; pinned ubuntu:20.04 digest
+          path: ${{ runner.temp }}/bistre-release-linux-debs
+          key: release-linux-glibc231-debs-v1-${{ runner.os }}-ubuntu-20.04
+      - name: Install Linux release dependencies (glibc 2.31 container)
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          APT_CACHE_HIT: ${{ steps.release-linux-apt-cache.outputs.cache-hit }}
+          DEB_CACHE_DIR: ${{ runner.temp }}/bistre-release-linux-debs
+        run: |
+          set -euo pipefail
+          pkgs=(ca-certificates curl git unzip xz-utils zip jq file zstd
+            clang lld cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rpm dpkg-dev binutils appstream)
+          if [ "${APT_CACHE_HIT:-}" = "true" ] && compgen -G "${DEB_CACHE_DIR}/*.deb" >/dev/null; then
+            echo "::group::Install Linux release deps from cached .deb packages"
+            if ! dpkg -i "${DEB_CACHE_DIR}/"*.deb; then
+              echo "::warning::Cached .deb install failed; falling back to apt-get." >&2
+              rm -rf "$DEB_CACHE_DIR"
+              mkdir -p "$DEB_CACHE_DIR"
+              apt-get install -y -f --no-install-recommends -o "Dir::Cache::archives=${DEB_CACHE_DIR}" "${pkgs[@]}"
+              rm -rf "${DEB_CACHE_DIR}/partial" "${DEB_CACHE_DIR}/lock"
+            fi
+            echo "::endgroup::"
+          else
+            echo "::group::Install Linux release deps via apt-get"
+            rm -rf "$DEB_CACHE_DIR"
+            mkdir -p "$DEB_CACHE_DIR"
+            apt-get install -y -f --no-install-recommends -o "Dir::Cache::archives=${DEB_CACHE_DIR}" "${pkgs[@]}"
+            rm -rf "${DEB_CACHE_DIR}/partial" "${DEB_CACHE_DIR}/lock"
+            echo "::endgroup::"
+          fi
           # Configure git safe.directory before flutter-action so the container root UID trusts the cached SDK.
           git config --system --add safe.directory '*'
           mkdir -p /opt/hostedtoolcache /home/runner/.flutter /home/runner/.pub-cache
@@ -192,7 +228,7 @@ jobs:
           epoch="$(git log -1 --format=%ct)"
           [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "ERROR: could not read commit timestamp" >&2; exit 1; }
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"
-      - name: Build Rust daemon, FFI, bistre-tool, and Flutter Linux release bundle in parallel
+      - name: Build Rust daemon, FFI, and Flutter Linux release bundle in parallel
         shell: bash
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
@@ -204,30 +240,15 @@ jobs:
           bash .github/scripts/build-desktop-release.sh rust --platform linux --glibc231 >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
           (
             set -euo pipefail
-            CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
-              cargo build --locked --release -p bistre-tool
-            mkdir -p target/release
-            cp -f target-tool/release/bistre-tool target/release/bistre-tool
-            chmod 0755 target/release/bistre-tool
-            rm -rf target-tool
-          ) >"${par_dir}/tool.log" 2>&1 & pid_tool=$!
-          (
-            set -euo pipefail
             (cd apps/bistre_app && (flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile))
             bash .github/scripts/build-desktop-release.sh flutter --platform linux
           ) >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
           rc_rust=0; wait "$pid_rust" || rc_rust=$?
-          rc_tool=0; wait "$pid_tool" || rc_tool=$?
           rc_fl=0; wait "$pid_fl" || rc_fl=$?
           echo "::group::Build Rust daemon and FFI"; cat "${par_dir}/rust.log"; echo "::endgroup::"
-          echo "::group::Build bistre-tool"; cat "${par_dir}/tool.log"; echo "::endgroup::"
           echo "::group::Build Flutter Linux release bundle"; cat "${par_dir}/flutter.log"; echo "::endgroup::"
           [ "$rc_rust" -eq 0 ] || exit "$rc_rust"
-          [ "$rc_tool" -eq 0 ] || exit "$rc_tool"
           [ "$rc_fl" -eq 0 ] || exit "$rc_fl"
-      - name: Enforce Linux desktop binary and bundle size ratchet
-        shell: bash
-        run: ./target/release/bistre-tool size-check
       - name: Stage and package Linux release artifacts with ABI floors and checksums
         shell: bash
         run: |
@@ -272,6 +293,12 @@ jobs:
           name: bistre-linux-x64
           path: dist/*
           retention-days: 30
+      - name: Save cached Linux glibc 2.31 release packages on main
+        if: github.ref == 'refs/heads/main' && steps.release-linux-apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bistre-release-linux-debs
+          key: release-linux-glibc231-debs-v1-${{ runner.os }}-ubuntu-20.04
 
   build-desktop-windows:
     name: Build Desktop (windows-x64)
@@ -620,7 +647,7 @@ jobs:
 
   packaging-smoke-linux:
     name: Packaging Smoke (linux-x64)
-    needs: [build-desktop-linux]
+    needs: [build-desktop-linux, build-release-tools]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -630,7 +657,11 @@ jobs:
         with:
           name: bistre-linux-x64
           path: dist
-      - name: Install, self-test, and remove .deb; self-test AppImage; verify .rpm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tools-linux-x64
+          path: release-tools
+      - name: Install, size-check, self-test, and remove .deb; self-test AppImage; verify .rpm
         shell: bash
         run: |
           set -euo pipefail
@@ -642,6 +673,8 @@ jobs:
             sudo apt-get update -qq
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./dist/bistre-*-linux-x64.deb
           fi
+          chmod 0755 release-tools/bistre-tool
+          ./release-tools/bistre-tool size-check --platform linux --bundle-dir /opt/bistre
           /opt/bistre/bistre-daemon --health-check --data-dir "$(mktemp -d)" | grep -q '"status_key":"diag.ok"'
           xvfb-run -a timeout 60 /usr/bin/bistre --self-test
           sudo apt-get remove -y bistre
@@ -785,7 +818,7 @@ jobs:
   prepare-ota-manifest:
     name: Prepare OTA Manifest
     if: github.ref_type == 'tag'
-    needs: [build-desktop-linux, build-desktop-windows, packaging-smoke-linux, packaging-smoke-windows, sign-android, build-release-tools, sbom-cyclonedx]
+    needs: [build-desktop-linux, build-desktop-windows, sign-android, build-release-tools, sbom-cyclonedx]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -829,7 +862,7 @@ jobs:
   publish-release:
     name: Publish Release
     if: github.ref_type == 'tag'
-    needs: [prepare-ota-manifest, build-release-tools]
+    needs: [prepare-ota-manifest, build-release-tools, packaging-smoke-linux, packaging-smoke-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release

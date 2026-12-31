@@ -374,6 +374,71 @@ fn size_check_emits_top_files_on_over_budget_omits_on_ok() -> Result<(), String>
     Ok(())
 }
 
+#[test]
+fn size_check_bundle_dir_excludes_daemon_and_ffi_from_bundle_total() -> Result<(), String> {
+    use crate::size_check::{
+        DESKTOP_BUNDLE_BUDGET_BYTES, DESKTOP_DAEMON_HARD_FAIL_BYTES, SizeStatus, TargetPlatform,
+        run_size_check_bundle,
+    };
+
+    let stage = crate::io_util::create_scratch_dir("bistre_tool_bundle_dir_test")?;
+    let daemon_path = stage.join("bistre-daemon");
+    crate::io_util::write_string(&daemon_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&daemon_path)
+        .and_then(|file| file.set_len(4 * 1024 * 1024))
+        .map_err(|err| format!("failed to size bistre-daemon: {err}"))?;
+
+    let ffi_path = stage.join("lib/libbistre_ffi.so");
+    crate::io_util::write_string(&ffi_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&ffi_path)
+        .and_then(|file| file.set_len(1024 * 1024))
+        .map_err(|err| format!("failed to size libbistre_ffi.so: {err}"))?;
+
+    let app_so_path = stage.join("lib/libapp.so");
+    crate::io_util::write_string(&app_so_path, "ok-app-so")?;
+
+    // Set libflutter_linux_gtk.so so Flutter bundle alone stays under 33 MiB,
+    // even though stage/ including daemon + FFI exceeds 33 MiB.
+    let engine_path = stage.join("lib/libflutter_linux_gtk.so");
+    crate::io_util::write_string(&engine_path, "")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&engine_path)
+        .and_then(|file| file.set_len(DESKTOP_BUNDLE_BUDGET_BYTES - 1024 * 1024))
+        .map_err(|err| format!("failed to size libflutter_linux_gtk.so: {err}"))?;
+
+    let ok_report = run_size_check_bundle(&stage, TargetPlatform::Linux)?;
+    assert_eq!(ok_report.failures, 0);
+    let bundle = ok_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "release_bundle_linux")
+        .ok_or_else(|| "missing release_bundle_linux measurement".to_owned())?;
+    assert_eq!(bundle.status, SizeStatus::Ok);
+    assert_eq!(bundle.bytes, DESKTOP_BUNDLE_BUDGET_BYTES - 1024 * 1024 + 9);
+
+    // Oversized daemon must still hard-fail.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&daemon_path)
+        .and_then(|file| file.set_len(DESKTOP_DAEMON_HARD_FAIL_BYTES + 1))
+        .map_err(|err| format!("failed to grow bistre-daemon: {err}"))?;
+    let fail_report = run_size_check_bundle(&stage, TargetPlatform::Linux)?;
+    std::fs::remove_dir_all(&stage).map_err(|err| format!("failed to clean scratch dir: {err}"))?;
+    assert_eq!(fail_report.failures, 1);
+    let daemon = fail_report
+        .measurements
+        .iter()
+        .find(|m| m.name == "binary_bistre_daemon")
+        .ok_or_else(|| "missing binary_bistre_daemon measurement".to_owned())?;
+    assert_eq!(daemon.status, SizeStatus::Fail);
+    Ok(())
+}
+
 fn sample_process_mem(rss_mib: u64, priv_mib: u64, threads: u32) -> crate::perf::ProcessMemory {
     crate::perf::ProcessMemory {
         working_set_bytes: rss_mib * 1024 * 1024,

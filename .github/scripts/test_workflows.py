@@ -626,9 +626,11 @@ class WorkflowBehaviorTests(unittest.TestCase):
             log_file = root / "calls.log"
             (bin_dir / "cargo").write_text(
                 f'#!/usr/bin/env bash\n'
-                f'echo "cargo strip=${{CARGO_PROFILE_RELEASE_DAEMON_STRIP:-unset}} cflags=${{CFLAGS_x86_64_unknown_linux_gnu:-}} sqlite=${{LIBSQLITE3_FLAGS:-}} rf=${{RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
-                'mkdir -p target/x86_64-unknown-linux-gnu/release-daemon target/release-ci\n'
-                'touch target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so\n'
+                f'tdir="${{CARGO_TARGET_DIR:-target}}"\n'
+                f'echo "cargo tdir=${{tdir}} strip=${{CARGO_PROFILE_RELEASE_DAEMON_STRIP:-unset}} cflags=${{CFLAGS_x86_64_unknown_linux_gnu:-}} wincflags=${{CFLAGS_x86_64_pc_windows_msvc:-}} sqlite=${{LIBSQLITE3_FLAGS:-}} rf=${{RUSTFLAGS:-}} args=$*" >> "{log_file.as_posix()}"\n'
+                'mkdir -p "${tdir}/x86_64-unknown-linux-gnu/release-daemon" "${tdir}/x86_64-pc-windows-msvc/release-daemon" target/release-ci\n'
+                'touch "${tdir}/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon" "${tdir}/x86_64-unknown-linux-gnu/release-daemon/libbistre_ffi.so"\n'
+                'touch "${tdir}/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe" "${tdir}/x86_64-pc-windows-msvc/release-daemon/bistre_ffi.dll"\n'
                 'touch target/release-ci/bistre-daemon target/release-ci/libbistre_ffi.so\n',
                 encoding="utf-8",
             )
@@ -662,15 +664,23 @@ class WorkflowBehaviorTests(unittest.TestCase):
             plain_log = log_file.read_text(encoding="utf-8")
             plain_cargos = [ln for ln in plain_log.splitlines() if ln.startswith("cargo ")]
             self.assertEqual(len(plain_cargos), 2)
+            daemon_line = next(ln for ln in plain_cargos if " -p bistre-daemon" in ln)
+            ffi_line = next(ln for ln in plain_cargos if " -p bistre-ffi" in ln)
+            self.assertIn("tdir=target ", daemon_line)
+            self.assertIn("tdir=target-ffi ", ffi_line)
+            self.assertEqual(
+                daemon_line.split(" strip=", 1)[1].split(" args=")[0],
+                ffi_line.split(" strip=", 1)[1].split(" args=")[0],
+            )
             self.assertIn("strip=unset", plain_log)
             self.assertIn("-Z checksum-freshness", plain_log)
             self.assertIn("sqlite=-USQLITE_ENABLE_FTS3 -DSQLITE_OMIT_EXPLAIN", plain_log)
-            self.assertEqual(plain_cargos[0].split(" args=")[0], plain_cargos[1].split(" args=")[0])
-            self.assertIn("rustc --locked --profile release-daemon", plain_cargos[1])
-            self.assertIn("--crate-type cdylib", plain_cargos[1])
+            self.assertIn("rustc --locked --profile release-daemon", ffi_line)
+            self.assertIn("--crate-type cdylib", ffi_line)
             self.assertIn("pack-relative-relocs", plain_log)
             self.assertNotIn("strip --strip-all", plain_log)
             self.assertEqual(plain_log.count("objcopy -R .eh_frame"), 2)
+            self.assertFalse((root / "target-ffi").exists())
 
             log_file.write_text("", encoding="utf-8")
             r_sym = subprocess.run([bash, script, "rust", "--platform", "linux", "--glibc231", "--check-symbols"], cwd=root, env=env, capture_output=True, text=True)
@@ -678,11 +688,32 @@ class WorkflowBehaviorTests(unittest.TestCase):
             sym_log = log_file.read_text(encoding="utf-8")
             sym_cargos = [ln for ln in sym_log.splitlines() if ln.startswith("cargo ")]
             self.assertEqual(len(sym_cargos), 2)
-            self.assertEqual(sym_cargos[0].split(" args=")[0], sym_cargos[1].split(" args=")[0])
+            sym_daemon = next(ln for ln in sym_cargos if " -p bistre-daemon" in ln)
+            sym_ffi = next(ln for ln in sym_cargos if " -p bistre-ffi" in ln)
+            self.assertEqual(
+                sym_daemon.split(" strip=", 1)[1].split(" args=")[0],
+                sym_ffi.split(" strip=", 1)[1].split(" args=")[0],
+            )
             self.assertIn("strip=none", sym_log)
             self.assertNotIn("pack-relative-relocs", sym_log)
             self.assertIn("nm -C", sym_log)
             self.assertEqual(sym_log.count("strip --strip-all"), 2)
+
+            log_file.write_text("", encoding="utf-8")
+            r_win = subprocess.run([bash, script, "rust", "--platform", "windows"], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(r_win.returncode, 0, r_win.stderr)
+            win_log = log_file.read_text(encoding="utf-8")
+            win_cargos = [ln for ln in win_log.splitlines() if ln.startswith("cargo ")]
+            self.assertEqual(len(win_cargos), 2)
+            win_daemon = next(ln for ln in win_cargos if " -p bistre-daemon" in ln)
+            win_ffi = next(ln for ln in win_cargos if " -p bistre-ffi" in ln)
+            self.assertIn("tdir=target ", win_daemon)
+            self.assertIn("tdir=target-ffi ", win_ffi)
+            self.assertIn("--target x86_64-pc-windows-msvc", win_daemon)
+            self.assertIn("--crate-type cdylib", win_ffi)
+            self.assertTrue((root / "target" / "release" / "bistre-daemon.exe").is_file())
+            self.assertTrue((root / "target" / "release" / "bistre_ffi.dll").is_file())
+            self.assertFalse((root / "target-ffi").exists())
 
             r_bad = subprocess.run([bash, script, "rust", "--platform", "linux", "--check-symbols"], cwd=root, env={**env, "BAD_SYMBOL": "1"}, capture_output=True, text=True)
             self.assertNotEqual(r_bad.returncode, 0)
@@ -787,6 +818,60 @@ class WorkflowBehaviorTests(unittest.TestCase):
                     writers.setdefault(pref, set()).add(jname)
         dups = {p: sorted(js) for p, js in writers.items() if len(js) > 1}
         self.assertEqual(dups, {}, f"duplicate cache writers in ci.yml: {dups}")
+
+        # Release critical-path invariants:
+        # 1. nightly-release-audit installs zstd so Swatinem/rust-cache compression matches build-desktop-linux.
+        nightly_runs = "\n".join(
+            str(s.get("run") or "") for s in (ci["jobs"]["nightly-release-audit"].get("steps") or [])
+        )
+        self.assertIn("zstd", nightly_runs)
+
+        # 2. build-desktop-linux bind-mounts host ext4 Flutter/pub caches, caches glibc 2.31 .debs, and omits bistre-tool compile.
+        linux_job = release["jobs"]["build-desktop-linux"]
+        container_cfg = linux_job["container"]
+        self.assertIsInstance(container_cfg, dict)
+        volumes = container_cfg.get("volumes") or []
+        self.assertIn("/home/runner/.flutter:/home/runner/.flutter", volumes)
+        self.assertIn("/home/runner/.pub-cache:/home/runner/.pub-cache", volumes)
+        linux_runs = "\n".join(str(s.get("run") or "") for s in (linux_job.get("steps") or []))
+        self.assertNotIn("-p bistre-tool", linux_runs)
+        self.assertNotIn("bistre-tool size-check", linux_runs)
+        linux_keys = [
+            str((s.get("with") or {}).get("key") or "")
+            for s in (linux_job.get("steps") or [])
+        ]
+        self.assertTrue(
+            any(k.startswith("release-linux-glibc231-debs-v1-") for k in linux_keys),
+            "build-desktop-linux missing release-linux-glibc231-debs-v1- cache",
+        )
+
+        # 3. build-release-tools runs on both tag runs and dry-runs, and packaging-smoke-linux enforces size-check.
+        self.assertNotIn("if", release["jobs"]["build-release-tools"])
+        smoke_linux = release["jobs"]["packaging-smoke-linux"]
+        self.assertIn("build-release-tools", smoke_linux["needs"])
+        smoke_downloads = [
+            str((s.get("with") or {}).get("name") or "")
+            for s in (smoke_linux.get("steps") or [])
+            if "actions/download-artifact@" in str(s.get("uses") or "")
+        ]
+        self.assertIn("release-tools-linux-x64", smoke_downloads)
+        smoke_linux_runs = "\n".join(str(s.get("run") or "") for s in (smoke_linux.get("steps") or []))
+        self.assertIn("bistre-tool size-check", smoke_linux_runs)
+        self.assertIn("--bundle-dir /opt/bistre", smoke_linux_runs)
+
+        # 4. prepare-ota-manifest overlaps with both smoke jobs, while publish-release gates on all four.
+        ota_needs = set(release["jobs"]["prepare-ota-manifest"]["needs"])
+        self.assertNotIn("packaging-smoke-linux", ota_needs)
+        self.assertNotIn("packaging-smoke-windows", ota_needs)
+        pub_needs = set(release["jobs"]["publish-release"]["needs"])
+        self.assertTrue(
+            {"prepare-ota-manifest", "build-release-tools", "packaging-smoke-linux", "packaging-smoke-windows"}.issubset(pub_needs),
+            f"publish-release.needs missing required gates: {pub_needs}",
+        )
+
+        # 5. Cargo.toml does not carry the dead [profile.release-ffi] section.
+        cargo_toml = (SCRIPTS_DIR.parent.parent / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertNotIn("[profile.release-ffi]", cargo_toml)
 
 
 if __name__ == "__main__":

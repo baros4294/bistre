@@ -183,10 +183,10 @@ lto = "thin"
 codegen-units = 4
 # `[profile.release]` (and dev/test profiles) keep `panic = "unwind"` so `std::panic::catch_unwind`
 # tests and `bistre-tool` `ffi-safety` AST checks remain intact (`A-084`).
-# Shipped desktop `bistre-daemon` (`[profile.release-daemon]`), desktop `bistre-ffi`
-# (`[profile.release-ffi]`), and Android release builds (`CARGO_PROFILE_RELEASE_PANIC=abort` in
-# `.github/scripts/build-android-ffi.sh`) use `panic = "abort"` alongside workspace-wide static
-# denial of `panic`/`unwrap_used`/`expect_used`/`indexing_slicing`.
+# Shipped desktop `bistre-daemon` and `bistre-ffi` (`[profile.release-daemon]`), and Android
+# release builds (`CARGO_PROFILE_RELEASE_PANIC=abort` in `.github/scripts/build-android-ffi.sh`)
+# use `panic = "abort"` alongside workspace-wide static denial of
+# `panic`/`unwrap_used`/`expect_used`/`indexing_slicing`.
 panic = "unwind"
 strip = "symbols"
 opt-level = 3
@@ -200,14 +200,6 @@ strip = "none"
 debug = false
 
 [profile.release-daemon]
-inherits = "release"
-opt-level = "z"
-lto = "fat"
-codegen-units = 1
-panic = "abort"
-strip = true
-
-[profile.release-ffi]
 inherits = "release"
 opt-level = "z"
 lto = "fat"

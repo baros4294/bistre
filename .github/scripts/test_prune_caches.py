@@ -86,6 +86,7 @@ class PruneCachesTests(unittest.TestCase):
         self.assertTrue(prune_caches.is_protected_cache("gradle-v4-Linux-x64-abc"))
         self.assertTrue(prune_caches.is_protected_cache("bistre-lints-bin-v1-Linux-3.50.1"))
         self.assertTrue(prune_caches.is_protected_cache("linux-desktop-debs-v1-Linux-ubuntu-24.04"))
+        self.assertTrue(prune_caches.is_protected_cache("release-linux-glibc231-debs-v1-Linux-ubuntu-20.04"))
 
     def test_evicts_non_main_retired_superseded_caches(self) -> None:
         active = ("v0-rust-lint-v1", "flutter-v2-")

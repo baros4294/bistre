@@ -4,7 +4,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use bistre_tool::perf::{PerfMode, PerfOptions, format_perf_report, run_perf};
-use bistre_tool::size_check::{TargetPlatform, format_size_report, run_size_check};
+use bistre_tool::size_check::{
+    TargetPlatform, format_size_report, run_size_check, run_size_check_bundle,
+};
 use bistre_tool::verify_apk::{VerifyApkOptions, verify_apk};
 use bistre_tool::version::{
     ReleaseBump, ReleasePrepareOptions, prepare_release, read_app_version, write_app_version,
@@ -124,8 +126,9 @@ pub(crate) fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String>
     Ok(report.failures)
 }
 
-pub(crate) fn handle_size_check(root: &Path, args: &[String]) -> Result<usize, String> {
+pub(crate) fn handle_size_check(args: &[String]) -> Result<usize, String> {
     let mut platform = TargetPlatform::current();
+    let mut bundle_dir: Option<PathBuf> = None;
     let mut json = false;
     let mut idx = 0_usize;
     while let Some(arg) = args.get(idx).map(String::as_str) {
@@ -138,6 +141,13 @@ pub(crate) fn handle_size_check(root: &Path, args: &[String]) -> Result<usize, S
                 })?;
                 platform = TargetPlatform::parse(val)?;
             }
+            "--bundle-dir" => {
+                idx += 1;
+                let val = args
+                    .get(idx)
+                    .ok_or_else(|| "option `--bundle-dir` requires a directory path".to_owned())?;
+                bundle_dir = Some(PathBuf::from(val));
+            }
             other => {
                 return Err(format!("unknown size-check option `{other}`"));
             }
@@ -145,7 +155,12 @@ pub(crate) fn handle_size_check(root: &Path, args: &[String]) -> Result<usize, S
         idx += 1;
     }
 
-    let report = run_size_check(root, platform)?;
+    let report = if let Some(dir) = bundle_dir {
+        run_size_check_bundle(&dir, platform)?
+    } else {
+        let root = bistre_tool::io_util::find_repo_root()?;
+        run_size_check(&root, platform)?
+    };
     let mut out = io::stdout().lock();
     if json {
         #[expect(
