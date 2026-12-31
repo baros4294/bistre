@@ -10,14 +10,18 @@ use serde_json::Value;
 
 use crate::agent::shell_prefix_allowlist::append_approval_feedback;
 use crate::durability::{PostDispatchCommit, finish_tool_post_dispatch};
-use crate::events::emit;
+use crate::events::{emit, note_write};
 use crate::replay_policy::StoredToolCall;
 use crate::tools::ToolExecutionOutput;
 
 use super::parent::ParentBatchAdapter;
 
 impl ParentBatchAdapter<'_, '_> {
-    pub(super) fn commit_failed(
+    pub(super) const fn should_check_steer(&self) -> bool {
+        !self.outcome.steered && !self.outcome.cancelled && !self.outcome.waiting_for_user
+    }
+
+    pub(super) async fn commit_failed(
         &mut self,
         call: &StoredToolCall,
         risk_tier: ToolRiskTier,
@@ -26,28 +30,45 @@ impl ParentBatchAdapter<'_, '_> {
         output_text: &str,
         duration_ms: i64,
     ) {
-        self.outcome.last_node_id = finish_tool_post_dispatch(
-            self.ctx.storage,
-            self.ctx.events_tx,
-            PostDispatchCommit {
-                thread_id: self.ctx.thread_id,
-                run_id: self.ctx.run_id,
-                parent_id: &self.outcome.last_node_id,
-                call,
-                risk_tier,
-                intent_state,
-                step,
-                output_text,
-                is_error: true,
-                media_attachments: Vec::new(),
-                diff_text: None,
-                checkpoint_id: None,
-                duration_ms,
-            },
-        );
+        let events_tx = self.ctx.events_tx.clone();
+        let thread_id = self.ctx.thread_id.to_owned();
+        let run_id = self.ctx.run_id.to_owned();
+        let parent_id = self.outcome.last_node_id.clone();
+        let call_owned = call.clone();
+        let output_owned = output_text.to_owned();
+        let check_steer = self.should_check_steer();
+        let res = crate::off_worker::off_worker(self.ctx.storage, move |st| {
+            let next_id = finish_tool_post_dispatch(
+                st,
+                &events_tx,
+                PostDispatchCommit {
+                    thread_id: &thread_id,
+                    run_id: &run_id,
+                    parent_id: &parent_id,
+                    call: &call_owned,
+                    risk_tier,
+                    intent_state,
+                    step,
+                    output_text: &output_owned,
+                    is_error: true,
+                    media_attachments: Vec::new(),
+                    diff_text: None,
+                    checkpoint_id: None,
+                    duration_ms,
+                },
+            );
+            let steered =
+                check_steer && crate::turn_context::has_pending_steer_lane(st, &thread_id);
+            Ok((next_id, steered))
+        })
+        .await;
+        if let Some((next_id, steered)) = note_write("tool_post_dispatch_failed", res) {
+            self.outcome.last_node_id = next_id;
+            self.outcome.steered |= steered;
+        }
     }
 
-    pub(super) fn settle_prefetched_or_reject(
+    pub(super) async fn settle_prefetched_or_reject(
         &mut self,
         call: &StoredToolCall,
         risk: ToolRiskTier,
@@ -72,10 +93,12 @@ impl ParentBatchAdapter<'_, '_> {
                 step,
                 message,
                 hit.duration_ms,
-            );
+            )
+            .await;
             return;
         }
-        self.commit_failed(call, risk, None, ToolStepSettlement::Skip, message, 0);
+        self.commit_failed(call, risk, None, ToolStepSettlement::Skip, message, 0)
+            .await;
     }
 
     pub(super) fn emit_update(
@@ -113,7 +136,7 @@ impl ParentBatchAdapter<'_, '_> {
     }
 
     #[cfg(feature = "desktop-host")]
-    pub(super) fn commit_hook_blocked(
+    pub(super) async fn commit_hook_blocked(
         &mut self,
         call: &StoredToolCall,
         risk: ToolRiskTier,
@@ -157,16 +180,17 @@ impl ParentBatchAdapter<'_, '_> {
                 hook_duration_ms,
             )
         };
-        self.commit_failed(call, risk, intent_state, step, message, duration_ms);
+        self.commit_failed(call, risk, intent_state, step, message, duration_ms)
+            .await;
     }
 
-    pub(super) fn commit_success(
+    pub(super) async fn commit_success(
         &mut self,
         call: &StoredToolCall,
-        parsed_args: &Value,
+        parsed_args: Value,
         out: ToolExecutionOutput,
         spilled: String,
-        committed_text: &str,
+        committed_text: String,
     ) {
         let duration_ms = self.current_duration_ms;
         crate::diag_log::record(
@@ -200,41 +224,57 @@ impl ParentBatchAdapter<'_, '_> {
             },
             duration_ms,
         );
-        crate::agent::prefix::emit_tool_done_sync_fold(
-            self.ctx.storage,
-            self.ctx.events_tx,
-            self.ctx.thread_id,
-            self.ctx.run_id,
-            call,
-            parsed_args,
-            &out,
-            step_status.as_str(),
-            spilled,
-            duration_ms,
-            &mut self.outcome.last_node_id,
-        );
-        self.outcome.last_node_id = finish_tool_post_dispatch(
-            self.ctx.storage,
-            self.ctx.events_tx,
-            PostDispatchCommit {
-                thread_id: self.ctx.thread_id,
-                run_id: self.ctx.run_id,
-                parent_id: &self.outcome.last_node_id,
-                call,
-                risk_tier: out.risk_tier,
-                intent_state: Some(intent_state),
-                step,
-                output_text: committed_text,
-                is_error: !out.ok,
-                media_attachments: out.media_attachments,
-                diff_text: out.diff_text,
-                checkpoint_id: out.checkpoint_id,
+        let events_tx = self.ctx.events_tx.clone();
+        let thread_id = self.ctx.thread_id.to_owned();
+        let run_id = self.ctx.run_id.to_owned();
+        let call_owned = call.clone();
+        let mut parent_id = self.outcome.last_node_id.clone();
+        let check_steer = self.should_check_steer();
+        let res = crate::off_worker::off_worker(self.ctx.storage, move |st| {
+            crate::agent::prefix::emit_tool_done_sync_fold(
+                st,
+                &events_tx,
+                &thread_id,
+                &run_id,
+                &call_owned,
+                &parsed_args,
+                &out,
+                step_status.as_str(),
+                spilled,
                 duration_ms,
-            },
-        );
+                &mut parent_id,
+            );
+            let next_id = finish_tool_post_dispatch(
+                st,
+                &events_tx,
+                PostDispatchCommit {
+                    thread_id: &thread_id,
+                    run_id: &run_id,
+                    parent_id: &parent_id,
+                    call: &call_owned,
+                    risk_tier: out.risk_tier,
+                    intent_state: Some(intent_state),
+                    step,
+                    output_text: &committed_text,
+                    is_error: !out.ok,
+                    media_attachments: out.media_attachments,
+                    diff_text: out.diff_text,
+                    checkpoint_id: out.checkpoint_id,
+                    duration_ms,
+                },
+            );
+            let steered =
+                check_steer && crate::turn_context::has_pending_steer_lane(st, &thread_id);
+            Ok((next_id, steered))
+        })
+        .await;
+        if let Some((next_id, steered)) = note_write("tool_post_dispatch_success", res) {
+            self.outcome.last_node_id = next_id;
+            self.outcome.steered |= steered;
+        }
     }
 
-    pub(super) fn commit_error(
+    pub(super) async fn commit_error(
         &mut self,
         call: &StoredToolCall,
         tool_name: &str,
@@ -292,7 +332,8 @@ impl ParentBatchAdapter<'_, '_> {
             (err_text.clone(), err_text.clone()),
             duration_ms,
         );
-        self.commit_failed(call, risk, Some(end_state), step, &err_text, duration_ms);
+        self.commit_failed(call, risk, Some(end_state), step, &err_text, duration_ms)
+            .await;
     }
 }
 

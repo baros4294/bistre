@@ -11,7 +11,10 @@ use serde_json::Value;
 
 #[cfg(feature = "desktop-host")]
 use crate::agent::tool_prefetch::PrefetchedToolCall;
-use crate::durability::{ToolPreDispatchInput, ToolPreDispatchOutcome, begin_tool_pre_dispatch};
+use crate::durability::{
+    PostDispatchCommit, ToolPreDispatchInput, ToolPreDispatchOutcome, begin_tool_pre_dispatch,
+    finish_tool_post_dispatch,
+};
 use crate::events::note_write;
 use crate::replay_policy::StoredToolCall;
 
@@ -64,16 +67,79 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
     }
 
     pub(super) fn into_outcome(mut self, calls_empty: bool) -> ToolBatchOutcome {
-        if !self.outcome.steered
-            && !self.outcome.cancelled
-            && !self.outcome.waiting_for_user
-            && !calls_empty
-        {
-            self.outcome.steered =
-                crate::turn_context::has_pending_steer_lane(self.ctx.storage, self.ctx.thread_id);
-        }
         self.outcome.all_failed = !calls_empty && self.outcome.all_failed;
         self.outcome
+    }
+
+    async fn prepare_live_dispatch(
+        &mut self,
+        call: &StoredToolCall,
+        risk: ToolRiskTier,
+    ) -> DispatchPrep {
+        let thread_id = self.ctx.thread_id.to_owned();
+        let run_id = self.ctx.run_id.to_owned();
+        let step_index = *self.run_step_seq;
+        let call_owned = call.clone();
+        let now_ms = self.ctx.services.now_unix_ms();
+        let events_tx = self.ctx.events_tx.clone();
+        let parent_id = self.outcome.last_node_id.clone();
+        let check_steer = self.should_check_steer();
+        let joined = crate::off_worker::off_worker(self.ctx.storage, move |st| {
+            match begin_tool_pre_dispatch(
+                st,
+                &ToolPreDispatchInput {
+                    run_id: &run_id,
+                    step_index,
+                    call_id: &call_owned.call_id,
+                    tool_name: &call_owned.name,
+                    risk_tier: risk,
+                    arguments_json: &call_owned.arguments_json,
+                    now_ms,
+                },
+            ) {
+                Ok(outcome) => Ok(Ok(outcome)),
+                Err(err) => {
+                    note_write::<()>("tool_pre_dispatch", Err(err));
+                    let next_id = finish_tool_post_dispatch(
+                        st,
+                        &events_tx,
+                        PostDispatchCommit {
+                            thread_id: &thread_id,
+                            run_id: &run_id,
+                            parent_id: &parent_id,
+                            call: &call_owned,
+                            risk_tier: risk,
+                            intent_state: None,
+                            step: ToolStepSettlement::Skip,
+                            output_text: "Tool execution aborted: durable intent journal unavailable.",
+                            is_error: true,
+                            media_attachments: Vec::new(),
+                            diff_text: None,
+                            checkpoint_id: None,
+                            duration_ms: 0,
+                        },
+                    );
+                    let steered =
+                        check_steer && crate::turn_context::has_pending_steer_lane(st, &thread_id);
+                    Ok(Err((next_id, steered)))
+                }
+            }
+        })
+        .await;
+        match note_write("tool_pre_dispatch_off_worker", joined) {
+            Some(Ok(outcome)) => {
+                self.current_pre_dispatch = Some(outcome);
+                DispatchPrep::RunLive {
+                    assistant_node_id: Some(self.assistant_node_id.to_owned()),
+                }
+            }
+            Some(Err((next_id, steered))) => {
+                self.outcome.last_node_id = next_id;
+                self.outcome.steered |= steered;
+                DispatchPrep::Abort
+            }
+            None => DispatchPrep::Abort,
+        }
     }
 }
 
@@ -102,20 +168,12 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
         CallGate::Proceed
     }
 
-    fn before_authorize(
-        &mut self,
-        call_idx: usize,
-        call: &StoredToolCall,
+    fn before_authorize<'a>(
+        &'a mut self,
+        _call_idx: usize,
+        call: &'a StoredToolCall,
         risk: ToolRiskTier,
-    ) -> AuthorizePrep {
-        if !self.outcome.steered
-            && call_idx > 0
-            && !self.outcome.cancelled
-            && !self.outcome.waiting_for_user
-        {
-            self.outcome.steered =
-                crate::turn_context::has_pending_steer_lane(self.ctx.storage, self.ctx.thread_id);
-        }
+    ) -> crate::BoxFuture<'a, AuthorizePrep> {
         if self.outcome.steered
             || self.outcome.waiting_for_user
             || self.ctx.cancel_flag.is_stopped()
@@ -130,16 +188,19 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
             } else {
                 "Cancelled by user before tool execution."
             };
-            self.settle_prefetched_or_reject(call, risk, "cancelled", msg);
-            return AuthorizePrep::Skip;
+            return Box::pin(async move {
+                self.settle_prefetched_or_reject(call, risk, "cancelled", msg)
+                    .await;
+                AuthorizePrep::Skip
+            });
         }
         #[cfg(feature = "desktop-host")]
         let skip_approval_for_prefetch = self.current_prefetched.is_some();
         #[cfg(not(feature = "desktop-host"))]
         let skip_approval_for_prefetch = false;
-        AuthorizePrep::Proceed {
+        Box::pin(std::future::ready(AuthorizePrep::Proceed {
             skip_approval_for_prefetch,
-        }
+        }))
     }
 
     fn on_starting(&mut self, call: &StoredToolCall, parsed_args: &Value, risk: ToolRiskTier) {
@@ -153,96 +214,83 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
         self.current_started = Some(Instant::now());
     }
 
-    fn prepare_dispatch(&mut self, call: &StoredToolCall, risk: ToolRiskTier) -> DispatchPrep {
+    fn prepare_dispatch<'a>(
+        &'a mut self,
+        call: &'a StoredToolCall,
+        risk: ToolRiskTier,
+    ) -> crate::BoxFuture<'a, DispatchPrep> {
         #[cfg(feature = "desktop-host")]
         if let Some(hit) = self.current_prefetched.take() {
             self.current_pre_dispatch = Some(hit.pre_dispatch);
             self.current_duration_ms = hit.duration_ms;
-            return DispatchPrep::Prefetched(hit.outcome);
+            return Box::pin(std::future::ready(DispatchPrep::Prefetched(hit.outcome)));
         }
-        match begin_tool_pre_dispatch(
-            self.ctx.storage,
-            &ToolPreDispatchInput {
-                run_id: self.ctx.run_id,
-                step_index: *self.run_step_seq,
-                call_id: &call.call_id,
-                tool_name: &call.name,
-                risk_tier: risk,
-                arguments_json: &call.arguments_json,
-                now_ms: self.ctx.services.now_unix_ms(),
-            },
-        ) {
-            Ok(outcome) => {
-                self.current_pre_dispatch = Some(outcome);
-                DispatchPrep::RunLive {
-                    assistant_node_id: Some(self.assistant_node_id.to_owned()),
-                }
-            }
-            Err(err) => {
-                note_write::<()>("tool_pre_dispatch", Err(err));
-                self.commit_failed(
-                    call,
-                    risk,
-                    None,
-                    ToolStepSettlement::Skip,
-                    "Tool execution aborted: durable intent journal unavailable.",
-                    0,
-                );
-                DispatchPrep::Abort
-            }
-        }
+        Box::pin(self.prepare_live_dispatch(call, risk))
     }
 
-    fn record_outcome(&mut self, call: &StoredToolCall, outcome: CallOutcome<'_>) {
-        match outcome {
-            CallOutcome::InvalidArgs => {
-                #[cfg(feature = "desktop-host")]
-                {
-                    self.current_prefetched = None;
+    fn record_outcome<'a>(
+        &'a mut self,
+        call: &'a StoredToolCall,
+        outcome: CallOutcome<'a>,
+    ) -> crate::BoxFuture<'a, ()> {
+        Box::pin(async move {
+            match outcome {
+                CallOutcome::InvalidArgs => {
+                    #[cfg(feature = "desktop-host")]
+                    {
+                        self.current_prefetched = None;
+                    }
+                    self.commit_failed(
+                        call,
+                        ToolRiskTier::Tier0ReadOnly,
+                        None,
+                        ToolStepSettlement::Skip,
+                        "Tool arguments are not valid JSON; the call was not run.",
+                        0,
+                    )
+                    .await;
                 }
-                self.commit_failed(
-                    call,
-                    ToolRiskTier::Tier0ReadOnly,
-                    None,
-                    ToolStepSettlement::Skip,
-                    "Tool arguments are not valid JSON; the call was not run.",
-                    0,
-                );
+                CallOutcome::AuthRejected {
+                    risk,
+                    message,
+                    cancelled,
+                } => {
+                    self.outcome.cancelled |= cancelled;
+                    self.settle_prefetched_or_reject(call, risk, "failed", &message)
+                        .await;
+                }
+                #[cfg(feature = "desktop-host")]
+                CallOutcome::HookBlocked {
+                    risk,
+                    message,
+                    cancelled,
+                } => {
+                    self.commit_hook_blocked(call, risk, &message, cancelled)
+                        .await;
+                }
+                CallOutcome::Succeeded {
+                    parsed_args,
+                    out,
+                    spilled,
+                    committed_text,
+                    cancelled,
+                } => {
+                    self.finish_dispatch_timing(cancelled);
+                    self.commit_success(call, parsed_args, *out, spilled, committed_text)
+                        .await;
+                }
+                CallOutcome::Failed {
+                    tool_name,
+                    risk,
+                    err,
+                    approval_feedback,
+                    cancelled,
+                } => {
+                    self.finish_dispatch_timing(cancelled);
+                    self.commit_error(call, tool_name, risk, &err, approval_feedback.as_deref())
+                        .await;
+                }
             }
-            CallOutcome::AuthRejected {
-                risk,
-                message,
-                cancelled,
-            } => {
-                self.outcome.cancelled |= cancelled;
-                self.settle_prefetched_or_reject(call, risk, "failed", &message);
-            }
-            #[cfg(feature = "desktop-host")]
-            CallOutcome::HookBlocked {
-                risk,
-                message,
-                cancelled,
-            } => self.commit_hook_blocked(call, risk, &message, cancelled),
-            CallOutcome::Succeeded {
-                parsed_args,
-                out,
-                spilled,
-                committed_text,
-                cancelled,
-            } => {
-                self.finish_dispatch_timing(cancelled);
-                self.commit_success(call, &parsed_args, *out, spilled, &committed_text);
-            }
-            CallOutcome::Failed {
-                tool_name,
-                risk,
-                err,
-                approval_feedback,
-                cancelled,
-            } => {
-                self.finish_dispatch_timing(cancelled);
-                self.commit_error(call, tool_name, risk, &err, approval_feedback.as_deref());
-            }
-        }
+        })
     }
 }

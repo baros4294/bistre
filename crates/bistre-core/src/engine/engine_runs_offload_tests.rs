@@ -258,7 +258,17 @@ fn handle_effect_sync_ui_step_offload_persistence_on_current_thread() -> TestRes
             max_consecutive_tool_failures: 3,
         });
 
-        assert_future_runs_on_blocking_pool(run.sync_ui_step(1)).await?;
+        let prepared = assert_single_blocking_hop_no_inline_sqlite(
+            &harness.storage,
+            run.prepare_llm_step(1, 0, "req-coalesced".to_owned()),
+        )
+        .await?;
+        let super::engine_runs::StepPrep::Ready(step) = prepared else {
+            return Err("expected Ready from prepare_llm_step".into());
+        };
+        assert!(step.step_rec_id.is_some());
+        let steps = harness.storage.list_run_steps(&harness.run_id)?;
+        assert_eq!(steps.len(), 1);
 
         let tr_res = assert_future_runs_on_blocking_pool(Box::pin(run.handle_effect(
             &mut state,
@@ -395,4 +405,109 @@ async fn build_stream_options_uses_precomputed_prefs_zero_sqlite_reads() -> Test
             .contains(&crate::capability_cache::CachedCapability::NoStreamOptions)
     );
     Ok(())
+}
+
+#[test]
+fn post_stream_ok_and_err_run_in_single_blocking_hop_with_zero_inline_sqlite() -> TestResult {
+    run_with_single_blocking_thread(|| async {
+        let harness = OffloadHarness::new()?;
+        let mut run = harness.durable_run();
+        let state = RunMachineState::new(RunMachineConfig {
+            run_id: harness.run_id.clone(),
+            thread_id: harness.thread_id.clone(),
+            kind: RunKind::Primary,
+            max_steps: 4,
+            max_transport_retries: 2,
+            max_consecutive_tool_failures: 3,
+        });
+
+        let super::engine_runs::StepPrep::Ready(mut step) =
+            assert_single_blocking_hop_no_inline_sqlite(
+                &harness.storage,
+                run.prepare_llm_step(1, 0, "req-ok".to_owned()),
+            )
+            .await?
+        else {
+            return Err("expected Ready from prepare_llm_step".into());
+        };
+        let step_id = step.step_rec_id.take();
+        let ok_outcome = crate::providers::StreamOutcome {
+            full_text: "Coalesced post-stream commit.".to_owned(),
+            finish: Some(bistre_protocol::finish::FinishKind::Stop),
+            ..crate::providers::StreamOutcome::default()
+        };
+        let ev = assert_single_blocking_hop_no_inline_sqlite(
+            &harness.storage,
+            run.handle_stream_ok(
+                &state,
+                &mut step,
+                ("req-ok", step_id.as_deref(), 15),
+                ok_outcome,
+            ),
+        )
+        .await?;
+        let super::run_machine::RunEvent::StreamCompleted(hop) = ev else {
+            return Err("expected StreamCompleted".into());
+        };
+        assert!(hop.assistant_node_id.is_some());
+        assert!(hop.commit_failed_key.is_none());
+
+        let err = bistre_protocol::BistreError::new(DiagnosticKey::ProviderAuthFailed);
+        let err_ev = assert_single_blocking_hop_no_inline_sqlite(
+            &harness.storage,
+            run.handle_stream_err(&state, &mut step, ("req-err", step_id.as_deref(), 5), err),
+        )
+        .await?;
+        assert!(matches!(
+            err_ev,
+            super::run_machine::RunEvent::StreamFailed { .. }
+        ));
+        Ok(())
+    })
+}
+
+#[test]
+fn resolve_tool_steer_runs_in_single_blocking_hop_with_zero_inline_sqlite() -> TestResult {
+    run_with_single_blocking_thread(|| async {
+        let harness = OffloadHarness::new()?;
+        harness.storage.enqueue_steering_message(
+            harness.thread_id.clone(),
+            Some(harness.run_id.clone()),
+            "pivot to tests",
+            "[]".to_owned(),
+            bistre_protocol::SteeringLane::Steer,
+        )?;
+        let mut run = harness.durable_run();
+        run.pending_steering = Some(super::engine_runs::PendingSteering::ToolSteer);
+        let mut state = RunMachineState::new(RunMachineConfig {
+            run_id: harness.run_id.clone(),
+            thread_id: harness.thread_id.clone(),
+            kind: RunKind::Primary,
+            max_steps: 4,
+            max_transport_retries: 2,
+            max_consecutive_tool_failures: 3,
+        });
+
+        let ev = assert_single_blocking_hop_no_inline_sqlite(
+            &harness.storage,
+            Box::pin(run.handle_effect(&mut state, RunEffect::ResolveSteering)),
+        )
+        .await??;
+        assert!(matches!(
+            ev,
+            Some(super::run_machine::RunEvent::SteeringResolved {
+                has_work: true,
+                cancelled: false,
+                failed_key: None,
+            })
+        ));
+        assert_eq!(
+            harness
+                .storage
+                .list_pending_steering(&harness.thread_id)?
+                .len(),
+            0
+        );
+        Ok(())
+    })
 }

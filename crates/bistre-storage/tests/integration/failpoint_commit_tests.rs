@@ -291,8 +291,10 @@ fn wal_backpressure_restages_without_gaps() -> TestResult {
         expected.push_str(&piece);
         let ts = f64::from(i) * 300.0;
         let (_, batch) = ck.on_chunk(&run.id, ChunkKind::Text, &piece, ts);
-        if !batch.is_empty() && !storage.append_agent_run_chunks_queued(batch.clone())? {
-            ck.restage_batch(batch, ts);
+        if !batch.is_empty()
+            && let Some(unsent) = storage.append_agent_run_chunks_queued(batch)?
+        {
+            ck.restage_batch(unsent, ts);
             if ck.total_unsaved_bytes() >= WAL_FLUSH_BYTES_HARD {
                 let hard = ck.drain_all(ts);
                 storage.append_agent_run_chunks(hard)?;
