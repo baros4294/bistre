@@ -714,7 +714,7 @@ jobs:
           (
             cd apps/bistre_app
             flutter pub get --enforce-lockfile --offline || bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-            flutter build apk --config-only --release --target-platform android-arm64 --no-pub -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android
+            flutter build apk --config-only --debug --target-platform android-arm64 --no-pub -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android
           )
       - name: Run Android Kotlin unit tests
         if: needs.plan.outputs.android_apk == 'true'
@@ -733,7 +733,7 @@ jobs:
           )
           if [ "${GRADLE_CACHE_HIT:-}" = "true" ]; then
             set +e
-            ./gradlew --offline :app:testReleaseUnitTest -x compileFlutterBuildRelease -x copyFlutterAssetsRelease \
+            ./gradlew --offline :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
               -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[0]}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e
@@ -745,7 +745,7 @@ jobs:
           for attempt in 1 2 3; do
             : > "$log_tmp"
             set +e
-            ./gradlew :app:testReleaseUnitTest -x compileFlutterBuildRelease -x copyFlutterAssetsRelease \
+            ./gradlew :app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug \
               -Ptarget-platform=android-arm64 "-Probolectric.dependency.repo.url=${repos[$((attempt - 1))]}" 2>&1 | tee "$log_tmp"
             rc="${PIPESTATUS[0]}"
             set -e

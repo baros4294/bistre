@@ -833,7 +833,9 @@ class WorkflowBehaviorTests(unittest.TestCase):
         lint_steps = lint_job.get("steps") or []
         lint_runs = "\n".join(str(s.get("run") or "") for s in lint_steps)
         self.assertIn("cargo clippy --locked --target aarch64-linux-android", lint_runs)
-        self.assertIn(":app:testReleaseUnitTest -x compileFlutterBuildRelease -x copyFlutterAssetsRelease", lint_runs)
+        self.assertIn("flutter build apk --config-only --debug", lint_runs)
+        self.assertIn(":app:testDebugUnitTest -x compileFlutterBuildDebug -x copyFlutterAssetsDebug", lint_runs)
+        self.assertNotIn("testReleaseUnitTest", lint_runs)
         self.assertNotIn("actions/cache/save@", "\n".join(str(s.get("uses") or "") for s in lint_steps))
         self.assertNotIn("linux-android-lint-test", {j for js in writers.values() for j in js})
         self.assertNotIn("linux-android-lint-test", {j for js in rust_writers.values() for j in js})
