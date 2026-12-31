@@ -2,6 +2,18 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.2.5
+
+### Added
+
+- zero-flash motion engine, offline STT parity, unified Settings, and a11y/RTL overhaul (#1365)
+
+### Internal
+
+- rebalance docs to single-source-of-truth and harden Rust/Dart guards (#1364)
+- standalone AOT bistre_lints, hybrid Rust dev profile, RGBA demo pipe, and 10-job CI (#1363)
+- speed up CI and local tooling, harden release supply chain (#1362)
+
 ## v3.2.2
 
 ### Fixed
