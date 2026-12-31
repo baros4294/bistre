@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
-// ignore: depend_on_referenced_packages, transitive dev dependency of vector_graphics pinned in pubspec.lock
 import 'package:vector_graphics_codec/vector_graphics_codec.dart';
 
 class _VecPathBoundsListener extends VectorGraphicsCodecListener {

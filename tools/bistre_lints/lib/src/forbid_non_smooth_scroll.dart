@@ -3,7 +3,7 @@ import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/lint_rule.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Enforces `docs/UI_DESIGN.md` Section 6: require smooth scrolling across
+/// Enforces `docs/UI_DESIGN.md`: require smooth scrolling across
 /// desktop and mobile scroll views via `BistreScrollBehavior` with zero bounce
 /// or overshoot. Forbids `BouncingScrollPhysics`, direct `ClampingScrollPhysics`
 /// overrides on scrollable views, and ad-hoc `ScrollBehavior` subclasses outside

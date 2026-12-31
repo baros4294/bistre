@@ -2,7 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/lint_rule.dart';
 
-/// Enforces `docs/UI_DESIGN.md` Section 6: require smooth, critically damped
+/// Enforces `docs/UI_DESIGN.md`: require smooth, critically damped
 /// vsync transitions across all popovers, menus, dialogs, subpages, panels, and
 /// disclosures (`0 ms` only under reduced motion). Forbids un-animated
 /// `showDialog`/`showGeneralDialog`/`RawDialogRoute`, `PageRouteBuilder` with
