@@ -82,6 +82,33 @@ class CiPlannerTests(unittest.TestCase):
         self.assertTrue(main_cargo["android_apk"])
         self.assertFalse(main_cargo["nightly_audit"])
 
+        main_cargo_toml = ci_planner.plan_changes(["Cargo.toml"], is_main=True)
+        self.assertTrue(main_cargo_toml["rust"])
+        self.assertTrue(main_cargo_toml["android_clippy"])
+        self.assertTrue(main_cargo_toml["android_apk"])
+        self.assertTrue(main_cargo_toml["windows_rust"])
+        self.assertTrue(main_cargo_toml["windows_desktop"])
+
+    def test_pr_cargo_toml_narrows_android_apk_trigger(self) -> None:
+        cargo_only = ci_planner.plan_changes(["Cargo.toml"], is_main=False)
+        self.assertTrue(cargo_only["rust"])
+        self.assertTrue(cargo_only["workflow_checks"])
+        self.assertTrue(cargo_only["flutter"])
+        self.assertTrue(cargo_only["android_clippy"])
+        self.assertTrue(cargo_only["callgrind"])
+        self.assertFalse(cargo_only["android_apk"])
+
+        cargo_with_lock = ci_planner.plan_changes(["Cargo.toml", "Cargo.lock"], is_main=False)
+        self.assertTrue(cargo_with_lock["android_clippy"])
+        self.assertTrue(cargo_with_lock["android_apk"])
+
+        cargo_with_android = ci_planner.plan_changes(
+            ["Cargo.toml", "apps/bistre_app/android/app/build.gradle.kts"],
+            is_main=False,
+        )
+        self.assertTrue(cargo_with_android["android_clippy"])
+        self.assertTrue(cargo_with_android["android_apk"])
+
     def test_event_selectivity(self) -> None:
         self.assertTrue(ci_planner.should_plan_selectively("pull_request"))
         self.assertTrue(ci_planner.should_plan_selectively("push", "refs/heads/main"))
