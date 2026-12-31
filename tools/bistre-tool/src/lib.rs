@@ -76,7 +76,9 @@ impl Finding {
 
 pub use allowlist_checks::check_stale_guard_allowlists;
 #[cfg(test)]
-pub(crate) use allowlist_checks::{check_allowlist_paths, check_dart_lint_allowlists};
+pub(crate) use allowlist_checks::{
+    check_allowlist_entries_with_hits, check_allowlist_paths, check_dart_lint_allowlists,
+};
 pub use workspace::WorkspaceIndex;
 pub(crate) use workspace::normalize_posix_rel;
 
@@ -151,6 +153,13 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
             orphan_checks::check_dead_c_abi_exports(&idx, &mut findings);
             settings_checks::check_dead_app_settings_fields(&idx, &mut findings);
             settings_checks::check_settings_ui_parity(&idx, &mut findings);
+            let mut allowlist_hits = stage.meta.allowlist_hits;
+            allowlist_hits.merge(stage.repo_allowlist_hits);
+            allowlist_checks::check_stale_guard_allowlists_with_hits(
+                &idx,
+                &allowlist_hits,
+                &mut findings,
+            );
         }
         findings.extend(stage.repo_findings);
         findings.extend(stage.i18n_findings);
@@ -172,8 +181,9 @@ struct ParallelRustMeta {
     orphan_refs: BTreeMap<String, Vec<String>>,
     crate_rust_idents: BTreeMap<String, BTreeSet<String>>,
     app_settings_fields: Vec<settings_checks::AppSettingFieldMeta>,
-    settings_ui_anchors: BTreeSet<String>,
+    settings_ui_anchors: BTreeMap<String, String>,
     c_abi_exports: BTreeMap<String, Vec<orphan_checks::c_abi::CAbiExport>>,
+    allowlist_hits: allowlist_checks::AllowlistHits,
 }
 
 struct ParallelScanStage {
@@ -181,6 +191,7 @@ struct ParallelScanStage {
     meta: ParallelRustMeta,
     i18n_findings: Vec<Finding>,
     repo_findings: Vec<Finding>,
+    repo_allowlist_hits: allowlist_checks::AllowlistHits,
 }
 
 fn run_parallel_scan_stage(
@@ -194,6 +205,7 @@ fn run_parallel_scan_stage(
             meta,
             i18n_findings: Vec::new(),
             repo_findings: Vec::new(),
+            repo_allowlist_hits: allowlist_checks::AllowlistHits::default(),
         });
     }
     std::thread::scope(|scope| {
@@ -203,7 +215,7 @@ fn run_parallel_scan_stage(
         let i18n_findings = i18n_handle
             .join()
             .map_err(|_| "i18n check worker thread panicked".to_owned())?;
-        let repo_findings = repo_handle
+        let (repo_findings, repo_allowlist_hits) = repo_handle
             .join()
             .map_err(|_| "repo-wide check worker thread panicked".to_owned())?;
         Ok(ParallelScanStage {
@@ -211,40 +223,47 @@ fn run_parallel_scan_stage(
             meta,
             i18n_findings,
             repo_findings,
+            repo_allowlist_hits,
         })
     })
 }
 
-fn run_fast_repo_checks(idx: &WorkspaceIndex) -> Vec<Finding> {
+fn run_fast_repo_checks(idx: &WorkspaceIndex) -> (Vec<Finding>, allowlist_checks::AllowlistHits) {
     let mut findings = Vec::new();
+    let mut allowlist_hits = allowlist_checks::AllowlistHits::default();
     text_checks::check_version_sync(idx, &mut findings);
     text_checks::check_rust_toolchain_sync(idx, &mut findings);
     doc_checks::verify_readme_toolchain_parity(idx, &mut findings);
     text_checks::check_analysis_options_excludes(idx, &mut findings);
     text_checks::check_bistre_lints_plugin_disabled(idx, &mut findings);
-    check_stale_guard_allowlists(idx, &mut findings);
     doc_checks::check_doc_links(idx, &mut findings);
     doc_checks::check_doc_refs(idx, &mut findings);
     workflow_checks::run_all_workflow_checks(idx, &mut findings);
     asset_checks::check_flutter_assets(idx, &mut findings);
-    host_guards::check_host_channel_method_parity(idx, &mut findings);
-    findings
+    host_guards::check_host_channel_method_parity_with_hits(
+        idx,
+        &mut findings,
+        &mut allowlist_hits,
+    );
+    (findings, allowlist_hits)
 }
 
 #[derive(Default)]
 struct ChunkScanResult {
     findings: Vec<Finding>,
     optimistic_prod: Vec<(String, Vec<Finding>)>,
+    allowlist_hits: allowlist_checks::AllowlistHits,
+    optimistic_prod_hits: Vec<(String, allowlist_checks::AllowlistHits)>,
     mod_decls: Vec<(String, workspace::ExternalModDecls)>,
     orphan_refs: Vec<(String, Vec<String>)>,
     crate_rust_idents: Vec<(String, BTreeSet<String>)>,
     app_settings_fields: Option<Vec<settings_checks::AppSettingFieldMeta>>,
-    settings_ui_anchors: BTreeSet<String>,
+    settings_ui_anchors: BTreeMap<String, String>,
     c_abi_exports: Vec<(String, Vec<orphan_checks::c_abi::CAbiExport>)>,
 }
 
 fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
-    text_checks::scan_text_file(rel, text, &mut out.findings);
+    text_checks::scan_text_file_with_hits(rel, text, &mut out.findings, &mut out.allowlist_hits);
     let is_rust_workspace =
         workspace::is_rs_file(rel) && (rel.starts_with("crates/") || rel.starts_with("tools/"));
     if !is_rust_workspace {
@@ -275,12 +294,24 @@ fn scan_chunk_entry(rel: &str, text: &str, out: &mut ChunkScanResult) {
                     out.c_abi_exports.push((rel.to_owned(), exports));
                 }
                 if workspace::is_integration_test_path(rel) {
-                    visitor::lint_file(rel, text, &ast, true, &mut out.findings);
+                    visitor::lint_file(
+                        rel,
+                        text,
+                        &ast,
+                        true,
+                        &mut out.findings,
+                        &mut out.allowlist_hits,
+                    );
                 } else {
                     let split = visitor::lint_file_split(rel, text, &ast);
                     out.findings.extend(split.always);
+                    out.allowlist_hits.merge(split.always_hits);
                     if !split.prod_only.is_empty() {
                         out.optimistic_prod.push((rel.to_owned(), split.prod_only));
+                    }
+                    if !split.prod_only_hits.is_empty() {
+                        out.optimistic_prod_hits
+                            .push((rel.to_owned(), split.prod_only_hits));
                     }
                 }
             }
@@ -312,11 +343,13 @@ fn scan_workspace_parallel(
 
     let mut findings = Vec::new();
     let mut optimistic_prod = Vec::new();
+    let mut allowlist_hits = allowlist_checks::AllowlistHits::default();
+    let mut optimistic_prod_hits = Vec::new();
     let mut mod_decls = BTreeMap::new();
     let mut orphan_refs = BTreeMap::new();
     let mut crate_rust_idents = BTreeMap::new();
     let mut app_settings_fields = Vec::new();
-    let mut settings_ui_anchors = BTreeSet::new();
+    let mut settings_ui_anchors = BTreeMap::new();
     let mut c_abi_exports = BTreeMap::new();
 
     if !entries.is_empty() {
@@ -340,6 +373,8 @@ fn scan_workspace_parallel(
                     .map_err(|_| "workspace scan worker thread panicked".to_owned())?;
                 findings.extend(part.findings);
                 optimistic_prod.extend(part.optimistic_prod);
+                allowlist_hits.merge(part.allowlist_hits);
+                optimistic_prod_hits.extend(part.optimistic_prod_hits);
                 mod_decls.extend(part.mod_decls);
                 orphan_refs.extend(part.orphan_refs);
                 crate_rust_idents.extend(part.crate_rust_idents);
@@ -359,6 +394,11 @@ fn scan_workspace_parallel(
             findings.extend(prod_hits);
         }
     }
+    for (rel, prod_allowlist) in optimistic_prod_hits {
+        if !crate_test_modules.contains(&rel) {
+            allowlist_hits.merge(prod_allowlist);
+        }
+    }
 
     let meta = ParallelRustMeta {
         crate_test_modules,
@@ -367,6 +407,7 @@ fn scan_workspace_parallel(
         app_settings_fields,
         settings_ui_anchors,
         c_abi_exports,
+        allowlist_hits,
     };
     Ok((findings, meta))
 }
@@ -440,10 +481,18 @@ pub fn lint_source_map(sources: &BTreeMap<String, String>) -> Vec<Finding> {
 
     let test_modules = workspace::compute_test_modules(&parsed);
 
+    let mut ignored_hits = allowlist_checks::AllowlistHits::default();
     for (rel, ast) in &parsed {
         let is_test_file = workspace::is_integration_test_path(rel) || test_modules.contains(rel);
         let src = sources.get(rel).map_or("", String::as_str);
-        visitor::lint_file(rel, src, ast, is_test_file, &mut findings);
+        visitor::lint_file(
+            rel,
+            src,
+            ast,
+            is_test_file,
+            &mut findings,
+            &mut ignored_hits,
+        );
     }
 
     sort_findings(&mut findings);

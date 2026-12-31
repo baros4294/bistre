@@ -5,7 +5,7 @@
 //!    settings UI anchor in `crates/bistre-protocol/src/settings_ui/` or
 //!    `apps/bistre_app/lib/features/settings/shared/settings_search_entries.dart`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
@@ -22,6 +22,54 @@ const SETTINGS_UI_DIR_PREFIX: &str = "crates/bistre-protocol/src/settings_ui/";
 const SETTINGS_SEARCH_DART_REL: &str =
     "apps/bistre_app/lib/features/settings/shared/settings_search_entries.dart";
 const ENGINE_SETTINGS_DART_REL: &str = "apps/bistre_app/lib/bridge/engine_settings_record.dart";
+
+/// Audited settings UI anchors not directly owned by an `AppSettings` field
+/// (`UiPrefsRecord`-backed toggles, derived controls, action buttons, and UI-only search entries).
+pub(crate) const NON_APP_SETTINGS_UI_ANCHORS: &[&str] = &[
+    // Rust `settings_ui/` anchors backed by `UiPrefsRecord`, derived state, or `ControlSpec::Action`.
+    "agent.computer_use",
+    "appearance.chat_density",
+    "appearance.prefs.collapse_code",
+    "appearance.prefs.message_nav",
+    "appearance.prefs.render_math",
+    "appearance.prefs.render_user_md",
+    "appearance.show_user_avatar",
+    "trust.unlimited",
+    "updates.reset_settings",
+    // Dart `settings_search_entries.dart` section-only, action-only, and provider/storage UI anchors.
+    "agent.android_battery",
+    "agent.app_skills",
+    "agent.automations",
+    "agent.mcp",
+    "agent.mcp.registry",
+    "agent.memory",
+    "agent.permissions",
+    "agent.phone_use",
+    "agent.skills",
+    "agent.web_search",
+    "agent.workspace_dir",
+    "appearance.custom_surfaces",
+    "appearance.prefs.syntax_theme",
+    "providers.base_url",
+    "providers.enabled",
+    "providers.history_limit",
+    "providers.model",
+    "providers.name",
+    "providers.speech",
+    "providers.stt",
+    "providers.target_lang",
+    "providers.title_prompt",
+    "trust.prices",
+    "updates.current_version",
+    "updates.data_dir",
+    "updates.db_size",
+    "updates.diagnostic_log",
+    "updates.diagnostic_log_clear",
+    "updates.erase_all",
+    "updates.export_chats",
+    "updates.export_settings",
+    "updates.file_manager",
+];
 
 /// Checks `pub struct AppSettings` metadata cached in `WorkspaceIndex` and reports any
 /// `pub` field with zero references across production Rust (`crates/` excluding `settings.rs`,
@@ -92,13 +140,27 @@ fn report_dead_fields(
 
 /// Verifies every `pub` field on `AppSettings` in `crates/bistre-protocol/src/settings.rs`
 /// carries an explicit `#[setting(ui_key = "...")]` or `#[setting(internal = "<reason>")]`
-/// classification and that every `ui_key` matches a real settings UI anchor.
+/// classification, every `ui_key` matches a live settings UI anchor, and every settings UI
+/// anchor is owned by an `AppSettings` field or listed in `NON_APP_SETTINGS_UI_ANCHORS`.
 pub fn check_settings_ui_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    check_settings_ui_parity_with_allowlist(idx, NON_APP_SETTINGS_UI_ANCHORS, findings);
+}
+
+pub(crate) fn check_settings_ui_parity_with_allowlist(
+    idx: &WorkspaceIndex,
+    allowed_non_field_anchors: &[&str],
+    findings: &mut Vec<Finding>,
+) {
     if idx.app_settings_fields.is_empty() {
         return;
     }
     let live_anchors = collect_live_settings_anchors(idx);
-    check_settings_ui_parity_meta(&idx.app_settings_fields, &live_anchors, findings);
+    check_settings_ui_parity_meta(
+        &idx.app_settings_fields,
+        &live_anchors,
+        allowed_non_field_anchors,
+        findings,
+    );
 }
 
 /// Extracts `AppSettings` field definitions and `#[setting(...)]` classifications when `rel`
@@ -142,8 +204,11 @@ pub(crate) fn extract_app_settings_meta(
     Some(fields)
 }
 
-/// Extracts settings UI anchor strings from non-test Rust files under `settings_ui/`.
-pub(crate) fn extract_settings_ui_anchors(rel: &str, ast: &syn::File) -> Option<BTreeSet<String>> {
+/// Extracts settings UI anchor strings mapped to their source file from non-test Rust files under `settings_ui/`.
+pub(crate) fn extract_settings_ui_anchors(
+    rel: &str,
+    ast: &syn::File,
+) -> Option<BTreeMap<String, String>> {
     if !rel.starts_with(SETTINGS_UI_DIR_PREFIX)
         || !Path::new(rel)
             .extension()
@@ -154,14 +219,25 @@ pub(crate) fn extract_settings_ui_anchors(rel: &str, ast: &syn::File) -> Option<
     }
     let mut anchors = BTreeSet::new();
     collect_rust_item_anchors(&ast.items, &mut anchors);
-    Some(anchors)
+    Some(
+        anchors
+            .into_iter()
+            .map(|anchor| (anchor, rel.to_owned()))
+            .collect(),
+    )
 }
 
-fn collect_live_settings_anchors(idx: &WorkspaceIndex) -> BTreeSet<String> {
+fn collect_live_settings_anchors(idx: &WorkspaceIndex) -> BTreeMap<String, String> {
     let mut anchors = idx.settings_ui_anchors.clone();
 
     if let Some(dart_src) = idx.get(SETTINGS_SEARCH_DART_REL) {
-        extract_dart_anchor_strings(dart_src, &mut anchors);
+        let mut dart_anchors = BTreeSet::new();
+        extract_dart_anchor_strings(dart_src, &mut dart_anchors);
+        for anchor in dart_anchors {
+            anchors
+                .entry(anchor)
+                .or_insert_with(|| SETTINGS_SEARCH_DART_REL.to_owned());
+        }
     }
 
     anchors
@@ -268,6 +344,9 @@ fn is_anchor_key(s: &str) -> bool {
     s.contains('.')
         && !s.starts_with('.')
         && !s.ends_with('.')
+        && !Path::new(s)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("dart"))
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_'))
 }
@@ -287,9 +366,11 @@ pub(crate) struct AppSettingFieldMeta {
 
 fn check_settings_ui_parity_meta(
     fields: &[AppSettingFieldMeta],
-    live_anchors: &BTreeSet<String>,
+    live_anchors: &BTreeMap<String, String>,
+    allowed_non_field_anchors: &[&str],
     findings: &mut Vec<Finding>,
 ) {
+    let mut referenced_ui_keys = BTreeSet::new();
     for field in fields {
         match &field.classification {
             Err(msg) => {
@@ -302,7 +383,8 @@ fn check_settings_ui_parity_meta(
                 ));
             }
             Ok(SettingClass::UiKey(ui_key)) => {
-                if !live_anchors.contains(ui_key) {
+                referenced_ui_keys.insert(ui_key.as_str());
+                if !live_anchors.contains_key(ui_key) {
                     findings.push(Finding::error(
                         SETTINGS_RS_REL,
                         field.line,
@@ -316,6 +398,22 @@ fn check_settings_ui_parity_meta(
                 }
             }
             Ok(SettingClass::Internal) => {}
+        }
+    }
+
+    for (anchor, source_file) in live_anchors {
+        if !referenced_ui_keys.contains(anchor.as_str())
+            && !allowed_non_field_anchors.contains(&anchor.as_str())
+        {
+            findings.push(Finding::error(
+                source_file,
+                1,
+                "settings-ui-parity",
+                format!(
+                    "Orphaned setting UI anchor: `{anchor}` in `{source_file}` is not referenced by any `AppSettings` `ui_key`."
+                ),
+                "Wire `#[setting(ui_key = \"...\")]` on an `AppSettings` field, remove the dead anchor, or register a section-only/action-only anchor in `NON_APP_SETTINGS_UI_ANCHORS` in `tools/bistre-tool/src/settings_checks.rs` (see `AGENTS.md` invariant 4 and `docs/UI_DESIGN.md`).",
+            ));
         }
     }
 }

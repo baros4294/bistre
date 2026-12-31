@@ -44,7 +44,7 @@ pub struct WorkspaceIndex {
     pub(crate) orphan_refs: BTreeMap<String, Vec<String>>,
     pub(crate) crate_rust_idents: BTreeMap<String, BTreeSet<String>>,
     pub(crate) app_settings_fields: Vec<settings_checks::AppSettingFieldMeta>,
-    pub(crate) settings_ui_anchors: BTreeSet<String>,
+    pub(crate) settings_ui_anchors: BTreeMap<String, String>,
     pub(crate) c_abi_exports: BTreeMap<String, Vec<orphan_checks::c_abi::CAbiExport>>,
 }
 
@@ -107,7 +107,7 @@ impl WorkspaceIndex {
             orphan_refs: BTreeMap::new(),
             crate_rust_idents: BTreeMap::new(),
             app_settings_fields: Vec::new(),
-            settings_ui_anchors: BTreeSet::new(),
+            settings_ui_anchors: BTreeMap::new(),
             c_abi_exports: BTreeMap::new(),
         }
     }
@@ -117,7 +117,7 @@ impl WorkspaceIndex {
         let mut orphan_refs = BTreeMap::new();
         let mut crate_rust_idents = BTreeMap::new();
         let mut app_settings_fields = Vec::new();
-        let mut settings_ui_anchors = BTreeSet::new();
+        let mut settings_ui_anchors = BTreeMap::new();
         let mut c_abi_exports = BTreeMap::new();
 
         for (rel, src) in &self.files {

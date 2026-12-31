@@ -28,7 +28,12 @@ impl AstLinter<'_> {
                 );
             }
             if self.is_prod() {
-                check_hot_path_json_dom_local(self.rel, local, self.prod_only_findings);
+                check_hot_path_json_dom_local(
+                    self.rel,
+                    local,
+                    self.prod_only_findings,
+                    self.prod_only_hits,
+                );
             }
         }
     }
@@ -54,7 +59,13 @@ impl AstLinter<'_> {
         if let Expr::Path(ep) = &*node.func {
             let callee = path_to_string(&ep.path);
             if self.is_prod() {
-                check_hot_path_json_dom_call(self.rel, ep, &callee, self.prod_only_findings);
+                check_hot_path_json_dom_call(
+                    self.rel,
+                    ep,
+                    &callee,
+                    self.prod_only_findings,
+                    self.prod_only_hits,
+                );
             }
         }
         visit::visit_expr_call(self, node);
@@ -133,7 +144,7 @@ impl AstLinter<'_> {
 
     pub(super) fn check_lit_str(&mut self, node: &syn::LitStr) {
         if self.is_prod() {
-            check_prod_lit_str(self.rel, node, self.prod_only_findings);
+            check_prod_lit_str(self.rel, node, self.prod_only_findings, self.prod_only_hits);
         }
     }
 }

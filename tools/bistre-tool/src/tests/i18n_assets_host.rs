@@ -967,3 +967,171 @@ fn host_channel_method_parity_detects_unused_and_stale_allowlist_entries() -> Re
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn host_channel_method_parity_scans_all_lib_dart_and_flags_dead_native_handlers()
+-> Result<(), String> {
+    use crate::host_guards::{HostPlatform, check_host_channel_method_parity_with_allowlist};
+
+    let dir = crate::io_util::create_scratch_dir("bistre_channel_parity_full_lib_test")?;
+    let dart_dir = setup_host_channel_parity_fixture(&dir)?;
+    crate::io_util::write_string(
+        &dart_dir.join("host_bridge.dart"),
+        "Future<void> f() async { await invokeBool('trimHostMemory'); await invokeBool('setTrayEnabled'); await invokeBool('installUpdate'); }\n",
+    )?;
+    // Use null-coalescing MethodChannel binding as in vault_key_host.dart.
+    crate::io_util::write_string(
+        &dart_dir.join("vault_key_host.dart"),
+        "Future<void> v(MethodChannel? ov) async { final channel = ov ?? const MethodChannel('dev.bistre.app/vault_key'); await channel.invokeMethod<bool>('obtainDataKey'); }\n",
+    )?;
+    // Invoke a MethodChannel from outside apps/bistre_app/lib/platform/.
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/lib/app/bistre_app_bootstrap.dart"),
+        "Future<void> boot() async { await const MethodChannel('bistre/desktop_host').invokeMethod<String>('getAppDataDir'); }\n",
+    )?;
+    // Add dead native handlers on Windows, Linux, and Android.
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/windows/runner/flutter_window.cpp"),
+        "if (method == \"trimHostMemory\") {}\nif (method == \"setTrayEnabled\") {}\nif (method == \"deadWinOp\") {}\n",
+    )?;
+    crate::io_util::write_string(
+        &dir.join("apps/bistre_app/linux/runner/my_application.cc"),
+        "if (g_strcmp0(method, \"trimHostMemory\") == 0) {}\nif (g_strcmp0(method, \"deadLinuxOp\") == 0) {}\n",
+    )?;
+    crate::io_util::write_string(
+        &dir.join(
+            "apps/bistre_app/android/app/src/main/kotlin/dev/bistre/bistre_app/MainActivity.kt",
+        ),
+        concat!(
+            "private const val HOST_CHANNEL = \"bistre/desktop_host\"\n",
+            "private const val VAULT_CHANNEL = \"dev.bistre.app/vault_key\"\n",
+            "fun reg(m: BinaryMessenger) {\n",
+            "  regCh(MethodChannel(m, HOST_CHANNEL)) { call, result ->\n",
+            "    when (call.method) {\n",
+            "      \"trimHostMemory\" -> result.success(true)\n",
+            "      \"installUpdate\" -> result.success(true)\n",
+            "      \"getAppDataDir\" -> result.success(\"/data\")\n",
+            "      \"deadAndroidOp\" -> result.success(true)\n",
+            "      else -> result.notImplemented()\n",
+            "    }\n",
+            "  }\n",
+            "  regCh(MethodChannel(m, VAULT_CHANNEL)) { call, result ->\n",
+            "    when (call.method) {\n",
+            "      \"obtainDataKey\" -> result.success(null)\n",
+            "      else -> result.notImplemented()\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        ),
+    )?;
+
+    let allowlist: &[(&str, &[HostPlatform])] = &[
+        ("setTrayEnabled", &[HostPlatform::Windows]),
+        ("installUpdate", &[HostPlatform::Android]),
+    ];
+
+    let mut findings = Vec::new();
+    check_host_channel_method_parity_with_allowlist(
+        &crate::WorkspaceIndex::from_dir(&dir),
+        allowlist,
+        &mut findings,
+    );
+    let _cleanup = std::fs::remove_dir_all(&dir);
+
+    assert!(
+        findings
+            .iter()
+            .all(|f| f.rule == "host-channel-method-parity")
+    );
+    // getAppDataDir from lib/app/ must be checked on Windows + Linux when not allowlisted.
+    for platform in ["Windows", "Linux"] {
+        assert!(
+            findings.iter().any(|f| f.message.contains("getAppDataDir")
+                && f.message.contains(platform)
+                && f.file == "apps/bistre_app/lib/app/bistre_app_bootstrap.dart"),
+            "expected missing {platform} handler for getAppDataDir: {findings:?}"
+        );
+    }
+    // Dead native handlers on all three hosts must be flagged.
+    for dead in ["deadWinOp", "deadLinuxOp", "deadAndroidOp"] {
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.message.contains(dead) && f.message.contains("Dead native")),
+            "expected dead native handler finding for `{dead}`: {findings:?}"
+        );
+    }
+    // obtainDataKey via `ov ?? const MethodChannel(...)` must NOT be flagged dead.
+    assert!(
+        !findings.iter().any(|f| f.message.contains("obtainDataKey")),
+        "obtainDataKey should resolve through null-coalescing channel binding: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn settings_ui_parity_flags_orphaned_anchors_and_accepts_allowlisted_ones() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_settings_ui_orphan_test")?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings.rs"),
+        concat!(
+            "pub struct AppSettings {\n",
+            "    #[setting(ui_key = \"appearance.theme\")]\n",
+            "    pub theme: String,\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("crates/bistre-protocol/src/settings_ui/project.rs"),
+        concat!(
+            "fn rows() {\n",
+            "    let _a = RowMeta { anchor: \"appearance.theme\" };\n",
+            "    let _b = RowMeta { anchor: \"appearance.allowlisted_action\" };\n",
+            "    let _c = RowMeta { anchor: \"appearance.orphaned_rust\" };\n",
+            "}\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/features/settings/shared/settings_search_entries.dart"),
+        concat!(
+            "import 'settings_search.dart';\n",
+            "const anchors = [\n",
+            "  'appearance.allowlisted_action',\n",
+            "  'appearance.orphaned_dart',\n",
+            "];\n",
+        ),
+    )?;
+
+    let idx = crate::WorkspaceIndex::from_dir(&root);
+    let mut findings = Vec::new();
+    crate::settings_checks::check_settings_ui_parity_with_allowlist(
+        &idx,
+        &["appearance.allowlisted_action"],
+        &mut findings,
+    );
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        findings.len(),
+        2,
+        "expected 2 orphaned anchors: {findings:?}"
+    );
+    assert!(findings.iter().all(|f| f.rule == "settings-ui-parity"));
+    assert!(findings.iter().all(|f| f.fix_hint.contains("AGENTS.md")));
+    for orphan in ["appearance.orphaned_rust", "appearance.orphaned_dart"] {
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.message.contains(orphan) && f.message.contains("Orphaned")),
+            "expected orphaned anchor finding for `{orphan}`: {findings:?}"
+        );
+    }
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.message.contains("appearance.allowlisted_action")
+                || f.message.contains("settings_search.dart")),
+        "allowlisted anchor and .dart import must not fail: {findings:?}"
+    );
+    Ok(())
+}

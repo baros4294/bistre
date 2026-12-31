@@ -431,3 +431,89 @@ fn stale_guard_allowlist_reports_missing_dart_lint_paths() -> Result<(), String>
     );
     Ok(())
 }
+
+#[test]
+fn stale_guard_allowlist_reports_unused_existing_files() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("stale_guard_unused_hit_test")?;
+    crate::io_util::write_string(&root.join("crates/demo/src/live.rs"), "// live\n")?;
+    crate::io_util::write_string(&root.join("crates/demo/src/unused.rs"), "// unused\n")?;
+
+    let mut live_hits = std::collections::BTreeSet::new();
+    live_hits.insert("crates/demo/src/live.rs".to_owned());
+
+    let mut findings = Vec::new();
+    crate::check_allowlist_entries_with_hits(
+        &root,
+        "tools/bistre-tool/src/lib.rs",
+        "AUDITED_UNSAFE_FILES",
+        ["crates/demo/src/live.rs", "crates/demo/src/unused.rs"],
+        &live_hits,
+        &mut findings,
+    );
+    assert_eq!(findings.len(), 1, "expected 1 unused finding: {findings:?}");
+    let hit = findings
+        .first()
+        .ok_or_else(|| "missing expected unused allowlist finding".to_owned())?;
+    assert_eq!(hit.rule, "stale-guard-allowlist");
+    assert!(
+        hit.message.contains("crates/demo/src/unused.rs")
+            && hit.message.contains("did not suppress"),
+        "unexpected unused allowlist message: {}",
+        hit.message
+    );
+
+    // End-to-end check: an allowlisted file exists on disk without any `unsafe` block.
+    crate::io_util::write_string(
+        &root.join("crates/bistre-ffi/src/lib.rs"),
+        "pub fn safe_only() -> i32 { 1 }\n",
+    )?;
+    let mut full_findings = Vec::new();
+    crate::check_stale_guard_allowlists(
+        &crate::WorkspaceIndex::from_dir(&root),
+        &mut full_findings,
+    );
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        full_findings.iter().any(|f| {
+            f.rule == "stale-guard-allowlist"
+                && f.message.contains("AUDITED_UNSAFE_FILES")
+                && f.message.contains("crates/bistre-ffi/src/lib.rs")
+                && f.message.contains("did not suppress")
+        }),
+        "expected full check_stale_guard_allowlists to flag existing file with no rule hits: {full_findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn android_ffi_tree_rejects_forbidden_deps_and_accepts_clean_tree() {
+    let clean = concat!(
+        "bistre-ffi v3.2.5 [in-process-engine]\n",
+        "├── bistre-core v3.2.5 []\n",
+        "│   └── bistre-crypto v3.2.5 []\n",
+        "│       └── cap-std v4.0.3 [default]\n",
+        "└── tokio v1.45.0 [rt,sync,time]\n",
+    );
+    assert!(
+        crate::text_checks::check_android_ffi_tree(clean).is_ok(),
+        "clean Android tree with cap-std must pass"
+    );
+
+    for (snippet, expected) in [
+        ("└── minisign-verify v0.2.4 []\n", "minisign-verify"),
+        ("└── socket2 v0.5.9 []\n", "socket2"),
+        ("└── tokio v1.45.0 [process,rt]\n", "tokio/process"),
+        ("└── tokio v1.45.0 [net,rt]\n", "tokio/net"),
+        ("└── tokio v1.45.0 [io-util,rt]\n", "tokio/io-util"),
+    ] {
+        let tree = format!("{clean}{snippet}");
+        let err = crate::text_checks::check_android_ffi_tree(&tree)
+            .err()
+            .unwrap_or_default();
+        assert!(
+            err.contains(expected),
+            "expected Android ffi-isolation error mentioning `{expected}`, got: {err}"
+        );
+    }
+}
