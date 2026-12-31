@@ -117,6 +117,7 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     "crates/bistre-core/src/platform/http_clients/jni_raw.rs",
     "crates/bistre-core/src/platform/http_clients/winhttp_async.rs",
     "crates/bistre-core/src/platform/http_clients/winhttp_ffi.rs",
+    "crates/bistre-core/src/platform/http_clients/winhttp_ws_async.rs",
     // Audited SQLite SQLITE_DBCONFIG_LOOKASIDE null-buffer configuration shim.
     "crates/bistre-storage/src/durability/mod.rs",
     // Isolated integration-test counting #[global_allocator] for office text heap-cap tests.
