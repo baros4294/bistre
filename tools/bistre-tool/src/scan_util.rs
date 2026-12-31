@@ -249,14 +249,38 @@ pub(crate) fn skip_dart_string(bytes: &[u8], i: usize, allow_raw: bool) -> usize
     bytes.len()
 }
 
-/// Strips `//...` line comments from every line while preserving line count.
+/// Strips `//...` line comments outside string literals while preserving line count.
 #[must_use]
 pub(crate) fn strip_slash_line_comments(src: &str) -> String {
+    let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len());
-    for line in src.lines() {
-        let code = line.split("//").next().unwrap_or("");
-        out.push_str(code);
-        out.push('\n');
+    let mut chunk_start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let allow_raw = i == 0
+            || !bytes
+                .get(i - 1)
+                .is_some_and(|&p| p.is_ascii_alphanumeric() || p == b'_' || p == b'$');
+        let next_str = skip_dart_string(bytes, i, allow_raw);
+        if next_str > i {
+            i = next_str;
+            continue;
+        }
+        if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'/') {
+            if let Some(seg) = src.get(chunk_start..i) {
+                out.push_str(seg);
+            }
+            i += 2;
+            while bytes.get(i).is_some_and(|&b| b != b'\n') {
+                i += 1;
+            }
+            chunk_start = i;
+            continue;
+        }
+        i += 1;
+    }
+    if let Some(tail) = src.get(chunk_start..) {
+        out.push_str(tail);
     }
     out
 }

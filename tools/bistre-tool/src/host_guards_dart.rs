@@ -158,25 +158,35 @@ pub(crate) fn parse_dart_platform_invocations(
     hits: &mut AllowlistHits,
 ) {
     let toks = tokenize_code(src, true);
-    let vars = parse_channel_var_bindings(&toks, consts);
+    parse_dart_platform_invocations_from_tokens(rel, &toks, consts, out, hits);
+}
+
+pub(crate) fn parse_dart_platform_invocations_from_tokens(
+    rel: &str,
+    toks: &[Tok],
+    consts: &BTreeMap<String, String>,
+    out: &mut Vec<DartInvocation>,
+    hits: &mut AllowlistHits,
+) {
+    let vars = parse_channel_var_bindings(toks, consts);
     let file_name = Path::new(rel).file_name().and_then(|n| n.to_str());
     let default_desktop = rel.starts_with("apps/bistre_app/lib/platform/")
         && file_name.is_some_and(|name| DEFAULT_DESKTOP_HOST_FILES.contains(&name));
     let ctx = DartParseCtx {
         rel,
         file_name,
-        toks: &toks,
+        toks,
         vars: &vars,
         consts,
         default_desktop,
     };
 
     for i in 0..toks.len() {
-        let Some(name) = tok_ident(&toks, i) else {
+        let Some(name) = tok_ident(toks, i) else {
             continue;
         };
-        let open = skip_generic_args(&toks, i + 1);
-        let Some(args) = split_top_level_args(&toks, open) else {
+        let open = skip_generic_args(toks, i + 1);
+        let Some(args) = split_top_level_args(toks, open) else {
             continue;
         };
         let Some(&first_arg) = args.first() else {

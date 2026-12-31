@@ -1135,3 +1135,85 @@ fn settings_ui_parity_flags_orphaned_anchors_and_accepts_allowlisted_ones() -> R
     );
     Ok(())
 }
+
+#[test]
+fn strip_slash_line_comments_preserves_urls_and_strings() {
+    let src = concat!(
+        "const a = 'https://example.com/a'; // trailing comment\n",
+        "const b = \"https://example.com/b\"; // another\n",
+        "const c = r'https://raw.example.com//path';\n",
+        "const d = 'escaped \\' // not a comment'; // real comment\n",
+        "// full line comment\n",
+    );
+    let stripped = crate::scan_util::strip_slash_line_comments(src);
+    assert_eq!(stripped.lines().count(), src.lines().count());
+    assert!(stripped.contains("'https://example.com/a'; "));
+    assert!(stripped.contains("\"https://example.com/b\"; "));
+    assert!(stripped.contains("r'https://raw.example.com//path';"));
+    assert!(stripped.contains("'escaped \\' // not a comment'; "));
+    assert!(!stripped.contains("trailing comment"));
+    assert!(!stripped.contains("another"));
+    assert!(!stripped.contains("real comment"));
+    assert!(!stripped.contains("full line comment"));
+}
+
+#[test]
+fn dart_index_extracts_facts_including_interpolations() {
+    let src = concat!(
+        "// BistreUiIcon.commentedOut L10nKey.commentedKey\n",
+        "const ch = MethodChannel('bistre/desktop_host');\n",
+        "final msg = '${l10n.t(L10nKey.studioTelemetryStatus)}: ${label(L10nKey.desktopAlertActionNeeded, \"ok\")}';\n",
+        "final icon = BistreUiIcon.sparkle;\n",
+        "const anchor = 'appearance.theme';\n",
+    );
+    let idx = crate::dart_index::index_dart_file(src);
+    assert!(idx.has_method_channel_ref);
+    assert!(idx.l10n_key_idents.contains("studioTelemetryStatus"));
+    assert!(idx.l10n_key_idents.contains("desktopAlertActionNeeded"));
+    assert!(!idx.l10n_key_idents.contains("commentedKey"));
+    assert!(idx.ui_icon_idents.contains("sparkle"));
+    assert!(!idx.ui_icon_idents.contains("commentedOut"));
+    assert!(idx.dotted_string_literals.contains("appearance.theme"));
+    assert!(idx.code_idents.contains("msg"));
+    assert_eq!(idx.t_call_spans.len(), 1);
+    assert_eq!(idx.l10n_key_offsets.len(), 2);
+}
+
+#[test]
+fn settings_checks_visit_collector_skips_cfg_test_and_captures_macros() -> Result<(), String> {
+    let src = concat!(
+        "fn prod_fn(s: &AppSettings) {\n",
+        "    let _ = s.live_field;\n",
+        "    let _ = format!(\"{}\", s.macro_field);\n",
+        "}\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    fn test_only(s: &AppSettings) { let _ = s.test_only_field; }\n",
+        "}\n",
+    );
+    let ast = syn::parse_file(src).map_err(|e| e.to_string())?;
+    let idents = crate::settings_checks::extract_crate_idents("crates/bistre-core/src/a.rs", &ast)
+        .ok_or_else(|| "expected crate idents".to_owned())?;
+    assert!(idents.contains("live_field"));
+    assert!(idents.contains("macro_field"));
+    assert!(!idents.contains("test_only_field"));
+    Ok(())
+}
+
+#[test]
+fn unified_mod_resolution_handles_inline_mod_and_cfg_test_propagation() -> Result<(), String> {
+    let lib_src = concat!(
+        "mod outer {\n",
+        "    pub mod inner;\n",
+        "    #[cfg(test)]\n",
+        "    mod inner_tests;\n",
+        "}\n",
+    );
+    let ast = syn::parse_file(lib_src).map_err(|e| e.to_string())?;
+    let mut parsed = BTreeMap::new();
+    parsed.insert("crates/bistre-core/src/lib.rs".to_owned(), ast);
+    let test_mods = crate::workspace::compute_test_modules(&parsed);
+    assert!(test_mods.contains("crates/bistre-core/src/outer/inner_tests.rs"));
+    assert!(!test_mods.contains("crates/bistre-core/src/outer/inner.rs"));
+    Ok(())
+}

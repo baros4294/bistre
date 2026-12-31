@@ -1,0 +1,137 @@
+name: Setup Android SDK, NDK, JDK, and Gradle Cache
+description: Restore or save pinned Android SDK/NDK and Gradle caches, provision SDK/NDK, and configure JDK and Maven Central mirror.
+
+inputs:
+  mode:
+    description: Action mode ("setup" to restore and provision, "save" to trim and save caches)
+    required: false
+    default: "setup"
+  compile-sdk:
+    description: Pinned Android compileSdk API level (for example "36")
+    required: true
+  build-tools:
+    description: Pinned Android build-tools version (for example "36.0.0")
+    required: true
+  ndk-version:
+    description: Pinned Android NDK version (for example "30.0.16248370")
+    required: true
+  setup-gradle:
+    description: Whether to configure JDK, Gradle cache, and Maven mirror ("true" or "false")
+    required: false
+    default: "true"
+  java-version:
+    description: Temurin JDK major version when setup-gradle is true
+    required: false
+    default: "25"
+  install-maven-mirror:
+    description: Whether to install the Gradle Maven Central mirror init script ("true" or "false")
+    required: false
+    default: "true"
+  sdk-cache-hit:
+    description: Prior SDK cache-hit output when mode is "save"
+    required: false
+    default: ""
+  gradle-cache-hit:
+    description: Prior Gradle cache-hit output when mode is "save"
+    required: false
+    default: ""
+
+outputs:
+  sdk-cache-hit:
+    description: Whether the Android SDK/NDK cache was an exact hit ("true" or "false")
+    value: ${{ steps.ndk-cache.outputs.cache-hit }}
+  gradle-cache-hit:
+    description: Whether the Gradle cache was an exact hit ("true" or "false")
+    value: ${{ steps.gradle-cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare writable Android SDK cache directories
+      if: inputs.mode == 'setup'
+      shell: bash
+      run: bash .github/scripts/provision-android-sdk.sh --prepare-cache
+    - name: Restore pinned Android SDK and NDK cache
+      id: ndk-cache
+      if: inputs.mode == 'setup'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped SDK/NDK cache
+        path: |
+          /usr/local/lib/android/sdk/platforms/android-${{ inputs.compile-sdk }}
+          /usr/local/lib/android/sdk/build-tools/${{ inputs.build-tools }}
+          /usr/local/lib/android/sdk/ndk/${{ inputs.ndk-version }}
+        key: android-sdk-v3-${{ runner.os }}-api${{ inputs.compile-sdk }}-bt${{ inputs.build-tools }}-ndk${{ inputs.ndk-version }}
+    - name: Provision Android SDK and pinned NDK
+      if: inputs.mode == 'setup'
+      shell: bash
+      run: bash .github/scripts/provision-android-sdk.sh
+    - name: Setup Temurin JDK
+      if: inputs.mode == 'setup' && inputs.setup-gradle == 'true'
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    - name: Restore Gradle cache
+      id: gradle-cache
+      if: inputs.mode == 'setup' && inputs.setup-gradle == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped Gradle cache; verified by verification-metadata.xml
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/caches/build-cache-*
+          ~/.gradle/wrapper/dists
+          !~/.gradle/caches/modules-2/**/*.lock
+          !~/.gradle/caches/modules-2/**/gc.properties
+          !~/.gradle/caches/build-cache-*/**/*.lock
+          !~/.gradle/caches/build-cache-*/**/gc.properties
+          !~/.gradle/wrapper/dists/**/*.zip
+          !~/.gradle/wrapper/dists/**/*.lck
+          !~/.gradle/wrapper/dists/**/*.part
+        key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}
+        restore-keys: |
+          gradle-v4-${{ runner.os }}-x64-
+    - name: Install Gradle Maven Central mirror init script
+      if: inputs.mode == 'setup' && inputs.setup-gradle == 'true' && inputs.install-maven-mirror == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "${HOME}/.gradle/init.d"
+        cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
+    - name: Save pinned Android SDK and NDK cache
+      if: inputs.mode == 'save' && inputs.sdk-cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          /usr/local/lib/android/sdk/platforms/android-${{ inputs.compile-sdk }}
+          /usr/local/lib/android/sdk/build-tools/${{ inputs.build-tools }}
+          /usr/local/lib/android/sdk/ndk/${{ inputs.ndk-version }}
+        key: android-sdk-v3-${{ runner.os }}-api${{ inputs.compile-sdk }}-bt${{ inputs.build-tools }}-ndk${{ inputs.ndk-version }}
+    - name: Trim ephemeral Gradle caches before save
+      if: inputs.mode == 'save' && inputs.setup-gradle == 'true' && inputs.gradle-cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        (cd apps/bistre_app/android && ./gradlew --stop) || true
+        rm -rf "${HOME}/.gradle/caches/transforms-"* \
+          "${HOME}/.gradle/caches/"*/transforms "${HOME}/.gradle/caches/"*/executionHistory \
+          "${HOME}/.gradle/caches/"*/fileHashes "${HOME}/.gradle/caches/"*/fileChanges \
+          "${HOME}/.gradle/caches/journal-"* "${HOME}/.gradle/caches/jars-"* \
+          "${HOME}/.gradle/caches/modules-2/modules-2.lock" "${HOME}/.gradle/daemon"
+        find "${HOME}/.gradle/caches/build-cache-"* -type f \( -name '*.lock' -o -name 'gc.properties' \) -delete 2>/dev/null || true
+        find "${HOME}/.gradle/wrapper/dists" -type f \( -name '*.zip' -o -name '*.lck' -o -name '*.part' \) -delete 2>/dev/null || true
+    - name: Save Gradle cache
+      if: inputs.mode == 'save' && inputs.setup-gradle == 'true' && inputs.gradle-cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/caches/build-cache-*
+          ~/.gradle/wrapper/dists
+          !~/.gradle/caches/modules-2/**/*.lock
+          !~/.gradle/caches/modules-2/**/gc.properties
+          !~/.gradle/caches/build-cache-*/**/*.lock
+          !~/.gradle/caches/build-cache-*/**/gc.properties
+          !~/.gradle/wrapper/dists/**/*.zip
+          !~/.gradle/wrapper/dists/**/*.lck
+          !~/.gradle/wrapper/dists/**/*.part
+        key: gradle-v4-${{ runner.os }}-x64-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties', 'apps/bistre_app/android/gradle/verification-metadata.xml') }}

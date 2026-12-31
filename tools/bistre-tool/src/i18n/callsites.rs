@@ -3,12 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Finding;
+use crate::dart_index::DartFileIndex;
 use crate::workspace::WorkspaceIndex;
 
 use super::codegen::key_to_dart_ident;
 use super::dart_lexer::{
     ParsedMapLiteral, extract_key_expr_idents, find_matching_delim, is_ident_byte,
-    is_show_toast_call, line_number_at, match_direct_t_call, parse_map_literal_at, scan_ident_end,
+    is_show_toast_call, line_number_at, parse_map_literal_at, scan_ident_end,
     skip_comment_or_string, skip_ws_and_comments, split_top_level_commas, strip_named_args_prefix,
 };
 
@@ -26,20 +27,41 @@ pub fn check_callsite_placeholders(
         by_ident.insert(key_to_dart_ident(key), (key, placeholders));
     }
     for (rel, src) in idx.dart_lib_files() {
-        scan_dart_callsites(rel, src, &by_ident, findings);
+        if let Some(dart_idx) = idx.dart_file_index(rel) {
+            scan_dart_callsites(rel, src, dart_idx, &by_ident, findings);
+        }
     }
 }
 
 fn scan_dart_callsites(
     rel: &str,
     src: &str,
+    dart_idx: &DartFileIndex,
     by_ident: &IdentPlaceholderMap<'_>,
     findings: &mut Vec<Finding>,
 ) {
     let mut checked_key_spans: Vec<(usize, usize)> = Vec::new();
-    scan_direct_t_calls(rel, src, by_ident, &mut checked_key_spans, findings);
-    scan_helper_map_calls(rel, src, by_ident, &checked_key_spans, findings);
-    scan_forbidden_l10n_key_name(rel, src, findings);
+    if !dart_idx.t_call_spans.is_empty() {
+        scan_direct_t_calls(
+            rel,
+            src,
+            &dart_idx.t_call_spans,
+            by_ident,
+            &mut checked_key_spans,
+            findings,
+        );
+    }
+    if !dart_idx.l10n_key_offsets.is_empty() {
+        scan_helper_map_calls(
+            rel,
+            src,
+            &dart_idx.l10n_key_offsets,
+            by_ident,
+            &checked_key_spans,
+            findings,
+        );
+        scan_forbidden_l10n_key_name(rel, src, &dart_idx.l10n_key_offsets, findings);
+    }
 }
 
 fn has_dot_name(bytes: &[u8], pos: usize) -> bool {
@@ -47,19 +69,16 @@ fn has_dot_name(bytes: &[u8], pos: usize) -> bool {
         && !bytes.get(pos + 5).is_some_and(|&c| is_ident_byte(c))
 }
 
-fn scan_forbidden_l10n_key_name(rel: &str, src: &str, findings: &mut Vec<Finding>) {
+fn scan_forbidden_l10n_key_name(
+    rel: &str,
+    src: &str,
+    l10n_key_offsets: &[usize],
+    findings: &mut Vec<Finding>,
+) {
     let bytes = src.as_bytes();
-    let l10n_vars = collect_l10n_key_vars(src);
-    let mut i = 0;
-    while i < bytes.len() {
-        let next = skip_comment_or_string(bytes, i);
-        if next > i {
-            i = next;
-            continue;
-        }
-        let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
-        let prev_is_ident = prev.is_some_and(is_ident_byte);
-        if bytes.get(i..i + 8) == Some(b"L10nKey.") && !prev_is_ident {
+    let l10n_vars = collect_l10n_key_vars(src, l10n_key_offsets);
+    for &i in l10n_key_offsets {
+        if bytes.get(i + 7) == Some(&b'.') {
             let end = scan_ident_end(bytes, i + 8);
             if has_dot_name(bytes, end) {
                 findings.push(Finding::error(
@@ -70,9 +89,20 @@ fn scan_forbidden_l10n_key_name(rel: &str, src: &str, findings: &mut Vec<Finding
                     "Use a static fallback string or numeric `key.index` instead of `.name` (see `docs/UI_DESIGN.md`).",
                 ));
             }
-            i = end.max(i + 1);
+        }
+    }
+    if l10n_vars.is_empty() {
+        return;
+    }
+    let mut i = 0;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
             continue;
         }
+        let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
+        let prev_is_ident = prev.is_some_and(is_ident_byte);
         if bytes.get(i).is_some_and(|&c| is_ident_byte(c)) && !prev_is_ident && prev != Some(b'.') {
             let end = scan_ident_end(bytes, i);
             if let Some(ident) = src.get(i..end)
@@ -96,36 +126,21 @@ fn scan_forbidden_l10n_key_name(rel: &str, src: &str, findings: &mut Vec<Finding
     }
 }
 
-fn collect_l10n_key_vars(src: &str) -> BTreeSet<&str> {
+fn collect_l10n_key_vars<'a>(src: &'a str, l10n_key_offsets: &[usize]) -> BTreeSet<&'a str> {
     let bytes = src.as_bytes();
     let mut vars = BTreeSet::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        let next = skip_comment_or_string(bytes, i);
-        if next > i {
-            i = next;
+    for &i in l10n_key_offsets {
+        if bytes.get(i + 7) == Some(&b'.') {
             continue;
         }
-        let prev_ok = i
-            .checked_sub(1)
-            .and_then(|p| bytes.get(p).copied())
-            .is_none_or(|c| !is_ident_byte(c));
-        let next_ok = !bytes
-            .get(i + 7)
-            .is_some_and(|&c| is_ident_byte(c) || c == b'.');
-        if prev_ok && next_ok && bytes.get(i..i + 7) == Some(b"L10nKey") {
-            let mut pos = i + 7 + usize::from(bytes.get(i + 7) == Some(&b'?'));
-            pos = skip_ws_and_comments(bytes, pos);
-            let var_end = scan_ident_end(bytes, pos);
-            if let Some(var) = (var_end > pos).then(|| src.get(pos..var_end)).flatten()
-                && !matches!(var, "values" | "tryFromKey")
-            {
-                vars.insert(var);
-            }
-            i = var_end.max(i + 7);
-            continue;
+        let mut pos = i + 7 + usize::from(bytes.get(i + 7) == Some(&b'?'));
+        pos = skip_ws_and_comments(bytes, pos);
+        let var_end = scan_ident_end(bytes, pos);
+        if let Some(var) = (var_end > pos).then(|| src.get(pos..var_end)).flatten()
+            && !matches!(var, "values" | "tryFromKey")
+        {
+            vars.insert(var);
         }
-        i += 1;
     }
     vars
 }
@@ -133,28 +148,17 @@ fn collect_l10n_key_vars(src: &str) -> BTreeSet<&str> {
 fn scan_direct_t_calls(
     rel: &str,
     src: &str,
+    t_call_spans: &[(usize, usize)],
     by_ident: &IdentPlaceholderMap<'_>,
     checked_key_spans: &mut Vec<(usize, usize)>,
     findings: &mut Vec<Finding>,
 ) {
     let bytes = src.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let next = skip_comment_or_string(bytes, i);
-        if next > i {
-            i = next;
-            continue;
-        }
-        let Some(open_paren) = match_direct_t_call(bytes, i) else {
-            i += 1;
-            continue;
-        };
+    for &(i, open_paren) in t_call_spans {
         let Some(close_paren) = find_matching_delim(bytes, open_paren, b'(', b')') else {
-            i = open_paren + 1;
             continue;
         };
         let Some(inner) = src.get(open_paren + 1..close_paren) else {
-            i = open_paren + 1;
             continue;
         };
         let args = split_top_level_commas(inner);
@@ -165,51 +169,39 @@ fn scan_direct_t_calls(
             let line = line_number_at(src, i);
             validate_direct_t_args(rel, line, &idents, args.get(1).copied(), by_ident, findings);
         }
-        i = open_paren + 1;
     }
 }
 
 fn scan_helper_map_calls(
     rel: &str,
     src: &str,
+    l10n_key_offsets: &[usize],
     by_ident: &IdentPlaceholderMap<'_>,
     checked_key_spans: &[(usize, usize)],
     findings: &mut Vec<Finding>,
 ) {
     let bytes = src.as_bytes();
-    let marker = b"L10nKey.";
-    let mut i = 0;
-    while i < bytes.len() {
-        let next = skip_comment_or_string(bytes, i);
-        if next > i {
-            i = next;
+    for &i in l10n_key_offsets {
+        if bytes.get(i + 7) != Some(&b'.') {
             continue;
         }
-        if bytes.get(i..i + marker.len()) != Some(marker) {
-            i += 1;
-            continue;
-        }
-        let ident_start = i + marker.len();
+        let ident_start = i + 8;
         let ident_end = scan_ident_end(bytes, ident_start);
         if ident_end == ident_start
             || checked_key_spans
                 .iter()
                 .any(|&(s, e)| i >= s && ident_end <= e)
         {
-            i = ident_end.max(i + 1);
             continue;
         }
         let Some(ident) = src.get(ident_start..ident_end) else {
-            i = ident_end;
             continue;
         };
         if matches!(ident, "tryFromKey" | "values") {
-            i = ident_end;
             continue;
         }
         let after_ident = skip_ws_and_comments(bytes, ident_end);
         if bytes.get(after_ident) != Some(&b',') {
-            i = ident_end;
             continue;
         }
         let mut arg_pos = skip_ws_and_comments(bytes, after_ident + 1);
@@ -227,7 +219,6 @@ fn scan_helper_map_calls(
             let line = line_number_at(src, i);
             validate_keys_against_map(rel, line, &[ident.to_owned()], &parsed, by_ident, findings);
         }
-        i = ident_end;
     }
 }
 

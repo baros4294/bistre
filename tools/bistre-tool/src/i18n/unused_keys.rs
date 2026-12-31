@@ -7,7 +7,6 @@ use crate::Finding;
 use crate::workspace::WorkspaceIndex;
 
 use super::codegen::key_to_dart_ident;
-use super::dart_lexer::scan_ident_end;
 use super::{CATALOG_DIR, CATALOG_SUFFIX};
 
 /// Verified dynamic localization key prefixes constructed at runtime rather than
@@ -99,9 +98,11 @@ pub(super) fn collect_prod_key_refs(idx: &WorkspaceIndex) -> (BTreeSet<String>, 
     let mut idents = BTreeSet::new();
     let mut literals = BTreeSet::new();
 
-    for (_, src) in idx.dart_lib_files() {
-        extract_l10n_idents(src, &mut idents);
-        extract_key_literals(src, true, &mut literals);
+    for (rel, _) in idx.dart_lib_files() {
+        if let Some(dart_idx) = idx.dart_file_index(rel) {
+            idents.extend(dart_idx.l10n_key_idents.iter().cloned());
+            literals.extend(dart_idx.dotted_string_literals.iter().cloned());
+        }
     }
 
     for (rel, src) in &idx.files {
@@ -119,22 +120,6 @@ pub(super) fn collect_prod_key_refs(idx: &WorkspaceIndex) -> (BTreeSet<String>, 
     }
 
     (idents, literals)
-}
-
-fn extract_l10n_idents(src: &str, out: &mut BTreeSet<String>) {
-    let marker = "L10nKey.";
-    let bytes = src.as_bytes();
-    let mut from = 0;
-    while let Some(rel) = src.get(from..).and_then(|s| s.find(marker)) {
-        let start = from + rel + marker.len();
-        let end = scan_ident_end(bytes, start);
-        if end > start
-            && let Some(ident) = src.get(start..end)
-        {
-            out.insert(ident.to_owned());
-        }
-        from = end;
-    }
 }
 
 fn extract_key_literals(src: &str, single_quotes: bool, out: &mut BTreeSet<String>) {
