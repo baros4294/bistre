@@ -97,7 +97,19 @@ fn bistre_ffi_keeps_bistre_core_default_features_disabled() -> Result<(), std::i
         ffi_toml.contains(
             "bistre-core = { workspace = true, optional = true, default-features = false }"
         ),
-        "bistre-ffi must keep default-features = false on bistre-core so Android omits desktop-host"
+        "bistre-ffi must keep default-features = false on bistre-core so Android omits desktop-host and replay-harness"
+    );
+    Ok(())
+}
+
+#[test]
+fn bistre_daemon_keeps_bistre_core_default_features_disabled() -> Result<(), std::io::Error> {
+    let daemon_toml = read_src("../bistre-daemon/Cargo.toml")?;
+    assert!(
+        daemon_toml.contains(
+            r#"bistre-core = { workspace = true, default-features = false, features = ["daemon-server", "desktop-host"] }"#
+        ),
+        "bistre-daemon must keep default-features = false on bistre-core so production builds omit replay-harness"
     );
     Ok(())
 }

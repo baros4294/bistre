@@ -155,7 +155,7 @@ fn configure_sqlite_connection_with_sync(
 /// parsing while still guaranteeing `synchronous = FULL` before the first write.
 pub(crate) fn apply_deferred_writer_pragmas(conn: &Connection) -> BistreResult<()> {
     crate::fail_point_bail!("apply_deferred_writer_pragmas");
-    #[cfg(feature = "failpoints")]
+    #[cfg(any(test, feature = "failpoints"))]
     if let Some(path) = conn.path() {
         crate::fail_point_bail!(&format!("apply_deferred_writer_pragmas:{path}"));
     }

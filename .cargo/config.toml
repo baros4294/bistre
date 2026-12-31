@@ -17,6 +17,11 @@ CFLAGS_x86_64_unknown_linux_gnu = "-ffunction-sections -fdata-sections -fno-unwi
 # so /OPT:REF and /OPT:ICF can discard unreferenced native symbols in Windows release builds.
 CFLAGS_x86_64_pc_windows_msvc = "/Gy /Gw"
 
+[target.x86_64-pc-windows-msvc]
+# Use the toolchain-bundled `rust-lld` linker stably on Windows MSVC to cut incremental links ~2x.
+# Shipping release scripts override `RUSTFLAGS` explicitly when invoking MSVC link flags.
+rustflags = ["-C", "linker=rust-lld", "-C", "linker-flavor=lld-link"]
+
 [target.x86_64-unknown-linux-gnu]
 # Pack relative relocations (RELR, glibc 2.36+), GC unused sections, and hide static lib symbols.
 # Do not pass force-unwind-tables=no or --no-eh-frame-hdr here: bistre-ffi uses panic = "unwind".

@@ -41,7 +41,7 @@ regex-lite = "0.1"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 uuid = { version = "1.18", default-features = false, features = ["std", "v7"] }
 tracing = { version = "0.1", default-features = false, features = ["std", "release_max_level_info"] }
-zeroize = { version = "1.8", features = ["derive"] }
+zeroize = "1.8"
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
 getrandom = "0.4.3"
@@ -144,14 +144,36 @@ unused_workspace_package_fields = "deny"
 missing_lints_inheritance = "deny"
 redundant_homepage = "deny"
 
-# Disk & linker-RAM containment (Spec 11 §4): line tables for Bistre crates, no debuginfo and
-# optimized code for third-party dependencies. Keeps `target/` within the 4.0 GiB budget.
+# Disk, linker-RAM, and compile-time balance (Spec 11 §4): line tables for Bistre crates,
+# `opt-level = 0` + no debuginfo for third-party deps (keeping proc-macros and `sqlite3.c` fast),
+# with `opt-level = 2` selectively retained on hot crypto crates and `bistre-tool`.
 [profile.dev]
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
-opt-level = 2
+opt-level = 0
 debug = false
+
+[profile.dev.package.argon2]
+opt-level = 2
+
+[profile.dev.package.blake2]
+opt-level = 2
+
+[profile.dev.package.blake3]
+opt-level = 2
+
+[profile.dev.package.chacha20]
+opt-level = 2
+
+[profile.dev.package.chacha20poly1305]
+opt-level = 2
+
+[profile.dev.package.poly1305]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
 
 [profile.dev.package.bistre-tool]
 opt-level = 2
@@ -168,6 +190,14 @@ codegen-units = 4
 panic = "unwind"
 strip = "symbols"
 opt-level = 3
+
+[profile.release-ci]
+inherits = "release"
+opt-level = 2
+lto = "off"
+codegen-units = 16
+strip = "none"
+debug = false
 
 [profile.release-daemon]
 inherits = "release"
