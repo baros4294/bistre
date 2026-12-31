@@ -5,10 +5,7 @@
 
 use serde_json::{Value, json};
 
-use super::{
-    get_checkpoint_blob, init_runtime, reclaim_idle_memory, rpc_call, rpc_call_bin,
-    shutdown_runtime,
-};
+use super::{init_runtime, reclaim_idle_memory, rpc_call, rpc_call_bin, shutdown_runtime};
 use crate::state::TEST_ENGINE_SERIAL_LOCK as CONTRACT_LOCK;
 
 #[path = "lifecycle_tests.rs"]
@@ -135,7 +132,6 @@ async fn assert_lightweight_queries_contract(thread_id: &str, node_id: &str) -> 
         .await?,
     )?;
     assert_eq!(checkpoints, Vec::new());
-    assert_eq!(get_checkpoint_blob("missing-cp".to_owned()).await?, None);
 
     assert_boot_snapshot_contract(thread_id).await
 }

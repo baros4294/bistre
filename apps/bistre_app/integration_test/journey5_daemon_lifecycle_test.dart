@@ -22,16 +22,11 @@ Future<EngineProvider> _configureLoopbackProvider(
     iconSlug: 'ollama',
     customIconPath: '',
   );
-  await gateway.saveSettings(
-    EngineSettings(
-      theme: 'warm_sepia',
-      trustPreset: 'strict',
-      walletDailyCeilingMicros: null,
-      fontSizePx: 16,
-      lineHeightBps: 16500,
-      activeProviderId: provider.id,
-      activeModelId: 'daemon-j5-model',
-    ),
+  await gateway.applySettingMutation(
+    EngineSettingMutation.textValue('active_provider_id', provider.id),
+  );
+  await gateway.applySettingMutation(
+    const EngineSettingMutation.textValue('active_model_id', 'daemon-j5-model'),
   );
   return provider;
 }
@@ -239,7 +234,10 @@ void main() {
       await ctrl2.lifecycleController.bootstrap(tmpDir.path);
 
       expect((await gateway.getHealth()).statusKey, 'diag.ok');
-      expect(await gateway.loadDraft(threadId), draftText);
+      final snap = await gateway.loadThreadSnapshot(
+        EngineThreadSnapshotRequest(threadId: threadId),
+      );
+      expect(snap.draft, draftText);
 
       server.nextChunks = const <String>[
         'Turn succeeded after daemon restart.',

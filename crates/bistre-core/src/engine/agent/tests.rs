@@ -1150,7 +1150,7 @@ fn agent_production_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn s
         if !is_rs || name_str == "tests.rs" || name_str.ends_with("_tests.rs") {
             continue;
         }
-        let source = std::fs::read_to_string(entry.path())?;
+        let source = bistre_protocol::read_bounded_to_string(&entry.path(), 16 * 1024 * 1024)?;
         let sloc = count_prod_sloc(&source);
         checked += 1;
         if !(MIN_PROD_SLOC..=MAX_PROD_SLOC).contains(&sloc) {
@@ -1204,7 +1204,7 @@ async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
             .create_agent_run(crate::CreateAgentRunParams {
                 thread_id: thread.id.clone(),
                 parent_run_id: None,
-                root_node_id: Some(user.id),
+                root_node_id: Some(user.id.clone()),
                 mode: bistre_protocol::ThreadMode::Act,
                 max_steps: 4,
                 unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
@@ -1252,7 +1252,7 @@ async fn stop_previous_run_cancels_parked_runs_fails_unfinished_intents()
             },
         )?;
 
-        engine.clear_thread_messages(thread.id.clone()).await?;
+        engine.delete_from_node(thread.id.clone(), user.id).await?;
 
         let stored = engine
             .storage

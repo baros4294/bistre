@@ -686,9 +686,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
     let thread = engine
         .create_thread(None, "Goal".to_owned(), ThreadMode::Act, None, None)
         .await?;
-    engine
-        .set_thread_goal(thread.id.clone(), "Port the parser".to_owned())
-        .await?;
+    goal::set_objective(&engine.storage, &thread.id, "Port the parser")?;
     let mut rx = engine.subscribe_events();
     engine
         .send_and_stream_reply(thread.id.clone(), None, "Start".to_owned())
@@ -993,7 +991,7 @@ fn prod_hardened_core_modules_have_zero_serde_json_value_dom() -> TestResult {
     let mut violations = Vec::new();
     for rel in guarded_files {
         let path = crate_root.join(rel);
-        let source = std::fs::read_to_string(&path)?;
+        let source = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         let lines: Vec<&str> = source.lines().collect();
         for (idx, line) in lines.iter().enumerate() {
             let trimmed = line.trim();
@@ -1042,7 +1040,7 @@ fn prod_hardened_tool_modules_have_zero_ad_hoc_json_dom_probing() -> TestResult 
     let mut violations = Vec::new();
     for rel in guarded_files {
         let path = crate_root.join(rel);
-        let source = std::fs::read_to_string(&path)?;
+        let source = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         let lines: Vec<&str> = source.lines().collect();
         for (idx, line) in lines.iter().enumerate() {
             let trimmed = line.trim();

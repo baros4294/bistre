@@ -167,21 +167,3 @@ pub extern "C" fn bistre_audio_stop_mic_capture(req_id: u64, cb: BistreAsyncCall
         report_panic(req_id, cb);
     }
 }
-
-/// Runs the desktop FFI audio self-test probe and returns JSON `AudioProbeReport`.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub extern "C" fn bistre_audio_probe(req_id: u64, cb: BistreAsyncCallback) {
-    if catch_unwind(AssertUnwindSafe(|| {
-        #[cfg(any(windows, target_os = "linux"))]
-        spawn_async(req_id, cb, async move {
-            result_string(audio::audio_probe().await)
-        });
-        #[cfg(not(any(windows, target_os = "linux")))]
-        finish_unsupported_audio(req_id, cb);
-    }))
-    .is_err()
-    {
-        report_panic(req_id, cb);
-    }
-}

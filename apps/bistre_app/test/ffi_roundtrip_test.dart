@@ -13,7 +13,6 @@ import 'package:bistre_app/bridge/api.dart'
         DesktopAudioVolume,
         audioListDevices,
         audioPlayWavBytes,
-        audioProbe,
         audioSetVolume,
         audioStartMicCapture,
         audioStopMicCapture,
@@ -281,7 +280,6 @@ void main() {
         await gateway.listUnreadDoneSummary(),
         isA<List<EngineUnreadDoneEntry>>(),
       );
-      expect(await gateway.getCheckpointBlob('missing-cp'), isNull);
       final hits = await gateway.searchNodes('native', threadId: thread.id);
       expect(hits.first.nodeId, userNode.id);
     },
@@ -338,7 +336,10 @@ void main() {
         (await gateway.listProviders()).any((p) => p.id == 'anthropic'),
         isFalse,
       );
-      expect(await gateway.loadDraft(thread.id), draftText);
+      final reopenedSnap = await gateway.loadThreadSnapshot(
+        EngineThreadSnapshotRequest(threadId: thread.id),
+      );
+      expect(reopenedSnap.draft, draftText);
 
       final reloadedSettings = await gateway.loadSettings();
       expect(
@@ -402,7 +403,10 @@ void main() {
       );
       expect(await gateway.listExcludedNodes(thread.id), <String>[n2.id]);
       await gateway.setContextStartPin(threadId: thread.id, nodeId: n1.id);
-      expect(await gateway.getContextStartPin(thread.id), n1.id);
+      final pinSnap = await gateway.loadThreadSnapshot(
+        EngineThreadSnapshotRequest(threadId: thread.id),
+      );
+      expect(pinSnap.contextStartPin, n1.id);
 
       await gateway.setKvMeta('ffi.probe.key', 'probe-val');
       expect(await gateway.getKvMeta('ffi.probe.key'), 'probe-val');
@@ -544,22 +548,6 @@ void main() {
           );
         }
         await BistreHostBridge.stopAudioPlayback();
-
-        final report = await audioProbe();
-        expect(
-          report.backend == 'linux-pulse-alsa' || report.backend == 'wasapi',
-          isTrue,
-        );
-        expect(report.outputDevices, greaterThanOrEqualTo(0));
-        expect(report.inputDevices, greaterThanOrEqualTo(0));
-        expect(
-          report.playback == 'ok' || _isStructuredAudioError(report.playback),
-          isTrue,
-        );
-        expect(
-          report.capture == 'ok' || _isStructuredAudioError(report.capture),
-          isTrue,
-        );
       },
     );
 
@@ -663,64 +651,57 @@ void main() {
       },
     );
 
-    test(
-      'Journey 4 offline/error recovery: corrupt/truncated WAV, missing',
-      () async {
-        final malformedInputs = <Uint8List>[
-          Uint8List.fromList(const <int>[1, 2, 3, 4]),
-          Uint8List(44),
-          _buildSilentPcm16Wav(durationMs: 0),
-          _buildCorruptTagWav(),
-        ];
+    test('Journey 4 offline/error recovery: corrupt/truncated WAV, missing', () async {
+      final malformedInputs = <Uint8List>[
+        Uint8List.fromList(const <int>[1, 2, 3, 4]),
+        Uint8List(44),
+        _buildSilentPcm16Wav(durationMs: 0),
+        _buildCorruptTagWav(),
+      ];
 
-        for (final badWav in malformedInputs) {
-          await expectLater(
-            () => audioPlayWavBytes(wavBytes: badWav),
-            throwsA(
-              predicate<Object>(
-                (e) =>
-                    _isStructuredAudioError('$e') &&
-                    '$e'.contains('Audio playback failed:'),
-              ),
+      for (final badWav in malformedInputs) {
+        await expectLater(
+          () => audioPlayWavBytes(wavBytes: badWav),
+          throwsA(
+            predicate<Object>(
+              (e) =>
+                  _isStructuredAudioError('$e') &&
+                  '$e'.contains('Audio playback failed:'),
             ),
-          );
-        }
-
-        final bridgeRejected = await BistreHostBridge.playWavBytes(
-          malformedInputs.first,
-          waitForCompletion: true,
+          ),
         );
-        expect(bridgeRejected, isFalse);
+      }
+
+      final bridgeRejected = await BistreHostBridge.playWavBytes(
+        malformedInputs.first,
+        waitForCompletion: true,
+      );
+      expect(bridgeRejected, isFalse);
+      _expectStructuredAudioError(
+        lastHostAudioError?.message ?? '',
+        allowedPrefixes: const <String>['Audio playback failed:'],
+      );
+
+      final bridgeMicOk = await BistreHostBridge.startMicCapture();
+      if (bridgeMicOk) {
+        await BistreHostBridge.stopMicCapture();
+      } else {
         _expectStructuredAudioError(
           lastHostAudioError?.message ?? '',
-          allowedPrefixes: const <String>['Audio playback failed:'],
+          allowedPrefixes: const <String>[
+            'Microphone capture failed:',
+            'Microphone permission denied:',
+          ],
         );
+      }
 
-        final bridgeMicOk = await BistreHostBridge.startMicCapture();
-        if (bridgeMicOk) {
-          await BistreHostBridge.stopMicCapture();
-        } else {
-          _expectStructuredAudioError(
-            lastHostAudioError?.message ?? '',
-            allowedPrefixes: const <String>[
-              'Microphone capture failed:',
-              'Microphone permission denied:',
-            ],
-          );
-        }
-
-        // Verify clean recovery after errors: volume, devices, and probe remain healthy.
-        final recoveredVol = await audioSetVolume(volume: 0.6);
-        _expectVolume(recoveredVol, 0.6, muted: false);
-        await audioSetVolume(volume: 1.0);
-        final devices = await audioListDevices();
-        expect(devices, isA<List<DesktopAudioDevice>>());
-        final report = await audioProbe();
-        expect(report.backend, isNotEmpty);
-        expect(report.playback, isNot(contains('MissingPluginException')));
-        expect(report.capture, isNot(contains('MissingPluginException')));
-      },
-    );
+      // Verify clean recovery after errors: volume and devices remain healthy.
+      final recoveredVol = await audioSetVolume(volume: 0.6);
+      _expectVolume(recoveredVol, 0.6, muted: false);
+      await audioSetVolume(volume: 1.0);
+      final devices = await audioListDevices();
+      expect(devices, isA<List<DesktopAudioDevice>>());
+    });
   });
 
   test(
@@ -948,19 +929,17 @@ _streamOneLoopbackTurn(
     iconSlug: 'ollama',
     customIconPath: '',
   );
-  await gateway.saveSettings(
-    EngineSettings(
-      theme: 'night',
-      locale: 'vi',
-      trustPreset: 'strict',
-      walletDailyCeilingMicros: null,
-      fontSizePx: 18,
-      lineHeightBps: 17500,
-      readingWidthPx: 880,
-      activeProviderId: custom.id,
-      activeModelId: 'local-ffi-model',
-    ),
-  );
+  for (final mutation in <EngineSettingMutation>[
+    const EngineSettingMutation.textValue('theme', 'night'),
+    const EngineSettingMutation.textValue('locale', 'vi'),
+    const EngineSettingMutation.boolValue('wallet_unlimited', true),
+    const EngineSettingMutation.intValue('font_size_px', 18),
+    const EngineSettingMutation.intValue('reading_width_px', 880),
+    EngineSettingMutation.textValue('active_provider_id', custom.id),
+    const EngineSettingMutation.textValue('active_model_id', 'local-ffi-model'),
+  ]) {
+    await gateway.applySettingMutation(mutation);
+  }
   final thread = await gateway.createThread(
     'Live FFI Chat',
     'chat',

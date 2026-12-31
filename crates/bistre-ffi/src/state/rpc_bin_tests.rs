@@ -294,8 +294,8 @@ fn local_stt_methods_pass_through_rpc_bytes_and_reject_mismatches() {
 fn rpc_bin_methods_match_core_binary_rpc_handlers_exactly() {
     use std::collections::BTreeSet;
 
-    // Dedicated C-ABI FFI symbols (`bistre_synthesize_speech`, `bistre_get_checkpoint_blob`)
-    // that bypass `rpc_bin` while still using binary payload frames inside `bistre-core`.
+    // Binary core handlers bypassed or unexposed by `rpc_bin` (`bistre_synthesize_speech`
+    // uses a dedicated C-ABI symbol; `get_checkpoint_blob` is daemon/internal-only).
     const DEDICATED_FFI_BINARY_SYMBOLS: &[&str] = &["get_checkpoint_blob", "synthesize_speech"];
 
     let ffi_methods: BTreeSet<&str> = rpc_bin_method_names().collect();

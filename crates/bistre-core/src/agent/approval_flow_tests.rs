@@ -217,9 +217,12 @@ async fn approving_one_chat_never_releases_another_chat_with_same_call_id() -> T
     ws.set_workspace(&dir_a).await?;
     assert!(respond(&ws, &req_a, ToolApprovalDecision::ApproveOnce).await?);
     assert_eq!(finish(&mut rx, &thread_a).await?, 0);
-    assert_eq!(std::fs::read_to_string(dir_a.join("note.txt"))?, "from-a\n");
     assert_eq!(
-        std::fs::read_to_string(dir_b.join("note.txt"))?,
+        bistre_protocol::read_bounded_to_string(&dir_a.join("note.txt"), 16 * 1024 * 1024)?,
+        "from-a\n"
+    );
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir_b.join("note.txt"), 16 * 1024 * 1024)?,
         "hello\n",
         "chat B's call must still be waiting, untouched"
     );
@@ -229,7 +232,10 @@ async fn approving_one_chat_never_releases_another_chat_with_same_call_id() -> T
         "chat B's waiter must still exist"
     );
     assert_eq!(finish(&mut rx, &thread_b).await?, 0);
-    assert_eq!(std::fs::read_to_string(dir_b.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir_b.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     drop((server_a.finish().await, server_b.finish().await));
     Ok(())
 }
@@ -294,7 +300,10 @@ async fn approve_for_chat_covers_the_exact_call_only() -> TestResult {
         .ok_or("an edit with different arguments must ask again")?;
     assert!(respond(&ws, &second, ToolApprovalDecision::Deny).await?);
     assert_eq!(finish(&mut rx, &thread).await?, 0);
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hi\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hi\n"
+    );
     drop(server.finish().await);
     Ok(())
 }
@@ -323,7 +332,10 @@ async fn a_denied_call_is_not_asked_again_in_the_same_run() -> TestResult {
         0,
         "the identical retry must be refused without a second prompt"
     );
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     let seen = server.finish().await;
     assert_eq!(seen.len(), 3, "the model still gets its answer and replies");
     let replay = String::from_utf8_lossy(&seen.get(2).ok_or("turn 3")?.body).into_owned();
@@ -350,7 +362,10 @@ async fn stop_ends_the_run_without_another_request() -> TestResult {
     let req = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
     assert!(respond(&ws, &req, ToolApprovalDecision::Stop).await?);
     assert_eq!(finish(&mut rx, &thread).await?, 0);
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     assert_eq!(
         server.finish().await.len(),
         1,
@@ -453,7 +468,10 @@ async fn an_unreadable_permission_map_blocks_everything_but_reads() -> TestResul
         0,
         "no approval is even offered"
     );
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     let seen = server.finish().await;
     let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
     assert!(replay.contains("blocked by security policy"), "{replay}");
@@ -480,7 +498,10 @@ async fn malformed_tool_arguments_are_an_error_not_an_empty_call() -> TestResult
     let seen = server.finish().await;
     let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
     assert!(replay.contains("not valid JSON"), "{replay}");
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     Ok(())
 }
 
@@ -512,7 +533,10 @@ async fn pre_tool_hooks_need_approval_a_failing_one_blocks_the_call() -> TestRes
     let req = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
     assert!(respond(&ws, &req, ToolApprovalDecision::ApproveOnce).await?);
     assert_eq!(finish(&mut rx, &thread).await?, 0);
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
 
     let status = ws
         .engine
@@ -530,7 +554,7 @@ async fn pre_tool_hooks_need_approval_a_failing_one_blocks_the_call() -> TestRes
     assert!(respond(&ws, &req, ToolApprovalDecision::ApproveOnce).await?);
     assert_eq!(finish(&mut rx, &thread).await?, 0);
     assert_eq!(
-        std::fs::read_to_string(dir.join("note.txt"))?,
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
         "hello\n",
         "a failing pre-tool hook blocks the call"
     );
@@ -575,7 +599,10 @@ async fn plan_mode_refuses_every_write_even_when_the_model_calls_one() -> TestRe
         .send_and_stream_reply(thread.clone(), None, "edit".to_owned())
         .await?;
     assert_eq!(finish(&mut rx, &thread).await?, 0, "no approval is offered");
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     let seen = server.finish().await;
     let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
     assert!(replay.contains("read-only"), "{replay}");
@@ -620,7 +647,10 @@ async fn deleting_a_file_asks_even_when_edits_are_allowed() -> TestResult {
         .await?
         .ok_or("the delete was never offered for approval")?;
     assert_eq!(req.call, "call_2", "the edit ran without asking");
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hi\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hi\n"
+    );
     respond(&ws, &req, ToolApprovalDecision::Deny).await?;
     assert_eq!(finish(&mut rx, &thread).await?, 0);
     assert!(std::fs::symlink_metadata(dir.join("note.txt")).is_ok());
@@ -830,7 +860,10 @@ async fn a_scheduled_run_under_skip_refuses_approvals_goes_on() -> TestResult {
         0,
         "nothing waits for the user"
     );
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     let seen = server.finish().await;
     assert_eq!(seen.len(), 2);
     let replay = String::from_utf8_lossy(&seen.get(1).ok_or("turn 2")?.body).into_owned();
@@ -858,7 +891,10 @@ async fn a_scheduled_sandbox_run_edits_its_worktree_without_asking() -> TestResu
         0,
         "the worktree edit needs no approval"
     );
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     let runs = ws
         .engine
         .list_agent_runs(Some(thread.clone()), false, 10)
@@ -869,7 +905,10 @@ async fn a_scheduled_sandbox_run_edits_its_worktree_without_asking() -> TestResu
         .ok_or("the run records its worktree")?;
     assert!(worktree.contains("scheduled_worktrees"), "{worktree}");
     assert_eq!(
-        std::fs::read_to_string(Path::new(&worktree).join("note.txt"))?,
+        bistre_protocol::read_bounded_to_string(
+            &Path::new(&worktree).join("note.txt"),
+            16 * 1024 * 1024
+        )?,
         "hi\n"
     );
     drop(server.finish().await);
@@ -890,7 +929,10 @@ async fn sandbox_auto_without_a_worktree_waits_for_the_user() -> TestResult {
     let asked = next_request(&mut rx, &thread).await?.ok_or("never asked")?;
     assert!(respond(&ws, &asked, ToolApprovalDecision::Deny).await?);
     finish(&mut rx, &thread).await?;
-    assert_eq!(std::fs::read_to_string(dir.join("note.txt"))?, "hello\n");
+    assert_eq!(
+        bistre_protocol::read_bounded_to_string(&dir.join("note.txt"), 16 * 1024 * 1024)?,
+        "hello\n"
+    );
     drop(server.finish().await);
     Ok(())
 }

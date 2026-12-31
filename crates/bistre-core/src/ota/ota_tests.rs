@@ -547,8 +547,9 @@ async fn reinstall_allows_same_version_writes_signed_receipt() -> TestResult {
     server.await?;
     assert!(std::fs::metadata(&staged).is_ok_and(|m| m.is_file()));
     let receipt_path = dir.path().join("ota_staging").join("staged.json");
-    let receipt: StagedUpdateReceipt =
-        serde_json::from_str(&std::fs::read_to_string(&receipt_path)?)?;
+    let receipt: StagedUpdateReceipt = serde_json::from_str(
+        &bistre_protocol::read_bounded_to_string(&receipt_path, 16 * 1024 * 1024)?,
+    )?;
     assert_eq!(receipt.version, "0.1.2");
     assert_eq!(receipt.sha256, digest);
     assert!(receipt.reinstall);

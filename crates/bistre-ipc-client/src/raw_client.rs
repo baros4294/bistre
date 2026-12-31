@@ -432,7 +432,7 @@ mod tests {
             let mut files = Vec::new();
             collect_prod_rs_files(&workspace_root.join(rel), &mut files)?;
             for file in files {
-                let source = std::fs::read_to_string(&file)?;
+                let source = bistre_protocol::read_bounded_to_string(&file, 16 * 1024 * 1024)?;
                 let lines: Vec<&str> = source.lines().collect();
                 for (idx, line) in lines.iter().enumerate() {
                     let trimmed = line.trim();

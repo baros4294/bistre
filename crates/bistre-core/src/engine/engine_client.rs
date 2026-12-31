@@ -105,13 +105,11 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Json fn delete_node(thread_id: String, node_id: String) -> ();
             Work Mutating Bin fn fork_thread(thread_id: String, node_id: String) -> ThreadSummary;
             Work Mutating Json fn delete_from_node(thread_id: String, node_id: String) -> ();
-            Work Mutating Json fn clear_thread_messages(thread_id: String) -> ();
             Reply Mutating Json fn set_node_excluded(thread_id: String, node_id: String, excluded: bool) -> Vec<String>;
             Reply Idempotent Json fn list_excluded_nodes(thread_id: String) -> Vec<String>;
             Work Mutating Bin fn edit_reply(thread_id: String, node_id: String, content: String) -> NodeRecord;
             Work Mutating Json fn ask_side_question(thread_id: String, question: String) -> String;
             Reply Idempotent Bin fn get_thread_goal(thread_id: String) -> Option<ThreadGoal>;
-            Reply Mutating Bin fn set_thread_goal(thread_id: String, objective: String) -> Option<ThreadGoal>;
             Reply Idempotent BinExtra fn raw_exchange(request_id: String) -> Option<RawExchange>;
             Reply Idempotent Json fn diagnostic_log() -> String;
             Reply Mutating Json fn clear_diagnostic_log() -> ();
@@ -152,7 +150,6 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent BinExtra fn load_draft(thread_id: String) -> Option<DraftRecord>;
             Reply Idempotent Bin fn load_settings() -> AppSettings;
             Reply Mutating Bin fn save_settings(settings: AppSettings) -> AppSettings;
-            Reply Idempotent Json fn wallet_spend_micros() -> MoneyMicros;
             Reply Idempotent BinExtra fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
             Reply Idempotent BinExtra fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
             Reply Idempotent Bin fn list_agent_runs(thread_id: Option<String>, only_active: bool, limit: u32) -> Vec<AgentRunRecord>;

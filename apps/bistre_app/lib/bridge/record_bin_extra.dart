@@ -341,13 +341,6 @@ EngineSearchHit _readSearchHit(BinReader r) => EngineSearchHit(
 List<EngineSearchHit> decodeSearchHitsBin(Uint8List bytes) =>
     decodeBinList(bytes, _readSearchHit);
 
-String? decodeOptDraftTextBin(Uint8List bytes) {
-  final r = BinReader(bytes);
-  final value = r.readOptString();
-  r.finish();
-  return value;
-}
-
 List<EngineGroundingSource> decodeThreadGroundingBin(Uint8List bytes) =>
     decodeBinFull(bytes, readGroundingBin);
 

@@ -33,7 +33,10 @@ fn chats_their_files_round_trip_through_a_zip() -> TestResult {
     let dest = StorageHandle::open(dest_dir.path().join("b.sqlite"))?;
     assert_eq!(import_chats_zip(&dest, dest_dir.path(), &zip_path)?, 1);
     let blob = dest_dir.path().join(&att.blob_rel_path);
-    assert_eq!(std::fs::read(blob)?, b"png");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&blob, 16 * 1024 * 1024)?,
+        b"png"
+    );
     let imported = dest.list_threads(None)?;
     let [imported_thread] = imported.as_slice() else {
         return Err("expected 1 imported thread".into());
@@ -131,7 +134,10 @@ fn duplicate_zip_attachment_entries_succeed_valid_fail_before() -> TestResult {
     let dest_ok = StorageHandle::open(dest_ok_dir.path().join("ok.sqlite"))?;
     assert_eq!(import_chats_zip(&dest_ok, dest_ok_dir.path(), &dup_ok)?, 1);
     assert_eq!(
-        std::fs::read(dest_ok_dir.path().join(&att.blob_rel_path))?,
+        bistre_protocol::read_bounded_bytes(
+            &dest_ok_dir.path().join(&att.blob_rel_path),
+            16 * 1024 * 1024
+        )?,
         b"png-bytes"
     );
     assert_eq!(dest_ok.list_threads(None)?.len(), 1);
@@ -251,7 +257,10 @@ fn sqlite_import_failure_rolls_back_only_newly_promoted_blobs() -> TestResult {
     assert!(import_chats_zip(&dest, dest_dir.path(), &zip_path).is_err());
     assert_eq!(dest.list_threads(None)?, Vec::<ThreadSummary>::new());
     assert_eq!(
-        std::fs::read(dest_dir.path().join(&existing_att.blob_rel_path))?,
+        bistre_protocol::read_bounded_bytes(
+            &dest_dir.path().join(&existing_att.blob_rel_path),
+            16 * 1024 * 1024
+        )?,
         b"existing-blob"
     );
     assert_eq!(
@@ -326,7 +335,10 @@ fn cyclic_dag_sqlite_commit_failure_rolls_back_only_newly() -> TestResult {
     assert!(import_chats_zip(&dest, dest_dir.path(), &zip_path).is_err());
     assert_eq!(dest.list_threads(None)?, Vec::<ThreadSummary>::new());
     assert_eq!(
-        std::fs::read(dest_dir.path().join(&existing_att.blob_rel_path))?,
+        bistre_protocol::read_bounded_bytes(
+            &dest_dir.path().join(&existing_att.blob_rel_path),
+            16 * 1024 * 1024
+        )?,
         b"existing-blob"
     );
     assert_eq!(
@@ -364,7 +376,10 @@ fn imported_attachments_dir_blobs_use_private_permissions() -> TestResult {
     assert_eq!(import_chats_zip(&dest, dest_dir.path(), &zip_path)?, 1);
     let att_dir = dest_dir.path().join("attachments");
     let blob_path = dest_dir.path().join(&att.blob_rel_path);
-    assert_eq!(std::fs::read(&blob_path)?, b"secret-bytes");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&blob_path, 16 * 1024 * 1024)?,
+        b"secret-bytes"
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;

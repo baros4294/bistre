@@ -10,11 +10,11 @@ use crate::binary_ipc::{
 use super::{CustomThemeOverrides, UiPrefsRecord};
 
 pub(super) fn write_app_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> WireResult<()> {
-    write_settings_wire(w, s, true)
+    write_settings_wire(w, s)
 }
 
 pub(super) fn read_app_settings(r: &mut BinReader<'_>) -> WireResult<AppSettings> {
-    read_settings_wire(r, true)
+    read_settings_wire(r)
 }
 
 pub(crate) fn write_ui_prefs(w: &mut BinWriter<'_>, u: &UiPrefsRecord) -> WireResult<()> {

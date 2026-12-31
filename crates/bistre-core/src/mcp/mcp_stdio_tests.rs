@@ -442,7 +442,7 @@ async fn a_crashed_server_is_restarted_for_the_next_call() -> TestResult {
 /// Waits up to 10 s for `path` to hold a line starting with `prefix`.
 async fn wait_for_note(path: &Path, prefix: &str) -> Option<String> {
     for _ in 0..100 {
-        if let Ok(text) = std::fs::read_to_string(path)
+        if let Ok(text) = bistre_protocol::read_bounded_to_string(path, 16 * 1024 * 1024)
             && let Some(line) = text.lines().find(|l| l.starts_with(prefix))
         {
             return Some(line.to_owned());
@@ -674,7 +674,7 @@ async fn close_all_stdio_sessions_within_timeout_aborts_kills() -> TestResult {
 
     let clean = crate::mcp_stdio::close_all_stdio_sessions_within(Duration::from_millis(150)).await;
     assert!(!clean);
-    match std::fs::read_to_string(&notes) {
+    match bistre_protocol::read_bounded_to_string(&notes, 16 * 1024 * 1024) {
         Ok(content) => assert!(!content.contains("eof\n")),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(err.into()),
@@ -696,7 +696,7 @@ async fn reused_stdio_tools_call_never_retries_after_process_death() -> TestResu
         .ok_or("side-effecting tools/call must fail instead of retrying")?;
     assert_eq!(err.detail_code.as_deref(), Some("mcp_stdio_eof"));
 
-    let log = std::fs::read_to_string(&notes)?;
+    let log = bistre_protocol::read_bounded_to_string(&notes, 16 * 1024 * 1024)?;
     let calls = log.lines().filter(|line| *line == "die_once").count();
     assert_eq!(calls, 1, "tools/call must be sent exactly once");
 

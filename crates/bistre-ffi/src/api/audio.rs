@@ -183,20 +183,3 @@ pub async fn audio_stop_mic_capture() -> Result<(), String> {
         std::future::ready(Err(unsupported_platform_error())).await
     }
 }
-
-/// Runs the non-blocking FFI self-test audio probe and returns JSON.
-pub async fn audio_probe() -> Result<String, String> {
-    #[cfg(any(windows, target_os = "linux"))]
-    {
-        spawn_blocking_erased(|| {
-            let report = desktop_audio::desktop_audio().probe_self_test();
-            Ok(report.to_json())
-        })
-        .await
-        .map_err(|err| join_err("Audio probe failed", err))?
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        std::future::ready(Err(unsupported_platform_error())).await
-    }
-}

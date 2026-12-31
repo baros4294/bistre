@@ -71,12 +71,18 @@ fn rename_noreplace_refuses_overwrite_preserves_destination() -> io::Result<()> 
     write_test_file(&dst, b"existing-data")?;
 
     assert!(rename_noreplace(&src, &dst).is_err());
-    assert_eq!(std::fs::read(&dst)?, b"existing-data");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&dst, 16 * 1024 * 1024)?,
+        b"existing-data"
+    );
     assert!(std::fs::symlink_metadata(&src).is_ok());
 
     rename_noreplace(&src, &fresh)?;
     assert!(std::fs::symlink_metadata(&src).is_err());
-    assert_eq!(std::fs::read(&fresh)?, b"new-data");
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(&fresh, 16 * 1024 * 1024)?,
+        b"new-data"
+    );
     Ok(())
 }
 

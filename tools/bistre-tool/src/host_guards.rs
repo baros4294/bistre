@@ -41,7 +41,7 @@ pub(crate) const MONITORED_CHANNELS: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum HostPlatform {
+pub(crate) enum HostPlatform {
     Windows,
     Linux,
     Android,
@@ -88,8 +88,6 @@ const DESKTOP_HOST_PLATFORM_ALLOWLIST: &[(&str, &[HostPlatform])] = &[
     ("discardSavedFile", ANDROID_ONLY),
     ("installUpdate", ANDROID_ONLY),
     ("playWavBytes", ANDROID_ONLY),
-    ("startMicCapture", ANDROID_ONLY),
-    ("stopMicCapture", ANDROID_ONLY),
     ("stopVoiceDictation", ANDROID_ONLY),
     ("waitForDeferredMaintenance", ANDROID_ONLY),
     ("waitForFirstFrameDisplayed", ANDROID_ONLY),
@@ -104,6 +102,8 @@ const DESKTOP_HOST_PLATFORM_ALLOWLIST: &[(&str, &[HostPlatform])] = &[
     ("showNotification", WIN_ANDROID_HOSTS),
     ("speakTextAloud", WIN_ANDROID_HOSTS),
     ("consumePendingHandoffs", LINUX_ANDROID_HOSTS),
+    ("startMicCapture", LINUX_ANDROID_HOSTS),
+    ("stopMicCapture", LINUX_ANDROID_HOSTS),
 ];
 
 fn is_desktop_runner_file(rel: &str) -> bool {
@@ -157,11 +157,15 @@ pub fn scan_working_set_purge(rel: &str, text: &str, findings: &mut Vec<Finding>
     }
 }
 
-fn expected_hosts(channel: &str, method: &str) -> &'static [HostPlatform] {
+fn expected_hosts<'a>(
+    channel: &str,
+    method: &str,
+    allowlist: &'a [(&str, &'a [HostPlatform])],
+) -> &'a [HostPlatform] {
     if channel != CH_DESKTOP_HOST {
         return ANDROID_ONLY;
     }
-    for &(allowed_method, hosts) in DESKTOP_HOST_PLATFORM_ALLOWLIST {
+    for &(allowed_method, hosts) in allowlist {
         if allowed_method == method {
             return hosts;
         }
@@ -219,8 +223,17 @@ fn collect_native_handlers_from_index(
 }
 
 /// Verifies every `MethodChannel` method invoked in `apps/bistre_app/lib/platform/` is
-/// implemented by the expected native host handler(s) (`host-channel-method-parity`).
+/// implemented by the expected native host handler(s), and that `DESKTOP_HOST_PLATFORM_ALLOWLIST`
+/// has no unused entries or overly narrow exclusions (`host-channel-method-parity`).
 pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec<Finding>) {
+    check_host_channel_method_parity_with_allowlist(idx, DESKTOP_HOST_PLATFORM_ALLOWLIST, findings);
+}
+
+pub(crate) fn check_host_channel_method_parity_with_allowlist(
+    idx: &WorkspaceIndex,
+    allowlist: &[(&str, &[HostPlatform])],
+    findings: &mut Vec<Finding>,
+) {
     let mut dart_sources = Vec::new();
     let mut dart_consts = BTreeMap::new();
     for (rel, src) in &idx.files {
@@ -245,9 +258,13 @@ pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec
     }
 
     let handled = collect_native_handlers_from_index(idx);
+    let mut invoked_desktop_methods: BTreeSet<String> = BTreeSet::new();
     let mut reported: BTreeSet<(String, String, HostPlatform)> = BTreeSet::new();
     for inv in invocations {
-        for &host in expected_hosts(&inv.channel, &inv.method) {
+        if inv.channel == CH_DESKTOP_HOST {
+            invoked_desktop_methods.insert(inv.method.clone());
+        }
+        for &host in expected_hosts(&inv.channel, &inv.method, allowlist) {
             let is_handled = handled
                 .get(&(host, inv.channel.clone()))
                 .is_some_and(|set| set.contains(&inv.method));
@@ -263,6 +280,41 @@ pub fn check_host_channel_method_parity(idx: &WorkspaceIndex, findings: &mut Vec
                         host.label()
                     ),
                     "Implement the method in the missing native host handler or add an audited entry to `DESKTOP_HOST_PLATFORM_ALLOWLIST` in `tools/bistre-tool/src/host_guards.rs` (see `docs/ARCHITECTURE.md`).",
+                ));
+            }
+        }
+    }
+
+    for &(allowed_method, allowed_hosts) in allowlist {
+        if !invoked_desktop_methods.contains(allowed_method) {
+            findings.push(Finding::error(
+                "tools/bistre-tool/src/host_guards.rs",
+                1,
+                "host-channel-method-parity",
+                format!(
+                    "Unused host channel allowlist entry: MethodChannel `{CH_DESKTOP_HOST}` method `{allowed_method}` in `DESKTOP_HOST_PLATFORM_ALLOWLIST` is not invoked in `apps/bistre_app/lib/platform/`."
+                ),
+                "Remove the stale entry from `DESKTOP_HOST_PLATFORM_ALLOWLIST` in `tools/bistre-tool/src/host_guards.rs` (see `docs/ARCHITECTURE.md`).",
+            ));
+            continue;
+        }
+        for &host in ALL_HOSTS {
+            if allowed_hosts.contains(&host) {
+                continue;
+            }
+            let is_handled = handled
+                .get(&(host, CH_DESKTOP_HOST.to_owned()))
+                .is_some_and(|set| set.contains(allowed_method));
+            if is_handled {
+                findings.push(Finding::error(
+                    "tools/bistre-tool/src/host_guards.rs",
+                    1,
+                    "host-channel-method-parity",
+                    format!(
+                        "Stale host channel allowlist exclusion: MethodChannel `{CH_DESKTOP_HOST}` method `{allowed_method}` is excluded from {} in `DESKTOP_HOST_PLATFORM_ALLOWLIST`, but is already implemented there.",
+                        host.label()
+                    ),
+                    "Add the implemented host to `DESKTOP_HOST_PLATFORM_ALLOWLIST` (or remove the entry if all hosts implement it) in `tools/bistre-tool/src/host_guards.rs` (see `docs/ARCHITECTURE.md`).",
                 ));
             }
         }

@@ -488,7 +488,7 @@ mod tests {
         files.sort();
         let mut violations = Vec::new();
         for path in files {
-            let text = std::fs::read_to_string(&path)?;
+            let text = crate::read_bounded_to_string(&path, 4 * 1024 * 1024)?;
             let rel = path.strip_prefix(&src_dir).unwrap_or(&path);
             violations.extend(find_content_buffering_violations(
                 &text,

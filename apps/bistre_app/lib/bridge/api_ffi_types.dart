@@ -211,7 +211,6 @@ typedef _SubscribeDart = void Function(
 );
 
 const int _kStatusOk = 0;
-const int _kStatusNone = 2;
 const int _kEventClosed = 255;
 const int _kMicEventPcmFrame = 0;
 const int _kMicEventEnded = 1;

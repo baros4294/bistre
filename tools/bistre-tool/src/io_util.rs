@@ -64,6 +64,10 @@ pub(crate) fn dir_file_sizes(path: &Path) -> Result<(u64, Vec<(String, u64)>), S
     Ok((total, files))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool is a standalone developer CLI reading tracked workspace files."
+)]
 pub(crate) fn read_string_opt(path: &Path) -> Option<String> {
     match fs::read_to_string(path) {
         Ok(text) => Some(text),
@@ -71,6 +75,10 @@ pub(crate) fn read_string_opt(path: &Path) -> Option<String> {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "bistre-tool is a standalone developer CLI reading local build artifacts."
+)]
 pub(crate) fn read_bytes_opt(path: &Path) -> Option<Vec<u8>> {
     match fs::read(path) {
         Ok(bytes) => Some(bytes),

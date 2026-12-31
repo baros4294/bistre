@@ -766,13 +766,22 @@ mod desktop_tests {
         let extracted =
             extract_runtime_archive(&archive_path, RuntimeArchiveKind::TarGz, &bin_dir)?;
         assert_eq!(extracted.len(), 3);
-        assert_eq!(std::fs::read(bin_dir.join("whisper-server"))?, b"ELF-bin");
         assert_eq!(
-            std::fs::read(bin_dir.join("libwhisper.so.1.7.6"))?,
+            bistre_protocol::read_bounded_bytes(&bin_dir.join("whisper-server"), 16 * 1024 * 1024)?,
+            b"ELF-bin"
+        );
+        assert_eq!(
+            bistre_protocol::read_bounded_bytes(
+                &bin_dir.join("libwhisper.so.1.7.6"),
+                16 * 1024 * 1024
+            )?,
             b"ELF-so-payload"
         );
         assert_eq!(
-            std::fs::read(bin_dir.join("libwhisper.so.1"))?,
+            bistre_protocol::read_bounded_bytes(
+                &bin_dir.join("libwhisper.so.1"),
+                16 * 1024 * 1024
+            )?,
             b"ELF-so-payload"
         );
         assert!(std::fs::symlink_metadata(bin_dir.join("README.md")).is_err());
@@ -805,14 +814,20 @@ mod desktop_tests {
         let extracted = extract_runtime_archive(&archive_path, RuntimeArchiveKind::Zip, &bin_dir)?;
         assert_eq!(extracted.len(), 3);
         assert_eq!(
-            std::fs::read(bin_dir.join("whisper-server.exe"))?,
+            bistre_protocol::read_bounded_bytes(
+                &bin_dir.join("whisper-server.exe"),
+                16 * 1024 * 1024
+            )?,
             b"MZ-server-exe"
         );
         assert_eq!(
-            std::fs::read(bin_dir.join("whisper.dll"))?,
+            bistre_protocol::read_bounded_bytes(&bin_dir.join("whisper.dll"), 16 * 1024 * 1024)?,
             b"MZ-whisper-dll"
         );
-        assert_eq!(std::fs::read(bin_dir.join("ggml-cpu.dll"))?, b"MZ-ggml-dll");
+        assert_eq!(
+            bistre_protocol::read_bounded_bytes(&bin_dir.join("ggml-cpu.dll"), 16 * 1024 * 1024)?,
+            b"MZ-ggml-dll"
+        );
         assert!(std::fs::symlink_metadata(bin_dir.join("LICENSE")).is_err());
         Ok(())
     }

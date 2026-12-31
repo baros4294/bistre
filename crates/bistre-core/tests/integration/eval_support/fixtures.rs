@@ -14,7 +14,9 @@ pub(crate) fn load_fixture<T: for<'de> Deserialize<'de>>(name: &str) -> EvalResu
         .join("fixtures")
         .join("evals")
         .join(name);
-    Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?)
+    Ok(serde_json::from_str(
+        &bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?,
+    )?)
 }
 
 #[derive(Debug, Deserialize)]

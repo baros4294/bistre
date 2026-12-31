@@ -151,7 +151,7 @@ fn structural_guard_zero_static_regexes_in_bistre_core_src() -> std::io::Result<
     let lazy_needle = ["Lazy", "Lock"].concat();
     let regex_needle = ["Re", "gex"].concat();
     for path in files {
-        let text = std::fs::read_to_string(&path)?;
+        let text = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?;
         assert!(
             !text.contains(&banned_macro),
             "banned macro in {}",

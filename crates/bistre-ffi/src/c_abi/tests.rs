@@ -76,7 +76,7 @@ fn bistre_ffi_prod_files_stay_within_sloc_budget() -> Result<(), String> {
             .map_err(|err| format!("failed to strip prefix {}: {err}", path.display()))?
             .to_string_lossy()
             .replace('\\', "/");
-        let src = std::fs::read_to_string(&path)
+        let src = bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)
             .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
         let sloc = count_prod_sloc(&src);
         assert!(

@@ -313,7 +313,10 @@ fn deb_staging_verifies_digest_cleans_up_on_drop() -> TestResult {
     )?;
     let staged_dir = staged.dir_path().to_path_buf();
     assert!(std::fs::symlink_metadata(staged.deb_path())?.is_file());
-    assert_eq!(std::fs::read(staged.deb_path())?, INSTALL_PAYLOAD);
+    assert_eq!(
+        bistre_protocol::read_bounded_bytes(staged.deb_path(), 16 * 1024 * 1024)?,
+        INSTALL_PAYLOAD
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;

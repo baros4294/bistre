@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/ui_display_prefs.dart';
@@ -53,7 +52,6 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listPendingSteering': _empty<EngineSteeringMessage>,
   'listBackgroundTasks': _empty<EngineBackgroundTask>,
   'listCheckpoints': _empty<EngineCheckpoint>,
-  'getCheckpointBlob': _c<Uint8List?>(null),
   'getCheckpointDiff': _c<String?>(null),
   'listThreadGrounding': _empty<EngineGroundingSource>,
   'resolveContextMentions': _c(const EngineResolveContextResponse()),
@@ -223,7 +221,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'loadSettings' ||
     'resetUserSettings' ||
     'importSettingsJson' => g(() => gw.settings),
-    'saveSettings' => g(() => gw.settings = c.arg(0)! as EngineSettings),
     'getSettingsProjection' => g(() => buildStubSettingsProjection(gw)),
     'getThreadRenderProjection' => g(
       () => buildStubRenderProjection(
@@ -340,7 +337,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'regenerateReply' || 'regenerateReplyGuided' => g(() => _regen(gw, c)),
     'continueTurn' => g(() => _continue(gw, c)),
     'saveDraft' => g<void>(() => gw.drafts[s(0)] = s(1)),
-    'loadDraft' => g<String?>(() => gw.drafts[s(0)]),
     'searchNodes' => g(() => stubSearchNodes(gw, c)),
     'contextBreakdown' => g(
       () => estimateFakeBreakdown(
@@ -824,13 +820,6 @@ Future<EngineThreadSnapshot> buildStubThreadSnapshot(
     const <String, Object?>{},
     const <EngineSteeringMessage>[],
   );
-  final pin = await _peekStub<String?>(
-    gw,
-    'getContextStartPin',
-    <Object?>[tid],
-    const <String, Object?>{},
-    null,
-  );
   final checkpoints = await _peekStub<List<EngineCheckpoint>>(
     gw,
     'listCheckpoints',
@@ -904,7 +893,6 @@ Future<EngineThreadSnapshot> buildStubThreadSnapshot(
     hasEarlierNodes: hasEarlier,
     threadSpendMicros: spend,
     pendingSteering: steering,
-    contextStartPin: pin,
     checkpoints: checkpoints,
     draft: gw.drafts[tid],
     pinnedNodeIds: pinnedIds,

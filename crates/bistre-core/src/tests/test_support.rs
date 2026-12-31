@@ -359,7 +359,7 @@ pub(crate) fn sse_fixture(dialect: ProviderDialect, name: &str) -> std::io::Resu
         .join("sse")
         .join(dialect.as_str())
         .join(format!("{name}.sse"));
-    Ok(std::fs::read_to_string(path)?.replace("\r\n", "\n"))
+    Ok(bistre_protocol::read_bounded_to_string(&path, 16 * 1024 * 1024)?.replace("\r\n", "\n"))
 }
 
 /// A custom provider profile pointing at `base_url`.
@@ -496,7 +496,10 @@ pub(crate) async fn wait_for_process_exit(pid: u32, timeout: Duration) -> bool {
 
 #[cfg(target_os = "linux")]
 fn process_is_alive(pid: u32) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+    let Ok(stat) = bistre_protocol::read_bounded_to_string(
+        std::path::Path::new(&format!("/proc/{pid}/stat")),
+        16 * 1024 * 1024,
+    ) else {
         return false;
     };
     stat.rsplit_once(')')
