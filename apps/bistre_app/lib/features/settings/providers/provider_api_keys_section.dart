@@ -269,3 +269,61 @@ class ProviderApiKeyVaultCard extends StatelessWidget {
     );
   }
 }
+
+/// Fail-closed encrypted vault recovery strip anchored at `'providers.enabled'`
+/// whenever the local vault is locked or unavailable.
+class ProviderVaultRecoveryStrip extends StatelessWidget {
+  const ProviderVaultRecoveryStrip({super.key, required this.controller});
+
+  final FolioController controller;
+
+  static bool isVaultUnavailable(FolioController ctrl) =>
+      (ctrl.health?.vaultState ?? 'unlocked') != 'unlocked' ||
+      ctrl.settingsDiagnostic?.key == 'diag.crypto.vault_unavailable';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final detail = controller.health?.vaultDetail?.trim();
+    return BistreSettingAnchor(
+      anchorKey: 'providers.enabled',
+      borderRadius: BistreRadius.surface,
+      child: FolioSurface.callout(
+        key: const Key('providers_vault_recovery_strip'),
+        borderColor: theme.statusErr.withValues(alpha: 0.45),
+        padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s12),
+        child: LabelControlLayout(
+          gap: BistreSpacing.s12,
+          label: bistreRow(
+            [
+              BistreIcon(BistreUiIcon.shield, size: 15, color: theme.statusErr),
+              bistreColumn(
+                [
+                  InkText.compact(
+                    l10n.t(L10nKey.settingsVaultResetDesc),
+                    color: theme.inkPrimary,
+                  ),
+                  if (detail != null && detail.isNotEmpty)
+                    InkText.caption(detail, color: theme.inkMuted),
+                ],
+                spacing: 2,
+                start: true,
+              ).exp,
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+          ),
+          control: BistreTwoPressConfirmButton.labeled(
+            key: const Key('providers_vault_reset_btn'),
+            label: l10n.t(L10nKey.settingsVaultResetAction),
+            confirmLabel: l10n.t(L10nKey.settingsVaultResetConfirm),
+            icon: BistreUiIcon.refresh,
+            dangerHint: true,
+            onConfirmed: () => unawaited(controller.resetVault()),
+          ),
+        ),
+      ),
+    );
+  }
+}

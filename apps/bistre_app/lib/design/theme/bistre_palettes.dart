@@ -372,7 +372,7 @@ class BistreSyntaxPalette {
     id: 'espresso_amber',
     background: Color(0xFF141312),
     base: Color(0xFFE6E1DB),
-    comment: Color(0xFF9C968F),
+    comment: Color(0xFFB9B3AB),
     string: Color(0xFF8DCBA4),
     keyword: Color(0xFFE5B583),
     typeOrNumber: Color(0xFFE5BC80),
@@ -380,7 +380,7 @@ class BistreSyntaxPalette {
   );
   static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
     'slate_dark',
-    'FF141820,FFE6EDF3,FF919BA6,FFA5D6FF,FFE0B078,FF79C0FF,FFD2A8FF',
+    'FF141820,FFE6EDF3,FFACB6C1,FFA5D6FF,FFE0B078,FF79C0FF,FFD2A8FF',
   );
 
   static BistreSyntaxPalette forId(String id, {required bool isDark}) =>

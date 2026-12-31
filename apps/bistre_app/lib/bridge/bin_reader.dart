@@ -232,15 +232,6 @@ final class BinWriter {
     _buf.add(_scratch);
   }
 
-  void writeOptI32(int? v) {
-    if (v == null) {
-      writeU8(0);
-      return;
-    }
-    writeU8(1);
-    writeI32(v);
-  }
-
   void writeOptI64(int? v) {
     if (v == null) {
       writeU8(0);

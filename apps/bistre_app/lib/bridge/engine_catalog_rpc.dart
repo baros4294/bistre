@@ -7,6 +7,7 @@ import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'engine_render_projection.dart';
 import 'engine_settings_projection.dart';
+import 'engine_usage.dart';
 import 'record_bin.dart';
 
 export 'engine_settings_projection.dart';
@@ -123,4 +124,29 @@ mixin FrbModelCatalogRpcMixin {
       paramsJson: jsonEncode([request.toWireMap()]),
     ),
   );
+
+  Future<List<WalletUsageBucket>> walletUsageByPurpose({
+    required int sinceUnixMs,
+  }) async {
+    final raw = await frbRpcJson('wallet_usage_by_purpose', [sinceUnixMs]);
+    if (raw is! List<Object?>) {
+      throw const FormatException('wallet_usage_by_purpose: expected list');
+    }
+    return decodeWalletUsageBuckets(raw);
+  }
+
+  Future<WalletSpendBreakdown> walletSpendBreakdown({
+    required int sinceUnixMs,
+  }) async {
+    final raw = await frbRpcJson('wallet_spend_breakdown', [sinceUnixMs]);
+    if (raw is! Map<String, Object?>) {
+      throw const FormatException('wallet_spend_breakdown: expected map');
+    }
+    return WalletSpendBreakdown.fromWireMap(raw);
+  }
+
+  Future<String> exportWalletLedger({
+    required int sinceUnixMs,
+    required String format,
+  }) => frbRpcStr('export_wallet_ledger', [sinceUnixMs, format]);
 }

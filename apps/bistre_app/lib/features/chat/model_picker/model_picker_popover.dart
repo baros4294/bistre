@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -7,11 +8,13 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/bistre_scrollbar.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/layout/bistre_searchable_ledger.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
+import '../../../design/overlays/bistre_bottom_sheet.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -233,12 +236,34 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final media = MediaQuery.sizeOf(context);
+    final maxDesktopH = MediaQuery.textScalerOf(context).scale(1) >= 1.5
+        ? 656.0
+        : 580.0;
     final usableHeight =
         (media.height -
                 MediaQuery.viewInsetsOf(context).bottom -
                 MediaQuery.paddingOf(context).vertical -
                 84)
-            .clamp(220.0, 580.0);
+            .clamp(220.0, maxDesktopH);
+    final body = ListenableBuilder(
+      listenable: _ctrl.stores.modelPicker,
+      builder: (ctx, _) => _buildBody(ctx, theme, l10n),
+    );
+    if (media.width < BistreBreakpoints.phone) {
+      return BistreBottomSheet(
+        debugLabel: 'model_picker_sheet',
+        registerInPopoverRegistry: true,
+        onDismiss: widget.onDismiss,
+        maxHeight:
+            (media.height -
+                MediaQuery.paddingOf(context).top -
+                MediaQuery.viewInsetsOf(context).bottom) *
+            0.86,
+        padding: EdgeInsetsDirectional.zero,
+        reduceMotionOverride: _ctrl.reduceMotionOverride,
+        child: body,
+      );
+    }
     return BistreAnchoredPopover(
       anchorContext: widget.anchorKey?.currentContext ?? context,
       verticalAnchorContext: widget.verticalAnchorContext,
@@ -250,10 +275,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       preferBelow: widget.preferBelow,
       padding: EdgeInsetsDirectional.zero,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
-      child: ListenableBuilder(
-        listenable: _ctrl.stores.modelPicker,
-        builder: (ctx, _) => _buildBody(ctx, theme, l10n),
-      ),
+      child: body,
     );
   }
 
@@ -343,7 +365,8 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         builder: (_, box) {
           final wideLedger = (box.maxWidth - 24) >= 320 && scale < 1.5;
           final scrollFooter =
-              box.maxHeight < 380 || _openFilterMenu.isNotEmpty;
+              box.maxHeight < 380.0 * math.min(scale, 1.8) ||
+              _openFilterMenu.isNotEmpty;
           final slivers = <Widget>[
             SliverToBoxAdapter(child: top),
             if (_openFilterMenu.isEmpty)

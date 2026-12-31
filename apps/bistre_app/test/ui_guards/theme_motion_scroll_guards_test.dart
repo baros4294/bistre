@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
-import 'package:bistre_app/design/layout/vertical_fuzzy_picker.dart';
+import 'package:bistre_app/design/layout/bistre_searchable_ledger.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -10,7 +10,7 @@ import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
-import 'package:bistre_app/features/settings/providers/provider_presets.dart';
+import 'package:bistre_app/features/settings/providers/provider_create_panel.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -272,9 +272,10 @@ void main() {
         settle: true,
       );
 
-      final picker = tester.widget<VerticalFuzzyPicker<EngineProviderPreset>>(
-        find.byType(VerticalFuzzyPicker<EngineProviderPreset>),
-      );
+      final picker = tester
+          .widget<BistreSearchableLedger<EngineProviderPreset>>(
+            find.byType(BistreSearchableLedger<EngineProviderPreset>),
+          );
       expect(picker.items, kTestProviderPresets);
       expect(find.text('OpenRouter'), findsOneWidget);
       expect(find.text('Custom'), findsOneWidget);

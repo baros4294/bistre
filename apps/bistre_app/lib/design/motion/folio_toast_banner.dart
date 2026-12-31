@@ -10,6 +10,7 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_motion_widgets.dart' show CriticallyDampedMotionDriver;
+import 'folio_presence.dart';
 
 part 'folio_toast_stack.dart';
 
@@ -72,25 +73,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   static const double _kSwipeDismissDistance = 72.0;
   static const double _kSwipeDismissVelocity = 420.0;
 
-  late final CriticallyDampedMotionDriver _motion =
-      CriticallyDampedMotionDriver(
-        vsync: this,
-        openSpring: BistreMotion.toastPopSpring,
-        onSettled: (target) {
-          if (target <= 0.0 && !widget.visible && mounted) {
-            widget.onExitComplete?.call();
-          }
-        },
-      );
-  late final _slide = Tween<Offset>(
-    begin: const Offset(0, 0.24),
-    end: Offset.zero,
-  ).animate(_motion.animation);
-  late final _scale = Tween<double>(
-    begin: 0.97,
-    end: 1.0,
-  ).animate(_motion.animation);
-
   AnimationController? _countdown;
   CriticallyDampedMotionDriver? _dragSpring;
   final ValueNotifier<double> _dragOffset = ValueNotifier<double>(0.0);
@@ -99,7 +81,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       _focused = false,
       _accessibleNav = false,
       _lastPaused = false,
-      _exitScheduled = false,
       _announced = false;
 
   bool get _reduced => BistreMotion.shouldReduceMotion(
@@ -118,7 +99,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     super.didChangeDependencies();
     _accessibleNav = MediaQuery.accessibleNavigationOf(context);
     _syncPaused();
-    _syncMotion();
     _syncCountdown(reset: _countdown == null);
     if (!_announced && widget.visible) {
       _announced = true;
@@ -133,9 +113,9 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         widget.pauseForAccessibleNavigation) {
       _syncPaused();
     }
-    if (oldWidget.visible != widget.visible ||
-        oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
-      _syncMotion();
+    if (!oldWidget.visible && widget.visible) {
+      _swipeDismissDir = 0.0;
+      if (_dragOffset.value != 0.0) _dragOffset.value = 0.0;
     }
     final resetCd =
         oldWidget.countdownDuration != widget.countdownDuration ||
@@ -157,7 +137,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     _countdown?.dispose();
     _dragSpring?.dispose();
     _dragOffset.dispose();
-    _motion.dispose();
     super.dispose();
   }
 
@@ -201,29 +180,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
       if (ctrl.isAnimating) ctrl.stop();
     } else if (ctrl.value > 0.0 && !ctrl.isAnimating) {
       ctrl.reverse().ignore();
-    }
-  }
-
-  void _syncMotion() {
-    if (widget.visible) {
-      _exitScheduled = false;
-      _swipeDismissDir = 0.0;
-      if (_dragOffset.value != 0.0) _dragOffset.value = 0.0;
-      if (_reduced || _motion.target != 1.0 || _motion.value < 1.0) {
-        _motion.animateTo(1.0, reduced: _reduced);
-      }
-      return;
-    }
-    if (_reduced) {
-      _motion.snapTo(0.0);
-      if (!_exitScheduled && widget.onExitComplete != null) {
-        _exitScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !widget.visible) widget.onExitComplete?.call();
-        });
-      }
-    } else if (_motion.target != 0.0 || _motion.value > 0.0) {
-      _motion.animateTo(0.0, reduced: false);
     }
   }
 
@@ -291,7 +247,6 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   @override
   Widget build(BuildContext context) {
     final reduced = _reduced;
-    if (reduced && !widget.visible) return const SizedBox.shrink();
     final warningLabel =
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
@@ -335,33 +290,23 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         ),
       ),
     );
-    final slideAnim = _swipeDismissDir != 0.0 && !widget.visible
-        ? Tween<Offset>(
-            begin: Offset(_swipeDismissDir * 0.35, 0),
-            end: Offset.zero,
-          ).animate(_motion.animation)
-        : _slide;
-    final content = reduced
-        ? surface
-        : RepaintBoundary(
-            child: FadeTransition(
-              opacity: _motion.animation,
-              alwaysIncludeSemantics: true,
-              child: SlideTransition(
-                position: slideAnim,
-                child: ScaleTransition(scale: _scale, child: surface),
-              ),
-            ),
-          );
-    final interactive = IgnorePointer(
-      ignoring: !widget.visible,
-      child: content,
+    final isRtl = Directionality.maybeOf(context) == TextDirection.rtl;
+    final beginOffset = _swipeDismissDir != 0.0 && !widget.visible
+        ? Offset((isRtl ? -1.0 : 1.0) * _swipeDismissDir * 0.35, 0)
+        : const Offset(0, 0.24);
+    final presence = FolioPresence(
+      visible: widget.visible,
+      beginOffset: beginOffset,
+      beginScale: 0.97,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      onExitComplete: widget.onExitComplete,
+      child: surface,
     );
-    if (!widget.standalone) return interactive;
+    if (!widget.standalone) return presence;
     return padToastViewport(
       context,
       clearHeader: widget.clearHeader,
-      child: interactive,
+      child: presence,
     );
   }
 }

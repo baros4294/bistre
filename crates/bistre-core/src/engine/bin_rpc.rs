@@ -410,6 +410,16 @@ pub(crate) fn extra_binary_rpc_handler_names() -> Vec<&'static str> {
     super::bin_rpc_extra::extra_binary_rpc_handler_names()
 }
 
+/// Returns every method name registered in `BINARY_RPC_HANDLERS` and
+/// `EXTRA_BINARY_RPC_HANDLERS` for cross-crate FFI binary-RPC parity checks.
+#[doc(hidden)]
+pub fn all_binary_rpc_handler_names() -> impl Iterator<Item = &'static str> {
+    BINARY_RPC_HANDLERS
+        .iter()
+        .chain(super::bin_rpc_extra::EXTRA_BINARY_RPC_HANDLERS.iter())
+        .map(|&(name, _)| name)
+}
+
 #[inline(never)]
 fn lookup_in_table<'a>(
     handlers: &[(&str, BinRpcHandler)],

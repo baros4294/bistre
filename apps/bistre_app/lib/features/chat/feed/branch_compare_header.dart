@@ -72,12 +72,12 @@ class BranchCompareHeader extends StatelessWidget {
     final turnsLabel = l10n.t(L10nKey.chatBranchCompareTurns, {
       'count': s.descendantCount,
     });
-    final primaryLabel = <String>[
+    final primaryLabel = l10n.joinMeta(<String>[
       branchLabel,
       if (s.modelId.isNotEmpty) l10n.isolate(s.modelId),
       if (timeLabel.isNotEmpty) l10n.isolate(timeLabel),
       turnsLabel,
-    ].join(', ');
+    ]);
     return BistreDropdownOption<int>(
       value: s.index,
       label: primaryLabel,
@@ -149,14 +149,11 @@ class BranchCompareHeader extends StatelessWidget {
       active: safeCompare == activeIndex,
       reduceMotionOverride: reduceMotionOverride,
     );
-    final closeBtn = AdaptiveTapTarget(
-      compact: true,
-      child: bistreCloseButton(
-        l10n.t(L10nKey.chatBranchCompareClose),
-        onClose,
-        size: 13,
-        dimension: 30,
-      ),
+    final closeBtn = bistreCloseButton(
+      l10n.t(L10nKey.chatBranchCompareClose),
+      onClose,
+      size: 13,
+      dimension: 30,
     );
     return compact
         ? bistreColumn([

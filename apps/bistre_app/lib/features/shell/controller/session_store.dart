@@ -8,7 +8,6 @@ import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
 import 'stores/session_diagnostics_mixin.dart';
-import 'stores/session_run_helpers.dart';
 import 'stores/session_run_projection_mixin.dart';
 import 'ui_display_prefs.dart';
 
@@ -80,7 +79,6 @@ class SessionStore extends ChangeNotifier
   final ValueNotifier<int> feedRevision = ValueNotifier<int>(0);
   final ValueNotifier<int> sidebarRunRevision = ValueNotifier<int>(0);
   final ValueNotifier<int> composerRevision = ValueNotifier<int>(0);
-  final ValueNotifier<int> bootRevision = ValueNotifier<int>(0);
   final ValueNotifier<({String? subRunId, int rev})>
   subagentTranscriptRevision = ValueNotifier((subRunId: null, rev: 0));
   int _subagentRev = 0;
@@ -117,11 +115,6 @@ class SessionStore extends ChangeNotifier
     threadId: event.threadId,
     runId: event.runId,
   );
-
-  static List<EngineAgentRun> mergeActiveAndRecentRuns(
-    List<EngineAgentRun> active,
-    List<EngineAgentRun> recent,
-  ) => mergeAgentRuns(active, recent);
 
   static Future<EngineBootSnapshot> loadBootPayload({
     required BistreEngineGateway gateway,
@@ -231,7 +224,6 @@ class SessionStore extends ChangeNotifier
   void notifyFeed() => _bump(feedRevision);
   void notifySidebarRun() => _bump(sidebarRunRevision);
   void notifyComposer() => _bump(composerRevision);
-  void notifyBoot() => _bump(bootRevision);
 
   void bumpSubagentTranscriptRevision([String? subRunId]) {
     if (disposed) return;
@@ -252,7 +244,6 @@ class SessionStore extends ChangeNotifier
     feedRevision.dispose();
     sidebarRunRevision.dispose();
     composerRevision.dispose();
-    bootRevision.dispose();
     subagentTranscriptRevision.dispose();
     disposeDiagnostics();
     disposeRunProjection();

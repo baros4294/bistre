@@ -130,9 +130,6 @@ class BranchSlotInfo {
 /// How many messages a chat opens with; longer chats load older pages on request.
 const int kFeedPage = ThreadStore.kFeedPage;
 
-/// The `kv_meta` key prefix of an assistant's opening message (core `GREETING_KEY_PREFIX`).
-const String kGreetingKvPrefix = 'assistant_greeting:';
-
 /// The `kv_meta` key core reads the history limit from (core `history_limit::KEY`).
 const String kHistoryLimitKvKey = 'settings.history_message_limit';
 

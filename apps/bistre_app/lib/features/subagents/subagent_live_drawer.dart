@@ -32,7 +32,6 @@ class SubagentLiveDrawer extends StatefulWidget {
     required this.controller,
     required this.run,
     required this.onClose,
-    this.onOpenConflict,
     this.docked = false,
     this.dockedWidth,
     this.visible = true,
@@ -43,7 +42,6 @@ class SubagentLiveDrawer extends StatefulWidget {
   final EngineAgentRun run;
   final VoidCallback onClose;
   final VoidCallback? onExitComplete;
-  final ValueChanged<EngineAgentRun>? onOpenConflict;
   final bool docked, visible;
   final double? dockedWidth;
 
@@ -311,10 +309,6 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         onControl: _sendControl,
         onClose: widget.onClose,
-        onOpenConflict:
-            run.hasPendingWorktreeReview && widget.onOpenConflict != null
-            ? () => widget.onOpenConflict!(run)
-            : null,
       ),
       LiveHairlineActivityRule(
         active: run.isActive,

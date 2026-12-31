@@ -277,6 +277,13 @@ Widget toolMonoScrollBox(
       ], max: true),
     );
   }
+  if (frameless) {
+    return FolioSurface.frameless(
+      backgroundColor: bg,
+      borderRadius: 0,
+      child: content,
+    );
+  }
   final stroke = startRailColor != null && !theme.reducedEffects
       ? BistreHsv.blendOver(
           startRailColor.withValues(alpha: theme.isDark ? 0.38 : 0.28),

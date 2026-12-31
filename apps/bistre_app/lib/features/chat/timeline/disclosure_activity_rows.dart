@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/sent_picture_thumb.dart';
+import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_rows.dart' show ToolTimelineRow;
 import 'inline_sources_drawer.dart' show ActivityRowTap;
@@ -21,6 +22,10 @@ class CollapsibleThoughtRow extends StatefulWidget {
     super.key,
     required this.text,
     required this.durationMs,
+    this.streamRope,
+    this.streamId,
+    this.streamVersion = 0,
+    this.isStreaming = false,
     this.initiallyOpen = false,
     required this.renderMath,
     required this.foldCodeBlocks,
@@ -31,8 +36,14 @@ class CollapsibleThoughtRow extends StatefulWidget {
   });
 
   final String text;
-  final int durationMs;
-  final bool initiallyOpen, renderMath, foldCodeBlocks, reduceMotionOverride;
+  final LiveTextRope? streamRope;
+  final Object? streamId;
+  final int durationMs, streamVersion;
+  final bool isStreaming,
+      initiallyOpen,
+      renderMath,
+      foldCodeBlocks,
+      reduceMotionOverride;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuote, onOpenLink;
 
@@ -65,12 +76,16 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
       reduceMotionOverride: widget.reduceMotionOverride,
       childBuilder: (_) => bistreColumn([
         MarkdownFolioView(
-          markdown: widget.text,
+          markdown: widget.streamRope != null ? '' : widget.text,
+          streamRope: widget.streamRope,
+          streamId: widget.streamId,
+          streamVersion: widget.streamVersion,
           onCopyCode: widget.onCopyCode,
           onOpenLink: widget.onOpenLink,
           renderMath: widget.renderMath,
           foldCodeBlocks: widget.foldCodeBlocks,
           compact: true,
+          isStreaming: widget.isStreaming,
         ),
         if (widget.onQuote != null)
           BistreIconButton(
@@ -78,7 +93,8 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
             size: 12,
             dimension: 24,
             semanticsLabel: l10n.t(L10nKey.chatActionReply),
-            onPressed: () => widget.onQuote!(widget.text),
+            onPressed: () =>
+                widget.onQuote!(widget.streamRope?.text.trim() ?? widget.text),
           ).align(AlignmentDirectional.centerEnd),
       ]),
     );

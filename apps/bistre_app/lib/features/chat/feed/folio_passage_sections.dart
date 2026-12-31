@@ -339,6 +339,7 @@ extension _PassageSections on _PassageItemState {
           SentAttachmentStrip(
             attachments: item.node.attachments,
             attachmentPath: item.attachmentPath,
+            frameless: !isAssistant,
             reduceMotionOverride: item.reduceMotionOverride,
             onOpenAttachment: item.onOpenAttachment,
           ),

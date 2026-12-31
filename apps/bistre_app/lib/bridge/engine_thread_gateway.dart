@@ -129,11 +129,6 @@ abstract interface class EngineThreadGateway {
     required String threadId,
     required String nodeId,
   });
-  Future<void> deleteFromNode({
-    required String threadId,
-    required String nodeId,
-  });
-  Future<void> clearThreadMessages(String threadId);
   Future<List<String>> setNodeExcluded({
     required String threadId,
     required String nodeId,
@@ -145,10 +140,6 @@ abstract interface class EngineThreadGateway {
     required String question,
   });
   Future<EngineThreadGoal?> getThreadGoal(String threadId);
-  Future<EngineThreadGoal?> setThreadGoal({
-    required String threadId,
-    required String objective,
-  });
   Future<EngineRawExchange?> rawExchange(String requestId);
   Future<String> draftNextMessage({
     required String threadId,

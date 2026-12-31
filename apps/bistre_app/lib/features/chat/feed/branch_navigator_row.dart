@@ -157,25 +157,20 @@ class BranchNavigatorTreeRow extends StatelessWidget {
                           RestAccessibleActions(
                             visible: showActions,
                             reduceMotionOverride: reduceMotionOverride,
-                            child: AdaptiveTapTarget(
-                              compact: true,
-                              child: BistreIconButton(
-                                key: ValueKey<String>(
-                                  'branch_nav_compare_${summary.index}',
-                                ),
-                                icon: BistreUiIcon.branchTree,
-                                size: 12,
-                                dimension: 26,
-                                active: isCompared,
-                                color: isCompared
-                                    ? railColor
-                                    : theme.inkSecondary,
-                                semanticsLabel: l10n.t(
-                                  L10nKey.chatBranchCompare,
-                                ),
-                                tooltip: l10n.t(L10nKey.chatBranchCompare),
-                                onPressed: onCompare,
+                            child: BistreIconButton(
+                              key: ValueKey<String>(
+                                'branch_nav_compare_${summary.index}',
                               ),
+                              icon: BistreUiIcon.branchTree,
+                              size: 12,
+                              dimension: 26,
+                              active: isCompared,
+                              color: isCompared
+                                  ? railColor
+                                  : theme.inkSecondary,
+                              semanticsLabel: l10n.t(L10nKey.chatBranchCompare),
+                              tooltip: l10n.t(L10nKey.chatBranchCompare),
+                              onPressed: onCompare,
                             ),
                           ),
                       ],

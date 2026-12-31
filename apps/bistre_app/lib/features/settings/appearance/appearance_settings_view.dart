@@ -23,7 +23,6 @@ import '../shared/settings_helpers.dart'
         SettingsExpandableSection,
         SettingsHubMixin,
         SettingsTextFields;
-import '../shared/settings_rows.dart';
 import 'appearance_font_picker_row.dart';
 import 'appearance_settings_rows.dart';
 import 'appearance_theme_customizer.dart';
@@ -187,7 +186,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   ) {
     final tr = l10n.t, s = ctrl.settings;
     final compact = textScaleOf(context) >= 1.5;
-    final dropdownWidth = settingsClampedTrailingWidth(context);
     final themeSection = BistreSettingsSection(
       title: tr(L10nKey.settingsAppearanceThemeSection),
       children: [
@@ -196,7 +194,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           sectionIds: const ['appearance.theme'],
           excludeRowIds: const {'accent_preset', 'custom_accent_hex'},
           wrapInSection: false,
-          dropdownWidth: dropdownWidth,
         ),
         BistreSettingAnchor(
           anchorKey: 'appearance.custom_accent_hex',
@@ -204,50 +201,48 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           child: BistreSettingRow(
             anchorKey: 'appearance.accent',
             label: tr(L10nKey.settingsAppearanceAccent),
-            trailing: SizedBox(
-              width: dropdownWidth,
-              child: BistreDropdown<String>(
-                key: const ValueKey('appearance_accent_dropdown'),
-                semanticsLabel: tr(L10nKey.settingsAppearanceAccent),
-                expand: true,
-                searchable: true,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                selected: s.accentPreset == 'custom'
-                    ? 'custom'
-                    : BistreAccentOption.presets.any(
-                        (o) => o.id == s.accentPreset,
-                      )
-                    ? s.accentPreset
-                    : BistreAccentOption.presets.first.id,
-                onSelected: (id) {
-                  _mutateSetting(
-                    EngineSettingMutation.textValue('accent_preset', id),
-                  );
-                  if (id == 'custom') restoreFocusNextFrame(_fields.focus[0]);
-                },
-                options: [
-                  for (final opt in BistreAccentOption.presets)
-                    BistreDropdownOption<String>(
-                      value: opt.id,
-                      label: appearanceAccentLabel(l10n, opt.id),
-                      leading: bistreDot(
-                        theme.isDark ? opt.nightPrimary : opt.dayPrimary,
-                        12,
-                      ),
-                      searchTerms: <String>[opt.id],
-                    ),
+            clampedTrailing: true,
+            trailing: BistreDropdown<String>(
+              key: const ValueKey('appearance_accent_dropdown'),
+              semanticsLabel: tr(L10nKey.settingsAppearanceAccent),
+              expand: true,
+              searchable: true,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              selected: s.accentPreset == 'custom'
+                  ? 'custom'
+                  : BistreAccentOption.presets.any(
+                      (o) => o.id == s.accentPreset,
+                    )
+                  ? s.accentPreset
+                  : BistreAccentOption.presets.first.id,
+              onSelected: (id) {
+                _mutateSetting(
+                  EngineSettingMutation.textValue('accent_preset', id),
+                );
+                if (id == 'custom') restoreFocusNextFrame(_fields.focus[0]);
+              },
+              options: [
+                for (final opt in BistreAccentOption.presets)
                   BistreDropdownOption<String>(
-                    value: 'custom',
-                    label: tr(L10nKey.settingsAppearanceCustomAccentHex),
+                    value: opt.id,
+                    label: appearanceAccentLabel(l10n, opt.id),
                     leading: bistreDot(
-                      BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
-                          theme.accentWax,
+                      theme.isDark ? opt.nightPrimary : opt.dayPrimary,
                       12,
                     ),
-                    searchTerms: const <String>['custom'],
+                    searchTerms: <String>[opt.id],
                   ),
-                ],
-              ),
+                BistreDropdownOption<String>(
+                  value: 'custom',
+                  label: tr(L10nKey.settingsAppearanceCustomAccentHex),
+                  leading: bistreDot(
+                    BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
+                        theme.accentWax,
+                    12,
+                  ),
+                  searchTerms: const <String>['custom'],
+                ),
+              ],
             ),
             bottomSpacing: s.accentPreset == 'custom'
                 ? (compact ? BistreSpacing.s8 : BistreSpacing.s12)
@@ -388,7 +383,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
       controller: ctrl,
       sectionIds: const ['appearance.layout'],
       suppressDescriptionRowIds: const {'code_wrap_mode'},
-      dropdownWidth: dropdownWidth,
     );
     return [
       AppearancePreviewCard(

@@ -443,6 +443,10 @@ mod ipc_contract {
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
 
+            let local_stt_bin =
+                rpc_call_bin("local_stt_status".to_owned(), "[]".to_owned()).await?;
+            assert_ne!(local_stt_bin.len(), 0);
+
             let bad = rpc_call_bin("unknown_method".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
 
@@ -697,6 +701,22 @@ mod in_process_contract {
             let health_bin = rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
+            let local_stt_bin =
+                rpc_call_bin("local_stt_status".to_owned(), "[]".to_owned()).await?;
+            assert_ne!(local_stt_bin.len(), 0);
+            let breakdown_json =
+                rpc_call("wallet_spend_breakdown".to_owned(), "[0]".to_owned()).await?;
+            let breakdown: bistre_protocol::WalletSpendBreakdown =
+                serde_json::from_str(&breakdown_json)?;
+            assert_eq!(breakdown.total_requests, 0);
+            let usage_json =
+                rpc_call("wallet_usage_by_purpose".to_owned(), "[0]".to_owned()).await?;
+            let usage: Vec<bistre_protocol::PurposeUsage> = serde_json::from_str(&usage_json)?;
+            assert_eq!(usage, Vec::new());
+            let csv_json =
+                rpc_call("export_wallet_ledger".to_owned(), r#"[0,"csv"]"#.to_owned()).await?;
+            let csv: String = serde_json::from_str(&csv_json)?;
+            assert!(csv.starts_with("id,created_at_ms,day_utc,"));
             let bad = rpc_call_bin("unknown_method".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
             Ok(())

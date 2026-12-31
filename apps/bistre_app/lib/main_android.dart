@@ -15,10 +15,10 @@ import 'platform/vault_key_host.dart';
 /// Explicit compile-time entrypoint for Android builds.
 ///
 /// Built with `flutter build apk -t lib/main_android.dart`.
-/// Excludes desktop-only feature trees (`features/shell/chrome`,
-/// `features/settings/shell`, `features/settings/agent`, `features/studio`) and
-/// `platform/desktop_host.dart` from the Android AOT snapshot while isolating
-/// Frame 1 paint from controller allocation, native library loading, and vault IPC.
+/// Excludes desktop-only feature trees (`features/shell/chrome` desktop palettes,
+/// `features/studio`) and `platform/desktop_host.dart` from the Android AOT
+/// snapshot while sharing unified `SettingsWorkspace` and isolating Frame 1
+/// paint from controller allocation, native library loading, and vault IPC.
 Future<void> main(List<String> args) async {
   final bootClock = initBistreFlutterBinding();
   registerAndroidVaultKeyHooks();

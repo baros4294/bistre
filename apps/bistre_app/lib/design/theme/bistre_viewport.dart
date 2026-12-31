@@ -185,10 +185,6 @@ class ViewportLayoutScope extends StatefulWidget {
     aspect: aspect,
   )?.data;
 
-  /// Non-subscribing read for imperative event handlers (Back, shortcuts).
-  static ViewportLayoutData? readOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<_ViewportLayoutModel>()?.data;
-
   static bool _flag(
     BuildContext context,
     ViewportLayoutAspect aspect,
@@ -198,14 +194,6 @@ class ViewportLayoutScope extends StatefulWidget {
   static BistreWindowClass windowClassOf(BuildContext context) =>
       maybeOf(context, aspect: ViewportLayoutAspect.windowClass)?.windowClass ??
       BistreBreakpoints.windowClassFor(MediaQuery.sizeOf(context).width);
-
-  static bool isCompactClassOf(BuildContext context) =>
-      windowClassOf(context) == BistreWindowClass.compact;
-
-  static bool isExpandedOrLargerOf(BuildContext context) {
-    final wc = windowClassOf(context);
-    return wc == BistreWindowClass.expanded || wc == BistreWindowClass.large;
-  }
 
   static bool isWideOf(BuildContext context) =>
       _flag(context, ViewportLayoutAspect.isWide, () {

@@ -74,23 +74,7 @@ class MarkdownFolioView extends StatefulWidget {
   static void evictForIdle() => clearParseCache();
 
   @visibleForTesting
-  static int get debugParseCacheEntries => MarkdownFrameCache.debugEntries;
-
-  @visibleForTesting
-  static int get debugParseCacheBytes => MarkdownFrameCache.debugBytes;
-
-  @visibleForTesting
-  static int get debugTableWidthCacheEntries =>
-      MarkdownTableColumnCache.debugEntries;
-
-  @visibleForTesting
   static void debugClearParseCache() => clearParseCache();
-
-  @visibleForTesting
-  static List<DisplayBlock> parseBlocks(
-    String source, {
-    bool cacheResult = true,
-  }) => MarkdownFrameCache.resolve(source, cacheResult: cacheResult).blocks;
 
   @override
   State<MarkdownFolioView> createState() => _MarkdownFolioViewState();

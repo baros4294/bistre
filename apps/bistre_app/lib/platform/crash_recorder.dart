@@ -77,10 +77,6 @@ class CrashRecorder {
       FileSystemEntity.isLinkSync(dataDir) ||
       FileSystemEntity.isLinkSync(file.path);
 
-  /// Path of the persisted crash report file inside [dataDir].
-  static String reportPathFor(String dataDir) =>
-      _file(dataDir, _kFileName).path;
-
   static void _writeAtomicPrivateSync(
     String dataDir,
     File file,

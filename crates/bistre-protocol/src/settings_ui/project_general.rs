@@ -148,9 +148,7 @@ pub(super) fn general_rendering_section(u: &UiPrefsRecord) -> SettingSection {
 pub(super) fn general_desktop_section(u: &UiPrefsRecord) -> SettingSection {
     let g = SettingTabId::General;
     let sec = "general.desktop";
-    let doa = SettingPlatform::DesktopOrAndroid;
-    let desk = SettingPlatform::Desktop;
-    let item = |id, anchor, label, platform, val| {
+    let item = |id, anchor, label, val| {
         toggle_ext(
             RowMeta {
                 id,
@@ -159,7 +157,7 @@ pub(super) fn general_desktop_section(u: &UiPrefsRecord) -> SettingSection {
                 sec,
                 label,
                 desc: None,
-                platform,
+                platform: SettingPlatform::Desktop,
                 verb: None,
             },
             val,
@@ -174,42 +172,36 @@ pub(super) fn general_desktop_section(u: &UiPrefsRecord) -> SettingSection {
                 SettingId::DesktopNotifyOnComplete,
                 "appearance.desktop.notify",
                 "settings.desktop.notify",
-                doa,
                 u.desktop_notify_on_complete,
             ),
             item(
                 SettingId::DesktopNotifyOnApproval,
                 "appearance.desktop.notify_approval",
                 "settings.desktop.notify_approval",
-                doa,
                 u.desktop_notify_on_approval,
             ),
             item(
                 SettingId::DesktopNotifyOnFailure,
                 "appearance.desktop.notify_failure",
                 "settings.desktop.notify_failure",
-                doa,
                 u.desktop_notify_on_failure,
             ),
             item(
                 SettingId::DesktopNotifySound,
                 "appearance.desktop.notify_sound",
                 "settings.desktop.notify_sound",
-                doa,
                 u.desktop_notify_sound,
             ),
             item(
                 SettingId::RunOnStartup,
                 "appearance.desktop.run_startup",
                 "settings.desktop.run_startup",
-                desk,
                 u.run_on_startup,
             ),
             item(
                 SettingId::SystemTrayEnabled,
                 "appearance.desktop.system_tray",
                 "settings.desktop.system_tray",
-                desk,
                 u.system_tray_enabled,
             ),
         ],

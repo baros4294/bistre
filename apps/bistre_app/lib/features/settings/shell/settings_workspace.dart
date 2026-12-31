@@ -58,13 +58,12 @@ String settingsTabSummary(
   SettingsTab.data => l10n.t(L10nKey.settingsSubUpdates),
 };
 
-/// Full-window Studio Atelier Settings Workspace replacing the cramped modal popup.
-/// Provides generous breathing room for Providers, Appearance/Fonts,
-/// Safety & Unlimited Budget, Updates & Local Storage, Language, and Custom Shortcuts.
+/// Canonical responsive Studio Atelier Settings Workspace for Desktop and Android.
 ///
-/// At 720 px and wider the page list sits beside the page. Narrower windows (phones, large
-/// text) use the compact phone layout (`settings_mobile.dart`): a card list of pages,
-/// one page at a time, with Android back and a start-edge swipe stepping back.
+/// At 720 px and wider the searchable navigation rail sits beside a zero-flash
+/// [FolioSurfaceDeck.indexed] page deck with one shared editorial page header.
+/// Narrower viewports use the phone drill-down layout (`settings_mobile.dart`)
+/// with Android back and start-edge swipe stepping.
 class SettingsWorkspace extends StatefulWidget {
   const SettingsWorkspace({
     super.key,
@@ -82,18 +81,22 @@ class SettingsWorkspace extends StatefulWidget {
 class _SettingsWorkspaceState extends State<SettingsWorkspace>
     with MobileSettingsMixin {
   FolioController get controller => widget.controller;
-  bool Function()? _subpageBack;
-  SettingsTab? _lastTab;
-  double _tabDirection = 1.0;
-  double? _customNavWidth;
-  final FocusNode _activePaneFocus = FocusNode(
-    debugLabel: 'settings_active_pane',
+  final Map<SettingsTab, bool Function()> _subpageBacks =
+      <SettingsTab, bool Function()>{};
+  final KeyedFocusNodes _tabHeaderFocus = KeyedFocusNodes(
+    'settings_tab_header',
   );
+  double? _customNavWidth;
 
   @override
-  void registerSubpageBack(bool Function()? handler) {
-    _subpageBack = handler;
-  }
+  void Function(bool Function()? handler) backRegistrarFor(SettingsTab tab) =>
+      (handler) {
+        if (handler == null) {
+          _subpageBacks.remove(tab);
+        } else {
+          _subpageBacks[tab] = handler;
+        }
+      };
 
   @override
   void initState() {
@@ -116,8 +119,8 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
   @override
   void dispose() {
     widget.onRegisterBackHandler?.call(null);
-    _subpageBack = null;
-    _activePaneFocus.dispose();
+    _subpageBacks.clear();
+    _tabHeaderFocus.dispose();
     disposeMobile();
     super.dispose();
   }
@@ -126,33 +129,62 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
   @override
   bool handleBack() {
     if (!mounted) return false;
-    if (_subpageBack?.call() == true) return true;
+    if (_subpageBacks[controller.settingsTab]?.call() == true) return true;
     if (stepBack()) return true;
     controller.closeSettings();
     return true;
   }
+
+  Widget _buildDesktopHeader(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    (SettingsTab, L10nKey, BistreUiIcon) tab,
+  ) {
+    final compact = textScaleOf(context) >= 1.5;
+    return settingsPagePadding(
+      context,
+      top: compact ? 14 : 20,
+      bottom: compact ? 2 : 4,
+    ).pad(
+      SettingsPageHeader(
+        title: l10n.t(tab.$2),
+        role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
+        focusNode: _tabHeaderFocus.nodeFor(tab.$1.name),
+      ).align(AlignmentDirectional.centerStart).rail(),
+    );
+  }
+
+  Widget _buildDesktopTabPane(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    (SettingsTab, L10nKey, BistreUiIcon) tab, {
+    required bool active,
+  }) => buildAnchorScope(
+    l10n,
+    ctrl,
+    active: active,
+    child: bistreColumn([
+      _buildDesktopHeader(context, l10n, tab),
+      buildActivePage(ctrl, tab.$1).exp,
+    ], max: true),
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = controller;
-
     final activeTab = ctrl.settingsTab;
-    if (_lastTab != null && _lastTab != activeTab) {
-      final prevIdx = kSettingsTabs.indexWhere((t) => t.$1 == _lastTab);
-      final nextIdx = kSettingsTabs.indexWhere((t) => t.$1 == activeTab);
-      _tabDirection = nextIdx >= prevIdx ? 1.0 : -1.0;
-    }
-    _lastTab = activeTab;
+    final activeIndex = math.max(
+      0,
+      kSettingsTabs.indexWhere((t) => t.$1 == activeTab),
+    );
 
-    return ColoredBox(
-      color: theme.bgCanvas,
-      child: FolioFadeSlide(
-        beginOffset: const Offset(0, 0.015),
-        beginOpacity: 0.40,
-        fade: true,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
+    return FocusScope(
+      autofocus: true,
+      child: ColoredBox(
+        color: theme.bgCanvas,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide =
@@ -206,20 +238,23 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                   'settings.nav_rail',
                                 ),
                                 tabs: kSettingsTabs,
-                                selected: ctrl.settingsTab,
+                                selected: activeTab,
                                 projection: ctrl.settingsProjection,
                                 highlightedAnchorKey:
                                     ctrl.highlightedSettingKey,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
                                 onSelected: (tab, [match]) {
+                                  final targetTab = match?.entry.tab ?? tab;
                                   ctrl.openSettingsAt(
-                                    match?.entry.tab ?? tab,
+                                    targetTab,
                                     sectionKey: match?.entry.sectionKey,
                                     settingKey: match?.entry.anchorKey,
                                     anchorKey: match?.entry.anchorKey,
                                     disclosureId: match?.entry.disclosureId,
                                   );
-                                  restoreFocusNextFrame(_activePaneFocus);
+                                  restoreFocusNextFrame(
+                                    _tabHeaderFocus.nodeFor(targetTab.name),
+                                  );
                                 },
                               ),
                             ),
@@ -234,25 +269,17 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                           includeKeyboard: true,
                           child: SettingsErrorBanner.wrapPane(
                             ctrl,
-                            child: buildAnchorScope(
-                              l10n,
-                              ctrl,
-                              child: Focus(
-                                focusNode: _activePaneFocus,
-                                skipTraversal: true,
-                                child: RepaintBoundary(
-                                  child: FolioFadeSlide(
-                                    key: ValueKey<SettingsTab>(activeTab),
-                                    beginOffset: Offset(
-                                      0,
-                                      0.018 * _tabDirection,
-                                    ),
-                                    fade: true,
-                                    duration: BistreMotion.travelling,
-                                    reduceMotionOverride:
-                                        ctrl.reduceMotionOverride,
-                                    child: buildActivePage(ctrl, activeTab),
-                                  ),
+                            child: RepaintBoundary(
+                              child: FolioSurfaceDeck.indexed(
+                                index: activeIndex,
+                                itemCount: kSettingsTabs.length,
+                                reduceMotionOverride: ctrl.reduceMotionOverride,
+                                itemBuilder: (ctx, i) => _buildDesktopTabPane(
+                                  ctx,
+                                  l10n,
+                                  ctrl,
+                                  kSettingsTabs[i],
+                                  active: i == activeIndex,
                                 ),
                               ),
                             ),

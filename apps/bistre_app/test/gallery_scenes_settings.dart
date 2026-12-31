@@ -3,7 +3,9 @@
 library;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/settings/providers/local_stt_settings_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_sheets.dart' show seedMultiKeyProvider;
 import 'support/gallery_gateway.dart';
@@ -15,6 +17,18 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     'settings-providers',
     fixtures: seedMultiKeyProvider,
     prepare: (s) => _openTab(s, SettingsTab.providers),
+  );
+  await g.shoot(
+    'settings-default-models-stt',
+    fixtures: seedGalleryLocalSttStatus,
+    prepare: (s) async {
+      await _openTab(s, SettingsTab.defaultModels);
+      final stt = find.byType(LocalSttSettingsSection);
+      if (stt.evaluate().isNotEmpty) {
+        await s.tester.ensureVisible(stt.first);
+        await s.tester.pumpAndSettle();
+      }
+    },
   );
   await g.shoot(
     'settings-appearance-desktop-200',
@@ -98,6 +112,42 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     'settings-updates-storage',
     theme: 'day',
     prepare: (s) => _openSubTab(s, SettingsTab.data, 'storage'),
+  );
+}
+
+/// Seeds deterministic 3-model offline STT status for Default Models gallery scenes.
+void seedGalleryLocalSttStatus(GalleryGateway gw) {
+  gw.on<EngineLocalSttStatus>(
+    'localSttStatus',
+    (_) => const EngineLocalSttStatus(
+      selectedModelId: 'whisper-tiny',
+      activeLoadedModelId: 'whisper-tiny',
+      totalDiskBytes: 32177911,
+      models: <EngineLocalSttModel>[
+        EngineLocalSttModel(
+          id: 'whisper-tiny',
+          tier: EngineLocalSttTier.fast,
+          displayLabel: 'Whisper Tiny (Q5_1)',
+          sizeBytes: 32177911,
+          installedBytes: 32177911,
+          state: EngineLocalSttInstallState.installed,
+        ),
+        EngineLocalSttModel(
+          id: 'whisper-base',
+          tier: EngineLocalSttTier.balanced,
+          displayLabel: 'Whisper Base (Q5_1)',
+          sizeBytes: 59707625,
+          state: EngineLocalSttInstallState.notInstalled,
+        ),
+        EngineLocalSttModel(
+          id: 'whisper-small',
+          tier: EngineLocalSttTier.highAccuracy,
+          displayLabel: 'Whisper Small (Q5_1)',
+          sizeBytes: 190085487,
+          state: EngineLocalSttInstallState.notInstalled,
+        ),
+      ],
+    ),
   );
 }
 

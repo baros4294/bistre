@@ -255,20 +255,22 @@ Widget buildPassageBranchPager(
           ),
         );
   final canPrev = index > 0, canNext = index + 1 < total;
-  Widget navBtn(BistreUiIcon icon, L10nKey key, VoidCallback? onPressed) =>
-      AdaptiveTapTarget(
-        compact: true,
-        child: BistreIconButton(
-          icon: icon,
-          size: 12,
-          dimension: 24,
-          semanticsLabel: l10n.t(key),
-          onPressed: onPressed,
-        ),
-      );
   return Builder(
     builder: (context) {
       final rtl = Directionality.of(context) == TextDirection.rtl;
+      final touch = isTouchErgonomicsFor(context);
+      final tightScale =
+          MediaQuery.sizeOf(context).width < 360 && textScaleOf(context) >= 1.5;
+      final btnDim = tightScale ? 26.0 : (touch ? 32.0 : 24.0);
+      final rowGap = tightScale ? 2.0 : (touch ? 8.0 : 0.0);
+      Widget navBtn(BistreUiIcon icon, L10nKey key, VoidCallback? onPressed) =>
+          BistreIconButton(
+            icon: icon,
+            size: 12,
+            dimension: btnDim,
+            semanticsLabel: l10n.t(key),
+            onPressed: onPressed,
+          );
       return CallbackShortcuts(
         bindings: <ShortcutActivator, VoidCallback>{
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
@@ -292,38 +294,35 @@ Widget buildPassageBranchPager(
                 L10nKey.chatBranchPrev,
                 canPrev ? () => onDelta(-1) : null,
               ),
-              counter,
+              counter.flexible,
               navBtn(
                 BistreUiIcon.chevronEnd,
                 L10nKey.chatBranchNext,
                 canNext ? () => onDelta(1) : null,
               ),
               if (onToggleCompare != null) ...[
-                BistreSpacing.sym(2).pad(
+                BistreSpacing.sym(tightScale ? 1 : 2).pad(
                   ColoredBox(
                     color: hairline,
                     child: const SizedBox(width: 1, height: 14),
                   ),
                 ),
-                AdaptiveTapTarget(
-                  compact: true,
-                  child: BistreIconButton(
-                    icon: BistreUiIcon.branchTree,
-                    size: 12,
-                    dimension: 24,
-                    active: comparing,
-                    toggled: comparing,
-                    color: comparing ? accentInk : theme.inkSecondary,
-                    semanticsLabel: l10n.t(
-                      comparing
-                          ? L10nKey.chatBranchCompareClose
-                          : L10nKey.chatBranchCompare,
-                    ),
-                    onPressed: onToggleCompare,
+                BistreIconButton(
+                  icon: BistreUiIcon.branchTree,
+                  size: 12,
+                  dimension: btnDim,
+                  active: comparing,
+                  toggled: comparing,
+                  color: comparing ? accentInk : theme.inkSecondary,
+                  semanticsLabel: l10n.t(
+                    comparing
+                        ? L10nKey.chatBranchCompareClose
+                        : L10nKey.chatBranchCompare,
                   ),
+                  onPressed: onToggleCompare,
                 ),
               ],
-            ]),
+            ], spacing: rowGap),
           ),
         ),
       );

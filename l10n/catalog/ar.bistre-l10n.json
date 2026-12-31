@@ -1290,6 +1290,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "chat.compact_done": {
+      "message": "تم اختصار المحادثة.",
+      "context": "Toast shown after shortening earlier conversation history into a summary node",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.compact_noop": {
+      "message": "المحادثة قصيرة بما يكفي بالفعل.",
+      "context": "Toast shown when shortening is requested on a conversation that is already short",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "chat.compacted_title": {
       "message": "ملخص السياق",
       "context": "Header on a reversible compaction summary node",
@@ -1374,7 +1388,7 @@
       }
     },
     "chat.context.cat.messages": {
-      "message": "{count, plural, =0{الرسائل (0 دور)} =1{الرسائل (دور واحد)} =2{الرسائل (دوران)} few{الرسائل ({count} أدوار)} many{الرسائل ({count} دورًا)} other{الرسائل ({count} دور)}}",
+      "message": "{count, plural, zero{الرسائل (0 أدوار)} one{الرسائل (دور واحد)} two{الرسائل (دوران)} few{الرسائل ({count} أدوار)} many{الرسائل ({count} دورًا)} other{الرسائل ({count} دور)}}",
       "context": "Breakdown row: the chat's earlier messages that are sent again; {count} is the number of turns",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -1535,7 +1549,7 @@
       }
     },
     "chat.context.prompt_cache_hit": {
-      "message": "إصابة ذاكرة الموجّه {percent}%",
+      "message": "تطابق ذاكرة الموجّه {percent}%",
       "context": "Meta label showing prompt cache reuse percentage in context breakdown",
       "tone": "diagnostic",
       "max_chars": 36,
@@ -3411,22 +3425,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.table.dimensions": {
-      "message": "{rows, plural, zero{0 صفوف} one{صف واحد} two{صفان} few{{rows} صفوف} many{{rows} صفًا} other{{rows} صف}} × {cols, plural, zero{0 أعمدة} one{عمود واحد} two{عمودان} few{{cols} أعمدة} many{{cols} عمودًا} other{{cols} عمود}}",
-      "context": "Rendered Markdown table header dimensions metadata showing row and column counts",
-      "tone": "diagnostic",
-      "max_chars": 48,
-      "placeholders": {
-        "rows": {
-          "type": "int",
-          "example": "3"
-        },
-        "cols": {
-          "type": "int",
-          "example": "4"
-        }
-      }
-    },
     "chat.thinking.custom_apply": {
       "message": "تطبيق",
       "context": "Button applying a custom thinking effort or budget",
@@ -4007,6 +4005,30 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
+    },
+    "composer.slash.setting_updated": {
+      "message": "تم تحديث {setting}.",
+      "context": "Toast confirmation when a slash setting command updates a preference",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "setting": {
+          "type": "string",
+          "example": "theme"
+        }
+      }
+    },
+    "composer.slash.setting_usage": {
+      "message": "الاستخدام: {verb} <قيمة>",
+      "context": "Diagnostic usage hint when a slash setting command is missing its value argument",
+      "tone": "diagnostic",
+      "max_chars": 48,
+      "placeholders": {
+        "verb": {
+          "type": "string",
+          "example": "/theme"
+        }
+      }
     },
     "composer.slash_title": {
       "message": "الأوامر",
@@ -4712,18 +4734,6 @@
       "tone": "concise_action",
       "max_chars": 20,
       "placeholders": {}
-    },
-    "memory.saved_count": {
-      "message": "{count, plural, zero{0 ذكريات محفوظة} one{ذكرى واحدة محفوظة} two{ذكريان محفوظتان} few{{count} ذكريات محفوظة} many{{count} ذكرى محفوظة} other{{count} ذكرى محفوظة}}",
-      "context": "Header count showing how many memories are saved",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
     },
     "memory.title": {
       "message": "الذاكرة المحفوظة",
@@ -7661,7 +7671,7 @@
       "placeholders": {}
     },
     "settings.assistants.prompt_metrics": {
-      "message": "~{tokens} tok · {chars} حرف",
+      "message": "~{tokens} رمز · {chars} حرف",
       "context": "Compact tabular estimated token and character readout for system prompt editor",
       "tone": "concise_action",
       "max_chars": 36,
@@ -7893,6 +7903,13 @@
       "max_chars": 72,
       "placeholders": {}
     },
+    "settings.default_models.context_heading": {
+      "message": "سجل المحادثة",
+      "context": "Settings > Default models: heading for conversation history and compaction controls",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.default_models.follow_global": {
       "message": "اتباع الاختيار العام",
       "context": "Toggle to inherit global default model",
@@ -8081,13 +8098,6 @@
       "context": "Settings > Default models > Offline speech to text: highest accuracy model tier",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.summary_heading": {
-      "message": "اختصار المحادثة",
-      "context": "Summary/compaction model section heading",
-      "tone": "calm_editorial",
-      "max_chars": 30,
       "placeholders": {}
     },
     "settings.default_models.system_voice": {
@@ -8389,6 +8399,34 @@
       "context": "Search input placeholder inside the Settings interface language dropdown",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.local_stt.load_error": {
+      "message": "تعذّر تحميل نماذج تحويل الكلام دون اتصال.",
+      "context": "Error message when offline speech-to-text model status fails to load",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.local_stt.loading": {
+      "message": "جارٍ تحميل نماذج تحويل الكلام دون اتصال...",
+      "context": "Loading indicator label while querying offline speech-to-text models",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.open_settings": {
+      "message": "فتح تحويل الكلام إلى نص دون اتصال",
+      "context": "Action button jumping directly to Offline speech to text settings",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.unavailable": {
+      "message": "نماذج تحويل الكلام دون اتصال غير متاحة على هذا الجهاز.",
+      "context": "Status message when offline speech-to-text models are unavailable on this platform",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "settings.model.capabilities_label": {
@@ -9531,6 +9569,60 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.safety.export_copied": {
+      "message": "تم نسخ سجل الإنفاق ({format}).",
+      "context": "Toast shown after copying the exported wallet spend ledger to the clipboard",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "format": {
+          "type": "string",
+          "example": "CSV"
+        }
+      }
+    },
+    "settings.safety.export_csv": {
+      "message": "تصدير CSV",
+      "context": "Action button exporting the 30-day wallet spend ledger as CSV",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.export_json": {
+      "message": "تصدير JSON",
+      "context": "Action button exporting the 30-day wallet spend ledger as JSON",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_breakdown_heading": {
+      "message": "تفصيل الإنفاق خلال 30 يومًا",
+      "context": "Settings > Safety: heading for the 30-day settled wallet spend breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_model": {
+      "message": "حسب النموذج",
+      "context": "Subheading for settled spend grouped by model in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_provider": {
+      "message": "حسب المزود",
+      "context": "Subheading for settled spend grouped by provider in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_empty": {
+      "message": "لا يوجد إنفاق مسجّل خلال آخر 30 يومًا.",
+      "context": "Empty state message when no settled spend was recorded in the last 30 days",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.search.empty": {
       "message": "لا توجد إعدادات مطابقة.",
       "context": "Shown when the settings search finds nothing",
@@ -10357,6 +10449,34 @@
       "context": "Primary action button in top update banner",
       "tone": "calm_editorial",
       "max_chars": 17,
+      "placeholders": {}
+    },
+    "settings.vault.reset_action": {
+      "message": "إعادة تعيين الخزنة",
+      "context": "Button initiating local encrypted vault reset for recovery",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.vault.reset_confirm": {
+      "message": "تأكيد إعادة تعيين الخزنة",
+      "context": "Second-step confirmation button committing a local vault reset",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.vault.reset_desc": {
+      "message": "يمسح مفاتيح API المحفوظة لتتمكن من إعادة إدخالها.",
+      "context": "Explanation of what resetting the local encrypted vault clears",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.vault.reset_done": {
+      "message": "تمت إعادة تعيين الخزنة. أعد إدخال مفاتيح API.",
+      "context": "Toast shown after resetting the local encrypted vault succeeds",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "shell.close": {
@@ -11672,91 +11792,11 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "subagent.conflict.apply": {
-      "message": "تطبيق التغييرات",
-      "context": "Button to apply a subagent worktree patch",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.apply_failed": {
-      "message": "تعذر تطبيق التغييرات بسلاسة",
-      "context": "Status note shown in conflict sheet when applying a preserved worktree fails",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "subagent.conflict.continue_resolve": {
-      "message": "متابعة لحل التعارض",
-      "context": "Button to continue the subagent so it resolves the merge conflict",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard": {
-      "message": "تجاهل التغييرات",
-      "context": "Button to discard a conflicted worktree and clean up stale worktrees",
-      "tone": "concise_action",
-      "max_chars": 26,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard_confirm": {
-      "message": "اضغط مجددًا للتجاهل",
-      "context": "Armed second-press confirmation label for discarding a conflicted subagent worktree",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.conflict.files_changed": {
-      "message": "الملفات المتغيرة ({count})",
-      "context": "Header showing number of files changed in a subagent worktree",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
     "subagent.conflict.no_diff": {
       "message": "لا يوجد فرق موحد متاح.",
       "context": "Fallback message when a worktree conflict has no unified diff text",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.conflict.open": {
-      "message": "مراجعة التعارض",
-      "context": "Button to open the 3-way diff and conflict preview sheet",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.test_status": {
-      "message": "الفحوصات: {status}",
-      "context": "Label showing verification check status for a subagent worktree",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "status": {
-          "type": "string",
-          "example": "passed"
-        }
-      }
-    },
-    "subagent.conflict.title": {
-      "message": "مراجعة التغييرات المتعارضة",
-      "context": "Title of the 3-way diff and worktree conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.conflict.worktree_path": {
-      "message": "المجلد",
-      "context": "Label for the isolated worktree path in the conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 32,
       "placeholders": {}
     },
     "subagent.control.continued": {
@@ -11939,20 +11979,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "subagent.review.open": {
-      "message": "مراجعة الفرق",
-      "context": "Button label to open the worktree review sheet for a ReviewPending subagent",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.review.title": {
-      "message": "مراجعة تغييرات المساعد",
-      "context": "Title of the worktree review sheet when previewing clean pending subagent changes",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "subagent.status.awaiting_approval": {
       "message": "بانتظار الموافقة",
       "context": "Subagent lifecycle status: waiting for user tool approval",
@@ -12007,27 +12033,6 @@
       "context": "Subagent lifecycle status: paused or stopped",
       "tone": "calm_editorial",
       "max_chars": 20,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.daemon_restart": {
-      "message": "توقف بسبب إعادة التشغيل",
-      "context": "Subagent stop reason label when interrupted by an app or daemon restart",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.unknown": {
-      "message": "يحتاج إلى مراجعة",
-      "context": "Fallback check status label when a subagent stop reason is unrecognized",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.worktree_discarded": {
-      "message": "تم تجاهل التغييرات",
-      "context": "Subagent stop reason label when a preserved worktree was discarded",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "subagent.strip.header": {
@@ -12271,20 +12276,6 @@
       "max_chars": 44,
       "placeholders": {}
     },
-    "toast.goal_cleared": {
-      "message": "مُسح الهدف",
-      "context": "Toast after the chat goal was removed",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "toast.goal_set": {
-      "message": "عُيّن الهدف",
-      "context": "Toast after /goal set the chat goal",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "toast.image_attach_failed": {
       "message": "تعذّر إرفاق تلك الصورة.",
       "context": "Error toast when staging a keyboard-inserted image on disk fails",
@@ -12344,13 +12335,6 @@
       "context": "Toast after a message was left out of the context",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.messages_cleared": {
-      "message": "مُسحت الرسائل",
-      "context": "Toast after every message of the chat was deleted",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "toast.node_deleted": {
@@ -12497,13 +12481,6 @@
       "context": "Toast confirmation after restoring archived chats",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "toast.undo": {
-      "message": "تراجع",
-      "context": "Action button on the toast shown after deleting a chat",
-      "tone": "concise_action",
-      "max_chars": 16,
       "placeholders": {}
     },
     "toast.unpinned": {
@@ -13081,7 +13058,7 @@
       "placeholders": {}
     },
     "voice.dictate.local_model_required": {
-      "message": "نزّل نموذج تحويل الكلام دون اتصال من الإعدادات > النماذج الافتراضية > تحويل الكلام إلى نص، أو أضف مزوداً خارجياً.",
+      "message": "نزّل نموذج تحويل الكلام دون اتصال من الإعدادات > النماذج الافتراضية > تحويل الكلام إلى نص دون اتصال، أو أضف مزوداً خارجياً.",
       "context": "Guidance toast when desktop dictation is triggered with no external STT provider and no downloaded local model",
       "tone": "calm_editorial",
       "max_chars": 180,

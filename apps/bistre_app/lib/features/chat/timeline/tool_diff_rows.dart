@@ -272,7 +272,7 @@ Widget _buildDiffLineRow(
   final rowChild = bistreRow([
     if (lineNumber != null)
       _buildDiffLineGutter(theme, pal, codeStyle, lineNumber, gutterWidth),
-    unwrapped ? codeCell : codeCell.exp,
+    codeCell.exp,
     if (kind == DiffLineKind.hunk && onCopyHunk != null && hunkIndex != null)
       BistreSpacing.only(e: 6).pad(
         BistreCopyIconButton(
@@ -286,7 +286,7 @@ Widget _buildDiffLineRow(
           onCopy: onCopyHunk,
         ),
       ),
-  ], max: !unwrapped);
+  ], max: true);
 
   final startSide = pal.stripe != null
       ? BorderSide(color: pal.stripe!, width: pal.stripeWidth)

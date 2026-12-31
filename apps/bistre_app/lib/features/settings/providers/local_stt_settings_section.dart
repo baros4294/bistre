@@ -6,6 +6,8 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/folio_activity_indicators.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -15,7 +17,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/folio_controller_base.dart';
 
 /// Desktop-only offline speech-to-text model manager rendered inside
-/// Settings > Default models > Speech to text. Hidden on Android.
+/// Settings > Default models > Offline speech to text. Hidden on Android.
 class LocalSttSettingsSection extends StatefulWidget {
   const LocalSttSettingsSection({
     super.key,
@@ -32,13 +34,10 @@ class LocalSttSettingsSection extends StatefulWidget {
 }
 
 class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
-  static const Duration _kPollInterval = Duration(milliseconds: 350);
-
   EngineLocalSttStatus? _status;
   Timer? _pollTimer;
-  bool _polling = false;
-  bool _busy = false;
-  String? _actionError;
+  bool _polling = false, _loading = false, _busy = false;
+  String? _loadError, _actionError;
 
   bool get _isDesktop =>
       widget.isDesktopOverride ?? !BistrePowerGuardHost.isAndroid;
@@ -59,7 +58,7 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
 
   @override
   void dispose() {
-    _stopPolling();
+    _pollTimer?.cancel();
     super.dispose();
   }
 
@@ -69,30 +68,56 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
   }
 
   void _syncPolling(EngineLocalSttStatus status) {
-    if (status.hasActiveDownload) {
-      _pollTimer ??= Timer.periodic(
-        _kPollInterval,
-        (_) => unawaited(_refreshStatus()),
-      );
-    } else {
+    if (!status.hasActiveDownload) {
       _stopPolling();
+      return;
     }
+    _pollTimer ??= Timer.periodic(
+      const Duration(milliseconds: 350),
+      (_) => unawaited(_refreshStatus(silent: true)),
+    );
   }
 
-  Future<void> _refreshStatus() async {
+  String _errText(Object e) =>
+      switch (FolioControllerBase.extractDiagDetail(e)) {
+        final String d when d.isNotEmpty => d,
+        _ => FolioControllerBase.extractDiagKey(e),
+      };
+
+  void _applyStatus(EngineLocalSttStatus next) {
+    setState(() {
+      _status = next;
+      _loading = false;
+      _loadError = _actionError = null;
+    });
+    _syncPolling(next);
+  }
+
+  Future<void> _refreshStatus({bool silent = false}) async {
     if (_polling || !mounted || !_isDesktop) return;
     _polling = true;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
+    }
     try {
       final next = await widget.controller.gateway.localSttStatus();
-      if (!mounted) return;
-      setState(() {
-        _status = next;
-        _actionError = null;
-      });
-      _syncPolling(next);
+      if (mounted) _applyStatus(next);
     } catch (e) {
       if (!mounted) return;
       widget.controller.noteNonFatal('local_stt_status', e);
+      _stopPolling();
+      setState(() {
+        _loading = false;
+        final err = _errText(e);
+        if (_status == null) {
+          _loadError = err;
+        } else {
+          _actionError = err;
+        }
+      });
     } finally {
       _polling = false;
     }
@@ -110,66 +135,53 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
     try {
       final next = await action();
       if (!mounted) return;
-      setState(() => _status = next);
-      _syncPolling(next);
+      _applyStatus(next);
       if (refreshSettings) {
         await widget.controller.settingsController.refreshSettingsProjection();
       }
     } catch (e) {
       if (!mounted) return;
-      final detail = FolioControllerBase.extractDiagDetail(e);
-      setState(
-        () => _actionError = (detail != null && detail.isNotEmpty)
-            ? detail
-            : FolioControllerBase.extractDiagKey(e),
-      );
+      setState(() => _actionError = _errText(e));
       widget.controller.noteNonFatal('local_stt_action', e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  String _tierLabel(BistreLocalizationController l10n, EngineLocalSttTier t) =>
-      switch (t) {
-        EngineLocalSttTier.fast => l10n.t(
-          L10nKey.settingsDefaultModelsSttLocalTierFast,
-        ),
-        EngineLocalSttTier.balanced => l10n.t(
-          L10nKey.settingsDefaultModelsSttLocalTierBalanced,
-        ),
-        EngineLocalSttTier.highAccuracy => l10n.t(
-          L10nKey.settingsDefaultModelsSttLocalTierHighAccuracy,
-        ),
-      };
+  Widget _padRow(Widget label, {Key? key, Widget? control}) => Padding(
+    key: key,
+    padding: BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12),
+    child: control == null
+        ? label
+        : LabelControlLayout(
+            gap: BistreSpacing.s12,
+            label: label,
+            control: control,
+          ),
+  );
 
-  Widget _sttStatusLine(
+  Widget _statusLine(
     BistreStatusShape shape,
     Color color,
     String text, {
     FontWeight? weight,
-    int? maxLines,
   }) => bistreRow([
     BistreStatusMark(shape: shape, color: color, size: 10),
-    InkText.caption(
-      text,
-      color: color,
-      fontWeight: weight,
-      maxLines: maxLines,
-      overflow: maxLines == null ? null : TextOverflow.ellipsis,
-    ).flexible,
+    InkText.caption(text, color: color, fontWeight: weight).flexible,
   ], spacing: 5);
 
-  Widget _sttActionBtn(
-    Key key,
-    String label,
+  Widget _actionBtn(
+    BistreLocalizationController l10n,
+    String keyId,
+    L10nKey labelKey,
     Future<EngineLocalSttStatus> Function() action, {
     bool primary = false,
     bool quiet = false,
     bool destructive = false,
     bool refreshSettings = false,
   }) => EngravedButton(
-    key: key,
-    label: label,
+    key: ValueKey('local_stt_$keyId'),
+    label: l10n.t(labelKey),
     compact: true,
     primary: primary,
     quiet: quiet,
@@ -179,167 +191,187 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
         : () => unawaited(_runAction(action, refreshSettings: refreshSettings)),
   );
 
-  Widget _buildModelStatus(
+  Widget _modelStatus(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    EngineLocalSttModel model,
+    EngineLocalSttModel m,
     bool selected,
   ) {
     final t = l10n.t;
-    return switch (model.state) {
-      EngineLocalSttInstallState.downloading => _ProgressStatus(
-        label: t(L10nKey.settingsDefaultModelsSttLocalStateDownloading, {
-          'percent': '${model.progress?.percent ?? 0}',
+    final (msg, badge) = switch (m.state) {
+      EngineLocalSttInstallState.downloading => (
+        t(L10nKey.settingsDefaultModelsSttLocalStateDownloading, {
+          'percent': '${m.progress?.percent ?? 0}',
         }),
-        fraction: ((model.progress?.percent ?? 0).clamp(0, 100)) / 100.0,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        null,
       ),
-      EngineLocalSttInstallState.verifying => _sttStatusLine(
-        BistreStatusShape.ring,
-        theme.accentBrass,
+      EngineLocalSttInstallState.verifying => (
         t(L10nKey.settingsDefaultModelsSttLocalStateVerifying),
+        (BistreStatusShape.ring, theme.accentBrass, null),
       ),
-      EngineLocalSttInstallState.installed =>
+      EngineLocalSttInstallState.installed => (
+        t(
+          selected
+              ? L10nKey.settingsDefaultModelsSttLocalActionActive
+              : L10nKey.settingsDefaultModelsSttLocalStateInstalled,
+        ),
         selected
-            ? _sttStatusLine(
-                BistreStatusShape.filledCheck,
-                theme.statusOk,
-                t(L10nKey.settingsDefaultModelsSttLocalActionActive),
-                weight: FontWeight.w500,
-              )
-            : InkText.caption(
-                t(L10nKey.settingsDefaultModelsSttLocalStateInstalled),
-                color: theme.inkMuted,
-              ),
-      EngineLocalSttInstallState.error => _sttStatusLine(
-        BistreStatusShape.cross,
-        theme.statusErr,
-        model.lastError != null && model.lastError!.isNotEmpty
-            ? '${t(L10nKey.settingsDefaultModelsSttLocalStateError)}: ${model.lastError}'
-            : t(L10nKey.settingsDefaultModelsSttLocalStateError),
-        maxLines: 2,
+            ? (BistreStatusShape.filledCheck, theme.statusOk, FontWeight.w500)
+            : null,
       ),
-      EngineLocalSttInstallState.notInstalled => InkText.caption(
+      EngineLocalSttInstallState.error => (
+        '${t(L10nKey.settingsDefaultModelsSttLocalStateError)}${(m.lastError?.isNotEmpty ?? false) ? ': ${m.lastError}' : ''}',
+        (BistreStatusShape.cross, theme.statusErr, null),
+      ),
+      EngineLocalSttInstallState.notInstalled => (
         t(L10nKey.settingsDefaultModelsSttLocalStateNotInstalled),
-        color: theme.inkMuted,
+        null,
       ),
     };
+    final child = m.state == EngineLocalSttInstallState.downloading
+        ? bistreColumn(
+            [
+              InkText.caption(
+                msg,
+                color: theme.inkSecondary,
+                tabularFigures: true,
+              ),
+              RepaintBoundary(
+                child: FolioProgressBar(
+                  progress: (m.progress?.percent ?? 0).clamp(0, 100) / 100.0,
+                  height: 3.0,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                  semanticsLabel: msg,
+                ),
+              ),
+            ],
+            spacing: BistreSpacing.s4,
+            start: true,
+          )
+        : badge != null
+        ? _statusLine(badge.$1, badge.$2, msg, weight: badge.$3)
+        : InkText.caption(msg, color: theme.inkMuted);
+    return BistreLiveStatus(
+      announcement: msg,
+      debounce: m.state == EngineLocalSttInstallState.error
+          ? Duration.zero
+          : BistreLiveStatus.defaultDebounce,
+      child: child,
+    );
   }
 
-  List<Widget> _buildModelActions(
+  List<Widget> _modelActions(
     BistreLocalizationController l10n,
-    EngineLocalSttModel model,
+    EngineLocalSttModel m,
     bool selected,
   ) {
-    final t = l10n.t;
     final gw = widget.controller.gateway;
-    return switch (model.state) {
+    return switch (m.state) {
       EngineLocalSttInstallState.downloading ||
-      EngineLocalSttInstallState.verifying => <Widget>[
-        _sttActionBtn(
-          ValueKey('local_stt_cancel_${model.id}'),
-          t(L10nKey.settingsDefaultModelsSttLocalActionCancel),
-          () => gw.localSttCancelDownload(model.id),
+      EngineLocalSttInstallState.verifying => [
+        _actionBtn(
+          l10n,
+          'cancel_${m.id}',
+          L10nKey.settingsDefaultModelsSttLocalActionCancel,
+          () => gw.localSttCancelDownload(m.id),
           quiet: true,
         ),
       ],
-      EngineLocalSttInstallState.installed => <Widget>[
+      EngineLocalSttInstallState.installed => [
         if (!selected)
-          _sttActionBtn(
-            ValueKey('local_stt_use_${model.id}'),
-            t(L10nKey.settingsDefaultModelsSttLocalActionUse),
-            () => gw.localSttSelectModel(model.id),
+          _actionBtn(
+            l10n,
+            'use_${m.id}',
+            L10nKey.settingsDefaultModelsSttLocalActionUse,
+            () => gw.localSttSelectModel(m.id),
             primary: true,
             refreshSettings: true,
           ),
-        _sttActionBtn(
-          ValueKey('local_stt_remove_${model.id}'),
-          t(L10nKey.settingsDefaultModelsSttLocalActionRemove),
-          () => gw.localSttRemoveModel(model.id),
+        _actionBtn(
+          l10n,
+          'remove_${m.id}',
+          L10nKey.settingsDefaultModelsSttLocalActionRemove,
+          () => gw.localSttRemoveModel(m.id),
           quiet: true,
           destructive: true,
         ),
       ],
       EngineLocalSttInstallState.notInstalled ||
-      EngineLocalSttInstallState.error => <Widget>[
-        _sttActionBtn(
-          ValueKey('local_stt_download_${model.id}'),
-          t(L10nKey.settingsDefaultModelsSttLocalActionDownload),
-          () => gw.localSttDownloadModel(model.id),
+      EngineLocalSttInstallState.error => [
+        _actionBtn(
+          l10n,
+          'download_${m.id}',
+          L10nKey.settingsDefaultModelsSttLocalActionDownload,
+          () => gw.localSttDownloadModel(m.id),
           primary: selected,
         ),
       ],
     };
   }
 
-  Widget _buildModelRow(
-    BuildContext context,
+  Widget _modelRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
     EngineLocalSttStatus status,
-    EngineLocalSttModel model,
+    EngineLocalSttModel m,
   ) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final selected = status.selectedModelId == model.id;
-    final sizeText = l10n.fileSize(
-      model.installedBytes > 0 ? model.installedBytes : model.sizeBytes,
-    );
-    final actions = _buildModelActions(l10n, model, selected);
-
-    final label = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            InkText.compact(model.displayLabel, color: theme.inkPrimary),
-            InkText.caption(
-              _tierLabel(l10n, model.tier),
-              color: theme.inkSecondary,
-            ),
-            InkText.caption(
-              sizeText,
-              color: theme.inkMuted,
-              tabularFigures: true,
-            ),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s4),
-        _buildModelStatus(theme, l10n, model, selected),
-      ],
-    );
-
-    return Padding(
-      key: ValueKey('local_stt_row_${model.id}'),
-      padding: BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12),
-      child: LabelControlLayout(
-        gap: BistreSpacing.s12,
-        label: label,
-        control: Wrap(
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: actions,
-        ),
+    final selected = status.selectedModelId == m.id;
+    final tierKey = switch (m.tier) {
+      EngineLocalSttTier.fast => L10nKey.settingsDefaultModelsSttLocalTierFast,
+      EngineLocalSttTier.balanced =>
+        L10nKey.settingsDefaultModelsSttLocalTierBalanced,
+      EngineLocalSttTier.highAccuracy =>
+        L10nKey.settingsDefaultModelsSttLocalTierHighAccuracy,
+    };
+    return _padRow(
+      key: ValueKey('local_stt_row_${m.id}'),
+      bistreColumn(
+        [
+          bistreWrap(
+            [
+              InkText.compact(m.displayLabel, color: theme.inkPrimary),
+              InkText.caption(l10n.t(tierKey), color: theme.inkSecondary),
+              InkText.caption(
+                l10n.fileSize(
+                  m.installedBytes > 0 ? m.installedBytes : m.sizeBytes,
+                ),
+                color: theme.inkMuted,
+                tabularFigures: true,
+              ),
+            ],
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s4,
+            center: true,
+          ),
+          _modelStatus(theme, l10n, m, selected),
+        ],
+        spacing: BistreSpacing.s4,
+        start: true,
+      ),
+      control: bistreWrap(
+        _modelActions(l10n, m, selected),
+        spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
+        center: true,
       ),
     );
   }
 
-  Widget _buildFooterRow(BuildContext context, EngineLocalSttStatus status) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final t = l10n.t;
-    final loadedId = status.activeLoadedModelId;
-    final loadedModel = loadedId == null
-        ? null
-        : status.models.where((m) => m.id == loadedId).firstOrNull;
-    final loadedLabel = loadedModel?.displayLabel ?? loadedId;
-    final summary = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
+  Widget _footerRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineLocalSttStatus status,
+  ) {
+    final t = l10n.t, loadedId = status.activeLoadedModelId;
+    final loadedName = loadedId == null
+        ? ''
+        : (status.models
+                  .where((m) => m.id == loadedId)
+                  .firstOrNull
+                  ?.displayLabel ??
+              loadedId);
+    final summary = bistreColumn(
+      [
         InkText.caption(
           t(L10nKey.settingsDefaultModelsSttLocalDiskUsage, {
             'size': l10n.fileSize(status.totalDiskBytes),
@@ -347,96 +379,99 @@ class _LocalSttSettingsSectionState extends State<LocalSttSettingsSection> {
           color: theme.inkMuted,
           tabularFigures: true,
         ),
-        if (loadedLabel != null && loadedLabel.isNotEmpty) ...[
-          const SizedBox(height: BistreSpacing.s4),
+        if (loadedName.isNotEmpty)
           InkText.caption(
             t(L10nKey.settingsDefaultModelsSttLocalLoadedStatus, {
-              'model': loadedLabel,
+              'model': loadedName,
             }),
             color: theme.inkSecondary,
           ),
-        ],
-        if (_actionError != null) ...[
-          const SizedBox(height: BistreSpacing.s4),
-          InkText.caption(
-            _actionError!,
-            color: theme.statusErr,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+        if (_actionError case final err?)
+          BistreLiveStatus(
+            announcement: err,
+            child: InkText.caption(err, color: theme.statusErr),
           ),
-        ],
       ],
+      spacing: BistreSpacing.s4,
+      start: true,
     );
-
-    return Padding(
+    return _padRow(
+      summary,
       key: const ValueKey('local_stt_footer_row'),
-      padding: BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12),
-      child: loadedId == null
-          ? summary
-          : LabelControlLayout(
-              gap: BistreSpacing.s12,
-              label: summary,
-              control: _sttActionBtn(
-                const ValueKey('local_stt_unload_button'),
-                t(L10nKey.settingsDefaultModelsSttLocalActionUnload),
-                widget.controller.gateway.localSttUnload,
-                quiet: true,
-              ),
+      control: loadedId == null
+          ? null
+          : _actionBtn(
+              l10n,
+              'unload_button',
+              L10nKey.settingsDefaultModelsSttLocalActionUnload,
+              widget.controller.gateway.localSttUnload,
+              quiet: true,
             ),
+    );
+  }
+
+  Widget _buildStateRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final t = l10n.t;
+    if (_loading) {
+      final msg = t(L10nKey.settingsLocalSttLoading);
+      return _padRow(
+        key: const ValueKey('local_stt_loading_row'),
+        BistreLiveStatus(
+          announcement: msg,
+          child: bistreRow([
+            StreamingPulseDot(
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+            ),
+            InkText.caption(msg, color: theme.inkMuted).flexible,
+          ], spacing: BistreSpacing.s8),
+        ),
+      );
+    }
+    if (_loadError case final err?) {
+      final detail = l10n.resolveDiagnosticText(err);
+      final msg =
+          '${t(L10nKey.settingsLocalSttLoadError)}${detail.isEmpty ? '' : ' ($detail)'}';
+      return _padRow(
+        BistreLiveStatus(
+          announcement: msg,
+          child: _statusLine(BistreStatusShape.cross, theme.statusErr, msg),
+        ),
+        key: const ValueKey('local_stt_error_row'),
+        control: EngravedButton(
+          key: const ValueKey('local_stt_retry_button'),
+          label: t(L10nKey.commonRetry),
+          compact: true,
+          onPressed: () => unawaited(_refreshStatus()),
+        ),
+      );
+    }
+    return FolioEmptyState.compact(
+      key: const ValueKey('local_stt_unavailable_empty'),
+      icon: BistreUiIcon.mic,
+      title: t(L10nKey.settingsLocalSttUnavailable),
+      announce: true,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     if (!_isDesktop) return const SizedBox.shrink();
-    final l10n = BistreLocalizations.of(context);
-    final t = l10n.t;
-    final status = _status;
-    final models = status?.models ?? const <EngineLocalSttModel>[];
-
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     return BistreSettingsSection(
       anchorKey: 'providers.local_stt',
-      title: t(L10nKey.settingsDefaultModelsSttLocalHeading),
-      subtitle: t(L10nKey.settingsDefaultModelsSttLocalHint),
-      children: [
-        if (status != null) ...[
-          for (final model in models) _buildModelRow(context, status, model),
-          _buildFooterRow(context, status),
-        ],
-      ],
-    );
-  }
-}
-
-class _ProgressStatus extends StatelessWidget {
-  const _ProgressStatus({
-    required this.label,
-    required this.fraction,
-    this.reduceMotionOverride = false,
-  });
-
-  final String label;
-  final double fraction;
-  final bool reduceMotionOverride;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkText.caption(label, color: theme.inkSecondary, tabularFigures: true),
-        const SizedBox(height: BistreSpacing.s4),
-        RepaintBoundary(
-          child: FolioProgressBar(
-            progress: fraction.clamp(0.0, 1.0),
-            height: 3.0,
-            reduceMotionOverride: reduceMotionOverride,
-            semanticsLabel: label,
-          ),
-        ),
-      ],
+      title: l10n.t(L10nKey.settingsDefaultModelsSttLocalHeading),
+      subtitle: l10n.t(L10nKey.settingsDefaultModelsSttLocalHint),
+      children: _status == null || _status!.models.isEmpty
+          ? [_buildStateRow(theme, l10n)]
+          : [
+              for (final m in _status!.models)
+                _modelRow(theme, l10n, _status!, m),
+              _footerRow(theme, l10n, _status!),
+            ],
     );
   }
 }

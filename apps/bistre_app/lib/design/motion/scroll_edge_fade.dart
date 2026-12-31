@@ -61,43 +61,39 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
   /// How far into the view the fade reaches, in logical pixels.
   static const double _extentPx = 22;
 
-  late final CriticallyDampedMotionDriver _beforeDriver =
-      CriticallyDampedMotionDriver(
-        vsync: this,
-        onSettled: (_) {
-          if (mounted) setState(() {});
-        },
-      );
-  late final CriticallyDampedMotionDriver _afterDriver =
-      CriticallyDampedMotionDriver(
-        vsync: this,
-        onSettled: (_) {
-          if (mounted) setState(() {});
-        },
-      );
-
+  CriticallyDampedMotionDriver? _beforeDriver;
+  CriticallyDampedMotionDriver? _afterDriver;
   bool _moreBefore = false, _moreAfter = false;
+
+  CriticallyDampedMotionDriver _makeDriver(double initialValue) =>
+      CriticallyDampedMotionDriver(
+        vsync: this,
+        initialValue: initialValue,
+        onSettled: (_) {
+          if (mounted) setState(() {});
+        },
+      );
 
   bool _reduce(BuildContext ctx) => BistreMotion.shouldReduceMotion(
     ctx,
     reduceMotionOverride: widget.reduceMotionOverride,
   );
 
+  void _snapAllocatedDrivers() {
+    _beforeDriver?.snapTo(_moreBefore ? 1.0 : 0.0);
+    _afterDriver?.snapTo(_moreAfter ? 1.0 : 0.0);
+  }
+
   @override
   void initState() {
     super.initState();
     _syncFromController();
-    _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
-    _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_reduce(context)) {
-      _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
-      _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
-    }
+    if (_reduce(context)) _snapAllocatedDrivers();
   }
 
   @override
@@ -106,19 +102,17 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
     if (oldWidget.controller != widget.controller ||
         oldWidget.axis != widget.axis) {
       _syncFromController();
-      _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
-      _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
+      _snapAllocatedDrivers();
     } else if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
         _reduce(context)) {
-      _beforeDriver.snapTo(_moreBefore ? 1.0 : 0.0);
-      _afterDriver.snapTo(_moreAfter ? 1.0 : 0.0);
+      _snapAllocatedDrivers();
     }
   }
 
   @override
   void dispose() {
-    _beforeDriver.dispose();
-    _afterDriver.dispose();
+    _beforeDriver?.dispose();
+    _afterDriver?.dispose();
     super.dispose();
   }
 
@@ -140,18 +134,32 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final reduced = _reduce(context);
-        final beforeChanged = before != _moreBefore;
-        final afterChanged = after != _moreAfter;
+        final prevBefore = _moreBefore;
+        final prevAfter = _moreAfter;
+        final beforeChanged = before != prevBefore;
+        final afterChanged = after != prevAfter;
         if (!beforeChanged && !afterChanged) return;
         setState(() {
           _moreBefore = before;
           _moreAfter = after;
         });
         if (beforeChanged) {
-          _beforeDriver.animateTo(before ? 1.0 : 0.0, reduced: reduced);
+          if (reduced) {
+            _beforeDriver?.snapTo(before ? 1.0 : 0.0);
+          } else {
+            (_beforeDriver ??= _makeDriver(
+              prevBefore ? 1.0 : 0.0,
+            )).animateTo(before ? 1.0 : 0.0, reduced: false);
+          }
         }
         if (afterChanged) {
-          _afterDriver.animateTo(after ? 1.0 : 0.0, reduced: reduced);
+          if (reduced) {
+            _afterDriver?.snapTo(after ? 1.0 : 0.0);
+          } else {
+            (_afterDriver ??= _makeDriver(
+              prevAfter ? 1.0 : 0.0,
+            )).animateTo(after ? 1.0 : 0.0, reduced: false);
+          }
         }
       });
     }
@@ -162,7 +170,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final reduced = _reduce(context);
-    final extent = (_extentPx * textScaleOf(context)).clamp(_extentPx, 48.0);
+    final extent = (_extentPx * textScaleOf(context)).clamp(_extentPx, 26.0);
     final horizontal = widget.axis == Axis.horizontal;
     final solid = (widget.fadeColor ?? theme.bgSurface).withValues(alpha: 1);
     final clear = solid.withValues(alpha: 0);
@@ -178,9 +186,11 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
     Widget? buildEdge({
       required bool before,
       required bool visible,
-      required CriticallyDampedMotionDriver driver,
+      required CriticallyDampedMotionDriver? driver,
     }) {
-      if (!visible && (reduced || driver.isDismissed)) return null;
+      if (!visible && (reduced || driver == null || driver.isDismissed)) {
+        return null;
+      }
       final gradient = IgnorePointer(
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -196,7 +206,10 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade>
           ),
         ),
       );
-      final child = reduced || (!driver.isAnimating && driver.value >= 0.999)
+      final child =
+          reduced ||
+              driver == null ||
+              (!driver.isAnimating && driver.value >= 0.999)
           ? gradient
           : FadeTransition(opacity: driver.animation, child: gradient);
       return PositionedDirectional(
@@ -243,7 +256,7 @@ void paintHorizontalScrollEdgeFade(
   required double textScale,
   required Color fadeColor,
 }) {
-  final extent = (22.0 * textScale).clamp(22.0, 48.0);
+  final extent = (22.0 * textScale).clamp(22.0, 26.0);
   final solid = fadeColor.withValues(alpha: 1.0);
   final clear = solid.withValues(alpha: 0.0);
   final w = extent < viewportWidth ? extent : viewportWidth;

@@ -78,13 +78,6 @@ Future<AndroidVaultKeyResult> obtainAndroidVaultKey({
 bool _androidTlsVerifierReady = false;
 Future<void>? _androidTlsVerifierInFlight;
 
-/// Resets cached Android TLS verifier initialization state for unit tests.
-@visibleForTesting
-void resetAndroidTlsVerifierStateForTest() {
-  _androidTlsVerifierReady = false;
-  _androidTlsVerifierInFlight = null;
-}
-
 /// Android only: lazily initializes the native HTTP/TLS JNI bridge before the first
 /// HTTPS request and fails closed if initialization returns false or throws.
 Future<void> ensureAndroidTlsVerifierInitialized({

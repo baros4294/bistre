@@ -91,6 +91,7 @@ Widget buildWorkbenchHeader(
   required VoidCallback onClose,
   required bool canSplit,
   required bool split,
+  bool reduceMotionOverride = false,
   required ValueChanged<bool> onSetSplit,
   BistreUiIcon? icon,
   List<Widget> headerMetaItems = const <Widget>[],
@@ -124,11 +125,27 @@ Widget buildWorkbenchHeader(
             isHeader: true,
           ).exp,
           if (canSplit)
-            _buildWorkbenchModeToggle(
-              t,
-              l,
-              split: split,
-              onSetSplit: onSetSplit,
+            BistreSegmentedControl<bool>(
+              selected: split,
+              onSelected: onSetSplit,
+              semanticsLabel: l.t(L10nKey.chatBranchCompareModeLabel),
+              reduceMotionOverride: reduceMotionOverride,
+              options: <BistreSegmentedOption<bool>>[
+                BistreSegmentedOption<bool>(
+                  key: ValueKey<String>(
+                    split ? 'tool_diff_mode_toggle' : 'tool_diff_mode_unified',
+                  ),
+                  value: false,
+                  label: l.t(L10nKey.toolDiffUnified),
+                ),
+                BistreSegmentedOption<bool>(
+                  key: ValueKey<String>(
+                    !split ? 'tool_diff_mode_toggle' : 'tool_diff_mode_split',
+                  ),
+                  value: true,
+                  label: l.t(L10nKey.toolDiffSplit),
+                ),
+              ],
             ),
           bistreCloseButton(closeLabel, onClose, size: 14, dimension: 34),
         ],
@@ -154,71 +171,6 @@ Widget buildWorkbenchHeader(
           ),
         ),
     ], spacing: 6),
-  );
-}
-
-Widget _buildWorkbenchModeToggle(
-  BistreThemeData t,
-  BistreLocalizationController l, {
-  required bool split,
-  required ValueChanged<bool> onSetSplit,
-}) {
-  final activeBg = BistreHsv.blendOver(
-    t.accentWax.withValues(alpha: t.isDark ? 0.18 : 0.10),
-    t.bgSurface,
-  );
-  Widget seg(L10nKey key, bool target) {
-    final active = split == target;
-    final label = l.t(key);
-    return BistreInteractive(
-      key: ValueKey<String>(
-        !active
-            ? 'tool_diff_mode_toggle'
-            : (target ? 'tool_diff_mode_split' : 'tool_diff_mode_unified'),
-      ),
-      semanticsLabel: label,
-      selected: active,
-      onTap: () {
-        if (!active) onSetSplit(target);
-      },
-      builder: (_, hov, _) => EaseDecoration(
-        decoration: BoxDecoration(
-          color: active ? activeBg : (hov ? t.hoverTint : null),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: active
-                ? (t.reducedEffects
-                      ? t.borderControl
-                      : t.accentWax.withValues(alpha: t.isDark ? 0.30 : 0.22))
-                : const Color(0x00000000),
-          ),
-        ),
-        child: BistreSpacing.xy(10, 4).pad(
-          InkText.caption(
-            label,
-            color: active ? t.accentWax : (hov ? t.inkPrimary : t.inkSecondary),
-            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-            singleLine: true,
-          ),
-        ),
-      ),
-    );
-  }
-
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: t.bgSurface,
-      borderRadius: BistreRadius.control,
-      border: Border.all(
-        color: t.reducedEffects ? t.borderControl : t.borderHairline,
-      ),
-    ),
-    child: const EdgeInsetsDirectional.all(2).pad(
-      bistreRow([
-        seg(L10nKey.toolDiffUnified, false),
-        seg(L10nKey.toolDiffSplit, true),
-      ], spacing: 2),
-    ),
   );
 }
 

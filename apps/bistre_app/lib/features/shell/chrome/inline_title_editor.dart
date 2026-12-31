@@ -9,8 +9,8 @@ import '../../../design/theme/bistre_theme.dart';
 ///
 /// Enter, a click elsewhere, or moving focus away saves; Esc cancels and restores the title,
 /// handled here before the shell's own Esc (which may stop a reply). The editor belongs to
-/// one chat: the shell keys it by chat id (and Settings), so switching chats or opening
-/// Settings ends an edit without saving it anywhere. The box fits the title, up to 420 px.
+/// one chat: the shell keys it by chat id, so switching chats ends an edit without saving it
+/// anywhere while visiting Settings preserves it. The box fits the title, up to 420 px.
 class InlineTitleEditor extends StatefulWidget {
   const InlineTitleEditor({
     super.key,

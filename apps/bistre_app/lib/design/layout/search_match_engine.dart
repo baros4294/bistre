@@ -175,8 +175,3 @@ int countCompiledSearchMatches(String text, CompiledSearchQuery compiled) {
       ? exact
       : _countRanges(text, folded, compiled.fallback);
 }
-
-int countSearchMatches(String text, String query) {
-  final compiled = compileSearchQuery(query);
-  return compiled == null ? 0 : countCompiledSearchMatches(text, compiled);
-}

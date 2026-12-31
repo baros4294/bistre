@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/focusable_horizontal_scroller.dart';
-import '../../../design/layout/vertical_fuzzy_picker.dart';
+import '../../../design/layout/bistre_searchable_ledger.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -196,7 +196,7 @@ class LightboxAttachmentIndex extends StatelessWidget {
             const FolioDivider(),
           ],
           Expanded(
-            child: VerticalFuzzyPicker<ComposerAttachment>(
+            child: BistreSearchableLedger<ComposerAttachment>(
               items: items,
               labelOf: (item) => middleEllipsis(item.name, max: 30),
               subtitleOf: (item) => item.sizeBytes > 0

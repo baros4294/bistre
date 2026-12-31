@@ -1,14 +1,12 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../l10n/bistre_localizations.dart';
-import '../../../l10n/l10n_keys.g.dart';
 import 'palette_modal_frame.dart' show buildPaletteTile;
 
 export '../screen/shell_overlay_host.dart'
@@ -80,8 +78,8 @@ class PaletteModalShell extends StatelessWidget {
   }
 }
 
-/// Shared recessed search bar with vector search glyph, single-line
-/// [QuillInput], clear button, optional tabular LTR counter, and trailing slot.
+/// Shared recessed search bar delegating to [BistreSearchField] with flush
+/// header mode, recessed inline clear button, and trailing divider separation.
 class PaletteSearchInput extends StatelessWidget {
   const PaletteSearchInput({
     super.key,
@@ -116,145 +114,28 @@ class PaletteSearchInput extends StatelessWidget {
   final Widget? trailing;
   final Key? inputKey, clearKey, counterKey, wellKey;
 
-  void _clear() {
-    if (onClear != null) {
-      onClear!();
-      return;
-    }
-    controller.clear();
-    onChanged('');
-    focusNode.requestFocus();
-  }
-
-  Widget _buildRow(BistreThemeData theme, BistreLocalizationController l10n) =>
-      ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 28),
-        child: bistreRow([
-          ListenableBuilder(
-            listenable: Listenable.merge([controller, focusNode]),
-            builder: (_, _) => BistreUiIcon.search.glyph(
-              15,
-              controller.text.isNotEmpty || focusNode.hasFocus
-                  ? theme.accentBrass
-                  : theme.inkMuted,
-            ),
-          ),
-          const SizedBox(width: 10),
-          QuillInput(
-            key: inputKey,
-            controller: controller,
-            focusNode: focusNode,
-            placeholder: placeholder,
-            semanticsLabel: semanticsLabel,
-            maxLines: 1,
-            submitOnEnter: false,
-            frameless: true,
-            showFocusBorder: false,
-            onSubmitted: onSubmitted,
-            onChanged: onChanged,
-          ).exp,
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (_, val, _) => val.text.isEmpty
-                ? const SizedBox.shrink()
-                : bistreCloseButton(
-                    l10n.t(L10nKey.settingsClearSearch),
-                    _clear,
-                    key: clearKey,
-                    size: 12,
-                    dimension: 26,
-                  ),
-          ),
-          if (matchCounter case final counter?) ...[
-            const SizedBox(width: 8),
-            InkText.caption(
-              counter,
-              key: counterKey,
-              color: theme.inkSecondary,
-              tabularFigures: true,
-              textDirection: TextDirection.ltr,
-              singleLine: true,
-            ),
-          ],
-        ], max: true),
-      );
-
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final row = _buildRow(theme, l10n);
-    if (flush) {
-      final wellColor = theme.reducedEffects
-          ? theme.bgSurface
-          : theme.recessedSurfaceOn(
-              theme.bgElevated,
-              lightDepth: 0.04,
-              darkDepth: 0.24,
-            );
-      final focusColor = theme.reducedEffects
-          ? theme.borderControl
-          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.65 : 0.55);
-      final body = trailing == null
-          ? row
-          : bistreRow([
-              row.exp,
-              const SizedBox(width: 8),
-              trailing!,
-            ], max: true);
-      return ListenableBuilder(
-        listenable: focusNode,
-        child: BistreSpacing.xy(16, 11).pad(body),
-        builder: (_, child) => EaseDecoration(
-          key: wellKey,
-          decoration: BoxDecoration(
-            color: wellColor,
-            border: Border(
-              bottom: BorderSide(
-                color: focusNode.hasFocus
-                    ? focusColor
-                    : const Color(0x00000000),
-              ),
-            ),
-          ),
-          child: child!,
-        ),
-      );
-    }
-    final radius = borderRadius ?? BistreRadius.control;
-    final box = ListenableBuilder(
-      listenable: focusNode,
-      child: BistreSpacing.xy(12, 8).pad(row),
-      builder: (_, child) {
-        final focused = focusNode.hasFocus;
-        final fill = theme.reducedEffects
-            ? (canvasBase ? theme.bgSurface : theme.bgElevated)
-            : theme.recessedSurfaceOn(
-                canvasBase ? theme.bgCanvas : theme.bgElevated,
-                lightDepth: focused
-                    ? (canvasBase ? 0.025 : 0.03)
-                    : (canvasBase ? 0.04 : 0.045),
-                darkDepth: focused
-                    ? (canvasBase ? 0.16 : 0.18)
-                    : (canvasBase ? 0.24 : 0.26),
-              );
-        final border = theme.reducedEffects
-            ? theme.borderControl
-            : (focused ? theme.accentBrass : theme.borderHairline);
-        return EaseDecoration(
-          decoration: bistreBox(
-            color: fill,
-            radius: radius,
-            borderColor: border,
-          ),
-          child: child!,
-        );
-      },
-    );
-    return trailing == null
-        ? box
-        : bistreRow([box.exp, const SizedBox(width: 6), trailing!], max: true);
-  }
+  Widget build(BuildContext context) => BistreSearchField(
+    controller: controller,
+    focusNode: focusNode,
+    placeholder: placeholder,
+    semanticsLabel: semanticsLabel,
+    onChanged: onChanged,
+    onSubmitted: onSubmitted,
+    onClear: onClear,
+    counterText: matchCounter,
+    flushHeader: flush,
+    showBottomDivider: !flush,
+    showTrailingDivider: flush && trailing != null,
+    canvasBase: canvasBase,
+    borderRadius: borderRadius,
+    submitOnEnter: false,
+    inputKey: inputKey,
+    clearKey: clearKey,
+    counterKey: counterKey,
+    wellKey: wellKey,
+    trailing: trailing,
+  );
 }
 
 /// Shared recessed keycap hint footer for chrome modals.

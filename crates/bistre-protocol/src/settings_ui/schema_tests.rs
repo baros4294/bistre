@@ -180,6 +180,19 @@ fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error
         prices.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
         vec![SettingId::PricingAutoRefresh]
     );
+    let default_behavior = sec("default_models.behavior")?;
+    assert_eq!(
+        default_behavior.title_key,
+        "settings.prefs.behavior_heading"
+    );
+    assert_eq!(
+        default_behavior
+            .rows
+            .iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>(),
+        vec![SettingId::ReasoningEffort]
+    );
     Ok(())
 }
 
@@ -762,14 +775,20 @@ fn projection_clamps_sliders_reflects_enter_hint_motion_platform()
         &find_row(SettingId::ReadingWidthPx)?.control,
         ControlSpec::Slider { value: 1120, .. }
     ));
-    assert_eq!(
-        find_row(SettingId::RunOnStartup)?.platform,
-        crate::SettingPlatform::Desktop
-    );
-    assert_eq!(
-        find_row(SettingId::DesktopNotifyOnComplete)?.platform,
-        crate::SettingPlatform::DesktopOrAndroid
-    );
+    for desktop_id in [
+        SettingId::DesktopNotifyOnComplete,
+        SettingId::DesktopNotifyOnApproval,
+        SettingId::DesktopNotifyOnFailure,
+        SettingId::DesktopNotifySound,
+        SettingId::RunOnStartup,
+        SettingId::SystemTrayEnabled,
+    ] {
+        assert_eq!(
+            find_row(desktop_id)?.platform,
+            crate::SettingPlatform::Desktop,
+            "desktop-only setting {desktop_id:?} must not project on Android"
+        );
+    }
     Ok(())
 }
 

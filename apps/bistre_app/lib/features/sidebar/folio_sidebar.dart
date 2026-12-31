@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/layout/bistre_safe_area.dart';
+import '../../design/layout/fuzzy_search.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/overlays/popover_placement.dart';
@@ -16,7 +17,10 @@ import '../../design/theme/bistre_theme.dart';
 import '../../design/theme/lazy_font_gate.dart' show CodeHighlightGate;
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../../platform/host_bridge.dart' show BistreHostBridge;
 import '../assistants/assistant_editor_dialog.dart';
+import '../assistants/assistant_editor_helpers.dart'
+    show resolveAssistantDisplayName;
 import '../shell/controller/folio_controller.dart';
 import 'assistant_directory_pane.dart';
 import 'folio_sidebar_branch_tree.dart';
@@ -56,8 +60,11 @@ class FolioSidebar extends StatefulWidget {
 
 class _FolioSidebarState extends State<FolioSidebar> {
   final _filterController = TextEditingController(),
+      _assistantFilterController = TextEditingController(),
       _renameController = TextEditingController();
-  final _filterFocus = FocusNode(), _renameFocus = FocusNode();
+  final _filterFocus = FocusNode(),
+      _assistantFilterFocus = FocusNode(),
+      _renameFocus = FocusNode();
   final _scopeMenu = FolioOverlayController();
   final _scopeMenuLink = LayerLink();
   final _scopeMenuKey = GlobalKey(debugLabel: 'sidebar_scope_anchor');
@@ -66,11 +73,25 @@ class _FolioSidebarState extends State<FolioSidebar> {
 
   SidebarInteractionMode _mode = const SidebarBrowseMode();
   bool _hasFilter = false;
+  String _assistantQuery = '';
+  List<EngineAssistant> _indexedAssistants = const <EngineAssistant>[];
+  String _indexedAssistantLocale = '';
+  FuzzySearchIndex<EngineAssistant> _assistantIndex =
+      FuzzySearchIndex<EngineAssistant>(
+        const <EngineAssistant>[],
+        fieldsOf: _rawAssistantFields,
+      );
   List<SidebarChatEntry> _dateEntries = const <SidebarChatEntry>[];
   SidebarTab? _lastTab;
   SidebarThreadScope? _lastScope;
-  double _tabSlideDir = 1.0;
   bool? _lastShowDates;
+
+  static List<String> _rawAssistantFields(EngineAssistant a) => <String>[
+    a.name,
+    a.roleSubtitle,
+    a.defaultModelId,
+    a.systemPrompt,
+  ];
 
   void _onHighlightGateReady() {
     if (!CodeHighlightGate.isReady) return;
@@ -119,17 +140,63 @@ class _FolioSidebarState extends State<FolioSidebar> {
     _scopeMenu.dispose();
     _filterController.dispose();
     _filterFocus.dispose();
+    _assistantFilterController.dispose();
+    _assistantFilterFocus.dispose();
     _renameController.dispose();
     _renameFocus.dispose();
     _threadFocusNodes.dispose();
     super.dispose();
   }
 
+  List<EngineAssistant> _filteredAssistants(
+    FolioController ctrl,
+    BistreLocalizationController l10n,
+  ) {
+    final all = ctrl.assistants;
+    if (!identical(_indexedAssistants, all) ||
+        _indexedAssistantLocale != l10n.activeLocale) {
+      _indexedAssistants = all;
+      _indexedAssistantLocale = l10n.activeLocale;
+      _assistantIndex = FuzzySearchIndex<EngineAssistant>(
+        all,
+        fieldsOf: (a) => <String>[
+          resolveAssistantDisplayName(a, l10n),
+          ..._rawAssistantFields(a),
+        ],
+      );
+    }
+    return _assistantQuery.trim().isEmpty
+        ? all
+        : _assistantIndex.search(_assistantQuery);
+  }
+
+  void _onAssistantFilterChanged(String query) {
+    if (_assistantQuery != query) setState(() => _assistantQuery = query);
+  }
+
+  void _clearAssistantFilter() {
+    _assistantFilterController.clear();
+    if (_assistantQuery.isNotEmpty) setState(() => _assistantQuery = '');
+  }
+
+  void _openAssistantEditor(
+    BuildContext context,
+    FolioController ctrl, {
+    EngineAssistant? initial,
+  }) => unawaited(
+    pushBistreModal(
+      context,
+      (onClose) => AssistantEditorDialog(
+        controller: ctrl,
+        initial: initial,
+        onClose: onClose,
+      ),
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    ),
+  );
+
   void _recomputeSidebarState() {
     final ctrl = widget.controller;
-    if (_lastTab != null && _lastTab != ctrl.sidebarTab) {
-      _tabSlideDir = ctrl.sidebarTab.index >= _lastTab!.index ? 1.0 : -1.0;
-    }
     _lastTab = ctrl.sidebarTab;
     _lastScope = ctrl.sidebarThreadScope;
     _lastShowDates = ctrl.uiPrefs.showChatListDates;
@@ -137,15 +204,13 @@ class _FolioSidebarState extends State<FolioSidebar> {
       for (final t in _visibleThreadsForTab(ctrl)) t.id,
     });
     _mode = _mode.pruneMissing({for (final t in ctrl.threads) t.id});
-    _dateEntries = ctrl.sidebarTab == SidebarTab.chat
-        ? buildSidebarDateEntries(
-            ctrl.filteredThreads,
-            now: ctrl.now(),
-            showDates: ctrl.uiPrefs.showChatListDates,
-            isFiltering: ctrl.sidebarFilter.trim().isNotEmpty,
-            archivedThreadIds: ctrl.threadStore.archivedThreadIds,
-          )
-        : const <SidebarChatEntry>[];
+    _dateEntries = buildSidebarDateEntries(
+      ctrl.filteredThreads,
+      now: ctrl.now(),
+      showDates: ctrl.uiPrefs.showChatListDates,
+      isFiltering: ctrl.sidebarFilter.trim().isNotEmpty,
+      archivedThreadIds: ctrl.threadStore.archivedThreadIds,
+    );
   }
 
   void _onSidebarPrefsChanged() {
@@ -317,57 +382,62 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 12,
                 8,
               ).pad(buildSidebarTabSwitch(ctrl, l10n)),
-              if (ctrl.sidebarTab != SidebarTab.assistant) ...[
-                buildSidebarSearchBar(
-                  context,
-                  theme,
-                  l10n,
-                  ctrl,
-                  filterController: _filterController,
-                  filterFocus: _filterFocus,
-                  hasFilter: _hasFilter,
-                  selectionMode: _mode.isSelectionMode,
-                  scopeMenu: _scopeMenu,
-                  scopeMenuLink: _scopeMenuLink,
-                  scopeMenuKey: _scopeMenuKey,
-                  onClearFilter: _clearFilter,
-                  onToggleSelectionMode: () =>
-                      _setMode(_mode.toggleSelectionMode()),
-                ),
-                if (ctrl.sidebarTab == SidebarTab.chat &&
-                    ctrl.sidebarThreadScope != SidebarThreadScope.active)
-                  buildSidebarScopeBanner(theme, l10n, ctrl),
-              ],
-              ListenableBuilder(
-                listenable: ctrl.sidebarList,
-                builder: (context, _) => FolioSwitchTransition(
-                  transitionKey: ctrl.sidebarTab,
-                  beginOffset: Offset(0.03 * _tabSlideDir, 0),
-                  beginOpacity: 0.15,
-                  duration: BistreMotion.arriving,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  child: ScrollEdgeFade(
-                    key: ValueKey<SidebarTab>(ctrl.sidebarTab),
-                    fadeColor: theme.bgSurface,
-                    child: switch (ctrl.sidebarTab) {
-                      SidebarTab.assistant => _buildAssistantPane(
-                        context,
-                        l10n,
-                        ctrl,
-                      ),
-                      SidebarTab.chat => _buildGroupedChatsList(
-                        theme,
-                        l10n,
-                        ctrl,
-                      ),
-                      SidebarTab.pinned => SidebarPinnedList(
+              buildSidebarSearchBar(
+                context,
+                theme,
+                l10n,
+                ctrl,
+                filterController: _filterController,
+                filterFocus: _filterFocus,
+                hasFilter: _hasFilter,
+                assistantFilterController: _assistantFilterController,
+                assistantFilterFocus: _assistantFilterFocus,
+                hasAssistantFilter: _assistantQuery.trim().isNotEmpty,
+                resolveAssistantVisibleCount: () =>
+                    _filteredAssistants(ctrl, l10n).length,
+                onAssistantFilterChanged: _onAssistantFilterChanged,
+                onClearAssistantFilter: _clearAssistantFilter,
+                onCreateAssistant: () => _openAssistantEditor(context, ctrl),
+                selectionMode: _mode.isSelectionMode,
+                scopeMenu: _scopeMenu,
+                scopeMenuLink: _scopeMenuLink,
+                scopeMenuKey: _scopeMenuKey,
+                onClearFilter: _clearFilter,
+                onToggleSelectionMode: () =>
+                    _setMode(_mode.toggleSelectionMode()),
+              ),
+              if (ctrl.sidebarTab == SidebarTab.chat &&
+                  ctrl.sidebarThreadScope != SidebarThreadScope.active)
+                buildSidebarScopeBanner(theme, l10n, ctrl)
+              else
+                BistreSpacing.xy(12, 0).pad(const FolioDivider()),
+              FolioSurfaceDeck.indexed(
+                index: ctrl.sidebarTab.index,
+                itemCount: SidebarTab.values.length,
+                slidePixels: 6.0,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                itemBuilder: (context, index) => ScrollEdgeFade(
+                  fadeColor: theme.bgSurface,
+                  child: switch (SidebarTab.values[index]) {
+                    SidebarTab.assistant => ListenableBuilder(
+                      listenable: ctrl.stores.sidebarAssistants,
+                      builder: (ctx, _) => _buildAssistantPane(ctx, l10n, ctrl),
+                    ),
+                    SidebarTab.chat => ListenableBuilder(
+                      listenable: ctrl.stores.sidebarFilter,
+                      builder: (_, _) =>
+                          _buildGroupedChatsList(theme, l10n, ctrl),
+                    ),
+                    SidebarTab.pinned => ListenableBuilder(
+                      listenable: ctrl.stores.sidebarFilter,
+                      builder: (_, _) => SidebarPinnedList(
                         ctrl: ctrl,
                         buildThreadRow: (t) =>
                             _buildThreadRow(t, inPinnedGroup: true),
                         onCloseThen: _closeThen,
                       ),
-                    },
-                  ),
+                    ),
+                  },
                 ),
               ).exp,
               _buildBulkActionBar(ctrl),
@@ -375,7 +445,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 theme,
                 l10n,
                 ctrl: ctrl,
-                showStudioButton: widget.onCloseSidebar != null,
+                showStudioButton:
+                    widget.onCloseSidebar != null &&
+                    BistreHostBridge.desktop != null,
                 onCloseThen: _closeThen,
               ),
             ], max: true),

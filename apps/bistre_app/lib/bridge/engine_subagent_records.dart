@@ -230,22 +230,6 @@ class EngineSubagentControlResult {
   final EngineSubagentTranscriptSlice? inspect;
 }
 
-/// Result of applying or discarding a subagent worktree patch.
-class EngineWorktreeConflictResult {
-  const EngineWorktreeConflictResult({
-    required this.subRunId,
-    required this.status,
-    required this.applied,
-    required this.discarded,
-    this.unifiedDiff,
-    required this.message,
-  });
-
-  final String subRunId, status, message;
-  final bool applied, discarded;
-  final String? unifiedDiff;
-}
-
 /// Unified skill enablement and runtime state entry (`agentskills.io`).
 class EngineSkillStateEntry {
   const EngineSkillStateEntry({

@@ -270,7 +270,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     final l10n = BistreLocalizations.of(context);
     return buildHubPageView(
       context,
-      hubTitle: L10nKey.settingsTabAgent,
       items: _kHubItems,
       bottom: 32,
       buildPage: (page) => switch (page) {

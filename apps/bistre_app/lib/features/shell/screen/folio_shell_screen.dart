@@ -30,7 +30,6 @@ import '../controller/folio_controller.dart';
 import 'folio_shell_overlays.dart';
 import 'folio_shell_parts.dart';
 import 'shell_layout_state.dart';
-import 'shell_overlay_host.dart';
 
 part 'folio_shell_panes.dart';
 
@@ -220,9 +219,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     (_) => mounted ? _inlineFind.requestFocus() : null,
   );
 
-  void _dismissInlineFind() => mounted && !widget.controller.searchPanelOpen
-      ? setState(_inlineFind.dispose)
-      : null;
+  void _dismissInlineFind() {
+    if (mounted && !widget.controller.searchPanelOpen) _inlineFind.dispose();
+  }
 
   void _openSearchAndFocus() {
     final ctrl = widget.controller;
@@ -437,46 +436,18 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                 });
               }
               _wasSettingsOpen = settingsOpen;
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  Offstage(
-                    offstage: settingsOpen,
-                    child: TickerMode(
-                      enabled: !settingsOpen,
-                      child: excludeInertSubtree(
-                        excluding: excludeWorkspace,
-                        child: FolioSwitchTransition(
-                          transitionKey: settingsOpen,
-                          beginOffset: const Offset(0, -0.012),
-                          beginOpacity: 0.15,
-                          duration: BistreMotion.arriving,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          child: base!,
-                        ),
-                      ),
-                    ),
+              return FolioSurfaceDeck.overlay(
+                base: base!,
+                overlayOpen: settingsOpen,
+                excludeBaseSubtree: excludeWorkspace,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                overlayBuilder: (_) => ListenableBuilder(
+                  listenable: ctrl.stores.settings,
+                  builder: (_, _) => SettingsWorkspace(
+                    controller: ctrl,
+                    onRegisterBackHandler: (h) => _settingsBackHandler = h,
                   ),
-                  PaletteOverlayHost(
-                    listenable: ctrl.stores.modal,
-                    isOpen: () => ctrl.settingsOpen,
-                    reduceMotionOverride: () => ctrl.reduceMotionOverride,
-                    builder: (visible, onExitComplete) =>
-                        ShellSurfaceTransition(
-                          visible: visible,
-                          onExitComplete: onExitComplete,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          child: ListenableBuilder(
-                            listenable: ctrl.stores.settings,
-                            builder: (_, _) => SettingsWorkspace(
-                              controller: ctrl,
-                              onRegisterBackHandler: (h) =>
-                                  _settingsBackHandler = h,
-                            ),
-                          ),
-                        ),
-                  ),
-                ],
+                ),
               );
             },
           );

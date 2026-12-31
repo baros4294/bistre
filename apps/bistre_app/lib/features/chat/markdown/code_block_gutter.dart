@@ -70,7 +70,6 @@ final class CodeGutterLayout {
   double activeHeight = 0.0;
   double _activeWidth = 0.0;
   double width = 0.0;
-  int layoutCount = 0;
 
   bool get hasActive => _activeLines > 0;
 
@@ -134,7 +133,6 @@ final class CodeGutterLayout {
       }
       if (globalDirty || gb.dirty || gb.painter == null) {
         gb.layout(style, env.textScaler, _minWidth);
-        layoutCount++;
       }
       if (gb.width > maxW) maxW = gb.width;
     }
@@ -185,7 +183,6 @@ final class CodeGutterLayout {
       _activeLines = tailLines;
       activeHeight = p.height;
       _activeWidth = p.width;
-      layoutCount++;
     }
     return _activeWidth;
   }

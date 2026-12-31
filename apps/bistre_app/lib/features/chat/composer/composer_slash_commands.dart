@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart' show ToastTone;
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 
 /// Finalizes an active IME composition on Send-tap before reading committed text.
@@ -50,7 +52,10 @@ _BareCommandResolution? _bareCommandAction(
   BistreLocalizationController l10n,
 ) => switch (trimmed) {
   '/compare' => (run: ctrl.toggleLatestForkCompare, blockedNotice: null),
-  '/diff' => (run: ctrl.openStudioDiff, blockedNotice: null),
+  '/diff' when BistreHostBridge.desktop != null => (
+    run: ctrl.openStudioDiff,
+    blockedNotice: null,
+  ),
   '/clear' => (run: ctrl.createNewFolio, blockedNotice: null),
   '/rewind' =>
     ctrl.isStreaming
@@ -86,8 +91,138 @@ _BareCommandResolution? _bareCommandAction(
   _ => null,
 };
 
-/// Runs bare slash commands, enabled `/<skill>` tokens, and argument commands
-/// (`/btw <question>`, `/guide <direction>`, `/draft [note]`).
+String _canonicalSlashVerb(String raw) {
+  final lower = raw.trim().toLowerCase();
+  return lower == '/fontsize' ? '/font-size' : lower;
+}
+
+/// Finds the projected setting row matching [verb] (for example `/theme`).
+EngineSettingRowSpec? findSlashSettingRow(FolioController ctrl, String verb) {
+  final target = _canonicalSlashVerb(verb);
+  for (final sec in ctrl.settingsProjection.sections) {
+    for (final row in sec.rows) {
+      if (row.slashVerb?.toLowerCase() == target) return row;
+    }
+  }
+  return null;
+}
+
+/// True when [token] matches one of the projected `/` settings slash verbs.
+bool isSlashSettingVerb(FolioController ctrl, String token) =>
+    findSlashSettingRow(ctrl, token) != null;
+
+bool? _parseSlashBool(String raw) => switch (raw.trim().toLowerCase()) {
+  'on' || 'true' || '1' || 'yes' => true,
+  'off' || 'false' || '0' || 'no' => false,
+  _ => null,
+};
+
+String _normalizeSlashChoiceAlias(String settingId, String lower) =>
+    switch (settingId) {
+      'theme' => switch (lower) {
+        'light' || 'warm_sepia' => 'day',
+        'dark' || 'warm_dark' => 'night',
+        _ => lower,
+      },
+      'trust_preset' => switch (lower) {
+        'guided' || 'balanced' => 'guided_craft',
+        'sandbox' => 'unchained_sandbox',
+        _ => lower,
+      },
+      'reduce_motion_override' => switch (lower) {
+        'on' || 'true' => 'reduced',
+        'off' || 'false' => 'smooth',
+        _ => lower,
+      },
+      _ => lower,
+    };
+
+EngineSettingMutation? _parseSlashSettingMutation(
+  EngineSettingRowSpec row,
+  String arg,
+  BistreLocalizationController l10n,
+) {
+  final clean = arg.trim();
+  if (clean.isEmpty) return null;
+  final lower = clean.toLowerCase();
+  return switch (row.control) {
+    EngineToggleControlSpec() => switch (_parseSlashBool(clean)) {
+      final b? => EngineSettingMutation.boolValue(row.id, b),
+      null => null,
+    },
+    EngineSliderControlSpec(:final min, :final max) => switch (int.tryParse(
+      clean,
+    )) {
+      final n? when n >= min && n <= max => EngineSettingMutation.intValue(
+        row.id,
+        n,
+      ),
+      _ => null,
+    },
+    EngineChoiceControlSpec(:final choices) => () {
+      final target = _normalizeSlashChoiceAlias(row.id, lower);
+      for (final c in choices) {
+        final label = (c.literalLabel ?? l10n.tRawKey(c.labelKey))
+            .trim()
+            .toLowerCase();
+        if (c.value.toLowerCase() == target ||
+            label == target ||
+            c.searchTerms.any((t) => t.trim().toLowerCase() == target)) {
+          return EngineSettingMutation.textValue(row.id, c.value);
+        }
+      }
+      return null;
+    }(),
+    EngineTextControlSpec() when row.id == 'wallet_daily_ceiling_micros' =>
+      (lower == 'unlimited' || lower == 'off')
+          ? EngineSettingMutation.textValue(row.id, 'unlimited')
+          : ((FolioController.parseUsdToMicros(clean) ?? 0) > 0
+                ? EngineSettingMutation.textValue(row.id, clean)
+                : null),
+    EngineTextControlSpec() => EngineSettingMutation.textValue(row.id, clean),
+    EngineActionControlSpec() => null,
+  };
+}
+
+Future<bool> _tryRunSlashSettingCommand({
+  required String text,
+  required String trimmed,
+  required FolioController ctrl,
+  required BistreLocalizationController l10n,
+  required void Function(String sent) clearSentText,
+}) async {
+  if (!trimmed.startsWith('/')) return false;
+  final wsIdx = trimmed.indexOf(RegExp(r'\s'));
+  final verb = wsIdx < 0 ? trimmed : trimmed.substring(0, wsIdx);
+  final arg = wsIdx < 0 ? '' : trimmed.substring(wsIdx + 1).trim();
+  if (ctrl.settingsProjection.sections.isEmpty) {
+    await ctrl.refreshSettingsProjection();
+  }
+  final row = findSlashSettingRow(ctrl, verb);
+  if (row == null) return false;
+  final canonicalVerb = row.slashVerb ?? verb;
+  final mutation = _parseSlashSettingMutation(row, arg, l10n);
+  if (mutation == null) {
+    ctrl.showToast(
+      L10nKey.composerSlashSettingUsage,
+      args: <String, Object?>{'verb': canonicalVerb},
+      tone: ToastTone.warn,
+    );
+    return true;
+  }
+  clearSentText(text);
+  final ok = await ctrl.applySettingMutation(mutation, quiet: true);
+  if (ok) {
+    ctrl.showToast(
+      L10nKey.composerSlashSettingUpdated,
+      args: <String, Object?>{'setting': l10n.tRawKey(row.labelKey)},
+    );
+  }
+  return true;
+}
+
+/// Runs bare slash commands, projected `/` settings verbs, enabled `/<skill>`
+/// tokens, and argument commands (`/btw <question>`, `/guide <direction>`, `/draft [note]`).
 /// Returns whether [text] was handled locally.
 Future<bool> runComposerArgumentCommand({
   required String text,
@@ -110,6 +245,15 @@ Future<bool> runComposerArgumentCommand({
   }
 
   final trimmed = text.trim();
+  if (await _tryRunSlashSettingCommand(
+    text: text,
+    trimmed: trimmed,
+    ctrl: ctrl,
+    l10n: l10n,
+    clearSentText: clearSentText,
+  )) {
+    return true;
+  }
   if (trimmed.startsWith('/') && !trimmed.contains(' ')) {
     final bare = _bareCommandAction(trimmed, ctrl, l10n);
     if (bare != null) {

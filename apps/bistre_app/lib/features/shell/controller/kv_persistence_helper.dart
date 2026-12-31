@@ -165,25 +165,6 @@ Future<bool> guardControllerBoolToast(
   return true;
 }, onError);
 
-void showExtendableUndoToast(
-  FolioControllerBase ctrl,
-  L10nKey key, {
-  required VoidCallback onUndo,
-  required VoidCallback onExpire,
-}) {
-  if (ctrl.session.disposed) return;
-  ctrl.toast.show(
-    ToastMessage(
-      key,
-      actionKey: L10nKey.toastUndo,
-      onAction: onUndo,
-      onExpire: onExpire,
-      extendable: true,
-    ),
-    ToastMessage.defaultExtensionDuration,
-  );
-}
-
 Future<bool> persistControllerKv(
   FolioControllerBase ctrl,
   String key,

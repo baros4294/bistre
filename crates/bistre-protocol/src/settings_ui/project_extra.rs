@@ -256,7 +256,7 @@ pub(super) fn default_models_section(s: &AppSettings) -> SettingSection {
     SettingSection {
         id: sec.to_owned(),
         tab: dm,
-        title_key: "settings.default_models.summary_heading".to_owned(),
+        title_key: "settings.prefs.behavior_heading".to_owned(),
         rows: vec![make_row(
             RowMeta {
                 id: SettingId::ReasoningEffort,

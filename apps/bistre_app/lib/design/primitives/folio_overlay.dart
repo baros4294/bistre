@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../motion/bistre_motion_widgets.dart' show CriticallyDampedSpringCurve;
+import '../motion/folio_presence.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_theme.dart';
 import 'quill_input_helpers.dart';
@@ -150,29 +150,17 @@ class FolioOverlayFade extends StatefulWidget {
   State<FolioOverlayFade> createState() => _FolioOverlayFadeState();
 }
 
-class _FolioOverlayFadeState extends State<FolioOverlayFade>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _opacity = AnimationController(
-    vsync: this,
-    value: 0,
-    duration: BistreMotion.arriving,
-    reverseDuration: BistreMotion.leaving,
-  );
-  late final CurvedAnimation _curved = CurvedAnimation(
-    parent: _opacity,
-    curve: CriticallyDampedSpringCurve.open,
-    reverseCurve: CriticallyDampedSpringCurve.close,
-  );
-  bool _closing = false, _started = false;
+class _FolioOverlayFadeState extends State<FolioOverlayFade> {
+  bool _closing = false;
   int _overlayDepth = 0;
   VoidCallback? _pendingHideDone;
 
-  bool get _reduce => BistreMotion.shouldReduceMotion(
-    context,
-    reduceMotionOverride: widget.reduceMotionOverride,
-  );
-
-  bool get _snap => _reduce || !TickerMode.valuesOf(context).enabled;
+  bool get _snap =>
+      BistreMotion.shouldReduceMotion(
+        context,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      ) ||
+      !TickerMode.valuesOf(context).enabled;
 
   @override
   void initState() {
@@ -189,25 +177,6 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_snap) {
-      if (_opacity.isAnimating) _opacity.stop();
-      _opacity.value = _closing ? 0 : 1;
-      _started = true;
-      if (_closing && _pendingHideDone != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _completePendingHide();
-        });
-      }
-      return;
-    }
-    if (_started) return;
-    _started = true;
-    _opacity.forward().ignore();
-  }
-
-  @override
   void dispose() {
     _pendingHideDone = null;
     final ctrl = widget.controller;
@@ -220,8 +189,6 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
       });
     }
     _endOverlay();
-    _curved.dispose();
-    _opacity.dispose();
     super.dispose();
   }
 
@@ -230,11 +197,6 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     final reopened = _overlayDepth == 0;
     if (reopened) _overlayDepth = HoverHint.beginOverlay();
     if ((_closing || reopened) && mounted) setState(() => _closing = false);
-    if (mounted && _snap) {
-      _opacity.value = 1;
-    } else {
-      _opacity.forward().ignore();
-    }
   }
 
   void _endOverlay() {
@@ -252,49 +214,24 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     }
     _pendingHideDone = done;
     setState(() => _closing = true);
-    _opacity.reverse().then((_) => _completePendingHide()).ignore();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final progress = _reduce ? kAlwaysCompleteAnimation : _curved;
-    Widget content = widget.child;
-    if (!_reduce && widget.scaleChild) {
-      content = AnimatedBuilder(
+  Widget build(BuildContext context) => FolioPresence(
+    visible: !_closing,
+    beginScale: widget.scaleChild ? 0.975 : 1.0,
+    reduceMotionOverride: widget.reduceMotionOverride,
+    onExitComplete: _completePendingHide,
+    progressBuilder: (_, progress, child) => HoverHint.overlayScope(
+      depth: _overlayDepth,
+      child: _FolioOverlayMotionScope(
         animation: progress,
-        child: content,
-        builder: (_, child) {
-          final s = 0.975 + 0.025 * progress.value;
-          return Transform(
-            alignment: Alignment.center,
-            transform: s == 1.0
-                ? Matrix4.identity()
-                : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
-            child: child,
-          );
-        },
-      );
-    }
-    return IgnorePointer(
-      ignoring: _closing,
-      child: ExcludeFocus(
-        excluding: _closing,
-        child: ExcludeSemantics(
-          excluding: _closing,
-          child: HoverHint.overlayScope(
-            depth: _overlayDepth,
-            child: _FolioOverlayMotionScope(
-              animation: progress,
-              closing: _closing,
-              child: _reduce
-                  ? content
-                  : FadeTransition(opacity: progress, child: content),
-            ),
-          ),
-        ),
+        closing: _closing,
+        child: child,
       ),
-    );
-  }
+    ),
+    child: widget.child,
+  );
 }
 
 /// Builds the Escape-dismissing focus/fade wrapper for [FolioOverlay].

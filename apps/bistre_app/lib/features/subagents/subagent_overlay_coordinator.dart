@@ -16,17 +16,6 @@ import 'subagent_models.dart';
 export 'subagent_live_drawer_parts.dart' show buildSubagentApprovalCard;
 export 'subagent_models.dart';
 
-/// Direct drawer/conflict actions attached to a helper tool row or wakeup note.
-typedef SubagentRowActions = ({
-  VoidCallback onInspect,
-  VoidCallback? onReviewConflict,
-});
-
-SubagentRowActions _runActions(BuildContext ctx, EngineAgentRun run) => (
-  onInspect: () => SubagentOverlayCoordinator.openDrawer(ctx, run),
-  onReviewConflict: null,
-);
-
 /// Inherited scope exposing [FolioController] and [SubagentOverlayHost] to descendant
 /// timeline & wakeup widgets.
 class SubagentActionsScope extends StatelessWidget {
@@ -43,10 +32,12 @@ class SubagentActionsScope extends StatelessWidget {
       .dependOnInheritedWidgetOfExactType<_SubagentActionsInherited>()
       ?.controller;
 
-  static SubagentRowActions? actionsFor(BuildContext ctx, ToolActivityEntry e) {
+  static VoidCallback? inspectFor(BuildContext ctx, ToolActivityEntry e) {
     final c = maybeOf(ctx);
     final run = c == null ? null : resolveSubagentRunForTool(c, e);
-    return run == null ? null : _runActions(ctx, run);
+    return run == null
+        ? null
+        : () => SubagentOverlayCoordinator.openDrawer(ctx, run);
   }
 
   @override
@@ -96,16 +87,6 @@ mixin SubagentRunControlMixin<T extends StatefulWidget> on State<T> {
 
   void triggerSubagentControl(EngineAgentRun run) =>
       unawaited(_runControl(run, run.isActive ? 'stop' : 'continue'));
-
-  EngravedButton subagentControlBtn(
-    BistreLocalizationController l10n,
-    EngineAgentRun run,
-  ) => buildSubagentControlButton(
-    l10n,
-    run,
-    busy: isSubagentBusy(run),
-    onPressed: () => triggerSubagentControl(run),
-  );
 }
 
 /// Shared Stop / Continue button for helper strip, Studio inspector, and Live Drawer.
@@ -123,48 +104,17 @@ EngravedButton buildSubagentControlButton(
   onPressed: busy ? null : onPressed,
 );
 
-/// Shared Inspect + optional Review conflict buttons for timeline, wakeup, strip, and Studio rows.
-List<Widget> buildSubagentInspectButtons(
+/// Shared Inspect action button for timeline rows and subagent wakeup notes.
+Widget buildSubagentInspectButton(
   BistreLocalizationController l10n,
-  VoidCallback onInspect, {
-  VoidCallback? onReviewConflict,
-  L10nKey reviewLabelKey = L10nKey.subagentConflictOpen,
-  bool conflictFirst = true,
-}) {
-  EngravedButton btn(L10nKey k, VoidCallback fn, [bool pri = false]) =>
-      EngravedButton(
-        label: l10n.t(k),
-        compact: true,
-        primary: pri,
-        onPressed: fn,
-      );
-  final inspect = btn(L10nKey.subagentActionInspect, onInspect);
-  final conflict = onReviewConflict == null
-      ? null
-      : btn(reviewLabelKey, onReviewConflict, true);
-  return conflictFirst ? [?conflict, inspect] : [inspect, ?conflict];
-}
+  VoidCallback onInspect,
+) => EngravedButton(
+  label: l10n.t(L10nKey.subagentActionInspect),
+  compact: true,
+  onPressed: onInspect,
+);
 
-/// Shared Inspect + optional Review conflict buttons bound directly to [run].
-List<Widget> buildSubagentRunButtons(
-  BuildContext context,
-  FolioController ctrl,
-  EngineAgentRun run, {
-  bool conflictFirst = true,
-}) {
-  final a = _runActions(context, run);
-  return buildSubagentInspectButtons(
-    BistreLocalizations.of(context),
-    a.onInspect,
-    conflictFirst: conflictFirst,
-    onReviewConflict: a.onReviewConflict,
-    reviewLabelKey: run.isReviewPending
-        ? L10nKey.subagentReviewOpen
-        : L10nKey.subagentConflictOpen,
-  );
-}
-
-/// Renders a subagent wakeup note with direct Inspect and Review conflict actions.
+/// Renders a subagent wakeup note with a direct Inspect action.
 Widget? buildSubagentWakeupNote(
   BuildContext context,
   FolioController ctrl,
@@ -183,7 +133,10 @@ Widget? buildSubagentWakeupNote(
           }),
           color: theme.inkSecondary,
         ),
-        ...buildSubagentRunButtons(context, ctrl, run),
+        buildSubagentInspectButton(
+          l10n,
+          () => SubagentOverlayCoordinator.openDrawer(context, run),
+        ),
       ],
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s4,

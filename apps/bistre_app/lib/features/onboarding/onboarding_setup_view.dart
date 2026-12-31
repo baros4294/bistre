@@ -344,13 +344,18 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                           ),
                           const SizedBox(height: BistreSpacing.s16),
                           RepaintBoundary(
-                            child: FolioSwitchTransition(
-                              transitionKey: selected?.id ?? _kCustomId,
-                              beginOffset: const Offset(0, 0.02),
-                              beginOpacity: 0.15,
+                            child: FolioSurfaceDeck.indexed(
+                              index: selected != null ? 0 : 1,
+                              itemCount: 2,
+                              slidePixels: 6.0,
                               reduceMotionOverride: reduce,
-                              child: bistreColumn(
-                                _buildFields(l10n, selected),
+                              itemBuilder: (_, idx) => bistreColumn(
+                                _buildFields(
+                                  l10n,
+                                  idx == 0
+                                      ? (selected ?? starters.firstOrNull)
+                                      : null,
+                                ),
                                 spacing: BistreSpacing.s12,
                               ),
                             ),

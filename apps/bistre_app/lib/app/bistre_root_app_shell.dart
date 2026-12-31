@@ -264,22 +264,27 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   Widget _buildAppChild(
     BuildContext context,
     Widget? child, {
+    required Color canvasColor,
     required bool reduceMotion,
   }) {
-    final app = Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => IdleMemoryManager.instance.notifyUserInteraction(),
-      onPointerSignal: (_) =>
-          IdleMemoryManager.instance.notifyUserInteraction(),
-      child: Directionality(
-        textDirection: widget.l10nController.textDirection,
-        child: ScrollConfiguration(
-          behavior: const BistreScrollBehavior(),
-          child: child ?? const SizedBox.shrink(),
+    final app = ColoredBox(
+      color: canvasColor,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) =>
+            IdleMemoryManager.instance.notifyUserInteraction(),
+        onPointerSignal: (_) =>
+            IdleMemoryManager.instance.notifyUserInteraction(),
+        child: Directionality(
+          textDirection: widget.l10nController.textDirection,
+          child: ScrollConfiguration(
+            behavior: const BistreScrollBehavior(),
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
-    // The in-app Reduce motion applies everywhere, like the OS setting.
+    // In-app reduceMotion and reducedEffects/High Contrast apply everywhere.
     if (!reduceMotion) return app;
     final media = MediaQuery.of(context);
     if (media.disableAnimations) return app;
@@ -353,7 +358,8 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
                   builder: (ctx, child) => _buildAppChild(
                     ctx,
                     child,
-                    reduceMotion: look.reduceMotion,
+                    canvasColor: themeData.bgCanvas,
+                    reduceMotion: effectiveReduceMotion,
                   ),
                   home: widget.home,
                 ),

@@ -132,33 +132,43 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
     );
   }
 
+  Widget _buildRow(List<EngineNode> pinned, EngineNode node, int index) {
+    final originalIdx = pinned.indexOf(node) + 1;
+    return PinnedLedgerRow(
+      key: ValueKey<String>('pinned_item_${node.id}'),
+      node: node,
+      indexNumber: originalIdx > 0 ? originalIdx : index + 1,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      onJump: () => _jumpToNode(node),
+      onCopy: () => unawaited(widget.controller.copyText(node.content)),
+      onUnpin: () => unawaited(
+        widget.controller.threadBranchController.togglePinNode(node.id),
+      ),
+    );
+  }
+
   Widget _buildListBody(
     BistreThemeData t,
     List<EngineNode> pinned,
     List<EngineNode> filtered,
-  ) => ScrollEdgeFade(
-    fadeColor: t.bgElevated,
-    child: ListView.separated(
-      shrinkWrap: filtered.length <= 6,
-      itemCount: filtered.length,
-      separatorBuilder: (_, _) => const FolioDivider(),
-      itemBuilder: (_, i) {
-        final node = filtered[i];
-        final originalIdx = pinned.indexOf(node) + 1;
-        return PinnedLedgerRow(
-          key: ValueKey<String>('pinned_item_${node.id}'),
-          node: node,
-          indexNumber: originalIdx > 0 ? originalIdx : i + 1,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-          onJump: () => _jumpToNode(node),
-          onCopy: () => unawaited(widget.controller.copyText(node.content)),
-          onUnpin: () => unawaited(
-            widget.controller.threadBranchController.togglePinNode(node.id),
+  ) => filtered.length <= 6
+      ? ScrollEdgeFade.singleChild(
+          fadeColor: t.bgElevated,
+          child: bistreColumn([
+            for (var i = 0; i < filtered.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              _buildRow(pinned, filtered[i], i),
+            ],
+          ]),
+        )
+      : ScrollEdgeFade(
+          fadeColor: t.bgElevated,
+          child: ListView.separated(
+            itemCount: filtered.length,
+            separatorBuilder: (_, _) => const FolioDivider(),
+            itemBuilder: (_, i) => _buildRow(pinned, filtered[i], i),
           ),
         );
-      },
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {

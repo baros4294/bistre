@@ -266,10 +266,3 @@ Finder _findVerticalPageScrollable() {
       ? find.byType(Scrollable).last
       : find.byElementPredicate((e) => identical(e, candidates.last));
 }
-
-Future<void> pumpUntilFound(WidgetTester t, Finder f, [int n = 200]) async {
-  while (n-- > 0 && f.evaluate().isEmpty) {
-    await t.runAsync(() => Future<void>.delayed(Duration.zero));
-    await t.pump();
-  }
-}

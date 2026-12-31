@@ -30,7 +30,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, `do
 
 1. Inspect affected layouts first across Material Design 3 breakpoints (`docs/UI_DESIGN.md`), 200% text scale, Arabic RTL, gestures, and Android back behavior.
 2. Brief: name the screen's one job, primary action, 3 typographic tiers max, all 5 interaction states (default, loading, empty, error, success), and keyboard/touch contract.
-3. Plan: choose OKLCH/APCA tokens, `4/8 dp` grid spacing, rounded-rectangle radii, 2 font families max, and 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) from `docs/UI_DESIGN.md`, including RTL mirroring.
+3. Plan: choose OKLCH/APCA tokens, `4/8 dp` grid spacing, rounded-rectangle radii, 2 font families max, and 9 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) from `docs/UI_DESIGN.md`, including RTL mirroring.
 4. Review against `SOUL.md` (delete before adding; replace a layout that fights the task instead of patching around it) and `AGENTS.md` invariant 2.
 5. Build one semantic block at a time without reskinning untouched surfaces.
 6. Critique with pixels and motion: run `just test-goldens` and `apps/bistre_app/test/ui_guards/`, inspect PNGs across light, sepia, dark, phone (`390x844`), desktop (`1440x900`), 200% text, and RTL, and remove unnecessary borders, labels, icons, or tints. For any UI/UX, layout, or motion PR, attach inline Before/After PNG tables, updated Linux gallery goldens, and audited Desktop + Mobile 60 fps MP4 walkthroughs per `docs/UI_DESIGN.md` (`MP4 Walkthrough Verification`). Mark unrendered checks `NOT RUN`.

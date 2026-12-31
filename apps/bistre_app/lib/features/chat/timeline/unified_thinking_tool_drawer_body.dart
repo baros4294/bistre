@@ -5,6 +5,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import '../markdown/markdown_folio_view.dart';
 import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
@@ -238,6 +239,7 @@ Widget buildDrawerExpandedToolRail(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   List<TurnTimelineStep> allSteps, {
+  LiveTextRope? liveRope,
   required bool showAllSteps,
   required bool hasPendingApproval,
   required bool isLiveToolCard,
@@ -321,6 +323,26 @@ Widget buildDrawerExpandedToolRail(
           ),
         );
     }
+  }
+  if (liveRope != null && liveRope.isNotEmpty) {
+    rows.add(
+      CollapsibleThoughtRow(
+        key: const ValueKey('live:thought:stream'),
+        text: '',
+        streamRope: liveRope,
+        streamId: (widget.liveThinkingStreamId!, 'rail_thinking'),
+        streamVersion: widget.liveThinkingVersion,
+        isStreaming: widget.isStreaming,
+        durationMs: 0,
+        initiallyOpen: !widget.autoCollapse,
+        renderMath: widget.renderMath,
+        foldCodeBlocks: widget.foldCodeBlocks,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        onCopyCode: widget.onCopyCode,
+        onQuote: widget.onQuoteThinking,
+        onOpenLink: widget.onOpenLink,
+      ),
+    );
   }
 
   final content = bistreColumn([

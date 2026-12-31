@@ -9,6 +9,7 @@ import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/bistre_search_field.dart';
+import '../../../design/controls/bistre_segmented_control.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
@@ -185,38 +186,32 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     required int hunkCount,
     required int focusedHunk,
   }) {
-    final (body, switchKey) = switch ((widget.stageOverlay, selected)) {
-      (final overlay?, _) => (overlay, 'overlay:${overlay.key}'),
-      (_, null) => (const SizedBox.shrink(), 'empty'),
-      (_, final s?) when s.isBinary || s.diffText.isEmpty => (
-        Center(
-          child: InkText.compact(
-            l.t(
-              s.isBinary
-                  ? L10nKey.rewindBinaryDiffNote
-                  : L10nKey.subagentConflictNoDiff,
-            ),
-            color: t.inkMuted,
+    final body = switch ((widget.stageOverlay, selected)) {
+      (final overlay?, _) => overlay,
+      (_, null) => const SizedBox.shrink(),
+      (_, final s?) when s.isBinary || s.diffText.isEmpty => Center(
+        child: InkText.compact(
+          l.t(
+            s.isBinary
+                ? L10nKey.rewindBinaryDiffNote
+                : L10nKey.subagentConflictNoDiff,
           ),
+          color: t.inkMuted,
         ),
-        '${s.isBinary ? 'binary' : 'nodiff'}:${s.path}',
       ),
-      (_, final s?) => (
-        ToolDiffViewer(
-          key: ValueKey<String>('diff:${s.callId}:$split'),
-          diffText: s.diffText,
-          callId: s.callId,
-          filePath: s.path,
-          fillHeight: true,
-          frameless: true,
-          showHeader: false,
-          splitMode: split,
-          horizontalScroll: !split,
-          enableContextFolds: true,
-          focusedHunkIndex: hunkCount > 0 ? focusedHunk : null,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        ),
-        'diff:${s.path}:$split',
+      (_, final s?) => ToolDiffViewer(
+        key: ValueKey<String>('diff:${s.callId}:$split'),
+        diffText: s.diffText,
+        callId: s.callId,
+        filePath: s.path,
+        fillHeight: true,
+        frameless: true,
+        showHeader: false,
+        splitMode: split,
+        horizontalScroll: !split,
+        enableContextFolds: true,
+        focusedHunkIndex: hunkCount > 0 ? focusedHunk : null,
+        reduceMotionOverride: widget.reduceMotionOverride,
       ),
     };
     return ColoredBox(
@@ -242,18 +237,7 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
           ),
           const FolioDivider(),
         ],
-        (widget.stageOverlay != null
-                ? body
-                : RepaintBoundary(
-                    child: FolioSwitchTransition(
-                      transitionKey: switchKey,
-                      beginOpacity: 0.25,
-                      duration: BistreMotion.micro,
-                      reduceMotionOverride: widget.reduceMotionOverride,
-                      child: body,
-                    ),
-                  ))
-            .exp,
+        (widget.stageOverlay != null ? body : RepaintBoundary(child: body)).exp,
       ], max: true),
     );
   }
@@ -307,6 +291,7 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
         onClose: widget.onClose,
         canSplit: canSplit,
         split: effectiveSplit,
+        reduceMotionOverride: widget.reduceMotionOverride,
         onSetSplit: (v) => setState(() => _splitMode = v),
         icon: widget.icon,
         headerMetaItems: widget.headerMetaItems,

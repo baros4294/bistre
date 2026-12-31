@@ -138,6 +138,17 @@ class GalleryGateway extends RecordingStubGateway {
     on<List<String>>('getProviderApiKeys', (_) => const []);
     on<EngineModelCatalogInfo?>('lookupModelCatalogInfo', (_) => null);
     on<int>('getWalletDailySpendMicros', (_) => 1420000);
+    on<List<WalletUsageBucket>>(
+      'walletUsageByPurpose',
+      (_) => _kWalletBreakdown.byPurpose,
+    );
+    on<WalletSpendBreakdown>('walletSpendBreakdown', (_) => _kWalletBreakdown);
+    on<String>(
+      'exportWalletLedger',
+      (c) => (c.named['format'] as String?)?.toLowerCase() == 'json'
+          ? _kWalletLedgerJson
+          : _kWalletLedgerCsv,
+    );
     on<EngineStorageStats>(
       'getStorageStats',
       (_) => EngineStorageStats(
@@ -456,6 +467,105 @@ const _kCron = [
     prompt: 'Summarize overnight commits and open issues.',
   ),
 ];
+
+const WalletSpendBreakdown _kWalletBreakdown = WalletSpendBreakdown(
+  totalRequests: 48,
+  totalInputTokens: 286400,
+  totalOutputTokens: 74200,
+  totalCostMicros: 4280000,
+  byModel: <WalletUsageBucket>[
+    WalletUsageBucket(
+      key: kTestChatModel,
+      requests: 29,
+      inputTokens: 172000,
+      outputTokens: 46500,
+      costMicros: 2460000,
+    ),
+    WalletUsageBucket(
+      key: kTestProModel,
+      requests: 12,
+      inputTokens: 82400,
+      outputTokens: 19800,
+      costMicros: 1420000,
+    ),
+    WalletUsageBucket(
+      key: kTestMiniModel,
+      requests: 7,
+      inputTokens: 32000,
+      outputTokens: 7900,
+      costMicros: 400000,
+    ),
+  ],
+  byProvider: <WalletUsageBucket>[
+    WalletUsageBucket(
+      key: 'openai',
+      requests: 36,
+      inputTokens: 204000,
+      outputTokens: 54400,
+      costMicros: 2860000,
+    ),
+    WalletUsageBucket(
+      key: 'google_gemini',
+      requests: 12,
+      inputTokens: 82400,
+      outputTokens: 19800,
+      costMicros: 1420000,
+    ),
+  ],
+  byPurpose: <WalletUsageBucket>[
+    WalletUsageBucket(
+      key: 'chat',
+      requests: 41,
+      inputTokens: 254400,
+      outputTokens: 66300,
+      costMicros: 3880000,
+    ),
+    WalletUsageBucket(
+      key: 'title',
+      requests: 5,
+      inputTokens: 14000,
+      outputTokens: 2900,
+      costMicros: 160000,
+    ),
+    WalletUsageBucket(
+      key: 'summary',
+      requests: 2,
+      inputTokens: 18000,
+      outputTokens: 5000,
+      costMicros: 240000,
+    ),
+  ],
+  byDay: <WalletDailyUsage>[
+    WalletDailyUsage(
+      dayUtc: '2026-03-12',
+      requests: 15,
+      inputTokens: 92000,
+      outputTokens: 24100,
+      costMicros: 1380000,
+    ),
+    WalletDailyUsage(
+      dayUtc: '2026-03-13',
+      requests: 17,
+      inputTokens: 102400,
+      outputTokens: 26800,
+      costMicros: 1480000,
+    ),
+    WalletDailyUsage(
+      dayUtc: '2026-03-14',
+      requests: 16,
+      inputTokens: 92000,
+      outputTokens: 23300,
+      costMicros: 1420000,
+    ),
+  ],
+);
+
+const String _kWalletLedgerCsv =
+    'id,created_at_ms,day_utc,thread_id,provider_id,model_id,purpose,status,input_tokens,output_tokens,cost_micros\n'
+    'wl-1,1773484200000,2026-03-14,t-1,openai,$kTestChatModel,chat,settled,1240,380,4200\n';
+
+const String _kWalletLedgerJson =
+    '[{"id":"wl-1","created_at_ms":1773484200000,"day_utc":"2026-03-14","thread_id":"t-1","provider_id":"openai","model_id":"$kTestChatModel","purpose":"chat","status":"settled","input_tokens":1240,"output_tokens":380,"cost_micros":4200}]';
 
 /// Seeds additional third-party providers for gallery provider-list captures.
 void seedExtraGalleryProviders(GalleryGateway gw) {

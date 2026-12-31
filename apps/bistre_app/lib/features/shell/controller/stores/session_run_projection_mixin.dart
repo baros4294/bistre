@@ -140,12 +140,6 @@ mixin SessionRunProjectionMixin {
   bool isThreadActiveOrPending(String threadId, DateTime now) =>
       hasActiveRunForThread(threadId) || hasPendingRunStart(threadId, now);
 
-  bool hasAnyActiveOrPendingRun(DateTime now) {
-    if (agentRuns.any((r) => r.isActive)) return true;
-    _pruneExpiredPendingStarts(now);
-    return _pendingRunStarts.isNotEmpty;
-  }
-
   String _activeRunSignature(DateTime now) {
     final parts = <String>[
       for (final r in agentRuns)

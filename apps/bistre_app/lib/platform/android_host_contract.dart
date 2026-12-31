@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'host_bridge.dart';
@@ -172,13 +171,6 @@ class BistreAndroidHostCallbacks {
     return prewarm;
   }
 
-  @visibleForTesting
-  static void resetBootstrapPrewarmForTest() {
-    final prev = _bootstrapPrewarm?.vaultKey;
-    if (prev is AndroidVaultKeyReady) wipeVaultKeyBytes(prev.bytes);
-    _bootstrapPrewarm = null;
-  }
-
   static bool handleHostCall(MethodCall call) {
     if (kExcludeAndroidHost) return false;
     switch (call.method) {
@@ -255,11 +247,6 @@ class BistreAndroidHostCallbacks {
   }
 
   static Future<void>? _firstFrameDisplayed;
-
-  @visibleForTesting
-  static void resetFirstFrameGateForTest() {
-    _firstFrameDisplayed = null;
-  }
 
   /// Waits for Android `MainActivity.onFlutterUiDisplayed()` plus the first
   /// `ViewRootImpl` draw traversal before running heavy post-first-frame

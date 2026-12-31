@@ -57,9 +57,6 @@ abstract class _VoiceControllerBase {
     if (!_ses.disposed) _folio.hostHandoffController.syncAndroidVoiceService();
   }
 
-  @visibleForTesting
-  void pushVoiceAmplitudeForTest(double raw) => _med.pushVoiceAmplitude(raw);
-
   void _showMicUnavailable([String? detail]) => _folio.showToast(
     L10nKey.voiceDictateMicUnavailable,
     detail: detail,
@@ -92,9 +89,24 @@ abstract class _VoiceControllerBase {
       if (res.micFailed) {
         _showMicUnavailable(lastHostAudioError?.compactSummary);
       } else if (res.error != null) {
+        final key = FolioControllerBase.resolveDictationErrorKey(res.error!);
+        final needsLocalModel = key == L10nKey.voiceDictateLocalModelRequired;
         _folio.showToast(
-          FolioControllerBase.resolveDictationErrorKey(res.error!),
+          key,
           tone: ToastTone.error,
+          actionKey: needsLocalModel
+              ? L10nKey.settingsLocalSttOpenSettings
+              : null,
+          onAction: needsLocalModel
+              ? () {
+                  _folio.dismissToast();
+                  _folio.openSettingsAt(
+                    SettingsTab.defaultModels,
+                    anchorKey: 'providers.local_stt',
+                  );
+                }
+              : null,
+          duration: needsLocalModel ? const Duration(seconds: 8) : null,
         );
       } else if (res.noSpeech) {
         _folio.showToast(L10nKey.voiceDictateNoSpeech);

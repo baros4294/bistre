@@ -86,8 +86,9 @@ String formatContextPercent(
   return isolateRtlPercent(l10n, l10n.t(key, {'percent': pct}), pct);
 }
 
-/// Formats [L10nKey.chatContextGaugeShort] (`used/limit (pct%)`), isolating `used`, `limit`,
-/// and percentage runs in RTL so adjacent numbers and localized units never merge.
+/// Formats [L10nKey.chatContextGaugeShort] (`used/limit (pct%)`), isolating
+/// Arabic quantities with [bidiIsolateRtl] and percent with [bidiIsolateLtr]
+/// so RTL renders `{used} / {limit} ({percent}%)` without bidi reversal.
 String? formatContextGaugeShort(
   BistreLocalizationController l10n, {
   required int used,
@@ -100,8 +101,8 @@ String? formatContextGaugeShort(
   final isRtl = l10n.textDirection == TextDirection.rtl;
   final limitStr = limitLabel ?? l10n.compactCount(limit);
   final pct = contextPercent(used, limit);
-  final usedArg = isRtl ? '\u2066${bidiIsolateLtr(usedStr)} ' : usedStr;
-  final limitArg = isRtl ? ' ${bidiIsolateLtr(limitStr)}\u2069' : limitStr;
+  final usedArg = isRtl ? '${bidiIsolateRtl(usedStr)} ' : usedStr;
+  final limitArg = isRtl ? ' ${bidiIsolateRtl(limitStr)}' : limitStr;
   final raw = l10n.t(L10nKey.chatContextGaugeShort, {
     'used': usedArg,
     'limit': limitArg,
@@ -144,43 +145,3 @@ List<BistreDropdownOption<String>> trustPresetOptions(
   ])
     BistreDropdownOption(value: value, label: l10n.t(key)),
 ];
-
-String _twoDigits(int n) => n.toString().padLeft(2, '0');
-
-/// Formats a Unix millisecond timestamp as local `YYYY-MM-DD HH:MM:SS` (`tabular-nums`).
-String formatLocalIsoTimestamp(int unixMs) {
-  if (unixMs <= 0) return '';
-  final dt = DateTime.fromMillisecondsSinceEpoch(unixMs).toLocal();
-  return '${dt.year}-${_twoDigits(dt.month)}-${_twoDigits(dt.day)} '
-      '${_twoDigits(dt.hour)}:${_twoDigits(dt.minute)}:${_twoDigits(dt.second)}';
-}
-
-/// Formats a Unix millisecond timestamp as `HH:MM` (24-hour) or `h:MM AM/PM` (12-hour).
-String formatCompactClockTime(
-  BistreLocalizationController l10n,
-  int unixMs, {
-  bool use24Hour = true,
-}) {
-  if (unixMs <= 0) return '';
-  final dt = DateTime.fromMillisecondsSinceEpoch(unixMs).toLocal();
-  final mm = _twoDigits(dt.minute);
-  final raw = use24Hour
-      ? '${_twoDigits(dt.hour)}:$mm'
-      : '${dt.hour % 12 == 0 ? 12 : dt.hour % 12}:$mm '
-            '${l10n.t(dt.hour >= 12 ? L10nKey.appTimePm : L10nKey.appTimeAm)}';
-  return l10n.textDirection == TextDirection.rtl ? bidiIsolateLtr(raw) : raw;
-}
-
-/// Formats a compact elapsed duration (`<1s`, `12s`, `3m 05s`, `1h 12m`).
-String formatElapsedDuration(Duration duration) {
-  final secs = duration.inSeconds;
-  if (secs < 1) return '<1s';
-  if (secs < 60) return '${secs}s';
-  final mins = secs ~/ 60;
-  final remS = secs % 60;
-  if (mins < 60)
-    return remS == 0 ? '${mins}m' : '${mins}m ${_twoDigits(remS)}s';
-  final hrs = mins ~/ 60;
-  final remM = mins % 60;
-  return remM == 0 ? '${hrs}h' : '${hrs}h ${_twoDigits(remM)}m';
-}

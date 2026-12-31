@@ -22,11 +22,7 @@ class LazyFontFace {
   /// Waits for an in-flight font load without starting a new load.
   Future<void> waitIfLoading() => _loading ?? Future<void>.value();
 
-  @visibleForTesting
-  bool get isLoadRequested => _loadRequested;
-
   bool _disposed = false;
-  bool _loadRequested = false;
   bool _loadCompleted = false;
   Future<void>? _loading;
 
@@ -36,7 +32,6 @@ class LazyFontFace {
     if (ready.value || _loadCompleted) return Future<void>.value();
     final existing = _loading;
     if (existing != null) return existing;
-    _loadRequested = true;
     final future = _load(
       sources ?? [for (final path in assets) rootBundle.load(path)],
     );
@@ -73,7 +68,6 @@ class LazyFontFace {
   @visibleForTesting
   void resetForTest() {
     _loading = null;
-    _loadRequested = false;
     _loadCompleted = false;
     ready.value = false;
   }

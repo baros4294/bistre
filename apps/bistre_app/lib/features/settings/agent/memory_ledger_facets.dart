@@ -62,13 +62,6 @@ List<String> extractLedgerTags(String content, {String key = ''}) {
   return out;
 }
 
-/// Returns a displayable semantic key label, or `null` for auto-generated keys.
-String? displayMemoryKey(String key) {
-  final trimmed = key.trim();
-  if (trimmed.isEmpty || _isAutoNoteKey(trimmed)) return null;
-  return trimmed;
-}
-
 /// Tests whether [entry] satisfies [filterValue] from [buildMemoryFilterOptions].
 bool matchesMemoryFilter(EngineMemoryEntry entry, String filterValue) {
   if (filterValue == kLedgerFilterAll || filterValue.isEmpty) return true;

@@ -174,6 +174,7 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
                   semanticsLabel: l10n.t(L10nKey.settingsBudgetCustomAmount),
                   maxLines: 1,
                   compact: true,
+                  technical: true,
                   onChanged: (_) =>
                       _invalid ? setState(() => _invalid = false) : null,
                   onSubmitted: _submitCustom,

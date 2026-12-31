@@ -84,6 +84,9 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'powerGuardStatus': _c(const EnginePowerGuardStatus()),
   'checkForUpdates': _c(kDefaultUpdateCheck),
   'getWalletDailySpendMicros': _c(0),
+  'walletUsageByPurpose': _empty<WalletUsageBucket>,
+  'walletSpendBreakdown': _c(WalletSpendBreakdown.empty),
+  'unlockVault': _c('unlocked'),
   'notifyPowerEvent': _c(0),
   'cleanUnusedStorageFiles': _c(0),
   'exportChatsZip': _c(0),
@@ -326,9 +329,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
         }
       }
     }),
-    'clearThreadMessages' => g<void>(
-      () => gw.nodes.removeWhere((n) => n.threadId == c.arg(0)),
-    ),
     'sendAndStreamReply' ||
     'sendAndStreamReplyWithAttachments' ||
     'sendAndStreamReplyWithContext' => g(() => _send(gw, c)),
@@ -353,6 +353,23 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     ),
     'threadHistoryRev' => g(() => gw.nodesOf(s(0)).length),
     'exportThread' => g(() => '# Export (${c.named['format']})'),
+    'exportWalletLedger' => g(
+      () => (c.named['format'] as String?)?.toLowerCase() == 'json' ? '[]' : 'id,created_at_ms,day_utc,thread_id,provider_id,model_id,purpose,status,input_tokens,output_tokens,cost_micros\n',
+    ),
+    'resetVault' => g(() {
+      if (c.named['confirm'] != true) {
+        throw StateError('diag.invalid_input: vault_reset_unconfirmed');
+      }
+      for (var i = 0; i < gw.providers.length; i++) {
+        gw.providers[i] = stubCopyProvider(
+          gw.providers[i],
+          ++gw.clock,
+          keyHint: '',
+          hasApiKey: false,
+        );
+      }
+      return 'unlocked';
+    }),
     'stageUpdate' ||
     'reinstallUpdate' => g(() => '.bistre-dev/updates/bistre-${c.arg(0)}.zip'),
     'shutdown' => g<void>(gw.closeEvents),

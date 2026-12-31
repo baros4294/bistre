@@ -119,17 +119,6 @@ class MessageMutationController {
     }, threadId: tid);
   }
 
-  Future<void> clearActiveMessages() async {
-    final tid = _ts.activeThread?.id;
-    if (tid == null) return;
-    await _mutateBranch(
-      tid,
-      () => _gw.clearThreadMessages(tid),
-      toast: L10nKey.toastMessagesCleared,
-      refreshStorage: true,
-    );
-  }
-
   Future<void> deleteMessageNode(String nodeId) async {
     final tid = _ts.activeThread?.id;
     if (tid == null) return;
@@ -302,27 +291,6 @@ class MessageMutationController {
       ..sideQuestion = ''
       ..sideAnswer = null;
     _folio.notify(StoreMask.sessionComposer);
-  }
-
-  Future<void> setThreadGoal(String objective, {int? maxChecks}) async {
-    final threadId = _ts.activeThread?.id;
-    if (threadId == null) return;
-    final clean = objective.trim();
-    final encoded = (clean.isNotEmpty && maxChecks != null)
-        ? '--checks ${maxChecks.clamp(1, 10)} $clean'
-        : clean;
-    await _folio.guardVoid(() async {
-      final goal = await _gw.setThreadGoal(
-        threadId: threadId,
-        objective: encoded,
-      );
-      if (_ts.activeThread?.id != threadId) return;
-      _ses.chatState.goal = goal;
-      _folio.showToast(
-        goal == null ? L10nKey.toastGoalCleared : L10nKey.toastGoalSet,
-      );
-      _folio.notify(StoreMask.sessionComposer);
-    });
   }
 
   Future<EngineRawExchange?> rawExchangeFor(EngineNode node) {

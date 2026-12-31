@@ -19,7 +19,6 @@ typedef _BannerConfig = ({
   bool reduceMotionOverride,
   String? reason,
   String? diagnosticCode,
-  DateTime? occurredAt,
   List<Widget> actions,
   VoidCallback? onCopyDetails,
   bool useCopyIconButton,
@@ -87,7 +86,6 @@ Widget buildDiagnosticBannerSurface(
     reduceMotionOverride: reduceMotionOverride,
     reason: reason,
     diagnosticCode: diagnosticCode,
-    occurredAt: occurredAt,
     actions: actions,
     onCopyDetails: onCopyDetails,
     useCopyIconButton: useCopyIconButton,
@@ -189,17 +187,6 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
           ),
         if (reason != null && reason.isNotEmpty)
           InkText.caption(reason, color: theme.inkSecondary),
-        if (_c.occurredAt case final at?)
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: InkText.caption(
-              formatFolioTimestamp(context, at),
-              key: const Key('diagnostic_banner_timestamp'),
-              color: theme.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
-            ),
-          ),
       ],
       spacing: BistreSpacing.s8,
       runSpacing: 2,
@@ -310,8 +297,7 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
     );
     final hasMeta =
         _sanitizeDiagnosticCode(_c.diagnosticCode) != null ||
-        (_c.reason?.trim().isNotEmpty ?? false) ||
-        _c.occurredAt != null;
+        (_c.reason?.trim().isNotEmpty ?? false);
     final messageBlock = Semantics(
       liveRegion: true,
       child: bistreColumn([

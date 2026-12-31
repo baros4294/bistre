@@ -142,6 +142,7 @@ final class MediaOptionFormKit<F extends Enum> {
     L10nKey placeholderKey,
     ValueChanged<String> onApply, {
     int maxLines = 1,
+    bool technical = false,
   }) {
     final (ctrl, focus) = fields[field]!;
     final hint = l10n.t(placeholderKey);
@@ -155,6 +156,7 @@ final class MediaOptionFormKit<F extends Enum> {
           semanticsLabel: hint,
           maxLines: maxLines,
           compact: true,
+          technical: technical,
           submitOnEnter: maxLines == 1,
           onSubmitted: submit,
         ).exp,
@@ -198,6 +200,7 @@ final class MediaOptionFormKit<F extends Enum> {
       field,
       placeholder ?? title,
       (s) => onSelect(parsePositiveClamped(s, max)),
+      technical: true,
     ),
   );
 }

@@ -10,6 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
@@ -317,10 +318,13 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         L10nKey.chatFixShorten,
         () => unawaited(_shortenContextOverflow(ctrl)),
       ),
-      'diag.run.indeterminate_halt' => button(
-        L10nKey.chatFixReviewRun,
-        widget.onOpenMainWindow ?? ctrl.openStudioPane,
-      ),
+      'diag.run.indeterminate_halt'
+          when widget.onOpenMainWindow != null ||
+              BistreHostBridge.desktop != null =>
+        button(
+          L10nKey.chatFixReviewRun,
+          widget.onOpenMainWindow ?? ctrl.openStudioPane,
+        ),
       'diag.run.step_limit_reached' ||
       'diag.provider.reply_truncated' ||
       'diag.provider.stream_interrupted' => button(

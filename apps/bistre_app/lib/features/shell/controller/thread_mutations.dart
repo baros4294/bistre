@@ -136,45 +136,6 @@ mixin _ThreadMutations on _ThreadControllerBase {
     }, threadId: tid);
   }
 
-  Future<void> updateActiveThreadOverrides({
-    String? threadId,
-    String? providerIdOverride,
-    bool clearProviderOverride = false,
-    String? modelIdOverride,
-    bool clearModelOverride = false,
-    String? systemPromptOverride,
-    bool clearSystemPromptOverride = false,
-    int? temperatureMilli,
-    bool clearTemperature = false,
-    int? maxOutputTokens,
-    bool clearMaxOutputTokens = false,
-    int? topPMilli,
-    bool clearTopP = false,
-  }) async {
-    final targetId = threadId ?? _ts.activeThread?.id;
-    if (_ses.disposed || targetId == null) return;
-    await _ts.runSerializedOverride(() async {
-      if (_ses.disposed) return;
-      await _updateThreadAndNotify(
-        () => _gw.updateThread(
-          threadId: targetId,
-          providerIdOverride: providerIdOverride,
-          clearProviderOverride: clearProviderOverride,
-          modelIdOverride: modelIdOverride,
-          clearModelOverride: clearModelOverride,
-          systemPromptOverride: systemPromptOverride,
-          clearSystemPromptOverride: clearSystemPromptOverride,
-          temperatureMilli: temperatureMilli,
-          clearTemperature: clearTemperature,
-          maxOutputTokens: maxOutputTokens,
-          clearMaxOutputTokens: clearMaxOutputTokens,
-          topPMilli: topPMilli,
-          clearTopP: clearTopP,
-        ),
-      );
-    });
-  }
-
   Future<void> setActiveThreadMode(String mode) async {
     final active = _ts.activeThread;
     final normalized = mode == 'plan' ? 'plan' : 'act';

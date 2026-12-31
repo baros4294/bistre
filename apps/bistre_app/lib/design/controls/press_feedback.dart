@@ -76,9 +76,10 @@ class _PressFeedbackState extends State<PressFeedback>
   bool get _effectiveHovered => widget.hovered ?? _hovered;
   bool get _effectivePressed => widget.pressed ?? _pressed;
 
-  void _tick() {
-    if (mounted) setState(() {});
-  }
+  AnimationController _ensureHoverCtrl() => _hoverCtrl ??= AnimationController(
+    vsync: this,
+    duration: BistreMotion.hover,
+  );
 
   void _resetHover() {
     _hoverCtrl
@@ -120,42 +121,26 @@ class _PressFeedbackState extends State<PressFeedback>
   }
 
   void _sync({required bool isPressChange}) {
-    if (BistreMotion.shouldReduceMotion(context)) {
+    if (!widget.enabled || BistreMotion.shouldReduceMotion(context)) {
       _resetHover();
-      if (mounted && !_external) setState(() {});
-      return;
-    }
-    if (!widget.enabled) {
-      _resetHover();
-      if (mounted && !_external) setState(() {});
       return;
     }
     final hovered = _effectiveHovered;
     final pressed = _effectivePressed;
     if (isPressChange) {
-      // Press/active feedback is instant (`0 ms`, zero bounce/overshoot).
       if (pressed) {
         _resetHover();
       } else if (hovered) {
-        (_hoverCtrl ??= AnimationController(
-            vsync: this,
-            duration: BistreMotion.hover,
-          )..addListener(_tick))
+        _ensureHoverCtrl()
           ..stop()
           ..value = 1.0;
       } else {
         _resetHover();
       }
-      if (mounted && !_external) setState(() {});
       return;
     }
-    if (pressed) return;
-    if (_hoverCtrl == null && !hovered) return;
-    final ctrl = _hoverCtrl ??= AnimationController(
-      vsync: this,
-      duration: BistreMotion.hover,
-    )..addListener(_tick);
-    ctrl.duration = BistreMotion.hover;
+    if (pressed || (_hoverCtrl == null && !hovered)) return;
+    final ctrl = _ensureHoverCtrl()..duration = BistreMotion.hover;
     if (hovered) {
       ctrl.forward().ignore();
     } else {
@@ -166,27 +151,38 @@ class _PressFeedbackState extends State<PressFeedback>
   void _set(bool hover, bool v) {
     if (hover ? _hovered == v : _pressed == v) return;
     hover ? _hovered = v : _pressed = v;
+    final hadCtrl = _hoverCtrl != null;
     _sync(isPressChange: !hover);
+    if (mounted && (!hover || hadCtrl != (_hoverCtrl != null))) {
+      setState(() {});
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final reduced = BistreMotion.shouldReduceMotion(context);
-    final double s;
-    if (reduced || !widget.enabled) {
-      s = 1.0;
-    } else if (_effectivePressed) {
-      s = widget.pressScale;
-    } else {
-      final t = BistreMotion.easeOut.transform(_hoverCtrl?.value ?? 0.0);
-      s = 1.0 + (widget.hoverScale - 1.0) * t;
-    }
-    final transformed = Transform(
-      alignment: Alignment.center,
-      transform: s == 1.0
-          ? _kIdentityMatrix
-          : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+    final ctrl = _hoverCtrl;
+    final transformed = AnimatedBuilder(
+      animation: ctrl ?? kAlwaysDismissedAnimation,
       child: widget.child,
+      builder: (_, child) {
+        final double s;
+        if (reduced || !widget.enabled) {
+          s = 1.0;
+        } else if (_effectivePressed) {
+          s = widget.pressScale;
+        } else {
+          final t = BistreMotion.easeOut.transform(ctrl?.value ?? 0.0);
+          s = 1.0 + (widget.hoverScale - 1.0) * t;
+        }
+        return Transform(
+          alignment: Alignment.center,
+          transform: s == 1.0
+              ? _kIdentityMatrix
+              : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+          child: child,
+        );
+      },
     );
     if (_external) return transformed;
     return MouseRegion(
@@ -229,10 +225,6 @@ class _EaseDecorationState extends State<EaseDecoration>
   AnimationController? _controller;
   DecorationTween? _tween;
 
-  void _tick() {
-    if (mounted) setState(() {});
-  }
-
   Decoration _current(Decoration fallback) =>
       _controller == null || _tween == null
       ? fallback
@@ -269,7 +261,7 @@ class _EaseDecorationState extends State<EaseDecoration>
     (_controller ??= AnimationController(
       vsync: this,
       duration: BistreMotion.micro,
-    )..addListener(_tick)).forward(from: 0);
+    )).forward(from: 0);
   }
 
   @override
@@ -279,9 +271,13 @@ class _EaseDecorationState extends State<EaseDecoration>
   }
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    position: widget.position,
-    decoration: _current(widget.decoration),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller ?? kAlwaysCompleteAnimation,
     child: widget.child,
+    builder: (_, child) => DecoratedBox(
+      position: widget.position,
+      decoration: _current(widget.decoration),
+      child: child,
+    ),
   );
 }

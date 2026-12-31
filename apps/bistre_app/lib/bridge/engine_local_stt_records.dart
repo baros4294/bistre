@@ -67,7 +67,6 @@ class EngineLocalSttModel {
   final EngineLocalSttProgress? progress;
   final String? lastError;
 
-  bool get isInstalled => state == EngineLocalSttInstallState.installed;
   bool get isBusy =>
       state == EngineLocalSttInstallState.downloading ||
       state == EngineLocalSttInstallState.verifying;

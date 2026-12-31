@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import struct
 import subprocess
 from pathlib import Path
@@ -23,6 +24,15 @@ BLANK_STDDEV_THRESHOLD = 4.0
 MAX_KEYFRAME_MEAN_RGB_DIFF = 3.5
 LOOP_WRAP_DIFF_MAX = 1.0
 MIN_CAPTION_DWELL_FRAMES = 30
+BLACK_FLASH_YAVG_MAX = 16.0
+BLACK_FLASH_YMIN_MAX = 8.0
+MAX_FLASH_DIP_FRAMES = 8
+LUMINANCE_DIP_RATIO = 0.85
+MIN_LUMINANCE_DIP_DELTA = 18.0
+
+_FRAME_HEADER_RE = re.compile(r"^frame:(\d+)\b")
+_YMIN_RE = re.compile(r"^lavfi\.signalstats\.YMIN=([0-9.]+)")
+_YAVG_RE = re.compile(r"^lavfi\.signalstats\.YAVG=([0-9.]+)")
 
 ALLOWED_PIX_FMTS = frozenset({"yuv420p", "yuvj420p"})
 
@@ -384,6 +394,119 @@ def extract_and_audit_keyframes(
     return results, loop_diff
 
 
+def parse_signalstats_metadata(text: str) -> list[tuple[int, float, float]]:
+    """Parse ffmpeg `signalstats,metadata=mode=print` lines into `(frame, ymin, yavg)` tuples."""
+    samples: list[tuple[int, float, float]] = []
+    cur_frame: int | None = None
+    cur_ymin: float | None = None
+    cur_yavg: float | None = None
+
+    def flush() -> None:
+        if cur_frame is not None and cur_ymin is not None and cur_yavg is not None:
+            samples.append((cur_frame, cur_ymin, cur_yavg))
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if m := _FRAME_HEADER_RE.match(line):
+            flush()
+            cur_frame = int(m.group(1))
+            cur_ymin = None
+            cur_yavg = None
+        elif m := _YMIN_RE.match(line):
+            cur_ymin = float(m.group(1))
+        elif m := _YAVG_RE.match(line):
+            cur_yavg = float(m.group(1))
+    flush()
+    return samples
+
+
+def find_luminance_flash_violations(
+    samples: Sequence[tuple[int, float, float]],
+    *,
+    black_yavg_max: float = BLACK_FLASH_YAVG_MAX,
+    black_ymin_max: float = BLACK_FLASH_YMIN_MAX,
+    max_dip_frames: int = MAX_FLASH_DIP_FRAMES,
+    dip_ratio: float = LUMINANCE_DIP_RATIO,
+    min_dip_delta: float = MIN_LUMINANCE_DIP_DELTA,
+) -> list[str]:
+    """Fail closed on full-frame black flashes or short sudden luminance dips across the timeline."""
+    violations: list[str] = []
+    for frame, ymin, yavg in samples:
+        if yavg < black_yavg_max and ymin <= black_ymin_max:
+            violations.append(
+                f"frame {frame}: black flash (YAVG={yavg:.2f} < {black_yavg_max}, YMIN={ymin:.2f})"
+            )
+
+    total = len(samples)
+    reported_dip_frames: set[int] = set()
+    for i in range(1, total - 1):
+        before_yavg = samples[i - 1][2]
+        cur_frame, _, cur_yavg = samples[i]
+        if cur_yavg >= before_yavg - min_dip_delta:
+            continue
+        min_frame, min_yavg = cur_frame, cur_yavg
+        end = min(total - 1, i + max_dip_frames)
+        for j in range(i + 1, end + 1):
+            after_frame, _, after_yavg = samples[j]
+            if after_yavg < min_yavg:
+                min_frame, min_yavg = after_frame, after_yavg
+            floor = min(before_yavg, after_yavg)
+            if (
+                min_yavg < floor * dip_ratio
+                and floor - min_yavg >= min_dip_delta
+                and min_frame not in reported_dip_frames
+            ):
+                reported_dip_frames.add(min_frame)
+                violations.append(
+                    f"frame {min_frame}: sudden luminance dip (YAVG={min_yavg:.2f} vs neighbors "
+                    f"{before_yavg:.2f}/{after_yavg:.2f})"
+                )
+                break
+    return violations
+
+
+def scan_mp4_luminance_flashes(
+    mp4_path: Path,
+    *,
+    ffmpeg_bin: str = "ffmpeg",
+    run_tool: ToolRunner = default_run_tool,
+) -> dict[str, Any]:
+    """Scan every decoded frame via `ffmpeg signalstats` for black flashes and sudden YAVG dips."""
+    proc = run_tool(
+        [
+            ffmpeg_bin,
+            "-hide_banner",
+            "-v",
+            "error",
+            "-i",
+            str(mp4_path),
+            "-vf",
+            "signalstats,metadata=mode=print:file=-",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+    if proc.returncode != 0:
+        raise DemoMp4Error(
+            f"ffmpeg signalstats scan failed (exit {proc.returncode}): {(proc.stderr or '').strip()[-1000:]}"
+        )
+    samples = parse_signalstats_metadata(proc.stdout or "")
+    if not samples:
+        raise DemoMp4Error(f"FAIL-CLOSED: ffmpeg signalstats returned zero frame samples for {mp4_path}")
+    violations = find_luminance_flash_violations(samples)
+    if violations:
+        preview = "\n  - ".join(violations[:10])
+        raise DemoMp4Error(
+            f"FAIL-CLOSED: full-timeline luminance flash audit failed ({len(violations)} finding(s)):\n  - {preview}"
+        )
+    min_ymin = min(s[1] for s in samples)
+    min_yavg = min(s[2] for s in samples)
+    return {"frames": len(samples), "min_ymin": min_ymin, "min_yavg": min_yavg}
+
+
 def audit_mp4(
     mp4_path: Path,
     *,
@@ -395,13 +518,14 @@ def audit_mp4(
     min_width: int | None = None,
     min_height: int | None = None,
     check_loop_wrap: bool = True,
+    check_luminance_flashes: bool = True,
     max_loop_diff: float = LOOP_WRAP_DIFF_MAX,
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
     passthrough_args: Sequence[str] = ("-fps_mode", "passthrough"),
     run_tool: ToolRunner = default_run_tool,
 ) -> dict[str, Any]:
-    """Run ffprobe, MP4 faststart atom, resolution, and keyframe audits."""
+    """Run ffprobe, MP4 faststart atom, resolution, full-timeline signalstats, and keyframe audits."""
     if not mp4_path.is_file():
         raise DemoMp4Error(f"MP4 file does not exist: {mp4_path}")
     size_bytes = mp4_path.stat().st_size
@@ -413,6 +537,12 @@ def audit_mp4(
     )
     if violations:
         raise DemoMp4Error(f"FAIL-CLOSED: MP4 audit failed for {mp4_path}:\n  - " + "\n  - ".join(violations))
+
+    luminance_scan: dict[str, Any] | None = None
+    if check_luminance_flashes:
+        luminance_scan = scan_mp4_luminance_flashes(
+            mp4_path, ffmpeg_bin=ffmpeg_bin, run_tool=run_tool
+        )
 
     keyframe_results: list[tuple[str, Path, float]] = []
     loop_diff = 0.0
@@ -427,12 +557,18 @@ def audit_mp4(
 
     level_val = video_stream.get("level")
     level_tag = f"@L{level_val / 10:.1f}" if isinstance(level_val, int) and not isinstance(level_val, bool) and level_val > 0 else ""
+    scan_tag = (
+        f" | signalstats {luminance_scan['frames']}f minYAVG={luminance_scan['min_yavg']:.1f}"
+        if luminance_scan is not None
+        else ""
+    )
     print(
         f"Audit PASS: {mp4_path} | {video_stream.get('width')}x{video_stream.get('height')} | "
         f"{video_stream.get('codec_name')} {video_stream.get('profile')}{level_tag} | "
         f"{video_stream.get('pix_fmt')} | CFR {video_stream.get('avg_frame_rate')} | "
         f"BT.709 ({video_stream.get('color_space')}/{video_stream.get('color_range')}) | "
-        f"faststart moov@{moov_off}<mdat@{mdat_off} | {size_bytes / (1024 * 1024):.2f} MiB ({size_bytes:,} bytes)"
+        f"faststart moov@{moov_off}<mdat@{mdat_off}{scan_tag} | "
+        f"{size_bytes / (1024 * 1024):.2f} MiB ({size_bytes:,} bytes)"
     )
     return {
         "path": str(mp4_path),
@@ -441,5 +577,6 @@ def audit_mp4(
         "mdat_offset": mdat_off,
         "stream": video_stream,
         "loop_wrap_diff_mean": loop_diff,
+        "luminance_scan": luminance_scan,
         "keyframes": [{"label": lbl, "path": str(p), "stddev": std} for lbl, p, std in keyframe_results],
     }

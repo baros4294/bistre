@@ -270,14 +270,8 @@ class IdleMemoryManager {
   bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
   int get effectiveTransientPoolMaxBytes =>
       transientPoolMaxBytesOverride ?? kTransientCachePoolMaxBytes;
-  int get registeredCacheCount => _managedCaches.length;
 
   int get transientCacheBytes => _sumCacheBytes(evictOnIdle: true);
-  int get retainedCacheBytes => _sumCacheBytes(evictOnIdle: false);
-  int get totalManagedCacheBytes =>
-      _managedCaches.fold<int>(0, (acc, c) => acc + c.currentBytes);
-  int get totalManagedCacheEntries =>
-      _managedCaches.fold<int>(0, (acc, c) => acc + c.length);
 
   int _sumCacheBytes({required bool evictOnIdle}) {
     var total = 0;
@@ -291,11 +285,6 @@ class IdleMemoryManager {
     if (!_managedCaches.contains(cache)) {
       _managedCaches.add(cache);
     }
-  }
-
-  @visibleForTesting
-  void unregisterCacheForTest(ManagedMemoryCache cache) {
-    _managedCaches.remove(cache);
   }
 
   bool _enforceTransientPoolBudget(int incomingBytes) {

@@ -19,6 +19,16 @@ abstract class _BistreBaseRoute<T> extends PageRoute<T> {
   final WidgetBuilder pageBuilder;
   final bool reduceMotion;
 
+  /// Evaluates live reduced-motion state from [navigator]'s active context
+  /// instead of relying solely on push-time [reduceMotion] capture.
+  bool get effectiveReduceMotion {
+    if (reduceMotion) return true;
+    final ctx = navigator?.context;
+    if (ctx == null || !ctx.mounted) return false;
+    return (MediaQuery.maybeDisableAnimationsOf(ctx) ?? false) ||
+        BistreMotion.shouldReduceMotion(ctx);
+  }
+
   @override
   Color? get barrierColor => null;
   @override
@@ -70,10 +80,10 @@ class BistrePageRoute<T> extends _BistreBaseRoute<T> {
 
   @override
   Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : BistreMotion.open;
+      effectiveReduceMotion ? Duration.zero : BistreMotion.open;
   @override
   Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : BistreMotion.close;
+      effectiveReduceMotion ? Duration.zero : BistreMotion.close;
 
   @override
   Widget buildTransitions(
@@ -82,7 +92,9 @@ class BistrePageRoute<T> extends _BistreBaseRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (reduceMotion ||
+    if (isFirst ||
+        effectiveReduceMotion ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
         BistreMotion.shouldReduceMotion(context) ||
         animation.status == AnimationStatus.completed) {
       return child;
@@ -118,10 +130,10 @@ class BistreModalRoute<T> extends _BistreBaseRoute<T> {
   bool get barrierDismissible => false;
   @override
   Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : BistreMotion.arriving;
+      effectiveReduceMotion ? Duration.zero : BistreMotion.arriving;
   @override
   Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : BistreMotion.leaving;
+      effectiveReduceMotion ? Duration.zero : BistreMotion.leaving;
 
   @override
   Widget buildTransitions(

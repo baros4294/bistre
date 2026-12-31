@@ -180,14 +180,6 @@ mixin FrbThreadRpcMixin {
     required String nodeId,
   }) => _thread('fork_thread', [threadId, nodeId]);
 
-  Future<void> deleteFromNode({
-    required String threadId,
-    required String nodeId,
-  }) => frbRpcJson('delete_from_node', [threadId, nodeId]);
-
-  Future<void> clearThreadMessages(String id) =>
-      frbRpcJson('clear_thread_messages', [id]);
-
   Future<List<String>> setNodeExcluded({
     required String threadId,
     required String nodeId,
@@ -210,11 +202,6 @@ mixin FrbThreadRpcMixin {
 
   Future<EngineThreadGoal?> getThreadGoal(String id) =>
       frbRpcBin('get_thread_goal', decodeOptGoalBin, [id]);
-
-  Future<EngineThreadGoal?> setThreadGoal({
-    required String threadId,
-    required String objective,
-  }) => frbRpcBin('set_thread_goal', decodeOptGoalBin, [threadId, objective]);
 
   Future<EngineRawExchange?> rawExchange(String requestId) =>
       frbRpcBin('raw_exchange', decodeOptRawExchangeBin, [requestId]);

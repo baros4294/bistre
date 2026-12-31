@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -39,6 +40,7 @@ class ContextBreakdownPanel extends StatefulWidget {
     required this.onClose,
     this.overLimit = false,
     this.reduceMotionOverride = false,
+    this.keepRecentTurns = 4,
     this.onShorten,
     this.onOpenPrices,
     this.skillsState = const <EngineSkillStateEntry>[],
@@ -47,10 +49,11 @@ class ContextBreakdownPanel extends StatefulWidget {
 
   final EngineContextBreakdown breakdown;
   final int? limitTokens;
-  final int sessionSpendMicros, uploadedFilesCount;
+  final int sessionSpendMicros, uploadedFilesCount, keepRecentTurns;
   final bool overLimit, reduceMotionOverride;
   final VoidCallback onClose;
-  final VoidCallback? onShorten, onOpenPrices;
+  final FutureOr<void> Function()? onShorten;
+  final VoidCallback? onOpenPrices;
   final List<EngineSkillStateEntry> skillsState;
   final ContextMcpToolToggle? onToggleMcpTool;
 
@@ -103,12 +106,13 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Widget build(BuildContext context) => Focus(
     focusNode: _focus,
     onKeyEvent: _onKey,
-    child: FolioSwitchTransition(
-      transitionKey: _mcpPage,
-      beginOffset: _mcpPage ? const Offset(0.06, 0) : const Offset(-0.06, 0),
-      beginOpacity: 1.0,
+    child: FolioSurfaceDeck.indexed(
+      index: _mcpPage ? 1 : 0,
+      itemCount: 2,
+      keepAlive: false,
+      slidePixels: 8.0,
       reduceMotionOverride: widget.reduceMotionOverride,
-      child: _mcpPage
+      itemBuilder: (_, i) => i == 1
           ? ContextMcpPage(
               breakdown: widget.breakdown,
               onBack: () => _setPage(false),
@@ -268,7 +272,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   ) {
     final isHighFill = level != ContextFillLevel.calm;
     final showShorten =
-        widget.onShorten != null && (b.countOf('messages') ?? 0) > 2;
+        widget.onShorten != null &&
+        (b.countOf('messages') ?? 0) > widget.keepRecentTurns * 2;
     final costItems = [
       if (b.estimatedRequestCostMicros case final est?)
         l10n.t(L10nKey.chatContextEstRequestCost, {
@@ -282,13 +287,13 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
     final costWidget = costItems.isEmpty
         ? null
         : InkText.caption(
-            costItems.join(', '),
+            l10n.joinMeta(costItems),
             color: theme.inkSecondary,
             tabularFigures: true,
           );
-    void runAfterClose(VoidCallback fn) {
+    void runAfterClose(FutureOr<void> Function() fn) {
       widget.onClose();
-      fn();
+      unawaited(Future<void>.sync(fn));
     }
 
     final actions = [

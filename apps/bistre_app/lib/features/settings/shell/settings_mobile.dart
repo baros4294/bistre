@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_settings_section.dart';
+import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -21,25 +21,18 @@ import '../providers/default_models_settings_view.dart';
 import '../providers/providers_settings_view.dart';
 import '../shared/settings_error_banner.dart';
 import '../shared/settings_helpers.dart' show disposeNotifiers;
-import '../shared/settings_rows.dart' show buildSettingsSearchField;
 import '../shared/settings_search.dart';
 import 'settings_mobile_card.dart';
 import 'settings_nav_rail.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
 
-/// Compact phone Settings layout:
-/// - one compact header: Settings and a quiet Chat button at the root; on a page, a
-///   Settings back button, the page icon, and its name;
-/// - the root is a search field and a vertical list of page cards (tinted icon box, name, a
-///   one-line summary, chevron), never a sideways tab strip;
-/// - Android back and a start-edge swipe step back: search, then page, then close;
-/// - root and pages cross-fade, keeping matching setting labels under each card while searching.
+/// Compact phone Settings drill-down layout shared by Desktop narrow viewports
+/// and Android: one header, searchable vertical card list, RTL-aware swipe back,
+/// and solid zero-flash transitions.
 mixin MobileSettingsMixin on State<SettingsWorkspace> {
   TextEditingController? _mobileQuery;
-  FocusNode? _mobileQueryFocus;
-  FocusNode? _mobileRootHeaderFocus;
-  FocusNode? _mobilePageHeaderFocus;
+  FocusNode? _mobileQueryFocus, _mobileRootHeaderFocus, _mobilePageHeaderFocus;
   Map<SettingsTab, FocusNode>? _mobileCardFocusNodes;
   SettingsTab? _lastOpenedMobileTab;
   final Set<SettingsTab> _expandedMobileSearchTabs = <SettingsTab>{};
@@ -57,8 +50,6 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           t.$1: FocusNode(debugLabel: 'settings_mobile_card_${t.$1.name}'),
       };
 
-  /// The open page, or null at the root list. A general "open Settings" lands on the list;
-  /// an explicit link to a specific page (including Providers) opens that page directly.
   late SettingsTab? _mobilePage = widget.controller.settingsOpenedExplicitly
       ? widget.controller.settingsTab
       : null;
@@ -66,13 +57,13 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   bool _backSwipeAllowed = false;
   static const double _backSwipeBezelPx = 32.0;
 
-  /// Registered by the active Settings page (e.g. Provider sub-pages) for back stepping.
-  void registerSubpageBack(bool Function()? handler);
+  /// Per-tab back handler registrar implemented by `_SettingsWorkspaceState`.
+  void Function(bool Function()? handler) backRegistrarFor(SettingsTab tab);
 
   /// Full back step delegated to `_SettingsWorkspaceState`.
   bool handleBack();
 
-  /// Set by the workspace on every layout; back steps only apply to the phone layout.
+  /// Set by the workspace on every layout; back steps only apply to phone layout.
   bool wideLayout = true;
 
   void disposeMobile() => disposeNotifiers(<ChangeNotifier>[
@@ -85,21 +76,21 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
   void _closeMobilePage() {
     final returnTab = _lastOpenedMobileTab ?? _mobilePage;
-    setState(() {
-      _mobilePage = null;
-    });
+    setState(() => _mobilePage = null);
     final target = returnTab == null ? null : _mobileCardFocusNodes?[returnTab];
     restoreFocusNextFrame(target ?? _ensureMobileRootHeaderFocus());
+  }
+
+  void _clearMobileQuery() {
+    _mobileQuery?.clear();
+    setState(_expandedMobileSearchTabs.clear);
   }
 
   /// One step back (search, then page); false when already at the root.
   bool stepBack() {
     if (wideLayout) return false;
     if (_mobileQuery?.text.isNotEmpty ?? false) {
-      setState(() {
-        _mobileQuery?.clear();
-        _expandedMobileSearchTabs.clear();
-      });
+      _clearMobileQuery();
       return true;
     }
     if (_mobilePage != null) {
@@ -126,43 +117,35 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     restoreFocusNextFrame(_ensureMobilePageHeaderFocus());
   }
 
-  void _openMobileMatch(SettingsSearchMatch match) =>
-      _openMobilePage(match.entry.tab, match);
+  Widget _quietHeaderBtn(
+    String label,
+    VoidCallback onPressed, {
+    BistreUiIcon? icon,
+  }) => EngravedButton(
+    label: label,
+    quiet: true,
+    compact: true,
+    icon: icon,
+    onPressed: onPressed,
+  );
 
-  String _summary(BistreLocalizationController l10n, SettingsTab tab) =>
-      settingsTabSummary(l10n, widget.controller, tab);
-
-  Widget buildMobile(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    if ((ctrl.pendingSettingsSectionKey != null ||
-            ctrl.prefs.pendingSettingsAnchorKey != null) &&
-        _mobilePage != ctrl.settingsTab) {
-      _mobilePage = ctrl.settingsTab;
-    }
-    final page = _mobilePage;
-    final queryCtrl = _ensureMobileQuery();
-    final q = queryCtrl.text.trim().toLowerCase();
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    // At large text scales the page name gets its own row instead of ellipsizing beside buttons.
+  Widget _buildMobileHeader(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    (SettingsTab, L10nKey, BistreUiIcon)? pageEntry,
+    TextEditingController queryCtrl,
+  ) {
     final stackTitle = textScaleOf(context) >= 1.3;
-    final pageEntry = page == null
-        ? null
-        : kSettingsTabs.firstWhere((t) => t.$1 == page);
-
-    final backButton = EngravedButton(
-      label: l10n.t(L10nKey.settingsTitle),
-      quiet: true,
-      compact: true,
+    final backBtn = _quietHeaderBtn(
+      l10n.t(L10nKey.settingsTitle),
+      _closeMobilePage,
       icon: BistreUiIcon.chevronStart,
-      onPressed: _closeMobilePage,
     );
-    final chatButton = EngravedButton(
-      label: l10n.t(L10nKey.settingsChat),
-      quiet: true,
-      compact: true,
-      onPressed: ctrl.closeSettings,
+    final chatBtn = _quietHeaderBtn(
+      l10n.t(L10nKey.settingsChat),
+      ctrl.closeSettings,
     );
     final rootHeading = bistreRow(
       [
@@ -178,101 +161,124 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       spacing: BistreSpacing.s8,
       max: !stackTitle,
     );
-
-    final header = ColoredBox(
-      color: theme.bgSurface,
-      child: BistreSafeArea(
-        bottom: false,
-        child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
-          bistreColumn([
-            if (stackTitle)
-              bistreWrap(
-                [
-                  if (pageEntry != null) backButton else rootHeading,
-                  chatButton,
-                ],
-                spacing: BistreSpacing.s8,
-                runSpacing: BistreSpacing.s8,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
-              )
-            else
-              bistreRow([
-                if (pageEntry != null) ...[
-                  backButton,
-                  const SizedBox(width: BistreSpacing.s8),
-                  _pageTitle(theme, l10n, pageEntry).exp,
-                ] else
-                  rootHeading.exp,
-                const SizedBox(width: BistreSpacing.s8),
-                chatButton,
-              ], max: true),
-            if (pageEntry != null && stackTitle)
-              _pageTitle(theme, l10n, pageEntry),
-            if (page == null)
-              buildSettingsSearchField(
-                l10n,
-                controller: queryCtrl,
-                focusNode: _ensureMobileQueryFocus(),
-                placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                onChanged: () => setState(_expandedMobileSearchTabs.clear),
-              ),
-          ], spacing: BistreSpacing.s8),
+    final topRow = stackTitle
+        ? bistreWrap(
+            [if (pageEntry != null) backBtn else rootHeading, chatBtn],
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s8,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
+          )
+        : bistreRow([
+            if (pageEntry != null) ...[
+              backBtn,
+              const SizedBox(width: BistreSpacing.s8),
+              _pageTitle(theme, l10n, pageEntry).exp,
+            ] else
+              rootHeading.exp,
+            const SizedBox(width: BistreSpacing.s8),
+            chatBtn,
+          ], max: true);
+    return FocusTraversalGroup(
+      child: ColoredBox(
+        color: theme.bgSurface,
+        child: BistreSafeArea(
+          bottom: false,
+          child: BistreSpacing.xy(BistreSpacing.s12, 10).pad(
+            bistreColumn([
+              topRow,
+              if (pageEntry != null && stackTitle)
+                _pageTitle(theme, l10n, pageEntry),
+              if (pageEntry == null)
+                BistreSearchField(
+                  controller: queryCtrl,
+                  focusNode: _ensureMobileQueryFocus(),
+                  placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                  semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
+                  clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                  compact: true,
+                  onChanged: (_) => setState(_expandedMobileSearchTabs.clear),
+                  onClear: _clearMobileQuery,
+                ),
+            ], spacing: BistreSpacing.s8),
+          ),
         ),
       ),
     );
+  }
 
-    final Widget body;
+  Widget _buildMobileBody(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    SettingsTab? page,
+    String q,
+  ) {
     if (page != null) {
-      body = BistreSafeArea(
+      return BistreSafeArea(
         top: false,
         includeKeyboard: true,
         child: buildAnchorScope(l10n, ctrl, child: buildActivePage(ctrl, page)),
       );
-    } else {
-      final safeBody = bistreDirectionalSafePadding(
-        context,
-        top: false,
-        includeKeyboard: true,
-      );
-      final listPad = BistreSpacing.steb(
-        BistreSpacing.s12 + safeBody.start,
-        BistreSpacing.s12,
-        BistreSpacing.s12 + safeBody.end,
-        BistreSpacing.s12 + safeBody.bottom,
-      );
-      final visible = [
-        for (final t in kSettingsTabs)
-          if (settingsTabMatches(l10n, ctrl.settingsProjection, t, q)) t,
-      ];
-      body = visible.isEmpty
-          ? FolioEmptyState(
-              icon: BistreUiIcon.search,
-              title: l10n.t(L10nKey.settingsSearchEmpty),
-              actionLabel: q.isNotEmpty
-                  ? l10n.t(L10nKey.settingsClearSearch)
-                  : null,
-              onAction: q.isNotEmpty
-                  ? () {
-                      queryCtrl.clear();
-                      setState(_expandedMobileSearchTabs.clear);
-                    }
-                  : null,
-              padding: listPad,
-              announce: true,
-            )
-          : ScrollEdgeFade(
-              fadeColor: theme.bgCanvas,
-              child: ListView(
-                primary: false,
-                padding: listPad,
-                children: _buildMobileRootRows(theme, l10n, ctrl, visible, q),
-              ),
-            );
     }
+    final safeBody = bistreDirectionalSafePadding(
+      context,
+      top: false,
+      includeKeyboard: true,
+    );
+    final listPad = BistreSpacing.steb(
+      BistreSpacing.s12 + safeBody.start,
+      BistreSpacing.s12,
+      BistreSpacing.s12 + safeBody.end,
+      BistreSpacing.s12 + safeBody.bottom,
+    );
+    final visible = [
+      for (final t in kSettingsTabs)
+        if (settingsTabMatches(l10n, ctrl.settingsProjection, t, q)) t,
+    ];
+    if (visible.isEmpty) {
+      return FolioEmptyState(
+        icon: BistreUiIcon.search,
+        title: l10n.t(L10nKey.settingsSearchEmpty),
+        actionLabel: q.isNotEmpty ? l10n.t(L10nKey.settingsClearSearch) : null,
+        onAction: q.isNotEmpty ? _clearMobileQuery : null,
+        padding: listPad,
+        announce: true,
+      );
+    }
+    return ScrollEdgeFade(
+      fadeColor: theme.bgCanvas,
+      child: ListView(
+        primary: false,
+        padding: listPad,
+        children: _buildMobileRootRows(theme, l10n, ctrl, visible, q),
+      ),
+    );
+  }
 
+  void _resetSwipe() {
+    _dragDx = 0;
+    _backSwipeAllowed = false;
+  }
+
+  Widget buildMobile(BuildContext context) {
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    if ((ctrl.pendingSettingsSectionKey != null ||
+            ctrl.prefs.pendingSettingsAnchorKey != null) &&
+        _mobilePage != ctrl.settingsTab) {
+      _mobilePage = ctrl.settingsTab;
+    }
+    final page = _mobilePage, queryCtrl = _ensureMobileQuery();
+    final q = queryCtrl.text.trim().toLowerCase();
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final pageEntry = page == null
+        ? null
+        : kSettingsTabs.firstWhere((t) => t.$1 == page);
     return bistreColumn([
-      header,
+      _buildMobileHeader(context, theme, l10n, ctrl, pageEntry, queryCtrl),
       const FolioDivider(),
       SettingsErrorBanner.padded(
         ctrl,
@@ -280,8 +286,6 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         safeArea: true,
       ),
       Expanded(
-        // A 72 dp swipe starting within the 32 dp start-edge bezel steps back
-        // without stealing horizontal drags from sliders inside Settings pages.
         child: LayoutBuilder(
           builder: (context, constraints) => GestureDetector(
             behavior: HitTestBehavior.translucent,
@@ -292,35 +296,29 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                   : d.localPosition.dx;
               _backSwipeAllowed = fromStart <= _backSwipeBezelPx;
             },
-            onHorizontalDragStart: (_) => _dragDx = 0,
             onHorizontalDragUpdate: (d) {
-              if (!_backSwipeAllowed) return;
-              _dragDx += rtl ? -d.delta.dx : d.delta.dx;
+              if (_backSwipeAllowed) _dragDx += rtl ? -d.delta.dx : d.delta.dx;
             },
             onHorizontalDragEnd: (_) {
               if (_backSwipeAllowed && _dragDx > 72) handleBack();
-              _resetDrag();
+              _resetSwipe();
             },
-            onHorizontalDragCancel: _resetDrag,
-            child: RepaintBoundary(
-              child: FolioSwitchTransition(
-                transitionKey: page,
-                beginOffset: Offset(page != null ? 0.035 : -0.035, 0),
-                beginOpacity: 0.15,
-                duration: BistreMotion.travelling,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                child: body,
+            onHorizontalDragCancel: _resetSwipe,
+            child: FocusTraversalGroup(
+              child: RepaintBoundary(
+                child: FolioSwitchTransition(
+                  transitionKey: page,
+                  beginOffset: Offset(page != null ? 0.035 : -0.035, 0),
+                  duration: BistreMotion.travelling,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  child: _buildMobileBody(context, theme, l10n, ctrl, page, q),
+                ),
               ),
             ),
           ),
         ),
       ),
     ], max: true);
-  }
-
-  void _resetDrag() {
-    _dragDx = 0;
-    _backSwipeAllowed = false;
   }
 
   List<Widget> _buildMobileRootRows(
@@ -340,30 +338,24 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
             theme,
             settingsNavGroupLabel(l10n, group),
             showTopDivider: prevGroup != null,
-            padding: EdgeInsetsDirectional.fromSTEB(
-              6,
-              prevGroup != null ? 10 : 2,
-              6,
-              4,
-            ),
+            padding: BistreSpacing.steb(6, prevGroup != null ? 10 : 2, 6, 4),
           ),
         );
         prevGroup = group;
       } else {
         rows.add(const FolioDivider());
       }
-      final matches = settingsMatchingEntries(
-        l10n,
-        ctrl.settingsProjection,
-        t.$1,
-        query,
-      );
       rows.add(
         MobileSettingsCard(
           icon: t.$3,
           label: l10n.t(t.$2),
-          summary: _summary(l10n, t.$1),
-          matches: matches,
+          summary: settingsTabSummary(l10n, ctrl, t.$1),
+          matches: settingsMatchingEntries(
+            l10n,
+            ctrl.settingsProjection,
+            t.$1,
+            query,
+          ),
           selected: _lastOpenedMobileTab == t.$1,
           focusNode: _ensureMobileCardFocusNodes()[t.$1],
           expanded: _expandedMobileSearchTabs.contains(t.$1),
@@ -372,7 +364,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               _expandedMobileSearchTabs.remove(t.$1);
             }
           }),
-          onMatchTap: _openMobileMatch,
+          onMatchTap: (m) => _openMobilePage(m.entry.tab, m),
           onTap: () => _openMobilePage(t.$1),
         ),
       );
@@ -403,8 +395,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     BistreLocalizationController l10n,
     FolioController ctrl, {
     required Widget child,
+    bool active = true,
   }) => SettingsAnchorScope(
-    pendingAnchorKey: ctrl.prefs.pendingSettingsAnchorKey,
+    pendingAnchorKey: active ? ctrl.prefs.pendingSettingsAnchorKey : null,
     navigationSeq: ctrl.prefs.settingsNavigationSeq,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     onAnchorConsumed: ctrl.prefs.clearSettingsTarget,
@@ -423,33 +416,33 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     child: child,
   );
 
-  Widget buildActivePage(FolioController ctrl, SettingsTab tab) =>
-      switch (tab) {
-        SettingsTab.general => GeneralSettingsView(
-          controller: ctrl,
-          onRegisterBackHandler: registerSubpageBack,
-          shortcutsBuilder: (c) =>
-              ShortcutsSettingsView(controller: c, embedded: true),
-        ),
-        SettingsTab.appearance => AppearanceSettingsView(
-          controller: ctrl,
-          onRegisterBackHandler: registerSubpageBack,
-        ),
-        SettingsTab.providers => ProvidersSettingsView(
-          controller: ctrl,
-          onRegisterBackHandler: registerSubpageBack,
-        ),
-        SettingsTab.defaultModels => DefaultModelsSettingsView(
-          controller: ctrl,
-        ),
-        SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
-        SettingsTab.agent => AgentToolsSettingsView(
-          controller: ctrl,
-          onRegisterBackHandler: registerSubpageBack,
-        ),
-        SettingsTab.data => UpdatesStorageSettingsView(
-          controller: ctrl,
-          onRegisterBackHandler: registerSubpageBack,
-        ),
-      };
+  Widget buildActivePage(FolioController ctrl, SettingsTab tab) {
+    final registrar = backRegistrarFor(tab);
+    return switch (tab) {
+      SettingsTab.general => GeneralSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: registrar,
+        shortcutsBuilder: (c) =>
+            ShortcutsSettingsView(controller: c, embedded: true),
+      ),
+      SettingsTab.appearance => AppearanceSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: registrar,
+      ),
+      SettingsTab.providers => ProvidersSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: registrar,
+      ),
+      SettingsTab.defaultModels => DefaultModelsSettingsView(controller: ctrl),
+      SettingsTab.trust => BudgetSafetySettingsView(controller: ctrl),
+      SettingsTab.agent => AgentToolsSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: registrar,
+      ),
+      SettingsTab.data => UpdatesStorageSettingsView(
+        controller: ctrl,
+        onRegisterBackHandler: registrar,
+      ),
+    };
+  }
 }

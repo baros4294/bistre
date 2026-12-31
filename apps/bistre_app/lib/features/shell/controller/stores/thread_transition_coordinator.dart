@@ -35,9 +35,6 @@ class ThreadTransitionCoordinator {
   /// Current monotonic branch mutation epoch.
   int get branchEpoch => _branchEpoch;
 
-  /// Target thread ID of the currently pending switch, or `null`.
-  String? get pendingTargetThreadId => _pendingTargetThreadId;
-
   /// Whether a thread switch is currently in flight.
   bool get isSwitching => _pendingTargetThreadId != null;
 

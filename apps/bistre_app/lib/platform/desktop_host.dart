@@ -17,13 +17,6 @@ export 'desktop_host_notifications.dart' show DesktopHostNotifications;
 export 'desktop_window_bounds.dart';
 export 'host_bridge.dart' show kMaxPastedImageBytes;
 
-/// Largest picture file Copy picture reads, in bytes.
-const int kMaxCopiedPictureFileBytes = kHostMaxCopiedPictureFileBytes;
-
-/// Longest side of a copied picture, in pixels; a larger one is scaled down to
-/// it (the runners refuse more than its square).
-const int kMaxCopiedPictureSidePx = kHostMaxCopiedPictureSidePx;
-
 /// Wires desktop-only host actions and MethodChannel callbacks into [BistreHostBridge].
 void registerDesktopHostHooks() {
   BistreHostBridge.desktop = const _LiveDesktopHostDelegate();

@@ -13,6 +13,7 @@ import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -81,6 +82,16 @@ Future<void> _recordDesktopShowcase(
       await glideAndTap(tester, rec, ptr, chatsTab);
       await rec.hold(48);
     }
+  }
+
+  // Record desktop Ctrl+B sidebar dock close & open across Frame 0..N.
+  for (var step = 0; step < 2; step++) {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyB);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyB);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await rec.animate(30);
+    await rec.hold(24);
   }
 
   // Beat 3: Choose a model from the vertical searchable model and provider selector.
@@ -285,23 +296,12 @@ Future<void> _recordDesktopShowcase(
 
   final paletteSettings = find.text(l10n.t(L10nKey.shortcutSettings));
   if (paletteSettings.evaluate().isNotEmpty) {
-    await glideAndTap(
-      tester,
-      rec,
-      ptr,
-      paletteSettings,
-      action: () async {
-        await tester.tap(paletteSettings.first);
-        await tester.pump(kDemoFrameStep);
-      },
-    );
+    await glideAndTap(tester, rec, ptr, paletteSettings);
   } else {
     ctrl.closeCommandPalette();
     ctrl.openSettings(SettingsTab.general);
-    await tester.pump(kDemoFrameStep);
-    await rec.animate(10);
+    await rec.animate(14);
   }
-  await tester.pumpAndSettle();
 
   await showCaptionCue(rec, cap, kDesktopDemoCaptions, 'settings_general');
   final generalTab = find.text(l10n.t(L10nKey.settingsTabGeneral));

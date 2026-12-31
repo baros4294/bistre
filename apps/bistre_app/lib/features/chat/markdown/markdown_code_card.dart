@@ -15,8 +15,21 @@ import '../../../l10n/l10n_keys.g.dart';
 
 export 'code_wrap_scope.dart' show kCodeChunkLines;
 
-/// Uniform header action button dimension (`30 dp` mobile, `26 dp` desktop).
-double artifactActionDimension(bool phone) => phone ? 30.0 : 26.0;
+/// Uniform header action button dimension (`32 dp` mobile, `26 dp` desktop).
+double artifactActionDimension(bool phone) => phone ? 32.0 : 26.0;
+
+/// Derives a calm header strip surface directly from [sheetSurface] in OKLCH so
+/// cool syntax themes (`github_light`, `slate_dark`) harmonize with their header.
+Color resolveArtifactHeaderSurface(BistreThemeData theme, Color sheetSurface) {
+  if (theme.reducedEffects) return theme.bgSurface;
+  final ok = BistreHsv.oklchFromColor(sheetSurface);
+  final nextL = theme.isDark
+      ? (ok.l < 0.22
+            ? (ok.l + 0.042).clamp(0.0, 1.0)
+            : (ok.l - 0.032).clamp(0.08, 1.0))
+      : (ok.l - 0.038).clamp(0.0, 1.0);
+  return BistreHsv.oklchToColor(ok.withLightness(nextL));
+}
 
 /// Resolves APCA/WCAG-checked ink for artifact header actions at rest or hover.
 Color resolveArtifactActionInk(
@@ -161,26 +174,23 @@ Widget buildArtifactHeaderStrip(
   required List<Widget> actions,
   bool fullRadius = false,
 }) {
-  final headerSurface = theme.reducedEffects
-      ? theme.bgSurface
-      : theme.recessedSurfaceOn(
-          sheetSurface,
-          lightDepth: 0.065,
-          darkDepth: 0.34,
-        );
+  final headerSurface = resolveArtifactHeaderSurface(theme, sheetSurface);
   return SelectionContainer.disabled(
-    child: bistrePanel(
-      headerSurface,
-      radius: fullRadius
-          ? BistreRadius.surface
-          : BorderRadius.vertical(top: BistreRadius.surface.topLeft),
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6),
-      child: bistreRow([
-        BistreIcon.accent(icon, size: 13),
-        const SizedBox(width: 7),
-        label.exp,
-        if (actions.isNotEmpty) bistreRow(actions, spacing: 2),
-      ], max: true),
+    child: Builder(
+      builder: (context) => bistrePanel(
+        headerSurface,
+        radius: fullRadius
+            ? BistreRadius.surface
+            : BorderRadius.vertical(top: BistreRadius.surface.topLeft),
+        padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 8, 6),
+        child: bistreRow([
+          BistreIcon.accent(icon, size: 13),
+          const SizedBox(width: 7),
+          label.exp,
+          if (actions.isNotEmpty)
+            bistreRow(actions, spacing: isTouchErgonomicsFor(context) ? 10 : 2),
+        ], max: true),
+      ),
     ),
   );
 }
@@ -324,10 +334,17 @@ List<Widget> buildCodeHeaderActions({
 }) {
   String label(L10nKey k, String fb) => l10n?.t(k) ?? fb;
   final dim = artifactActionDimension(isPhone);
+  final headerSurface = resolveArtifactHeaderSurface(theme, sheetSurface);
   final ink = resolveArtifactActionInk(
     theme,
-    sheetSurface,
+    headerSurface,
     prominent: prominent,
+  );
+  final wrapActiveInk = BistreAccentOption.readableInk(
+    theme.accentBrass,
+    <Color>[headerSurface],
+    theme.inkPrimary,
+    minRatio: theme.reducedEffects ? 7.0 : 4.5,
   );
   return <Widget>[
     if (isSvg)
@@ -348,8 +365,11 @@ List<Widget> buildCodeHeaderActions({
         size: 13,
         dimension: dim,
         active: wrap,
+        activeBorderColor: theme.reducedEffects
+            ? theme.borderControl
+            : const Color(0x00000000),
         toggled: wrap,
-        color: ink,
+        color: wrap ? wrapActiveInk : ink,
         semanticsLabel: wrap
             ? label(L10nKey.chatCodeNoWrap, 'Disable wrap')
             : label(L10nKey.chatCodeWrap, 'Wrap lines'),

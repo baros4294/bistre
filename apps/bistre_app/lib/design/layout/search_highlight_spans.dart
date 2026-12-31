@@ -1,9 +1,10 @@
 import 'package:flutter/widgets.dart';
 
-import '../../l10n/bistre_localizations.dart' show bidiIsolateLtr;
 import '../primitives/ink_primitives.dart';
+import '../primitives/ink_text_style.dart';
 import '../theme/bistre_theme.dart';
 import 'content_direction.dart';
+import 'fuzzy_search.dart';
 import 'search_match_engine.dart';
 
 export 'search_match_engine.dart';
@@ -136,112 +137,94 @@ class SearchHighlightScope extends InheritedWidget {
       cursor?.spec != oldWidget.cursor?.spec;
 }
 
-List<InlineSpan>? _highlightedSpans(
-  String text,
-  TextStyle style,
-  BistreThemeData theme,
-  SearchHighlightCursor? cursor,
-) {
-  if (cursor == null || text.isEmpty) return null;
-  final ranges = findSearchMatchRanges(text, cursor.spec.query);
-  if (ranges.isEmpty) return null;
-  return splitHighlightedTextSpans(
-    text,
-    style,
-    theme,
-    cursor.spec,
-    startOccurrence: cursor.claim(ranges.length),
-    precomputedRanges: ranges,
-  ).spans;
-}
-
-/// Appends [text] to [spans], applying inline find highlights when [cursor] is active.
-void appendHighlightedTextSpans(
-  List<InlineSpan> spans,
-  String text,
-  TextStyle style,
-  BistreThemeData theme,
-  SearchHighlightCursor? cursor,
-) => spans.addAll(
-  _highlightedSpans(text, style, theme, cursor) ??
-      [TextSpan(text: text, style: style)],
-);
-
-/// Maximum character length for rendering a single-line inline code span as an unbroken pill.
-const int kInlineCodePillMaxChars = 24;
-
-TextStyle inlineCodeTextStyle(BistreThemeData theme, TextStyle currentStyle) =>
-    BistreTypography.codeBlock(
-      theme.accentBrass,
-      config: theme.typography,
-    ).copyWith(
-      backgroundColor: theme.bgSurface.withValues(
-        alpha: theme.isDark ? 0.45 : 0.65,
-      ),
-      fontSize: (theme.typography.baseFontSizePx - 1.5).clamp(11.0, 22.0),
-      height: 1.18,
-      fontStyle: FontStyle.normal,
-      fontWeight: currentStyle.fontWeight,
-      decoration: currentStyle.decoration,
-      decorationColor: currentStyle.decorationColor,
-    );
-
-/// Builds a baseline-aligned rounded pill `WidgetSpan` for short single-line inline code,
-/// or a highlighted `TextSpan` for long/multi-line code so it wraps cleanly.
-InlineSpan buildInlineCodeSpan(
-  String code,
-  TextStyle currentStyle,
-  BistreThemeData theme,
-  SearchHighlightCursor? cursor,
-  bool isRtl,
-) {
-  final isolated = isRtl ? bidiIsolateLtr(code) : code;
-  final style = inlineCodeTextStyle(theme, currentStyle);
-  final isPill =
-      code.isNotEmpty &&
-      code.length <= kInlineCodePillMaxChars &&
-      !code.contains('\n') &&
-      !code.contains('\r');
-  final runStyle = isPill
-      ? style.copyWith(
-          backgroundColor: theme.bgSurface.withValues(alpha: 0),
-          height: 1.24,
-        )
-      : style;
-  final content =
-      buildHighlightedSingleSpan(isolated, runStyle, theme, cursor) ??
-      TextSpan(text: isolated, style: runStyle);
-  if (!isPill) return content;
-  return WidgetSpan(
-    alignment: PlaceholderAlignment.baseline,
-    baseline: TextBaseline.alphabetic,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgSurface.withValues(alpha: theme.isDark ? 0.65 : 0.90),
-        borderRadius: BistreRadius.tiny,
-      ),
-      child: BistreSpacing.xy(5, 1).pad(
-        Text.rich(
-          content,
-          textDirection: isRtl ? TextDirection.ltr : null,
-          textScaler: TextScaler.noScaling,
-          maxLines: 1,
-          softWrap: false,
-        ),
-      ),
-    ),
+/// Computes WCAG AA (`>= 4.5:1`) / High Contrast AAA (`>= 7.0:1`) highlight
+/// foreground and background wash colors for fuzzy and search match spans.
+({Color ink, Color wash}) fuzzyMatchHighlightColors(
+  BistreThemeData theme, {
+  Color? surfaceBg,
+}) {
+  final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+  final wash = theme.selectionFill;
+  final effectiveBg = BistreHsv.blendOver(wash, surfaceBg ?? theme.bgElevated);
+  if (BistreAccentOption.contrastRatio(theme.accentBrass, effectiveBg) >=
+      minRatio) {
+    return (ink: theme.accentBrass, wash: wash);
+  }
+  final okPrimary =
+      BistreAccentOption.contrastRatio(theme.inkPrimary, effectiveBg) >=
+      minRatio;
+  return (
+    ink: theme.inkPrimary,
+    wash: okPrimary ? wash : theme.bgSurface.withValues(alpha: 0.35),
   );
 }
 
-TextSpan? buildHighlightedSingleSpan(
-  String text,
-  TextStyle style,
-  BistreThemeData theme,
-  SearchHighlightCursor? cursor,
-) => switch (_highlightedSpans(text, style, theme, cursor)) {
-  final children? => TextSpan(style: style, children: children),
-  null => null,
-};
+/// Renders a row label with diacritic-tolerant fuzzy match highlight spans
+/// (and underline emphasis under High Contrast).
+Widget buildFuzzyHighlightedLabel({
+  required BuildContext context,
+  required BistreThemeData theme,
+  required String text,
+  required String query,
+  required bool isSelected,
+  bool singleLine = true,
+  TextDirection? textDirection,
+  Color? color,
+  Color? surfaceBg,
+}) {
+  final ranges = query.trim().isEmpty
+      ? const <({int start, int end})>[]
+      : findFuzzyHighlightRanges(text, query);
+  final weight = isSelected ? FontWeight.w600 : FontWeight.w400;
+  final textColor = color ?? theme.inkPrimary;
+  if (ranges.isEmpty) {
+    return InkText.compact(
+      text,
+      color: textColor,
+      fontWeight: weight,
+      singleLine: singleLine,
+      textDirection: textDirection,
+    );
+  }
+  final base = resolveInkTextStyle(
+    InkTextRole.bodyCompact,
+    theme,
+    color: textColor,
+    boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+    fontWeight: weight,
+    isRtl:
+        (textDirection ?? Directionality.maybeOf(context)) == TextDirection.rtl,
+  );
+  final hl = fuzzyMatchHighlightColors(theme, surfaceBg: surfaceBg);
+  final matchStyle = base.copyWith(
+    color: hl.ink,
+    fontWeight: FontWeight.w600,
+    backgroundColor: hl.wash,
+    decoration: theme.reducedEffects ? TextDecoration.underline : null,
+    decorationColor: theme.reducedEffects ? hl.ink : null,
+    decorationThickness: theme.reducedEffects ? 1.75 : null,
+  );
+  final spans = <InlineSpan>[];
+  var pos = 0;
+  for (final r in ranges) {
+    if (r.start > pos) {
+      spans.add(TextSpan(text: text.substring(pos, r.start), style: base));
+    }
+    spans.add(
+      TextSpan(text: text.substring(r.start, r.end), style: matchStyle),
+    );
+    pos = r.end;
+  }
+  if (pos < text.length) {
+    spans.add(TextSpan(text: text.substring(pos), style: base));
+  }
+  return Text.rich(
+    TextSpan(style: base, children: spans),
+    maxLines: singleLine ? 1 : null,
+    overflow: singleLine ? TextOverflow.ellipsis : null,
+    textDirection: textDirection,
+  );
+}
 
 Widget buildHighlightedPlainText(BuildContext context, String text) {
   final theme = BistreTheme.of(context);

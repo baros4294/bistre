@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineModelCatalogInfo;
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -76,6 +77,13 @@ class ThinkingEffortPicker extends StatefulWidget {
 class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
   final _customCtrl = TextEditingController();
   final _customFocus = FocusNode();
+  late bool _customOpen = _isCustomValue(widget.value);
+
+  static bool _isCustomValue(String raw) {
+    final norm = normalizeThinkingValue(raw);
+    return norm != 'adaptive' &&
+        !kThinkingSliderStops.any((s) => s.$1 == norm.toLowerCase());
+  }
 
   @override
   void initState() {
@@ -86,8 +94,14 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
   @override
   void didUpdateWidget(covariant ThinkingEffortPicker oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value && !_customFocus.hasFocus) {
-      _syncCustomFieldFromValue(widget.value);
+    if (oldWidget.value != widget.value) {
+      final isCustom = _isCustomValue(widget.value);
+      if (isCustom) {
+        _customOpen = true;
+      } else if (!_customFocus.hasFocus) {
+        _customOpen = false;
+      }
+      if (!_customFocus.hasFocus) _syncCustomFieldFromValue(widget.value);
     }
   }
 
@@ -101,16 +115,23 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
   void _syncCustomFieldFromValue(String raw) {
     if (isImeComposing(_customCtrl.value)) return;
     final norm = normalizeThinkingValue(raw);
-    final isPreset =
-        norm == 'adaptive' ||
-        kThinkingSliderStops.any((s) => s.$1 == norm.toLowerCase());
-    final nextText = isPreset ? '' : norm;
+    final nextText = _isCustomValue(raw) ? norm : '';
     if (_customCtrl.text != nextText) _customCtrl.text = nextText;
   }
 
   void _applyCustom() {
     final clean = sanitizeCustomThinkingInput(_customCtrl.text);
     widget.onChanged(clean.isEmpty ? 'adaptive' : clean);
+  }
+
+  void _toggleCustom() {
+    final next = !_customOpen;
+    setState(() => _customOpen = next);
+    if (next) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _customOpen) _customFocus.requestFocus();
+      });
+    }
   }
 
   Widget _buildAdaptiveChips(
@@ -123,15 +144,27 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     InkChip(
       label: l10n.t(L10nKey.chatEffortAdaptive),
       tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
-      selected: isAdaptive,
-      onSelected: () => widget.onChanged('adaptive'),
+      selected: isAdaptive && !_customOpen,
+      onSelected: () {
+        if (_customOpen) setState(() => _customOpen = false);
+        widget.onChanged('adaptive');
+      },
     ),
     if (levels.length == 1)
       InkChip(
         label: l10n.t(levels.single.$2),
-        selected: at == 0,
-        onSelected: () => widget.onChanged(levels.single.$1),
+        selected: at == 0 && !_customOpen,
+        onSelected: () {
+          if (_customOpen) setState(() => _customOpen = false);
+          widget.onChanged(levels.single.$1);
+        },
       ),
+    InkChip(
+      key: const ValueKey('thinking_custom_chip'),
+      label: l10n.t(L10nKey.settingsAssistantsSamplingCustom),
+      selected: _customOpen,
+      onSelected: _toggleCustom,
+    ),
   ], spacing: spacing);
 
   Widget _buildCompactHeader(
@@ -188,10 +221,13 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
       valueLabel: at < 0
           ? thinkingDisplayLabel(l10n, widget.value)
           : l10n.t(levels[at].$2),
+      valueLabelBuilder: (v) =>
+          l10n.t(levels[v.round().clamp(0, levels.length - 1)].$2),
       reduceMotionOverride: widget.reduceMotionOverride,
       semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
       onChanged: (v) {
         final i = v.round().clamp(0, levels.length - 1);
+        if (_customOpen) setState(() => _customOpen = false);
         if (i != at) widget.onChanged(levels[i].$1);
       },
     ),
@@ -232,32 +268,43 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         SizedBox(height: widget.compact ? BistreSpacing.s4 : BistreSpacing.s8),
         _buildSliderBlock(l10n, levels, at),
       ],
-      SizedBox(height: widget.compact ? 6.0 : BistreSpacing.s12),
-      if (!widget.compact) ...[
-        InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
-        const SizedBox(height: BistreSpacing.s4),
-      ],
-      bistreRow(
-        [
-          QuillInput(
-            key: const ValueKey('thinking_custom_input'),
-            controller: _customCtrl,
-            focusNode: _customFocus,
-            placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
-            semanticsLabel: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
-            maxLines: 1,
-            compact: true,
-            onSubmitted: _applyCustom,
-          ).exp,
-          EngravedButton(
-            key: const ValueKey('thinking_custom_apply'),
-            label: l10n.t(L10nKey.chatThinkingCustomApply),
-            compact: true,
-            onPressed: _applyCustom,
+      DisclosureReveal(
+        open: _customOpen,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(
+            top: widget.compact ? 6.0 : BistreSpacing.s12,
           ),
-        ],
-        spacing: BistreSpacing.s8,
-        max: true,
+          child: bistreColumn([
+            if (!widget.compact) ...[
+              InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
+              const SizedBox(height: BistreSpacing.s4),
+            ],
+            bistreRow(
+              [
+                QuillInput(
+                  key: const ValueKey('thinking_custom_input'),
+                  controller: _customCtrl,
+                  focusNode: _customFocus,
+                  placeholder: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+                  semanticsLabel: l10n.t(L10nKey.chatThinkingCustomPlaceholder),
+                  maxLines: 1,
+                  compact: true,
+                  technical: true,
+                  onSubmitted: _applyCustom,
+                ).exp,
+                EngravedButton(
+                  key: const ValueKey('thinking_custom_apply'),
+                  label: l10n.t(L10nKey.chatThinkingCustomApply),
+                  compact: true,
+                  onPressed: _applyCustom,
+                ),
+              ],
+              spacing: BistreSpacing.s8,
+              max: true,
+            ),
+          ]),
+        ),
       ),
     ]);
   }

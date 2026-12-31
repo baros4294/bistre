@@ -91,34 +91,24 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
         ? hits
         : hits.sublist(0, 10);
     final remaining = hits.length - shown.length;
-    final border = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
     return _withGuideRail(
       theme,
       bistreColumn([
-        ClipRRect(
-          borderRadius: BistreRadius.chip,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: theme.bgSurface,
-              borderRadius: BistreRadius.chip,
-              border: Border.all(color: border),
-            ),
-            child: bistreColumn([
-              for (var i = 0; i < shown.length; i++) ...[
-                if (i > 0) const FolioDivider(),
-                if (widget.onOpenLink case final openLink?)
-                  PressableArea(
-                    label: joinSemanticsLabel(shown[i].title, shown[i].host),
-                    onPressed: () => openLink(shown[i].url),
-                    child: _buildSearchHitRow(theme, shown[i]),
-                  )
-                else
-                  _buildSearchHitRow(theme, shown[i]),
-              ],
-            ]),
-          ),
+        FolioSurface.frameless(
+          borderRadius: BistreRadius.r6,
+          child: bistreColumn([
+            for (var i = 0; i < shown.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              if (widget.onOpenLink case final openLink?)
+                PressableArea(
+                  label: joinSemanticsLabel(shown[i].title, shown[i].host),
+                  onPressed: () => openLink(shown[i].url),
+                  child: _buildSearchHitRow(theme, shown[i]),
+                )
+              else
+                _buildSearchHitRow(theme, shown[i]),
+            ],
+          ]),
         ),
         if (remaining > 0)
           EngravedButton(
@@ -189,6 +179,7 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
       theme,
       text,
       maxHeight: maxHeight,
+      frameless: true,
       headerLabel: l10n.t(headerKey),
       copySemanticsLabel: l10n.t(L10nKey.chatCodeCopy),
       copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
@@ -205,6 +196,7 @@ class _ToolExpandedLedgerState extends State<ToolExpandedLedger> {
             theme,
             l10n,
             fullShellCmd,
+            frameless: true,
             reduceMotionOverride: widget.reduceMotionOverride,
           ),
         if (prettyArgs.isNotEmpty)

@@ -6,9 +6,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'diagram_viewer_stage.dart';
 import 'svg_preview_painter.dart';
 
-/// Display math exactly as the model wrote it (math rendering off).
-String typedMath(String latex) => '\$\$$latex\$\$';
-
 /// Lines per code-fence band budget constant.
 const int kCodeChunkLines = 8;
 
@@ -77,13 +74,6 @@ class CodeWrapScope extends InheritedNotifier<CodeWrapOverrides> {
 
   static CodeWrapScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<CodeWrapScope>();
-
-  /// Effective wrap for one fence (its own toggle wins over the default).
-  static bool wrapFor(BuildContext context, int fenceKey) {
-    final scope = maybeOf(context);
-    if (scope == null) return false;
-    return scope.notifier?.overrideFor(fenceKey) ?? scope.wrapByDefault;
-  }
 
   @override
   bool updateShouldNotify(CodeWrapScope oldWidget) =>

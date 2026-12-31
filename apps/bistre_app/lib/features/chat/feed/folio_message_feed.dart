@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_scrollbar.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -147,13 +146,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         controller: _coordinator.scrollController,
                         child: SubagentActionsScope(
                           controller: ctrl,
-                          child: FolioSwitchTransition(
-                            transitionKey: ctrl.activeThread?.id ?? '__empty__',
-                            beginOpacity: 0.15,
-                            duration: BistreMotion.micro,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            child: _buildFeedContent(context, l10n, ctrl),
-                          ),
+                          child: _buildFeedContent(context, l10n, ctrl),
                         ),
                       ),
                     ),
@@ -292,8 +285,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
           ctrl.activeAssistant?.name ?? l10n.t(L10nKey.shellRoleAssistant),
       userName: ctrl.settings.userDisplayName.trim(),
       isPhoneTouch: isTouchPlatform && isPhoneWidth(context),
-      hasMultipleBranches: ctrl.dagProjection.hasMultipleBranches,
-      lastBranchDelta: _coordinator.lastBranchDelta,
       revealNodeId: _coordinator.revealNodeId,
       revealKey: _coordinator.revealKey,
       revealCompare: _coordinator.revealCompare,
@@ -398,7 +389,6 @@ class _MemoizedFeedRowState extends State<_MemoizedFeedRow> {
     return (
       row,
       rowCtx.projection.threadId,
-      rowCtx.hasMultipleBranches,
       compareState,
       pager != null && nodeId != null ? ctrl.descendantCountFor(nodeId) : 0,
       row.kind == 'branch_fold_banner' &&

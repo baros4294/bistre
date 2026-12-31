@@ -188,20 +188,6 @@ mixin FolioDiagnosticsFacade on FolioControllerBase {
   String? get sideAnswer => session.chatState.sideAnswer;
   List<EngineProject> get projects => catalog.projects;
 
-  int get backgroundStreamingCount {
-    final activeId = activeThread?.id;
-    final ids = <String>{
-      for (final r in session.agentRuns)
-        if (r.isActive &&
-            (r.parentRunId == null || r.parentRunId!.isEmpty) &&
-            r.threadId != activeId)
-          r.threadId,
-      for (final id in session.pendingStartThreadIds(now()))
-        if (id != activeId) id,
-    };
-    return ids.length;
-  }
-
   bool get hasAnyActiveRun => activeRunCount > 0;
 
   int get activeRunCount {

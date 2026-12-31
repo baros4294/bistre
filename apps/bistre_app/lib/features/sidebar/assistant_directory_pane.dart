@@ -1,10 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
-import '../../design/controls/bistre_controls.dart';
-import '../../design/controls/press_feedback.dart';
-import '../../design/layout/fuzzy_search.dart';
-import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -16,13 +12,16 @@ import 'folio_sidebar_sections.dart';
 
 /// Unlimited-item vertical Assistant directory for the sidebar Assistant tab.
 ///
-/// Features built-in diacritic-tolerant fuzzy search, tabular item counts,
-/// `1 px` hairline row rules, flat tonal active selection, quiet borderless
-/// actions at rest, and a virtualized single-column `ListView.separated`.
-class AssistantDirectoryPane extends StatefulWidget {
+/// Search and creation controls are hoisted into the unified [FolioSidebar]
+/// bar so all three sidebar tabs share one Y-anchor, height, and counter rule.
+class AssistantDirectoryPane extends StatelessWidget {
   const AssistantDirectoryPane({
     super.key,
     required this.controller,
+    required this.assistants,
+    required this.hasFilter,
+    required this.canDelete,
+    required this.onClearSearch,
     required this.onSelectAssistant,
     required this.onCreateAssistant,
     required this.onEditAssistant,
@@ -30,217 +29,63 @@ class AssistantDirectoryPane extends StatefulWidget {
   });
 
   final FolioController controller;
+  final List<EngineAssistant> assistants;
+  final bool hasFilter, canDelete;
+  final VoidCallback onClearSearch, onCreateAssistant;
   final ValueChanged<EngineAssistant> onSelectAssistant;
-  final VoidCallback onCreateAssistant;
   final ValueChanged<EngineAssistant> onEditAssistant;
   final ValueChanged<EngineAssistant> onDeleteAssistant;
 
   @override
-  State<AssistantDirectoryPane> createState() => _AssistantDirectoryPaneState();
-}
-
-class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
-  final TextEditingController _searchCtrl = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
-  String _query = '';
-  List<EngineAssistant> _indexedSource = const <EngineAssistant>[];
-  FuzzySearchIndex<EngineAssistant> _index = FuzzySearchIndex<EngineAssistant>(
-    const <EngineAssistant>[],
-    fieldsOf: _searchFields,
-  );
-
-  static List<String> _searchFields(EngineAssistant a) => <String>[
-    a.name,
-    a.roleSubtitle,
-    a.defaultModelId,
-    a.systemPrompt,
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _syncIndex(widget.controller.assistants);
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    _searchFocus.dispose();
-    super.dispose();
-  }
-
-  void _syncIndex(List<EngineAssistant> assistants) {
-    if (identical(_indexedSource, assistants)) return;
-    _indexedSource = assistants;
-    _index = FuzzySearchIndex<EngineAssistant>(
-      assistants,
-      fieldsOf: _searchFields,
-    );
-  }
-
-  void _clearSearch() {
-    _searchCtrl.clear();
-    setState(() => _query = '');
-  }
-
-  Widget _buildHeader(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) => BistreSpacing.steb(12, 2, 12, 6).pad(
-    Align(
-      alignment: AlignmentDirectional.centerEnd,
-      child: _buildAddAssistantAction(
-        theme,
-        l10n.t(L10nKey.settingsAssistantsCreateAction),
-      ),
-    ),
-  );
-
-  Widget _buildSearchBar(
-    BistreLocalizationController l10n,
-    int visibleCount,
-    int totalCount,
-  ) => BistreSpacing.steb(12, 0, 12, 8).pad(
-    BistreSearchField(
-      controller: _searchCtrl,
-      focusNode: _searchFocus,
-      inputKey: const Key('sidebar_assistant_search'),
-      counterKey: const Key('sidebar_assistant_count'),
-      placeholder: l10n.t(L10nKey.sidebarAssistantsSearchPlaceholder),
-      clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-      visibleCount: visibleCount,
-      totalCount: totalCount,
-      compact: true,
-      canvasBase: false,
-      onChanged: (v) => setState(() => _query = v),
-      onClear: _clearSearch,
-    ),
-  );
-
-  Widget _buildRosterPane(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-    List<EngineAssistant> all,
-    List<EngineAssistant> filtered, {
-    required bool canDelete,
-  }) => bistreColumn([
-    _buildHeader(theme, l10n),
-    _buildSearchBar(l10n, filtered.length, all.length),
-    BistreSpacing.xy(12, 0).pad(const FolioDivider()),
-    if (filtered.isEmpty)
-      FolioEmptyState(
+  Widget build(BuildContext context) {
+    final l10n = BistreLocalizations.of(context);
+    if (assistants.isEmpty) {
+      return FolioEmptyState(
         key: const Key('sidebar_assistant_empty_state'),
-        icon: _query.trim().isNotEmpty
-            ? BistreUiIcon.search
-            : BistreUiIcon.assistant,
-        title: _query.trim().isNotEmpty
+        icon: hasFilter ? BistreUiIcon.search : BistreUiIcon.assistant,
+        title: hasFilter
             ? l10n.t(L10nKey.commonNoMatches)
             : l10n.t(L10nKey.settingsAssistantsCreateAction),
-        actionLabel: _query.trim().isNotEmpty
+        actionLabel: hasFilter
             ? l10n.t(L10nKey.settingsClearSearch)
             : l10n.t(L10nKey.settingsAssistantsCreateAction),
         actionKey: ValueKey<String>(
-          _query.trim().isNotEmpty
+          hasFilter
               ? 'sidebar_assistant_clear_search'
               : 'sidebar_assistant_empty_create',
         ),
-        onAction: _query.trim().isNotEmpty
-            ? _clearSearch
-            : widget.onCreateAssistant,
+        onAction: hasFilter ? onClearSearch : onCreateAssistant,
         announce: true,
         padding: BistreSpacing.sym(12, 20),
-      )
-    else
-      RepaintBoundary(
-        child: FolioSwitchTransition(
-          transitionKey: _query.trim().isEmpty ? 'all' : 'filtered',
-          beginOffset: const Offset(0, 0.015),
-          beginOpacity: 0.35,
-          duration: BistreMotion.micro,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          child: ListView.separated(
-            key: const Key('sidebar_assistant_list'),
-            padding: kSidebarListPadding,
-            scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-            addAutomaticKeepAlives: false,
-            itemCount: filtered.length,
-            separatorBuilder: (_, _) =>
-                BistreSpacing.xy(10, 0).pad(const FolioDivider()),
-            itemBuilder: (_, index) {
-              final assistant = filtered[index];
-              final hasOverrides = ctrl.assistantCatalogController
-                  .assistantToolsFor(assistant.id)
-                  .hasCustomOverrides;
-              final isSelected = ctrl.activeAssistantId == assistant.id;
-              return AssistantListTile(
-                key: ValueKey<String>('assistant_tile_${assistant.id}'),
-                assistant: assistant,
-                isSelected: isSelected,
-                hasToolOverrides: hasOverrides,
-                canDelete: canDelete,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onTap: () => widget.onSelectAssistant(assistant),
-                onEdit: () => widget.onEditAssistant(assistant),
-                onDelete: canDelete
-                    ? () => widget.onDeleteAssistant(assistant)
-                    : null,
-              );
-            },
-          ),
-        ),
-      ).exp,
-  ], max: true);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final ctrl = widget.controller;
-    final all = ctrl.assistants;
-    _syncIndex(all);
-    final filtered = _query.trim().isEmpty ? all : _index.search(_query);
-    final canDelete = all.length > 1;
-
-    return _buildRosterPane(
-      theme,
-      l10n,
-      ctrl,
-      all,
-      filtered,
-      canDelete: canDelete,
+      );
+    }
+    return RepaintBoundary(
+      child: ListView.separated(
+        key: const Key('sidebar_assistant_list'),
+        padding: kSidebarListPadding,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+        addAutomaticKeepAlives: false,
+        itemCount: assistants.length,
+        separatorBuilder: (_, _) =>
+            BistreSpacing.xy(10, 0).pad(const FolioDivider()),
+        itemBuilder: (_, index) {
+          final assistant = assistants[index];
+          final hasOverrides = controller.assistantCatalogController
+              .assistantToolsFor(assistant.id)
+              .hasCustomOverrides;
+          return AssistantListTile(
+            key: ValueKey<String>('assistant_tile_${assistant.id}'),
+            assistant: assistant,
+            isSelected: controller.activeAssistantId == assistant.id,
+            hasToolOverrides: hasOverrides,
+            canDelete: canDelete,
+            reduceMotionOverride: controller.reduceMotionOverride,
+            onTap: () => onSelectAssistant(assistant),
+            onEdit: () => onEditAssistant(assistant),
+            onDelete: canDelete ? () => onDeleteAssistant(assistant) : null,
+          );
+        },
+      ),
     );
   }
-
-  Widget _buildAddAssistantAction(BistreThemeData theme, String label) =>
-      AdaptiveTapTarget(
-        child: BistreInteractive(
-          key: const Key('sidebar_add_assistant_btn'),
-          semanticsLabel: label,
-          onTap: widget.onCreateAssistant,
-          builder: (_, hovered, focused) => EaseDecoration(
-            decoration: bistreBox(
-              color: hovered ? theme.hoverTint : null,
-              radius: BistreRadius.chip,
-              borderColor: focused
-                  ? theme.accentBrass
-                  : (theme.reducedEffects ? theme.borderControl : null),
-              borderWidth: 1,
-            ),
-            child: BistreSpacing.xy(8, 5).pad(
-              bistreRow([
-                BistreUiIcon.plus.glyph(12, theme.accentBrass),
-                Flexible(
-                  child: InkText.caption(
-                    label,
-                    color: theme.inkPrimary,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
-                  ),
-                ),
-              ], spacing: 5),
-            ),
-          ),
-        ),
-      );
 }

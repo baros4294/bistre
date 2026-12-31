@@ -4,8 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/motion/bistre_motion_widgets.dart'
-    show CriticallyDampedMotionDriver;
+import '../../../design/motion/bistre_motion_widgets.dart' show FolioPresence;
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -16,12 +15,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 
-/// GPU-composited VSYNC reveal/dismiss host for [InlineFindBar].
-///
-/// Uses `FadeTransition` + `SlideTransition` inside a `RepaintBoundary` with
-/// zero `saveLayer` calls, snapping instantly under `reducedEffects`,
-/// `MediaQuery.disableAnimations`, or `reduceMotionOverride`.
-class InlineFindBarHost extends StatefulWidget {
+/// GPU-composited VSYNC reveal/dismiss host for [InlineFindBar] backed by [FolioPresence].
+class InlineFindBarHost extends StatelessWidget {
   const InlineFindBarHost({
     super.key,
     required this.visible,
@@ -44,141 +39,36 @@ class InlineFindBarHost extends StatefulWidget {
   final VoidCallback? onDismissed;
 
   @override
-  State<InlineFindBarHost> createState() => _InlineFindBarHostState();
-}
-
-class _InlineFindBarHostState extends State<InlineFindBarHost>
-    with TickerProviderStateMixin {
-  CriticallyDampedMotionDriver? _driver;
-  Animation<Offset>? _slide;
-  bool _initialTransitionStarted = false;
-
-  CriticallyDampedMotionDriver _ensureDriver(double initialValue) {
-    final existing = _driver;
-    if (existing != null) return existing;
-    final created = CriticallyDampedMotionDriver(
-      vsync: this,
-      initialValue: initialValue,
-      onSettled: (target) {
-        if (target <= 0.0 && !widget.visible && mounted) {
-          _disposeDriver();
-          setState(() {});
-          widget.onDismissed?.call();
-        }
-      },
-    );
-    _driver = created;
-    _slide = Tween<Offset>(
-      begin: const Offset(0, -0.18),
-      end: Offset.zero,
-    ).animate(created.animation);
-    return created;
-  }
-
-  void _disposeDriver() {
-    _driver?.dispose();
-    _driver = null;
-    _slide = null;
-  }
-
-  bool _reduce(BuildContext ctx) => BistreMotion.shouldReduceMotion(
-    ctx,
-    reduceMotionOverride: widget.reduceMotionOverride,
-  );
-
-  void _syncVisibility({required bool animate}) {
-    final reduce = _reduce(context);
-    if (!widget.visible) {
-      final driver = _driver;
-      if (driver == null) return;
-      if (reduce || !animate) {
-        _disposeDriver();
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !widget.visible) widget.onDismissed?.call();
-        });
-        return;
-      }
-      driver.animateTo(0.0, reduced: false);
-      return;
-    }
-    final initialValue = animate && !reduce ? 0.0 : 1.0;
-    final driver = _ensureDriver(initialValue);
-    if (reduce || !animate) {
-      driver.snapTo(1.0);
-      return;
-    }
-    driver.animateTo(1.0, reduced: false);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initialTransitionStarted &&
-        widget.initialVisible != null &&
-        widget.initialVisible != widget.visible) {
-      _initialTransitionStarted = true;
-      _syncVisibility(animate: true);
-      return;
-    }
-    _syncVisibility(animate: false);
-  }
-
-  @override
-  void didUpdateWidget(covariant InlineFindBarHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.visible != widget.visible ||
-        oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
-      _syncVisibility(animate: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _disposeDriver();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reduce = _reduce(context);
-    final driver = _driver;
-    if (!widget.visible && (reduce || driver == null || driver.isDismissed)) {
-      return const SizedBox.shrink();
-    }
-    final bar = BistreSpacing.only(t: 8).pad(
-      LayoutBuilder(
-        builder: (_, constraints) {
-          final isCompact = constraints.maxWidth < 480;
-          final findBar = InlineFindBar(
-            controller: widget.controller,
-            textController: widget.textController,
-            focusNode: widget.focusNode,
-            onClose: widget.onClose,
-            onOpenGlobalSearch: widget.onOpenGlobalSearch,
-          );
-          if (isCompact) return findBar;
-          return Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: findBar,
+  Widget build(BuildContext context) => FolioPresence(
+    visible: visible,
+    animateEntrance: initialVisible == false,
+    beginOffset: const Offset(0, -0.18),
+    reduceMotionOverride: reduceMotionOverride,
+    onExitComplete: onDismissed,
+    child: visible
+        ? BistreSpacing.only(t: 8).pad(
+            LayoutBuilder(
+              builder: (_, constraints) {
+                final findBar = InlineFindBar(
+                  controller: controller,
+                  textController: textController,
+                  focusNode: focusNode,
+                  onClose: onClose,
+                  onOpenGlobalSearch: onOpenGlobalSearch,
+                );
+                if (constraints.maxWidth < 480) return findBar;
+                return Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: findBar,
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
-    );
-    if (reduce || driver == null) return bar;
-    return IgnorePointer(
-      ignoring: !widget.visible,
-      child: RepaintBoundary(
-        child: FadeTransition(
-          opacity: driver.animation,
-          alwaysIncludeSemantics: true,
-          child: SlideTransition(position: _slide!, child: bar),
-        ),
-      ),
-    );
-  }
+          )
+        : null,
+  );
 }
 
 /// Architectural floating folio in-thread find bar (`Ctrl+F`) with live

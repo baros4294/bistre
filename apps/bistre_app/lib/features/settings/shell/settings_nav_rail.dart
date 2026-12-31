@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_search_field.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -14,7 +15,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart' show buildSettingsHoverTile;
-import '../shared/settings_rows.dart' show buildSettingsSearchField;
 import '../shared/settings_search.dart';
 
 /// Navigation groups for Settings shared by the desktop rail and mobile list.
@@ -365,11 +365,18 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
             primary: false,
             padding: BistreSpacing.steb(12, 16, 12, 20),
             children: [
-              buildSettingsSearchField(
-                l10n,
+              BistreSearchField(
                 controller: _query,
                 focusNode: _focus,
                 placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
+                clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                counterKey: const ValueKey<String>('settings_nav_search_count'),
+                counterText: q.isNotEmpty
+                    ? '$matchedCount / $totalCount'
+                    : null,
+                compact: true,
+                canvasBase: false,
                 onSubmitted: () {
                   if (visible.isEmpty) return;
                   final firstTab = visible.first.$1;
@@ -384,19 +391,9 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
                     matches.isNotEmpty ? matches.first : null,
                   );
                 },
-                onChanged: () => setState(_expandedTabs.clear),
+                onChanged: (_) => setState(_expandedTabs.clear),
+                onClear: _clearQuery,
               ),
-              if (q.isNotEmpty)
-                BistreSpacing.steb(4, 6, 4, 2).pad(
-                  InkText.caption(
-                    '$matchedCount / $totalCount',
-                    key: const ValueKey<String>('settings_nav_search_count'),
-                    color: theme.inkMuted,
-                    tabularFigures: true,
-                    textDirection: TextDirection.ltr,
-                    singleLine: true,
-                  ),
-                ),
               const SizedBox(height: BistreSpacing.s8),
               if (visible.isNotEmpty)
                 SlidingRubricSelectionRail<SettingsTab>(

@@ -1290,6 +1290,20 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "chat.compact_done": {
+      "message": "Đã rút gọn cuộc trò chuyện.",
+      "context": "Toast shown after shortening earlier conversation history into a summary node",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "chat.compact_noop": {
+      "message": "Cuộc trò chuyện đã đủ ngắn.",
+      "context": "Toast shown when shortening is requested on a conversation that is already short",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "chat.compacted_title": {
       "message": "Tóm tắt ngữ cảnh",
       "context": "Header on a reversible compaction summary node",
@@ -3247,7 +3261,7 @@
       }
     },
     "chat.search_all_scope": {
-      "message": "Tất cả chat",
+      "message": "Mọi cuộc trò chuyện",
       "context": "Search across every chat",
       "tone": "concise_action",
       "max_chars": 24,
@@ -3410,22 +3424,6 @@
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
-    },
-    "chat.table.dimensions": {
-      "message": "{rows, plural, other{{rows} hàng}} × {cols, plural, other{{cols} cột}}",
-      "context": "Rendered Markdown table header dimensions metadata showing row and column counts",
-      "tone": "diagnostic",
-      "max_chars": 36,
-      "placeholders": {
-        "rows": {
-          "type": "int",
-          "example": "3"
-        },
-        "cols": {
-          "type": "int",
-          "example": "4"
-        }
-      }
     },
     "chat.thinking.custom_apply": {
       "message": "Áp dụng",
@@ -3953,7 +3951,7 @@
       "placeholders": {}
     },
     "composer.slash.compare_desc": {
-      "message": "So sánh các nhánh ngay trong chat",
+      "message": "So sánh các nhánh ngay trong cuộc trò chuyện",
       "context": "Description for /compare slash command in the composer action stream",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -4007,6 +4005,30 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
+    },
+    "composer.slash.setting_updated": {
+      "message": "Đã cập nhật {setting}.",
+      "context": "Toast confirmation when a slash setting command updates a preference",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "setting": {
+          "type": "string",
+          "example": "theme"
+        }
+      }
+    },
+    "composer.slash.setting_usage": {
+      "message": "Cách dùng: {verb} <giá trị>",
+      "context": "Diagnostic usage hint when a slash setting command is missing its value argument",
+      "tone": "diagnostic",
+      "max_chars": 48,
+      "placeholders": {
+        "verb": {
+          "type": "string",
+          "example": "/theme"
+        }
+      }
     },
     "composer.slash_title": {
       "message": "Lệnh nhanh",
@@ -4713,18 +4735,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "memory.saved_count": {
-      "message": "{count, plural, other{{count} mục đã lưu}}",
-      "context": "Header count showing how many memories are saved",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
     "memory.title": {
       "message": "Bộ nhớ đã lưu",
       "context": "Heading for cross-chat local SQLite memory entries",
@@ -4893,7 +4903,7 @@
       "placeholders": {}
     },
     "palette.placeholder": {
-      "message": "Tìm lệnh, chat, trợ lý...",
+      "message": "Tìm lệnh, cuộc trò chuyện, trợ lý...",
       "context": "Search input inside Ctrl+K command menu",
       "tone": "calm_editorial",
       "max_chars": 56,
@@ -7893,6 +7903,13 @@
       "max_chars": 72,
       "placeholders": {}
     },
+    "settings.default_models.context_heading": {
+      "message": "Lịch sử cuộc trò chuyện",
+      "context": "Settings > Default models: heading for conversation history and compaction controls",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.default_models.follow_global": {
       "message": "Dùng lựa chọn chung",
       "context": "Toggle to inherit global default model",
@@ -8081,13 +8098,6 @@
       "context": "Settings > Default models > Offline speech to text: highest accuracy model tier",
       "tone": "concise_action",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.default_models.summary_heading": {
-      "message": "Rút gọn hội thoại",
-      "context": "Summary/compaction model section heading",
-      "tone": "calm_editorial",
-      "max_chars": 30,
       "placeholders": {}
     },
     "settings.default_models.system_voice": {
@@ -8322,7 +8332,7 @@
       "placeholders": {}
     },
     "settings.engine.metrics": {
-      "message": "{threads} chat · {nodes} tin nhắn",
+      "message": "{threads} cuộc trò chuyện · {nodes} tin nhắn",
       "context": "Live local engine metrics",
       "tone": "diagnostic",
       "max_chars": 200,
@@ -8389,6 +8399,34 @@
       "context": "Search input placeholder inside the Settings interface language dropdown",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.local_stt.load_error": {
+      "message": "Không thể tải mô hình giọng nói ngoại tuyến.",
+      "context": "Error message when offline speech-to-text model status fails to load",
+      "tone": "diagnostic",
+      "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.local_stt.loading": {
+      "message": "Đang tải danh sách mô hình ngoại tuyến...",
+      "context": "Loading indicator label while querying offline speech-to-text models",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.open_settings": {
+      "message": "Mở Chuyển giọng nói ngoại tuyến",
+      "context": "Action button jumping directly to Offline speech to text settings",
+      "tone": "concise_action",
+      "max_chars": 48,
+      "placeholders": {}
+    },
+    "settings.local_stt.unavailable": {
+      "message": "Mô hình giọng nói ngoại tuyến không khả dụng trên thiết bị này.",
+      "context": "Status message when offline speech-to-text models are unavailable on this platform",
+      "tone": "calm_editorial",
+      "max_chars": 80,
       "placeholders": {}
     },
     "settings.model.capabilities_label": {
@@ -9531,6 +9569,60 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.safety.export_copied": {
+      "message": "Đã sao chép sổ chi tiêu ({format}).",
+      "context": "Toast shown after copying the exported wallet spend ledger to the clipboard",
+      "tone": "calm_editorial",
+      "max_chars": 56,
+      "placeholders": {
+        "format": {
+          "type": "string",
+          "example": "CSV"
+        }
+      }
+    },
+    "settings.safety.export_csv": {
+      "message": "Xuất CSV",
+      "context": "Action button exporting the 30-day wallet spend ledger as CSV",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.export_json": {
+      "message": "Xuất JSON",
+      "context": "Action button exporting the 30-day wallet spend ledger as JSON",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.safety.spend_breakdown_heading": {
+      "message": "Chi tiết chi tiêu 30 ngày",
+      "context": "Settings > Safety: heading for the 30-day settled wallet spend breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_model": {
+      "message": "Theo mô hình",
+      "context": "Subheading for settled spend grouped by model in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_by_provider": {
+      "message": "Theo nhà cung cấp",
+      "context": "Subheading for settled spend grouped by provider in the 30-day breakdown",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.safety.spend_empty": {
+      "message": "Chưa có chi tiêu nào trong 30 ngày qua.",
+      "context": "Empty state message when no settled spend was recorded in the last 30 days",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.search.empty": {
       "message": "Không có cài đặt phù hợp.",
       "context": "Shown when the settings search finds nothing",
@@ -10359,6 +10451,34 @@
       "max_chars": 20,
       "placeholders": {}
     },
+    "settings.vault.reset_action": {
+      "message": "Đặt lại kho khóa",
+      "context": "Button initiating local encrypted vault reset for recovery",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.vault.reset_confirm": {
+      "message": "Xác nhận đặt lại kho khóa",
+      "context": "Second-step confirmation button committing a local vault reset",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.vault.reset_desc": {
+      "message": "Xóa các khóa API đã lưu để bạn có thể nhập lại.",
+      "context": "Explanation of what resetting the local encrypted vault clears",
+      "tone": "calm_editorial",
+      "max_chars": 96,
+      "placeholders": {}
+    },
+    "settings.vault.reset_done": {
+      "message": "Đã đặt lại kho khóa. Hãy nhập lại khóa API.",
+      "context": "Toast shown after resetting the local encrypted vault succeeds",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "shell.close": {
       "message": "Đóng",
       "context": "Accessible name of the x button that closes a panel, dialog, or search bar",
@@ -10670,7 +10790,7 @@
       "placeholders": {}
     },
     "shortcut.search": {
-      "message": "Tìm lịch sử chat",
+      "message": "Tìm lịch sử cuộc trò chuyện",
       "context": "Shortcut description for Ctrl+Shift+F",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -11276,7 +11396,7 @@
       "placeholders": {}
     },
     "studio.comment_add": {
-      "message": "Bình luận vào chat",
+      "message": "Bình luận vào trò chuyện",
       "context": "Button to attach a file line-range reference into the composer",
       "tone": "concise_action",
       "max_chars": 28,
@@ -11672,91 +11792,11 @@
       "max_chars": 48,
       "placeholders": {}
     },
-    "subagent.conflict.apply": {
-      "message": "Áp dụng thay đổi",
-      "context": "Button to apply a subagent worktree patch",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.apply_failed": {
-      "message": "Không thể áp dụng thay đổi trọn vẹn",
-      "context": "Status note shown in conflict sheet when applying a preserved worktree fails",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "subagent.conflict.continue_resolve": {
-      "message": "Tiếp tục xử lý",
-      "context": "Button to continue the subagent so it resolves the merge conflict",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard": {
-      "message": "Hủy thay đổi",
-      "context": "Button to discard a conflicted worktree and clean up stale worktrees",
-      "tone": "concise_action",
-      "max_chars": 26,
-      "placeholders": {}
-    },
-    "subagent.conflict.discard_confirm": {
-      "message": "Nhấn lại để hủy",
-      "context": "Armed second-press confirmation label for discarding a conflicted subagent worktree",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "subagent.conflict.files_changed": {
-      "message": "Tệp đã thay đổi ({count})",
-      "context": "Header showing number of files changed in a subagent worktree",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {
-        "count": {
-          "type": "int",
-          "example": "3"
-        }
-      }
-    },
     "subagent.conflict.no_diff": {
       "message": "Không có bản diff nào.",
       "context": "Fallback message when a worktree conflict has no unified diff text",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "subagent.conflict.open": {
-      "message": "Xem xung đột",
-      "context": "Button to open the 3-way diff and conflict preview sheet",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.conflict.test_status": {
-      "message": "Kiểm tra: {status}",
-      "context": "Label showing verification check status for a subagent worktree",
-      "tone": "diagnostic",
-      "max_chars": 40,
-      "placeholders": {
-        "status": {
-          "type": "string",
-          "example": "passed"
-        }
-      }
-    },
-    "subagent.conflict.title": {
-      "message": "Xem lại thay đổi xung đột",
-      "context": "Title of the 3-way diff and worktree conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.conflict.worktree_path": {
-      "message": "Thư mục",
-      "context": "Label for the isolated worktree path in the conflict preview sheet",
-      "tone": "calm_editorial",
-      "max_chars": 32,
       "placeholders": {}
     },
     "subagent.control.continued": {
@@ -11939,20 +11979,6 @@
       "max_chars": 28,
       "placeholders": {}
     },
-    "subagent.review.open": {
-      "message": "Xem trước diff",
-      "context": "Button label to open the worktree review sheet for a ReviewPending subagent",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "subagent.review.title": {
-      "message": "Xem lại thay đổi của trợ lý",
-      "context": "Title of the worktree review sheet when previewing clean pending subagent changes",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "subagent.status.awaiting_approval": {
       "message": "Chờ phê duyệt",
       "context": "Subagent lifecycle status: waiting for user tool approval",
@@ -12009,27 +12035,6 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "subagent.stop_reason.daemon_restart": {
-      "message": "Bị gián đoạn do khởi động lại",
-      "context": "Subagent stop reason label when interrupted by an app or daemon restart",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.unknown": {
-      "message": "Cần xem lại",
-      "context": "Fallback check status label when a subagent stop reason is unrecognized",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "subagent.stop_reason.worktree_discarded": {
-      "message": "Đã hủy thay đổi",
-      "context": "Subagent stop reason label when a preserved worktree was discarded",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
     "subagent.strip.header": {
       "message": "Trợ lý trong đoạn chat này · {count} đang chạy",
       "context": "Header of the collapsible inline helper strip docked above the chat composer",
@@ -12076,14 +12081,14 @@
       "placeholders": {}
     },
     "thread.delete": {
-      "message": "Xóa chat",
+      "message": "Xóa cuộc trò chuyện",
       "context": "Delete chat action",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "thread.pin": {
-      "message": "Ghim chat",
+      "message": "Ghim cuộc trò chuyện",
       "context": "Pin chat to top of sidebar",
       "tone": "concise_action",
       "max_chars": 24,
@@ -12271,20 +12276,6 @@
       "max_chars": 44,
       "placeholders": {}
     },
-    "toast.goal_cleared": {
-      "message": "Đã xóa mục tiêu",
-      "context": "Toast after the chat goal was removed",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "toast.goal_set": {
-      "message": "Đã đặt mục tiêu",
-      "context": "Toast after /goal set the chat goal",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
     "toast.image_attach_failed": {
       "message": "Không thể đính kèm ảnh đó.",
       "context": "Error toast when staging a keyboard-inserted image on disk fails",
@@ -12344,13 +12335,6 @@
       "context": "Toast after a message was left out of the context",
       "tone": "calm_editorial",
       "max_chars": 48,
-      "placeholders": {}
-    },
-    "toast.messages_cleared": {
-      "message": "Đã xóa tin nhắn",
-      "context": "Toast after every message of the chat was deleted",
-      "tone": "calm_editorial",
-      "max_chars": 36,
       "placeholders": {}
     },
     "toast.node_deleted": {
@@ -12497,13 +12481,6 @@
       "context": "Toast confirmation after restoring archived chats",
       "tone": "calm_editorial",
       "max_chars": 24,
-      "placeholders": {}
-    },
-    "toast.undo": {
-      "message": "Hoàn tác",
-      "context": "Action button on the toast shown after deleting a chat",
-      "tone": "concise_action",
-      "max_chars": 16,
       "placeholders": {}
     },
     "toast.unpinned": {
@@ -13081,7 +13058,7 @@
       "placeholders": {}
     },
     "voice.dictate.local_model_required": {
-      "message": "Tải mô hình chuyển giọng nói ngoại tuyến tại Cài đặt > Mô hình mặc định > Giọng nói thành văn bản, hoặc cấu hình nhà cung cấp ngoài.",
+      "message": "Tải mô hình chuyển giọng nói ngoại tuyến tại Cài đặt > Mô hình mặc định > Chuyển giọng nói ngoại tuyến, hoặc cấu hình nhà cung cấp ngoài.",
       "context": "Guidance toast when desktop dictation is triggered with no external STT provider and no downloaded local model",
       "tone": "calm_editorial",
       "max_chars": 180,

@@ -13,6 +13,8 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../assistants/assistant_editor_helpers.dart'
+    show resolveAssistantDisplayName;
 import '../assistants/assistant_icon_catalog.dart';
 import '../shell/controller/folio_controller.dart';
 
@@ -204,7 +206,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
     color: widget.isSelected ? theme.accentBrass : theme.inkSecondary,
   );
 
-  Widget _buildLeading(BistreThemeData theme) {
+  Widget _buildLeading(BistreThemeData theme, String displayName) {
     final preview = widget.assistant.roleSubtitle.isNotEmpty
         ? widget.assistant.roleSubtitle
         : widget.assistant.systemPrompt;
@@ -217,7 +219,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
             bistreRow(
               [
                 InkText(
-                  widget.assistant.name,
+                  displayName,
                   role: widget.isSelected
                       ? InkTextRole.labelStrong
                       : InkTextRole.bodyCompact,
@@ -251,26 +253,29 @@ class _AssistantListTileState extends State<AssistantListTile> {
     );
   }
 
-  List<ContextMenuEntry> _buildEntries(BistreLocalizationController l10n) =>
-      buildAssistantContextMenuEntries(
-        l10n: l10n,
-        assistantName: widget.assistant.name,
-        canDelete: widget.canDelete,
-        onEdit: widget.onEdit,
-        onDelete: widget.onDelete,
-      );
+  List<ContextMenuEntry> _buildEntries(
+    BistreLocalizationController l10n,
+    String displayName,
+  ) => buildAssistantContextMenuEntries(
+    l10n: l10n,
+    assistantName: displayName,
+    canDelete: widget.canDelete,
+    onEdit: widget.onEdit,
+    onDelete: widget.onDelete,
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
+    final displayName = resolveAssistantDisplayName(widget.assistant, l10n);
     final hasActions =
         widget.onEdit != null || (widget.canDelete && widget.onDelete != null);
     final touch =
         isTouchPlatform || ViewportLayoutScope.isTouchViewportOf(context);
     return BistreSpacing.xy(0, 2).pad(
       ContextMenuRegion(
-        entriesBuilder: () => _buildEntries(l10n),
+        entriesBuilder: () => _buildEntries(l10n, displayName),
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onLongPress: isTouchPlatform && hasActions ? _menu.show : null,
@@ -284,25 +289,28 @@ class _AssistantListTileState extends State<AssistantListTile> {
               hideActions: !hasActions,
               padding: BistreSpacing.steb(10, 7, 6, 7),
               minContentHeight: touch ? 30.0 : 18.0,
-              semanticsLabel: widget.assistant.name,
+              semanticsLabel: displayName,
               onTap: widget.onTap,
-              leading: _buildLeading(theme),
+              leading: _buildLeading(theme, displayName),
               actions: hasActions
                   ? [
                       BistreOverflowMenuButton(
                         controller: _menu,
                         semanticsLabel: joinSemanticsLabel(
-                          widget.assistant.name,
+                          displayName,
                           l10n.t(L10nKey.chatActionMore),
                         ),
                         idleColor: theme.inkSecondary,
                         reduceMotionOverride: widget.reduceMotionOverride,
-                        menuBuilder: (_, close) =>
-                            contextMenuEntryList(_buildEntries(l10n), (e) {
-                              if (e.destructive) BistreHaptics.destructive();
-                              close(immediate: true);
-                              e.onSelected!();
-                            }, autofocusFirst: true),
+                        menuBuilder: (_, close) => contextMenuEntryList(
+                          _buildEntries(l10n, displayName),
+                          (e) {
+                            if (e.destructive) BistreHaptics.destructive();
+                            close(immediate: true);
+                            e.onSelected!();
+                          },
+                          autofocusFirst: true,
+                        ),
                       ),
                     ]
                   : const <Widget>[],

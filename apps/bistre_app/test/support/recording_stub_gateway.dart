@@ -75,11 +75,6 @@ class RecordingStubGateway implements BistreEngineGateway {
     _handlers[method] = (c) => gated<T>(method, () => fn(c));
   }
 
-  void onSync(String method, Object? Function(StubCall call) fn) {
-    rawHandlers[method] = fn;
-    _handlers[method] = fn;
-  }
-
   Future<T> gated<T>(String method, FutureOr<T> Function() run) async {
     final g = _gates[method];
     if (g != null) await g.future;

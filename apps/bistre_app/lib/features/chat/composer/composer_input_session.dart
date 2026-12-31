@@ -107,6 +107,9 @@ class ComposerInputSession {
       unawaited(controller.threadWorkspaceController.loadWorkspaceEntries());
     } else if (nextTrigger == '/' && cur.prefix != '/') {
       unawaited(controller.memoryCronController.refreshDiscoveredSkills());
+      if (controller.settingsProjection.sections.isEmpty) {
+        unawaited(controller.refreshSettingsProjection());
+      }
     }
     if (nextTrigger != cur.prefix || nextQuery != cur.query) {
       _setTrigger(nextTrigger, nextQuery, 0);

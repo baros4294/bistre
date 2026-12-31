@@ -56,11 +56,9 @@ class SystemPromptWorkbench extends StatelessWidget {
           width: double.infinity,
           child: bistreWrap(
             [
-              InkText(
+              InkText.label(
                 l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
-                role: InkTextRole.sectionEyebrow,
-                color: theme.inkMuted,
-                isHeader: true,
+                color: theme.inkSecondary,
                 singleLine: true,
               ),
               bistreWrap(

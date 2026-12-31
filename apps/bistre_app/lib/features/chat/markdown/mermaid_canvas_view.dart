@@ -36,28 +36,6 @@ class MermaidCanvasView extends StatefulWidget {
 
   static const double maxCanvasExtent = kMaxMermaidCanvasExtent;
 
-  @visibleForTesting
-  static int get debugActiveTextPainters => debugMermaidTextPainters;
-
-  @visibleForTesting
-  static Size debugComputeCanvasSize(String source) =>
-      parseMermaidDiagram(source).computeCanvasSize();
-
-  @visibleForTesting
-  static ParsedMermaidDiagram debugParse(String source) =>
-      parseMermaidDiagram(source);
-
-  @visibleForTesting
-  static MermaidLayoutMetrics debugMeasureLayout(
-    String source, {
-    double textScale = 1.0,
-    BistreTypographyConfig typography = BistreTypographyConfig.defaults,
-  }) => _measureLayout(
-    parseMermaidDiagram(source),
-    textScale: textScale,
-    typography: typography,
-  );
-
   static MermaidLayoutMetrics _measureLayout(
     ParsedMermaidDiagram diagram, {
     required double textScale,

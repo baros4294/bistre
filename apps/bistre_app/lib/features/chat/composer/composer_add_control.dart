@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart'
-    show FolioSwitchTransition;
+    show BistreBottomSheet, FolioSurfaceDeck;
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -68,7 +68,8 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
     final ctrl = widget.controller;
     final isPlan = ctrl.activeThreadMode == 'plan';
     final marked =
-        ctrl.workspaceRootPath.isNotEmpty || isComposerToolsActive(ctrl);
+        isPlan ||
+        ctrl.assistantCatalogController.activeAssistantHasToolOverrides;
     final reducedMotion = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -379,42 +380,61 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
 
   @override
   Widget build(BuildContext context) {
-    final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
+    final media = MediaQuery.sizeOf(context);
+    final isPhone = media.width < BistreBreakpoints.phone;
+    final maxH = (media.height * 0.72).clamp(240.0, 560.0);
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.controller,
         widget.controller.catalog,
         widget.controller.threadStore,
       ]),
-      builder: (context, _) => BistreAnchoredPopover(
-        anchorContext: widget.anchorContext,
-        verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(
-          widget.anchorContext,
-        ),
-        link: widget.link,
-        onDismiss: widget.onDismiss,
-        preferredWidth: _showTools ? 320 : 240,
-        minWidth: _showTools ? 280 : 200,
-        borderRadius: BistreRadius.r10,
-        preferredMaxHeight: maxH,
-        padding: _showTools
-            ? const EdgeInsetsDirectional.all(14)
-            : const EdgeInsetsDirectional.all(4),
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        scrollable: true,
-        child: FolioSwitchTransition(
-          transitionKey: _showTools,
-          beginOffset: Offset(_showTools ? 0.03 : -0.03, 0),
+      builder: (context, _) {
+        final deck = FolioSurfaceDeck.indexed(
+          index: _showTools ? 1 : 0,
+          itemCount: 2,
+          keepAlive: false,
+          slidePixels: 8.0,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
-          child: _showTools
+          itemBuilder: (ctx, i) => i == 1
               ? ComposerToolsPanel(
                   controller: widget.controller,
                   onBack: () => setState(() => _showTools = false),
                   onDismiss: widget.onDismiss,
                 )
-              : _buildMenu(context),
-        ),
-      ),
+              : _buildMenu(ctx),
+        );
+        if (isPhone) {
+          return BistreBottomSheet(
+            debugLabel: 'composer_add_sheet',
+            registerInPopoverRegistry: true,
+            onDismiss: widget.onDismiss,
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+            padding: _showTools
+                ? const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 16)
+                : const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 12),
+            child: SingleChildScrollView(child: deck),
+          );
+        }
+        return BistreAnchoredPopover(
+          anchorContext: widget.anchorContext,
+          verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(
+            widget.anchorContext,
+          ),
+          link: widget.link,
+          onDismiss: widget.onDismiss,
+          preferredWidth: _showTools ? 320 : 240,
+          minWidth: _showTools ? 280 : 200,
+          borderRadius: BistreRadius.r10,
+          preferredMaxHeight: maxH,
+          padding: _showTools
+              ? const EdgeInsetsDirectional.all(14)
+              : const EdgeInsetsDirectional.all(4),
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          scrollable: true,
+          child: deck,
+        );
+      },
     );
   }
 }

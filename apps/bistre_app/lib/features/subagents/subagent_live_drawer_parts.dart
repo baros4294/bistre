@@ -22,12 +22,8 @@ import 'subagent_transcript_step.dart';
 
 export 'subagent_transcript_step.dart';
 
-/// Localizes an optional diagnostic key or raw error message, returning `''` when absent.
-String localizeSubagentErrorKey(BistreLocalizationController l, String? key) =>
-    key != null && key.isNotEmpty ? l.tRawKey(key) : '';
-
 /// Header bar for [SubagentLiveDrawer]: title, Stop/Continue, Close,
-/// live status, parent -> child handoff hierarchy, tabular telemetry, and conflict action.
+/// live status, parent -> child handoff hierarchy, and tabular telemetry.
 Widget buildSubagentDrawerHeader(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
@@ -38,7 +34,6 @@ Widget buildSubagentDrawerHeader(
   bool reduceMotionOverride = false,
   required Future<void> Function(String action) onControl,
   required VoidCallback onClose,
-  VoidCallback? onOpenConflict,
 }) {
   final statusColor = subagentStatusColor(theme, run.status);
   final statusLabel = l10n.t(subagentStatusKey(run.status));
@@ -114,17 +109,6 @@ Widget buildSubagentDrawerHeader(
               ),
             ], spacing: 6),
             _buildHandoffBreadcrumb(theme, l10n, run, profile, heldKey),
-            if (run.hasPendingWorktreeReview && onOpenConflict != null)
-              EngravedButton(
-                label: l10n.t(
-                  run.isReviewPending
-                      ? L10nKey.subagentReviewOpen
-                      : L10nKey.subagentConflictOpen,
-                ),
-                compact: true,
-                primary: true,
-                onPressed: onOpenConflict,
-              ),
           ],
           spacing: 10,
           runSpacing: 6,
@@ -398,7 +382,7 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    return BistreSpacing.steb(16, 12, 16, 14).pad(
+    return BistreSpacing.steb(14, 10, 14, 12).pad(
       bistreColumn([
         QuillInput(
           controller: controller,
@@ -409,33 +393,36 @@ class SubagentDirectComposer extends StatelessWidget {
           maxLines: 3,
           compact: true,
         ),
-        bistreWrap(
-          [
-            for (final (k, pri, fn) in [
-              if (run.isActive) ...[
-                (L10nKey.subagentActionSteer, false, onSubmit),
-                (
-                  L10nKey.subagentActionInterruptContinue,
-                  true,
-                  () => onSubmit(interrupt: true),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 30),
+          child: bistreWrap(
+            [
+              for (final (k, pri, fn) in [
+                if (run.isActive) ...[
+                  (L10nKey.subagentActionSteer, false, onSubmit),
+                  (
+                    L10nKey.subagentActionInterruptContinue,
+                    true,
+                    () => onSubmit(interrupt: true),
+                  ),
+                ] else
+                  (L10nKey.subagentActionRedirect, true, onSubmit),
+              ])
+                EngravedButton(
+                  label: l10n.t(k),
+                  compact: true,
+                  primary: pri,
+                  borderless: !pri,
+                  onPressed: sendingControl ? null : fn,
                 ),
-              ] else
-                (L10nKey.subagentActionRedirect, true, onSubmit),
-            ])
-              EngravedButton(
-                label: l10n.t(k),
-                compact: true,
-                primary: pri,
-                borderless: !pri,
-                onPressed: sendingControl ? null : fn,
-              ),
-          ],
-          spacing: 8,
-          runSpacing: 6,
-          alignment: WrapAlignment.end,
-          center: true,
+            ],
+            spacing: BistreSpacing.s8,
+            runSpacing: 6,
+            alignment: WrapAlignment.end,
+            center: true,
+          ),
         ),
-      ], spacing: 10),
+      ], spacing: BistreSpacing.s8),
     );
   }
 }

@@ -111,6 +111,7 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
         ),
         if (widget.shortcutsBuilder != null)
           BistreSettingsSection(
+            showTopDivider: false,
             children: [
               SettingsExpandableSection(
                 headerKey: const ValueKey<String>('general_shortcuts_row'),
@@ -132,34 +133,36 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
             'general.rendering',
             'general.desktop',
           ],
-          rowBottomBuilders: {
-            'desktop_notify_sound': (_) => EngravedButton(
-              label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
-              compact: true,
-              onPressed: () {
-                final desktop = BistreHostBridge.desktop;
-                if (desktop == null) {
-                  recordHostAudioFailure(
-                    'playNotificationSound',
-                    'desktop_host_unregistered',
-                  );
-                }
-                unawaited(
-                  (desktop?.playNotificationSound() ??
-                          Future<bool>.value(false))
-                      .then((ok) {
-                        if (!ok && !ctrl.session.disposed) {
-                          ctrl.showToast(
-                            L10nKey.toastNotificationSoundFailed,
-                            detail: lastHostAudioError?.compactSummary,
-                            tone: ToastTone.error,
-                          );
-                        }
-                      }),
-                );
-              },
-            ).align(AlignmentDirectional.centerStart),
-          },
+          rowBottomBuilders: BistreHostBridge.desktop == null
+              ? const <String, WidgetBuilder>{}
+              : {
+                  'desktop_notify_sound': (_) => EngravedButton(
+                    label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
+                    compact: true,
+                    onPressed: () {
+                      final desktop = BistreHostBridge.desktop;
+                      if (desktop == null) {
+                        recordHostAudioFailure(
+                          'playNotificationSound',
+                          'desktop_host_unregistered',
+                        );
+                      }
+                      unawaited(
+                        (desktop?.playNotificationSound() ??
+                                Future<bool>.value(false))
+                            .then((ok) {
+                              if (!ok && !ctrl.session.disposed) {
+                                ctrl.showToast(
+                                  L10nKey.toastNotificationSoundFailed,
+                                  detail: lastHostAudioError?.compactSummary,
+                                  tone: ToastTone.error,
+                                );
+                              }
+                            }),
+                      );
+                    },
+                  ).align(AlignmentDirectional.centerStart),
+                },
         ),
       ],
     );

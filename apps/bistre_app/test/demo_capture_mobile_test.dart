@@ -109,7 +109,6 @@ Future<void> _recordMobileShowcase(
   // Beat 5: Mobile navigation drawer, Assistants directory, and rich technical notes.
   final sidebarToggle = find.bySemanticsLabel(l10n.t(L10nKey.sidebarToggle));
   await touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
-  await tester.pumpAndSettle();
   await showCaptionCue(rec, cap, kMobileDemoCaptions, 'drawer_assistants');
   await rec.hold(48);
 
@@ -262,32 +261,19 @@ Future<void> _recordMobileShowcase(
 
   // Beat 11: Mobile Settings (General & Appearance -> Dark mode).
   await touchTap(tester, rec, ptr, sidebarToggle);
-  await tester.pumpAndSettle();
 
   final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
   if (settingsBtn.evaluate().isNotEmpty) {
-    await touchTap(
-      tester,
-      rec,
-      ptr,
-      settingsBtn,
-      action: () async {
-        await tester.tap(settingsBtn.first);
-        await tester.pump(kDemoFrameStep);
-      },
-    );
-    await tester.pumpAndSettle();
+    await touchTap(tester, rec, ptr, settingsBtn);
 
     final generalCard = find.text(l10n.t(L10nKey.settingsTabGeneral));
     if (generalCard.evaluate().isNotEmpty) {
       await touchTap(tester, rec, ptr, generalCard);
-      await tester.pumpAndSettle();
       await showCaptionCue(rec, cap, kMobileDemoCaptions, 'settings_general');
       await rec.hold(kSimpleDwellFrames);
       final backToSettingsFromGen = find.text(l10n.t(L10nKey.settingsTitle));
       if (backToSettingsFromGen.evaluate().isNotEmpty) {
         await touchTap(tester, rec, ptr, backToSettingsFromGen);
-        await tester.pumpAndSettle();
       }
     }
 
@@ -301,14 +287,12 @@ Future<void> _recordMobileShowcase(
       );
       await rec.hold(42);
       await touchTap(tester, rec, ptr, appearanceCard);
-      await tester.pumpAndSettle();
       await rec.hold(48);
     }
   } else {
     await showCaptionCue(rec, cap, kMobileDemoCaptions, 'settings_appearance');
     ctrl.openSettings(SettingsTab.appearance);
-    await tester.pump(kDemoFrameStep);
-    await rec.animate(10);
+    await rec.animate(14);
     await rec.hold(60);
   }
 
@@ -345,12 +329,10 @@ Future<void> _recordMobileShowcase(
   );
   if (colorStudioRow.evaluate().isNotEmpty) {
     await touchTap(tester, rec, ptr, colorStudioRow);
-    await tester.pumpAndSettle();
     await rec.hold(kSimpleDwellFrames);
     final backFromColorStudio = find.text(l10n.t(L10nKey.settingsBack));
     if (backFromColorStudio.evaluate().isNotEmpty) {
       await touchTap(tester, rec, ptr, backFromColorStudio);
-      await tester.pumpAndSettle();
       await rec.hold(24);
     }
   }
@@ -365,10 +347,9 @@ Future<void> _recordMobileShowcase(
     await touchTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.closeSettings();
-    await rec.animate(10);
+    await rec.animate(14);
   }
   await fadeOutPointer(rec, ptr, steps: 6);
-  await tester.pumpAndSettle();
   await showCaptionCue(rec, cap, kMobileDemoCaptions, 'dark_chat');
   await rec.hold(kScreenDwellFrames);
 

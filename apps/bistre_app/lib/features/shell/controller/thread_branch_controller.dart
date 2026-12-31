@@ -217,7 +217,10 @@ class ThreadBranchController {
     int? targetTokens,
   }) async {
     final active = _ts.activeThread;
-    if (active == null || _folio.isThreadStreaming(active.id)) return false;
+    if (active == null || _folio.isThreadStreaming(active.id)) {
+      if (!_ses.disposed) _folio.showToast(L10nKey.chatCompactNoop);
+      return false;
+    }
     try {
       final result = await _gw.pruneThreadContext(
         threadId: active.id,
@@ -233,15 +236,18 @@ class ThreadBranchController {
         if (_ses.disposed || _ts.activeThread?.id != active.id) return false;
         _ses.chatState.excluded = excluded.toSet();
         await _refreshContextBreakdownNow(active.id);
+        _folio.showToast(L10nKey.chatCompactDone);
         _folio.notify(StoreMask.threadCtx | StoreMask.session | StoreMask.feed);
         return true;
       }
       if (!result.reachedTarget && summary.isNotEmpty) {
         return await _startContinuationThread(active, summary);
       }
+      _folio.showToast(L10nKey.chatCompactNoop);
       return false;
     } on Object catch (err) {
       _folio.noteNonFatal('compact_active_thread', err);
+      if (!_ses.disposed) _folio.showToast(L10nKey.chatCompactNoop);
       return false;
     }
   }

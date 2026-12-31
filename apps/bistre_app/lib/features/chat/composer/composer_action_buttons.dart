@@ -24,54 +24,6 @@ Widget _composerSurface(
     ? DecoratedBox(decoration: decoration, child: child)
     : EaseDecoration(decoration: decoration, child: child);
 
-class _ComposerPressButton extends StatefulWidget {
-  const _ComposerPressButton({
-    required this.tip,
-    required this.semanticsLabel,
-    required this.onPressed,
-    required this.builder,
-    this.enabled = true,
-    this.showDefaultFocusRing = true,
-  });
-
-  final String tip, semanticsLabel;
-  final VoidCallback? onPressed;
-  final Widget Function(bool hovered, bool focused, bool pressed) builder;
-  final bool enabled, showDefaultFocusRing;
-
-  @override
-  State<_ComposerPressButton> createState() => _ComposerPressButtonState();
-}
-
-class _ComposerPressButtonState extends State<_ComposerPressButton> {
-  bool _pressed = false;
-  void _set(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
-  }
-
-  @override
-  Widget build(BuildContext context) => AdaptiveTapTarget(
-    child: HoverHint(
-      message: widget.tip,
-      child: BistreInteractive(
-        onTap: widget.onPressed,
-        enabled: widget.enabled,
-        semanticsLabel: widget.semanticsLabel,
-        pressScale: 0.96,
-        hoverScale: 1.012,
-        showDefaultFocusRing: widget.showDefaultFocusRing,
-        focusBorderRadius: BistreRadius.r6,
-        builder: (_, hovered, focused) => Listener(
-          onPointerDown: widget.enabled ? (_) => _set(true) : null,
-          onPointerUp: (_) => _set(false),
-          onPointerCancel: (_) => _set(false),
-          child: widget.builder(hovered, focused, _pressed),
-        ),
-      ),
-    ),
-  );
-}
-
 /// Circular icon-only action button (Send, Queue, Stop) inside a full
 /// `minTapTarget` hit area with hover/long-press tooltip and keyboard focus ring.
 class ComposerCircleAction extends StatelessWidget {
@@ -108,74 +60,81 @@ class ComposerCircleAction extends StatelessWidget {
         : isMuted
         ? theme.inkMuted
         : theme.inkPrimary;
-    return _ComposerPressButton(
-      tip: semanticsLabel,
-      semanticsLabel: semanticsLabel,
-      onPressed: onPressed,
-      enabled: enabled,
-      showDefaultFocusRing: false,
-      builder: (hovered, focused, pressed) {
-        final bg = isPrimary
-            ? (pressed || hovered
-                  ? opaqueStateFill(
-                      theme.accentWax,
-                      onFill: theme.onAccentWax,
-                      amount: pressed ? 0.14 : 0.07,
+    return AdaptiveTapTarget(
+      child: HoverHint(
+        message: semanticsLabel,
+        child: BistreInteractive(
+          onTap: onPressed,
+          enabled: enabled,
+          semanticsLabel: semanticsLabel,
+          pressScale: 0.96,
+          hoverScale: 1.012,
+          showDefaultFocusRing: false,
+          focusBorderRadius: BistreRadius.r6,
+          stateBuilder: (_, hovered, focused, pressed) {
+            final bg = isPrimary
+                ? (pressed || hovered
+                      ? opaqueStateFill(
+                          theme.accentWax,
+                          onFill: theme.onAccentWax,
+                          amount: pressed ? 0.14 : 0.07,
+                        )
+                      : theme.accentWax)
+                : isDanger
+                ? theme.statusErr.withValues(
+                    alpha: pressed ? 0.34 : (hovered ? 0.26 : 0.18),
+                  )
+                : isMuted
+                ? (hovered && enabled
+                      ? theme.hoverTint
+                      : theme.reducedEffects
+                      ? theme.bgSurface
+                      : theme.bgSurface.withValues(
+                          alpha: theme.isDark ? 0.72 : 0.85,
+                        ))
+                : (pressed || hovered
+                      ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
+                      : theme.bgSurface);
+            final decoration = BoxDecoration(
+              color: bg,
+              borderRadius: BistreRadius.control,
+              border: isDanger
+                  ? Border.all(
+                      color: theme.statusErr.withValues(
+                        alpha: theme.reducedEffects ? 1.0 : 0.65,
+                      ),
+                      width: 1.25,
                     )
-                  : theme.accentWax)
-            : isDanger
-            ? theme.statusErr.withValues(
-                alpha: pressed ? 0.34 : (hovered ? 0.26 : 0.18),
-              )
-            : isMuted
-            ? (hovered && enabled
-                  ? theme.hoverTint
-                  : theme.reducedEffects
-                  ? theme.bgSurface
-                  : theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.72 : 0.85,
-                    ))
-            : (pressed || hovered
-                  ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-                  : theme.bgSurface);
-        final decoration = BoxDecoration(
-          color: bg,
-          borderRadius: BistreRadius.control,
-          border: isDanger
-              ? Border.all(
-                  color: theme.statusErr.withValues(
-                    alpha: theme.reducedEffects ? 1.0 : 0.65,
-                  ),
-                  width: 1.25,
-                )
-              : !isPrimary
-              ? Border.all(
-                  color: theme.reducedEffects
-                      ? theme.borderControl
-                      : (hovered && enabled
-                            ? theme.borderControl
-                            : theme.borderHairline),
-                )
-              : null,
-          boxShadow: enabled && focused
-              ? calibratedFocusRingShadows(theme)
-              : null,
-        );
-        return SizedBox.square(
-          dimension: size,
-          child: _composerSurface(
-            context,
-            decoration,
-            BistreMorphIcon(
-              icon,
-              size: iconSize,
-              color: fg,
-              reduceMotionOverride: reduceMotionOverride,
-            ).centered,
-            reduceMotionOverride: reduceMotionOverride,
-          ),
-        );
-      },
+                  : !isPrimary
+                  ? Border.all(
+                      color: theme.reducedEffects
+                          ? theme.borderControl
+                          : (hovered && enabled
+                                ? theme.borderControl
+                                : theme.borderHairline),
+                    )
+                  : null,
+              boxShadow: enabled && focused
+                  ? calibratedFocusRingShadows(theme)
+                  : null,
+            );
+            return SizedBox.square(
+              dimension: size,
+              child: _composerSurface(
+                context,
+                decoration,
+                BistreMorphIcon(
+                  icon,
+                  size: iconSize,
+                  color: fg,
+                  reduceMotionOverride: reduceMotionOverride,
+                ).centered,
+                reduceMotionOverride: reduceMotionOverride,
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

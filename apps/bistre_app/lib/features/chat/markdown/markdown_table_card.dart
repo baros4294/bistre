@@ -3,7 +3,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/display_frame.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -196,15 +195,6 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     };
   }
 
-  String _headerMetadata(BistreLocalizationController? l10n) {
-    final rows = widget.block.rows.length;
-    final cols = widget.block.header.length;
-    if (l10n != null) {
-      return l10n.t(L10nKey.chatTableDimensions, {'rows': rows, 'cols': cols});
-    }
-    return '${rows == 1 ? '1 row' : '$rows rows'} x ${cols == 1 ? '1 col' : '$cols cols'}';
-  }
-
   Widget _buildUtilityStrip(
     BistreThemeData theme,
     BistreLocalizationController? l10n, {
@@ -223,41 +213,32 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     }
 
     return SelectionContainer.disabled(
-      child: BistreSpacing.steb(2, 0, 0, 4).pad(
-        bistreRow(
-          [
-            InkText(
-              _headerMetadata(l10n),
-              role: InkTextRole.sectionEyebrow,
-              color: theme.reducedEffects ? theme.inkSecondary : theme.inkMuted,
-              singleLine: true,
-              tabularFigures: true,
-            ).exp,
-            bistreRow([
-              buildArtifactCopyButton(
-                icon: BistreUiIcon.exportIcon,
-                theme: theme,
-                ink: actionInk,
-                phone: phone,
-                semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
-                copiedSemanticsLabel: copiedLabel,
-                onCopiedChanged: onCopied,
-                onCopy: () => widget.onCopyCode(widget.block.csv),
-              ),
-              buildArtifactCopyButton(
-                theme: theme,
-                ink: actionInk,
-                phone: phone,
-                semanticsLabel:
-                    l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
-                copiedSemanticsLabel: copiedLabel,
-                onCopiedChanged: onCopied,
-                onCopy: () => widget.onCopyCode(widget.block.markdown),
-              ),
-            ], spacing: 2),
+      child: BistreSpacing.only(b: 4).pad(
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          spacing: phone ? 10 : 2,
+          children: [
+            buildArtifactCopyButton(
+              icon: BistreUiIcon.exportIcon,
+              theme: theme,
+              ink: actionInk,
+              phone: phone,
+              semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
+              copiedSemanticsLabel: copiedLabel,
+              onCopiedChanged: onCopied,
+              onCopy: () => widget.onCopyCode(widget.block.csv),
+            ),
+            buildArtifactCopyButton(
+              theme: theme,
+              ink: actionInk,
+              phone: phone,
+              semanticsLabel:
+                  l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
+              copiedSemanticsLabel: copiedLabel,
+              onCopiedChanged: onCopied,
+              onCopy: () => widget.onCopyCode(widget.block.markdown),
+            ),
           ],
-          spacing: 8,
-          max: true,
         ),
       ),
     );

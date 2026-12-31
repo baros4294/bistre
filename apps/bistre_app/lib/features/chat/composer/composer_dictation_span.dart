@@ -5,9 +5,6 @@ part of 'folio_composer.dart';
 class ComposerTextEditingController extends TextEditingController {
   TextRange _dictationPartialRange = TextRange.empty;
 
-  /// Character range of the currently live unfinalized dictation partial span.
-  TextRange get dictationPartialRange => _dictationPartialRange;
-
   void setDictationPartialRange(TextRange range) {
     if (_dictationPartialRange == range) return;
     _dictationPartialRange = range;

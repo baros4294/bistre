@@ -63,12 +63,6 @@ class BistreScrollbar extends StatelessWidget {
     return resolved;
   }
 
-  /// Resolves the VSYNC fade duration (`Duration.zero` under reduced motion).
-  static Duration resolveFadeDuration(BuildContext context) =>
-      BistreMotion.shouldReduceMotion(context)
-      ? Duration.zero
-      : BistreMotion.arriving;
-
   static const ScrollBehavior _noScrollbarBehavior = _NoScrollbarBehavior();
 
   @override

@@ -68,28 +68,19 @@ class FolioFeedScrollCoordinator {
       _suppressNextAppendReveal = false;
 
   Timer? _wheelIdleTimer;
-  double? _lastViewport, _lastMaxExtent;
   late FeedRowCursor _cursor;
   String? _lastThreadId, _appendedRowKey;
-
-  @visibleForTesting
-  double? get debugLastViewport => _lastViewport;
-
-  @visibleForTesting
-  double? get debugLastMaxExtent => _lastMaxExtent;
 
   GlobalKey _revealKey = GlobalKey();
   String? _revealNodeId;
   bool _revealCompare = false;
   int _revealSeq = 0;
-  int _lastBranchDelta = 0;
 
   GlobalKey get revealKey => _revealKey;
   String? get revealNodeId => _revealNodeId;
   bool get revealCompare => _revealCompare;
   int get revealSeq => _revealSeq;
   String? get appendedRowKey => _appendedRowKey;
-  int get lastBranchDelta => _lastBranchDelta;
 
   EngineRenderProjection get matchingProjection {
     final tid = controller.activeThread?.id;
@@ -167,7 +158,6 @@ class FolioFeedScrollCoordinator {
   void _handleThreadChanged(String? threadId, List<EngineRenderRow> rows) {
     _lastThreadId = threadId;
     _appendedRowKey = null;
-    _lastBranchDelta = 0;
     _cursor = _cursorFor(rows);
     _autoFollow = true;
     _pendingAppendFollow = completionNotice.value = false;
@@ -262,8 +252,6 @@ class FolioFeedScrollCoordinator {
       return false;
     }
     final m = notification.metrics;
-    _lastViewport = m.viewportDimension;
-    _lastMaxExtent = m.maxScrollExtent;
     hasScrolledTop.value = m.pixels > 1.0;
     if (!_programmaticScroll || !_autoFollow) {
       showJumpToLatest.value =
@@ -471,14 +459,11 @@ class FolioFeedScrollCoordinator {
   });
 
   void selectBranchAndClamp(String parentKey, int delta) {
-    _lastBranchDelta = delta.sign;
     controller.selectSiblingBranch(parentKey, delta);
     _clampIfPastBottom();
   }
 
   void selectBranchIndexAndClamp(String parentKey, int index) {
-    final cur = controller.threadStore.branchPagerForParent(parentKey)?.index;
-    _lastBranchDelta = cur == null ? 0 : (index - cur).sign;
     controller.selectSiblingBranchIndex(parentKey, index);
     _clampIfPastBottom();
   }

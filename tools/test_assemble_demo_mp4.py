@@ -248,6 +248,37 @@ class AtomAndMetadataAuditTests(unittest.TestCase):
                 audit.extract_and_audit_keyframes(mp4, kf_dir, total_frames=12, run_tool=fake_blank)
             self.assertIn("blank keyframe", str(ctx.exception))
 
+    def test_signalstats_flash_and_luminance_dip_audit(self) -> None:
+        raw = "\n".join([
+            "frame:0    pts:0       pts_time:0",
+            "lavfi.signalstats.YMIN=28",
+            "lavfi.signalstats.YAVG=236.5",
+            "frame:1    pts:1       pts_time:0.0166667",
+            "lavfi.signalstats.YMIN=0",
+            "lavfi.signalstats.YAVG=4.2",
+            "frame:2    pts:2       pts_time:0.0333333",
+            "lavfi.signalstats.YMIN=28",
+            "lavfi.signalstats.YAVG=236.1",
+        ])
+        parsed = audit.parse_signalstats_metadata(raw)
+        self.assertEqual(parsed, [(0, 28.0, 236.5), (1, 0.0, 4.2), (2, 28.0, 236.1)])
+        black_hits = audit.find_luminance_flash_violations(parsed)
+        self.assertTrue(any("black flash" in v for v in black_hits))
+        self.assertTrue(any("sudden luminance dip" in v for v in black_hits))
+
+        # Sustained light -> dark theme switch and sustained scrim (>8 frames) pass cleanly.
+        steady = (
+            [(i, 30.0, 235.0) for i in range(12)]
+            + [(12 + i, 20.0, 175.0) for i in range(14)]
+            + [(26 + i, 24.0, 34.0) for i in range(12)]
+        )
+        self.assertEqual(audit.find_luminance_flash_violations(steady), [])
+
+        # Short 2-frame transient luminance dip fails closed.
+        dip = [(0, 30.0, 235.0), (1, 20.0, 120.0), (2, 20.0, 125.0), (3, 30.0, 234.0)]
+        dip_hits = audit.find_luminance_flash_violations(dip)
+        self.assertTrue(any("sudden luminance dip" in v for v in dip_hits))
+
 
 @unittest.skipUnless(
     shutil.which("ffmpeg") and shutil.which("ffprobe"),
@@ -310,6 +341,18 @@ class EndToEndFfmpegTests(unittest.TestCase):
             self.assertTrue(staged_mp4.is_file())
             self.assertTrue(staged_hero.is_file())
             self.assertLess(report["loop_wrap_diff_mean"], audit.LOOP_WRAP_DIFF_MAX)
+            self.assertEqual(report["luminance_scan"]["frames"], total_frames)
+
+            # Fail closed on a single-frame full-black flash inside the timeline.
+            flash_mp4 = root / "flash.mp4"
+            rgba_black = bytes((0, 0, 0, 255)) * (w * h)
+            flash_stream = bytes(rgba_a) * 10 + rgba_black + bytes(rgba_a) * 10
+            flash_cmd = [*cmd[:-1], str(flash_mp4)]
+            flash_proc = subprocess.run(flash_cmd, input=flash_stream, capture_output=True, check=False)
+            self.assertEqual(flash_proc.returncode, 0, flash_proc.stderr.decode("utf-8", errors="replace"))
+            with self.assertRaises(mod.DemoMp4Error) as flash_ctx:
+                mod.audit_mp4(flash_mp4, check_loop_wrap=False, ffmpeg_bin="ffmpeg", ffprobe_bin="ffprobe")
+            self.assertIn("luminance flash audit failed", str(flash_ctx.exception))
 
             # Fail closed when captions.json total_frames disagrees with MP4 nb_frames.
             (direct_dir / "captions.json").write_text(

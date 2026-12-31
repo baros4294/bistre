@@ -5,6 +5,7 @@ import '../theme/bistre_theme.dart';
 import 'bistre_icons.dart';
 import 'bistre_live_status.dart';
 import 'engraved_button.dart';
+import 'folio_surfaces.dart';
 import 'ink_text.dart';
 import 'ink_text_style.dart';
 
@@ -123,102 +124,83 @@ class FolioEmptyState extends StatelessWidget {
             theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.48),
             theme.bgCanvas,
           );
-    final hairline = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-
     final titleText = InkText(
       title,
       role: titleRole,
       color: titleColor,
       isHeader: isHeader,
     );
-    final body = DecoratedBox(
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: isCompact ? BistreRadius.chip : BistreRadius.card,
-        border: Border.all(color: hairline),
+    final body = FolioSurface.hairline(
+      backgroundColor: fill,
+      borderRadius: isCompact ? BistreRadius.r6 : BistreRadius.r10,
+      padding: EdgeInsetsDirectional.fromSTEB(
+        isCompact ? 10 : BistreSpacing.s12,
+        isCompact ? 8 : 10,
+        isCompact ? 10 : BistreSpacing.s12,
+        isCompact ? 8 : 10,
       ),
-      child: Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(
-          isCompact ? 10 : BistreSpacing.s12,
-          isCompact ? 8 : 10,
-          isCompact ? 10 : BistreSpacing.s12,
-          isCompact ? 8 : 10,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: isCompact ? 6 : BistreSpacing.s8,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: BistreSpacing.s8,
-              children: [
-                Padding(
-                  padding: EdgeInsetsDirectional.only(top: iconTopInset),
-                  child: icon.glyph(rawIconSize, iconColor),
-                ),
-                Expanded(
-                  child: announce
-                      ? BistreLiveStatus(
-                          announcement: hasCue
-                              ? '$title. ${cue!.trim()}'
-                              : title,
-                          debounce: announceDebounce,
-                          child: titleText,
-                        )
-                      : titleText,
-                ),
-              ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: isCompact ? 6 : BistreSpacing.s8,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: BistreSpacing.s8,
+            children: [
+              Padding(
+                padding: EdgeInsetsDirectional.only(top: iconTopInset),
+                child: icon.glyph(rawIconSize, iconColor),
+              ),
+              Expanded(
+                child: announce
+                    ? BistreLiveStatus(
+                        announcement: hasCue ? '$title. ${cue!.trim()}' : title,
+                        debounce: announceDebounce,
+                        child: titleText,
+                      )
+                    : titleText,
+              ),
+            ],
+          ),
+          if (hasCue)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: contentIndent),
+              child: InkText.caption(cue!, color: theme.inkMuted),
             ),
-            if (hasCue)
-              Padding(
-                padding: EdgeInsetsDirectional.only(start: contentIndent),
-                child: InkText.caption(cue!, color: theme.inkMuted),
+          if (hasAction || hasSecondaryAction)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: contentIndent, top: 2),
+              child: Wrap(
+                spacing: BistreSpacing.s8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (hasAction)
+                    EngravedButton(
+                      key: actionKey,
+                      label: actionLabel!,
+                      compact: true,
+                      tonal: !isCompact,
+                      onPressed: onAction,
+                    ),
+                  if (hasSecondaryAction)
+                    EngravedButton(
+                      key: secondaryActionKey,
+                      label: secondaryActionLabel!,
+                      compact: true,
+                      onPressed: onSecondaryAction,
+                    ),
+                ],
               ),
-            if (hasAction || hasSecondaryAction)
-              Padding(
-                padding: EdgeInsetsDirectional.only(
-                  start: contentIndent,
-                  top: 2,
-                ),
-                child: Wrap(
-                  spacing: BistreSpacing.s8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (hasAction)
-                      EngravedButton(
-                        key: actionKey,
-                        label: actionLabel!,
-                        compact: true,
-                        tonal: !isCompact,
-                        onPressed: onAction,
-                      ),
-                    if (hasSecondaryAction)
-                      EngravedButton(
-                        key: secondaryActionKey,
-                        label: secondaryActionLabel!,
-                        compact: true,
-                        onPressed: onSecondaryAction,
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
 
     final effectivePadding =
         padding ??
-        (isCompact
-            ? const EdgeInsetsDirectional.symmetric(vertical: 6)
-            : const EdgeInsetsDirectional.symmetric(
-                horizontal: BistreSpacing.s16,
-                vertical: 20,
-              ));
+        EdgeInsetsDirectional.symmetric(vertical: isCompact ? 6 : 16);
     final framed = Padding(
       padding: effectivePadding,
       child: Align(

@@ -13,7 +13,7 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'fuzzy_search.dart';
 
-export 'vertical_fuzzy_picker.dart'
+export 'search_highlight_spans.dart'
     show buildFuzzyHighlightedLabel, fuzzyMatchHighlightColors;
 
 /// Unified virtualized vertical fuzzy-searchable listbox with keyboard

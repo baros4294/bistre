@@ -47,16 +47,12 @@ void disposeNotifiers(Iterable<ChangeNotifier> items) {
 /// Paired [TextEditingController]s and [FocusNode]s allocated and disposed together.
 class SettingsTextFields {
   SettingsTextFields(int count)
-    : ctrls = List<TextEditingController>.generate(
+    : ctrls = List.generate(
         count,
         (_) => TextEditingController(),
         growable: false,
       ),
-      focus = List<FocusNode>.generate(
-        count,
-        (_) => FocusNode(),
-        growable: false,
-      );
+      focus = List.generate(count, (_) => FocusNode(), growable: false);
 
   final List<TextEditingController> ctrls;
   final List<FocusNode> focus;
@@ -134,6 +130,7 @@ Widget settingsScrollPage(
   required Widget child,
   ScrollController? controller,
   bool embedded = false,
+  double top = 22,
   double bottom = 40,
 }) {
   if (embedded) return child;
@@ -141,7 +138,7 @@ Widget settingsScrollPage(
   final scrolled = ScrollEdgeFade.singleChild(
     controller: controller,
     fadeColor: BistreTheme.of(context).bgCanvas,
-    padding: settingsPagePadding(context, top: 22, bottom: bottom),
+    padding: settingsPagePadding(context, top: top, bottom: bottom),
     child: railed,
   );
   return controller == null
@@ -314,7 +311,6 @@ class SettingsDirtyBar extends StatelessWidget {
 mixin SettingsHubMixin<W extends StatefulWidget, P>
     on State<W>, SettingsControllerListenerMixin<W> {
   final ScrollController hubScroll = ScrollController();
-  final FocusNode subpageHeadingFocus = FocusNode();
   P? activeSubpage;
   bool _collapsedExplicitly = false;
   int _hubNavSeq = -1;
@@ -341,13 +337,8 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
         ? null
         : (activeSubpage ?? defaultExpanded);
     setState(() {
-      if (current == page) {
-        _collapsedExplicitly = true;
-        activeSubpage = null;
-      } else {
-        _collapsedExplicitly = false;
-        activeSubpage = page;
-      }
+      _collapsedExplicitly = current == page;
+      activeSubpage = current == page ? null : page;
     });
   }
 
@@ -376,49 +367,42 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     final next = resolveHubPage(sec, anc);
     if (sec != null) c.clearPendingSettingsSectionKey();
     if (next == null || next == activeSubpage) return;
-    if (fromInit) {
+    void apply() {
       _collapsedExplicitly = false;
       activeSubpage = next;
+    }
+
+    if (fromInit) {
+      apply();
     } else if (mounted) {
-      setState(() {
-        _collapsedExplicitly = false;
-        activeSubpage = next;
-      });
+      setState(apply);
       if (anc == null) scrollHubTop();
     }
   }
 
-  void disposeHub() =>
-      disposeNotifiers(<ChangeNotifier>[hubScroll, subpageHeadingFocus]);
+  void disposeHub() => hubScroll.dispose();
 
   Widget buildHubScrollView(
     BuildContext context, {
     required List<Widget> children,
     double top = 22,
     double bottom = 36,
-  }) {
-    return SettingsScrollAnchorHost(
-      controller: hubScroll,
-      child: ScrollEdgeFade(
-        fadeColor: BistreTheme.of(context).bgCanvas,
-        child: SingleChildScrollView(
-          controller: hubScroll,
-          padding: settingsPagePadding(context, top: top, bottom: bottom),
-          child: bistreColumn(
-            children,
-            spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
-                ? 14.0
-                : 20.0,
-            max: true,
-          ).rail(),
-        ),
-      ),
-    );
-  }
+  }) => settingsScrollPage(
+    context,
+    controller: hubScroll,
+    top: top,
+    bottom: bottom,
+    child: bistreColumn(
+      children,
+      spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
+          ? 14.0
+          : 20.0,
+      max: true,
+    ),
+  );
 
   Widget buildHubPageView(
     BuildContext context, {
-    required L10nKey hubTitle,
     required List<(String, BistreUiIcon, L10nKey, L10nKey, P)> items,
     required List<Widget> Function(P page) buildPage,
     double bottom = 36,
@@ -435,7 +419,6 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
       context,
       bottom: bottom,
       children: [
-        SettingsPageHeader(title: l10n.t(hubTitle)),
         bistreColumn([
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0) const FolioDivider(),

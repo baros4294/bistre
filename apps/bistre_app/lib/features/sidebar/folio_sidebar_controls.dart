@@ -227,6 +227,78 @@ Widget buildSidebarScopeBanner(
   ]),
 );
 
+Widget _buildChatSearchActions(
+  BuildContext ctx,
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  FolioController ctrl, {
+  required bool selectionMode,
+  required FolioOverlayController scopeMenu,
+  required LayerLink scopeMenuLink,
+  required GlobalKey scopeMenuKey,
+  required VoidCallback onToggleSelectionMode,
+}) => bistreRow([
+  anchoredPopoverTrigger(
+    targetKey: scopeMenuKey,
+    controller: scopeMenu,
+    link: scopeMenuLink,
+    overlayBuilder: (_) => BistreAnchoredPopover(
+      anchorContext: scopeMenuKey.currentContext ?? ctx,
+      link: scopeMenuLink,
+      onDismiss: scopeMenu.hide,
+      preferredWidth: 168,
+      preferredMaxHeight: 240,
+      alignStart: false,
+      preferBelow: true,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      padding: const EdgeInsetsDirectional.all(6),
+      child: contextMenuEntryList(
+        [
+          for (final scope in SidebarThreadScope.values)
+            ContextMenuEntry(
+              icon: ctrl.sidebarThreadScope == scope
+                  ? BistreUiIcon.check
+                  : BistreUiIcon.chat,
+              label: sidebarScopeLabel(l10n, scope),
+              onSelected: () => ctrl.setSidebarThreadScope(scope),
+            ),
+        ],
+        (e) {
+          scopeMenu.hide();
+          e.onSelected!();
+        },
+        autofocusFirst: true,
+      ),
+    ),
+    builder: (_, isOpen) => BistreIconButton(
+      key: const ValueKey<String>('sidebar_scope_filter_btn'),
+      icon: BistreUiIcon.sliders,
+      size: 14,
+      dimension: 28,
+      active: isOpen || ctrl.sidebarThreadScope != SidebarThreadScope.active,
+      color: isOpen || ctrl.sidebarThreadScope != SidebarThreadScope.active
+          ? theme.accentBrass
+          : theme.inkSecondary,
+      semanticsLabel: l10n.t(L10nKey.sidebarScopeLabel),
+      onPressed: scopeMenu.toggle,
+    ),
+  ),
+  BistreIconButton(
+    key: const ValueKey<String>('sidebar_bulk_toggle_btn'),
+    icon: BistreUiIcon.check,
+    size: 14,
+    dimension: 28,
+    active: selectionMode,
+    color: selectionMode
+        ? (theme.reducedEffects ? theme.inkPrimary : theme.accentWax)
+        : theme.inkSecondary,
+    semanticsLabel: l10n.t(
+      selectionMode ? L10nKey.sidebarBulkExit : L10nKey.sidebarBulkToggle,
+    ),
+    onPressed: onToggleSelectionMode,
+  ),
+], spacing: 4);
+
 Widget buildSidebarSearchBar(
   BuildContext context,
   BistreThemeData theme,
@@ -235,110 +307,89 @@ Widget buildSidebarSearchBar(
   required TextEditingController filterController,
   required FocusNode filterFocus,
   required bool hasFilter,
+  required TextEditingController assistantFilterController,
+  required FocusNode assistantFilterFocus,
+  required bool hasAssistantFilter,
+  required int Function() resolveAssistantVisibleCount,
+  required ValueChanged<String> onAssistantFilterChanged,
+  required VoidCallback onClearAssistantFilter,
+  required VoidCallback onCreateAssistant,
   required bool selectionMode,
   required FolioOverlayController scopeMenu,
   required LayerLink scopeMenuLink,
   required GlobalKey scopeMenuKey,
   required VoidCallback onClearFilter,
   required VoidCallback onToggleSelectionMode,
-}) => BistreSpacing.steb(12, 0, 12, 10).pad(
-  ListenableBuilder(
-    listenable: ctrl.sidebarList,
-    builder: (ctx, _) {
-      final count = ctrl.sidebarTab == SidebarTab.pinned
-          ? ctrl.pinnedThreads.length + ctrl.filteredPinnedNodes.length
-          : ctrl.filteredThreads.length;
-      final chatActions = ctrl.sidebarTab == SidebarTab.chat
-          ? bistreRow([
-              BistreSpacing.xy(3, 0).pad(
-                ColoredBox(
-                  color: theme.borderHairline,
-                  child: const SizedBox(width: 1, height: 14),
-                ),
-              ),
-              anchoredPopoverTrigger(
-                targetKey: scopeMenuKey,
-                controller: scopeMenu,
-                link: scopeMenuLink,
-                overlayBuilder: (_) => BistreAnchoredPopover(
-                  anchorContext: scopeMenuKey.currentContext ?? ctx,
-                  link: scopeMenuLink,
-                  onDismiss: scopeMenu.hide,
-                  preferredWidth: 168,
-                  preferredMaxHeight: 240,
-                  alignStart: false,
-                  preferBelow: true,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  padding: const EdgeInsetsDirectional.all(6),
-                  child: contextMenuEntryList(
-                    [
-                      for (final scope in SidebarThreadScope.values)
-                        ContextMenuEntry(
-                          icon: ctrl.sidebarThreadScope == scope
-                              ? BistreUiIcon.check
-                              : BistreUiIcon.chat,
-                          label: sidebarScopeLabel(l10n, scope),
-                          onSelected: () => ctrl.setSidebarThreadScope(scope),
-                        ),
-                    ],
-                    (e) {
-                      scopeMenu.hide();
-                      e.onSelected!();
-                    },
-                    autofocusFirst: true,
-                  ),
-                ),
-                builder: (_, isOpen) => BistreIconButton(
-                  key: const ValueKey<String>('sidebar_scope_filter_btn'),
-                  icon: BistreUiIcon.sliders,
-                  size: 13,
-                  dimension: 24,
-                  active:
-                      isOpen ||
-                      ctrl.sidebarThreadScope != SidebarThreadScope.active,
-                  color:
-                      isOpen ||
-                          ctrl.sidebarThreadScope != SidebarThreadScope.active
-                      ? theme.accentBrass
-                      : theme.inkSecondary,
-                  semanticsLabel: l10n.t(L10nKey.sidebarScopeLabel),
-                  onPressed: scopeMenu.toggle,
-                ),
-              ),
-              BistreIconButton(
-                key: const ValueKey<String>('sidebar_bulk_toggle_btn'),
-                icon: BistreUiIcon.check,
-                size: 13,
-                dimension: 24,
-                active: selectionMode,
-                color: selectionMode
-                    ? (theme.reducedEffects
-                          ? theme.inkPrimary
-                          : theme.accentWax)
-                    : theme.inkSecondary,
-                semanticsLabel: l10n.t(
-                  selectionMode
-                      ? L10nKey.sidebarBulkExit
-                      : L10nKey.sidebarBulkToggle,
-                ),
-                onPressed: onToggleSelectionMode,
-              ),
-            ])
-          : null;
-      return BistreSearchField(
-        controller: filterController,
-        focusNode: filterFocus,
-        placeholder: l10n.t(L10nKey.sidebarFilterPlaceholder),
-        semanticsLabel: l10n.t(L10nKey.sidebarFilterPlaceholder),
-        clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-        counterText: hasFilter ? '$count' : null,
-        compact: true,
-        canvasBase: false,
-        onChanged: ctrl.setSidebarFilter,
-        onClear: onClearFilter,
-        trailing: chatActions,
-      );
-    },
+}) => BistreSpacing.steb(12, 0, 12, 8).pad(
+  ConstrainedBox(
+    constraints: const BoxConstraints(minHeight: 30),
+    child: ListenableBuilder(
+      listenable: ctrl.sidebarList,
+      builder: (ctx, _) {
+        final tab = ctrl.sidebarTab;
+        final isAssistant = tab == SidebarTab.assistant;
+        final count = switch (tab) {
+          SidebarTab.assistant => resolveAssistantVisibleCount(),
+          SidebarTab.chat => ctrl.filteredThreads.length,
+          SidebarTab.pinned =>
+            ctrl.pinnedThreads.length + ctrl.filteredPinnedNodes.length,
+        };
+        final filtering = isAssistant ? hasAssistantFilter : hasFilter;
+        final placeholder = l10n.t(
+          isAssistant
+              ? L10nKey.sidebarAssistantsSearchPlaceholder
+              : L10nKey.sidebarFilterPlaceholder,
+        );
+        final searchField = BistreSearchField(
+          key: ValueKey<bool>(isAssistant),
+          controller: isAssistant
+              ? assistantFilterController
+              : filterController,
+          focusNode: isAssistant ? assistantFilterFocus : filterFocus,
+          inputKey: isAssistant ? const Key('sidebar_assistant_search') : null,
+          counterKey: isAssistant ? const Key('sidebar_assistant_count') : null,
+          placeholder: placeholder,
+          semanticsLabel: placeholder,
+          clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+          counterText: filtering ? '$count' : null,
+          compact: true,
+          canvasBase: false,
+          onChanged: isAssistant
+              ? onAssistantFilterChanged
+              : ctrl.setSidebarFilter,
+          onClear: isAssistant ? onClearAssistantFilter : onClearFilter,
+        );
+        final trailingAction = switch (tab) {
+          SidebarTab.assistant => BistreIconButton(
+            key: const Key('sidebar_add_assistant_btn'),
+            icon: BistreUiIcon.plus,
+            size: 15,
+            dimension: 28,
+            color: theme.accentBrass,
+            semanticsLabel: l10n.t(L10nKey.settingsAssistantsCreateAction),
+            tooltip: l10n.t(L10nKey.settingsAssistantsCreateAction),
+            onPressed: onCreateAssistant,
+          ),
+          SidebarTab.chat => _buildChatSearchActions(
+            ctx,
+            theme,
+            l10n,
+            ctrl,
+            selectionMode: selectionMode,
+            scopeMenu: scopeMenu,
+            scopeMenuLink: scopeMenuLink,
+            scopeMenuKey: scopeMenuKey,
+            onToggleSelectionMode: onToggleSelectionMode,
+          ),
+          SidebarTab.pinned => null,
+        };
+        return bistreRow(
+          [searchField.exp, ?trailingAction],
+          spacing: BistreSpacing.s8,
+          max: true,
+        );
+      },
+    ),
   ),
 );
 

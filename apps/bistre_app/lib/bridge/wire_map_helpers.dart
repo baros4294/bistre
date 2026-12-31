@@ -25,14 +25,6 @@ int? wireOptInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 /// Returns finite integer or [fallback].
 int wireInt(Object? v, [int fallback = 0]) => wireOptInt(v) ?? fallback;
 
-/// Returns finite double or `null`.
-double? wireOptDouble(Object? v) =>
-    v is num && v.isFinite ? v.toDouble() : null;
-
-/// Returns finite double or [fallback].
-double wireDouble(Object? v, [double fallback = 0.0]) =>
-    wireOptDouble(v) ?? fallback;
-
 /// Returns boolean or `null`.
 bool? wireOptBool(Object? v) => v is bool ? v : null;
 

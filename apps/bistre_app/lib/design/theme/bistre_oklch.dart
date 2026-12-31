@@ -95,9 +95,6 @@ class BistreOklch {
     return BistreOklch(l, c, h);
   }
 
-  /// True when this color falls inside the high-salience alarm-red perceptual band.
-  bool get isAggressiveRed => (h <= 38.0 || h >= 345.0) && c > 0.095;
-
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
