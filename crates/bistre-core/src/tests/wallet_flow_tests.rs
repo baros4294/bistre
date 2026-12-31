@@ -97,7 +97,7 @@ fn chat_completion_without_usage(text: &str) -> Scripted {
 pub(crate) async fn set_daily_ceiling(engine: &crate::InProcessEngine, micros: i64) -> TestResult {
     let mut settings = engine.load_settings().await?;
     settings.wallet_daily_ceiling_micros = Some(MoneyMicros::from_micros(micros));
-    engine.save_settings(settings).await?;
+    engine.storage().save_settings(settings)?;
     Ok(())
 }
 

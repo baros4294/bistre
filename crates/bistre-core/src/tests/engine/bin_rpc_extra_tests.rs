@@ -26,8 +26,8 @@ fn extra_binary_rpc_table_matches_bin_extra_wire_tags_is_disjoint() {
     );
     assert_eq!(
         extra_set.len(),
-        43,
-        "expected 43 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
+        42,
+        "expected 42 secondary binary RPCs in EXTRA_BINARY_RPC_HANDLERS"
     );
 
     let tagged_names = bin_extra_rpc_method_names();
@@ -104,7 +104,6 @@ async fn extra_binary_rpcs_reject_malformed_params_round_trip() -> TestResult {
         ("list_app_skills", "[]"),
         ("list_cron_jobs", "[]"),
         ("list_memory_entries", "[null]"),
-        ("load_draft", r#"["missing-thread"]"#),
         ("search_nodes", r#"["hello",null,5]"#),
         ("list_skills_state", "[null]"),
         ("set_android_power_state", "[true,true]"),

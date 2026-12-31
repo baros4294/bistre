@@ -824,7 +824,7 @@ async fn the_default_model_setting_wins_over_the_last_pick() -> TestResult {
     let mut settings = chat.engine.load_settings().await?;
     settings.active_provider_id.clone_from(&chat.provider_id);
     "m".clone_into(&mut settings.active_model_id);
-    chat.engine.save_settings(settings).await?;
+    chat.engine.storage().save_settings(settings)?;
     chat.engine
         .set_kv_meta(
             "settings.default_models".to_owned(),
@@ -1015,7 +1015,7 @@ async fn incomplete_turn_persistent_off_marks_incomplete_continue_turn() -> Test
     let chat = local_chat(&server).await?;
     let mut settings = chat.engine.load_settings().await?;
     settings.persistent_mode = false;
-    chat.engine.save_settings(settings).await?;
+    chat.engine.storage().save_settings(settings)?;
 
     let mut rx = chat.engine.subscribe_events();
     chat.engine

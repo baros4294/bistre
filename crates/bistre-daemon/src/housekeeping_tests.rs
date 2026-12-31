@@ -647,7 +647,7 @@ async fn configure_held_loopback_provider(
     let mut settings = engine.load_settings().await?;
     settings.active_provider_id = custom.id;
     settings.active_model_id = "test-chat-model".to_owned();
-    engine.save_settings(settings).await?;
+    engine.storage().save_settings(settings)?;
     Ok((release_tx, server))
 }
 

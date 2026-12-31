@@ -9,8 +9,7 @@
 //! - opcode-specific body
 
 use bistre_protocol::{
-    BinWriter, BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord,
-    project_node_meta_single_pass, write_background_task,
+    BinWriter, BistreResult, EngineEvent, encode_projected_node, write_background_task,
 };
 
 pub(crate) const HOT_EVENT_WIRE_VERSION: u8 = 1;
@@ -48,41 +47,6 @@ fn write_header(
     w.write_opt_u64(daemon_epoch);
 }
 
-fn write_count(w: &mut BinWriter<'_>, len: usize) -> BistreResult<()> {
-    let count = u32::try_from(len)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "event_bin_len"))?;
-    w.write_u32(count);
-    Ok(())
-}
-
-fn write_projected_node(w: &mut BinWriter<'_>, node: &NodeRecord) -> BistreResult<()> {
-    let projected = project_node_meta_single_pass(node.provider_meta_json.as_deref());
-    w.write_str(&node.id)?;
-    w.write_str(&node.thread_id)?;
-    w.write_opt_str(node.parent_id.as_deref())?;
-    w.write_str(node.role.as_str())?;
-    w.write_str(&node.content)?;
-    w.write_opt_str(projected.slim_meta_json.as_deref())?;
-    w.write_i64(node.created_at_ms);
-    write_count(w, projected.attachments.len())?;
-    for a in &projected.attachments {
-        w.write_str(&a.name)?;
-        w.write_str(&a.mime_type)?;
-        w.write_u64(a.size_bytes);
-        w.write_str(&a.blob_rel_path)?;
-    }
-    write_count(w, projected.context_chips.len())?;
-    for c in &projected.context_chips {
-        w.write_str(c.kind.as_str())?;
-        w.write_str(&c.target)?;
-        w.write_str(&c.label)?;
-        w.write_bool(c.truncated);
-    }
-    w.write_bool(projected.interrupted);
-    w.write_bool(projected.truncated);
-    Ok(())
-}
-
 /// Encodes one of the 9 hot non-delta [`EngineEvent`] variants into compact little-endian
 /// binary bytes. Returns `None` for cold/rare variants that remain on JSON `EventFrame::json`.
 pub(crate) fn try_encode_hot_event_bin(
@@ -113,7 +77,7 @@ pub(crate) fn try_encode_hot_event_bin(
         }
         EngineEvent::NodeCommitted { node } => {
             write_header(&mut w, OP_NODE_COMMITTED, event_seq, daemon_epoch);
-            write_projected_node(&mut w, node)
+            encode_projected_node(node, w.as_mut_vec())
         }
         EngineEvent::ToolExecutionUpdated {
             thread_id,

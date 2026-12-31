@@ -3,7 +3,8 @@ import 'dart:typed_data' show Uint8List;
 import 'bin_reader.dart';
 import 'engine_records.dart';
 import 'engine_usage.dart';
-import 'history_bin.dart' show readContextChipsBin, readProjectedNodes;
+import 'history_bin.dart'
+    show readContextChipsBin, readProjectedAttachments, readProjectedNodes;
 
 part 'engine_render_projection_bin.dart';
 

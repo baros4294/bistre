@@ -106,7 +106,7 @@ async fn resolve_model_catalog_batches_offline() -> TestResult {
     let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
     let mut settings = engine.load_settings().await?;
     settings.pricing_auto_refresh = false;
-    engine.save_settings(settings).await?;
+    engine.storage().save_settings(settings)?;
     engine
         .pricing()
         .publish(vec![sample_catalog_entry("test-reasoning-model")]);

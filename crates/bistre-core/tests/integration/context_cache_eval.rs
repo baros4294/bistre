@@ -157,15 +157,13 @@ async fn setup_eval_engine(
             Some("sk-eval-key".to_owned()),
         )
         .await?;
-    engine
-        .save_settings(AppSettings {
-            active_provider_id: provider.id.clone(),
-            active_model_id: TEST_CHAT_MODEL.to_owned(),
-            trust_preset: TrustPreset::UnchainedSandbox,
-            wallet_daily_ceiling_micros: None,
-            ..AppSettings::default()
-        })
-        .await?;
+    engine.storage().save_settings(AppSettings {
+        active_provider_id: provider.id.clone(),
+        active_model_id: TEST_CHAT_MODEL.to_owned(),
+        trust_preset: TrustPreset::UnchainedSandbox,
+        wallet_daily_ceiling_micros: None,
+        ..AppSettings::default()
+    })?;
     engine
         .set_kv_meta(
             format!("provider.adv:{}", provider.id),

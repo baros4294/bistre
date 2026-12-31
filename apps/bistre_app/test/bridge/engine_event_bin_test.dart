@@ -78,7 +78,7 @@ void main() {
     w3.writeString('n3');
     w3.writeString('t1');
     w3.writeOptString('n2');
-    w3.writeString('assistant');
+    w3.writeU8(2); // assistant
     w3.writeString('reply body');
     w3.writeOptString('{"model_id":"test-model"}');
     w3.writeI64(1700000000123);
@@ -88,7 +88,7 @@ void main() {
     w3.writeU64(512);
     w3.writeString('attachments/notes.md');
     w3.writeU32(1);
-    w3.writeString('file');
+    w3.writeU8(0); // file
     w3.writeString('src/main.rs');
     w3.writeString('main.rs');
     w3.writeBool(true);
@@ -151,7 +151,7 @@ void main() {
     w3b.writeString('n4');
     w3b.writeString('t1');
     w3b.writeOptString(null);
-    w3b.writeString('user');
+    w3b.writeU8(1); // user
     w3b.writeString('hi');
     w3b.writeOptString(null);
     w3b.writeI64(42);

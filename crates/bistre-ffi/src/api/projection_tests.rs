@@ -629,7 +629,7 @@ fn encode_event_frame_encodes_all_nine_hot_events_as_binary_kind_4()
     assert_eq!(r.str()?, "n3");
     assert_eq!(r.str()?, "t1");
     assert_eq!(r.opt_str()?, Some("n2"));
-    assert_eq!(r.str()?, "assistant");
+    assert_eq!(r.u8()?, 2);
     assert_eq!(r.str()?, "reply body");
     let slim = r.opt_str()?.ok_or("expected slim_meta_json")?;
     assert!(slim.contains("test-model"));
@@ -642,7 +642,7 @@ fn encode_event_frame_encodes_all_nine_hot_events_as_binary_kind_4()
     assert_eq!(r.u64()?, 512);
     assert_eq!(r.str()?, "attachments/notes.md");
     assert_eq!(r.u32()?, 1);
-    assert_eq!(r.str()?, "file");
+    assert_eq!(r.u8()?, 0);
     assert_eq!(r.str()?, "src/main.rs");
     assert_eq!(r.str()?, "main.rs");
     assert!(r.bool()?);

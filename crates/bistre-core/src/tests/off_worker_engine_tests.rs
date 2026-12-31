@@ -66,8 +66,8 @@ async fn engine_impl_read_rpcs_offload_when_read_pool_is_quiesced() -> TestResul
     let providers = run_while_read_pool_quiesced(&engine, engine.list_providers()).await?;
     assert_ne!(providers.len(), 0);
 
-    let draft = run_while_read_pool_quiesced(&engine, engine.load_draft(thread.id.clone())).await?;
-    assert_eq!(draft.map(|d| d.text), Some("saved draft".to_owned()));
+    let nodes = run_while_read_pool_quiesced(&engine, engine.list_nodes(thread.id.clone())).await?;
+    assert_eq!(nodes.len(), 0);
 
     let daily = run_while_read_pool_quiesced(&engine, engine.wallet_daily_spend_micros()).await?;
     let t_spend =
@@ -88,25 +88,33 @@ fn engine_impl_write_rpcs_side_effects_run_off_worker() -> TestResult {
     let engine = open_test_engine(dir.path())?;
     let args = json!({"path": "README.md"});
 
-    let mut settings = assert_runs_on_blocking_pool(|| engine.load_settings())??;
-    settings.keep_awake_while_running = !settings.keep_awake_while_running;
+    let settings = assert_runs_on_blocking_pool(|| engine.load_settings())??;
+    let next_keep_awake = !settings.keep_awake_while_running;
+    let saved = assert_runs_on_blocking_pool(|| {
+        engine.apply_setting_mutation(bistre_protocol::SettingMutation {
+            id: bistre_protocol::SettingId::KeepAwakeWhileRunning,
+            value: bistre_protocol::SettingValue::Bool(next_keep_awake),
+        })
+    })??;
+    assert_eq!(saved.settings.keep_awake_while_running, next_keep_awake);
     {
-        let mut mem = lock_or_recover(&engine.thread_auto_approvals, "grant_save_settings");
+        let mut mem = lock_or_recover(&engine.thread_auto_approvals, "grant_reset_settings");
         assert!(mem.grant("t1", "read_file", &args, ToolRiskTier::Tier0ReadOnly, None));
     }
-    let saved = assert_runs_on_blocking_pool(|| engine.save_settings(settings.clone()))??;
-    assert_eq!(
-        saved.keep_awake_while_running,
-        settings.keep_awake_while_running
-    );
+    let _reset = assert_runs_on_blocking_pool(|| {
+        engine.apply_setting_mutation(bistre_protocol::SettingMutation {
+            id: bistre_protocol::SettingId::ResetUserSettings,
+            value: bistre_protocol::SettingValue::Action,
+        })
+    })??;
     assert!(
-        !lock_or_recover(&engine.thread_auto_approvals, "check_save_settings").is_granted(
+        !lock_or_recover(&engine.thread_auto_approvals, "check_reset_settings").is_granted(
             "t1",
             "read_file",
             &args,
             None
         ),
-        "save_settings must revoke approvals"
+        "reset_user_settings mutation must revoke approvals"
     );
 
     let assistant = assert_runs_on_blocking_pool(|| {
