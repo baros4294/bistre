@@ -166,6 +166,36 @@ class CatalogStore extends ChangeNotifier {
   int providerKeysRevision = 0;
   int providerAdvancedRevision = 0;
 
+  /// Clears non-essential cold catalog lists on idle while preserving active
+  /// composer metadata and active provider/model entries.
+  void clearIdleCaches({
+    String? activeProviderId,
+    String? activeModelId,
+    bool keepStorageFiles = false,
+  }) {
+    if (!keepStorageFiles && storageFiles.isNotEmpty) {
+      storageFiles = const <EngineStorageFileEntry>[];
+    }
+    modelsByProvider.removeWhere(
+      (pid, _) => pid != activeProviderId && pid != loadingModelsProviderId,
+    );
+    final activeKey =
+        activeProviderId != null &&
+            activeProviderId.isNotEmpty &&
+            activeModelId != null &&
+            activeModelId.isNotEmpty
+        ? '$activeProviderId\n$activeModelId'
+        : null;
+    if (activeKey == null) {
+      catalogInfoByKey.clear();
+    } else {
+      catalogInfoByKey.removeWhere((k, _) => k != activeKey);
+    }
+    if (mcpCachedTools.isNotEmpty) {
+      mcpCachedTools = const <String, List<String>>{};
+    }
+  }
+
   bool _disposed = false;
 
   void notifyComposer() {

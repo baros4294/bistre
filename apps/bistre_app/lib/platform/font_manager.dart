@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
-import 'host_memory.dart' show BoundedByteLruCache;
+import 'host_memory.dart' show BoundedByteLruCache, IdleMemoryManager;
 import 'target_platform.dart';
 
 /// Descriptor for a locally installed or user-selected font file.
@@ -34,6 +34,27 @@ class BistreFontManager {
         evictOnIdle: false,
       );
   static List<LocalFontEntry>? _cachedSystemFonts;
+  static bool _idleHookRegistered = false;
+
+  static void _ensureIdleHookRegistered() {
+    if (_idleHookRegistered) return;
+    _idleHookRegistered = true;
+    IdleMemoryManager.instance.registerCacheClearHook(clearSystemFontsCache);
+  }
+
+  /// Clears cached system font metadata so the picker rescans disk on next open.
+  static void clearSystemFontsCache() {
+    _cachedSystemFonts = null;
+  }
+
+  @visibleForTesting
+  static bool get debugHasCachedSystemFonts => _cachedSystemFonts != null;
+
+  @visibleForTesting
+  static void debugSetCachedSystemFonts(List<LocalFontEntry>? fonts) {
+    _cachedSystemFonts = fonts;
+    if (fonts != null) _ensureIdleHookRegistered();
+  }
 
   @visibleForTesting
   static List<LocalFontEntry>? debugSystemFontsOverride;
@@ -163,6 +184,7 @@ class BistreFontManager {
             a.familyName.toLowerCase().compareTo(b.familyName.toLowerCase()),
       );
     _cachedSystemFonts = list;
+    _ensureIdleHookRegistered();
     return list;
   }
 

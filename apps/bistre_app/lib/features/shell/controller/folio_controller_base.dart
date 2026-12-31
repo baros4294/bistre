@@ -7,7 +7,9 @@ import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/font_manager.dart';
 import '../../../platform/host_bridge.dart';
+import '../../../platform/host_memory.dart' show IdleMemoryManager;
 import '../../../platform/power_guard_host.dart';
 import 'catalog_store.dart';
 import 'folio_controller_models.dart';
@@ -48,6 +50,27 @@ abstract class FolioControllerBase extends ChangeNotifier {
     );
     prefs = UiPrefsStore(computeAppearance: currentAppearance);
     stores = ShellStoreBindings(session, threadStore, catalog, media, prefs);
+    _detachIdleCacheClear = IdleMemoryManager.instance.registerCacheClearHook(
+      _evictIdleStoreCaches,
+    );
+  }
+
+  VoidCallback? _detachIdleCacheClear;
+
+  void _evictIdleStoreCaches() {
+    if (session.disposed) return;
+    session.trimIdleRunCaches(now: clock());
+    catalog.clearIdleCaches(
+      activeProviderId: activeProvider?.id,
+      activeModelId: resolveActiveModelId(),
+      keepStorageFiles: prefs.settingsOpen,
+    );
+    if (!prefs.settingsOpen && !prefs.loadingSystemFonts) {
+      prefs
+        ..systemFonts = const <LocalFontEntry>[]
+        ..systemFontsLoaded = false;
+      BistreFontManager.clearSystemFontsCache();
+    }
   }
 
   final BistreEngineGateway gateway;
@@ -396,6 +419,8 @@ abstract class FolioControllerBase extends ChangeNotifier {
   @override
   void dispose() {
     session.disposed = true;
+    _detachIdleCacheClear?.call();
+    _detachIdleCacheClear = null;
     session.chatState.dictationSeq++;
     BistrePowerGuardHost.detachPowerEventListener();
     unawaited(flushPendingDraft());

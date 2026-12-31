@@ -101,6 +101,9 @@ mixin SettingsNavigationMixin
     unawaited(
       folio.lifecycleController.ensureSecondaryPostBootMetadataLoaded(),
     );
+    if (session.settingsMetricsStale) {
+      unawaited(folio.threadActivationController.refreshStaleSettingsMetrics());
+    }
     prefs.settingsTab = tab;
     if (tab == SettingsTab.appearance) unawaited(ensureSystemFontsLoaded());
     folio.notify(StoreMask.panel | StoreMask.settingsPanel);

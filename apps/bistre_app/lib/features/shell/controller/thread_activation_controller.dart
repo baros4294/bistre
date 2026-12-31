@@ -23,6 +23,31 @@ class ThreadActivationController {
 
   ({String threadId, int rev})? _pendingViewedRev;
   int _appliedThreadSnapshotSeq = 0;
+  Future<void>? _inFlightSettingsMetricsRefresh;
+
+  Future<void> refreshStaleSettingsMetrics() {
+    if (!_ses.settingsMetricsStale || _ses.disposed) {
+      return Future<void>.value();
+    }
+    return _inFlightSettingsMetricsRefresh ??= () async {
+      try {
+        final (health, stats) = await (
+          _gw.getHealth(),
+          _gw.getStorageStats(),
+        ).wait;
+        if (_ses.disposed) return;
+        _ses
+          ..health = health
+          ..settingsMetricsStale = false;
+        _cat.storageStats = stats;
+        _folio.notify(StoreMask.session | StoreMask.catalog);
+      } catch (e) {
+        _folio.noteNonFatal('settings_metrics_refresh', e);
+      } finally {
+        _inFlightSettingsMetricsRefresh = null;
+      }
+    }();
+  }
 
   ({String threadId, int rev})? takePendingViewedRev() {
     final pending = _pendingViewedRev;
@@ -40,6 +65,8 @@ class ThreadActivationController {
     final requestedIsStreaming = _folio.isThreadStreaming(threadId);
     final requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
     final requestedShowToolCards = _prefs.uiPrefs.showToolCards;
+    final fetchSettingsMetrics = _prefs.settingsOpen;
+    final fetchRecentRuns = _prefs.workbenchOpen;
     final (
       threads,
       spend,
@@ -52,10 +79,14 @@ class ThreadActivationController {
     ) = await (
       _gw.listThreads(),
       _gw.getWalletDailySpendMicros(),
-      _gw.getHealth(),
-      _gw.getStorageStats(),
+      fetchSettingsMetrics ? _gw.getHealth() : Future<EngineHealth?>.value(),
+      fetchSettingsMetrics
+          ? _gw.getStorageStats()
+          : Future<EngineStorageStats?>.value(),
       _gw.listAgentRuns(onlyActive: true),
-      _gw.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit),
+      fetchRecentRuns
+          ? _gw.listAgentRuns(limit: SessionStore.kAgentRunsPageLimit)
+          : Future<List<EngineAgentRun>?>.value(),
       _gw.powerGuardStatus(),
       active
           ? _gw.loadThreadSnapshot(
@@ -78,14 +109,29 @@ class ThreadActivationController {
       ..threads = threads
       ..syncActiveThreadFromList();
     _cat.walletDailySpendMicros = spend;
-    _ses.health = health;
-    _cat.storageStats = stats;
+    if (fetchSettingsMetrics) {
+      _ses
+        ..health = health
+        ..settingsMetricsStale = false;
+      _cat.storageStats = stats;
+    } else {
+      _ses.settingsMetricsStale = true;
+    }
     final activeChanged = _folio.agentRunController.applyRunsSnapshot(
       activeRuns,
-      recentRuns,
+      recentRuns ?? const <EngineAgentRun>[],
       snapshotSeq: snapshotSeq,
       preserveStarted: true,
     );
+    if (fetchRecentRuns) {
+      _ses
+        ..fullAgentRunsLoaded = true
+        ..recentRunsStale = false;
+    } else {
+      _ses
+        ..fullAgentRunsLoaded = false
+        ..recentRunsStale = true;
+    }
     _ses.powerStatus = power;
     if (snap != null &&
         isStillOn(threadId, generation) &&

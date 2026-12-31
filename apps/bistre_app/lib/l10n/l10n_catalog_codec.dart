@@ -62,8 +62,17 @@ class BistreLocaleCatalog {
   @visibleForTesting
   int get cachedEntryCount => _table?.cachedEntryCount ?? 0;
 
+  @visibleForTesting
+  bool get hasDecodedTable => _table?.hasDecodedTable ?? false;
+
+  bool get canRehydrateFromGzip => _table?.canRehydrateFromGzip ?? false;
+
   /// Clears any on-demand decoded UTF-8 string cache entries.
   void clearCache() => _table?.clearCache();
+
+  /// Releases decompressed UTF-8 byte, offset, and length buffers when the
+  /// catalog can rehydrate from gzip, and always clears the decode cache.
+  void evictDecodedTable() => _table?.evictDecodedTable();
 
   /// Returns the non-empty message for [key], or `null` if absent or empty.
   String? lookup(L10nKey key) {
@@ -97,8 +106,19 @@ final class _Utf8Table {
   final Map<int, String> _cache = <int, String>{};
 
   int get cachedEntryCount => _cache.length;
+  bool get hasDecodedTable =>
+      _bytes != null || _offsets != null || _lengths != null;
+  bool get canRehydrateFromGzip => _gzipLatin1 != null;
 
   void clearCache() => _cache.clear();
+
+  void evictDecodedTable() {
+    _cache.clear();
+    if (_gzipLatin1 == null) return;
+    _bytes = null;
+    _offsets = null;
+    _lengths = null;
+  }
 
   void _ensureDecoded() {
     if (_offsets != null) return;
@@ -107,7 +127,6 @@ final class _Utf8Table {
     _bytes = parsed.bytes;
     _offsets = parsed.offsets;
     _lengths = parsed.lengths;
-    _gzipLatin1 = null;
   }
 
   int get length {
