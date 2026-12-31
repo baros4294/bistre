@@ -21,6 +21,7 @@ class CiPlannerTests(unittest.TestCase):
     def test_pr_routing_keeps_windows_off_prs(self) -> None:
         core = ci_planner.plan_changes(["crates/bistre-core/src/lib.rs"], is_main=False)
         self.assertTrue(core["rust"])
+        self.assertFalse(core["windows_clippy"])
         self.assertFalse(core["bistre_tool"])
         self.assertTrue(core["flutter"])
         self.assertTrue(core["android_clippy"])
@@ -35,10 +36,21 @@ class CiPlannerTests(unittest.TestCase):
             is_main=False,
         )
         self.assertTrue(win_pr["rust"])
+        self.assertTrue(win_pr["windows_clippy"])
         self.assertTrue(win_pr["flutter"])
         self.assertFalse(win_pr["windows_rust"])
         self.assertFalse(win_pr["windows_desktop"])
         self.assertFalse(win_pr["packaging"])
+
+        for path in (
+            "crates/bistre-ffi/src/lib.rs",
+            "crates/bistre-daemon/src/main.rs",
+            "crates/bistre-crypto/src/containment_win32.rs",
+            "crates/bistre-core/Cargo.toml",
+            "Cargo.toml",
+        ):
+            routed = ci_planner.plan_changes([path], is_main=False)
+            self.assertTrue(routed["windows_clippy"], f"expected windows_clippy=True for {path}")
 
     def test_pr_ui_android_doc_routing(self) -> None:
         ui_pr = ci_planner.plan_changes(["apps/bistre_app/lib/app.dart"], is_main=False)
@@ -79,6 +91,7 @@ class CiPlannerTests(unittest.TestCase):
 
         main_tool = ci_planner.plan_changes(["tools/bistre-tool/src/main.rs"], is_main=True)
         self.assertTrue(main_tool["rust"])
+        self.assertTrue(main_tool["windows_clippy"])
         self.assertTrue(main_tool["bistre_tool"])
         self.assertTrue(main_tool["windows_rust"])
         self.assertFalse(main_tool["flutter"])
@@ -141,6 +154,7 @@ class CiPlannerTests(unittest.TestCase):
             pr_written = dict(ln.split("=", 1) for ln in out_pr.read_text(encoding="utf-8").splitlines() if "=" in ln)
             self.assertEqual(pr_written, json.loads(proc_pr.stdout)["outputs"])
             self.assertEqual(pr_written["rust"], "true")
+            self.assertEqual(pr_written["windows_clippy"], "true")
             self.assertEqual(pr_written["bistre_tool"], "true")
             self.assertEqual(pr_written["packaging"], "true")
             self.assertEqual(pr_written["windows_rust"], "false")
@@ -154,6 +168,7 @@ class CiPlannerTests(unittest.TestCase):
             )
             sched_written = dict(ln.split("=", 1) for ln in out_sched.read_text(encoding="utf-8").splitlines() if "=" in ln)
             self.assertEqual(sched_written["bistre_tool"], "true")
+            self.assertEqual(sched_written["windows_clippy"], "true")
             self.assertEqual(sched_written["windows_rust"], "true")
             self.assertEqual(sched_written["windows_desktop"], "true")
             self.assertEqual(sched_written["nightly_audit"], "true")

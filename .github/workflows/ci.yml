@@ -49,6 +49,7 @@ jobs:
       contents: read # checkout repository history to plan affected jobs
     outputs:
       rust: ${{ steps.plan.outputs.rust }}
+      windows_clippy: ${{ steps.plan.outputs.windows_clippy }}
       bistre_tool: ${{ steps.plan.outputs.bistre_tool }}
       workflow_checks: ${{ steps.plan.outputs.workflow_checks }}
       packaging: ${{ steps.plan.outputs.packaging }}
@@ -217,13 +218,13 @@ jobs:
           tool: zizmor@1.33.1
       - name: Restore cached MinGW packages
         id: mingw-cache
-        if: needs.plan.outputs.rust == 'true'
+        if: needs.plan.outputs.windows_clippy == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bistre-mingw-debs
           key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Install MinGW C compiler for Windows cross-clippy
-        if: needs.plan.outputs.rust == 'true'
+        if: needs.plan.outputs.windows_clippy == 'true'
         shell: bash
         env:
           APT_CACHE_HIT: ${{ steps.mingw-cache.outputs.cache-hit }}
@@ -236,7 +237,7 @@ jobs:
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: rustfmt,clippy
-          target: x86_64-pc-windows-gnu
+          target: ${{ needs.plan.outputs.windows_clippy == 'true' && 'x86_64-pc-windows-gnu' || '' }}
           cache-shared-key: rust-linux-lint-v1-ubuntu-24.04
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
@@ -307,9 +308,11 @@ jobs:
             [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ] && fail=$rc
           done
           exit "$fail"
-      - name: Run Linux Rust fmt, deny, FFI isolation, clippy, and Windows cross-clippy
+      - name: Run Linux Rust fmt, deny, FFI isolation, clippy, and conditional Windows cross-clippy
         if: needs.plan.outputs.rust == 'true'
         shell: bash
+        env:
+          RUN_WINDOWS_CLIPPY: ${{ needs.plan.outputs.windows_clippy }}
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/rust-lint-par"
@@ -326,12 +329,16 @@ jobs:
           done
           [ "$fail" -eq 0 ] || exit "$fail"
 
-          echo "::group::Clippy Linux and Windows cross-check"
+          echo "::group::Clippy Linux"
           cargo clippy --locked --workspace --features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests" --all-targets -- -D warnings
           cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
-          cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings
-          cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
           echo "::endgroup::"
+          if [ "${RUN_WINDOWS_CLIPPY:-false}" = "true" ]; then
+            echo "::group::Clippy Windows cross-check"
+            cargo clippy --locked --target x86_64-pc-windows-gnu --workspace --all-targets -- -D warnings
+            cargo clippy --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+            echo "::endgroup::"
+          fi
       - name: Save cached bistre-tool binary on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.tool-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -345,26 +352,22 @@ jobs:
           path: ~/.local/share/bistre-ci-security-tools
           key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
       - name: Save cached MinGW packages on main
-        if: needs.plan.outputs.rust == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.windows_clippy == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bistre-mingw-debs
           key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04
 
-  linux-rust-test:
-    name: Linux Rust Test
+  linux-rust-test-build:
+    name: Linux Rust Test Build
     needs: [plan]
     if: needs.plan.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     env:
       CARGO_PROFILE_TEST_DEBUG: "0"
     permissions:
-      contents: read # checkout repository for sharded Linux Rust nextest and doctest suites
+      contents: read # checkout repository to compile Linux Rust nextest archives and run workspace doctests
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -387,15 +390,14 @@ jobs:
         with:
           cache-shared-key: rust-linux-test-v1-ubuntu-24.04
           cache-workspace-crates: "false"
-          cache-save-if: ${{ matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
           install-tools: cargo-nextest@0.9.152
-      - name: Run sharded Linux Rust nextest suite
+      - name: Build Linux Rust nextest archives and run workspace doctests
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
           PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
-          SHARD: ${{ matrix.shard }}
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
         run: |
           set -euo pipefail
@@ -405,32 +407,167 @@ jobs:
             nextest_profile="ci"
             heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
           fi
+          archive_dir="${RUNNER_TEMP}/linux-nextest-archives"
+          rm -rf "$archive_dir"; mkdir -p "$archive_dir"
 
-          echo "::group::Rust workspace nextest shard ${SHARD}/2"
-          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace --exclude bistre-tool --partition "hash:${SHARD}/2"
+          echo "::group::Archive Linux Rust workspace nextest suite"
+          cargo nextest archive --locked --profile "$nextest_profile" "${heavy_args[@]}" \
+            --workspace --exclude bistre-tool \
+            --archive-file "${archive_dir}/workspace.tar.zst"
           echo "::endgroup::"
 
-          if [ "$SHARD" = "2" ]; then
-            echo "::group::Rust FFI in-process nextest suite"
-            cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
+          echo "::group::Archive Linux Rust FFI in-process nextest suite"
+          cargo nextest archive --locked --profile "$nextest_profile" \
+            -p bistre-ffi --features in-process-engine \
+            --archive-file "${archive_dir}/ffi-inproc.tar.zst"
+          echo "::endgroup::"
+
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "${PR_SCOPED_DISPATCH:-false}" != "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; }; then
+            echo "::group::Rust workspace doctests"
+            cargo test --doc --locked --workspace --exclude bistre-tool
             echo "::endgroup::"
-            if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "${GITHUB_REF:-}" = "refs/heads/main" ] && [ "${PR_SCOPED_DISPATCH:-false}" != "true" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; }; }; then
-              echo "::group::Rust workspace doctests"
-              cargo test --doc --locked --workspace --exclude bistre-tool
-              echo "::endgroup::"
-            fi
           fi
+      - name: Upload Linux Rust nextest archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-rust-nextest-archives
+          path: ${{ runner.temp }}/linux-nextest-archives/*.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
       - name: Save cached mold linker packages on main
-        if: matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.mold-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.mold-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bistre-mold-debs
           key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
 
+  linux-rust-test:
+    name: Linux Rust Test
+    needs: [plan, linux-rust-test-build]
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    permissions:
+      contents: read # checkout repository fixtures and nextest config for archive execution
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Download Linux Rust nextest archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-rust-nextest-archives
+          path: ${{ runner.temp }}/linux-nextest-archives
+      - name: Run sharded Linux Rust nextest suite from archive
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          nextest_profile="ci-fast"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
+            nextest_profile="ci"
+          fi
+          archive_dir="${RUNNER_TEMP}/linux-nextest-archives"
+
+          echo "::group::Rust workspace nextest shard ${SHARD}/2"
+          cargo-nextest nextest run --profile "$nextest_profile" \
+            --archive-file "${archive_dir}/workspace.tar.zst" \
+            --workspace-remap . \
+            --extract-to . \
+            --extract-overwrite \
+            --partition "hash:${SHARD}/2"
+          echo "::endgroup::"
+
+          if [ "$SHARD" = "2" ]; then
+            echo "::group::Rust FFI in-process nextest suite"
+            cargo-nextest nextest run --profile "$nextest_profile" \
+              --archive-file "${archive_dir}/ffi-inproc.tar.zst" \
+              --workspace-remap . \
+              --extract-to . \
+              --extract-overwrite
+            echo "::endgroup::"
+          fi
+
+  linux-desktop-rust-build:
+    name: Linux Desktop Rust Build
+    needs: [plan]
+    if: needs.plan.outputs.flutter == 'true' && needs.plan.outputs.rust == 'true' && needs.plan.outputs.nightly_audit != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout repository to compile Linux CI bistre-daemon and libbistre_ffi.so once
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Restore cached Linux CI desktop Rust binaries
+        id: desktop-rust-bin-cache
+        uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          rust-version: ${{ env.RUST_VERSION }}
+          setup-rust-on-miss: "false"
+          build-on-miss: "false"
+      - name: Setup Rust toolchain for Linux CI desktop build
+        if: steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
+          linux-linker: mold
+      - name: Build Linux CI daemon and FFI binaries once
+        shell: bash
+        env:
+          DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f target/release/bistre-daemon ] && [ -f target/release/libbistre_ffi.so ]; then
+            echo "Using cached CI Linux daemon and FFI binaries."
+          else
+            CARGO_BUILD_JOBS="$(nproc)" env -u RUSTFLAGS \
+              bash .github/scripts/build-desktop-release.sh rust --platform linux --ci-fast
+          fi
+          chmod 0755 target/release/bistre-daemon
+      - name: Save cached Linux CI desktop Rust binaries on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          mode: save
+          rust-version: ${{ env.RUST_VERSION }}
+      - name: Upload Linux desktop Rust binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linux-desktop-rust-bins
+          path: |
+            target/release/bistre-daemon
+            target/release/libbistre_ffi.so
+          if-no-files-found: error
+          retention-days: 1
+
   linux-flutter-test:
     name: Linux Flutter Test
-    needs: [plan]
-    if: needs.plan.outputs.flutter == 'true'
+    needs: [plan, linux-desktop-rust-build]
+    if: >-
+      always() && !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.flutter == 'true' &&
+      (needs.linux-desktop-rust-build.result == 'success' || needs.linux-desktop-rust-build.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -460,8 +597,15 @@ jobs:
           key: dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock', 'analysis_options.yaml') }}
           restore-keys: |
             dart-analyzer-v2-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-
+      - name: Download compiled Linux desktop Rust binaries
+        if: needs.linux-desktop-rust-build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-desktop-rust-bins
+          path: target/release
       - name: Restore cached Linux CI desktop Rust binaries (read-only)
         id: desktop-rust-bin-cache
+        if: needs.linux-desktop-rust-build.result != 'success'
         uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           rust-version: ${{ env.RUST_VERSION }}
@@ -472,6 +616,7 @@ jobs:
         env:
           LINTS_BIN_CACHE_HIT: ${{ steps.lints-bin-cache.outputs.cache-hit }}
           DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
+          LINUX_RUST_BUILD_RESULT: ${{ needs.linux-desktop-rust-build.result }}
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/linux-flutter-test-par"
@@ -489,7 +634,9 @@ jobs:
           "./${lints_bin}" apps/bistre_app tools/bistre_lints >"${par_dir}/lints.log" 2>&1 & pids+=($!)
           dart analyze --fatal-infos --fatal-warnings analysis_options.yaml apps/bistre_app tools/bistre_lints >"${par_dir}/analyze.log" 2>&1 & pids+=($!)
           dart test tools/bistre_lints >"${par_dir}/ltest.log" 2>&1 & pids+=($!)
-          if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f target/release/libbistre_ffi.so ]; then
+          if [ "${LINUX_RUST_BUILD_RESULT:-}" = "success" ]; then
+            test -f target/release/libbistre_ffi.so
+          elif [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f target/release/libbistre_ffi.so ]; then
             (
               set -euo pipefail
               env -u RUSTFLAGS \
@@ -538,8 +685,12 @@ jobs:
 
   linux-desktop:
     name: Linux Desktop
-    needs: [plan]
-    if: needs.plan.outputs.flutter == 'true'
+    needs: [plan, linux-desktop-rust-build]
+    if: >-
+      always() && !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.flutter == 'true' &&
+      (needs.linux-desktop-rust-build.result == 'success' || needs.linux-desktop-rust-build.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -566,9 +717,15 @@ jobs:
         env:
           APT_CACHE_HIT: ${{ steps.linux-desktop-apt-cache.outputs.cache-hit }}
         run: bash .github/scripts/ci-helpers.sh apt-cached "${HOME}/.cache/bistre-linux-desktop-debs" clang cmake ninja-build libgtk-3-dev liblzma-dev lld
+      - name: Download compiled Linux desktop Rust binaries
+        if: needs.plan.outputs.nightly_audit != 'true' && needs.linux-desktop-rust-build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-desktop-rust-bins
+          path: target/release
       - name: Restore cached Linux CI desktop Rust binaries
         id: desktop-rust-bin-cache
-        if: needs.plan.outputs.nightly_audit != 'true'
+        if: needs.plan.outputs.nightly_audit != 'true' && needs.linux-desktop-rust-build.result != 'success'
         uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           rust-version: ${{ env.RUST_VERSION }}
@@ -582,12 +739,12 @@ jobs:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Setup Rust toolchain for CI fast-release build (fallback)
-        if: needs.plan.outputs.nightly_audit != 'true' && (steps.desktop-rust-bin-cache.outputs.cache-hit != 'true' || ((github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))) && steps.bistre-tool-bin-cache.outputs.cache-hit != 'true'))
+        if: needs.plan.outputs.nightly_audit != 'true' && ((needs.linux-desktop-rust-build.result != 'success' && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true') || ((github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')))) && steps.bistre-tool-bin-cache.outputs.cache-hit != 'true'))
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           cache-shared-key: rust-linux-ci-release-v1-ubuntu-24.04
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true')) }}
+          cache-save-if: "false"
           linux-linker: mold
       - name: Setup Rust toolchain for nightly shipping fat-LTO audit
         if: needs.plan.outputs.nightly_audit == 'true'
@@ -604,6 +761,7 @@ jobs:
           NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
           NEED_BISTRE_TOOL: ${{ needs.plan.outputs.nightly_audit == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true'))) }}
           DESKTOP_RUST_BIN_CACHE_HIT: ${{ steps.desktop-rust-bin-cache.outputs.cache-hit }}
+          LINUX_RUST_BUILD_RESULT: ${{ needs.linux-desktop-rust-build.result }}
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
         run: |
           set -euo pipefail
@@ -615,9 +773,9 @@ jobs:
             pids=()
             if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
               bash .github/scripts/build-desktop-release.sh rust --platform linux --check-symbols >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
-            elif [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f target/release/bistre-daemon ] && [ -f target/release/libbistre_ffi.so ]; then
+            elif { [ "${LINUX_RUST_BUILD_RESULT:-}" = "success" ] || [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ]; } && [ -f target/release/bistre-daemon ] && [ -f target/release/libbistre_ffi.so ]; then
               chmod 0755 target/release/bistre-daemon
-              echo "Using cached CI Linux daemon and FFI binaries." >"${par_dir}/rust-bin.log"
+              echo "Using prebuilt CI Linux daemon and FFI binaries." >"${par_dir}/rust-bin.log"
             else
               env -u RUSTFLAGS \
                 bash .github/scripts/build-desktop-release.sh rust --platform linux --ci-fast >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
@@ -696,15 +854,9 @@ jobs:
         with:
           path: ~/.cache/bistre-linux-desktop-debs
           key: linux-desktop-debs-v1-${{ runner.os }}-ubuntu-24.04
-      - name: Save cached Linux CI desktop Rust binaries on main
-        if: needs.plan.outputs.nightly_audit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/restore-linux-ffi # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          mode: save
-          rust-version: ${{ env.RUST_VERSION }}
 
   linux-android-lint-test:
-    name: Linux Android Lint & Test
+    name: Linux Android Lint and Test
     needs: [plan]
     if: needs.plan.outputs.android_clippy == 'true' || needs.plan.outputs.android_apk == 'true'
     runs-on: ubuntu-24.04
@@ -998,20 +1150,98 @@ jobs:
               raise SystemExit(1)
           PY
 
-  windows-rust:
-    name: Windows Rust
+  windows-rust-build:
+    name: Windows Rust Build
     needs: [plan]
     if: needs.plan.outputs.windows_rust == 'true'
     runs-on: windows-2025
     timeout-minutes: 25
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    permissions:
+      contents: read # checkout repository to compile Windows Rust nextest archives and nightly Clippy
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Exclude build and toolchain caches from Windows Defender
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
+      - name: Setup Rust toolchain, Windows dev cache, and cargo-nextest
+        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+        with:
+          components: ${{ needs.plan.outputs.nightly_audit == 'true' && 'clippy' || '' }}
+          cache-shared-key: rust-windows-dev-v1-windows-2025
+          cache-workspace-crates: "false"
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+          install-tools: cargo-nextest@0.9.152
+      - name: Build Windows Rust nextest archives and run nightly Clippy
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
+          RUN_BISTRE_TOOL: ${{ needs.plan.outputs.bistre_tool }}
+        run: |
+          set -euo pipefail
+          nextest_profile="ci-fast"
+          heavy_args=()
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
+            nextest_profile="ci"
+            heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
+          fi
+          archive_dir="${RUNNER_TEMP}/windows-nextest-archives"
+          rm -rf "$archive_dir"; mkdir -p "$archive_dir"
+
+          echo "::group::Archive Windows Rust workspace nextest suite"
+          cargo nextest archive --locked --profile "$nextest_profile" "${heavy_args[@]}" \
+            --workspace --exclude bistre-tool \
+            --archive-file "${archive_dir}/workspace.tar.zst"
+          echo "::endgroup::"
+
+          echo "::group::Archive Windows Rust FFI in-process nextest suite"
+          cargo nextest archive --locked --profile "$nextest_profile" \
+            -p bistre-ffi --features in-process-engine \
+            --archive-file "${archive_dir}/ffi-inproc.tar.zst"
+          echo "::endgroup::"
+
+          if [ "${RUN_BISTRE_TOOL:-false}" = "true" ]; then
+            echo "::group::Archive Windows bistre-tool nextest suite"
+            cargo nextest archive --locked --profile "$nextest_profile" \
+              -p bistre-tool \
+              --archive-file "${archive_dir}/bistre-tool.tar.zst"
+            echo "::endgroup::"
+          fi
+
+          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+            echo "::group::Native Windows Clippy (nightly)"
+            cargo clippy --locked --workspace --all-targets -- -D warnings
+            cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
+            echo "::endgroup::"
+          fi
+      - name: Upload Windows Rust nextest archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-rust-nextest-archives
+          path: ${{ runner.temp }}/windows-nextest-archives/*.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  windows-rust:
+    name: Windows Rust
+    needs: [plan, windows-rust-build]
+    if: needs.plan.outputs.windows_rust == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    env:
-      CARGO_PROFILE_TEST_DEBUG: "0"
     permissions:
-      contents: read # checkout repository for sharded native Windows Rust nextest suite and nightly Clippy
+      contents: read # checkout repository fixtures and nextest config for archive execution
     steps:
       - name: Checkout repository (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1027,48 +1257,59 @@ jobs:
       - name: Exclude build and toolchain caches from Windows Defender
         shell: pwsh
         run: pwsh -NoProfile -File .github/scripts/exclude-windows-defender.ps1
-      - name: Setup Rust toolchain, Windows dev cache, and cargo-nextest
-        uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
+      - name: Ensure unzip shim (Windows)
+        shell: bash
+        run: bash .github/scripts/ensure-windows-unzip.sh
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
-          components: ${{ matrix.shard == 2 && needs.plan.outputs.nightly_audit == 'true' && 'clippy' || '' }}
-          cache-shared-key: rust-windows-dev-v1-windows-2025
-          cache-workspace-crates: "false"
-          cache-save-if: ${{ matrix.shard == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
-          install-tools: cargo-nextest@0.9.152
-      - name: Run sharded Windows Rust nextest suite and nightly Clippy
+          tool: cargo-nextest@0.9.152
+      - name: Download Windows Rust nextest archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-rust-nextest-archives
+          path: ${{ runner.temp }}/windows-nextest-archives
+      - name: Run sharded Windows Rust nextest suite from archive
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
-          NIGHTLY_AUDIT: ${{ needs.plan.outputs.nightly_audit }}
           RUN_BISTRE_TOOL: ${{ needs.plan.outputs.bistre_tool }}
           SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           nextest_profile="ci-fast"
-          heavy_args=()
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "merge_group" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
             nextest_profile="ci"
-            heavy_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
           fi
+          archive_dir="${RUNNER_TEMP}/windows-nextest-archives"
+
           echo "::group::Windows nextest shard ${SHARD}/2"
-          cargo nextest run --locked --profile "$nextest_profile" "${heavy_args[@]}" --workspace --exclude bistre-tool --partition "hash:${SHARD}/2"
+          cargo-nextest nextest run --profile "$nextest_profile" \
+            --archive-file "${archive_dir}/workspace.tar.zst" \
+            --workspace-remap . \
+            --extract-to . \
+            --extract-overwrite \
+            --partition "hash:${SHARD}/2"
           echo "::endgroup::"
+
           if [ "$SHARD" = "2" ]; then
             if [ "${RUN_BISTRE_TOOL:-false}" = "true" ]; then
               echo "::group::Windows bistre-tool nextest suite"
-              cargo nextest run --locked --profile "$nextest_profile" -p bistre-tool
+              cargo-nextest nextest run --profile "$nextest_profile" \
+                --archive-file "${archive_dir}/bistre-tool.tar.zst" \
+                --workspace-remap . \
+                --extract-to . \
+                --extract-overwrite
               echo "::endgroup::"
             fi
             echo "::group::Windows FFI in-process nextest suite"
-            cargo nextest run --locked --profile "$nextest_profile" -p bistre-ffi --features in-process-engine
+            cargo-nextest nextest run --profile "$nextest_profile" \
+              --archive-file "${archive_dir}/ffi-inproc.tar.zst" \
+              --workspace-remap . \
+              --extract-to . \
+              --extract-overwrite
             echo "::endgroup::"
-            if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
-              echo "::group::Native Windows Clippy (nightly)"
-              cargo clippy --locked --workspace --all-targets -- -D warnings
-              cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings
-              echo "::endgroup::"
-            fi
           fi
 
   windows-desktop:
@@ -1093,6 +1334,7 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           target: windows
+          pub-get: false
       - name: Restore cached Windows CI desktop Rust binaries
         id: desktop-rust-bin-cache
         if: needs.plan.outputs.nightly_audit != 'true'
@@ -1134,6 +1376,30 @@ jobs:
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/win-desktop-par"
           rm -rf "$par_dir"; mkdir -p "$par_dir"
+
+          rust_active=false
+          need_tool_build=false
+          if [ ! -f target/release/bistre-tool.exe ]; then
+            need_tool_build=true
+            rust_active=true
+          fi
+          if [ "${NIGHTLY_AUDIT:-false}" = "true" ] || [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f target/release/bistre-daemon.exe ] || [ ! -f target/release/bistre_ffi.dll ]; then
+            rust_active=true
+          fi
+
+          if [ "$rust_active" = "true" ]; then
+            flutter_cmake_jobs=2
+            flutter_cl_flags="/MP2"
+          else
+            flutter_cmake_jobs=4
+            flutter_cl_flags="/MP4"
+          fi
+          if [ "$need_tool_build" = "true" ]; then
+            ci_fast_jobs=2
+          else
+            ci_fast_jobs=3
+          fi
+
           (
             set -euo pipefail
             pids=()
@@ -1142,13 +1408,13 @@ jobs:
             elif [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f target/release/bistre-daemon.exe ] && [ -f target/release/bistre_ffi.dll ]; then
               echo "Using cached CI Windows daemon and FFI binaries." >"${par_dir}/rust-bin.log"
             else
-              env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
+              CARGO_BUILD_JOBS="$ci_fast_jobs" env -u RUSTFLAGS bash .github/scripts/build-desktop-release.sh rust --platform windows --ci-fast >"${par_dir}/rust-bin.log" 2>&1 & pids+=($!)
             fi
-            if [ ! -f target/release/bistre-tool.exe ]; then
+            if [ "$need_tool_build" = "true" ]; then
               mkdir -p target/release
               (
                 set -euo pipefail
-                CARGO_TARGET_DIR=target-tool env -u RUSTFLAGS cargo build --locked --profile release-ci -p bistre-tool
+                CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR=target-tool env -u RUSTFLAGS cargo build --locked --profile release-ci -p bistre-tool
                 cp -f target-tool/release-ci/bistre-tool.exe target/release/bistre-tool.exe
               ) >"${par_dir}/tool-bin.log" 2>&1 & pids+=($!)
             fi
@@ -1156,7 +1422,16 @@ jobs:
             for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
             exit "$rc"
           ) >"${par_dir}/rust.log" 2>&1 & pid_rust=$!
-          bash .github/scripts/build-desktop-release.sh flutter --platform windows >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
+
+          (
+            set -euo pipefail
+            if ! flutter pub get --enforce-lockfile --offline; then
+              bash .github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+            fi
+            CMAKE_BUILD_PARALLEL_LEVEL="$flutter_cmake_jobs" CL="$flutter_cl_flags" \
+              bash .github/scripts/build-desktop-release.sh flutter --platform windows
+          ) >"${par_dir}/flutter.log" 2>&1 & pid_fl=$!
+
           rc_rust=0; wait "$pid_rust" || rc_rust=$?
           rc_fl=0; wait "$pid_fl" || rc_fl=$?
           for pair in "rust-bin:Windows Rust build" "tool-bin:Windows bistre-tool" "rust:Rust runner" "flutter:Flutter Windows bundle"; do
@@ -1182,18 +1457,9 @@ jobs:
           BISTRE_VAULT_PASSPHRASE: ci-test-only-vault-passphrase
         run: |
           set -euo pipefail
-          echo "::group::Live Windows Rust C-ABI FFI round-trip test"
-          (
-            cd apps/bistre_app
-            BISTRE_FFI_LIB="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")" \
-            BISTRE_DAEMON_EXE="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre-daemon.exe")" \
-              flutter test --no-pub test/ffi_roundtrip_test.dart
-          )
-          echo "::endgroup::"
+          par_dir="${RUNNER_TEMP}/win-smoke-par"
+          rm -rf "$par_dir"; mkdir -p "$par_dir"
 
-          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
-            ./target/release/bistre-tool.exe size-check
-          fi
           self_test_ps1="${RUNNER_TEMP}/run-self-test.ps1"
           cat <<'PS1' > "$self_test_ps1"
           $ErrorActionPreference = "Stop"
@@ -1212,7 +1478,26 @@ jobs:
           if (Test-Path $errLog) { Get-Content $errLog }
           if ($p.ExitCode -ne 0) { throw "bistre_app.exe --self-test failed with exit code $($p.ExitCode)" }
           PS1
-          pwsh -NoProfile -File "$self_test_ps1"
+
+          (
+            cd apps/bistre_app
+            BISTRE_FFI_LIB="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre_ffi.dll")" \
+            BISTRE_DAEMON_EXE="$(cygpath -m "${GITHUB_WORKSPACE}/target/release/bistre-daemon.exe")" \
+              flutter test --no-pub test/ffi_roundtrip_test.dart
+          ) >"${par_dir}/ffi.log" 2>&1 & pid_ffi=$!
+
+          pwsh -NoProfile -File "$self_test_ps1" >"${par_dir}/self-test.log" 2>&1 & pid_self=$!
+
+          rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
+          rc_self=0; wait "$pid_self" || rc_self=$?
+          echo "::group::Live Windows Rust C-ABI FFI round-trip test"; cat "${par_dir}/ffi.log"; echo "::endgroup::"
+          echo "::group::Windows release app --self-test"; cat "${par_dir}/self-test.log"; echo "::endgroup::"
+          [ "$rc_ffi" -eq 0 ] || exit "$rc_ffi"
+          [ "$rc_self" -eq 0 ] || exit "$rc_self"
+
+          if [ "${NIGHTLY_AUDIT:-false}" = "true" ]; then
+            ./target/release/bistre-tool.exe size-check
+          fi
           ./target/release/bistre-tool.exe perf --mode smoke
       - name: Save cached Windows CI desktop Rust binaries on main
         if: needs.plan.outputs.nightly_audit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'
@@ -1280,12 +1565,15 @@ jobs:
     needs:
       - plan
       - linux-rust-lint
+      - linux-rust-test-build
       - linux-rust-test
+      - linux-desktop-rust-build
       - linux-flutter-test
       - linux-desktop
       - linux-android-lint-test
       - linux-android-apk
       - linux-callgrind
+      - windows-rust-build
       - windows-rust
       - windows-desktop
       - nightly-release-audit
@@ -1293,7 +1581,10 @@ jobs:
       RES_PLAN: ${{ needs.plan.result }}
       RES_LINUX_RUST_LINT: ${{ needs.linux-rust-lint.result }}
       PLAN_LINUX_RUST_TEST: ${{ needs.plan.outputs.rust }}
+      RES_LINUX_RUST_TEST_BUILD: ${{ needs.linux-rust-test-build.result }}
       RES_LINUX_RUST_TEST: ${{ needs.linux-rust-test.result }}
+      PLAN_LINUX_DESKTOP_RUST_BUILD: ${{ needs.plan.outputs.flutter == 'true' && needs.plan.outputs.rust == 'true' && needs.plan.outputs.nightly_audit != 'true' }}
+      RES_LINUX_DESKTOP_RUST_BUILD: ${{ needs.linux-desktop-rust-build.result }}
       PLAN_LINUX_FLUTTER: ${{ needs.plan.outputs.flutter }}
       RES_LINUX_FLUTTER_TEST: ${{ needs.linux-flutter-test.result }}
       RES_LINUX_DESKTOP: ${{ needs.linux-desktop.result }}
@@ -1304,6 +1595,7 @@ jobs:
       PLAN_LINUX_CALLGRIND: ${{ needs.plan.outputs.callgrind }}
       RES_LINUX_CALLGRIND: ${{ needs.linux-callgrind.result }}
       PLAN_WINDOWS_RUST: ${{ needs.plan.outputs.windows_rust }}
+      RES_WINDOWS_RUST_BUILD: ${{ needs.windows-rust-build.result }}
       RES_WINDOWS_RUST: ${{ needs.windows-rust.result }}
       PLAN_WINDOWS_DESKTOP: ${{ needs.plan.outputs.windows_desktop }}
       RES_WINDOWS_DESKTOP: ${{ needs.windows-desktop.result }}
@@ -1318,12 +1610,15 @@ jobs:
           rows = [
               ("plan", True, os.environ.get("RES_PLAN", "")),
               ("linux-rust-lint", True, os.environ.get("RES_LINUX_RUST_LINT", "")),
+              ("linux-rust-test-build", os.environ.get("PLAN_LINUX_RUST_TEST") == "true", os.environ.get("RES_LINUX_RUST_TEST_BUILD", "")),
               ("linux-rust-test", os.environ.get("PLAN_LINUX_RUST_TEST") == "true", os.environ.get("RES_LINUX_RUST_TEST", "")),
+              ("linux-desktop-rust-build", os.environ.get("PLAN_LINUX_DESKTOP_RUST_BUILD") == "true", os.environ.get("RES_LINUX_DESKTOP_RUST_BUILD", "")),
               ("linux-flutter-test", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_FLUTTER_TEST", "")),
               ("linux-desktop", os.environ.get("PLAN_LINUX_FLUTTER") == "true", os.environ.get("RES_LINUX_DESKTOP", "")),
               ("linux-android-lint-test", os.environ.get("PLAN_LINUX_ANDROID_LINT_TEST") == "true", os.environ.get("RES_LINUX_ANDROID_LINT_TEST", "")),
               ("linux-android-apk", os.environ.get("PLAN_LINUX_ANDROID_APK") == "true", os.environ.get("RES_LINUX_ANDROID_APK", "")),
               ("linux-callgrind", os.environ.get("PLAN_LINUX_CALLGRIND") == "true", os.environ.get("RES_LINUX_CALLGRIND", "")),
+              ("windows-rust-build", os.environ.get("PLAN_WINDOWS_RUST") == "true", os.environ.get("RES_WINDOWS_RUST_BUILD", "")),
               ("windows-rust", os.environ.get("PLAN_WINDOWS_RUST") == "true", os.environ.get("RES_WINDOWS_RUST", "")),
               ("windows-desktop", os.environ.get("PLAN_WINDOWS_DESKTOP") == "true", os.environ.get("RES_WINDOWS_DESKTOP", "")),
               ("nightly-release-audit", os.environ.get("PLAN_NIGHTLY") == "true", os.environ.get("RES_NIGHTLY", "")),

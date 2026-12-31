@@ -12,6 +12,7 @@ from typing import Dict, Iterable, Sequence
 
 PLAN_KEYS = (
     "rust",
+    "windows_clippy",
     "bistre_tool",
     "workflow_checks",
     "packaging",
@@ -38,6 +39,13 @@ ANDROID_RUST_PREFIXES = (
     "crates/bistre-storage/", "crates/bistre-core/", "crates/bistre-ffi/",
 )
 CALLGRIND_PREFIXES = ("crates/bistre-core/", "crates/bistre-storage/", "crates/bistre-protocol/")
+WINDOWS_CLIPPY_PREFIXES = (
+    "crates/bistre-ffi/",
+    "crates/bistre-daemon/",
+    "crates/bistre-ipc-client/",
+    "crates/bistre-core/src/platform/",
+    "crates/bistre-core/src/daemon/",
+)
 
 
 def is_pr_scoped_dispatch(event: str, base_ref: str, pr_number: str) -> bool:
@@ -71,6 +79,7 @@ def is_non_guarded_doc(path: str) -> bool:
 def _full_plan(*, include_windows: bool, nightly_audit: bool) -> Dict[str, bool]:
     return {
         "rust": True,
+        "windows_clippy": True,
         "bistre_tool": True,
         "workflow_checks": True,
         "packaging": True,
@@ -96,18 +105,18 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
         if f.startswith(".github/"):
             plan["workflow_checks"] = True
             if f in (".github/workflows/ci.yml", ".github/scripts/ci_planner.py", ".github/scripts/install-rust.sh", ".github/scripts/with-download-retry.sh"):
-                for k in ("rust", "flutter", "android_clippy", "android_apk", "callgrind"):
+                for k in ("rust", "windows_clippy", "flutter", "android_clippy", "android_apk", "callgrind"):
                     plan[k] = True
             elif "android" in f or "gradle" in f:
                 plan["android_clippy"] = plan["android_apk"] = True
             elif f.startswith(".github/actions/setup-flutter/") or f.endswith("build-desktop-release.sh"):
                 plan["flutter"] = True
             elif f.startswith(".github/actions/setup-rust/") or f.endswith("ci-helpers.sh"):
-                plan["rust"] = plan["flutter"] = True
+                plan["rust"] = plan["windows_clippy"] = plan["flutter"] = True
             elif "windows" in f:
                 plan["windows_rust"] = plan["windows_desktop"] = True
         if f in ROOT_CARGO_FILES or f.startswith((".cargo/", ".config/")):
-            for k in ("rust", "bistre_tool", "workflow_checks", "flutter", "android_clippy", "callgrind"):
+            for k in ("rust", "windows_clippy", "bistre_tool", "workflow_checks", "flutter", "android_clippy", "callgrind"):
                 plan[k] = True
             if f in ANDROID_APK_CARGO_FILES or f.startswith((".cargo/", ".config/")):
                 plan["android_apk"] = True
@@ -117,6 +126,14 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
                 plan["bistre_tool"] = True
             if f.startswith("crates/"):
                 plan["flutter"] = True
+            f_lower = f.lower()
+            if (
+                f.startswith(WINDOWS_CLIPPY_PREFIXES)
+                or f.endswith("Cargo.toml")
+                or "win32" in f_lower
+                or "windows" in f_lower
+            ):
+                plan["windows_clippy"] = True
         if f.startswith(ANDROID_RUST_PREFIXES):
             plan["android_clippy"] = True
         if f.startswith(CALLGRIND_PREFIXES) or f == ".guard/callgrind_baseline.json":
@@ -135,6 +152,7 @@ def plan_changes(files: Sequence[str], *, is_main: bool = False) -> Dict[str, bo
 
     # Windows runs only on main, merge_group, schedule, and full dispatch (off PRs).
     if is_main:
+        plan["windows_clippy"] = plan["windows_clippy"] or plan["rust"]
         plan["windows_rust"] = plan["windows_rust"] or plan["rust"]
         plan["windows_desktop"] = plan["windows_desktop"] or plan["flutter"]
     else:
