@@ -18,11 +18,13 @@ use crate::voice::LiveTarget;
 use crate::voice::MAX_WS_FRAME_BYTES;
 
 #[cfg(windows)]
-use super::winhttp_async::{AsyncWinHttpRequest, AsyncWinHttpWs, WsAsyncContext};
+use super::winhttp_async::AsyncWinHttpRequest;
 #[cfg(windows)]
 use super::winhttp_ffi::{
     add_request_headers, connect, open_async_session, open_request, prepare_ws_upgrade,
 };
+#[cfg(windows)]
+use super::winhttp_ws_async::{AsyncWinHttpWs, WsAsyncContext};
 use super::winhttp_ws_state::{ERROR_WINHTTP_TIMEOUT, WsChunkAction, process_ws_chunk};
 
 /// Active asynchronous `WinHTTP` WebSocket session for `wss://` live voice sessions on Windows.
@@ -129,8 +131,7 @@ async fn connect_winhttp_ws_async(
     if status != 101 {
         return Err(crate::tool_spill::err_provider(format!("ws_http_{status}")));
     }
-    let ws = async_req
-        .complete_ws_upgrade()
+    let ws = AsyncWinHttpWs::complete_upgrade(async_req)
         .map_err(|_| crate::tool_spill::err_provider("ws_upgrade_failed"))?;
     Ok(WinHttpWsSession { ws })
 }
