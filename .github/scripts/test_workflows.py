@@ -176,13 +176,15 @@ save()
 
 _REQUIRED_CI_JOBS = (
     "Linux Rust Lint",
+    "Linux Rust Test Build",
     "Linux Rust Test (1)",
     "Linux Rust Test (2)",
     "Linux Flutter Test",
     "Linux Desktop",
-    "Linux Android Lint & Test",
+    "Linux Android Lint and Test",
     "Linux Android APK",
     "Linux Callgrind",
+    "Windows Rust Build",
     "Windows Rust (1)",
     "Windows Rust (2)",
     "Windows Desktop",
@@ -1182,10 +1184,17 @@ class WorkflowBehaviorTests(unittest.TestCase):
         rust_dups = {p: sorted(js) for p, js in rust_writers.items() if len(js) > 1}
         self.assertEqual(rust_dups, {}, f"duplicate rust cache writers in ci.yml: {rust_dups}")
 
+        # No workflow or job display name may contain an ampersand (&).
+        for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
+            wf_doc = yaml.safe_load(wf_path.read_text(encoding="utf-8")) or {}
+            self.assertNotIn("&", str(wf_doc.get("name") or ""), f"{wf_path.name} workflow name contains '&'")
+            for jid, jdef in (wf_doc.get("jobs") or {}).items():
+                self.assertNotIn("&", str(jdef.get("name") or ""), f"{wf_path.name}:{jid} job name contains '&'")
+
         self.assertNotIn("linux-android", ci["jobs"])
         lint_job = ci["jobs"]["linux-android-lint-test"]
         apk_job = ci["jobs"]["linux-android-apk"]
-        self.assertEqual(lint_job["name"], "Linux Android Lint & Test")
+        self.assertEqual(lint_job["name"], "Linux Android Lint and Test")
         self.assertEqual(apk_job["name"], "Linux Android APK")
         self.assertEqual(lint_job["needs"], ["plan"])
         self.assertEqual(apk_job["needs"], ["plan"])
@@ -1288,49 +1297,89 @@ class WorkflowBehaviorTests(unittest.TestCase):
 
         self.assertNotIn("linux-rust", ci["jobs"])
         self.assertIn("linux-rust-lint", ci["jobs"])
+        self.assertIn("linux-rust-test-build", ci["jobs"])
         self.assertIn("linux-rust-test", ci["jobs"])
+        self.assertIn("linux-desktop-rust-build", ci["jobs"])
         lint_job = ci["jobs"]["linux-rust-lint"]
+        test_build_job = ci["jobs"]["linux-rust-test-build"]
         test_job = ci["jobs"]["linux-rust-test"]
+        desktop_rust_job = ci["jobs"]["linux-desktop-rust-build"]
         self.assertEqual(lint_job["name"], "Linux Rust Lint")
+        self.assertEqual(test_build_job["name"], "Linux Rust Test Build")
         self.assertEqual(test_job["name"], "Linux Rust Test")
+        self.assertEqual(desktop_rust_job["name"], "Linux Desktop Rust Build")
+        self.assertEqual(test_job["needs"], ["plan", "linux-rust-test-build"])
         self.assertEqual((test_job.get("strategy") or {}).get("fail-fast"), False)
         self.assertEqual(((test_job.get("strategy") or {}).get("matrix") or {}).get("shard"), [1, 2])
         for step in test_job.get("steps") or []:
             uses = str(step.get("uses") or "")
-            if "actions/cache/save@" in uses:
-                self.assertIn("matrix.shard == 1", str(step.get("if") or ""))
+            self.assertNotIn("./.github/actions/setup-rust", uses)
+            self.assertNotIn("actions/cache/save@", uses)
+        for step in test_build_job.get("steps") or []:
+            uses = str(step.get("uses") or "")
             if "./.github/actions/setup-rust" in uses:
-                self.assertIn("matrix.shard == 1", str((step.get("with") or {}).get("cache-save-if") or ""))
                 self.assertNotIn("components", step.get("with") or {})
                 self.assertNotIn("target", step.get("with") or {})
                 self.assertNotIn("cargo-deny", str((step.get("with") or {}).get("install-tools") or ""))
         lint_text = yaml.safe_dump(lint_job)
+        test_build_text = yaml.safe_dump(test_build_job)
         test_text = yaml.safe_dump(test_job)
+        test_build_runs = "\n".join(str(s.get("run") or "") for s in (test_build_job.get("steps") or []))
         test_runs = "\n".join(str(s.get("run") or "") for s in (test_job.get("steps") or []))
         self.assertNotIn("mold-debs", lint_text)
         self.assertNotIn("cargo-nextest", lint_text)
-        self.assertNotIn("mingw-debs", test_text)
-        self.assertNotIn("x86_64-pc-windows-gnu", test_text)
-        self.assertNotIn("bistre-tool-bin", test_text)
-        self.assertIn("--workspace --exclude bistre-tool --partition", test_runs)
-        self.assertIn("cargo test --doc --locked --workspace --exclude bistre-tool", test_runs)
+        self.assertIn("needs.plan.outputs.windows_clippy", lint_text)
+        self.assertNotIn("mingw-debs", test_build_text)
+        self.assertNotIn("x86_64-pc-windows-gnu", test_build_text)
+        self.assertNotIn("bistre-tool-bin", test_build_text)
+        self.assertNotIn("mold-debs", test_text)
+        self.assertIn("cargo nextest archive", test_build_runs)
+        self.assertIn("--workspace --exclude bistre-tool", test_build_runs)
+        self.assertIn("-p bistre-ffi --features in-process-engine", test_build_runs)
+        self.assertIn("cargo test --doc --locked --workspace --exclude bistre-tool", test_build_runs)
+        self.assertIn("--archive-file", test_runs)
+        self.assertIn("--workspace-remap .", test_runs)
+        self.assertIn('--partition "hash:${SHARD}/2"', test_runs)
+
+        # Deduplicated Linux desktop Rust build feeds both linux-flutter-test and linux-desktop.
+        self.assertIn("linux-desktop-rust-build", ci["jobs"]["linux-flutter-test"]["needs"])
+        self.assertIn("linux-desktop-rust-build", ci["jobs"]["linux-desktop"]["needs"])
+        self.assertIn("needs.linux-desktop-rust-build.result == 'skipped'", str(ci["jobs"]["linux-flutter-test"].get("if") or ""))
+        self.assertIn("needs.linux-desktop-rust-build.result == 'skipped'", str(ci["jobs"]["linux-desktop"].get("if") or ""))
+
+        win_rust_build_job = ci["jobs"]["windows-rust-build"]
         win_rust_job = ci["jobs"]["windows-rust"]
+        self.assertEqual(win_rust_build_job["name"], "Windows Rust Build")
         self.assertEqual(win_rust_job["name"], "Windows Rust")
+        self.assertEqual(win_rust_job["needs"], ["plan", "windows-rust-build"])
         self.assertEqual((win_rust_job.get("strategy") or {}).get("fail-fast"), False)
         self.assertEqual(((win_rust_job.get("strategy") or {}).get("matrix") or {}).get("shard"), [1, 2])
         for step in win_rust_job.get("steps") or []:
-            uses = str(step.get("uses") or "")
-            if "./.github/actions/setup-rust" in uses:
-                with_cfg = step.get("with") or {}
-                self.assertIn("matrix.shard == 1", str(with_cfg.get("cache-save-if") or ""))
-                self.assertIn("matrix.shard == 2", str(with_cfg.get("components") or ""))
+            self.assertNotIn("./.github/actions/setup-rust", str(step.get("uses") or ""))
+        win_rust_build_runs = "\n".join(str(s.get("run") or "") for s in (win_rust_build_job.get("steps") or []))
         win_rust_runs = "\n".join(str(s.get("run") or "") for s in (win_rust_job.get("steps") or []))
-        self.assertIn('--workspace --exclude bistre-tool --partition "hash:${SHARD}/2"', win_rust_runs)
+        self.assertIn("cargo nextest archive", win_rust_build_runs)
+        self.assertIn("-p bistre-tool", win_rust_build_runs)
+        self.assertIn("-p bistre-ffi --features in-process-engine", win_rust_build_runs)
+        self.assertIn("cargo clippy --locked --workspace --all-targets", win_rust_build_runs)
+        self.assertIn("--archive-file", win_rust_runs)
+        self.assertIn("--workspace-remap .", win_rust_runs)
+        self.assertIn('--partition "hash:${SHARD}/2"', win_rust_runs)
         self.assertIn('if [ "$SHARD" = "2" ]; then', win_rust_runs)
         shard2_block = win_rust_runs.split('if [ "$SHARD" = "2" ]; then', 1)[1]
-        self.assertIn("-p bistre-tool", shard2_block)
-        self.assertIn("-p bistre-ffi --features in-process-engine", shard2_block)
-        self.assertIn("cargo clippy --locked --workspace --all-targets", shard2_block)
+        self.assertIn("bistre-tool.tar.zst", shard2_block)
+        self.assertIn("ffi-inproc.tar.zst", shard2_block)
+
+        # Windows Desktop overlaps pub get with Rust build and caps MSVC /MP workers.
+        win_desktop_job = ci["jobs"]["windows-desktop"]
+        win_desktop_setup_flutter = next(
+            (s.get("with") or {} for s in (win_desktop_job.get("steps") or []) if str(s.get("uses") or "").endswith("/setup-flutter")),
+            {},
+        )
+        self.assertIs(win_desktop_setup_flutter.get("pub-get"), False)
+        win_desktop_runs = "\n".join(str(s.get("run") or "") for s in (win_desktop_job.get("steps") or []))
+        self.assertIn("flutter pub get --enforce-lockfile --offline", win_desktop_runs)
+        self.assertIn('CL="$flutter_cl_flags"', win_desktop_runs)
 
     def test_shared_rust_cache_key_linux_linker_parity(self) -> None:
         setup_rust_path = SCRIPTS_DIR.parent / "actions" / "setup-rust" / "action.yml"
@@ -1429,6 +1478,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         self.assertEqual(
             {label for label, _, _ in release_entries},
             {
+                "ci.yml:linux-desktop-rust-build",
                 "ci.yml:linux-flutter-test",
                 "ci.yml:linux-desktop",
                 "publish-demo-assets.yml:prepare-ffi",
@@ -1438,7 +1488,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         for label, linker, flags in release_entries:
             self.assertEqual(linker, "mold", f"{label} must pass linux-linker: mold")
             self.assertEqual(flags, (), f"{label} must not override {env_var}: {flags}")
-        self.assertEqual(shared_key_writers.get(release_ci_key), {"ci.yml:linux-desktop"})
+        self.assertEqual(shared_key_writers.get(release_ci_key), {"ci.yml:linux-desktop-rust-build"})
 
         ci = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8"))
         linux_desktop_runs = "\n".join(
@@ -1520,7 +1570,7 @@ class WorkflowBehaviorTests(unittest.TestCase):
         ci = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text(encoding="utf-8"))
         release = yaml.safe_load((WORKFLOWS_DIR / "release.yml").read_text(encoding="utf-8"))
         for wf_name, wf_doc, job_ids in (
-            ("ci.yml", ci, ("windows-rust", "windows-desktop")),
+            ("ci.yml", ci, ("windows-rust-build", "windows-rust", "windows-desktop")),
             ("release.yml", release, ("build-desktop-windows", "packaging-smoke-windows")),
         ):
             for job_id in job_ids:

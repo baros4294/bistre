@@ -59,15 +59,18 @@ runs:
         rm -f cache.tar
         [ -n "${FLUTTER_ROOT:-}" ] && [ -d "$FLUTTER_ROOT" ] || exit 0
         # Keep $FLUTTER_ROOT/.git intact: Flutter bin/internal/shared.sh requires it.
-        rm -rf "${FLUTTER_ROOT}/bin/cache/flutter_web_sdk"
+        rm -rf "${FLUTTER_ROOT}/bin/cache/flutter_web_sdk" "${FLUTTER_ROOT}/examples" "${FLUTTER_ROOT}/dev"
         eng="${FLUTTER_ROOT}/bin/cache/artifacts/engine"
         [ -d "$eng" ] || exit 0
         case "${PRUNE_TARGET:-all}" in
           linux)
-            rm -rf "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/windows-* "${eng}/linux-x64-profile"
+            rm -rf "${FLUTTER_ROOT}/bin/cache/artifacts/gradle_wrapper" \
+              "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/windows-* "${eng}/linux-x64-profile"
             ;;
           windows)
-            rm -rf "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/linux-* "${eng}/windows-x64-profile"
+            rm -rf "${FLUTTER_ROOT}/bin/cache/artifacts/gradle_wrapper" \
+              "${eng}"/android-* "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/linux-* \
+              "${eng}/windows-x64-profile" "${eng}"/windows-arm64*
             ;;
           android)
             rm -rf "${eng}"/ios-* "${eng}"/darwin-* "${eng}"/windows-* \

@@ -22,13 +22,15 @@ HTTP_NET_RE = re.compile(
 
 REQUIRED_CI_JOBS = (
     "Linux Rust Lint",
+    "Linux Rust Test Build",
     "Linux Rust Test (1)",
     "Linux Rust Test (2)",
     "Linux Flutter Test",
     "Linux Desktop",
-    "Linux Android Lint & Test",
+    "Linux Android Lint and Test",
     "Linux Android APK",
     "Linux Callgrind",
+    "Windows Rust Build",
     "Windows Rust (1)",
     "Windows Rust (2)",
     "Windows Desktop",
