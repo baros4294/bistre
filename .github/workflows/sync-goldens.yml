@@ -55,7 +55,7 @@ jobs:
           input_pr = os.environ.get("INPUT_PR", "").strip()
           out_path = os.environ["GITHUB_OUTPUT"]
           SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-          PERMANENT = frozenset({"main", "assets", "pr-previews"})
+          PERMANENT = frozenset({"main", "assets", "pr-assets"})
 
           def gh_json(args: list[str]) -> dict:
               proc = subprocess.run([gh_bin, *args], capture_output=True, text=True, check=True)
