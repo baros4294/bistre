@@ -51,10 +51,6 @@ pub(crate) const AUDITED_PROTOCOL_PARSE_TYPES: &[(&str, &str)] = &[
     ("crates/bistre-protocol/src/settings.rs", "TrustPreset"),
     ("crates/bistre-protocol/src/settings.rs", "UnattendedPolicy"),
     ("crates/bistre-protocol/src/settings.rs", "ServiceTier"),
-    (
-        "crates/bistre-protocol/src/subagent.rs",
-        "SubagentInspectMode",
-    ),
     ("crates/bistre-protocol/src/todo.rs", "TodoStatus"),
 ];
 
