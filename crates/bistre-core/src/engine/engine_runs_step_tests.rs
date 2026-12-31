@@ -975,7 +975,10 @@ async fn resume_paused_survives_prepare_step_clears_end_turn_or()
         finish: Some(bistre_protocol::finish::FinishKind::PauseTurn),
         ..crate::providers::StreamOutcome::default()
     };
-    drop(run.handle_stream_ok(&state, &mut step, ("req-pause", None, 10), paused));
+    drop(
+        run.handle_stream_ok(&state, &mut step, ("req-pause", None, 10), paused)
+            .await,
+    );
     assert!(
         run.resume_paused,
         "chained pause_turn must re-arm resume_paused"
@@ -986,7 +989,10 @@ async fn resume_paused_survives_prepare_step_clears_end_turn_or()
         finish: Some(bistre_protocol::finish::FinishKind::Stop),
         ..crate::providers::StreamOutcome::default()
     };
-    drop(run.handle_stream_ok(&state, &mut step, ("req-end", None, 10), finished));
+    drop(
+        run.handle_stream_ok(&state, &mut step, ("req-end", None, 10), finished)
+            .await,
+    );
     assert!(
         !run.resume_paused,
         "end_turn commit must reset resume_paused for subsequent non-paused steps"
@@ -995,7 +1001,10 @@ async fn resume_paused_survives_prepare_step_clears_end_turn_or()
     run.resume_paused = true;
     let fatal =
         bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::ProviderAuthFailed);
-    drop(run.handle_stream_err(&state, &mut step, ("req-fail", None, 10), fatal));
+    drop(
+        run.handle_stream_err(&state, &mut step, ("req-fail", None, 10), fatal)
+            .await,
+    );
     assert!(
         !run.resume_paused,
         "terminal stream failure must reset resume_paused"

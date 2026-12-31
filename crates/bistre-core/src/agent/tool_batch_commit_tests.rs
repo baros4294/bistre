@@ -851,3 +851,85 @@ async fn openai_completed_unparseable_tool_call_reaches_tool_batch()
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn execute_tool_batch_never_runs_inline_sqlite_on_tokio_worker()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fx = BatchFixture::open()?;
+    let calls = vec![
+        StoredToolCall {
+            call_id: "call_offload_1".to_owned(),
+            name: "read".to_owned(),
+            arguments_json: json!({ "path": "file_1.txt" }).to_string(),
+            thought_signature: None,
+        },
+        StoredToolCall {
+            call_id: "call_offload_2".to_owned(),
+            name: "read".to_owned(),
+            arguments_json: json!({ "path": "file_2.txt" }).to_string(),
+            thought_signature: None,
+        },
+    ];
+
+    let wake = Arc::new(Notify::new());
+    let services = fx.engine.stream_services(&wake)?;
+    let mut catalog = fx.catalog.clone();
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &fx.engine.storage,
+        &catalog,
+        &fx.thread_id,
+        &fx.run_id,
+        "turn:offload".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let cancel_flag = Arc::new(crate::providers::AtomicStopSignal::new());
+    let keys = KeyRing::default();
+    let mut step_seq = 0_u32;
+
+    // Hold the read pool gate on a single-threaded Tokio runtime and release it
+    // from another async task. Any synchronous SQLite read on the Tokio worker
+    // thread would deadlock this runtime before the release task can run.
+    let guard = fx.engine.storage.quiesce_read_pool();
+    let releaser = crate::task_spawn::spawn_erased(async move {
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+        }
+        drop(guard);
+    });
+
+    let policy = RunApprovalPolicy::INTERACTIVE;
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        execute_tool_batch(
+            &fx.engine.storage,
+            &services,
+            &fx.engine.events_tx,
+            &cancel_flag,
+            &catalog,
+            &fx.thread_id,
+            &fx.run_id,
+            &fx.assistant_node_id,
+            &mut step_seq,
+            &calls,
+            &HelperContext {
+                provider: &fx.provider,
+                keys: &keys,
+                model: "test-chat-model",
+                cancel_flag: &cancel_flag,
+                approval_stop_flag: &cancel_flag,
+                run_policy: &policy,
+                run_stepper: None,
+            },
+            &policy,
+            None,
+        ),
+    )
+    .await?;
+    releaser.await?;
+
+    assert!(outcome.any_succeeded);
+    assert!(!outcome.all_failed);
+    let steps = fx.engine.storage.list_run_steps(&fx.run_id)?;
+    assert_eq!(steps.len(), 2);
+    Ok(())
+}
