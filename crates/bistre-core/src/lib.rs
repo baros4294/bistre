@@ -120,6 +120,8 @@ pub use context::token_estimate::count_tokens as bench_count_tokens;
 pub use context::token_estimate::is_initialized as tokenizer_is_initialized;
 pub use context_breakdown::ContextBreakdown;
 pub use context_prune::PruneThreadContextResult;
+#[doc(hidden)]
+pub use engine::bin_rpc::all_binary_rpc_handler_names;
 pub use engine::bin_rpc::try_dispatch_binary_rpc;
 pub use engine::engine_queries::{
     CheckpointMetadata, ThreadNodeSummary, TreeOutlineNode, UnreadDoneEntry,

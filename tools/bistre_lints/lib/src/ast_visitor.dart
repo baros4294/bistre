@@ -36,11 +36,11 @@ typedef _PathCallCheck = bool Function(
 });
 
 const _callRules = <(BistreLintCode, _CallCheck)>[
-  (ForbidPerfSlopWidgetsRule.code, ForbidPerfSlopWidgetsRule.isViolation),
   (ForbidInstantTransitionsRule.code, ForbidInstantTransitionsRule.isViolation),
 ];
 
 const _pathCallRules = <(BistreLintCode, _PathCallCheck)>[
+  (ForbidPerfSlopWidgetsRule.code, ForbidPerfSlopWidgetsRule.isViolation),
   (
     ForbidHorizontalExtensibleChipsRule.code,
     ForbidHorizontalExtensibleChipsRule.isViolation,

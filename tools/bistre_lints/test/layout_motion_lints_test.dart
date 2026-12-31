@@ -91,6 +91,64 @@ Widget customMd() => CustomMdCard(onCopyCode: (s) => print(s));
     },
   );
 
+  test('bans unbounded or large dynamic shrinkWrap while allowing bounded small popovers', () {
+    final res = analyzeLintSource('''
+Widget lists(List<String> items, bool compact, int limit, dynamic metrics) {
+  return Column(
+    children: [
+      ListView(shrinkWrap: true),
+      ListView.builder(shrinkWrap: compact, itemBuilder: (_, __) => SizedBox()),
+      ListView.separated(
+        shrinkWrap: !compact,
+        itemBuilder: (_, __) => SizedBox(),
+        separatorBuilder: (_, __) => SizedBox(),
+        itemCount: items.length,
+      ),
+      GridView.builder(
+        shrinkWrap: compact || items.length <= 5,
+        gridDelegate: null,
+        itemBuilder: (_, __) => SizedBox(),
+      ),
+      CustomScrollView(shrinkWrap: items.length <= 11),
+      ListView.builder(shrinkWrap: items.length < 12, itemBuilder: (_, __) => SizedBox()),
+      ListView.builder(shrinkWrap: items.length <= limit, itemBuilder: (_, __) => SizedBox()),
+      ListView.builder(shrinkWrap: items.length <= metrics.visibleRows, itemBuilder: (_, __) => SizedBox()),
+      // Allowed forms:
+      ListView(shrinkWrap: false),
+      ListView.builder(shrinkWrap: items.length <= 6, itemBuilder: (_, __) => SizedBox()),
+      ListView.builder(shrinkWrap: items.length < 11, itemBuilder: (_, __) => SizedBox()),
+      CustomScrollView(shrinkWrap: !compact && items.length <= 10),
+    ],
+  );
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/sample_list.dart');
+    expect(res.byRule('bistre_forbid_perf_slop_widgets'), hasLength(8));
+
+    final auditedTriggerMenu = analyzeLintSource(
+      '''
+Widget triggerMenu(List<String> entries, dynamic metrics, bool compact) {
+  return Column(
+    children: [
+      ListView.builder(
+        shrinkWrap: entries.length <= metrics.visibleRows,
+        itemBuilder: (_, __) => SizedBox(),
+      ),
+      ListView.builder(
+        shrinkWrap: compact,
+        itemBuilder: (_, __) => SizedBox(),
+      ),
+    ],
+  );
+}
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/chat/composer/composer_trigger_menu.dart',
+    );
+    expect(
+      auditedTriggerMenu.byRule('bistre_forbid_perf_slop_widgets'),
+      hasLength(1),
+    );
+  });
+
   test('forbids static FadeTransition and raw OverlayEntry outside design', () {
     const snippet = '''
 import 'package:flutter/widgets.dart' as w;

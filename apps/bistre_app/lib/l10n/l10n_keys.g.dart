@@ -1858,7 +1858,6 @@ const String _kDynamicL10nKeysPacked =
     'settings.clock_format.24h\x001005\x00'
     'settings.clock_format.label\x001006\x00'
     'settings.clock_format.system\x001007\x00'
-    'settings.default_models.summary_heading\x001034\x00'
     'settings.desktop.heading\x001049\x00'
     'settings.desktop.notify\x001050\x00'
     'settings.desktop.notify_approval\x001051\x00'

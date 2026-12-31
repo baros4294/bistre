@@ -265,3 +265,60 @@ fn passes_through_history_payload_bytes_rejects_mismatches()
     );
     Ok(())
 }
+
+#[test]
+fn local_stt_methods_pass_through_rpc_bytes_and_reject_mismatches() {
+    let payload = vec![1_u8, 2, 3, 4];
+    for method in [
+        "local_stt_cancel_download",
+        "local_stt_download_model",
+        "local_stt_remove_model",
+        "local_stt_select_model",
+        "local_stt_status",
+        "local_stt_unload",
+    ] {
+        assert!(is_rpc_bin_method(method), "missing {method}");
+        assert_eq!(
+            extract_rpc_bin_payload(method, Some(BinaryRpcPayload::RpcBytes(payload.clone()))),
+            Ok(payload.clone())
+        );
+        assert!(
+            extract_rpc_bin_payload(method, Some(BinaryRpcPayload::HealthBytes(vec![1]))).is_err()
+        );
+        assert!(extract_rpc_bin_payload(method, None).is_err());
+    }
+}
+
+#[cfg(feature = "in-process-engine")]
+#[test]
+fn rpc_bin_methods_match_core_binary_rpc_handlers_exactly() {
+    use std::collections::BTreeSet;
+
+    // Dedicated C-ABI FFI symbols (`bistre_synthesize_speech`, `bistre_get_checkpoint_blob`)
+    // that bypass `rpc_bin` while still using binary payload frames inside `bistre-core`.
+    const DEDICATED_FFI_BINARY_SYMBOLS: &[&str] = &["get_checkpoint_blob", "synthesize_speech"];
+
+    let ffi_methods: BTreeSet<&str> = rpc_bin_method_names().collect();
+    let dedicated: BTreeSet<&str> = DEDICATED_FFI_BINARY_SYMBOLS.iter().copied().collect();
+    let core_methods: BTreeSet<&str> = bistre_core::all_binary_rpc_handler_names().collect();
+
+    let unknown_dedicated: Vec<&str> = dedicated.difference(&core_methods).copied().collect();
+    assert!(
+        unknown_dedicated.is_empty(),
+        "dedicated FFI exclusion list contains unknown core handler(s): {unknown_dedicated:?}"
+    );
+
+    let overlap_dedicated: Vec<&str> = ffi_methods.intersection(&dedicated).copied().collect();
+    assert!(
+        overlap_dedicated.is_empty(),
+        "dedicated FFI symbols must not also appear in RPC_BIN_METHODS: {overlap_dedicated:?}"
+    );
+
+    let expected_ffi: BTreeSet<&str> = core_methods.difference(&dedicated).copied().collect();
+    let missing_from_ffi: Vec<&str> = expected_ffi.difference(&ffi_methods).copied().collect();
+    let extra_in_ffi: Vec<&str> = ffi_methods.difference(&expected_ffi).copied().collect();
+    assert!(
+        missing_from_ffi.is_empty() && extra_in_ffi.is_empty(),
+        "RPC_BIN_METHODS drifted from bistre-core binary RPC tables: missing_from_ffi={missing_from_ffi:?}, extra_in_ffi={extra_in_ffi:?}"
+    );
+}
