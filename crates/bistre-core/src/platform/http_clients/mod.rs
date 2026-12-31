@@ -45,7 +45,7 @@ mod winhttp_async;
 mod winhttp_async_state;
 #[cfg(windows)]
 mod winhttp_ffi;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 mod winhttp_ws;
 
 #[cfg(test)]

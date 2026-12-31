@@ -367,3 +367,122 @@ fn native_backend_journey_4_cold_interruption_error_recovery() {
     assert!(report.capture == "ok" || report.capture.contains(": "));
     engine.shutdown();
 }
+
+struct PartialThenErrorCapture {
+    emitted_partial: bool,
+}
+
+impl CaptureStream for PartialThenErrorCapture {
+    fn read_pcm16_mono(
+        &mut self,
+        _stop_flag: &AtomicBool,
+        out_pcm: &mut Vec<u8>,
+    ) -> Result<(), AudioError> {
+        if !self.emitted_partial {
+            self.emitted_partial = true;
+            // Buffer fewer bytes than CAPTURE_CHUNK_BYTES so tail flush would trigger if stop_flag stayed false.
+            out_pcm.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+            return Ok(());
+        }
+        Err(AudioError::device_unplugged(true, "USB mic disconnected"))
+    }
+
+    fn close(&mut self) {}
+}
+
+struct PartialErrorBackend;
+
+impl AudioBackend for PartialErrorBackend {
+    fn name(&self) -> &'static str {
+        "partial-err-mock"
+    }
+
+    fn list_devices(&self) -> Result<Vec<AudioDeviceInfo>, AudioError> {
+        Ok(Vec::new())
+    }
+
+    fn play_pcm(
+        &self,
+        _format: PcmFormat,
+        _pcm: &[u8],
+        _gain: f32,
+        _is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), AudioError> {
+        Ok(())
+    }
+
+    fn open_capture(&self) -> Result<Box<dyn CaptureStream>, AudioError> {
+        Ok(Box::new(PartialThenErrorCapture {
+            emitted_partial: false,
+        }))
+    }
+}
+
+#[test]
+fn capture_read_error_skips_tail_flush_and_ends_with_closed() {
+    let engine = DesktopAudioEngine::new(PartialErrorBackend);
+    let log = Arc::new((Mutex::new(Vec::<&'static str>::new()), Condvar::new()));
+    let log_cb = Arc::clone(&log);
+
+    let started = engine.start_mic_capture(Box::new(move |ev| {
+        let tag = match ev {
+            MicEvent::Frame(_) => "frame",
+            MicEvent::Error(_) => "error",
+            MicEvent::Closed => "closed",
+        };
+        let mut events = lock_or_recover(&log_cb.0, "capture_err_log");
+        events.push(tag);
+        if tag == "closed" {
+            log_cb.1.notify_all();
+        }
+        true
+    }));
+    assert!(matches!(started, Ok(true)));
+
+    let events = {
+        let guard = lock_or_recover(&log.0, "capture_err_wait");
+        let (guard, _) = match log
+            .1
+            .wait_timeout_while(guard, Duration::from_secs(2), |ev| {
+                ev.last().copied() != Some("closed")
+            }) {
+            Ok(pair) => pair,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.clone()
+    };
+    engine.stop_mic_capture();
+    engine.shutdown();
+
+    assert_eq!(events, vec!["error", "closed"]);
+}
+
+#[test]
+fn capture_rapid_restart_closes_prior_session_before_new_session() {
+    let engine = DesktopAudioEngine::new(MockBackend::ok());
+    let first_closed = Arc::new(AtomicBool::new(false));
+    let first_closed_cb = Arc::clone(&first_closed);
+
+    let started1 = engine.start_mic_capture(Box::new(move |ev| {
+        if matches!(ev, MicEvent::Closed) {
+            first_closed_cb.store(true, Ordering::Release);
+        }
+        true
+    }));
+    assert!(matches!(started1, Ok(true)));
+
+    let second_closed = Arc::new(AtomicBool::new(false));
+    let second_closed_cb = Arc::clone(&second_closed);
+    let started2 = engine.start_mic_capture(Box::new(move |ev| {
+        if matches!(ev, MicEvent::Closed) {
+            second_closed_cb.store(true, Ordering::Release);
+        }
+        true
+    }));
+    assert!(matches!(started2, Ok(true)));
+    assert!(first_closed.load(Ordering::Acquire));
+
+    engine.stop_mic_capture();
+    assert!(second_closed.load(Ordering::Acquire));
+    engine.shutdown();
+}

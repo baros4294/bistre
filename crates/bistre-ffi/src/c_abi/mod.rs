@@ -25,7 +25,7 @@ pub use self::audio::{
 };
 pub use self::linux_host::{bistre_linux_clipboard_attachments, bistre_linux_host_call};
 pub use self::projections::{
-    bistre_parse_action_trigger_bin, bistre_project_branch_compare_bin,
+    BistreStreamPushResult, bistre_parse_action_trigger_bin, bistre_project_branch_compare_bin,
     bistre_project_diff_frame_bin, bistre_project_display_frame_bin,
     bistre_project_markdown_plain_text, bistre_query_action_stream_bin,
     bistre_stream_projector_create, bistre_stream_projector_destroy,
@@ -282,5 +282,60 @@ mod unit_tests {
         // SAFETY: Null pointer with length 0 is explicitly handled as empty.
         let empty = unsafe { borrow_utf8_lossy(ptr::null(), 0) };
         assert!(matches!(empty, Cow::Borrowed("")));
+    }
+
+    #[test]
+    #[expect(unsafe_code, reason = "Testing C-ABI stream projector value return.")]
+    fn stream_projector_push_into_returns_result_by_value() {
+        let handle = bistre_stream_projector_create();
+        assert_ne!(handle, 0);
+
+        let chunk = b"hello **world**\n\n";
+        let mut out = vec![0_u8; 4096];
+        // SAFETY: `chunk` and `out` are valid live slices for the duration of the call.
+        let ok_res = unsafe {
+            bistre_stream_projector_push_into(
+                handle,
+                chunk.as_ptr(),
+                chunk.len(),
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        };
+        assert_eq!(ok_res.status, 0);
+        assert!(ok_res.len > 0);
+        assert!(ok_res.len <= out.len());
+
+        let mut copied = 0;
+        let mut expected = 0;
+        for _ in 0..3 {
+            let burst = "## Heading\n\n".repeat(40);
+            let mut tiny = [0_u8; 4];
+            // SAFETY: `burst` and `tiny` are valid live slices for the duration of the call.
+            let small_res = unsafe {
+                bistre_stream_projector_push_into(
+                    handle,
+                    burst.as_ptr(),
+                    burst.len(),
+                    tiny.as_mut_ptr(),
+                    tiny.len(),
+                )
+            };
+            assert_eq!(small_res.status, 1);
+            assert!(small_res.len > tiny.len());
+            expected = small_res.len;
+
+            let mut grown = vec![0_u8; small_res.len];
+            // SAFETY: `grown` has capacity `small_res.len`.
+            copied = unsafe {
+                bistre_stream_projector_read_last_out(handle, grown.as_mut_ptr(), grown.len())
+            };
+            if copied == expected {
+                break;
+            }
+        }
+        assert_eq!(copied, expected);
+
+        bistre_stream_projector_destroy(handle);
     }
 }
