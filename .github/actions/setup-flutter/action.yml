@@ -25,6 +25,10 @@ runs:
       if: runner.os == 'Windows'
       shell: bash
       run: bash .github/scripts/ensure-windows-unzip.sh
+    - name: Prefer native Windows bsdtar for cache restore
+      if: runner.os == 'Windows'
+      shell: bash
+      run: bash .github/scripts/prefer-windows-bsdtar.sh
     - name: Setup Flutter SDK (Linux)
       id: flutter-linux
       if: runner.os == 'Linux'
@@ -52,6 +56,7 @@ runs:
         PRUNE_TARGET: ${{ inputs.target }}
       run: |
         set -euo pipefail
+        rm -f cache.tar
         [ -n "${FLUTTER_ROOT:-}" ] && [ -d "$FLUTTER_ROOT" ] || exit 0
         # Keep $FLUTTER_ROOT/.git intact: Flutter bin/internal/shared.sh requires it.
         rm -rf "${FLUTTER_ROOT}/bin/cache/flutter_web_sdk"
