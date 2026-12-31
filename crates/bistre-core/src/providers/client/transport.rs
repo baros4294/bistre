@@ -54,6 +54,10 @@ pub(super) async fn read_sse_stream(
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<StreamOutcome> {
     let mut sse = SseFramer::new();
+    let mut raw_response = crate::raw_exchange::RawResponseBuffer::new(
+        req.options.raw_request_id,
+        req.options.private_requests,
+    );
     let mut epoch = resume_epoch();
     let mut last_byte = Instant::now();
     loop {
@@ -95,13 +99,7 @@ pub(super) async fn read_sse_stream(
         };
         last_byte = Instant::now();
         epoch = resume_epoch();
-        if let Some(id) = req.options.raw_request_id {
-            crate::raw_exchange::append_response_if_allowed(
-                id,
-                &bytes,
-                req.options.private_requests,
-            );
-        }
+        raw_response.push(&bytes);
         if req.cancel_flag.is_stopped() {
             state.out.disposition = StreamDisposition::Cancelled;
             break;

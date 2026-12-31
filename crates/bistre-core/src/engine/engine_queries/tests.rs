@@ -333,3 +333,24 @@ async fn window_outline_projections_succeed_real_branch_enforce() -> BistreResul
     engine.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn reclaim_idle_memory_clears_raw_exchange_log() -> BistreResult<()> {
+    let _cap = crate::raw_exchange::lock_capture_for_test(true);
+    let (_dir, engine) = open_test_engine()?;
+    crate::raw_exchange::record_request_if_allowed(
+        "req_idle_reclaim",
+        "https://api.example.invalid/v1/responses",
+        &serde_json::json!({ "model": "test-chat-model" }),
+        false,
+    );
+    assert!(crate::raw_exchange::get("req_idle_reclaim").is_some());
+    assert!(crate::raw_exchange::retained_capacity_for_test() > 0);
+
+    engine.reclaim_idle_memory().await?;
+    assert_eq!(crate::raw_exchange::get("req_idle_reclaim"), None);
+    assert_eq!(crate::raw_exchange::retained_capacity_for_test(), 0);
+
+    engine.shutdown().await?;
+    Ok(())
+}

@@ -209,6 +209,7 @@ impl InProcessEngine {
             if let Some(local_stt) = self.local_stt.get() {
                 local_stt.unload().await;
             }
+            crate::raw_exchange::clear();
             off_worker(&self.storage, StorageHandle::reclaim_idle_memory).await?;
             reclaim_allocator_memory();
             Ok(())

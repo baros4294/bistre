@@ -1,465 +1,582 @@
-//! Step preparation and budget reservation for [`super::engine_runs::DurableRun`].
+//! Unified off-worker step preparation for [`super::engine_runs::DurableRun`].
 
-use bistre_protocol::{BistreError, NodeRecord, ThreadMode, TrustPreset};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bistre_protocol::{
+    BistreError, GenerationParams, NodeRecord, ProviderProfile, ThreadMode, TrustPreset,
+};
+use bistre_storage::StorageHandle;
 
 use super::engine_runs::{DurableRun, PreparedStep, StepPrep, StepStreamPrefs, TurnStepSnapshot};
+use super::engine_runs_step_budget::{lookup_cached_exact_step_tokens, reserve_step_budget_sync};
+use super::prefix::FrozenPrefixState;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::compaction;
-use crate::provider_prefs::{ProviderAdvancedPrefs, load_provider_overrides};
+use crate::provider_prefs::{
+    ProviderAdvancedPrefs, ProviderRequestOverrides, load_provider_overrides,
+};
+use crate::registry::{CatalogScope, ModalitySet, ModelRates};
 use crate::replay_policy::{ChainPlan, ReplayContext};
 use crate::turn_context::{
-    TurnHistoryOptions, apply_media_fallbacks, history_open_permitted, load_thread_mode,
-    maybe_fold_active_branch, project_turn_history_with_mode, resolve_turn_tool_catalog_strict,
+    StreamServices, TurnHistoryOptions, apply_media_fallbacks, history_has_audio_or_video,
+    history_open_permitted, load_thread_mode, maybe_fold_active_branch,
+    project_turn_history_with_mode, resolve_turn_tool_catalog_strict,
 };
+
+pub(super) type StepFatal = (BistreError, Option<String>);
 
 pub(super) struct LoadedStep {
     pub(super) mode: ThreadMode,
     pub(super) history: Vec<NodeRecord>,
     pub(super) prompt: String,
     pub(super) base_tokens: u64,
-    pub(super) overrides: crate::provider_prefs::ProviderRequestOverrides,
+    pub(super) overrides: ProviderRequestOverrides,
+}
+
+pub(super) struct StepPrepInput {
+    pub(super) storage: Arc<StorageHandle>,
+    pub(super) services: StreamServices,
+    pub(super) thread_id: String,
+    pub(super) run_id: String,
+    pub(super) provider: ProviderProfile,
+    pub(super) model: String,
+    pub(super) system_prompt: String,
+    pub(super) gen_params: GenerationParams,
+    pub(super) stateless_default: bool,
+    pub(super) is_local: bool,
+    pub(super) scope: CatalogScope,
+    pub(super) model_rates: Option<ModelRates>,
+    pub(super) reads: Option<ModalitySet>,
+    pub(super) sandbox: Option<PathBuf>,
+    pub(super) resume_paused: bool,
+    pub(super) turn_step: u32,
+}
+
+struct StepPrepState {
+    turn_snapshot: Option<TurnStepSnapshot>,
+    frozen_prefix: FrozenPrefixState,
+    current_parent_id: String,
+    last_workspace_root: Option<PathBuf>,
+    task_control_offered: bool,
+    prune_offered: bool,
+    disable_chain_next_step: bool,
+}
+
+struct PendingMediaPrep {
+    prov_adv: ProviderAdvancedPrefs,
+    ctx_window: Option<u64>,
+    base_catalog: ActiveToolCatalog,
+    loaded: LoadedStep,
+}
+
+enum PrepPhaseOutcome {
+    Ready(Box<PreparedStep>),
+    NeedsMediaFallback(Box<PendingMediaPrep>),
 }
 
 impl DurableRun<'_> {
-    pub(super) async fn ensure_turn_snapshot(
-        &mut self,
-    ) -> Result<&mut TurnStepSnapshot, (BistreError, Option<String>)> {
-        let policy_revision = self.services.broker.current_revision();
-        let cached_key = self
-            .turn_snapshot
-            .as_ref()
-            .map(|s| (s.mode, s.policy_revision));
-        let storage = std::sync::Arc::clone(self.storage);
-        let pricing = std::sync::Arc::clone(&self.services.pricing);
-        let thread_id = self.thread_id.to_owned();
-        let provider_id = self.provider.id.clone();
-        let model = self.model.to_owned();
-        let scope = self.scope.clone();
-        let refreshed = crate::off_worker::blocking(move || {
-            let mode = load_thread_mode(&storage, &thread_id)?;
-            if cached_key == Some((mode, policy_revision)) {
-                return Ok(None);
-            }
-            let prov_adv = crate::provider_prefs::load_provider_advanced(&storage, &provider_id);
-            let snap = pricing.snapshot();
-            let ctx_window = prov_adv
-                .context_tokens(&model, snap.lookup(&scope, &model))
-                .map(u64::from);
-            #[cfg(test)]
-            let base_catalog =
-                super::engine_runs_step_tests::with_catalog_thread_id(&thread_id, || {
-                    resolve_turn_tool_catalog_strict(&storage, &thread_id, mode)
-                })?;
-            #[cfg(not(test))]
-            let base_catalog = resolve_turn_tool_catalog_strict(&storage, &thread_id, mode)?;
-            let overrides = load_provider_overrides(&storage, &provider_id)?;
-            Ok(Some(TurnStepSnapshot {
-                prov_adv,
-                ctx_window,
-                mode,
-                policy_revision,
-                overrides,
-                base_catalog,
-                cached_tools_key: Vec::new(),
-                cached_tools_canonical: String::new(),
-            }))
-        })
-        .await;
-        if let Some(fresh) = self.map_fatal(refreshed, false)? {
-            self.turn_snapshot = Some(fresh);
+    pub(super) fn step_prep_input(&self, turn_step: u32) -> StepPrepInput {
+        StepPrepInput {
+            storage: Arc::clone(self.storage),
+            services: self.services.clone(),
+            thread_id: self.thread_id.to_owned(),
+            run_id: self.run_id.to_owned(),
+            provider: self.provider.clone(),
+            model: self.model.to_owned(),
+            system_prompt: self.system_prompt.to_owned(),
+            gen_params: self.gen_params.clone(),
+            stateless_default: self.stateless_default,
+            is_local: self.is_local,
+            scope: self.scope.clone(),
+            model_rates: self.model_rates.clone(),
+            reads: self.reads,
+            sandbox: self.run_policy.sandbox.clone(),
+            resume_paused: self.resume_paused,
+            turn_step,
         }
-        self.turn_snapshot
-            .as_mut()
-            .ok_or_else(|| (crate::internal_err("turn_snapshot_missing"), None))
     }
 
-    fn cached_tools_canonical(&mut self, tool_catalog: &ActiveToolCatalog) -> String {
-        let key: Vec<String> = tool_catalog
-            .canonical_schemas
-            .iter()
-            .map(|s| s.name.as_ref().to_owned())
-            .collect();
-        if let Some(snap) = self.turn_snapshot.as_mut() {
-            if snap.cached_tools_key == key && !snap.cached_tools_canonical.is_empty() {
-                return snap.cached_tools_canonical.clone();
-            }
-            let canonical = tool_catalog.canonical_json();
-            snap.cached_tools_key = key;
-            snap.cached_tools_canonical.clone_from(&canonical);
-            return canonical;
+    fn take_prep_state(&mut self) -> StepPrepState {
+        StepPrepState {
+            turn_snapshot: self.turn_snapshot.take(),
+            frozen_prefix: std::mem::take(&mut self.frozen_prefix),
+            current_parent_id: std::mem::take(&mut self.current_parent_id),
+            last_workspace_root: self.last_workspace_root.take(),
+            task_control_offered: self.task_control_offered,
+            prune_offered: self.prune_offered,
+            disable_chain_next_step: self.disable_chain_next_step,
         }
-        tool_catalog.canonical_json()
+    }
+
+    fn restore_prep_state(&mut self, state: StepPrepState) {
+        self.turn_snapshot = state.turn_snapshot;
+        self.frozen_prefix = state.frozen_prefix;
+        self.current_parent_id = state.current_parent_id;
+        self.last_workspace_root = state.last_workspace_root;
+        self.task_control_offered = state.task_control_offered;
+        self.prune_offered = state.prune_offered;
+        self.disable_chain_next_step = state.disable_chain_next_step;
     }
 
     pub(super) async fn prepare_step(&mut self) -> StepPrep {
-        let (prov_adv, ctx_window, mode, overrides, base_catalog) =
-            match self.ensure_turn_snapshot().await {
-                Ok(s) => (
-                    s.prov_adv.clone(),
-                    s.ctx_window,
-                    s.mode,
-                    s.overrides.clone(),
-                    s.base_catalog.clone(),
-                ),
-                Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
-            };
-        let mut loaded = match self
-            .load_step_context(mode, overrides, &base_catalog, ctx_window)
-            .await
-        {
-            Ok(v) => v,
-            Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
-        };
-        let (tool_catalog, tools_wire, (branch_tokens, schema_tokens)) =
-            self.prepare_step_tools(base_catalog, &mut loaded, ctx_window);
         if !self.wait_shared_provider_backoff().await {
             return StepPrep::Cancelled;
         }
-        let tools_canonical = self.cached_tools_canonical(&tool_catalog);
-        let replay_ctx = ReplayContext::new(
-            self.provider.dialect,
-            &self.provider.id,
-            self.model,
-            &loaded.prompt,
-            &tools_canonical,
-            Some(self.thread_id),
-        );
-        let store_enabled = crate::provider_prefs::stores_on_server(
-            self.stateless_default,
-            self.provider.use_server_state_cache,
-        );
-        let chain =
-            self.resolve_fresh_chain_plan(&prov_adv, &loaded.history, &replay_ctx, store_enabled);
-        let tools_enabled = tool_catalog.trust_preset != TrustPreset::Off;
-        let stream_prefs = match self.load_step_stream_prefs(&prov_adv, tools_enabled).await {
-            Ok(v) => v,
-            Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
-        };
-        let budget_tokens = self
-            .cached_exact_step_tokens(
-                &prov_adv,
-                &loaded,
-                &tool_catalog,
-                &tools_wire,
-                &replay_ctx,
-                store_enabled,
-                &stream_prefs,
-            )
-            .map_or((branch_tokens, schema_tokens), |exact| (exact, 0));
-        let (reservation, surcharge_reservation, estimated_input_tokens) = match self
-            .reserve_step_budget(
-                &prov_adv,
-                &loaded.history,
-                &tool_catalog,
-                budget_tokens,
-                stream_prefs.spending_capped,
-            )
-            .await
-        {
-            Ok(v) => v,
-            Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
-        };
-        StepPrep::Ready(Box::new(PreparedStep {
-            prov_adv,
-            prov_overrides: loaded.overrides,
-            ctx_window,
-            effective_system_prompt: loaded.prompt,
-            history: loaded.history,
-            step_gen_params: self.gen_params.clone(),
-            tool_catalog,
-            tools_wire,
-            replay_ctx,
-            store_enabled,
-            chain,
-            estimated_input_tokens,
-            reservation,
-            surcharge_reservation,
-            hop_is_continuation: false,
-            stream_prefs,
-        }))
-    }
-
-    async fn load_step_stream_prefs(
-        &self,
-        prov_adv: &ProviderAdvancedPrefs,
-        tools_enabled: bool,
-    ) -> Result<StepStreamPrefs, (BistreError, Option<String>)> {
-        let storage = std::sync::Arc::clone(self.storage);
-        let thread_id = self.thread_id.to_owned();
-        let dialect = self.provider.dialect;
-        let base_url = self.provider.base_url.clone();
-        let model = self.model.to_owned();
-        let now_ms = self.services.now_unix_ms();
-        let prov_tools_flag = prov_adv.provider_tools;
-        let res = crate::off_worker::blocking(move || {
-            let reply_prefill =
-                crate::provider_prefs::load_thread_reply_prefill(&storage, &thread_id);
-            let cached_caps = crate::capability_cache::active_capabilities(
-                &storage, dialect, &base_url, &model, now_ms,
-            );
-            let spending_capped = crate::turn_context::spending_capped(&storage, &thread_id);
-            let provider_tools = prov_tools_flag && tools_enabled && !spending_capped;
-            Ok(StepStreamPrefs {
-                reply_prefill,
-                cached_caps,
-                provider_tools,
-                spending_capped,
-            })
+        let input = self.step_prep_input(self.last_ui_step_index);
+        let mut state = self.take_prep_state();
+        let joined = crate::off_worker::blocking(move || {
+            let outcome = run_with_step_thread_id(&input.thread_id, || {
+                prepare_step_blocking(&input, &mut state)
+            });
+            Ok((outcome, state, input))
         })
         .await;
-        self.map_fatal(res, false)
-    }
-
-    fn prepare_step_tools(
-        &mut self,
-        base_catalog: ActiveToolCatalog,
-        loaded: &mut LoadedStep,
-        ctx_window: Option<u64>,
-    ) -> (
-        ActiveToolCatalog,
-        Vec<crate::agent_tools::WireTool>,
-        (u64, u64),
-    ) {
-        let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) = self
-            .build_tool_catalog(
-                base_catalog,
-                loaded.mode,
-                &loaded.history,
-                loaded.base_tokens,
-                ctx_window,
-                self.last_ui_step_index,
-            );
-        let tools_wire = tool_catalog.wire_tools_for_dialect(self.provider.dialect);
-        let delta = self.frozen_prefix.inject_trailing_context(
-            self.storage,
-            self.thread_id,
-            self.model,
-            &tool_notices,
-            &mut loaded.history,
-        );
-        branch_tokens = branch_tokens.saturating_add(delta);
-        self.inject_step_goal_reminder(
-            loaded,
-            tool_catalog.trust_preset,
-            &tools_wire,
-            &mut branch_tokens,
-        );
-        (tool_catalog, tools_wire, (branch_tokens, schema_tokens))
-    }
-
-    pub(super) fn map_fatal<T>(
-        &self,
-        res: bistre_protocol::BistreResult<T>,
-        with_run_id: bool,
-    ) -> Result<T, (BistreError, Option<String>)> {
-        res.map_err(|err| (err, with_run_id.then(|| self.run_id.to_owned())))
-    }
-
-    fn inject_step_goal_reminder(
-        &self,
-        loaded: &mut LoadedStep,
-        trust_preset: TrustPreset,
-        tools_wire: &[crate::agent_tools::WireTool],
-        branch_tokens: &mut u64,
-    ) {
-        let len_before = loaded.history.len();
-        let replaced_tokens = loaded
-            .history
-            .last()
-            .filter(|n| crate::goal::is_goal_reminder(n))
-            .map(|n| compaction::estimate_node_tokens_for_model(n, Some(self.model)));
-        if !crate::goal::inject_goal_reminder(
-            self.storage,
-            self.thread_id,
-            loaded.mode,
-            trust_preset,
-            tools_wire,
-            &mut loaded.history,
-        ) {
-            return;
-        }
-        if let Some(added) = loaded.history.get(len_before..)
-            && !added.is_empty()
-        {
-            let delta = compaction::estimate_history_tokens_for_model(added, Some(self.model));
-            *branch_tokens = branch_tokens.saturating_add(delta);
-        } else if let (Some(old), Some(last)) = (replaced_tokens, loaded.history.last()) {
-            let new_t = compaction::estimate_node_tokens_for_model(last, Some(self.model));
-            *branch_tokens = branch_tokens.saturating_sub(old).saturating_add(new_t);
-        }
-    }
-
-    async fn load_step_context(
-        &mut self,
-        mode: ThreadMode,
-        overrides: crate::provider_prefs::ProviderRequestOverrides,
-        catalog: &ActiveToolCatalog,
-        ctx_window: Option<u64>,
-    ) -> Result<LoadedStep, (BistreError, Option<String>)> {
-        let (st, tid) = (self.storage, self.thread_id);
-        let resolved = self
-            .frozen_prefix
-            .resolve_system_prompt(st, tid, self.model, mode, self.system_prompt)
-            .await;
-        let (prompt, base_tokens) = self.map_fatal(resolved, false)?;
-        let fold_res = maybe_fold_active_branch(
-            st,
-            tid,
-            &self.current_parent_id,
-            ctx_window,
-            base_tokens,
-            self.services.now_unix_ms(),
-        );
-        if let Some(committed_head) = self.map_fatal(fold_res, false)? {
-            committed_head
-                .to_hex()
-                .as_str()
-                .clone_into(&mut self.current_parent_id);
-        }
-        let opts = TurnHistoryOptions {
-            keep_assistant_tail: self.resume_paused,
-            history_open_available: None,
-            history_open_permitted: Some(history_open_permitted(catalog)),
+        let (outcome, state, input) = match joined {
+            Ok(v) => v,
+            Err(err) => return StepPrep::Fatal(err, None),
         };
-        let p = project_turn_history_with_mode(st, tid, &self.current_parent_id, mode, opts);
-        let mut history = self.map_fatal(p, false)?;
-        crate::media_wire::carry_generated_media(&mut history, self.reads);
-        apply_media_fallbacks(st, self.services, self.provider, self.reads, &mut history).await;
-        Ok(LoadedStep {
-            mode,
-            history,
-            prompt,
-            base_tokens,
-            overrides,
+        self.restore_prep_state(state);
+        let mut pending = match outcome {
+            Ok(PrepPhaseOutcome::Ready(step)) => return StepPrep::Ready(step),
+            Ok(PrepPhaseOutcome::NeedsMediaFallback(pending)) => pending,
+            Err((err, run_id)) => return StepPrep::Fatal(err, run_id),
+        };
+        apply_media_fallbacks(
+            self.storage,
+            self.services,
+            self.provider,
+            self.reads,
+            &mut pending.loaded.history,
+        )
+        .await;
+        let mut state = self.take_prep_state();
+        let joined = crate::off_worker::blocking(move || {
+            let outcome = run_with_step_thread_id(&input.thread_id, || {
+                finish_prepare_step_sync(&input, &mut state, *pending)
+            });
+            Ok((outcome, state))
         })
-    }
-
-    fn resolve_fresh_chain_plan(
-        &mut self,
-        prov_adv: &ProviderAdvancedPrefs,
-        history: &[NodeRecord],
-        replay_ctx: &ReplayContext,
-        store_enabled: bool,
-    ) -> Option<ChainPlan> {
-        let allow_chain =
-            !core::mem::take(&mut self.disable_chain_next_step) && prov_adv.use_stateful_chaining;
-        let last_asst_ms = history
-            .iter()
-            .rev()
-            .find(|n| n.role == bistre_protocol::NodeRole::Assistant)
-            .map_or(0, |n| n.created_at_ms);
-        let filtered = crate::turn_context::history_has_client_filter(self.storage, self.thread_id)
-            || crate::goal::has_goal_chain_drift(self.storage, self.thread_id, last_asst_ms);
-        allow_chain
-            .then(|| {
-                crate::replay_policy::chain_plan_guarded(
-                    history,
-                    replay_ctx,
-                    store_enabled,
-                    filtered,
-                )
-            })
-            .flatten()
+        .await;
+        let (outcome, state) = match joined {
+            Ok(v) => v,
+            Err(err) => return StepPrep::Fatal(err, None),
+        };
+        self.restore_prep_state(state);
+        match outcome {
+            Ok(step) => StepPrep::Ready(Box::new(step)),
+            Err((err, run_id)) => StepPrep::Fatal(err, run_id),
+        }
     }
 
     pub(super) async fn prepare_hydrated_tool_catalog(
         &mut self,
         turn_step: u32,
-    ) -> Result<(ActiveToolCatalog, u64, Option<u64>), (BistreError, Option<String>)> {
-        let (mode, base_catalog, ctx_window) = {
-            let snap = self.ensure_turn_snapshot().await?;
-            (snap.mode, snap.base_catalog.clone(), snap.ctx_window)
-        };
-        let resolved = self
-            .frozen_prefix
-            .resolve_system_prompt(
-                self.storage,
-                self.thread_id,
-                self.model,
-                mode,
-                self.system_prompt,
-            )
-            .await;
-        let (_prompt, base_tokens) = self.map_fatal(resolved, false)?;
-        let storage = std::sync::Arc::clone(self.storage);
-        let thread_id = self.thread_id.to_owned();
-        let parent_id = self.current_parent_id.clone();
-        let history_open_ok = history_open_permitted(&base_catalog);
-        let history_res = crate::off_worker::blocking(move || {
-            let opts = TurnHistoryOptions {
-                keep_assistant_tail: true,
-                history_open_available: None,
-                history_open_permitted: Some(history_open_ok),
-            };
-            project_turn_history_with_mode(&storage, &thread_id, &parent_id, mode, opts)
+    ) -> Result<(ActiveToolCatalog, u64, Option<u64>), StepFatal> {
+        let input = self.step_prep_input(turn_step);
+        let mut state = self.take_prep_state();
+        let joined = crate::off_worker::blocking(move || {
+            let res = run_with_step_thread_id(&input.thread_id, || {
+                prepare_hydrated_catalog_sync(&input, &mut state)
+            });
+            Ok((res, state))
         })
         .await;
-        let history = self.map_fatal(history_res, false)?;
-        let (catalog, (branch_tokens, _schema_tokens), _notices) = self.build_tool_catalog(
-            base_catalog,
+        let (res, state) = joined.map_err(|err| (err, None))?;
+        self.restore_prep_state(state);
+        res
+    }
+}
+
+#[cfg(test)]
+fn run_with_step_thread_id<T>(thread_id: &str, f: impl FnOnce() -> T) -> T {
+    super::engine_runs_step_tests::with_catalog_thread_id(thread_id, f)
+}
+
+#[cfg(not(test))]
+fn run_with_step_thread_id<T>(_thread_id: &str, f: impl FnOnce() -> T) -> T {
+    f()
+}
+
+fn ensure_turn_snapshot_sync<'a>(
+    input: &StepPrepInput,
+    slot: &'a mut Option<TurnStepSnapshot>,
+) -> Result<&'a mut TurnStepSnapshot, StepFatal> {
+    let policy_revision = input.services.broker.current_revision();
+    let mode = load_thread_mode(&input.storage, &input.thread_id).map_err(|e| (e, None))?;
+    let hit = slot
+        .as_ref()
+        .is_some_and(|s| s.mode == mode && s.policy_revision == policy_revision);
+    if !hit {
+        let prov_adv =
+            crate::provider_prefs::load_provider_advanced(&input.storage, &input.provider.id);
+        let snap = input.services.pricing.snapshot();
+        let ctx_window = prov_adv
+            .context_tokens(&input.model, snap.lookup(&input.scope, &input.model))
+            .map(u64::from);
+        let base_catalog = resolve_turn_tool_catalog_strict(&input.storage, &input.thread_id, mode)
+            .map_err(|e| (e, None))?;
+        let overrides =
+            load_provider_overrides(&input.storage, &input.provider.id).map_err(|e| (e, None))?;
+        *slot = Some(TurnStepSnapshot {
+            prov_adv,
+            ctx_window,
             mode,
-            &history,
+            policy_revision,
+            overrides,
+            base_catalog,
+            cached_tools_key: Vec::new(),
+            cached_tools_canonical: String::new(),
+        });
+    }
+    slot.as_mut()
+        .ok_or_else(|| (crate::internal_err("turn_snapshot_missing"), None))
+}
+
+fn load_step_base_sync(
+    input: &StepPrepInput,
+    state: &mut StepPrepState,
+    keep_assistant_tail: bool,
+    allow_fold: bool,
+) -> Result<PendingMediaPrep, StepFatal> {
+    let (prov_adv, ctx_window, mode, overrides, base_catalog) = {
+        let snap = ensure_turn_snapshot_sync(input, &mut state.turn_snapshot)?;
+        (
+            snap.prov_adv.clone(),
+            snap.ctx_window,
+            snap.mode,
+            snap.overrides.clone(),
+            snap.base_catalog.clone(),
+        )
+    };
+    let (prompt, base_tokens) = state.frozen_prefix.resolve_system_prompt(
+        &input.storage,
+        &input.thread_id,
+        &input.model,
+        mode,
+        &input.system_prompt,
+    );
+    if allow_fold
+        && let Some(committed_head) = maybe_fold_active_branch(
+            &input.storage,
+            &input.thread_id,
+            &state.current_parent_id,
+            ctx_window,
+            base_tokens,
+            input.services.now_unix_ms(),
+        )
+        .map_err(|e| (e, None))?
+    {
+        committed_head
+            .to_hex()
+            .as_str()
+            .clone_into(&mut state.current_parent_id);
+    }
+    let opts = TurnHistoryOptions {
+        keep_assistant_tail,
+        history_open_available: None,
+        history_open_permitted: Some(history_open_permitted(&base_catalog)),
+    };
+    let history = project_turn_history_with_mode(
+        &input.storage,
+        &input.thread_id,
+        &state.current_parent_id,
+        mode,
+        opts,
+    )
+    .map_err(|e| (e, None))?;
+    Ok(PendingMediaPrep {
+        prov_adv,
+        ctx_window,
+        base_catalog,
+        loaded: LoadedStep {
+            mode,
+            history,
+            prompt,
+            base_tokens,
+            overrides,
+        },
+    })
+}
+
+fn prepare_step_blocking(
+    input: &StepPrepInput,
+    state: &mut StepPrepState,
+) -> Result<PrepPhaseOutcome, StepFatal> {
+    let mut pending = load_step_base_sync(input, state, input.resume_paused, true)?;
+    crate::media_wire::carry_generated_media(&mut pending.loaded.history, input.reads);
+    if history_has_audio_or_video(&pending.loaded.history) {
+        return Ok(PrepPhaseOutcome::NeedsMediaFallback(Box::new(pending)));
+    }
+    let step = finish_prepare_step_sync(input, state, pending)?;
+    Ok(PrepPhaseOutcome::Ready(Box::new(step)))
+}
+
+fn prepare_hydrated_catalog_sync(
+    input: &StepPrepInput,
+    state: &mut StepPrepState,
+) -> Result<(ActiveToolCatalog, u64, Option<u64>), StepFatal> {
+    let pending = load_step_base_sync(input, state, true, false)?;
+    let (catalog, (branch_tokens, _schema_tokens), _notices) = build_tool_catalog_sync(
+        input,
+        state,
+        pending.base_catalog,
+        pending.loaded.mode,
+        &pending.loaded.history,
+        pending.loaded.base_tokens,
+        pending.ctx_window,
+    );
+    Ok((catalog, branch_tokens, pending.ctx_window))
+}
+
+fn finish_prepare_step_sync(
+    input: &StepPrepInput,
+    state: &mut StepPrepState,
+    mut pending: PendingMediaPrep,
+) -> Result<PreparedStep, StepFatal> {
+    let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) = build_tool_catalog_sync(
+        input,
+        state,
+        pending.base_catalog,
+        pending.loaded.mode,
+        &pending.loaded.history,
+        pending.loaded.base_tokens,
+        pending.ctx_window,
+    );
+    let tools_wire = tool_catalog.wire_tools_for_dialect(input.provider.dialect);
+    let delta = state.frozen_prefix.inject_trailing_context(
+        &input.storage,
+        &input.thread_id,
+        &input.model,
+        &tool_notices,
+        &mut pending.loaded.history,
+    );
+    branch_tokens = branch_tokens.saturating_add(delta);
+    inject_step_goal_reminder_sync(
+        input,
+        &mut pending.loaded,
+        tool_catalog.trust_preset,
+        &tools_wire,
+        &mut branch_tokens,
+    );
+    let tools_canonical = cached_tools_canonical_sync(&mut state.turn_snapshot, &tool_catalog);
+    let replay_ctx = ReplayContext::new(
+        input.provider.dialect,
+        &input.provider.id,
+        &input.model,
+        &pending.loaded.prompt,
+        &tools_canonical,
+        Some(&input.thread_id),
+    );
+    let store_enabled = crate::provider_prefs::stores_on_server(
+        input.stateless_default,
+        input.provider.use_server_state_cache,
+    );
+    let chain = resolve_fresh_chain_plan_sync(
+        input,
+        &mut state.disable_chain_next_step,
+        &pending.prov_adv,
+        &pending.loaded.history,
+        &replay_ctx,
+        store_enabled,
+    );
+    let tools_enabled = tool_catalog.trust_preset != TrustPreset::Off;
+    let stream_prefs = load_step_stream_prefs_sync(input, &pending.prov_adv, tools_enabled);
+    let budget_tokens = lookup_cached_exact_step_tokens(
+        input,
+        &pending.prov_adv,
+        &pending.loaded,
+        &tool_catalog,
+        &tools_wire,
+        &replay_ctx,
+        store_enabled,
+        &stream_prefs,
+    )
+    .map_or((branch_tokens, schema_tokens), |exact| (exact, 0));
+    let (reservation, surcharge_reservation, estimated_input_tokens) = reserve_step_budget_sync(
+        input,
+        &pending.prov_adv,
+        &pending.loaded.history,
+        &tool_catalog,
+        budget_tokens,
+        stream_prefs.spending_capped,
+    )?;
+    Ok(PreparedStep {
+        prov_adv: pending.prov_adv,
+        prov_overrides: pending.loaded.overrides,
+        ctx_window: pending.ctx_window,
+        effective_system_prompt: pending.loaded.prompt,
+        history: pending.loaded.history,
+        step_gen_params: input.gen_params.clone(),
+        tool_catalog,
+        tools_wire,
+        replay_ctx,
+        store_enabled,
+        chain,
+        estimated_input_tokens,
+        reservation,
+        surcharge_reservation,
+        hop_is_continuation: false,
+        stream_prefs,
+    })
+}
+
+fn load_step_stream_prefs_sync(
+    input: &StepPrepInput,
+    prov_adv: &ProviderAdvancedPrefs,
+    tools_enabled: bool,
+) -> StepStreamPrefs {
+    let reply_prefill =
+        crate::provider_prefs::load_thread_reply_prefill(&input.storage, &input.thread_id);
+    let cached_caps = crate::capability_cache::active_capabilities(
+        &input.storage,
+        input.provider.dialect,
+        &input.provider.base_url,
+        &input.model,
+        input.services.now_unix_ms(),
+    );
+    let spending_capped = crate::turn_context::spending_capped(&input.storage, &input.thread_id);
+    let provider_tools = prov_adv.provider_tools && tools_enabled && !spending_capped;
+    StepStreamPrefs {
+        reply_prefill,
+        cached_caps,
+        provider_tools,
+        spending_capped,
+    }
+}
+
+fn cached_tools_canonical_sync(
+    turn_snapshot: &mut Option<TurnStepSnapshot>,
+    tool_catalog: &ActiveToolCatalog,
+) -> String {
+    let key: Vec<String> = tool_catalog
+        .canonical_schemas
+        .iter()
+        .map(|s| s.name.as_ref().to_owned())
+        .collect();
+    if let Some(snap) = turn_snapshot.as_mut() {
+        if snap.cached_tools_key == key && !snap.cached_tools_canonical.is_empty() {
+            return snap.cached_tools_canonical.clone();
+        }
+        let canonical = tool_catalog.canonical_json();
+        snap.cached_tools_key = key;
+        snap.cached_tools_canonical.clone_from(&canonical);
+        return canonical;
+    }
+    tool_catalog.canonical_json()
+}
+
+fn inject_step_goal_reminder_sync(
+    input: &StepPrepInput,
+    loaded: &mut LoadedStep,
+    trust_preset: TrustPreset,
+    tools_wire: &[crate::agent_tools::WireTool],
+    branch_tokens: &mut u64,
+) {
+    let len_before = loaded.history.len();
+    let replaced_tokens = loaded
+        .history
+        .last()
+        .filter(|n| crate::goal::is_goal_reminder(n))
+        .map(|n| compaction::estimate_node_tokens_for_model(n, Some(&input.model)));
+    if !crate::goal::inject_goal_reminder(
+        &input.storage,
+        &input.thread_id,
+        loaded.mode,
+        trust_preset,
+        tools_wire,
+        &mut loaded.history,
+    ) {
+        return;
+    }
+    if let Some(added) = loaded.history.get(len_before..)
+        && !added.is_empty()
+    {
+        let delta = compaction::estimate_history_tokens_for_model(added, Some(&input.model));
+        *branch_tokens = branch_tokens.saturating_add(delta);
+    } else if let (Some(old), Some(last)) = (replaced_tokens, loaded.history.last()) {
+        let new_t = compaction::estimate_node_tokens_for_model(last, Some(&input.model));
+        *branch_tokens = branch_tokens.saturating_sub(old).saturating_add(new_t);
+    }
+}
+
+fn resolve_fresh_chain_plan_sync(
+    input: &StepPrepInput,
+    disable_chain_next_step: &mut bool,
+    prov_adv: &ProviderAdvancedPrefs,
+    history: &[NodeRecord],
+    replay_ctx: &ReplayContext,
+    store_enabled: bool,
+) -> Option<ChainPlan> {
+    let allow_chain = !core::mem::take(disable_chain_next_step) && prov_adv.use_stateful_chaining;
+    let last_asst_ms = history
+        .iter()
+        .rev()
+        .find(|n| n.role == bistre_protocol::NodeRole::Assistant)
+        .map_or(0, |n| n.created_at_ms);
+    let filtered = crate::turn_context::history_has_client_filter(&input.storage, &input.thread_id)
+        || crate::goal::has_goal_chain_drift(&input.storage, &input.thread_id, last_asst_ms);
+    allow_chain
+        .then(|| {
+            crate::replay_policy::chain_plan_guarded(history, replay_ctx, store_enabled, filtered)
+        })
+        .flatten()
+}
+
+fn build_tool_catalog_sync(
+    input: &StepPrepInput,
+    state: &mut StepPrepState,
+    mut live_catalog: ActiveToolCatalog,
+    mode: ThreadMode,
+    history: &[NodeRecord],
+    base_tokens: u64,
+    ctx_window: Option<u64>,
+) -> (ActiveToolCatalog, (u64, u64), Vec<String>) {
+    if let Some(root) = &input.sandbox {
+        live_catalog.workspace_root = Some(root.clone());
+        live_catalog.workspace_roots = vec![root.clone()];
+    }
+    if live_catalog.workspace_root.is_some() {
+        state
+            .last_workspace_root
+            .clone_from(&live_catalog.workspace_root);
+    }
+    let (mut catalog, branch_tokens, schema_tokens, notices) =
+        state.frozen_prefix.build_step_tool_catalog(
+            &input.storage,
+            #[cfg(feature = "desktop-host")]
+            &input.services.bg_tasks,
+            &input.thread_id,
+            &input.model,
+            mode,
+            history,
             base_tokens,
             ctx_window,
-            turn_step,
+            live_catalog,
+            &mut state.task_control_offered,
+            &mut state.prune_offered,
         );
-        Ok((catalog, branch_tokens, ctx_window))
-    }
+    mint_catalog_capability_sync(input, &mut catalog);
+    (catalog, (branch_tokens, schema_tokens), notices)
+}
 
-    fn build_tool_catalog(
-        &mut self,
-        mut live_catalog: ActiveToolCatalog,
-        mode: ThreadMode,
-        history: &[NodeRecord],
-        base_tokens: u64,
-        ctx_window: Option<u64>,
-        turn_step: u32,
-    ) -> (ActiveToolCatalog, (u64, u64), Vec<String>) {
-        if let Some(root) = &self.run_policy.sandbox {
-            live_catalog.workspace_root = Some(root.clone());
-            live_catalog.workspace_roots = vec![root.clone()];
-        }
-        if live_catalog.workspace_root.is_some() {
-            self.last_workspace_root
-                .clone_from(&live_catalog.workspace_root);
-        }
-        let (mut catalog, branch_tokens, schema_tokens, notices) =
-            self.frozen_prefix.build_step_tool_catalog(
-                self.storage,
-                #[cfg(feature = "desktop-host")]
-                &self.services.bg_tasks,
-                self.thread_id,
-                self.model,
-                mode,
-                history,
-                base_tokens,
-                ctx_window,
-                live_catalog,
-                &mut self.task_control_offered,
-                &mut self.prune_offered,
+fn mint_catalog_capability_sync(input: &StepPrepInput, catalog: &mut ActiveToolCatalog) {
+    let turn_id = format!("{}:turn:{}", input.run_id, input.turn_step);
+    match input.services.broker.mint_turn_capability(
+        &input.storage,
+        catalog,
+        &input.thread_id,
+        &input.run_id,
+        turn_id,
+        input.services.now_unix_ms(),
+    ) {
+        Ok(token) => catalog.capability_token = Some(token),
+        Err(err) => {
+            tracing::warn!(
+                key = err.key.as_key(),
+                "turn capability mint failed; tool execution will fail closed"
             );
-        self.mint_catalog_capability(&mut catalog, turn_step);
-        (catalog, (branch_tokens, schema_tokens), notices)
-    }
-
-    fn mint_catalog_capability(&self, catalog: &mut ActiveToolCatalog, turn_step: u32) {
-        let turn_id = format!("{}:turn:{turn_step}", self.run_id);
-        match self.services.broker.mint_turn_capability(
-            self.storage,
-            catalog,
-            self.thread_id,
-            self.run_id,
-            turn_id,
-            self.services.now_unix_ms(),
-        ) {
-            Ok(token) => catalog.capability_token = Some(token),
-            Err(err) => {
-                tracing::warn!(
-                    key = err.key.as_key(),
-                    "turn capability mint failed; tool execution will fail closed"
-                );
-                catalog.capability_token = None;
-            }
+            catalog.capability_token = None;
         }
     }
 }

@@ -287,3 +287,21 @@ fn stream_long_unwrapped_fence_line_scales_linearly() {
         "expected linear scaling for 4N tokens: base={elapsed_base}ns, quad={elapsed_quad}ns"
     );
 }
+
+#[test]
+fn stream_projector_retains_zero_committed_blocks_and_shrinks_scratch() {
+    let mut projector = StreamFrameProjector::new();
+    for i in 0..100 {
+        let delta = projector.push_delta(&format!("Paragraph {i}\n\n"));
+        assert_eq!(delta.committed_count, i + 1);
+        assert_eq!(delta.ops.len(), 1);
+        assert!(matches!(
+            delta.ops.first(),
+            Some(DisplayFrameOp::Append { .. })
+        ));
+    }
+    projector.shrink_scratch();
+    let tail = projector.push_delta("Tail");
+    assert_eq!(tail.committed_count, 100);
+    assert_eq!(tail.tail_slice_len, 4);
+}

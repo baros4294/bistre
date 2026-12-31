@@ -11,6 +11,7 @@ use crate::{
 
 /// System prompt input for [`reserve_paid_request`]: either raw text to count or a precomputed
 /// branch token estimate (system prompt plus active branch history).
+#[derive(Clone, Copy)]
 pub(crate) enum PromptBudget<'a> {
     Prompt(&'a str),
     Tokens(u64),
@@ -77,38 +78,22 @@ pub(crate) fn finalize_step_metrics(
     }
 }
 
-async fn estimate_history_attachment_tokens(
+fn estimate_history_attachment_tokens_sync(
     data_dir: &std::path::Path,
     history: &[NodeRecord],
     model: &str,
-) -> BistreResult<u64> {
-    let attachments: Vec<bistre_protocol::StoredAttachment> = history
+) -> u64 {
+    history
         .iter()
         .flat_map(|n| crate::attachments::parse_node_attachments(n.provider_meta_json.as_deref()))
-        .collect();
-    if attachments.is_empty() {
-        return Ok(0);
-    }
-    let data_dir = data_dir.to_path_buf();
-    let model = model.to_owned();
-    crate::off_worker::blocking(move || {
-        Ok(attachments
-            .iter()
-            .map(|att| {
-                crate::attachments::estimate_attachment_tokens_for_model(
-                    &data_dir,
-                    att,
-                    Some(&model),
-                )
-            })
-            .fold(0_u64, u64::saturating_add))
-    })
-    .await
+        .map(|att| {
+            crate::attachments::estimate_attachment_tokens_for_model(data_dir, &att, Some(model))
+        })
+        .fold(0_u64, u64::saturating_add)
 }
 
-/// Reserves Wallet Shield spend for one paid request using a precomputed `branch_tokens`
-/// estimate (system prompt plus active branch history).
-pub(crate) async fn reserve_paid_request(
+/// Synchronously reserves Wallet Shield spend for one paid request on a blocking thread.
+pub(crate) fn reserve_paid_request_sync(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
     thread_id: &str,
@@ -120,7 +105,7 @@ pub(crate) async fn reserve_paid_request(
     purpose: bistre_protocol::SpendPurpose,
 ) -> BistreResult<(wallet::SpendReservation, u64)> {
     let attachment_tokens =
-        estimate_history_attachment_tokens(&services.data_dir, history, model).await?;
+        estimate_history_attachment_tokens_sync(&services.data_dir, history, model);
     let branch_tokens = match prompt {
         PromptBudget::Prompt(p) => {
             compaction::estimate_branch_tokens_for_model(p, history, Some(model))
@@ -160,6 +145,42 @@ pub(crate) async fn reserve_paid_request(
         purpose,
     )?;
     Ok((reservation, estimate_usage.input_tokens))
+}
+
+/// Reserves Wallet Shield spend for one paid request on Tokio's blocking pool.
+pub(crate) async fn reserve_paid_request(
+    storage: &Arc<StorageHandle>,
+    services: &StreamServices,
+    thread_id: &str,
+    provider: &ProviderProfile,
+    prov_adv: &crate::provider_prefs::ProviderAdvancedPrefs,
+    model: &str,
+    prompt: PromptBudget<'_>,
+    history: &[NodeRecord],
+    purpose: bistre_protocol::SpendPurpose,
+) -> BistreResult<(wallet::SpendReservation, u64)> {
+    let storage = Arc::clone(storage);
+    let services = services.clone();
+    let thread_id = thread_id.to_owned();
+    let provider = provider.clone();
+    let prov_adv = prov_adv.clone();
+    let model = model.to_owned();
+    let prompt_owned = match prompt {
+        PromptBudget::Prompt(p) => Ok(p.to_owned()),
+        PromptBudget::Tokens(t) => Err(t),
+    };
+    let history = history.to_vec();
+    crate::off_worker::blocking(move || {
+        let budget = match &prompt_owned {
+            Ok(p) => PromptBudget::Prompt(p.as_str()),
+            Err(t) => PromptBudget::Tokens(*t),
+        };
+        reserve_paid_request_sync(
+            &storage, &services, &thread_id, &provider, &prov_adv, &model, budget, &history,
+            purpose,
+        )
+    })
+    .await
 }
 
 /// Whether a request sends the provider's own tools: turned on, beside Bistre's tools, and

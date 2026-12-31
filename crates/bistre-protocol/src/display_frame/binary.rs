@@ -284,10 +284,13 @@ fn read_delta_op(r: &mut BinReader<'_>) -> WireResult<DisplayFrameOp> {
     }
 }
 
-/// Encodes a [`DisplayFrameDelta`] into compact little-endian binary bytes.
-pub fn encode_display_frame_delta(delta: &DisplayFrameDelta) -> BistreResult<Vec<u8>> {
-    let mut out = Vec::with_capacity(64);
-    let mut w = BinWriter::new(&mut out);
+/// Encodes a [`DisplayFrameDelta`] into `out` (clearing it first), reusing its allocation.
+pub fn encode_display_frame_delta_into(
+    delta: &DisplayFrameDelta,
+    out: &mut Vec<u8>,
+) -> BistreResult<()> {
+    out.clear();
+    let mut w = BinWriter::new(out);
     w.write_u8(BIN_WIRE_VERSION);
     w.write_u32(delta.schema_version);
     w.write_u64(delta.frame_seq);
@@ -296,7 +299,13 @@ pub fn encode_display_frame_delta(delta: &DisplayFrameDelta) -> BistreResult<Vec
     w.write_u32(u32::try_from(delta.committed_utf16_offset).unwrap_or(u32::MAX));
     w.write_u32(u32::try_from(delta.tail_slice_len).unwrap_or(u32::MAX));
     w.slice(&delta.ops, write_delta_op)
-        .map_err(|_| frame_len_err())?;
+        .map_err(|_| frame_len_err())
+}
+
+/// Encodes a [`DisplayFrameDelta`] into compact little-endian binary bytes.
+pub fn encode_display_frame_delta(delta: &DisplayFrameDelta) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::with_capacity(64);
+    encode_display_frame_delta_into(delta, &mut out)?;
     Ok(out)
 }
 

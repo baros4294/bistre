@@ -92,7 +92,8 @@ pub struct StreamFrameProjector {
     block_state: ActiveBlockState,
     fence: Option<FenceState>,
     details_depth: usize,
-    committed_blocks: Vec<DisplayBlock>,
+    committed_count: usize,
+    newly_committed: Vec<DisplayBlock>,
     active_tail: Vec<DisplayBlock>,
     tail_dirty: bool,
 }
@@ -109,6 +110,18 @@ impl StreamFrameProjector {
         *self = Self::default();
     }
 
+    /// Releases transient scratch capacities retained across idle periods.
+    pub fn shrink_scratch(&mut self) {
+        self.newly_committed.clear();
+        self.newly_committed.shrink_to_fit();
+        if self.pending_buf.is_empty() {
+            self.pending_buf.shrink_to_fit();
+        }
+        if self.active_tail.is_empty() {
+            self.active_tail.shrink_to_fit();
+        }
+    }
+
     /// Pushes the next UTF-8 delta chunk and returns a minimal [`DisplayFrameDelta`].
     pub fn push_delta(&mut self, delta: &str) -> DisplayFrameDelta {
         self.frame_seq = self.frame_seq.saturating_add(1);
@@ -116,7 +129,7 @@ impl StreamFrameProjector {
             self.content_dir = detect_text_dir(delta);
         }
 
-        let prev_committed_len = self.committed_blocks.len();
+        let prev_committed_len = self.committed_count;
         let prev_total_len = prev_committed_len + self.active_tail.len();
         let prev_pending_len = self.pending_buf.len();
 
@@ -238,7 +251,8 @@ impl StreamFrameProjector {
             };
             if let FenceMode::TopLevelCode(code_fence) = fence.mode {
                 let block = code_fence.to_block(false, span.start_utf16, 0);
-                self.committed_blocks.push(block);
+                self.newly_committed.push(block);
+                self.committed_count = self.committed_count.saturating_add(1);
                 let drained = self.drain_pending_prefix(span.end_utf8, span.end_utf16);
                 self.block_state = ActiveBlockState::Idle;
                 return drained;
@@ -380,7 +394,8 @@ impl StreamFrameProjector {
         if !slice.trim().is_empty() {
             let id_prefix = format!("b:{}", self.committed_utf16);
             let blocks = project_markdown_blocks(slice, false, &id_prefix);
-            self.committed_blocks.extend(blocks);
+            self.committed_count = self.committed_count.saturating_add(blocks.len());
+            self.newly_committed.extend(blocks);
         }
         self.drain_pending_prefix(prefix_utf8, target_utf16)
     }
@@ -433,13 +448,13 @@ impl StreamFrameProjector {
     }
 
     fn build_delta(
-        &self,
+        &mut self,
         prev_committed_len: usize,
         prev_total_len: usize,
         tail_slice_len: usize,
     ) -> DisplayFrameDelta {
         let mut ops = Vec::new();
-        let new_committed_len = self.committed_blocks.len();
+        let new_committed_len = self.committed_count;
         let new_total_len = new_committed_len + self.active_tail.len();
 
         if new_committed_len > prev_committed_len {
@@ -448,10 +463,8 @@ impl StreamFrameProjector {
                     keep_count: prev_committed_len,
                 });
             }
-            for block in self.committed_blocks.iter().skip(prev_committed_len) {
-                ops.push(DisplayFrameOp::Append {
-                    block: block.clone(),
-                });
+            for block in self.newly_committed.drain(..) {
+                ops.push(DisplayFrameOp::Append { block });
             }
             for block in &self.active_tail {
                 ops.push(DisplayFrameOp::Append {
