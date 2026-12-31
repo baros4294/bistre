@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -15,6 +14,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
 import '../shared/settings_rows.dart' show buildSettingsLedgerFilter;
 import 'add_memory_dialog.dart';
 import 'memory_ledger_facets.dart';
@@ -167,75 +167,45 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     required String activeFilter,
     required int visibleCount,
     required int totalCount,
-  }) {
-    return BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
-      bistreColumn([
-        bistreWrap(
-          [
-            EngravedButton(
-              key: const Key('memory_add_open_btn'),
-              focusNode: _addBtnFocus,
-              label: l.t(L10nKey.memoryAddAction),
-              primary: true,
-              compact: true,
-              icon: BistreUiIcon.plus,
-              iconColor: t.onAccentWax,
-              onPressed: () => unawaited(_openAddModal()),
-            ),
-            if (widget.entries.isNotEmpty)
-              bistreWrap(
-                [
-                  if (filterOptions.length > 1)
-                    buildSettingsLedgerFilter<String>(
-                      key: const Key('memory_filter_dropdown'),
-                      options: filterOptions,
-                      selected: activeFilter,
-                      onSelected: (v) => setState(() => _filterValue = v),
-                      semanticsLabel: l.t(L10nKey.memoryTitle),
-                      searchPlaceholder: l.t(L10nKey.settingsSearchPlaceholder),
-                      searchFieldKey: const Key('memory_filter_search_input'),
-                      active: activeFilter != kLedgerFilterAll,
-                      reduceMotionOverride:
-                          widget.controller.reduceMotionOverride,
-                    ),
-                  InkText.caption(
-                    l.t(L10nKey.memorySavedCount, {
-                      'count': widget.entries.length,
-                    }),
-                    key: const Key('memory_saved_count'),
-                    color: t.inkMuted,
-                    fontWeight: FontWeight.w600,
-                    tabularFigures: true,
-                  ),
-                ],
-                spacing: BistreSpacing.s12,
-                runSpacing: BistreSpacing.s8,
-                center: true,
-              ),
-          ],
-          spacing: BistreSpacing.s12,
-          runSpacing: BistreSpacing.s8,
-          alignment: WrapAlignment.spaceBetween,
-          center: true,
-        ),
-        if (showSearch)
-          BistreSearchField(
-            controller: _searchCtrl,
-            focusNode: _searchFocus,
-            inputKey: const Key('memory_search_input'),
-            counterKey: const Key('memory_match_count'),
-            placeholder: l.t(L10nKey.memoryTitle),
-            semanticsLabel: l.t(L10nKey.memoryTitle),
-            clearSemanticsLabel: l.t(L10nKey.settingsClearSearch),
-            visibleCount: visibleCount,
-            totalCount: totalCount,
-            counterOutside: true,
-            onChanged: (v) => setState(() => _query = v),
-            onClear: _clearSearch,
-          ),
-      ], spacing: 10),
-    );
-  }
+  }) => BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
+    SettingsLedgerToolbar(
+      primaryAction: EngravedButton(
+        key: const Key('memory_add_open_btn'),
+        focusNode: _addBtnFocus,
+        label: l.t(L10nKey.memoryAddAction),
+        primary: true,
+        compact: true,
+        icon: BistreUiIcon.plus,
+        iconColor: t.onAccentWax,
+        onPressed: () => unawaited(_openAddModal()),
+      ),
+      showSearch: showSearch,
+      searchController: _searchCtrl,
+      searchFocusNode: _searchFocus,
+      searchInputKey: const Key('memory_search_input'),
+      counterKey: const Key('memory_match_count'),
+      searchPlaceholder: l.t(L10nKey.memoryTitle),
+      visibleCount: visibleCount,
+      totalCount: totalCount,
+      isFiltered: _query.trim().isNotEmpty || activeFilter != kLedgerFilterAll,
+      onSearchChanged: (v) => setState(() => _query = v),
+      onSearchClear: _clearSearch,
+      filterBuilder: widget.entries.isNotEmpty && filterOptions.length > 1
+          ? (fullWidth) => buildSettingsLedgerFilter<String>(
+              key: const Key('memory_filter_dropdown'),
+              options: filterOptions,
+              selected: activeFilter,
+              onSelected: (v) => setState(() => _filterValue = v),
+              semanticsLabel: l.t(L10nKey.memoryTitle),
+              searchPlaceholder: l.t(L10nKey.settingsSearchPlaceholder),
+              searchFieldKey: const Key('memory_filter_search_input'),
+              active: activeFilter != kLedgerFilterAll,
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+              fullWidth: fullWidth,
+            )
+          : null,
+    ),
+  );
 
   Widget _buildRow(
     EngineMemoryEntry entry,

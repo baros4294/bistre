@@ -152,17 +152,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
     final tr = l10n.t, ctrl = widget.controller;
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
-      child: bistrePanel(
-        theme.reducedEffects
-            ? theme.bgSurface
-            : Color.alphaBlend(
-                theme.accentBrass.withValues(alpha: 0.07),
-                theme.bgElevated,
-              ),
-        radius: BistreRadius.card,
-        border: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
+      child: FolioSurface.hairline(
         padding: BistreSpacing.xy(BistreSpacing.s16, 14),
         child: bistreColumn([
           bistreWrap(
@@ -279,7 +269,7 @@ class _OtaUpdatesSectionState extends State<OtaUpdatesSection>
       ctrl.checkingUpdates ? null : () => unawaited(_saveFeedAndCheck()),
       primary: checkIsPrimary,
       icon: BistreUiIcon.download,
-      iconColor: checkIsPrimary ? theme.onAccentWax : theme.inkSecondary,
+      iconColor: checkIsPrimary ? null : theme.inkSecondary,
     );
     final reinstallButton =
         isUpToDate &&

@@ -38,9 +38,9 @@ List<BistreDropdownOption<String>> providerDropdownOptions(
     ),
 ];
 
-/// Reusable provider + model selector row for one Default Models slot (title, summary,
-/// translation, read aloud, or speech-to-text).
-Widget buildDefaultModelSlotRow(
+/// Builds cleanly aligned Provider and Model rows for one Default Models slot
+/// (title, translation, read aloud, or speech-to-text).
+List<Widget> buildDefaultModelSlotRows(
   BistreLocalizationController l10n, {
   required FolioController controller,
   required String selectedProviderId,
@@ -59,50 +59,81 @@ Widget buildDefaultModelSlotRow(
   final effectiveSelected = options.any((o) => o.value == selectedProviderId)
       ? selectedProviderId
       : (options.isNotEmpty ? options.first.value : '');
-  return BistreSettingRow(
-    label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-    trailing: options.isEmpty
-        ? null
-        : Builder(
-            builder: (context) => SizedBox(
-              width: settingsClampedTrailingWidth(context),
-              child: BistreDropdown(
-                key: dropdownKey,
-                semanticsLabel: l10n.t(
-                  L10nKey.settingsAssistantsDefaultProvider,
-                ),
-                minTriggerWidth: kSettingsTrailingDropdownWidth,
-                expand: true,
-                searchable: true,
-                reduceMotionOverride: controller.reduceMotionOverride,
-                selected: effectiveSelected,
-                onSelected: (id) {
-                  if (id.isEmpty) {
-                    onSelectNone?.call();
-                  } else {
-                    unawaited(
-                      controller.modelCatalogController
-                          .ensureCachedModelsLoaded(id),
-                    );
-                    onSelectProvider(id);
-                  }
-                },
-                options: options,
-              ),
-            ),
+  final showModel = noneLabel == null || selectedProviderId.isNotEmpty;
+  final providerLabel = l10n.t(L10nKey.settingsAssistantsDefaultProvider);
+  final modelLabel = l10n.t(L10nKey.settingsAssistantsDefaultModel);
+  return <Widget>[
+    options.isEmpty
+        ? BistreSettingRow(label: providerLabel, clampedTrailing: true)
+        : settingsDropdownRow<String>(
+            label: providerLabel,
+            dropdownKey: dropdownKey,
+            selected: effectiveSelected,
+            searchable: true,
+            reduceMotionOverride: controller.reduceMotionOverride,
+            options: options,
+            onSelected: (id) {
+              if (id.isEmpty) {
+                onSelectNone?.call();
+              } else {
+                unawaited(
+                  controller.modelCatalogController.ensureCachedModelsLoaded(
+                    id,
+                  ),
+                );
+                onSelectProvider(id);
+              }
+            },
           ),
-    bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
-        ? ModelPickerField(
-            controller: controller,
-            providerId: selectedProviderId,
-            textController: modelCtrl,
-            focusNode: modelFocus,
-            placeholder: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-            semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-            onSelectedModel: (_) => onSaveModel(),
-          )
-        : null,
+    if (showModel)
+      BistreSettingRow(
+        label: modelLabel,
+        clampedTrailing: true,
+        trailing: ModelPickerField(
+          controller: controller,
+          providerId: selectedProviderId,
+          textController: modelCtrl,
+          focusNode: modelFocus,
+          compact: true,
+          placeholder: modelLabel,
+          semanticsLabel: modelLabel,
+          onSelectedModel: (_) => onSaveModel(),
+        ),
+      ),
+  ];
+}
+
+/// Hairline-separated Provider + Model selector column for inline disclosures.
+Widget buildDefaultModelSlotRow(
+  BistreLocalizationController l10n, {
+  required FolioController controller,
+  required String selectedProviderId,
+  required TextEditingController modelCtrl,
+  required FocusNode modelFocus,
+  required ValueChanged<String> onSelectProvider,
+  required VoidCallback onSaveModel,
+  Key? dropdownKey,
+  String? noneLabel,
+  VoidCallback? onSelectNone,
+}) {
+  final rows = buildDefaultModelSlotRows(
+    l10n,
+    controller: controller,
+    selectedProviderId: selectedProviderId,
+    modelCtrl: modelCtrl,
+    modelFocus: modelFocus,
+    onSelectProvider: onSelectProvider,
+    onSaveModel: onSaveModel,
+    dropdownKey: dropdownKey,
+    noneLabel: noneLabel,
+    onSelectNone: onSelectNone,
   );
+  return bistreColumn([
+    for (var i = 0; i < rows.length; i++) ...[
+      if (i > 0) const FolioDivider(),
+      rows[i],
+    ],
+  ]);
 }
 
 /// Vertical checklist of the 7 thinking slider levels with plain descriptions and switches (`3A P1-1`).

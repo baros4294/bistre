@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
+import 'provider_api_keys_section.dart' show ProviderVaultRecoveryStrip;
 import 'provider_detail_panel.dart';
 import 'provider_model_config_row.dart';
 import 'provider_share_panel.dart';
@@ -41,8 +40,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   EngineProviderPreset? _createPreset;
   _ProviderSubpage _subpage = _ProviderSubpage.main;
   ProviderAdvancedConfig _advConfig = const ProviderAdvancedConfig();
-  int _advLoadEpoch = 0, _lastAdvRevision = -1;
-  String _syncedName = '', _syncedBaseUrl = '', _syncedModel = '';
+  int _advLoadEpoch = 0, _lastAdvRevision = -1, _lastDepth = 0;
+  double _drillSign = 1.0;
+  (String, String, String) _synced = ('', '', '');
 
   final ScrollController _detailScrollCtrl = ScrollController();
   final SettingsTextFields _fields = SettingsTextFields(
@@ -91,10 +91,14 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   EngineProvider? _selectedProvider() =>
       widget.controller.providers.where((p) => p.id == _selectedId).firstOrNull;
 
+  (String, String, String) _trimmedFields() => (
+    _ctrl(ProviderFormField.name).text.trim(),
+    _ctrl(ProviderFormField.baseUrl).text.trim(),
+    _ctrl(ProviderFormField.model).text.trim(),
+  );
+
   bool _isConfigDirty(EngineProvider p) =>
-      _ctrl(ProviderFormField.name).text.trim() != p.name ||
-      _ctrl(ProviderFormField.baseUrl).text.trim() != p.baseUrl ||
-      _ctrl(ProviderFormField.model).text.trim() != p.defaultModel;
+      _trimmedFields() != (p.name, p.baseUrl, p.defaultModel);
 
   void _flushIfDirty({String? exceptId}) {
     final p = _selectedProvider();
@@ -125,35 +129,34 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     }
   }
 
+  void _transition(VoidCallback fn, {String? exceptId}) {
+    _flushIfDirty(exceptId: exceptId);
+    setState(fn);
+  }
+
   void _clearDetailSelection() {
-    _selectedId = _editingModelId = null;
+    _selectedId = null;
+    _editingModelId = null;
     _subpage = _ProviderSubpage.main;
   }
 
-  void _returnToProviderList() {
-    _flushIfDirty();
-    setState(_clearDetailSelection);
-  }
+  void _setSubpage(_ProviderSubpage next, {String? modelId}) => setState(() {
+    _subpage = next;
+    _editingModelId = modelId;
+  });
 
   bool _handleSubpageBack() {
     if (!mounted) return false;
     if (_subpage != _ProviderSubpage.main) {
-      setState(() {
-        _subpage = _ProviderSubpage.main;
-        _editingModelId = null;
-      });
+      _setSubpage(_ProviderSubpage.main);
       return true;
     }
-    if (_importing) {
-      setState(() => _importing = false);
-      return true;
-    }
-    if (_creating && widget.controller.providers.isNotEmpty) {
-      setState(() => _creating = false);
+    if (_importing || (_creating && widget.controller.providers.isNotEmpty)) {
+      setState(() => _importing = _creating = false);
       return true;
     }
     if (_selectedId == null) return false;
-    _returnToProviderList();
+    _transition(_clearDetailSelection);
     return true;
   }
 
@@ -172,17 +175,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     if (changed) setState(() {});
   }
 
-  bool _isComposingAny() => const [
-    ProviderFormField.name,
-    ProviderFormField.baseUrl,
-    ProviderFormField.model,
-    ProviderFormField.apiKey,
-  ].any((f) => isImeComposing(_ctrl(f).value));
-
   void _applyProviderFields(EngineProvider p) {
-    _ctrl(ProviderFormField.name).text = _syncedName = p.name;
-    _ctrl(ProviderFormField.baseUrl).text = _syncedBaseUrl = p.baseUrl;
-    _ctrl(ProviderFormField.model).text = _syncedModel = p.defaultModel;
+    _synced = (p.name, p.baseUrl, p.defaultModel);
+    _ctrl(ProviderFormField.name).text = p.name;
+    _ctrl(ProviderFormField.baseUrl).text = p.baseUrl;
+    _ctrl(ProviderFormField.model).text = p.defaultModel;
   }
 
   bool _syncSelection() {
@@ -203,25 +200,29 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       }
     }
     if (_selectedId == null) return false;
-    final current = providers.where((p) => p.id == _selectedId).firstOrNull;
+    final current = _selectedProvider();
     if (current == null) {
       _clearDetailSelection();
       return true;
     }
-    if (_isComposingAny()) return false;
-    final externallyChanged =
-        current.name != _syncedName ||
-        current.baseUrl != _syncedBaseUrl ||
-        current.defaultModel != _syncedModel;
-    final cleanForm =
-        _ctrl(ProviderFormField.name).text == _syncedName &&
-        _ctrl(ProviderFormField.baseUrl).text == _syncedBaseUrl &&
-        _ctrl(ProviderFormField.model).text == _syncedModel;
-    if (externallyChanged && cleanForm) {
-      _applyProviderFields(current);
-      return true;
+    const editingFields = [
+      ProviderFormField.name,
+      ProviderFormField.baseUrl,
+      ProviderFormField.model,
+      ProviderFormField.apiKey,
+    ];
+    if (editingFields.any((f) => isImeComposing(_ctrl(f).value))) return false;
+    final raw = (
+      _ctrl(ProviderFormField.name).text,
+      _ctrl(ProviderFormField.baseUrl).text,
+      _ctrl(ProviderFormField.model).text,
+    );
+    if (raw != _synced ||
+        (current.name, current.baseUrl, current.defaultModel) == _synced) {
+      return false;
     }
-    return false;
+    _applyProviderFields(current);
+    return true;
   }
 
   void _loadProviderIntoForm(EngineProvider p) {
@@ -247,18 +248,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     unawaited(
       ctrl.providerCatalogController.loadProviderOverrides(p.id).then((pair) {
         if (!mounted || _selectedId != p.id || _advLoadEpoch != epoch) return;
-        final headers = _ctrl(ProviderFormField.headers);
-        final body = _ctrl(ProviderFormField.body);
-        if (!isImeComposing(headers.value)) headers.text = pair.$1;
-        if (!isImeComposing(body.value)) body.text = pair.$2;
+        final h = _ctrl(ProviderFormField.headers),
+            b = _ctrl(ProviderFormField.body);
+        if (!isImeComposing(h.value)) h.text = pair.$1;
+        if (!isImeComposing(b.value)) b.text = pair.$2;
       }),
     );
   }
 
   Future<void> _flushUnsavedConfig(EngineProvider p) async {
-    final name = _ctrl(ProviderFormField.name).text.trim();
-    final url = _ctrl(ProviderFormField.baseUrl).text.trim();
-    final model = _ctrl(ProviderFormField.model).text.trim();
+    final (name, url, model) = _trimmedFields();
     if (!_isConfigDirty(p) || name.isEmpty || url.isEmpty) return;
     final ok = await widget.controller.providerCatalogController
         .saveProviderConfig(
@@ -268,11 +267,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           defaultModel: model,
         );
     if (ok && mounted && _selectedId == p.id) {
-      setState(() {
-        _syncedName = name;
-        _syncedBaseUrl = url;
-        _syncedModel = model;
-      });
+      setState(() => _synced = (name, url, model));
     }
   }
 
@@ -325,20 +320,22 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-    EngineProvider? selected,
-  ) {
+    EngineProvider? selected, {
+    required bool vaultUnavailable,
+  }) {
+    void onReady(EngineProvider c) => setState(() => _loadProviderIntoForm(c));
     if (_importing) {
       return ProviderShareImportSubpage(
         controller: ctrl,
         onBack: () => setState(() => _importing = false),
-        onImported: (created) => setState(() => _loadProviderIntoForm(created)),
+        onImported: onReady,
       );
     }
     if (_creating) {
       return ProviderCreatePanel(
         controller: ctrl,
         initialPreset: _createPreset,
-        onCreated: (created) => setState(() => _loadProviderIntoForm(created)),
+        onCreated: onReady,
         onCancel: () => setState(() => _creating = false),
       );
     }
@@ -359,24 +356,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         searchCtrl: _ctrl(ProviderFormField.providerSearch),
         searchFocus: _node(ProviderFormField.providerSearch),
         onSearchChanged: () => setState(() {}),
-        onAddProvider: () {
-          _flushIfDirty();
-          setState(() {
-            _creating = true;
-            _createPreset = ctrl.gateway.providerPresets().firstOrNull;
-          });
-        },
-        onImportShareCode: () {
-          _flushIfDirty();
-          setState(() => _importing = true);
-        },
-        onSelectProvider: (p) {
-          _flushIfDirty(exceptId: p.id);
-          setState(() => _loadProviderIntoForm(p));
-        },
+        onAddProvider: () => _transition(() {
+          _creating = true;
+          _createPreset = ctrl.gateway.providerPresets().firstOrNull;
+        }),
+        onImportShareCode: () => _transition(() => _importing = true),
+        onSelectProvider: (p) =>
+            _transition(() => _loadProviderIntoForm(p), exceptId: p.id),
       );
     }
-    final backToMain = () => setState(() => _subpage = _ProviderSubpage.main);
+    final backToMain = () => _setSubpage(_ProviderSubpage.main);
     return switch (_subpage) {
       _ProviderSubpage.advanced => ProviderAdvancedSubpage(
         controller: ctrl,
@@ -411,18 +400,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         isDirty: _isConfigDirty(selected),
         autoFetchModels: _advConfig.autoFetchModels,
         keysRevision: ctrl.catalog.providerKeysRevision,
-        onBack: _returnToProviderList,
-        onAdvanced: () {
-          _flushIfDirty();
-          setState(() => _subpage = _ProviderSubpage.advanced);
-        },
+        suppressEnabledAnchor: vaultUnavailable,
+        onBack: () => _transition(_clearDetailSelection),
+        onAdvanced: () => _transition(() {
+          _subpage = _ProviderSubpage.advanced;
+          _editingModelId = null;
+        }),
         onSaveConfig: () => _flushUnsavedConfig(selected),
         onDiscardConfig: () => setState(() => _applyProviderFields(selected)),
         onFieldChanged: () => setState(() {}),
-        onConfigureModel: (id) => setState(() {
-          _editingModelId = id;
-          _subpage = _ProviderSubpage.model;
-        }),
+        onConfigureModel: (id) =>
+            _setSubpage(_ProviderSubpage.model, modelId: id),
         onDeleteConfirmed: () => _deleteSelected(selected),
       ),
     };
@@ -430,38 +418,47 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final ctrl = widget.controller;
-    return SettingsScrollAnchorHost(
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller, selected = _selectedProvider();
+    final vaultUnavailable = ProviderVaultRecoveryStrip.isVaultUnavailable(
+      ctrl,
+    );
+    final depth = _subpage != _ProviderSubpage.main
+        ? 2
+        : (_creating || _importing || selected != null ? 1 : 0);
+    if (depth != _lastDepth) {
+      _drillSign = depth >= _lastDepth ? 1.0 : -1.0;
+      _lastDepth = depth;
+    }
+    return settingsScrollPage(
+      context,
       controller: _detailScrollCtrl,
-      child: ScrollEdgeFade(
-        fadeColor: theme.bgCanvas,
-        child: SingleChildScrollView(
-          controller: _detailScrollCtrl,
-          padding: settingsPagePadding(context, top: 22, bottom: 36),
-          child: RepaintBoundary(
-            child: FolioFadeSlide(
-              key: ValueKey<Object>((
-                _creating,
-                _importing,
-                _subpage,
-                _selectedId,
-                _editingModelId,
-              )),
-              beginOffset: const Offset(0, 0.014),
-              fade: true,
-              duration: BistreMotion.travelling,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: _buildActiveSurface(
-                theme,
-                BistreLocalizations.of(context),
-                ctrl,
-                _selectedProvider(),
-              ).rail(),
+      bottom: 36,
+      child: bistreColumn([
+        if (vaultUnavailable) ProviderVaultRecoveryStrip(controller: ctrl),
+        RepaintBoundary(
+          child: FolioSwitchTransition(
+            transitionKey: (
+              _creating,
+              _importing,
+              _subpage,
+              _selectedId,
+              _editingModelId,
+            ),
+            beginOffset: Offset(0.03 * _drillSign, 0),
+            duration: BistreMotion.travelling,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: _buildActiveSurface(
+              theme,
+              l10n,
+              ctrl,
+              selected,
+              vaultUnavailable: vaultUnavailable,
             ),
           ),
         ),
-      ),
+      ], spacing: BistreSpacing.s16),
     );
   }
 }

@@ -16,7 +16,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/model_picker/model_picker_metadata.dart';
-import '../shared/settings_rows.dart';
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
 import 'providers_settings_rows.dart';
 
 /// Top-level single-column list of configured providers with fuzzy search.
@@ -45,7 +45,8 @@ class ProviderListOverview extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final showSearch = providers.length > 3 || searchCtrl.text.isNotEmpty;
+    final query = searchCtrl.text.trim();
+    final showSearch = providers.length > 3 || query.isNotEmpty;
     final shown = fuzzyFilter<EngineProvider>(
       providers,
       showSearch ? searchCtrl.text : '',
@@ -57,17 +58,17 @@ class ProviderListOverview extends StatelessWidget {
 
     return bistreColumn(
       [
-        SettingsPageHeader(title: l10n.t(L10nKey.settingsTabProviders)),
-        bistreWrap(
-          [
-            EngravedButton(
-              key: const ValueKey('providers_add_button'),
-              label: l10n.t(L10nKey.providerAddButton),
-              compact: true,
-              icon: BistreUiIcon.plus,
-              iconColor: theme.accentBrass,
-              onPressed: onAddProvider,
-            ),
+        SettingsLedgerToolbar(
+          primaryAction: EngravedButton(
+            key: const ValueKey('providers_add_button'),
+            label: l10n.t(L10nKey.providerAddButton),
+            primary: true,
+            compact: true,
+            icon: BistreUiIcon.plus,
+            iconColor: theme.onAccentWax,
+            onPressed: onAddProvider,
+          ),
+          secondaryActions: [
             if (onImportShareCode != null)
               EngravedButton(
                 key: const ValueKey('providers_import_share_button'),
@@ -75,28 +76,35 @@ class ProviderListOverview extends StatelessWidget {
                 compact: true,
                 onPressed: onImportShareCode,
               ),
-            if (showSearch)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 320),
-                child: buildSettingsSearchField(
-                  l10n,
-                  fieldKey: const ValueKey('providers_sidebar_search'),
-                  controller: searchCtrl,
-                  focusNode: searchFocus,
-                  placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
-                  onChanged: onSearchChanged,
-                ),
-              ),
           ],
-          spacing: BistreSpacing.s8,
-          runSpacing: BistreSpacing.s8,
-          center: true,
+          showSearch: showSearch,
+          searchController: searchCtrl,
+          searchFocusNode: searchFocus,
+          searchInputKey: const ValueKey('providers_sidebar_search'),
+          searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+          visibleCount: shown.length,
+          totalCount: providers.length,
+          isFiltered: query.isNotEmpty,
+          onSearchChanged: (_) => onSearchChanged(),
+          onSearchClear: () {
+            searchCtrl.clear();
+            onSearchChanged();
+          },
         ),
         if (shown.isEmpty)
-          BistreLiveStatus.text(
-            l10n.t(L10nKey.commonNoMatches),
-            padding: BistreSpacing.xy(BistreSpacing.s4, 12),
-            debounce: BistreLiveStatus.defaultDebounce,
+          FolioEmptyState.compact(
+            icon: BistreUiIcon.search,
+            title: l10n.t(L10nKey.commonNoMatches),
+            actionLabel: query.isNotEmpty
+                ? l10n.t(L10nKey.settingsClearSearch)
+                : null,
+            onAction: query.isNotEmpty
+                ? () {
+                    searchCtrl.clear();
+                    onSearchChanged();
+                  }
+                : null,
+            announce: true,
           )
         else
           BistreSettingsSection(
@@ -287,6 +295,7 @@ class ProviderFieldRow extends StatelessWidget {
     this.errorText,
     this.hasError = false,
     this.onChanged,
+    this.onSubmitted,
   });
 
   final String label, placeholder;
@@ -295,6 +304,7 @@ class ProviderFieldRow extends StatelessWidget {
   final String? errorText;
   final bool hasError;
   final ValueChanged<String>? onChanged;
+  final VoidCallback? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
@@ -311,9 +321,10 @@ class ProviderFieldRow extends StatelessWidget {
         maxLines: 1,
         compact: true,
         submitOnEnter: false,
+        technical: true,
         hasError: invalid,
         onChanged: onChanged,
-        onSubmitted: () {},
+        onSubmitted: onSubmitted ?? () {},
       ).constrain(maxWidth: textScaledWidth(context, 148)),
     );
   }

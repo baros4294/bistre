@@ -12,8 +12,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_rows.dart'
-    show SettingsInputActionBar, buildSettingsSearchField;
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
+import '../shared/settings_rows.dart' show SettingsInputActionBar;
 
 /// Settings > Memory > Bistre's skills: the skills offered in every chat with tools
 /// on, installed from a GitHub link, a folder, or a zip or `SKILL.md` file (a reinstall
@@ -91,6 +91,11 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
     }
   }
 
+  void _clearFilter() {
+    _filterCtrl.clear();
+    setState(() => _filterQuery = '');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -150,28 +155,29 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
         ),
         if (appSkills.length > 3)
           BistreSpacing.xy(BistreSpacing.s4, 10).pad(
-            buildSettingsSearchField(
-              l10n,
-              fieldKey: const Key('app_skills_search_input'),
-              controller: _filterCtrl,
-              focusNode: _filterFocus,
-              placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-              onChanged: () => setState(() => _filterQuery = _filterCtrl.text),
+            SettingsLedgerToolbar(
+              searchInputKey: const Key('app_skills_search_input'),
+              searchController: _filterCtrl,
+              searchFocusNode: _filterFocus,
+              visibleCount: filtered.length,
+              totalCount: appSkills.length,
+              isFiltered: _filterQuery.trim().isNotEmpty,
+              onSearchChanged: (q) => setState(() => _filterQuery = q),
+              onSearchClear: _clearFilter,
             ),
           ),
         if (appSkills.isEmpty)
-          BistreSpacing.xy(BistreSpacing.s4, 14).pad(
-            InkText.compact(
-              l10n.t(L10nKey.skillsAppEmpty),
-              color: theme.inkMuted,
-            ),
+          FolioEmptyState.compact(
+            icon: BistreUiIcon.bookOpen,
+            title: l10n.t(L10nKey.skillsAppEmpty),
           )
         else if (filtered.isEmpty)
-          BistreSpacing.xy(BistreSpacing.s4, 12).pad(
-            InkText.compact(
-              l10n.t(L10nKey.commonNoMatches),
-              color: theme.inkMuted,
-            ),
+          FolioEmptyState.compact(
+            icon: BistreUiIcon.search,
+            title: l10n.t(L10nKey.commonNoMatches),
+            actionLabel: l10n.t(L10nKey.settingsClearSearch),
+            onAction: _clearFilter,
+            announce: true,
           )
         else
           for (final sk in filtered)

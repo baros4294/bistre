@@ -88,9 +88,6 @@ class AboutSpecimenCard extends StatelessWidget {
         : '$corpusMetrics (${l10n.fileSize(data.dbSizeBytes!)})';
     final stateOn = l10n.t(L10nKey.settingsAboutStateOn);
     final stateOff = l10n.t(L10nKey.settingsAboutStateOff);
-    final border = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
 
     final rows = <(String, String, bool, Key)>[
       (
@@ -134,21 +131,20 @@ class AboutSpecimenCard extends StatelessWidget {
     return Semantics(
       container: true,
       label: l10n.t(L10nKey.settingsAboutHeading),
-      child: DecoratedBox(
+      child: FolioSurface.hairline(
         key: const Key('about_specimen_card'),
-        decoration: bistreBox(
-          color: theme.bgElevated,
-          radius: BistreRadius.card,
-          borderColor: border,
-        ),
+        padding: EdgeInsetsDirectional.zero,
         child: bistreColumn([
-          BistreSpacing.xy(BistreSpacing.s16, 10).pad(
+          BistreSpacing.xy(BistreSpacing.s16, 12).pad(
             LayoutBuilder(
               builder: (ctx, box) {
+                final compact = textScaleOf(ctx) >= 1.5;
                 final heading = InkText(
                   l10n.t(L10nKey.settingsAboutHeading),
-                  role: InkTextRole.sectionEyebrow,
-                  color: theme.inkMuted,
+                  role: compact
+                      ? InkTextRole.titleMedium
+                      : InkTextRole.titleLarge,
+                  color: theme.inkPrimary,
                   isHeader: true,
                 );
                 final copyBtn = SettingsQuietActionButton(
@@ -160,10 +156,10 @@ class AboutSpecimenCard extends StatelessWidget {
                   onPressed: () =>
                       controller.copyText(data.toClipboardSummary(l10n)),
                 );
-                if (box.maxWidth / textScaleOf(ctx) < 220) {
+                if (box.maxWidth / textScaleOf(ctx) < 260) {
                   return bistreColumn(
                     [heading, copyBtn],
-                    spacing: 4,
+                    spacing: 6,
                     start: true,
                   );
                 }

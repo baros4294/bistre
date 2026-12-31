@@ -16,6 +16,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart';
 import '../shared/settings_helpers.dart' show SettingsEntityTile;
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
 import '../shared/settings_rows.dart' show SettingsSubpageHeader;
 import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
@@ -189,152 +190,139 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     EngineMcpServerConfig server,
   ) {
     final ctrl = widget.controller;
-    return RepaintBoundary(
-      child: FolioFadeSlide(
-        key: ValueKey<String>('mcp_subpage_${server.id}'),
-        beginOffset: const Offset(0, 0.014),
-        fade: true,
-        duration: BistreMotion.travelling,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        child: bistreColumn([
-          SettingsSubpageHeader(
-            onBack: () => setState(() => _selectedServerId = null),
-            backLabel: l10n.t(L10nKey.settingsSubtabAgentMcp),
-          ),
-          McpServerRow(
-            key: ValueKey<String>('mcp_row_${server.id}'),
-            controller: ctrl,
-            server: server,
-            report: widget.outcomes[server.id]?.report,
-            failure: widget.outcomes[server.id]?.failure,
-            checkedAtMs: widget.checkedAtMs[server.id],
-            onDiscover: widget.discoveringBusy
-                ? null
-                : () => widget.onDiscoverServer(server),
-          ),
-        ], spacing: BistreSpacing.s16),
+    return bistreColumn([
+      SettingsSubpageHeader(
+        onBack: () => setState(() => _selectedServerId = null),
+        backLabel: l10n.t(L10nKey.settingsSubtabAgentMcp),
       ),
-    );
+      McpServerRow(
+        key: ValueKey<String>('mcp_row_${server.id}'),
+        controller: ctrl,
+        server: server,
+        report: widget.outcomes[server.id]?.report,
+        failure: widget.outcomes[server.id]?.failure,
+        checkedAtMs: widget.checkedAtMs[server.id],
+        onDiscover: widget.discoveringBusy
+            ? null
+            : () => widget.onDiscoverServer(server),
+      ),
+    ], spacing: BistreSpacing.s16);
   }
 
-  Widget _buildEmptyState(
+  Widget _buildOverview(
+    BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
-  ) => bistreColumn([
-    const FolioDivider(),
-    FolioEmptyState(
-      key: const Key('mcp_servers_empty_state'),
-      icon: BistreUiIcon.mcpPlug,
-      title: l10n.t(L10nKey.settingsAgentMcpEmptyTitle),
-      emphasizeRail: true,
-    ),
-  ]);
+    List<EngineMcpServerConfig> servers,
+  ) {
+    final tr = l10n.t;
+    final ctrl = widget.controller;
+    final filtered = _filterServers(ctrl, servers);
+    return bistreColumn([
+      SettingsLedgerToolbar(
+        primaryAction: EngravedButton(
+          key: const Key('mcp_add_open_btn'),
+          focusNode: widget.addBtnFocus,
+          label: tr(L10nKey.settingsAgentMcpAdd),
+          primary: true,
+          compact: true,
+          icon: BistreUiIcon.plus,
+          iconColor: theme.onAccentWax,
+          onPressed: widget.onOpenAdd,
+        ),
+        secondaryActions: [
+          EngravedButton(
+            label: tr(L10nKey.settingsAgentMcpRegistryOpen),
+            compact: true,
+            expanded: widget.registryOpen,
+            trailing: VSyncDisclosureChevron(
+              open: widget.registryOpen,
+              vertical: true,
+              color: widget.registryOpen
+                  ? theme.accentBrass
+                  : theme.inkSecondary,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+            ),
+            onPressed: widget.onToggleRegistry,
+          ),
+          EngravedButton(
+            label: tr(L10nKey.settingsAgentImportMcpJson),
+            compact: true,
+            onPressed: () =>
+                unawaited(showMcpImportDialog(context, controller: ctrl)),
+          ),
+        ],
+        showSearch: servers.isNotEmpty,
+        searchController: _searchCtrl,
+        searchFocusNode: _searchFocus,
+        searchInputKey: const Key('mcp_server_search_input'),
+        counterKey: const Key('mcp_directory_count'),
+        searchPlaceholder: tr(L10nKey.settingsAgentMcpSearchServers),
+        visibleCount: filtered.length,
+        totalCount: servers.length,
+        isFiltered: _query.trim().isNotEmpty,
+        onSearchChanged: (v) => setState(() => _query = v),
+        onSearchClear: () {
+          _searchCtrl.clear();
+          setState(() => _query = '');
+        },
+      ),
+      if (servers.isNotEmpty)
+        if (filtered.isEmpty)
+          FolioEmptyState.compact(
+            icon: BistreUiIcon.search,
+            title: tr(L10nKey.commonNoMatches),
+            actionLabel: tr(L10nKey.settingsClearSearch),
+            onAction: () {
+              _searchCtrl.clear();
+              setState(() => _query = '');
+            },
+            announce: true,
+          )
+        else
+          _buildSingleColumnList(theme, l10n, filtered)
+      else if (!widget.registryOpen)
+        FolioEmptyState(
+          key: const Key('mcp_servers_empty_state'),
+          icon: BistreUiIcon.mcpPlug,
+          title: tr(L10nKey.settingsAgentMcpEmptyTitle),
+          emphasizeRail: true,
+        ),
+      DisclosureReveal(
+        open: widget.registryOpen,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        childBuilder: (_) => BistreSettingAnchor(
+          anchorKey: 'agent.mcp.registry',
+          borderRadius: BistreRadius.control,
+          child: McpRegistryBrowser(controller: ctrl),
+        ),
+      ),
+    ], spacing: BistreSpacing.s16);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final tr = l10n.t;
     final ctrl = widget.controller;
     final servers = ctrl.mcpServers;
     final selected = _selectedServerId == null
         ? null
         : servers.where((s) => s.id == _selectedServerId).firstOrNull;
-    if (selected != null) {
-      return BistreSettingAnchor(
-        anchorKey: 'agent.mcp',
-        borderRadius: BistreRadius.surface,
-        child: _buildServerSubpage(l10n, selected),
-      );
-    }
-    final filtered = _filterServers(ctrl, servers);
-
     return BistreSettingAnchor(
       anchorKey: 'agent.mcp',
       borderRadius: BistreRadius.surface,
-      child: bistreColumn([
-        BistreActionBar(
-          primary: EngravedButton(
-            key: const Key('mcp_add_open_btn'),
-            focusNode: widget.addBtnFocus,
-            label: tr(L10nKey.settingsAgentMcpAdd),
-            primary: true,
-            compact: true,
-            icon: BistreUiIcon.plus,
-            iconColor: theme.onAccentWax,
-            onPressed: widget.onOpenAdd,
-          ),
-          secondary: [
-            EngravedButton(
-              label: tr(L10nKey.settingsAgentMcpRegistryOpen),
-              compact: true,
-              expanded: widget.registryOpen,
-              trailing: VSyncDisclosureChevron(
-                open: widget.registryOpen,
-                vertical: true,
-                color: widget.registryOpen
-                    ? theme.accentBrass
-                    : theme.inkSecondary,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-              ),
-              onPressed: widget.onToggleRegistry,
-            ),
-            EngravedButton(
-              label: tr(L10nKey.settingsAgentImportMcpJson),
-              compact: true,
-              onPressed: () =>
-                  unawaited(showMcpImportDialog(context, controller: ctrl)),
-            ),
-          ],
-        ),
-        if (servers.isNotEmpty) ...[
-          BistreSearchField(
-            controller: _searchCtrl,
-            focusNode: _searchFocus,
-            inputKey: const Key('mcp_server_search_input'),
-            counterKey: const Key('mcp_directory_count'),
-            placeholder: tr(L10nKey.settingsAgentMcpSearchServers),
-            semanticsLabel: tr(L10nKey.settingsAgentMcpSearchServers),
-            clearSemanticsLabel: tr(L10nKey.settingsClearSearch),
-            visibleCount: filtered.length,
-            totalCount: servers.length,
-            counterOutside: true,
-            onChanged: (v) => setState(() => _query = v),
-            onClear: () {
-              _searchCtrl.clear();
-              setState(() => _query = '');
-            },
-          ),
-          if (filtered.isEmpty)
-            bistreColumn([
-              const FolioDivider(),
-              FolioEmptyState.compact(
-                icon: BistreUiIcon.search,
-                title: tr(L10nKey.commonNoMatches),
-                actionLabel: tr(L10nKey.settingsClearSearch),
-                onAction: () {
-                  _searchCtrl.clear();
-                  setState(() => _query = '');
-                },
-                padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s16),
-                announce: true,
-              ),
-              const FolioDivider(),
-            ])
-          else
-            _buildSingleColumnList(theme, l10n, filtered),
-        ] else if (!widget.registryOpen)
-          _buildEmptyState(theme, l10n),
-        DisclosureReveal(
-          open: widget.registryOpen,
+      child: RepaintBoundary(
+        child: FolioSwitchTransition(
+          transitionKey: selected?.id,
+          beginOffset: Offset(selected != null ? 0.03 : -0.03, 0),
+          duration: BistreMotion.travelling,
           reduceMotionOverride: ctrl.reduceMotionOverride,
-          childBuilder: (_) => BistreSettingAnchor(
-            anchorKey: 'agent.mcp.registry',
-            borderRadius: BistreRadius.control,
-            child: McpRegistryBrowser(controller: ctrl),
-          ),
+          child: selected != null
+              ? _buildServerSubpage(l10n, selected)
+              : _buildOverview(context, theme, l10n, servers),
         ),
-      ], spacing: BistreSpacing.s16),
+      ),
     );
   }
 }

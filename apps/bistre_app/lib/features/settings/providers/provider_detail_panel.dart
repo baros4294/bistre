@@ -51,12 +51,13 @@ class ProviderDetailPanel extends StatefulWidget {
     required this.onFieldChanged,
     required this.onConfigureModel,
     required this.onDeleteConfirmed,
+    this.suppressEnabledAnchor = false,
   });
 
   final FolioController controller;
   final EngineProvider provider;
   final SettingsTextFields fields;
-  final bool isDirty, autoFetchModels;
+  final bool isDirty, autoFetchModels, suppressEnabledAnchor;
   final int keysRevision;
   final Future<void> Function() onSaveConfig;
   final VoidCallback onBack,
@@ -142,12 +143,16 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
     );
   }
 
+  Widget _ltrCaption(String text, Color color) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: InkText.caption(text, color: color, singleLine: true),
+  );
+
   Widget _buildSummaryHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
   ) {
-    final ctrl = widget.controller;
-    final p = widget.provider;
+    final ctrl = widget.controller, p = widget.provider;
     final isActive = ctrl.activeProvider?.id == p.id && p.isReady;
     final loading = ctrl.loadingModelsProviderId == p.id;
     return bistrePanel(
@@ -197,23 +202,9 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
                   bistreWrap(
                     [
                       if (p.defaultModel.isNotEmpty)
-                        Directionality(
-                          textDirection: TextDirection.ltr,
-                          child: InkText.caption(
-                            p.defaultModel,
-                            color: theme.inkSecondary,
-                            singleLine: true,
-                          ),
-                        ),
+                        _ltrCaption(p.defaultModel, theme.inkSecondary),
                       if (p.baseUrl.isNotEmpty)
-                        Directionality(
-                          textDirection: TextDirection.ltr,
-                          child: InkText.caption(
-                            p.baseUrl,
-                            color: theme.inkMuted,
-                            singleLine: true,
-                          ),
-                        ),
+                        _ltrCaption(p.baseUrl, theme.inkMuted),
                     ],
                     spacing: 8,
                     runSpacing: 2,
@@ -328,7 +319,9 @@ class _ProviderDetailPanelState extends State<ProviderDetailPanel> {
         title: l10n.t(L10nKey.providerSectionTitle),
         children: [
           settingsToggleRow(
-            anchorKey: 'providers.enabled',
+            anchorKey: widget.suppressEnabledAnchor
+                ? null
+                : 'providers.enabled',
             label: l10n.t(L10nKey.providerEnabledToggle),
             value: p.isEnabled,
             reduceMotionOverride: ctrl.reduceMotionOverride,

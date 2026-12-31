@@ -40,6 +40,7 @@ class ModelPickerField extends StatefulWidget {
     required this.onSelectedModel,
     this.semanticsLabel,
     this.formField = false,
+    this.compact = false,
   });
 
   final FolioController controller;
@@ -48,7 +49,7 @@ class ModelPickerField extends StatefulWidget {
   final FocusNode focusNode;
   final ValueChanged<String> onSelectedModel;
   final String? semanticsLabel;
-  final bool formField;
+  final bool formField, compact;
 
   @override
   State<ModelPickerField> createState() => _ModelPickerFieldState();
@@ -295,7 +296,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
               tapRegionGroupId: _tapGroup,
               maxLines: 1,
-              compact: widget.formField,
+              compact: widget.formField || widget.compact,
               inset: !widget.formField,
               textDirection: TextDirection.ltr,
               onSubmitted: _submit,
@@ -305,7 +306,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                       ? BistreUiIcon.chevronUp
                       : BistreUiIcon.chevronDown,
                   size: 13,
-                  dimension: widget.formField ? 24 : 28,
+                  dimension: widget.formField || widget.compact ? 24 : 28,
                   expanded: _isOpen,
                   semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
                   onPressed: _toggleFromChevron,
@@ -329,7 +330,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     MediaQuery.viewInsetsOf(context);
     final box = this.context.findRenderObject();
     final preferredW = math.max(
-      220.0,
+      280.0,
       box is RenderBox && box.hasSize ? box.size.width : 320.0,
     );
     final width = PopoverPlacement.popoverWidthFor(context, preferredW);

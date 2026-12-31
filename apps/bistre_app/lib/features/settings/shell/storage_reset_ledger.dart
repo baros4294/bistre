@@ -179,13 +179,14 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
       Key? key,
       BistreUiIcon? icon,
       Color? iconColor,
-      bool quiet = true,
+      bool primary = false,
+      bool destructive = false,
     }) => EngravedButton(
       key: key,
       label: tr(k),
       compact: true,
-      borderless: quiet,
-      quiet: quiet,
+      primary: primary,
+      destructive: destructive,
       icon: icon,
       iconColor: iconColor,
       onPressed: onTap,
@@ -195,14 +196,14 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
       builder: (context, _) {
         final blocked = _busy || ctrl.hasAnyActiveRun;
         final bar = BistreActionBar(
+          primary: btn(
+            L10nKey.settingsStorageBackupDb,
+            widget.onBackup,
+            icon: BistreUiIcon.download,
+            iconColor: theme.onAccentWax,
+            primary: true,
+          ),
           secondary: [
-            btn(
-              L10nKey.settingsStorageBackupDb,
-              widget.onBackup,
-              icon: BistreUiIcon.download,
-              iconColor: theme.accentBrass,
-              quiet: false,
-            ),
             if (_pendingRestorePath case final restorePath?) ...[
               EngravedButton(
                 key: const Key('storage.restore.confirm'),
@@ -210,8 +211,8 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
                   'name': restorePath.split(RegExp(r'[/\\]')).last,
                 }),
                 compact: true,
+                destructive: true,
                 icon: BistreUiIcon.refresh,
-                iconColor: theme.statusErr,
                 onPressed: blocked
                     ? null
                     : () {

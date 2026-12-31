@@ -17,7 +17,6 @@ import '../shared/settings_rows.dart'
     show
         SettingsInputActionBar,
         kSettingsTrailingDropdownWidth,
-        settingsClampedTrailingWidth,
         settingsDropdownOptions;
 
 /// Keyless web search configuration section (`Off | Free | SearXNG | Custom`).
@@ -131,6 +130,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
       children: [
         BistreSpacing.xy(BistreSpacing.s4, 12).pad(
           LabelControlLayout(
+            clampedTrailing: true,
             label: bistreRow([
               const BistreIcon.accent(BistreUiIcon.globe),
               SettingsPageHeader(
@@ -138,25 +138,22 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
                 role: InkTextRole.titleMedium,
               ).flexible,
             ], spacing: 8),
-            control: SizedBox(
-              width: settingsClampedTrailingWidth(context),
-              child: BistreDropdown<String>(
-                key: const ValueKey('web_search_provider_dropdown'),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
-                minTriggerWidth: kSettingsTrailingDropdownWidth,
-                expand: true,
-                searchable: true,
-                reduceMotionOverride: reduceMotion,
-                selected: _selectedMode,
-                restoreFocusOnlyIfUnclaimed: true,
-                onSelected: _onModeSelected,
-                options: settingsDropdownOptions(l10n, const [
-                  ('off', L10nKey.settingsAppearanceOff),
-                  ('auto', L10nKey.settingsAgentWebFree),
-                  ('searxng', L10nKey.settingsAgentWebSearxng),
-                  ('custom', L10nKey.settingsAgentWebCustom),
-                ]),
-              ),
+            control: BistreDropdown<String>(
+              key: const ValueKey('web_search_provider_dropdown'),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
+              minTriggerWidth: kSettingsTrailingDropdownWidth,
+              expand: true,
+              searchable: true,
+              reduceMotionOverride: reduceMotion,
+              selected: _selectedMode,
+              restoreFocusOnlyIfUnclaimed: true,
+              onSelected: _onModeSelected,
+              options: settingsDropdownOptions(l10n, const [
+                ('off', L10nKey.settingsAppearanceOff),
+                ('auto', L10nKey.settingsAgentWebFree),
+                ('searxng', L10nKey.settingsAgentWebSearxng),
+                ('custom', L10nKey.settingsAgentWebCustom),
+              ]),
             ),
           ),
         ),

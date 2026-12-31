@@ -25,14 +25,13 @@ class AppearancePreviewCard extends StatelessWidget {
   final String themeId;
   final bool reduceMotionOverride;
 
-  static const String _kPreviewCode =
-      'let total = MoneyMicros(1_000_000); // exact integer USD';
+  static const String _kPreviewCode = 'let total = MoneyMicros(1_000_000);';
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
     final compact = textScaleOf(context) >= 1.5;
+    final theme = BistreTheme.of(context),
+        l10n = BistreLocalizations.of(context);
     final preset = BistreThemePreset.resolvePreset(
       themeId,
       isDark: theme.isDark,
@@ -91,7 +90,7 @@ class AppearancePreviewCard extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final scale = textScaleOf(context);
-            if (constraints.maxWidth / scale >= 640.0) {
+            if (constraints.maxWidth / scale >= 760.0) {
               return Row(
                 children: [
                   Expanded(flex: 5, child: prose),
@@ -196,6 +195,17 @@ class _AppearanceFontPickerListState extends State<_AppearanceFontPickerList> {
           6,
           4,
         ).pad(InkText.caption(text, color: color));
+    Widget tile(String label, bool sel, VoidCallback onTap) =>
+        TapTargetExpander(
+          minSize: minTapTarget,
+          child: buildSettingsOptionTile(
+            context,
+            label: label,
+            selected: sel,
+            minHeight: 32,
+            onTap: onTap,
+          ),
+        );
     final visible = _filterFonts();
     final count = 2 + (visible.isNotEmpty ? 1 + visible.length : 0);
     return bistreColumn([
@@ -218,39 +228,26 @@ class _AppearanceFontPickerListState extends State<_AppearanceFontPickerList> {
           fadeColor: theme.bgElevated,
           child: ListView.builder(
             itemCount: count,
-            itemBuilder: (_, i) {
-              Widget tile(String label, bool sel, VoidCallback onTap) =>
-                  TapTargetExpander(
-                    minSize: minTapTarget,
-                    child: buildSettingsOptionTile(
-                      context,
-                      label: label,
-                      selected: sel,
-                      minHeight: 32,
-                      onTap: onTap,
-                    ),
-                  );
-              return switch (i) {
-                0 => sectionLabel(
-                  l10n.t(L10nKey.settingsAppearanceFontsBundled),
-                  theme.accentBrass,
-                ),
-                1 => tile(
-                  l10n.t(L10nKey.settingsAppearanceFontDefault),
-                  widget.selectedFamily.isEmpty,
-                  widget.onReset,
-                ),
-                2 => sectionLabel(
-                  l10n.t(L10nKey.settingsAppearanceFontsSystem),
-                  theme.inkMuted,
-                  top: 8,
-                ),
-                _ => tile(
-                  visible[i - 3].familyName,
-                  widget.selectedFamily == visible[i - 3].familyName,
-                  () => widget.onPickFont(visible[i - 3]),
-                ),
-              };
+            itemBuilder: (_, i) => switch (i) {
+              0 => sectionLabel(
+                l10n.t(L10nKey.settingsAppearanceFontsBundled),
+                theme.accentBrass,
+              ),
+              1 => tile(
+                l10n.t(L10nKey.settingsAppearanceFontDefault),
+                widget.selectedFamily.isEmpty,
+                widget.onReset,
+              ),
+              2 => sectionLabel(
+                l10n.t(L10nKey.settingsAppearanceFontsSystem),
+                theme.inkMuted,
+                top: 8,
+              ),
+              _ => tile(
+                visible[i - 3].familyName,
+                widget.selectedFamily == visible[i - 3].familyName,
+                () => widget.onPickFont(visible[i - 3]),
+              ),
             },
           ),
         ),
@@ -277,6 +274,12 @@ BistreThemeData _resolvedPreviewTheme(
   );
 }
 
+Widget _swatchBar(double? w, double? h, Color c) => SizedBox(
+  width: w,
+  height: h,
+  child: ColoredBox(color: c),
+);
+
 Widget _swatchFrame(BistreThemeData host, Widget child) => SizedBox(
   width: 30,
   height: 19,
@@ -301,12 +304,6 @@ class _ThemeMiniatureSwatch extends StatelessWidget {
   final BistreThemePreset preset;
   final bool? highContrastOverride;
   final bool inline;
-
-  Widget _swatchBar(double width, double height, Color color) => SizedBox(
-    width: width,
-    height: height,
-    child: ColoredBox(color: color),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -392,9 +389,9 @@ Widget _splitSwatchHalf(BistreThemeData t, {required bool end}) => ColoredBox(
           : CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        SizedBox(width: 2, height: 4, child: ColoredBox(color: t.accentBrass)),
+        _swatchBar(2, 4, t.accentBrass),
         const SizedBox(height: 2),
-        SizedBox(width: 7, height: 1.5, child: ColoredBox(color: t.inkPrimary)),
+        _swatchBar(7, 1.5, t.inkPrimary),
       ],
     ),
   ),
@@ -415,25 +412,19 @@ Widget appearanceThemeSwatchForId(
     key: const ValueKey<String>('appearance_theme_swatch_system'),
     builder: (context) {
       final host = BistreTheme.of(context);
-      final day = _resolvedPreviewTheme(
+      BistreThemeData preview(String id) => _resolvedPreviewTheme(
         context,
         host,
-        BistreThemePreset.tryById('day')!,
-        highContrastOverride: highContrastOverride,
-      );
-      final night = _resolvedPreviewTheme(
-        context,
-        host,
-        BistreThemePreset.tryById('night')!,
+        BistreThemePreset.tryById(id)!,
         highContrastOverride: highContrastOverride,
       );
       return _swatchFrame(
         host,
         bistreRow(
           [
-            _splitSwatchHalf(day, end: false),
-            SizedBox(width: 1, child: ColoredBox(color: host.borderControl)),
-            _splitSwatchHalf(night, end: true),
+            _splitSwatchHalf(preview('day'), end: false),
+            _swatchBar(1, null, host.borderControl),
+            _splitSwatchHalf(preview('night'), end: true),
           ],
           max: true,
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -126,13 +126,6 @@ double settingsClampedTrailingWidth(BuildContext context, {double? target}) {
 double settingsTrailingActionWidth(BuildContext context) =>
     settingsClampedTrailingWidth(context);
 
-Widget _clampedTrailing(Widget child, {double? target}) => Builder(
-  builder: (context) => SizedBox(
-    width: settingsClampedTrailingWidth(context, target: target),
-    child: child,
-  ),
-);
-
 /// Shared bordered, searchable [BistreDropdown] filter trigger for Settings ledgers
 /// (Shortcuts, Memory, Schedules) at one uniform text-scaled width.
 Widget buildSettingsLedgerFilter<T>({
@@ -162,10 +155,19 @@ Widget buildSettingsLedgerFilter<T>({
     minMenuWidth: minMenuWidth,
     reduceMotionOverride: reduceMotionOverride,
   );
-  return fullWidth ? dropdown : _clampedTrailing(dropdown);
+  return fullWidth
+      ? dropdown
+      : Builder(
+          builder: (context) => SizedBox(
+            width: settingsClampedTrailingWidth(context),
+            child: dropdown,
+          ),
+        );
 }
 
 /// Standard Settings row pairing a label/description with a [BistreDropdown].
+/// Clamps inline width via [BistreSettingRow.clampedTrailing] on desktop while
+/// expanding to full width when stacked on mobile or large text scales.
 Widget settingsDropdownRow<T>({
   Key? key,
   required String label,
@@ -187,21 +189,20 @@ Widget settingsDropdownRow<T>({
   description: description,
   bottom: bottom,
   anchorKey: anchorKey,
-  trailing: _clampedTrailing(
-    BistreDropdown<T>(
-      key: dropdownKey,
-      semanticsLabel: label,
-      minTriggerWidth: kSettingsTrailingDropdownWidth,
-      selected: selected,
-      onSelected: onSelected,
-      options: options,
-      expand: true,
-      searchable: searchable,
-      searchPlaceholder: searchPlaceholder,
-      searchFieldKey: searchFieldKey,
-      reduceMotionOverride: reduceMotionOverride,
-    ),
-    target: controlWidth,
+  clampedTrailing: true,
+  maxTrailingWidth: controlWidth,
+  trailing: BistreDropdown<T>(
+    key: dropdownKey,
+    semanticsLabel: label,
+    minTriggerWidth: kSettingsTrailingDropdownWidth,
+    selected: selected,
+    onSelected: onSelected,
+    options: options,
+    expand: true,
+    searchable: searchable,
+    searchPlaceholder: searchPlaceholder,
+    searchFieldKey: searchFieldKey,
+    reduceMotionOverride: reduceMotionOverride,
   ),
 );
 
@@ -270,7 +271,6 @@ class SettingsInputActionBar extends StatelessWidget {
     this.onChanged,
     this.semanticsLabel,
     this.errorText,
-    this.actionLeading,
     this.primaryAction = false,
     this.actionEnabled = true,
     this.compact = false,
@@ -289,7 +289,6 @@ class SettingsInputActionBar extends StatelessWidget {
   final VoidCallback? onAction;
   final ValueChanged<String>? onChanged;
   final String? semanticsLabel, errorText;
-  final Widget? actionLeading;
   final bool primaryAction, actionEnabled, compact, submitOnEnter, responsive;
   final bool technical;
   final int narrowMaxLines;
@@ -316,7 +315,6 @@ class SettingsInputActionBar extends StatelessWidget {
       label: actionLabel,
       primary: primaryAction,
       compact: true,
-      leading: actionLeading,
       onPressed: actionEnabled ? (onAction ?? onSubmit) : null,
     );
     final hasError = errorText?.isNotEmpty ?? false;
@@ -416,28 +414,3 @@ class SettingsInputRow extends StatelessWidget {
     );
   }
 }
-
-/// Compact single-line search field backed by [BistreSearchField] with inline clear.
-Widget buildSettingsSearchField(
-  BistreLocalizationController l10n, {
-  Key? fieldKey,
-  required TextEditingController controller,
-  required FocusNode focusNode,
-  required String placeholder,
-  required VoidCallback onChanged,
-  VoidCallback? onSubmitted,
-}) => BistreSearchField(
-  inputKey: fieldKey,
-  controller: controller,
-  focusNode: focusNode,
-  placeholder: placeholder,
-  semanticsLabel: placeholder,
-  clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-  compact: true,
-  onChanged: (_) => onChanged(),
-  onClear: () {
-    controller.clear();
-    onChanged();
-  },
-  onSubmitted: onSubmitted,
-);

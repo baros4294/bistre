@@ -393,23 +393,16 @@ Widget buildProviderEmptyState(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
   required void Function(EngineProviderPreset? tpl) onOpenCreate,
-}) => bistreColumn([
-  const FolioDivider(),
-  FolioEmptyState(
-    icon: BistreUiIcon.server,
-    title: l10n.t(L10nKey.providerEmptyTitle),
-    cue: l10n.t(L10nKey.providerEmptyBody),
-    actionLabel: l10n.t(L10nKey.providerAddButton),
-    onAction: () => onOpenCreate(null),
-    emphasizeRail: true,
-    isHeader: true,
-    padding: const EdgeInsetsDirectional.symmetric(
-      horizontal: BistreSpacing.s8,
-      vertical: BistreSpacing.s16,
-    ),
-  ),
-  const FolioDivider(),
-]);
+}) => FolioEmptyState(
+  icon: BistreUiIcon.server,
+  title: l10n.t(L10nKey.providerEmptyTitle),
+  cue: l10n.t(L10nKey.providerEmptyBody),
+  actionLabel: l10n.t(L10nKey.providerAddButton),
+  onAction: () => onOpenCreate(null),
+  emphasizeRail: true,
+  isHeader: true,
+  padding: const EdgeInsetsDirectional.symmetric(vertical: BistreSpacing.s8),
+);
 
 List<Widget> buildProviderFooterActions({
   required BistreLocalizationController l10n,

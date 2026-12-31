@@ -249,6 +249,7 @@ class _ProviderModelConfigSubpageState
       _hasUserEdits = true;
       if (_errors[i] != null) setState(() => _errors[i] = null);
     },
+    onSubmitted: _save,
   );
 
   @override

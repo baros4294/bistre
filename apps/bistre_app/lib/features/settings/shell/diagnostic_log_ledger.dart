@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -82,58 +81,42 @@ class DiagnosticLogLedger extends StatelessWidget {
           ),
   );
 
-  Widget _buildSearchField(BistreLocalizationController l10n) {
-    final placeholder = l10n.t(L10nKey.settingsDiagSearchPlaceholder);
-    return BistreSearchField(
-      inputKey: const Key('diagnostic_log_search'),
-      counterKey: const Key('diagnostic_log_count'),
-      controller: searchController,
-      focusNode: searchFocus,
-      placeholder: placeholder,
-      semanticsLabel: placeholder,
-      clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-      counterText: '${entries.length} / $totalEntries',
-      compact: true,
-      onChanged: onQueryChanged,
-      onClear: onClearSearch,
-    );
-  }
-
-  Widget _buildFilterControls(
-    BuildContext context,
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
-    final dropdown = BistreDropdown<DiagnosticLogFilter>(
-      key: const Key('diagnostic_log_filter'),
-      selected: filter,
-      searchable: true,
-      expand: true,
-      quiet: true,
-      reduceMotionOverride: reduceMotionOverride,
-      semanticsLabel: l10n.t(L10nKey.settingsDiagFilterLabel),
-      searchPlaceholder: l10n.t(L10nKey.settingsDiagSearchPlaceholder),
-      onSelected: onFilterChanged,
-      options: [
-        for (final f in DiagnosticLogFilter.values)
-          BistreDropdownOption<DiagnosticLogFilter>(
-            value: f,
-            label: diagnosticFilterLabel(l10n, f),
-            badge: '${counts[f] ?? 0}',
-          ),
-      ],
-    );
-    final searchField = _buildSearchField(l10n);
-    if (isPhoneWidth(context) ||
-        MediaQuery.textScalerOf(context).scale(1.0) >= 1.3) {
-      return bistreColumn([dropdown, searchField], spacing: BistreSpacing.s8);
-    }
-    return bistreRow(
-      [SizedBox(width: 196, child: dropdown), searchField.exp],
-      spacing: BistreSpacing.s8,
-      max: true,
-    );
-  }
+  Widget _buildFilterControls(BistreLocalizationController l10n) =>
+      SettingsLedgerToolbar(
+        searchController: searchController,
+        searchFocusNode: searchFocus,
+        searchInputKey: const Key('diagnostic_log_search'),
+        counterKey: const Key('diagnostic_log_count'),
+        searchPlaceholder: l10n.t(L10nKey.settingsDiagSearchPlaceholder),
+        onSearchChanged: onQueryChanged,
+        onSearchClear: onClearSearch,
+        visibleCount: entries.length,
+        totalCount: totalEntries,
+        isFiltered:
+            query.trim().isNotEmpty || filter != DiagnosticLogFilter.all,
+        filterBuilder: (fullWidth) {
+          final dropdown = BistreDropdown<DiagnosticLogFilter>(
+            key: const Key('diagnostic_log_filter'),
+            selected: filter,
+            searchable: true,
+            expand: true,
+            quiet: true,
+            reduceMotionOverride: reduceMotionOverride,
+            semanticsLabel: l10n.t(L10nKey.settingsDiagFilterLabel),
+            searchPlaceholder: l10n.t(L10nKey.settingsDiagSearchPlaceholder),
+            onSelected: onFilterChanged,
+            options: [
+              for (final f in DiagnosticLogFilter.values)
+                BistreDropdownOption<DiagnosticLogFilter>(
+                  value: f,
+                  label: diagnosticFilterLabel(l10n, f),
+                  badge: '${counts[f] ?? 0}',
+                ),
+            ],
+          );
+          return fullWidth ? dropdown : SizedBox(width: 196, child: dropdown);
+        },
+      );
 
   Widget _buildEntryRow(BistreThemeData theme, DiagnosticLogEntry entry) {
     final railColor = _severityColor(theme, entry.severity);
@@ -219,7 +202,7 @@ class DiagnosticLogLedger extends StatelessWidget {
     return bistreColumn([
       _buildMetadataStrip(theme, l10n),
       const FolioDivider(),
-      _buildFilterControls(context, theme, l10n),
+      _buildFilterControls(l10n),
       const FolioDivider(),
       _buildBody(context, theme, l10n),
     ], spacing: 8);

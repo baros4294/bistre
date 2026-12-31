@@ -13,12 +13,12 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/chrome/palette_modal_frame.dart' show PaletteSearchInput;
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/chrome/shortcuts_overlay_parts.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart' show settingsScrollPage;
 import '../shared/settings_layout_surface.dart';
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
 
 part 'shortcuts_ledger_row.dart';
 
@@ -311,43 +311,30 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         final stackAll =
             constraints.maxWidth - 46 - _cachedWidestKeycap < 110 * textScale ||
             textScale >= 1.35;
-        final stackControls = constraints.maxWidth < 520 || textScale >= 1.3;
-        final searchBar = PaletteSearchInput(
-          controller: _searchController,
-          focusNode: _searchFocus,
-          placeholder: placeholder,
-          semanticsLabel: placeholder,
-          matchCounter: '${filtered.length} / ${all.length}',
-          canvasBase: true,
-          inputKey: const ValueKey<String>('shortcuts_settings_search'),
-          clearKey: const ValueKey<String>('shortcuts_settings_clear'),
-          counterKey: const ValueKey<String>('shortcuts_settings_count'),
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onClear: _clearQuery,
-          onChanged: (q) => setState(() => _query = q),
-          onSubmitted: () {},
-        );
-        final sectionFilter = buildCompactSectionFilter(
-          key: const ValueKey<String>('shortcuts_settings_section_filter'),
-          l10n: l10n,
-          selected: _section,
-          counts: counts,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          fullWidth: stackControls,
-          onSelected: (sec) => setState(() => _section = sec),
-        );
-        final controls = stackControls
-            ? bistreColumn([
-                searchBar,
-                sectionFilter,
-              ], spacing: BistreSpacing.s8)
-            : bistreRow(
-                [searchBar.exp, sectionFilter],
-                spacing: BistreSpacing.s12,
-                max: true,
-              );
         return bistreColumn([
-          controls,
+          SettingsLedgerToolbar(
+            searchController: _searchController,
+            searchFocusNode: _searchFocus,
+            searchPlaceholder: placeholder,
+            searchInputKey: const ValueKey<String>('shortcuts_settings_search'),
+            searchClearKey: const ValueKey<String>('shortcuts_settings_clear'),
+            counterKey: const ValueKey<String>('shortcuts_settings_count'),
+            visibleCount: filtered.length,
+            totalCount: all.length,
+            isFiltered:
+                _query.trim().isNotEmpty || _section != ShortcutSection.all,
+            onSearchChanged: (q) => setState(() => _query = q),
+            onSearchClear: _clearQuery,
+            filterBuilder: (fullWidth) => buildCompactSectionFilter(
+              key: const ValueKey<String>('shortcuts_settings_section_filter'),
+              l10n: l10n,
+              selected: _section,
+              counts: counts,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              fullWidth: fullWidth,
+              onSelected: (sec) => setState(() => _section = sec),
+            ),
+          ),
           BistreSettingsSection(
             anchorKey: 'appearance.shortcuts',
             title: l10n.t(L10nKey.settingsTabShortcuts),

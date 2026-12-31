@@ -16,7 +16,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
-import '../shared/settings_rows.dart' show buildSettingsSearchField;
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerToolbar;
 import 'app_skills_section.dart';
 import 'shared_memory_section.dart';
 import 'shared_schedule_section.dart';
@@ -99,6 +99,11 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     });
   }
 
+  void _clearSkillSearch() {
+    _skillSearchCtrl.clear();
+    setState(() => _skillQuery = '');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
@@ -153,14 +158,15 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
           children: [
             if (skills.length > 3)
               BistreSpacing.xy(BistreSpacing.s4, 10).pad(
-                buildSettingsSearchField(
-                  l10n,
-                  fieldKey: const Key('workspace_skills_search_input'),
-                  controller: _skillSearchCtrl,
-                  focusNode: _skillSearchFocus,
-                  placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-                  onChanged: () =>
-                      setState(() => _skillQuery = _skillSearchCtrl.text),
+                SettingsLedgerToolbar(
+                  searchInputKey: const Key('workspace_skills_search_input'),
+                  searchController: _skillSearchCtrl,
+                  searchFocusNode: _skillSearchFocus,
+                  visibleCount: filteredSkills.length,
+                  totalCount: skills.length,
+                  isFiltered: _skillQuery.trim().isNotEmpty,
+                  onSearchChanged: (q) => setState(() => _skillQuery = q),
+                  onSearchClear: _clearSkillSearch,
                 ),
               ),
             if (skills.isEmpty)
@@ -181,11 +187,12 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                 ),
               )
             else if (filteredSkills.isEmpty)
-              BistreSpacing.xy(BistreSpacing.s4, 12).pad(
-                InkText.compact(
-                  l10n.t(L10nKey.commonNoMatches),
-                  color: theme.inkMuted,
-                ),
+              FolioEmptyState.compact(
+                icon: BistreUiIcon.search,
+                title: l10n.t(L10nKey.commonNoMatches),
+                actionLabel: l10n.t(L10nKey.settingsClearSearch),
+                onAction: _clearSkillSearch,
+                announce: true,
               )
             else
               for (final sk in filteredSkills)

@@ -195,7 +195,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     return buildHubPageView(
       context,
-      hubTitle: L10nKey.settingsTabData,
       items: _kHubItems,
       bottom: 40,
       buildPage: (page) => switch (page) {
