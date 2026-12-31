@@ -5,9 +5,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
 use super::{
-    BistreAsyncCallback, BistreBuf, BistreEventCallback, EVENT_KIND_CLOSED, STATUS_ERR,
-    STATUS_NONE, STATUS_OK, borrow_utf8_lossy, into_raw_buf, read_bytes, read_utf8, report_panic,
-    result_bytes, result_string, result_unit, spawn_async, string_to_buf,
+    BistreAsyncCallback, BistreBuf, BistreEventCallback, EVENT_KIND_CLOSED, STATUS_ERR, STATUS_OK,
+    borrow_utf8_lossy, into_raw_buf, read_bytes, read_utf8, report_panic, result_bytes,
+    result_string, result_unit, spawn_async, string_to_buf,
 };
 use crate::api::runtime_handler::TOKIO_RUNTIME;
 use crate::api::{self, EventFrame};
@@ -327,40 +327,6 @@ pub unsafe extern "C" fn bistre_synthesize_speech(
             | (_, Err(err), _, _)
             | (_, _, Err(err), _)
             | (_, _, _, Err(err)) => {
-                let buf = string_to_buf(err);
-                cb(req_id, STATUS_ERR, buf.ptr, buf.len);
-            }
-        }
-    }))
-    .is_err()
-    {
-        report_panic(req_id, cb);
-    }
-}
-
-/// Fetches raw pre-image bytes for one workspace checkpoint.
-///
-/// # Safety
-/// `cp_ptr` must be valid for `cp_len` bytes for the duration of the call.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_get_checkpoint_blob(
-    req_id: u64,
-    cp_ptr: *const u8,
-    cp_len: usize,
-    cb: BistreAsyncCallback,
-) {
-    if catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: Caller upholds valid slice bounds for the call duration.
-        match unsafe { read_utf8(cp_ptr, cp_len) } {
-            Ok(id) => spawn_async(req_id, cb, async move {
-                match api::get_checkpoint_blob(id).await {
-                    Ok(Some(bytes)) => (STATUS_OK, bytes),
-                    Ok(None) => (STATUS_NONE, Vec::new()),
-                    Err(err) => (STATUS_ERR, err.into_bytes()),
-                }
-            }),
-            Err(err) => {
                 let buf = string_to_buf(err);
                 cb(req_id, STATUS_ERR, buf.ptr, buf.len);
             }

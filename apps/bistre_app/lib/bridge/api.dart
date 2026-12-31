@@ -166,7 +166,6 @@ class BistreNativeBridge {
   static const String _symAudioStopPlayback = 'bistre_audio_stop_playback';
   static const String _symAudioListDevices = 'bistre_audio_list_devices';
   static const String _symAudioStopMicCapture = 'bistre_audio_stop_mic_capture';
-  static const String _symAudioProbe = 'bistre_audio_probe';
   int _micSessionGen = 0;
   final Set<NativeCallable<_EventCbNative>> _activeMicCallables =
       <NativeCallable<_EventCbNative>>{};
@@ -457,18 +456,6 @@ class BistreNativeBridge {
       _release(t);
       _release(v);
     }
-  }
-
-  Future<Uint8List?> getCheckpointBlob({required String checkpointId}) async {
-    final fn = _async1('bistre_get_checkpoint_blob');
-    final pending = _withUtf8(
-      checkpointId,
-      (p, l) => _invokeAsync((id, cb) => fn(id, p, l, cb)),
-    );
-    final (status, bytes) = await pending;
-    if (status == _kStatusOk) return bytes;
-    if (status == _kStatusNone) return null;
-    throw StateError(utf8.decode(bytes));
   }
 
   Future<String> transcribeDictationAudio({required List<int> wavBytes}) {

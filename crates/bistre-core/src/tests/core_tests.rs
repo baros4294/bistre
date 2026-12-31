@@ -686,9 +686,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
     let thread = engine
         .create_thread(None, "Goal".to_owned(), ThreadMode::Act, None, None)
         .await?;
-    engine
-        .set_thread_goal(thread.id.clone(), "Port the parser".to_owned())
-        .await?;
+    goal::set_objective(&engine.storage, &thread.id, "Port the parser")?;
     let mut rx = engine.subscribe_events();
     engine
         .send_and_stream_reply(thread.id.clone(), None, "Start".to_owned())

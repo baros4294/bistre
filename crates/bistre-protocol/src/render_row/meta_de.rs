@@ -258,8 +258,10 @@ impl NodeMetaAcc {
             .or(self.reasoning_text)
             .unwrap_or_default();
         self.out.has_signature = self.thought_sig || self.reasoning_sig || self.block_sig;
-        let src = self.nested_usage.as_ref().unwrap_or(&self.top_usage);
-        self.out.usage = src.to_single_usage(self.has_usage_key);
+        self.out.usage = match self.nested_usage.as_ref() {
+            Some(nested) => nested.to_single_usage(self.has_usage_key, Some(&self.top_usage)),
+            None => self.top_usage.to_single_usage(self.has_usage_key, None),
+        };
         self.out
     }
 }
@@ -276,6 +278,13 @@ struct RawUsageFields {
     cost_micros: Option<i64>,
     cost_known: Option<bool>,
     usage_estimated: Option<bool>,
+    elapsed_ms: u64,
+    decode_ms: u64,
+    decode_tokens: u64,
+    decode_tokens_net: Option<bool>,
+    output_chunks: u64,
+    first_token_ms: u64,
+    first_visible_ms: u64,
 }
 
 impl RawUsageFields {
@@ -295,11 +304,22 @@ impl RawUsageFields {
             "cost_micros" => self.cost_micros = parse_i64(trimmed),
             "cost_known" => self.cost_known = parse_bool(trimmed),
             "usage_estimated" => self.usage_estimated = parse_bool(trimmed),
+            "elapsed_ms" => self.elapsed_ms = parse_u64(trimmed).unwrap_or(0),
+            "decode_ms" => self.decode_ms = parse_u64(trimmed).unwrap_or(0),
+            "decode_tokens" => self.decode_tokens = parse_u64(trimmed).unwrap_or(0),
+            "decode_tokens_net" => self.decode_tokens_net = parse_bool(trimmed),
+            "output_chunks" => self.output_chunks = parse_u64(trimmed).unwrap_or(0),
+            "first_token_ms" => self.first_token_ms = parse_u64(trimmed).unwrap_or(0),
+            "first_visible_ms" => self.first_visible_ms = parse_u64(trimmed).unwrap_or(0),
             _ => {}
         }
     }
 
-    fn to_single_usage(&self, has_usage_key: bool) -> Option<SingleUsage> {
+    fn to_single_usage(
+        &self,
+        has_usage_key: bool,
+        fallback_timing: Option<&Self>,
+    ) -> Option<SingleUsage> {
         let cost_micros = if self.has_estimated_cost_micros {
             self.estimated_cost_micros.unwrap_or(0)
         } else {
@@ -310,6 +330,13 @@ impl RawUsageFields {
         if !has_any {
             return None;
         }
+        let pick_u64 = |primary: u64, get: fn(&Self) -> u64| {
+            if primary > 0 {
+                primary
+            } else {
+                fallback_timing.map_or(0, get)
+            }
+        };
         Some(SingleUsage {
             input_tokens: self.input_tokens,
             output_tokens: self.output_tokens,
@@ -319,6 +346,16 @@ impl RawUsageFields {
             cost_micros,
             cost_known: self.cost_known.unwrap_or(cost_micros > 0),
             usage_estimated: self.usage_estimated.unwrap_or(false),
+            elapsed_ms: pick_u64(self.elapsed_ms, |f| f.elapsed_ms),
+            decode_ms: pick_u64(self.decode_ms, |f| f.decode_ms),
+            decode_tokens: pick_u64(self.decode_tokens, |f| f.decode_tokens),
+            decode_tokens_net: self
+                .decode_tokens_net
+                .or_else(|| fallback_timing.and_then(|f| f.decode_tokens_net))
+                .unwrap_or(false),
+            output_chunks: pick_u64(self.output_chunks, |f| f.output_chunks),
+            first_token_ms: pick_u64(self.first_token_ms, |f| f.first_token_ms),
+            first_visible_ms: pick_u64(self.first_visible_ms, |f| f.first_visible_ms),
         })
     }
 }
@@ -364,6 +401,17 @@ impl<'de> Visitor<'de> for UsageObjVisitor {
                 "cost_micros" => f.cost_micros = map.next_value::<LossyI64>()?.0,
                 "cost_known" => f.cost_known = map.next_value::<LossyBool>()?.0,
                 "usage_estimated" => f.usage_estimated = map.next_value::<LossyBool>()?.0,
+                "elapsed_ms" => f.elapsed_ms = map.next_value::<LossyU64>()?.0.unwrap_or(0),
+                "decode_ms" => f.decode_ms = map.next_value::<LossyU64>()?.0.unwrap_or(0),
+                "decode_tokens" => f.decode_tokens = map.next_value::<LossyU64>()?.0.unwrap_or(0),
+                "decode_tokens_net" => f.decode_tokens_net = map.next_value::<LossyBool>()?.0,
+                "output_chunks" => f.output_chunks = map.next_value::<LossyU64>()?.0.unwrap_or(0),
+                "first_token_ms" => {
+                    f.first_token_ms = map.next_value::<LossyU64>()?.0.unwrap_or(0);
+                }
+                "first_visible_ms" => {
+                    f.first_visible_ms = map.next_value::<LossyU64>()?.0.unwrap_or(0);
+                }
                 _ => {
                     let _ignored: IgnoredAny = map.next_value()?;
                 }

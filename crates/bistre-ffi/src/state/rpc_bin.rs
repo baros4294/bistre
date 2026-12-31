@@ -145,7 +145,6 @@ const RPC_BIN_METHODS: &[(&str, ExpectedPayload)] = &[
     ("set_android_power_state", ExpectedPayload::RpcBytes),
     ("set_provider_api_key", ExpectedPayload::Provider),
     ("set_skill_enabled", ExpectedPayload::RpcBytes),
-    ("set_thread_goal", ExpectedPayload::OptGoal),
     ("storage_stats", ExpectedPayload::RpcBytes),
     ("take_steering_message", ExpectedPayload::OptSteeringMessage),
     ("translate_node", ExpectedPayload::ProjectedNode),

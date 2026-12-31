@@ -254,7 +254,6 @@ abstract interface class EngineMediaGateway {
 abstract interface class EnginePrefsGateway
     implements EngineSettingsProjectionGateway {
   Future<EngineSettings> loadSettings();
-  Future<EngineSettings> saveSettings(EngineSettings settings);
   Future<String> exportSettingsJson();
   Future<EngineSettings> importSettingsJson(
     String rawJson, {

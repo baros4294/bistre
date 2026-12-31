@@ -360,9 +360,6 @@ class FrbBistreEngineGateway
   @override
   Future<EngineSettings> loadSettings() => _settings('load_settings');
   @override
-  Future<EngineSettings> saveSettings(EngineSettings s) =>
-      _settings('save_settings', [s.toWireMap()]);
-  @override
   Future<EngineUpdateCheck> checkForUpdates({String? feedUrlOverride}) =>
       frbRpcBin('check_for_updates', decodeUpdateCheckBin, [feedUrlOverride]);
   @override

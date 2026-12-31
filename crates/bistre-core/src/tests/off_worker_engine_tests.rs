@@ -69,12 +69,11 @@ async fn engine_impl_read_rpcs_offload_when_read_pool_is_quiesced() -> TestResul
     let draft = run_while_read_pool_quiesced(&engine, engine.load_draft(thread.id.clone())).await?;
     assert_eq!(draft.map(|d| d.text), Some("saved draft".to_owned()));
 
-    let total = run_while_read_pool_quiesced(&engine, engine.wallet_spend_micros()).await?;
     let daily = run_while_read_pool_quiesced(&engine, engine.wallet_daily_spend_micros()).await?;
     let t_spend =
         run_while_read_pool_quiesced(&engine, engine.thread_spend_micros(thread.id.clone()))
             .await?;
-    assert_eq!((total.0, daily.0, t_spend.0), (0, 0, 0));
+    assert_eq!((daily.0, t_spend.0), (0, 0));
 
     let woke = run_while_read_pool_quiesced(&engine, engine.retry_run_now(thread.id)).await?;
     assert!(!woke);
