@@ -210,6 +210,22 @@ void main() {
     expect(EngravedIcon.debugIsCached(keptPath), isTrue);
     expect(EngravedIcon.debugIsCached(evictedPath), isFalse);
 
+    // Remounting an idle-evicted icon must reload cleanly instead of wedging in-flight.
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: EngravedIcon(
+          assetPath: evictedPath,
+          semanticsLabel: 'Trash',
+          size: 18,
+          color: const Color(0xFF1C1814),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(EngravedIcon.debugIsCached(evictedPath), isTrue);
+    expect(find.byType(CustomPaint), findsOneWidget);
+
     clearEngravedVectorPictureCache();
     expect(EngravedIcon.debugIsCached(keptPath), isFalse);
   });

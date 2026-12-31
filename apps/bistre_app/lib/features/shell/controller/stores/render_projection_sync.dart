@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show VoidCallback;
 
 import '../../../../bridge/bistre_engine.dart';
+import '../../../chat/markdown/markdown_frame_cache.dart';
 import '../folio_controller_base.dart';
 import '../thread_store.dart';
 
@@ -199,6 +200,7 @@ Future<bool> loadEarlierRenderProjectionPage(
       syncThreadRenderProjection(ctrl, StoreMask.thread);
       return false;
     }
+    MarkdownFrameCache.hydrateFromProjection(updated);
     store
       ..renderProjection = _applyUnfoldedBranches(
         updated,
@@ -238,6 +240,7 @@ void seedThreadRenderProjection(
   )) {
     return;
   }
+  MarkdownFrameCache.hydrateFromProjection(projection);
   ++store.renderProjectionSeq;
   store
     ..renderProjection = projection
@@ -313,6 +316,7 @@ void syncThreadRenderProjection(
               syncThreadRenderProjection(ctrl, StoreMask.thread);
               return;
             }
+            MarkdownFrameCache.hydrateFromProjection(proj);
             store.lastProjectedBranchVersion = branchVersion;
             store.renderProjection = _applyUnfoldedBranches(
               proj,

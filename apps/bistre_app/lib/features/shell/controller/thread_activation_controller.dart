@@ -193,9 +193,6 @@ class ThreadActivationController {
     required bool requestedShowToolCards,
     required bool deferExtras,
   }) {
-    if (proj != null) {
-      MarkdownFrameCache.hydrateFromProjection(proj);
-    }
     _finalizeThreadCommit(
       thread,
       token.epoch,
@@ -347,6 +344,9 @@ class ThreadActivationController {
     final prevThreadId = _ts.activeThread?.id;
     if (prevThreadId != null && prevThreadId != thread.id) {
       MarkdownFolioView.clearParseCache();
+    }
+    if (renderProjection != null) {
+      MarkdownFrameCache.hydrateFromProjection(renderProjection);
     }
     _folio.agentRunController.swapLiveTurnFor(prevThreadId, thread.id);
     _ses.unreadDone.remove(thread.id);

@@ -185,13 +185,15 @@ class _EngravedIconState extends State<EngravedIcon> {
   static Future<_CachedVectorAsset?> _loadAsset(
     String path, [
     BuildContext? context,
-  ]) async {
+  ]) {
     final cached = _assetCache.get(path);
-    if (cached != null) return cached;
+    if (cached != null) return SynchronousFuture<_CachedVectorAsset?>(cached);
+    final pending = _inFlight[path];
+    if (pending != null) return pending;
     final bundle = context != null
         ? DefaultAssetBundle.of(context)
         : rootBundle;
-    return _inFlight.putIfAbsent(path, () async {
+    final future = () async {
       try {
         final bytes = await bundle.load(path);
         final decoded = tryDecodeDirectVectorPaths(bytes);
@@ -210,10 +212,17 @@ class _EngravedIconState extends State<EngravedIcon> {
       } on Object catch (err) {
         debugPrint('[bistre] vector icon load failed ($path): $err');
         return null;
-      } finally {
-        final _ = _inFlight.remove(path);
       }
-    });
+    }();
+    _inFlight[path] = future;
+    unawaited(
+      future.whenComplete(() {
+        if (identical(_inFlight[path], future)) {
+          final _ = _inFlight.remove(path);
+        }
+      }),
+    );
+    return future;
   }
 
   _CachedVectorAsset? _asset;

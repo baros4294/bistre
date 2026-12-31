@@ -30,10 +30,12 @@ class FolioSurfaceDeck extends StatefulWidget {
        itemBuilder = null,
        slidePixels = 0.0,
        keepAlive = true,
-       clipBehavior = true;
+       clipBehavior = true,
+       invalidationKey = null;
 
   /// Lazy-mounts visited tab slots inside `Offstage` + `TickerMode` with solid
-  /// `opacity: 1.0` (zero alpha-drop blink) and optional RTL-aware micro-slide.
+  /// `opacity: 1.0` (zero alpha-drop blink), per-slot offstage widget caching,
+  /// and optional RTL-aware micro-slide.
   const FolioSurfaceDeck.indexed({
     super.key,
     required this.index,
@@ -44,6 +46,7 @@ class FolioSurfaceDeck extends StatefulWidget {
     this.keepAlive = true,
     this.clipBehavior = true,
     this.reduceMotionOverride = false,
+    this.invalidationKey,
   }) : assert(itemCount >= 0),
        _isOverlay = false,
        enterDuration = duration,
@@ -70,6 +73,7 @@ class FolioSurfaceDeck extends StatefulWidget {
   final int index, itemCount;
   final IndexedWidgetBuilder? itemBuilder;
   final double slidePixels;
+  final Object? invalidationKey;
 
   Duration get duration => enterDuration;
 
@@ -82,6 +86,7 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
   late bool _settled = widget.overlayOpen;
   CriticallyDampedMotionDriver? _driver;
   final Set<int> _mounted = <int>{};
+  final Map<int, Widget> _cachedSlots = <int, Widget>{};
   double _stepSign = 0.0;
 
   int get _active =>
@@ -121,9 +126,15 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
       return;
     }
     _mounted.removeWhere((i) => i >= widget.itemCount);
+    _cachedSlots.removeWhere((i, _) => i >= widget.itemCount);
+    if (!widget.keepAlive) {
+      _mounted.clear();
+      _cachedSlots.clear();
+    } else if (widget.invalidationKey != old.invalidationKey) {
+      _cachedSlots.clear();
+    }
     if (widget.itemCount == 0) return;
     final next = _active;
-    if (!widget.keepAlive) _mounted.clear();
     _mounted.add(next);
     final prev = old.itemCount == 0
         ? next
@@ -146,6 +157,8 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
 
   @override
   void dispose() {
+    _cachedSlots.clear();
+    _mounted.clear();
     _driver?.dispose();
     super.dispose();
   }
@@ -196,7 +209,13 @@ class _FolioSurfaceDeckState extends State<FolioSurfaceDeck>
     double rtl,
     double slidePx,
   ) {
-    final child = widget.itemBuilder!(context, i);
+    final Widget child;
+    if (active || !_cachedSlots.containsKey(i)) {
+      child = widget.itemBuilder!(context, i);
+      if (widget.keepAlive) _cachedSlots[i] = child;
+    } else {
+      child = _cachedSlots[i]!;
+    }
     final drv = _driver;
     return AnimatedBuilder(
       animation: active && drv != null

@@ -132,7 +132,7 @@ class EngineRenderBranchPager {
 
 /// One flat, stable-keyed transcript row projected by Rust.
 class EngineRenderRow {
-  const EngineRenderRow({
+  EngineRenderRow({
     required this.key,
     required this.kind,
     this.nodeId,
@@ -155,9 +155,9 @@ class EngineRenderRow {
     this.planTitle,
     this.planSummary,
     this.branchFold,
-    this.displayFrameBin,
+    Uint8List? displayFrameBin,
     this.contentHash = 0,
-  });
+  }) : _displayFrameBin = displayFrameBin;
 
   final String key, kind, role, body;
   String get id => key;
@@ -172,7 +172,16 @@ class EngineRenderRow {
   final EngineRenderBranchPager? branchPager;
   final EngineRenderTurn? turn;
   final EngineRenderBranchFold? branchFold;
-  final Uint8List? displayFrameBin;
+  Uint8List? _displayFrameBin;
+  Uint8List? get displayFrameBin => _displayFrameBin;
+
+  /// Detaches and returns any pre-projected `DisplayFrame` binary payload so
+  /// this row does not pin raw bytes outside `IdleMemoryManager`.
+  Uint8List? takeDisplayFrameBin() {
+    final raw = _displayFrameBin;
+    _displayFrameBin = null;
+    return raw;
+  }
 
   EngineNode toEngineNode(String threadId) => EngineNode(
     id: nodeId ?? key,
